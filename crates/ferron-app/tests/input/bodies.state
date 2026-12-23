@@ -1,96 +1,96 @@
 frames: 45
 size: 640x400
-mode: Pile [pile-3d]
+mode: Pyramid [pyramid-3d]
 show_ui: true
 show_inspector: true
-bodies: Choices { count: 40, seed: 1, gravity: 9.81, friction: 0.5, bounciness: 0.0, steps: 1, speed: 1.0, dim_sleeping: false }
-count: [41, 41]
-energy: [202.15729, 55.19174]
-state: f6547263bff9c679
-camera: Orbit { target: Vec3(0.0, 1.0, 0.0), distance: 17.0, azimuth: 0.6, elevation: 0.4, fov: 0.7 }
+bodies: Choices { count: 55, seed: 1, gravity: 9.81, friction: 0.5, bounciness: 0.0, steps: 1, speed: 1.0, dim_sleeping: false }
+count: [56, 1]
+energy: [189.1538, 66.7225]
+state: 55d4e42fd42b0f6b
+camera: Orbit { target: Vec3(0.0, 1.9, 0.0), distance: 12.0, azimuth: 0.6, elevation: 0.28, fov: 0.7 }
 steps: 45
 paused: false
-egui: shapes=94 textures_set=24
+egui: shapes=94 textures_set=15
 frames: 110
 size: 640x400
-mode: Pile [pile-3d]
+mode: Pyramid [pyramid-3d]
 show_ui: true
 show_inspector: true
-bodies: Choices { count: 40, seed: 1, gravity: 9.81, friction: 0.5, bounciness: 0.0, steps: 1, speed: 1.0, dim_sleeping: false }
-count: [41, 41]
-energy: [26.674896, 20.861269]
-state: 649cf90995d7edb6
-hand: [-3.262, 3.852, 0.736]
-camera: Orbit { target: Vec3(0.0, 1.0, 0.0), distance: 17.0, azimuth: 0.6, elevation: 0.4, fov: 0.7 }
+bodies: Choices { count: 55, seed: 1, gravity: 9.81, friction: 0.5, bounciness: 0.0, steps: 1, speed: 1.0, dim_sleeping: false }
+count: [56, 55]
+energy: [12.427423, 48.443947]
+state: 520551da95b7bde5
+hand: [-2.022, 4.023, 0.867]
+camera: Orbit { target: Vec3(0.0, 1.9, 0.0), distance: 12.0, azimuth: 0.6, elevation: 0.28, fov: 0.7 }
 steps: 110
 paused: false
 egui: shapes=95 textures_set=24
 frames: 130
 size: 640x400
-mode: Pile [pile-3d]
+mode: Pyramid [pyramid-3d]
 show_ui: true
 show_inspector: true
-bodies: Choices { count: 40, seed: 1, gravity: 9.81, friction: 0.5, bounciness: 0.0, steps: 1, speed: 1.0, dim_sleeping: false }
-count: [41, 41]
-energy: [24.124811, 16.488585]
-state: a9dd15e7b59df436
-camera: Orbit { target: Vec3(0.0, 1.0, 0.0), distance: 17.0, azimuth: 0.6, elevation: 0.4, fov: 0.7 }
+bodies: Choices { count: 55, seed: 1, gravity: 9.81, friction: 0.5, bounciness: 0.0, steps: 1, speed: 1.0, dim_sleeping: false }
+count: [56, 55]
+energy: [11.045792, 44.45341]
+state: 47ddeb6f6a560119
+camera: Orbit { target: Vec3(0.0, 1.9, 0.0), distance: 12.0, azimuth: 0.6, elevation: 0.28, fov: 0.7 }
 steps: 130
 paused: false
 egui: shapes=94 textures_set=24
 frames: 140
 size: 640x400
-mode: Pile [pile-3d]
+mode: Pyramid [pyramid-3d]
 show_ui: true
 show_inspector: true
-bodies: Choices { count: 40, seed: 1, gravity: 9.81, friction: 0.5, bounciness: 0.0, steps: 1, speed: 1.0, dim_sleeping: false }
-count: [41, 41]
-energy: [24.124811, 16.488585]
-state: a9dd15e7b59df436
-camera: Orbit { target: Vec3(0.0, 1.0, 0.0), distance: 17.0, azimuth: 0.36, elevation: 0.28, fov: 0.7 }
+bodies: Choices { count: 55, seed: 1, gravity: 9.81, friction: 0.5, bounciness: 0.0, steps: 1, speed: 1.0, dim_sleeping: false }
+count: [56, 55]
+energy: [11.045792, 44.45341]
+state: 47ddeb6f6a560119
+camera: Orbit { target: Vec3(0.0, 1.9, 0.0), distance: 12.0, azimuth: 0.36, elevation: 0.16, fov: 0.7 }
 steps: 130
 paused: true
 egui: shapes=94 textures_set=25
 frames: 150
 size: 640x400
-mode: Pile [pile-3d]
+mode: Pyramid [pyramid-3d]
 show_ui: true
 show_inspector: true
-bodies: Choices { count: 40, seed: 2, gravity: 9.81, friction: 0.5, bounciness: 0.0, steps: 1, speed: 1.0, dim_sleeping: false }
-count: [40, 40]
-energy: [3.8966107, 78.55328]
-state: d1293b7d62283b21
-camera: Orbit { target: Vec3(0.0, 1.0, 0.0), distance: 17.0, azimuth: 0.36, elevation: 0.28, fov: 0.7 }
+bodies: Choices { count: 55, seed: 2, gravity: 9.81, friction: 0.5, bounciness: 0.0, steps: 1, speed: 1.0, dim_sleeping: false }
+count: [55, 55]
+energy: [1.635291e-6, 47.49962]
+state: dcb16f6f479e8c81
+camera: Orbit { target: Vec3(0.0, 1.9, 0.0), distance: 12.0, azimuth: 0.36, elevation: 0.16, fov: 0.7 }
 steps: 9
 paused: false
-egui: shapes=94 textures_set=26
+egui: shapes=94 textures_set=25
 frames: 200
 size: 640x400
-mode: Soft Bodies [soft-2d]
+mode: Bridge [bridge-2d]
 show_ui: true
 show_inspector: true
-bodies: Choices { count: 24, seed: 1, gravity: 9.81, friction: 0.5, bounciness: 0.0, steps: 1, speed: 1.0, dim_sleeping: false }
-count: [24, 24]
-energy: [13.822454, 286.76773]
-state: 206a74f4fc67f6e4
-camera: Flat { centre: Vec2(0.0, 5.0), height: 12.5 }
+bodies: Choices { count: 60, seed: 1, gravity: 9.81, friction: 0.5, bounciness: 0.0, steps: 1, speed: 1.0, dim_sleeping: false }
+count: [84, 84]
+energy: [442.55896, 374.4583]
+state: 89b1005b91bbaed8
+camera: Flat { centre: Vec2(0.0, 2.0), height: 15.0 }
 steps: 47
 paused: false
-egui: shapes=94 textures_set=27
+egui: shapes=94 textures_set=26
 frames: 240
 size: 640x400
-mode: Soft Bodies [soft-2d]
+mode: Bridge [bridge-2d]
 show_ui: true
 show_inspector: true
-bodies: Choices { count: 24, seed: 1, gravity: 9.81, friction: 0.5, bounciness: 0.0, steps: 1, speed: 1.0, dim_sleeping: false }
-count: [24, 24]
-energy: [317.50653, 361.49533]
-state: db2822a1f321e6ed
-hand: [-2.500, 7.500, 0.000]
-camera: Flat { centre: Vec2(0.0, 5.0), height: 12.5 }
+bodies: Choices { count: 60, seed: 1, gravity: 9.81, friction: 0.5, bounciness: 0.0, steps: 1, speed: 1.0, dim_sleeping: false }
+count: [84, 84]
+energy: [123.35171, -66.171]
+state: 4f42489f8cba4d0c
+hand: [-3.000, 5.000, 0.000]
+camera: Flat { centre: Vec2(0.0, 2.0), height: 15.0 }
 steps: 87
 paused: false
-egui: shapes=95 textures_set=27
+egui: shapes=95 textures_set=26
 frames: 290
 size: 640x400
 mode: Newton's Cradle [cradle-2d]
@@ -103,7 +103,7 @@ state: 095bae777acee3cb
 camera: Flat { centre: Vec2(0.0, 3.4), height: 9.0 }
 steps: 1216
 paused: false
-egui: shapes=94 textures_set=29
+egui: shapes=94 textures_set=28
 frames: 292
 size: 640x400
 mode: Newton's Cradle [cradle-2d]
@@ -116,7 +116,7 @@ state: aaa6a34b95907897
 camera: Flat { centre: Vec2(0.0, 3.4), height: 9.0 }
 steps: 64
 paused: false
-egui: shapes=94 textures_set=29
+egui: shapes=94 textures_set=28
 frames: 300
 size: 640x400
 mode: Newton's Cradle [cradle-2d]
@@ -129,4 +129,4 @@ state: 1c99e22a024613f6
 camera: Flat { centre: Vec2(0.0, 3.4), height: 9.0 }
 steps: 256
 paused: false
-egui: shapes=94 textures_set=29
+egui: shapes=94 textures_set=28

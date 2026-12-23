@@ -121,7 +121,7 @@ Some simulations have no real-world counterpart. Particle life, boids and Partic
 
 ### Repeatability
 
-* **CPU crates:** the same bytes on every machine. They use `libm` and avoid hash maps, clocks and platform maths functions. Clippy enforces this in our code. Rapier needs its `enhanced-determinism` feature for the same promise, so `ferron-bodies` turns it on. That rules out Rapier's 8-lane SIMD, which [would not have been faster](benchmarks.md#bodies). The promise covers processors with standard floating point, and scenes whose bodies are added and removed in the same order. Results recorded on a developer's machine are compared again on CI, which has another processor and C library.
+* **CPU crates:** the same bytes on every machine. They use `libm` and avoid hash maps, clocks and platform maths functions. Clippy enforces this in our code. Rapier needs its `enhanced-determinism` feature for this, so `ferron-bodies` turns it on. That rules out Rapier's 8-lane SIMD, which [would not have been faster](benchmarks.md#bodies). It also leaves [a few gaps](#bodies-ferron-bodies). The promise covers processors with standard floating point, and scenes whose bodies are added and removed in the same order. Results recorded on a developer's machine are compared again on CI, which has another processor and C library.
 * **GPU crates:** the same bytes for the same adapter, driver and build. WGSL lets drivers reorder and fuse floating-point maths, so different GPUs agree only within a tolerance.
 
 Atomic counters hand out slots in whatever order threads arrive, and adding floats in a different order gives a different sum. Grid sorting therefore has to be stable, and lists built with atomics have to be put in order before they are summed.
@@ -213,6 +213,11 @@ Rapier 0.36.1 was still the best choice when the stage began, in December 2026. 
 * **Bounces happen once in a whole step,** however many small ones it has. For a ball that must not sink into the floor, shorten `dt` and not the small steps.
 * **Several hits at once** are solved together, which isn't how a Newton's cradle works. There the balls hang a few millimetres apart, and steps are so short that each has one hit.
 * **Stacks give a little.** The top of 20 boxes of 1 m ends up about 0.1 m too low. They come to rest.
+* **Some of it depends on the C library.** Rapier 0.36.1 calls the platform's maths functions in a few places, even with `enhanced-determinism`, so two machines with different C libraries can disagree there in the last bit. In a pile that grows into a visible difference within a second. The number of threads never matters. We found the places by making every maths function of the C library return a neighbouring number:
+  * the inertia of polyhedra and of bodies made of several shapes, in 3D, when they are built (`acos`, `cos`)
+  * joints with a motor or limits on an angle, in every step (`sin`, `cos`). Limits that are equal on both sides are safe.
+  * soft bodies in 2D, in every step (`atan2`)
+  * soft bodies in 3D that resist bending, such as balloons, when they are built and in every step (`acos`). The balloons in the studio leave that out.
 * **Soft bodies** count in the energy of a world with their motion and height, but not with what is stored in their bent and stretched parts.
 
 Augmented Vertex Block Descent simulated 110,000 blocks in 9.8 ms per frame on an RTX 4090, 3.5 ms of it in the solver [6]. It loses energy over time, and forces need many iterations to travel through long chains. *Candidate* only if a scene is too much for both.

@@ -1,4 +1,6 @@
-# Throw a ball at the pile, then lift something from it. It hangs a little below the hand.
+# Only things that don't depend on the C library: no soft bodies, and in 3D no stones or jacks.
+
+# Throw a ball at the pyramid, then lift a box from it. It hangs a little below the hand.
 2 cursor 290 220
 30 key KeyW
 45 dump
@@ -8,7 +10,7 @@
 111 release right
 130 dump
 
-# Paused, then another pile. Dragging with the left button still moves the camera.
+# Paused, then a new start. Dragging with the left button still moves the camera.
 131 key Space
 132 cursor 200 200
 133 press left
@@ -19,8 +21,8 @@
 142 key Space
 150 dump
 
-# Soft bodies in 2D from the menu: pull the jelly on top up.
-151 cursor 545 124
+# The bridge in 2D from the menu: lift something out of the heap.
+151 cursor 490 124
 152 press left
 153 release left
 200 dump
