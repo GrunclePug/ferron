@@ -22,6 +22,11 @@ jobs:
           rustup default stable
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-directories: ~/.cache/rust-gpu
+
+      - name: Install the shader compiler for Nexus
+        run: make tools
 
       # GPU tests and the headless Studio check select the llvmpipe adapter
       # explicitly and fail if it is missing.

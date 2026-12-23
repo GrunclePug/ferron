@@ -14,15 +14,25 @@ workspace = true
 default = ["dim2", "dim3", "parallel"]
 dim2 = ["dep:rapier2d"]
 dim3 = ["dep:rapier3d", "dep:libm"]
+# The same bodies on the GPU, with Nexus. Building it takes `make tools`.
+dim2-gpu = ["dim2", "dep:bytemuck", "dep:ferron-gpu", "dep:khal", "dep:nexus_rbd2d", "dep:thiserror"]
+dim3-gpu = ["dim3", "dep:bytemuck", "dep:ferron-gpu", "dep:khal", "dep:nexus_rbd3d", "dep:thiserror"]
 # Use all processor cores. The results stay the same.
 parallel = ["rapier2d?/parallel", "rapier3d?/parallel"]
 
 [dependencies]
+bytemuck = { workspace = true, optional = true }
+ferron-gpu = { workspace = true, optional = true }
+khal = { workspace = true, optional = true }
 libm = { workspace = true, optional = true }
+nexus_rbd2d = { workspace = true, optional = true }
+nexus_rbd3d = { workspace = true, optional = true }
 rapier2d = { workspace = true, optional = true }
 rapier3d = { workspace = true, optional = true }
+thiserror = { workspace = true, optional = true }
 
 [dev-dependencies]
+ferron-gpu.workspace = true
 libm.workspace = true
 
 [[example]]

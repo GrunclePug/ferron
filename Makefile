@@ -1,8 +1,13 @@
 include config.mk
 
-.PHONY: all build run test fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench particles-bench bodies-bench render golden golden-ci
+.PHONY: all tools build run test fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench particles-bench bodies-bench render golden golden-ci
 
 all: build
+
+# What builds the GPU programs of Nexus: a compiler for them, and the nightly Rust it needs.
+tools:
+	rustup toolchain install $(SHADER_RUST) --profile minimal --component clippy,rust-src,rustc-dev,llvm-tools
+	$(CARGO) install cargo-gpu --version $(CARGO_GPU) --locked
 
 build: sweep
 	$(CARGO) build --release --locked
@@ -23,7 +28,7 @@ fmt-check:
 
 lint: sweep
 	$(CARGO) clippy --workspace --all-targets --locked -- -D warnings
-	for dim in dim2 dim3; do \
+	for dim in dim2 dim3 dim2-gpu dim3-gpu; do \
 		$(CARGO) clippy -p ferron-bodies --no-default-features --features $$dim --all-targets --locked -- -D warnings || exit 1; \
 	done
 

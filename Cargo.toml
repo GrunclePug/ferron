@@ -37,8 +37,11 @@ egui-wgpu = { version = "0.37.0", default-features = false }
 egui-winit = { version = "0.37.0", default-features = false, features = ["wayland", "x11"] }
 env_logger = { version = "0.11.12", default-features = false, features = ["auto-color", "humantime"] }
 glam = "0.34.3"
+khal = { version = "0.4.1", default-features = false, features = ["webgpu"] }
 libm = "0.2.16"
 log = "0.4.35"
+nexus_rbd2d = "0.7.0"
+nexus_rbd3d = "0.7.0"
 png = "0.18.1"
 rapier2d = { version = "0.36.1", default-features = false, features = ["dim2", "f32", "std", "block-solver", "enhanced-determinism"] }
 rapier3d = { version = "0.36.1", default-features = false, features = ["dim3", "f32", "std", "enhanced-determinism"] }
