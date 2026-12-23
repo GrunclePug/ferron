@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 bytemuck.workspace = true
+ferron-core.workspace = true
 log.workspace = true
 thiserror.workspace = true
 wgpu.workspace = true

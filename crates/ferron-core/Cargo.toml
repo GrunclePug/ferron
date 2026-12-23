@@ -1,0 +1,15 @@
+[package]
+name = "ferron-core"
+description = "2D and 3D types and seeded random numbers shared by the ferron simulations"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bytemuck.workspace = true
+glam = { workspace = true, features = ["bytemuck", "libm"] }

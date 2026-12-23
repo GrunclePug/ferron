@@ -1,0 +1,120 @@
+//! Sorting particles into cells.
+
+use std::marker::PhantomData;
+
+use ferron_core::Dim;
+use ferron_gpu::{CountingSort, GpuContext, prelude};
+use wgpu::util::DeviceExt as _;
+
+use crate::{GridError, GridSettings};
+
+/// Most particles in a grid: 256 for each of the 65,535 workgroups a dispatch can have.
+pub(crate) const MAX_PARTICLES: u32 = 256 * 65_535;
+
+/// Functions for walking a grid from another shader. Put [`prelude`] and then this in front of
+/// it, and bind [`Grid::params`] as `var<uniform> grid: GridParams`.
+///
+/// * `grid_coord(grid, p)`: the cell that holds a position, counted along each axis.
+/// * `grid_cell(grid, coord)`: the number of that cell.
+/// * `grid_neighbour(grid, coord, k)`: the number of one of the `NEIGHBOURS` cells around it,
+///   itself included, or `NO_CELL` behind a wall.
+/// * `grid_offset(grid, a, b)`: the way from one position to the nearest copy of another.
+pub const WGSL: &str = include_str!("shaders/grid.wgsl");
+
+/// Particles sorted by the cell of a grid they are in.
+pub struct Grid<D: Dim> {
+    count: u32,
+    params: wgpu::Buffer,
+    sort: CountingSort,
+    assign: wgpu::ComputePipeline,
+    dim: PhantomData<D>,
+}
+
+/// The limits a device needs for a grid of `count` particles.
+pub fn required_limits<D: Dim>(count: u32) -> wgpu::Limits {
+    let base = wgpu::Limits::downlevel_defaults();
+    let positions = u64::from(count) * D::AXES as u64 * 4;
+    wgpu::Limits {
+        max_buffer_size: base.max_buffer_size.max(positions),
+        max_storage_buffer_binding_size: base.max_storage_buffer_binding_size.max(positions),
+        ..base
+    }
+}
+
+impl<D: Dim> Grid<D> {
+    /// Prepare a grid for `count` particles.
+    ///
+    /// Fails if the settings make no sense or the device doesn't meet [`required_limits`].
+    pub fn new(
+        gpu: &GpuContext,
+        settings: &GridSettings<D>,
+        count: u32,
+    ) -> Result<Self, GridError> {
+        let params = settings.params()?;
+        if !(1..=MAX_PARTICLES).contains(&count) {
+            return Err(GridError::Particles(count));
+        }
+        gpu.require_limits(&required_limits::<D>(count))?;
+        let source = [&prelude::<D>(), WGSL, include_str!("shaders/assign.wgsl")].concat();
+        // A grid has at most 2^22 cells.
+        let cells = params.cell_count() as u32;
+        Ok(Self {
+            count,
+            params: gpu
+                .device
+                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("grid-params"),
+                    contents: bytemuck::bytes_of(&params),
+                    usage: wgpu::BufferUsages::UNIFORM,
+                }),
+            sort: CountingSort::new(gpu, count, cells),
+            assign: gpu.compute_pipeline(&source, "assign_cells"),
+            dim: PhantomData,
+        })
+    }
+
+    /// Record the sorting of `positions`, which holds `D::AXES` packed `f32` for each particle
+    /// and needs the `STORAGE` usage.
+    pub fn encode(
+        &self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        positions: &wgpu::Buffer,
+    ) {
+        let group = gpu.bind_group(
+            &self.assign,
+            &[(0, &self.params), (1, positions), (2, self.sort.keys())],
+        );
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("grid-assign"),
+            timestamp_writes: None,
+        });
+        pass.set_pipeline(&self.assign);
+        pass.set_bind_group(0, &group, &[]);
+        pass.dispatch_workgroups(self.count.div_ceil(256), 1, 1);
+        drop(pass);
+        self.sort.encode(encoder);
+    }
+
+    /// The uniform buffer for `grid: GridParams` in [`WGSL`].
+    pub fn params(&self) -> &wgpu::Buffer {
+        &self.params
+    }
+
+    /// The cell of each particle, for the comparison of sorts.
+    pub fn keys(&self) -> &wgpu::Buffer {
+        self.sort.keys()
+    }
+
+    /// One `u32` for each cell and one more: where the cell begins in [`Grid::order`]. It ends
+    /// where the next one begins.
+    pub fn starts(&self) -> &wgpu::Buffer {
+        self.sort.starts()
+    }
+
+    /// One `u32` for each particle: their numbers in `positions`, cell by cell. Within a cell
+    /// they go up.
+    pub fn order(&self) -> &wgpu::Buffer {
+        self.sort.order()
+    }
+}
