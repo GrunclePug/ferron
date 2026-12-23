@@ -1,0 +1,35 @@
+# Every scene key, then edits that only some scenes have.
+1 key Digit1
+1 dump
+2 key Digit2
+2 dump
+3 key Digit3
+3 dump
+4 key Digit4
+4 dump
+5 key Digit5
+5 dump
+6 key Digit6
+6 dump
+7 key Digit7
+7 dump
+8 key Digit8
+8 dump
+9 key Digit9
+9 key BracketRight
+9 dump
+10 key Digit0
+10 dump
+11 key Backquote
+
+# The tabs at the top go back to the scene last used there.
+12 key Digit4
+12 key BracketRight
+13 cursor 285 29
+14 press left
+15 release left
+16 dump
+17 cursor 232 29
+18 press left
+19 release left
+20 dump

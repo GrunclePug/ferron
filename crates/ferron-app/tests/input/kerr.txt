@@ -1,0 +1,34 @@
+# Orbit, then zoom.
+2 cursor 100 200
+2 press left
+3 cursor 140 230
+4 cursor 160 170
+4 release left
+5 cursor 300 300
+5 dump
+6 scroll 3
+7 scroll -1
+7 dump
+
+# Spin, disk, exposure.
+8 key BracketRight
+8 key BracketRight
+8 key BracketLeft
+8 key KeyD
+8 key Equal
+9 dump
+10 key KeyR
+10 key Minus
+10 dump
+
+# A drag that starts on the panel does not orbit.
+11 cursor 480 80
+12 press left
+13 cursor 440 90
+14 release left
+14 dump
+
+# Hide the panels.
+15 key KeyH
+15 dump
+16 key Tab

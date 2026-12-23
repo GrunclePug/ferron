@@ -339,6 +339,10 @@ struct HeadlessArgs {
     /// Number of Studio frames to step before capturing (with `--headless`).
     #[arg(long, default_value_t = 8, requires = "headless")]
     frames: u32,
+
+    /// Play back the keys and pointer actions in FILE (with `--headless`).
+    #[arg(long, value_name = "FILE", requires = "headless")]
+    input: Option<PathBuf>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -696,7 +700,12 @@ fn launch_studio(cfg: StudioConfig, headless: &HeadlessArgs) -> Result<()> {
     let Some(dir) = &headless.headless else {
         return run_studio(cfg);
     };
-    let out = run_studio_headless(cfg, headless.frames, dir)?;
+    let input = headless
+        .input
+        .as_ref()
+        .map(|p| std::fs::read_to_string(p).with_context(|| format!("read {}", p.display())))
+        .transpose()?;
+    let out = run_studio_headless(cfg, headless.frames, input.as_deref(), dir)?;
     println!("Saved {}", out.png.display());
     println!("Saved {}", out.state.display());
     Ok(())

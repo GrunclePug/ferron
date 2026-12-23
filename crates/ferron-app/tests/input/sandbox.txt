@@ -1,0 +1,56 @@
+# Move the first emitter, turn it with a key, then aim it with the right button.
+2 cursor 53 148
+3 press left
+4 cursor 80 110
+5 cursor 90 100
+5 release left
+5 dump
+6 key KeyQ
+6 key KeyQ
+6 key KeyE
+6 dump
+7 cursor 200 250
+7 press right
+8 cursor 220 200
+8 release right
+8 dump
+
+# Drag the planet, then turn the mirror by dragging with shift.
+9 cursor 260 302
+9 press left
+10 cursor 200 320
+10 release left
+10 dump
+11 shift on
+11 cursor 230 185
+11 press left
+12 cursor 250 120
+12 release left
+12 shift off
+12 dump
+13 key Delete
+13 dump
+
+# Click empty space: the active emitter jumps there.
+14 cursor 20 60
+14 press left
+14 release left
+14 dump
+15 key Backspace
+15 scroll 4
+15 dump
+
+# Dispersion, exposure, wavefront mode.
+16 key BracketRight
+16 key Equal
+16 key KeyM
+16 key Space
+17 dump
+18 key BracketLeft
+18 key BracketLeft
+18 key Minus
+18 key KeyM
+18 key Space
+19 key KeyC
+19 dump
+20 key KeyR

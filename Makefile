@@ -26,9 +26,10 @@ lint: sweep
 # Everything CI runs: formatting, lints, and tests (GPU tests need lavapipe).
 ci: fmt-check lint test
 
-# Rewrite the reference images in crates/ferron-app/tests/golden with this machine's lavapipe.
+# Rewrite the reference images (with this machine's lavapipe) and the recorded Studio states in
+# crates/ferron-app/tests.
 golden: sweep
-	FERRON_BLESS=1 $(CARGO) test --locked -p ferron-app --test golden
+	FERRON_BLESS=1 $(CARGO) test --locked -p ferron-app --test golden --test input
 
 # Copy the images a CI run rendered over the reference images.
 golden-ci:

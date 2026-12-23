@@ -15,7 +15,8 @@ use egui::{Pos2, Rect, Vec2};
 use ferron_core::gpu::{GpuContext, block_on};
 use ferron_core::post::{readback_rgba8_texture, write_atomic, write_rgba8_png};
 
-use super::{StudioApp, StudioConfig, apply_minimal_theme};
+use super::script::{Script, egui_event};
+use super::{StudioApp, StudioConfig, UiClaims, apply_minimal_theme, ui_claims};
 
 /// Synthetic frame step of the headless clock (60 Hz).
 const FRAME_DT: Duration = Duration::from_nanos(16_666_667);
@@ -43,15 +44,18 @@ struct UiStats {
 /// into `out_dir`.
 ///
 /// Uses a headless GPU context (lavapipe when `cfg.force_fallback` is set) at
-/// `cfg.width` x `cfg.height` physical pixels and a pixels-per-point of 1.
+/// `cfg.width` x `cfg.height` physical pixels and a pixels-per-point of 1. `input` is an
+/// optional script of keys and pointer actions, described in [`script`](super::script).
 pub fn run_studio_headless(
     cfg: StudioConfig,
     frames: u32,
+    input: Option<&str>,
     out_dir: &Path,
 ) -> Result<HeadlessOutput> {
     if frames == 0 {
         bail!("headless studio needs at least one frame");
     }
+    let script = input.map(Script::parse).transpose()?.unwrap_or_default();
     let width = cfg.width.max(1);
     let height = cfg.height.max(1);
     let gpu = GpuContext::new_headless(cfg.force_fallback)?;
@@ -102,10 +106,23 @@ pub fn run_studio_headless(
     app.gfx = Some(gfx);
 
     let mut stats = UiStats::default();
+    let mut dump = String::new();
     for frame in 1..=frames {
         let elapsed = FRAME_DT * frame;
         let now = start + elapsed;
-        let raw_input = frame_input(width, height, elapsed);
+        app.frame_now = now;
+        let mut raw_input = frame_input(width, height, elapsed);
+        for input in script.inputs(frame) {
+            let claims = app
+                .gfx
+                .as_ref()
+                .map_or(UiClaims::default(), |g| ui_claims(&g.egui_ctx));
+            app.handle_input(input, claims);
+            let (x, y) = app.last_cursor.unwrap_or_default();
+            let pointer = Pos2::new(x as f32, y as f32);
+            let shift = app.modifiers.shift_key();
+            raw_input.events.extend(egui_event(input, pointer, shift));
+        }
         let Some(output) = app.step_frame(raw_input, 1.0, now) else {
             bail!("studio GPU state missing after initialization");
         };
@@ -127,6 +144,9 @@ pub fn run_studio_headless(
         };
         gfx.gpu.queue.submit(submits);
         gfx.apply_texture_frees(&mut textures_delta);
+        if frame == frames || script.dumps(frame) {
+            dump.push_str(&state_dump(&app, frame, &stats));
+        }
     }
 
     let Some(gfx) = &app.gfx else {
@@ -139,12 +159,11 @@ pub fn run_studio_headless(
     let state = out_dir.join("studio-state.txt");
     write_rgba8_png(&png, width, height, &rgba)
         .with_context(|| format!("write {}", png.display()))?;
-    let dump = state_dump(&app, frames, &stats);
     write_atomic(&state, dump.as_bytes()).with_context(|| format!("write {}", state.display()))?;
     Ok(HeadlessOutput { png, state })
 }
 
-/// Egui input for one headless frame: full-target screen rect, no events.
+/// Egui input for one headless frame: full-target screen rect, no events yet.
 fn frame_input(width: u32, height: u32, elapsed: Duration) -> egui::RawInput {
     let mut input = egui::RawInput {
         screen_rect: Some(Rect::from_min_size(
@@ -204,7 +223,38 @@ fn state_dump(app: &StudioApp, frames: u32, stats: &UiStats) -> String {
         scene.segments.len(),
         scene.circles.len()
     );
+    for em in &scene.emitters {
+        let _ = writeln!(
+            s,
+            "emitter: {:?} {:?} pos={:?} angle={:?} spread={:?} power={:?}",
+            em.kind, em.spectrum, em.pos, em.angle, em.spread, em.power
+        );
+    }
+    for el in &scene.elements {
+        let _ = writeln!(
+            s,
+            "element: {} pos={:?} angle={:?} size={:?} material={:?}",
+            el.name,
+            el.pos,
+            el.angle,
+            el.kind.size(),
+            el.material
+        );
+    }
+    let _ = writeln!(
+        s,
+        "scene_physics: spin={:?} dispersion={:?} strength={:?}",
+        scene.spin, scene.dispersion_scale, scene.grin_strength
+    );
     if scene.id.is_solar_system() {
+        let solar = &scene.solar;
+        let _ = writeln!(
+            s,
+            "solar_view: scale={:?} focus={:?} pan_au={:?} sun={:?}",
+            solar.scale, solar.focus, solar.pan_offset_au, solar.sun_class
+        );
+        let _ = writeln!(s, "companion: {:?}", solar.companion);
+        let _ = writeln!(s, "black_hole: {:?}", solar.black_hole);
         let _ = writeln!(
             s,
             "solar: time_s={:?} warp={:?} view_half_height_au={:?} paused={}",

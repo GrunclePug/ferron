@@ -23,6 +23,7 @@ use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
 use winit::window::{Window, WindowId};
 
 mod headless;
+mod script;
 
 pub use headless::run_studio_headless;
 
@@ -159,6 +160,29 @@ enum Selection {
     Element(usize),
 }
 
+/// One piece of user input, from the window or from a headless script.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Input {
+    Modifiers(ModifiersState),
+    /// Pointer position in physical pixels.
+    Cursor(f64, f64),
+    Button {
+        button: MouseButton,
+        pressed: bool,
+    },
+    /// Scroll wheel lines, positive away from the user.
+    Scroll(f32),
+    /// Key press.
+    Key(KeyCode),
+}
+
+/// What the UI claims for itself, so the canvas leaves it alone.
+#[derive(Debug, Clone, Copy, Default)]
+struct UiClaims {
+    pointer: bool,
+    keyboard: bool,
+}
+
 #[derive(Debug, Clone, Copy)]
 enum CanvasDrag {
     Orbit3D,
@@ -273,6 +297,8 @@ struct StudioApp {
     shot_counter: u32,
     status_toast: Option<(String, Instant)>,
     init_error: Option<anyhow::Error>,
+    /// Set by the quit key; the window closes after the current event.
+    quit: bool,
 }
 
 impl StudioApp {
@@ -325,6 +351,7 @@ impl StudioApp {
             shot_counter: 0,
             status_toast: None,
             init_error: None,
+            quit: false,
         }
     }
 
@@ -592,9 +619,314 @@ impl StudioApp {
         }
     }
 
-    fn handle_key(&mut self, code: KeyCode, event_loop: &ActiveEventLoop) {
+    /// Apply one input to the canvas, unless `ui` has claimed it.
+    fn handle_input(&mut self, input: Input, ui: UiClaims) {
+        match input {
+            Input::Modifiers(m) => self.modifiers = m,
+            Input::Button { button, pressed } => {
+                if !pressed {
+                    self.drag = None;
+                    return;
+                }
+                if ui.pointer {
+                    return;
+                }
+                match (self.mode, button) {
+                    (StudioMode::BlackHole3D, MouseButton::Left) => {
+                        self.drag = Some(CanvasDrag::Orbit3D);
+                    }
+                    (StudioMode::Photons(PhotonSceneId::SolarSystem), MouseButton::Left) => {
+                        // Drag Rogue Black Hole or Companion Star, click a planet/moon to focus, or drag to pan.
+                        let mut grabbed_special: Option<CanvasDrag> = None;
+                        let mut clicked_body: Option<usize> = None;
+                        if let Some((cx, cy)) = self.last_cursor
+                            && let Some(gfx) = &self.gfx
+                            && let Some(sf) = &self.photon_scene.last_solar_frame
+                        {
+                            let w = f64::from(gfx.width);
+                            let h = f64::from(gfx.height);
+                            let aspect = w / h;
+                            let inv_s = 1.0 / sf.view_half_height_au.max(1e-9);
+
+                            if let Some((bgp, bm)) = sf.black_hole_gpu {
+                                let bx = (bgp[0] / aspect * 0.5 + 0.5) * w;
+                                let by = (0.5 - bgp[1] * 0.5) * h;
+                                let d = ((cx - bx).powi(2) + (cy - by).powi(2)).sqrt();
+                                let pick = (1.866_025_4 * bm * h * 0.5 * 1.25).max(24.0);
+                                if d <= pick {
+                                    grabbed_special = Some(CanvasDrag::SolarBlackHole);
+                                }
+                            }
+                            if grabbed_special.is_none()
+                                && let Some((cgp, cgr, _)) = sf.companion_gpu
+                            {
+                                let bx = (cgp[0] / aspect * 0.5 + 0.5) * w;
+                                let by = (0.5 - cgp[1] * 0.5) * h;
+                                let d = ((cx - bx).powi(2) + (cy - by).powi(2)).sqrt();
+                                let pick = (cgr * h * 0.5 * 1.15).max(22.0);
+                                if d <= pick {
+                                    grabbed_special = Some(CanvasDrag::SolarCompanion);
+                                }
+                            }
+
+                            if grabbed_special.is_none() {
+                                let mut best_d = 18.0_f64;
+                                for (i, b) in self.photon_scene.solar.bodies.iter().enumerate() {
+                                    if b.parent.is_some()
+                                        && (b.semi_major_au * inv_s) * (h * 0.5) < 14.0
+                                    {
+                                        continue;
+                                    }
+                                    let gp = sf.body_gpu_pos[i];
+                                    let bx = (gp[0] / aspect * 0.5 + 0.5) * w;
+                                    let by = (0.5 - gp[1] * 0.5) * h;
+                                    let d = ((cx - bx).powi(2) + (cy - by).powi(2)).sqrt();
+                                    let pick = (sf.body_gpu_rad[i] * h * 0.5).max(16.0);
+                                    if d <= pick && d < best_d.max(pick) {
+                                        best_d = d;
+                                        clicked_body = Some(i);
+                                    }
+                                }
+                            }
+                        }
+                        if let Some(special) = grabbed_special {
+                            self.drag = Some(special);
+                        } else if let Some(idx) = clicked_body {
+                            self.photon_scene.solar.set_focus(SolarFocus::Body(idx));
+                            self.sync_solar_scene(true, false);
+                            self.photon_last_edit = self.clock_now();
+                        } else {
+                            self.drag = Some(CanvasDrag::SolarPan);
+                        }
+                    }
+                    (StudioMode::Photons(PhotonSceneId::SolarSystem), MouseButton::Right) => {}
+                    (StudioMode::Photons(id), MouseButton::Left) => {
+                        if let Some((cx, cy)) = self.last_cursor
+                            && let Some(world) = self.cursor_to_world(cx, cy)
+                        {
+                            let px_world = self
+                                .gfx
+                                .as_ref()
+                                .map(|g| {
+                                    (2.0 * self.photon_scene.view_half_height) / (g.height as f32)
+                                })
+                                .unwrap_or(0.015);
+                            let pick_r = px_world * 18.0;
+
+                            if let Some(eidx) = self.photon_scene.hit_test_emitter(world, pick_r) {
+                                self.selection = Selection::Emitter(eidx);
+                                self.drag = Some(CanvasDrag::EmitterMove { idx: eidx });
+                            } else if id.is_optics()
+                                && let Some(idx) = self.photon_scene.hit_test_element(world, pick_r)
+                            {
+                                self.selection = Selection::Element(idx);
+                                if self.modifiers.shift_key() {
+                                    self.drag = Some(CanvasDrag::ElementRotate { idx });
+                                } else {
+                                    let h = self.photon_scene.elements[idx].handle_pos();
+                                    self.drag = Some(CanvasDrag::ElementMove {
+                                        idx,
+                                        offset: [h[0] - world[0], h[1] - world[1]],
+                                    });
+                                }
+                            } else {
+                                let eidx = self.active_emitter_idx();
+                                self.selection = Selection::Emitter(eidx);
+                                self.drag = Some(CanvasDrag::EmitterMove { idx: eidx });
+                                if let Some(em) = self.photon_scene.emitters.get_mut(eidx) {
+                                    em.pos = world;
+                                    self.mark_photon_edited(false, true);
+                                }
+                            }
+                        }
+                    }
+                    (StudioMode::Photons(_), MouseButton::Right) => {
+                        let eidx = self.active_emitter_idx();
+                        self.selection = Selection::Emitter(eidx);
+                        self.drag = Some(CanvasDrag::EmitterAim { idx: eidx });
+                        if let Some((cx, cy)) = self.last_cursor
+                            && let Some(world) = self.cursor_to_world(cx, cy)
+                            && let Some(em) = self.photon_scene.emitters.get_mut(eidx)
+                        {
+                            let dx = world[0] - em.pos[0];
+                            let dy = world[1] - em.pos[1];
+                            if dx * dx + dy * dy > 1e-6 {
+                                em.angle = dy.atan2(dx);
+                                self.mark_photon_edited(false, true);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Input::Cursor(x, y) => {
+                let prev = self.last_cursor;
+                self.last_cursor = Some((x, y));
+                let Some(drag) = self.drag else {
+                    return;
+                };
+                match drag {
+                    CanvasDrag::Orbit3D => {
+                        if let Some((px, py)) = prev {
+                            let dx = x - px;
+                            let dy = y - py;
+                            self.camera.azimuth = (self.camera.azimuth - dx * 0.006)
+                                .rem_euclid(std::f64::consts::TAU);
+                            self.camera.inclination = (self.camera.inclination - dy * 0.006)
+                                .clamp(0.01, std::f64::consts::PI - 0.01);
+                            self.bh_trace_dirty = true;
+                            self.bh_full_res = false;
+                            self.bh_last_input = self.clock_now();
+                        }
+                    }
+                    CanvasDrag::SolarPan => {
+                        if let Some((px, py)) = prev
+                            && let Some(gfx) = &self.gfx
+                        {
+                            let h = f64::from(gfx.height);
+                            let au_per_px = (2.0 * self.photon_scene.solar.view_half_height_au) / h;
+                            self.photon_scene.solar.pan_offset_au[0] -= (x - px) * au_per_px;
+                            self.photon_scene.solar.pan_offset_au[1] += (y - py) * au_per_px;
+                            self.sync_solar_scene(true, false);
+                            self.photon_last_edit = self.clock_now();
+                        }
+                    }
+                    CanvasDrag::SolarCompanion => {
+                        if let Some(gfx) = &self.gfx {
+                            let w = f64::from(gfx.width);
+                            let h = f64::from(gfx.height);
+                            let aspect = w / h;
+                            let half_h = self.photon_scene.solar.view_half_height_au;
+                            let c = self.photon_scene.solar.view_center_au();
+                            let nx = (x / w) * 2.0 - 1.0;
+                            let ny = 1.0 - (y / h) * 2.0;
+                            let pos_au = [c[0] + nx * half_h * aspect, c[1] + ny * half_h];
+                            self.photon_scene.solar.set_companion_pos_au(pos_au);
+                            self.sync_solar_scene(true, false);
+                            self.photon_last_edit = self.clock_now();
+                        }
+                    }
+                    CanvasDrag::SolarBlackHole => {
+                        if let Some(gfx) = &self.gfx {
+                            let w = f64::from(gfx.width);
+                            let h = f64::from(gfx.height);
+                            let aspect = w / h;
+                            let half_h = self.photon_scene.solar.view_half_height_au;
+                            let c = self.photon_scene.solar.view_center_au();
+                            let nx = (x / w) * 2.0 - 1.0;
+                            let ny = 1.0 - (y / h) * 2.0;
+                            self.photon_scene.solar.black_hole.pos_au =
+                                [c[0] + nx * half_h * aspect, c[1] + ny * half_h];
+                            self.sync_solar_scene(true, false);
+                            self.photon_last_edit = self.clock_now();
+                        }
+                    }
+                    CanvasDrag::EmitterMove { idx } => {
+                        if let Some(world) = self.cursor_to_world(x, y)
+                            && let Some(em) = self.photon_scene.emitters.get_mut(idx)
+                        {
+                            em.pos = world;
+                            self.mark_photon_edited(false, true);
+                        }
+                    }
+                    CanvasDrag::EmitterAim { idx } => {
+                        if let Some(world) = self.cursor_to_world(x, y)
+                            && let Some(em) = self.photon_scene.emitters.get_mut(idx)
+                        {
+                            let dx = world[0] - em.pos[0];
+                            let dy = world[1] - em.pos[1];
+                            if dx * dx + dy * dy > 1e-6 {
+                                em.angle = dy.atan2(dx);
+                                self.mark_photon_edited(false, true);
+                            }
+                        }
+                    }
+                    CanvasDrag::ElementMove { idx, offset } => {
+                        if idx < self.photon_scene.elements.len()
+                            && let Some(world) = self.cursor_to_world(x, y)
+                        {
+                            let next = [world[0] + offset[0], world[1] + offset[1]];
+                            self.photon_scene.elements[idx].move_handle_to(next);
+                            // If dragging a planet, update its orbital radius/phase to match!
+                            if let ElementKind::Planet {
+                                orbit_radius,
+                                orbit_phase,
+                                parent_idx: None,
+                                ..
+                            } = &mut self.photon_scene.elements[idx].kind
+                                && *orbit_radius > 0.0
+                            {
+                                let sun = self
+                                    .photon_scene
+                                    .emitters
+                                    .first()
+                                    .map(|e| e.pos)
+                                    .unwrap_or([0.0, 0.0]);
+                                let dx = next[0] - sun[0];
+                                let dy = next[1] - sun[1];
+                                *orbit_radius = (dx * dx + dy * dy).sqrt().max(1.5);
+                                *orbit_phase = dy.atan2(dx);
+                            }
+                            self.mark_photon_edited(true, true);
+                        }
+                    }
+                    CanvasDrag::ElementRotate { idx } => {
+                        if idx < self.photon_scene.elements.len()
+                            && let Some(world) = self.cursor_to_world(x, y)
+                        {
+                            let center = self.photon_scene.elements[idx].pos;
+                            let dx = world[0] - center[0];
+                            let dy = world[1] - center[1];
+                            if dx * dx + dy * dy > 1e-6 {
+                                self.photon_scene.elements[idx].angle = dy.atan2(dx);
+                                self.mark_photon_edited(true, true);
+                            }
+                        }
+                    }
+                }
+            }
+            Input::Scroll(scroll) => {
+                if ui.pointer {
+                    return;
+                }
+                match self.mode {
+                    StudioMode::BlackHole3D => {
+                        let min_r = r_plus(self.bh_params.spin) + MIN_CAMERA_HORIZON_MARGIN;
+                        let factor = (-f64::from(scroll) * 0.1).exp();
+                        self.camera.radius =
+                            (self.camera.radius * factor).clamp(min_r, MAX_CAMERA_RADIUS);
+                        self.bh_trace_dirty = true;
+                        self.bh_full_res = false;
+                        self.bh_last_input = self.clock_now();
+                    }
+                    StudioMode::Photons(PhotonSceneId::SolarSystem) => {
+                        let (z_min, z_max) = self.photon_scene.solar.zoom_bounds();
+                        let factor = (-f64::from(scroll) * 0.14).exp();
+                        self.photon_scene.solar.view_half_height_au =
+                            (self.photon_scene.solar.view_half_height_au * factor)
+                                .clamp(z_min, z_max);
+                        self.sync_solar_scene(true, false);
+                        self.photon_last_edit = self.clock_now();
+                    }
+                    StudioMode::Photons(_) => {
+                        self.photon_scene.view_half_height = (self.photon_scene.view_half_height
+                            * (-scroll * 0.08).exp())
+                        .clamp(1.0, 60.0);
+                        self.mark_photon_edited(false, true);
+                    }
+                }
+            }
+            Input::Key(code) => {
+                if !ui.keyboard {
+                    self.handle_key(code);
+                }
+            }
+        }
+    }
+
+    fn handle_key(&mut self, code: KeyCode) {
         match code {
-            KeyCode::Escape => event_loop.exit(),
+            KeyCode::Escape => self.quit = true,
             KeyCode::KeyH | KeyCode::Tab => {
                 self.show_ui = !self.show_ui;
             }
@@ -2839,22 +3171,20 @@ impl ApplicationHandler for StudioApp {
         _window_id: WindowId,
         event: WindowEvent,
     ) {
-        let mut ui_consumed = false;
-        let mut ui_wants_pointer = false;
-        let mut ui_wants_keyboard = false;
+        let mut ui = UiClaims::default();
         if let Some(gfx) = &mut self.gfx
             && let Some(win) = &mut gfx.win
         {
             let resp = win.egui_state.on_window_event(&win.window, &event);
-            ui_consumed = resp.consumed;
-            ui_wants_pointer =
-                gfx.egui_ctx.egui_wants_pointer_input() || gfx.egui_ctx.is_pointer_over_egui();
-            ui_wants_keyboard = gfx.egui_ctx.egui_wants_keyboard_input();
+            ui = ui_claims(&gfx.egui_ctx);
+            ui.pointer |= resp.consumed;
         }
 
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
-            WindowEvent::ModifiersChanged(m) => self.modifiers = m.state(),
+            WindowEvent::ModifiersChanged(m) => {
+                self.handle_input(Input::Modifiers(m.state()), ui);
+            }
             WindowEvent::Resized(new_size) => {
                 let mut resized_solar = false;
                 if let Some(gfx) = &mut self.gfx
@@ -2876,315 +3206,31 @@ impl ApplicationHandler for StudioApp {
                 }
             }
             WindowEvent::MouseInput { state, button, .. } => {
-                let down = state == ElementState::Pressed;
-                if !down {
-                    self.drag = None;
-                    return;
-                }
-                if ui_consumed || ui_wants_pointer {
-                    return;
-                }
-                match (self.mode, button) {
-                    (StudioMode::BlackHole3D, MouseButton::Left) => {
-                        self.drag = Some(CanvasDrag::Orbit3D);
-                    }
-                    (StudioMode::Photons(PhotonSceneId::SolarSystem), MouseButton::Left) => {
-                        // Drag Rogue Black Hole or Companion Star, click a planet/moon to focus, or drag to pan.
-                        let mut grabbed_special: Option<CanvasDrag> = None;
-                        let mut clicked_body: Option<usize> = None;
-                        if let Some((cx, cy)) = self.last_cursor
-                            && let Some(gfx) = &self.gfx
-                            && let Some(sf) = &self.photon_scene.last_solar_frame
-                        {
-                            let w = f64::from(gfx.width);
-                            let h = f64::from(gfx.height);
-                            let aspect = w / h;
-                            let inv_s = 1.0 / sf.view_half_height_au.max(1e-9);
-
-                            if let Some((bgp, bm)) = sf.black_hole_gpu {
-                                let bx = (bgp[0] / aspect * 0.5 + 0.5) * w;
-                                let by = (0.5 - bgp[1] * 0.5) * h;
-                                let d = ((cx - bx).powi(2) + (cy - by).powi(2)).sqrt();
-                                let pick = (1.866_025_4 * bm * h * 0.5 * 1.25).max(24.0);
-                                if d <= pick {
-                                    grabbed_special = Some(CanvasDrag::SolarBlackHole);
-                                }
-                            }
-                            if grabbed_special.is_none()
-                                && let Some((cgp, cgr, _)) = sf.companion_gpu
-                            {
-                                let bx = (cgp[0] / aspect * 0.5 + 0.5) * w;
-                                let by = (0.5 - cgp[1] * 0.5) * h;
-                                let d = ((cx - bx).powi(2) + (cy - by).powi(2)).sqrt();
-                                let pick = (cgr * h * 0.5 * 1.15).max(22.0);
-                                if d <= pick {
-                                    grabbed_special = Some(CanvasDrag::SolarCompanion);
-                                }
-                            }
-
-                            if grabbed_special.is_none() {
-                                let mut best_d = 18.0_f64;
-                                for (i, b) in self.photon_scene.solar.bodies.iter().enumerate() {
-                                    if b.parent.is_some()
-                                        && (b.semi_major_au * inv_s) * (h * 0.5) < 14.0
-                                    {
-                                        continue;
-                                    }
-                                    let gp = sf.body_gpu_pos[i];
-                                    let bx = (gp[0] / aspect * 0.5 + 0.5) * w;
-                                    let by = (0.5 - gp[1] * 0.5) * h;
-                                    let d = ((cx - bx).powi(2) + (cy - by).powi(2)).sqrt();
-                                    let pick = (sf.body_gpu_rad[i] * h * 0.5).max(16.0);
-                                    if d <= pick && d < best_d.max(pick) {
-                                        best_d = d;
-                                        clicked_body = Some(i);
-                                    }
-                                }
-                            }
-                        }
-                        if let Some(special) = grabbed_special {
-                            self.drag = Some(special);
-                        } else if let Some(idx) = clicked_body {
-                            self.photon_scene.solar.set_focus(SolarFocus::Body(idx));
-                            self.sync_solar_scene(true, false);
-                            self.photon_last_edit = wall_now();
-                        } else {
-                            self.drag = Some(CanvasDrag::SolarPan);
-                        }
-                    }
-                    (StudioMode::Photons(PhotonSceneId::SolarSystem), MouseButton::Right) => {}
-                    (StudioMode::Photons(id), MouseButton::Left) => {
-                        if let Some((cx, cy)) = self.last_cursor
-                            && let Some(world) = self.cursor_to_world(cx, cy)
-                        {
-                            let px_world = self
-                                .gfx
-                                .as_ref()
-                                .map(|g| {
-                                    (2.0 * self.photon_scene.view_half_height) / (g.height as f32)
-                                })
-                                .unwrap_or(0.015);
-                            let pick_r = px_world * 18.0;
-
-                            if let Some(eidx) = self.photon_scene.hit_test_emitter(world, pick_r) {
-                                self.selection = Selection::Emitter(eidx);
-                                self.drag = Some(CanvasDrag::EmitterMove { idx: eidx });
-                            } else if id.is_optics()
-                                && let Some(idx) = self.photon_scene.hit_test_element(world, pick_r)
-                            {
-                                self.selection = Selection::Element(idx);
-                                if self.modifiers.shift_key() {
-                                    self.drag = Some(CanvasDrag::ElementRotate { idx });
-                                } else {
-                                    let h = self.photon_scene.elements[idx].handle_pos();
-                                    self.drag = Some(CanvasDrag::ElementMove {
-                                        idx,
-                                        offset: [h[0] - world[0], h[1] - world[1]],
-                                    });
-                                }
-                            } else {
-                                let eidx = self.active_emitter_idx();
-                                self.selection = Selection::Emitter(eidx);
-                                self.drag = Some(CanvasDrag::EmitterMove { idx: eidx });
-                                if let Some(em) = self.photon_scene.emitters.get_mut(eidx) {
-                                    em.pos = world;
-                                    self.mark_photon_edited(false, true);
-                                }
-                            }
-                        }
-                    }
-                    (StudioMode::Photons(_), MouseButton::Right) => {
-                        let eidx = self.active_emitter_idx();
-                        self.selection = Selection::Emitter(eidx);
-                        self.drag = Some(CanvasDrag::EmitterAim { idx: eidx });
-                        if let Some((cx, cy)) = self.last_cursor
-                            && let Some(world) = self.cursor_to_world(cx, cy)
-                            && let Some(em) = self.photon_scene.emitters.get_mut(eidx)
-                        {
-                            let dx = world[0] - em.pos[0];
-                            let dy = world[1] - em.pos[1];
-                            if dx * dx + dy * dy > 1e-6 {
-                                em.angle = dy.atan2(dx);
-                                self.mark_photon_edited(false, true);
-                            }
-                        }
-                    }
-                    _ => {}
-                }
+                let pressed = state == ElementState::Pressed;
+                self.handle_input(Input::Button { button, pressed }, ui);
             }
             WindowEvent::CursorMoved { position, .. } => {
-                let prev = self.last_cursor;
-                self.last_cursor = Some((position.x, position.y));
-                let Some(drag) = self.drag else {
-                    return;
-                };
-                match drag {
-                    CanvasDrag::Orbit3D => {
-                        if let Some((px, py)) = prev {
-                            let dx = position.x - px;
-                            let dy = position.y - py;
-                            self.camera.azimuth = (self.camera.azimuth - dx * 0.006)
-                                .rem_euclid(std::f64::consts::TAU);
-                            self.camera.inclination = (self.camera.inclination - dy * 0.006)
-                                .clamp(0.01, std::f64::consts::PI - 0.01);
-                            self.bh_trace_dirty = true;
-                            self.bh_full_res = false;
-                            self.bh_last_input = wall_now();
-                        }
-                    }
-                    CanvasDrag::SolarPan => {
-                        if let Some((px, py)) = prev
-                            && let Some(gfx) = &self.gfx
-                        {
-                            let h = f64::from(gfx.height);
-                            let au_per_px = (2.0 * self.photon_scene.solar.view_half_height_au) / h;
-                            self.photon_scene.solar.pan_offset_au[0] -=
-                                (position.x - px) * au_per_px;
-                            self.photon_scene.solar.pan_offset_au[1] +=
-                                (position.y - py) * au_per_px;
-                            self.sync_solar_scene(true, false);
-                            self.photon_last_edit = wall_now();
-                        }
-                    }
-                    CanvasDrag::SolarCompanion => {
-                        if let Some(gfx) = &self.gfx {
-                            let w = f64::from(gfx.width);
-                            let h = f64::from(gfx.height);
-                            let aspect = w / h;
-                            let half_h = self.photon_scene.solar.view_half_height_au;
-                            let c = self.photon_scene.solar.view_center_au();
-                            let nx = (position.x / w) * 2.0 - 1.0;
-                            let ny = 1.0 - (position.y / h) * 2.0;
-                            let pos_au = [c[0] + nx * half_h * aspect, c[1] + ny * half_h];
-                            self.photon_scene.solar.set_companion_pos_au(pos_au);
-                            self.sync_solar_scene(true, false);
-                            self.photon_last_edit = wall_now();
-                        }
-                    }
-                    CanvasDrag::SolarBlackHole => {
-                        if let Some(gfx) = &self.gfx {
-                            let w = f64::from(gfx.width);
-                            let h = f64::from(gfx.height);
-                            let aspect = w / h;
-                            let half_h = self.photon_scene.solar.view_half_height_au;
-                            let c = self.photon_scene.solar.view_center_au();
-                            let nx = (position.x / w) * 2.0 - 1.0;
-                            let ny = 1.0 - (position.y / h) * 2.0;
-                            self.photon_scene.solar.black_hole.pos_au =
-                                [c[0] + nx * half_h * aspect, c[1] + ny * half_h];
-                            self.sync_solar_scene(true, false);
-                            self.photon_last_edit = wall_now();
-                        }
-                    }
-                    CanvasDrag::EmitterMove { idx } => {
-                        if let Some(world) = self.cursor_to_world(position.x, position.y)
-                            && let Some(em) = self.photon_scene.emitters.get_mut(idx)
-                        {
-                            em.pos = world;
-                            self.mark_photon_edited(false, true);
-                        }
-                    }
-                    CanvasDrag::EmitterAim { idx } => {
-                        if let Some(world) = self.cursor_to_world(position.x, position.y)
-                            && let Some(em) = self.photon_scene.emitters.get_mut(idx)
-                        {
-                            let dx = world[0] - em.pos[0];
-                            let dy = world[1] - em.pos[1];
-                            if dx * dx + dy * dy > 1e-6 {
-                                em.angle = dy.atan2(dx);
-                                self.mark_photon_edited(false, true);
-                            }
-                        }
-                    }
-                    CanvasDrag::ElementMove { idx, offset } => {
-                        if idx < self.photon_scene.elements.len()
-                            && let Some(world) = self.cursor_to_world(position.x, position.y)
-                        {
-                            let next = [world[0] + offset[0], world[1] + offset[1]];
-                            self.photon_scene.elements[idx].move_handle_to(next);
-                            // If dragging a planet, update its orbital radius/phase to match!
-                            if let ElementKind::Planet {
-                                orbit_radius,
-                                orbit_phase,
-                                parent_idx: None,
-                                ..
-                            } = &mut self.photon_scene.elements[idx].kind
-                                && *orbit_radius > 0.0
-                            {
-                                let sun = self
-                                    .photon_scene
-                                    .emitters
-                                    .first()
-                                    .map(|e| e.pos)
-                                    .unwrap_or([0.0, 0.0]);
-                                let dx = next[0] - sun[0];
-                                let dy = next[1] - sun[1];
-                                *orbit_radius = (dx * dx + dy * dy).sqrt().max(1.5);
-                                *orbit_phase = dy.atan2(dx);
-                            }
-                            self.mark_photon_edited(true, true);
-                        }
-                    }
-                    CanvasDrag::ElementRotate { idx } => {
-                        if idx < self.photon_scene.elements.len()
-                            && let Some(world) = self.cursor_to_world(position.x, position.y)
-                        {
-                            let center = self.photon_scene.elements[idx].pos;
-                            let dx = world[0] - center[0];
-                            let dy = world[1] - center[1];
-                            if dx * dx + dy * dy > 1e-6 {
-                                self.photon_scene.elements[idx].angle = dy.atan2(dx);
-                                self.mark_photon_edited(true, true);
-                            }
-                        }
-                    }
-                }
+                self.handle_input(Input::Cursor(position.x, position.y), ui);
             }
             WindowEvent::MouseWheel { delta, .. } => {
-                if ui_consumed || ui_wants_pointer {
-                    return;
-                }
-                let scroll = match delta {
+                let lines = match delta {
                     MouseScrollDelta::LineDelta(_, y) => y,
                     MouseScrollDelta::PixelDelta(p) => (p.y / 40.0) as f32,
                 };
-                match self.mode {
-                    StudioMode::BlackHole3D => {
-                        let min_r = r_plus(self.bh_params.spin) + MIN_CAMERA_HORIZON_MARGIN;
-                        let factor = (-f64::from(scroll) * 0.1).exp();
-                        self.camera.radius =
-                            (self.camera.radius * factor).clamp(min_r, MAX_CAMERA_RADIUS);
-                        self.bh_trace_dirty = true;
-                        self.bh_full_res = false;
-                        self.bh_last_input = wall_now();
-                    }
-                    StudioMode::Photons(PhotonSceneId::SolarSystem) => {
-                        let (z_min, z_max) = self.photon_scene.solar.zoom_bounds();
-                        let factor = (-f64::from(scroll) * 0.14).exp();
-                        self.photon_scene.solar.view_half_height_au =
-                            (self.photon_scene.solar.view_half_height_au * factor)
-                                .clamp(z_min, z_max);
-                        self.sync_solar_scene(true, false);
-                        self.photon_last_edit = wall_now();
-                    }
-                    StudioMode::Photons(_) => {
-                        self.photon_scene.view_half_height = (self.photon_scene.view_half_height
-                            * (-scroll * 0.08).exp())
-                        .clamp(1.0, 60.0);
-                        self.mark_photon_edited(false, true);
-                    }
-                }
+                self.handle_input(Input::Scroll(lines), ui);
             }
             WindowEvent::KeyboardInput { event, .. } => {
-                if !ui_wants_keyboard
-                    && event.state == ElementState::Pressed
+                if event.state == ElementState::Pressed
                     && let PhysicalKey::Code(code) = event.physical_key
                 {
-                    self.handle_key(code, event_loop);
+                    self.handle_input(Input::Key(code), ui);
                 }
             }
             WindowEvent::RedrawRequested => self.render_frame(),
             _ => {}
+        }
+        if self.quit {
+            event_loop.exit();
         }
     }
 
@@ -3193,6 +3239,14 @@ impl ApplicationHandler for StudioApp {
         if let Some(win) = self.gfx.as_ref().and_then(|g| g.win.as_ref()) {
             win.window.request_redraw();
         }
+    }
+}
+
+/// Whether the pointer is over the UI and whether a text field has the keyboard.
+fn ui_claims(ctx: &egui::Context) -> UiClaims {
+    UiClaims {
+        pointer: ctx.egui_wants_pointer_input() || ctx.is_pointer_over_egui(),
+        keyboard: ctx.egui_wants_keyboard_input(),
     }
 }
 

@@ -96,7 +96,7 @@ ferron --software photons view --scene prism --width 640 --height 400 --headless
 ferron --software view --width 640 --height 400 --headless out/ --frames 4
 ```
 
-`--headless DIR` renders the full studio (simulation plus UI overlay) offscreen on a fixed 60 Hz clock instead of opening a window, and writes `studio.png` and a deterministic `studio-state.txt` into `DIR`. Identical runs on the same adapter produce byte-identical state dumps.
+`--headless DIR` renders the full studio (simulation plus UI overlay) offscreen on a fixed 60 Hz clock instead of opening a window, and writes `studio.png` and a deterministic `studio-state.txt` into `DIR`. Identical runs on the same adapter produce byte-identical state dumps. `--input FILE` plays back keys, clicks, drags and scrolls while it runs; [`tests/input`](crates/ferron-app/tests/input) has examples.
 
 ### Interactive controls
 
@@ -137,6 +137,7 @@ ferron --software view --width 640 --height 400 --headless out/ --frames 4
 | `--software` | `false` | Force the Mesa `lavapipe` (`llvmpipe`) software Vulkan adapter; fails if it is not installed |
 | `--headless` | unset | `view` / `photons view`: render the studio offscreen into this directory instead of opening a window |
 | `--frames` | `8` | With `--headless`: studio frames to step before capturing |
+| `--input` | unset | With `--headless`: script of keys and pointer actions to play back |
 
 ## Development
 
@@ -151,7 +152,7 @@ make build
 make bench
 make photons-bench
 make render
-make golden     # rewrite the reference images after an intended visual change
+make golden     # rewrite the reference images and studio states after an intended change
 make clean
 ```
 
