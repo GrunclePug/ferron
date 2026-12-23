@@ -2,8 +2,8 @@
 //!
 //! [Rapier](https://rapier.rs) does the work, and its types are used directly: [`dim2::rapier`]
 //! and [`dim3::rapier`] are the two versions of it. Everything else in the two modules is the
-//! same, once for each. This crate turns on Rapier's `enhanced-determinism`, so the same scene
-//! gives the same bytes on every machine and with any number of threads.
+//! same, once for each. The same scene gives the same bytes with any number of threads. This crate
+//! turns on Rapier's `enhanced-determinism`, so most scenes also give them on every machine.
 //!
 //! ```
 //! # #[cfg(feature = "dim3")] {
@@ -29,6 +29,9 @@
 //! * Ordinary joints lose energy, less so with shorter steps. Multibody joints keep it once their
 //!   `damping_mut` is filled with zeros. All that hang from one body are one multibody, whose cost
 //!   grows with the cube of its size.
+//! * Some things depend on the last bit of the platform's maths functions, and so on the machine: in
+//!   3D the inertia of polyhedra and of bodies made of several shapes, joints with a motor or uneven
+//!   limits on an angle, soft bodies in 2D, and soft bodies in 3D that resist bending.
 //! * Things bounce at the end of a whole step, so a shorter `dt` makes fast ones sink in less, and
 //!   more small steps don't.
 //!

@@ -414,7 +414,9 @@ fn soft(world: &mut PhysicsWorld, count: u32, rng: &mut Rng) {
                 world.insert_soft_body(jelly);
             }
             1 => {
+                // Its resistance to bending would depend on the C library. A thin skin has little.
                 let balloon = SoftBodyBuilder::sphere(place, 0.42, 2)
+                    .dihedrals(vec![])
                     .mass(0.4)
                     .user_data(colour);
                 world.insert_soft_body(balloon);
