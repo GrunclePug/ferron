@@ -6,6 +6,14 @@ use ferron_core::Dim;
 
 use crate::GpuContext;
 
+/// WGSL for random numbers without a shared generator. Put it in front of the shader.
+///
+/// * `random_at(key: vec2<u32>, counter: vec2<u32>) -> vec2<u32>`: the numbers that
+///   [`ferron_core::random_at`] returns.
+/// * `fraction(random: vec2<u32>) -> vec2<f32>`: the same numbers from 0 up to, but not
+///   including, 1. All of them are multiples of 2^-24.
+pub const RANDOM: &str = include_str!("shaders/random.wgsl");
+
 /// Names that let one shader work in both dimensions. Put it in front of the shader:
 ///
 /// * `Vec`, `IVec` and `UVec`: a vector of `f32`, `i32` or `u32` with one part for each axis.
