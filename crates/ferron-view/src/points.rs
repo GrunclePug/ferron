@@ -78,13 +78,37 @@ impl PointCamera {
     }
 }
 
+/// The outline of a point.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PointShape {
+    /// A disc in 2D, a ball in 3D.
+    Round,
+    /// A paper dart that points where it is going.
+    Dart,
+}
+
+/// What decides which of the colours in a [`PointStyle`] a point has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ColourBy {
+    /// The lowest 4 bits of its label.
+    Label,
+    /// Where it is going. The colours are spaced evenly around a full turn from x to y in 2D, and
+    /// from x to z in 3D, where points on their way up are also lighter and those on their way
+    /// down darker.
+    Direction,
+}
+
 /// What points look like.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PointStyle {
     /// Radius of a point, in the units of the world.
     pub radius: f32,
-    /// Linear sRGB colours. The lowest 4 bits of a point's label choose one.
+    /// What their outline is.
+    pub shape: PointShape,
+    /// Linear sRGB colours.
     pub colours: [[f32; 3]; COLOURS],
+    /// Which of the colours a point has.
+    pub colour_by: ColourBy,
     /// Linear sRGB colour behind the points.
     pub background: [f32; 3],
     /// Distances from the camera at which points start to get darker, and at which they are
@@ -103,8 +127,8 @@ pub struct PointBuffers<'a> {
     pub labels: &'a wgpu::Buffer,
     /// How many points there are.
     pub count: u32,
-    /// Draw the points where they will be in this many seconds if they keep going. For the time
-    /// that was too short for another step.
+    /// Draw the points where they will be in this much time if they keep going, or where they
+    /// were if it is negative. For pictures between two steps.
     pub ahead: f32,
 }
 
@@ -129,7 +153,9 @@ struct Uniform {
     height: f32,
     fade: [f32; 2],
     ahead: f32,
-    _pad: [f32; 3],
+    dart: u32,
+    by_direction: u32,
+    _pad: u32,
     colours: [[f32; 4]; COLOURS],
 }
 
@@ -238,7 +264,9 @@ impl<D: Dim> PointRenderer<D> {
             height: height as f32,
             fade: style.fade,
             ahead: points.ahead,
-            _pad: [0.0; 3],
+            dart: u32::from(style.shape == PointShape::Dart),
+            by_direction: u32::from(style.colour_by == ColourBy::Direction),
+            _pad: 0,
             colours: style.colours.map(|[r, g, b]| [r, g, b, 1.0]),
         };
         gpu.record_write(encoder, &self.uniform, &[uniform]);
@@ -385,10 +413,20 @@ mod tests {
     /// Draw two moving points of radius 1 on a small square picture and return its pixels.
     /// `points` is where they get to in the time they are drawn ahead.
     fn draw<D: Dim>(camera: &PointCamera, points: [Vec3; 2]) -> Vec<[u8; 4]> {
+        let velocity = Vec3::new(3.0, -2.0, 1.0);
+        draw_as::<D>(PointShape::Round, ColourBy::Label, velocity, camera, points)
+    }
+
+    fn draw_as<D: Dim>(
+        shape: PointShape,
+        colour_by: ColourBy,
+        velocity: Vec3,
+        camera: &PointCamera,
+        points: [Vec3; 2],
+    ) -> Vec<[u8; 4]> {
         const SIZE: u32 = 64;
         let gpu = GpuContext::new_headless(true).expect("lavapipe is installed");
         let ahead = 0.5;
-        let velocity = Vec3::new(3.0, -2.0, 1.0);
         let pack = |vectors: [Vec3; 2]| -> Vec<f32> {
             vectors
                 .iter()
@@ -406,6 +444,8 @@ mod tests {
         let mut colours = [[0.0; 3]; COLOURS];
         colours[0] = [1.0, 0.0, 0.0];
         colours[1] = [0.0, 1.0, 0.0];
+        colours[4] = [1.0, 1.0, 0.0];
+        colours[8] = [1.0, 0.0, 1.0];
         let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: None,
             size: wgpu::Extent3d {
@@ -432,7 +472,9 @@ mod tests {
             camera,
             &PointStyle {
                 radius: 1.0,
+                shape,
                 colours,
+                colour_by,
                 background: [0.0, 0.0, 1.0],
                 fade: [1e6, 2e6],
             },
@@ -476,6 +518,70 @@ mod tests {
         assert_eq!(pixels[32 * 64 + 16], [255, 0, 0, 255]);
         assert_eq!(pixels[16 * 64 + 48], [0, 255, 0, 255]);
         assert_eq!(pixels[0], [0, 0, 255, 255]);
+    }
+
+    #[test]
+    fn darts_point_where_they_go() {
+        let camera = PointCamera::Flat {
+            centre: Vec2::ZERO,
+            height: 8.0,
+        };
+        // In the middle of a pixel, of which there are 8 for each unit.
+        let points = [Vec3::new(0.0625, -0.0625, 0.0), Vec3::splat(100.0)];
+        // Which way they go, which way that is in the picture, and the colour for it.
+        for (velocity, (x, y), colour) in [
+            (Vec3::X, (1, 0), [255, 0, 0, 255]),
+            (Vec3::Y, (0, -1), [255, 255, 0, 255]),
+            (Vec3::NEG_X, (-1, 0), [255, 0, 255, 255]),
+        ] {
+            let pixels = draw_as::<D2>(
+                PointShape::Dart,
+                ColourBy::Direction,
+                velocity * 3.0,
+                &camera,
+                points,
+            );
+            // `ahead` pixels forward from the middle and `aside` to the right.
+            let at = |ahead: i32, aside: i32| {
+                let column = 32 + x * ahead - y * aside;
+                let row = 32 + y * ahead + x * aside;
+                pixels[(row * 64 + column) as usize]
+            };
+            let nothing = [0, 0, 255, 255];
+            assert_eq!(at(0, 0), colour, "{velocity}");
+            assert_eq!(at(3, 0), colour, "{velocity}");
+            assert_eq!(at(4, 3), nothing, "{velocity}");
+            for side in [-3, 3] {
+                assert_eq!(at(-4, side), colour, "{velocity}");
+            }
+            assert_eq!(at(-6, 0), nothing, "{velocity}");
+        }
+    }
+
+    /// In 3D, colours go around from x to z.
+    #[test]
+    fn balls_show_where_they_go() {
+        let camera = PointCamera::Orbit {
+            target: Vec3::ZERO,
+            distance: 10.0,
+            azimuth: 0.0,
+            elevation: 0.0,
+            fov: 1.0,
+        };
+        let middle = |velocity| {
+            let points = [Vec3::ZERO, Vec3::splat(100.0)];
+            draw_as::<D3>(
+                PointShape::Round,
+                ColourBy::Direction,
+                velocity,
+                &camera,
+                points,
+            )[32 * 64 + 32]
+        };
+        let lit = |[r, g, b, _]: [u8; 4]| [r > 50, g > 50, b > 50];
+        assert_eq!(lit(middle(Vec3::X)), [true, false, false]);
+        assert_eq!(lit(middle(Vec3::Z)), [true, true, false]);
+        assert_eq!(lit(middle(Vec3::Y)), [true, true, true]);
     }
 
     #[test]

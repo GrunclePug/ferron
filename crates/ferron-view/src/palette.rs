@@ -31,6 +31,12 @@ pub fn distinct(count: u32) -> Vec<[f32; 3]> {
         .collect()
 }
 
+/// `N` colours all the way around the colour wheel, equally bright, in linear sRGB. For
+/// directions.
+pub fn wheel<const N: usize>() -> [[f32; 3]; N] {
+    std::array::from_fn(|i| from_oklch(0.76, 0.12, 0.07 + i as f64 / N as f64))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
