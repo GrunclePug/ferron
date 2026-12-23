@@ -29,3 +29,12 @@ jobs:
         run: make ci
         env:
           RUST_LOG: info
+
+      # `make golden-ci RUN=<id>` copies these over the reference images.
+      - name: Upload rendered images
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden
+          path: target/tmp/golden/
+          if-no-files-found: ignore
