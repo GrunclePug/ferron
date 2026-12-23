@@ -27,7 +27,9 @@ use ferron_space::solar::{
 
 use ferron_view::image::write_rgba8_png;
 
-use crate::studio::{StudioConfig, StudioMode, build_elements, run_studio, run_studio_headless};
+use crate::studio::{
+    BlackHoleView, Setup, StudioConfig, build_elements, run_studio, run_studio_headless,
+};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -78,9 +80,10 @@ enum PhotonSceneArg {
 }
 
 impl PhotonSceneArg {
-    fn mode(self) -> StudioMode {
-        StudioMode::Photons(match self {
-            Self::SolarSystem => return StudioMode::Space,
+    /// The sandbox scene, or `None` for the solar system.
+    fn id(self) -> Option<PhotonSceneId> {
+        Some(match self {
+            Self::SolarSystem => return None,
             Self::Prism => PhotonSceneId::Prism,
             Self::Cardioid => PhotonSceneId::Cardioid,
             Self::Lens => PhotonSceneId::Lens,
@@ -91,6 +94,11 @@ impl PhotonSceneArg {
             Self::KerrBeam => PhotonSceneId::KerrBeam,
             Self::KerrPulsar => PhotonSceneId::KerrPulsar,
         })
+    }
+
+    /// Name of the scene in the studio's menu.
+    fn slug(self) -> &'static str {
+        self.id().map_or("solar-system", PhotonSceneId::name)
     }
 }
 
@@ -286,7 +294,7 @@ struct PhotonArgs {
 impl PhotonArgs {
     /// The scene to open in the sandbox; the plain prism when `--scene solar-system` is given.
     fn photon_scene(&self) -> PhotonScene {
-        let StudioMode::Photons(id) = self.scene.mode() else {
+        let Some(id) = self.scene.id() else {
             return PhotonScene::preset(PhotonSceneId::Prism);
         };
         let mut scene = PhotonScene::preset(id);
@@ -339,13 +347,11 @@ impl PhotonArgs {
 
     /// The picture to draw without the studio, for an output of `width` x `height` pixels.
     fn frame(&self, width: u32, height: u32) -> PhotonFrame {
-        match self.scene.mode() {
-            StudioMode::Space => {
-                let aspect = f64::from(width.max(1)) / f64::from(height.max(1));
-                self.solar_system().frame(aspect).light
-            }
-            _ => self.photon_scene().frame(),
+        if self.scene.id().is_some() {
+            return self.photon_scene().frame();
         }
+        let aspect = f64::from(width.max(1)) / f64::from(height.max(1));
+        self.solar_system().frame(aspect).light
     }
 }
 
@@ -756,13 +762,8 @@ fn main() -> Result<()> {
     let Some(command) = cli.command else {
         // Bare `ferron` opens the unified studio in Space -> Solar System (Orrery system view).
         return run_studio(StudioConfig {
-            initial_mode: StudioMode::Space,
-            camera: Camera::default(),
-            bh_params: KerrParams::new(0.95, 16.0, 1000.0),
-            bh_settings: RenderSettings::default(),
-            solar: SolarSystem::new(),
-            photon_scene: PhotonScene::preset(PhotonSceneId::Prism),
-            photon_settings: PhotonSettings::default(),
+            scene: None,
+            setup: Setup::default(),
             width: 1440,
             height: 860,
             force_fallback: cli.software,
@@ -779,13 +780,15 @@ fn main() -> Result<()> {
             let (camera, params, settings) = scene.to_parts()?;
             launch_studio(
                 StudioConfig {
-                    initial_mode: StudioMode::BlackHole3D,
-                    camera,
-                    bh_params: params,
-                    bh_settings: settings,
-                    solar: SolarSystem::new(),
-                    photon_scene: PhotonScene::preset(PhotonSceneId::Prism),
-                    photon_settings: PhotonSettings::default(),
+                    scene: Some("blackhole-3d"),
+                    setup: Setup {
+                        black_hole: BlackHoleView {
+                            camera,
+                            params,
+                            settings,
+                        },
+                        ..Setup::default()
+                    },
                     width,
                     height,
                     force_fallback: cli.software,
@@ -928,13 +931,13 @@ fn main() -> Result<()> {
                 headless,
             } => launch_studio(
                 StudioConfig {
-                    initial_mode: args.scene.mode(),
-                    camera: Camera::default(),
-                    bh_params: KerrParams::new(0.95, 16.0, 1000.0),
-                    bh_settings: RenderSettings::default(),
-                    solar: args.solar_system(),
-                    photon_scene: args.photon_scene(),
-                    photon_settings: args.settings(),
+                    scene: Some(args.scene.slug()),
+                    setup: Setup {
+                        solar: args.solar_system(),
+                        photon_scene: args.photon_scene(),
+                        photon_settings: args.settings(),
+                        ..Setup::default()
+                    },
                     width,
                     height,
                     force_fallback: cli.software,
@@ -959,7 +962,7 @@ fn main() -> Result<()> {
                     "Adapter: {} ({:?})",
                     gpu.adapter_info.name, gpu.adapter_info.device_type
                 );
-                print_photon_telemetry(args.scene.mode().slug(), &tel);
+                print_photon_telemetry(args.scene.slug(), &tel);
                 println!("Saved {}", output.display());
                 Ok(())
             }
@@ -976,12 +979,12 @@ fn main() -> Result<()> {
                     "Adapter: {} ({:?}), scene={}, mode={:?}",
                     gpu.adapter_info.name,
                     gpu.adapter_info.device_type,
-                    args.scene.mode().slug(),
+                    args.scene.slug(),
                     settings.mode
                 );
                 let mut pipeline = photon_pipeline(&gpu, width, height, &settings)?;
                 let tel = pipeline.benchmark(&gpu, &frame, &settings, 5, iters)?;
-                print_photon_telemetry(args.scene.mode().slug(), &tel);
+                print_photon_telemetry(args.scene.slug(), &tel);
                 Ok(())
             }
         },

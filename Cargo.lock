@@ -727,7 +727,7 @@ checksum = "b97b65636e5b9ef369943878ac74335ba1c55c1cb6adbf1e2c293c624248d693"
 
 [[package]]
 name = "ferron-app"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -751,7 +751,7 @@ dependencies = [
 
 [[package]]
 name = "ferron-blackhole"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "bytemuck",
  "ferron-gpu",
@@ -763,7 +763,7 @@ dependencies = [
 
 [[package]]
 name = "ferron-gpu"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "bytemuck",
  "log",
@@ -773,7 +773,7 @@ dependencies = [
 
 [[package]]
 name = "ferron-photons"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "bytemuck",
  "ferron-blackhole",
@@ -786,7 +786,7 @@ dependencies = [
 
 [[package]]
 name = "ferron-space"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "ferron-gpu",
  "ferron-photons",
@@ -798,7 +798,7 @@ dependencies = [
 
 [[package]]
 name = "ferron-view"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "bytemuck",
  "ferron-gpu",
