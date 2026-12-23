@@ -160,7 +160,7 @@ Particles are sorted by grid cell, so neighbours sit next to each other in memor
 * **It can't take every scene.** Height fields aren't supported, and a sensor would silently become solid. Moving a scene over first checks for everything Nexus would drop or change, and returns an error.
 * **It needs special tools to build.** Its shaders are compiled with `cargo-gpu` and a pinned nightly Rust, which in turn builds a C++ library. A `make` target installs them, and CI does the same. It also switches on `wgpu`'s default features in every build that includes it, which the `gpu` feature of `ferron-bodies` keeps out of other programs.
 
-Both engines ship 2D and 3D as separate packages, so `ferron-bodies` has `dim2`, `dim3` and `gpu` cargo features. All are on by default and can be combined freely.
+Both engines ship 2D and 3D as separate packages, so `ferron-bodies` has `dim2`, `dim3` and `gpu` cargo features. They can be combined freely. `dim2` and `dim3` are on by default. `gpu` is off, so other programs never need Nexus's build tools, and the studio turns it on.
 
 Rapier's types are used directly instead of being wrapped. `ferron-bodies` adds what neither has: moving a scene between the two, exposing buffers, and the hooks for coupling.
 
