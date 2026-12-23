@@ -44,6 +44,9 @@ use simulation::{Canvas, Input, Scene, Simulation, Target};
 use space::Space;
 use widgets::{apply_minimal_theme, chip, pill_divider, section_label, subtle_rule};
 
+/// Error for a frame or screenshot before the GPU is set up.
+const NO_GPU: &str = "the GPU isn't ready";
+
 /// Every simulation in the studio, in menu order. The first scene is the default one.
 fn simulations(setup: Setup, aspect: f64) -> Vec<Box<dyn Simulation>> {
     vec![
@@ -334,7 +337,7 @@ impl StudioApp {
 
     fn write_screenshot(&mut self, path: &Path) -> Result<()> {
         let canvas = self.canvas();
-        let gfx = self.gfx.as_ref().context("the GPU isn't ready")?;
+        let gfx = self.gfx.as_ref().context(NO_GPU)?;
         let w = gfx.width;
         let h = gfx.height;
         let tex = gfx.gpu.device.create_texture(&wgpu::TextureDescriptor {
@@ -607,9 +610,9 @@ impl StudioApp {
     /// Advance clocks, run the egui UI pass, and apply its actions for one frame.
     ///
     /// `now` is the frame's clock reading: the wall clock in the window, a synthetic
-    /// fixed-step clock in headless mode. Returns `None` before the GPU is initialized.
-    fn step_frame(&mut self, raw_input: egui::RawInput, now: Instant) -> Option<egui::FullOutput> {
-        let ctx = self.gfx.as_ref()?.egui_ctx.clone();
+    /// fixed-step clock in headless mode.
+    fn step_frame(&mut self, raw_input: egui::RawInput, now: Instant) -> Result<egui::FullOutput> {
+        let ctx = self.gfx.as_ref().context(NO_GPU)?.egui_ctx.clone();
 
         let dt_sec = now
             .saturating_duration_since(self.last_frame_instant)
@@ -643,24 +646,23 @@ impl StudioApp {
         if actions.save_png {
             self.save_screenshot();
         }
-        Some(full_output)
+        Ok(full_output)
     }
 
-    /// Encode the active simulation and the egui overlay into `view`.
+    /// Draw the open simulation and the UI over it into `view`.
     ///
-    /// egui texture uploads for this frame must already be applied. Returns the command
-    /// buffers to submit, in order.
-    fn encode_frame(
+    /// The UI textures of this frame must already be uploaded.
+    fn draw_frame(
         &mut self,
         view: &wgpu::TextureView,
         shapes: Vec<egui::epaint::ClippedShape>,
         pixels_per_point: f32,
-    ) -> Result<Vec<wgpu::CommandBuffer>> {
+    ) -> Result<()> {
         let canvas = Canvas {
             now: self.frame_now,
             ..self.canvas()
         };
-        let gfx = self.gfx.as_mut().context("the GPU isn't ready")?;
+        let gfx = self.gfx.as_mut().context(NO_GPU)?;
         let mut enc = gfx
             .gpu
             .device
@@ -713,87 +715,108 @@ impl StudioApp {
                 .render(&mut rpass, &paint_jobs, &screen_desc);
         }
         submits.push(enc.finish());
-        Ok(submits)
+        gfx.gpu.queue.submit(submits);
+        Ok(())
     }
 
-    /// Run one interactive frame: UI, simulation, egui overlay, and swapchain present.
-    fn render_frame(&mut self) {
-        let now = wall_now();
-        let Some(win) = self.gfx.as_mut().and_then(|g| g.win.as_mut()) else {
-            return;
-        };
-        let raw_input = win.egui_state.take_egui_input(&win.window);
-
-        let Some(full_output) = self.step_frame(raw_input, now) else {
-            return;
-        };
+    /// Run one frame: input, simulation, UI and drawing.
+    ///
+    /// `acquire` returns the texture to draw to, with something to hand back to the caller
+    /// after drawing. It returns `None` when there is nothing to draw to, as with a hidden or
+    /// just resized window. The frame then counts as skipped, but its UI textures still
+    /// reach the GPU, because egui sends each one only once.
+    fn run_frame<T>(
+        &mut self,
+        raw_input: egui::RawInput,
+        now: Instant,
+        acquire: impl FnOnce(&mut StudioGfx) -> Option<(wgpu::TextureView, T)>,
+    ) -> Result<FrameOutput<T>> {
         let egui::FullOutput {
             platform_output,
             mut textures_delta,
             shapes,
             pixels_per_point,
             ..
-        } = full_output;
+        } = self.step_frame(raw_input, now)?;
+        let shape_count = shapes.len();
+        let textures_set = textures_delta.set.len();
 
-        let gfx = self
-            .gfx
-            .as_mut()
-            .expect("step_frame returns output only when gfx is initialized");
-
-        // Upload egui textures before acquiring the swapchain image: a lost, outdated, or
-        // occluded surface returns early below, and the font atlas or image updates in
-        // `textures_delta.set` would otherwise never reach the renderer.
+        let gfx = self.gfx.as_mut().context(NO_GPU)?;
         gfx.apply_texture_uploads(&mut textures_delta);
-
-        let win = gfx
-            .win
-            .as_mut()
-            .expect("render_frame was entered with a window target");
-        win.egui_state
-            .handle_platform_output(&win.window, platform_output);
-        let frame = match win.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(f)
-            | wgpu::CurrentSurfaceTexture::Suboptimal(f) => Some(f),
-            wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
-                win.surface.configure(&gfx.gpu.device, &win.surface_config);
-                None
-            }
-            wgpu::CurrentSurfaceTexture::Timeout
-            | wgpu::CurrentSurfaceTexture::Occluded
-            | wgpu::CurrentSurfaceTexture::Validation => None,
+        let drawn = match acquire(gfx) {
+            Some((view, drawn)) => self
+                .draw_frame(&view, shapes, pixels_per_point)
+                .map(|()| Some(drawn)),
+            None => Ok(None),
         };
-        let Some(frame) = frame else {
-            gfx.apply_texture_frees(&mut textures_delta);
-            return;
-        };
-
-        let view = frame
-            .texture
-            .create_view(&wgpu::TextureViewDescriptor::default());
-        let submits = match self.encode_frame(&view, shapes, pixels_per_point) {
-            Ok(submits) => submits,
-            Err(err) => {
-                self.error = Some(err);
-                return;
-            }
-        };
-        let title = self.scene().title;
-        let gfx = self
-            .gfx
-            .as_mut()
-            .expect("gfx stays initialized for the whole frame");
-        gfx.gpu.queue.submit(submits);
-        gfx.gpu.queue.present(frame);
+        // Also after an error, which egui would otherwise hide behind a panic.
+        let gfx = self.gfx.as_mut().context(NO_GPU)?;
         gfx.apply_texture_frees(&mut textures_delta);
+        Ok(FrameOutput {
+            drawn: drawn?,
+            platform_output,
+            shapes: shape_count,
+            textures_set,
+        })
+    }
 
-        if now.saturating_duration_since(self.last_title_update) >= Duration::from_millis(400)
-            && let Some(win) = &gfx.win
-        {
+    /// Run one frame in the window and present it.
+    fn render_frame(&mut self) -> Result<()> {
+        let now = wall_now();
+        let Some(win) = self.gfx.as_mut().and_then(|g| g.win.as_mut()) else {
+            return Ok(());
+        };
+        let raw_input = win.egui_state.take_egui_input(&win.window);
+
+        let output = self.run_frame(raw_input, now, |gfx| {
+            let win = gfx.win.as_ref()?;
+            let frame = match win.surface.get_current_texture() {
+                wgpu::CurrentSurfaceTexture::Success(frame)
+                | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
+                wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
+                    win.surface.configure(&gfx.gpu.device, &win.surface_config);
+                    return None;
+                }
+                wgpu::CurrentSurfaceTexture::Timeout
+                | wgpu::CurrentSurfaceTexture::Occluded
+                | wgpu::CurrentSurfaceTexture::Validation => return None,
+            };
+            let view = frame
+                .texture
+                .create_view(&wgpu::TextureViewDescriptor::default());
+            Some((view, frame))
+        })?;
+
+        let title = self.scene().title;
+        let gfx = self.gfx.as_mut().context(NO_GPU)?;
+        let Some(win) = &mut gfx.win else {
+            return Ok(());
+        };
+        win.egui_state
+            .handle_platform_output(&win.window, output.platform_output);
+        let Some(frame) = output.drawn else {
+            return Ok(());
+        };
+        gfx.gpu.queue.present(frame);
+
+        if now.saturating_duration_since(self.last_title_update) >= Duration::from_millis(400) {
             win.window
                 .set_title(&format!("ferron · {title} · {:.0} fps", self.smoothed_fps));
             self.last_title_update = now;
         }
+        Ok(())
     }
+}
+
+/// What came out of one frame.
+struct FrameOutput<T> {
+    /// What came with the texture, or `None` if the frame was skipped.
+    drawn: Option<T>,
+    platform_output: egui::PlatformOutput,
+    /// Number of UI shapes.
+    shapes: usize,
+    /// Number of UI textures that were new or changed.
+    textures_set: usize,
 }
 
 /// Every scene in the menu, in order.
@@ -951,7 +974,11 @@ impl ApplicationHandler for StudioApp {
                     self.handle_input(Input::Key(code), ui);
                 }
             }
-            WindowEvent::RedrawRequested => self.render_frame(),
+            WindowEvent::RedrawRequested => {
+                if let Err(err) = self.render_frame() {
+                    self.error = Some(err);
+                }
+            }
             _ => {}
         }
         if self.quit || self.error.is_some() {
