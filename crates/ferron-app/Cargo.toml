@@ -17,7 +17,9 @@ path = "src/main.rs"
 [dependencies]
 anyhow.workspace = true
 ferron-blackhole.workspace = true
+ferron-core.workspace = true
 ferron-gpu.workspace = true
+ferron-particles.workspace = true
 ferron-view.workspace = true
 ferron-photons.workspace = true
 ferron-space.workspace = true

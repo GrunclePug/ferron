@@ -1,8 +1,12 @@
 # ferron
 
-Modular GPU physics engine in pure safe Rust, with an interactive studio. So far it simulates light: a Solar System at exact `1:1` NASA scale or as an exaggerated Orrery, a verified rotating Kerr black hole, an optical sandbox, and continuous graded-index (GRIN) optics.
+Modular GPU physics engine in pure safe Rust, with an interactive studio. So far it simulates particle life in 2D and 3D, and light: a Solar System at exact `1:1` NASA scale or as an exaggerated Orrery, a verified rotating Kerr black hole, an optical sandbox, and continuous graded-index (GRIN) optics.
 
 ![Exaggerated Orrery Solar System with 5778K Sun, all 8 planets, moons, Rayleigh skies, and Saturn rings](docs/solar-system.png)
+
+![Particle life in 2D, where 60,000 particles of six species form cells with rings around them](docs/particle-life.png)
+
+![Particle life in 3D, with 40,000 particles in a cube](docs/particle-life-3d.png)
 
 ![Binary star system with Red Dwarf and Blue Giant casting real dual-colored overlapping shadows behind Earth](docs/binary-stars.png)
 
@@ -24,8 +28,9 @@ Modular GPU physics engine in pure safe Rust, with an interactive studio. So far
 
 * **ferron-core**: 2D and 3D types, and random numbers from a seed.
 * **ferron-gpu**: The GPU device that the simulations share, timing, reading results back, prefix sums, and sorting.
-* **ferron-view**: AgX tone mapping, light spectra to colours, and writing images.
-* **ferron-grid**: Finds which particles are near each other in 2D and 3D, the base for the particle simulations to come.
+* **ferron-view**: AgX tone mapping, light spectra to colours, drawing particles, and writing images.
+* **ferron-grid**: Finds which particles are near each other in 2D and 3D, the base for the particle simulations.
+* **ferron-particles**: Particle life: species of particles that attract, repel and chase each other.
 * **ferron-blackhole**: Backward-traced 3D rotating Kerr black hole renderer verified against an independent Boyer-Lindquist CPU `f64` oracle.
 * **ferron-photons**: Real-time forward-in-time spectral (`380..780 nm`) photon engine for optical sandboxes with many light sources, continuous GRIN eikonal fields, and curved equatorial Ingoing Kerr-Schild spacetime.
 * **ferron-space**: True-ratio `f64` Keplerian Solar System with planet pictures, drawn by `ferron-photons`.
@@ -43,6 +48,7 @@ Modular GPU physics engine in pure safe Rust, with an interactive studio. So far
 * **Exact rotating Kerr geodesics (3D & 2D)**: Traces 3D Outgoing Kerr-Schild geodesics with a Page-Thorne (1974) accretion disk and 2D forward Ingoing Kerr-Schild photon wavefronts with Shapiro delay and frame-dragging asymmetry across `a in [-0.998, +0.998]`.
 * **High-FPS stochastic strided spectral splatting**: Accumulates strictly non-negative fixed-point CIE 1931 XYZ with unbiased strided arc-length splatting, smooth temporal EMA for animated orbits, and automatic idle convergence.
 * **Independent verification**: Tests GPU black hole outputs against a CPU `f64` Boyer-Lindquist DOPRI5 oracle, alongside unit tests for NASA radii/Kepler's Third Law/eclipse geometry, Fresnel/prism refraction, Planck/Rayleigh physics, GRIN lensing, and headless `lavapipe` determinism.
+* **Particle life in 2D and 3D**: Up to a million particles of 1 to 16 species, with rules you can change while it runs. A step with a million takes 0.6 ms in 2D and 1.6 ms in 3D on an RTX 4080 ([benchmarks](docs/benchmarks.md#particle-life)).
 * **Fast neighbour search**: Sorts a million particles into a 2D or 3D grid in 0.07 ms on an RTX 4080 ([benchmarks](docs/benchmarks.md)), in boxes with walls or wrap-around, and is checked against brute force.
 * **Same input, same result**: `clippy.toml` bans hash maps, wall-clock reads and platform float functions in every crate, which use `libm` instead.
 * **Pure safe Rust**: Compiles with `unsafe_code = "forbid"`, embedded WGSL shaders, and no C/C++ build toolchain.
@@ -68,7 +74,7 @@ sudo make install
 
 ### Unified Interactive Studio
 
-Launch the unified studio — it opens in the **Space** tab on the exaggerated **Orrery** Solar System view, with a minimal two-tab top bar (**Space** and **Sandbox**, defaulting to **Prism**) and presets inside each tab's controls panel:
+Launch the unified studio — it opens in the **Space** tab on the exaggerated **Orrery** Solar System view, with a minimal three-tab top bar (**Space**, **Sandbox**, defaulting to **Prism**, and **Particles**) and presets inside each tab's controls panel:
 
 ```sh
 ferron
@@ -76,12 +82,15 @@ ferron photons view --scene solar-system --solar-scale real --solar-focus solar-
 ferron photons view --scene solar-system --solar-scale orrery
 ferron photons view --scene prism
 ferron view --spin 0.95 --radius 22 --inclination 82
+ferron particles view --count 60000
+ferron particles view --scene life-3d --species 4 --seed 3
 ```
 
 Tabs & built-in presets:
 
 * **Space**: `Solar System` (`Orrery` & `Real (1:1)`, `4`), `Black Hole 3D` (`0`), `Kerr Beam` (`9`), `Kerr Pulsar`
 * **Sandbox**: `Prism` (`1`, default), `Cavity` (`2`), `Lens` (`3`), `Multi-Lab` (`5`), `Luneburg` (`6`), `Optical BH` (`7`), `Mirage` (`8`)
+* **Particles**: `Life 2D` (`L`, default), `Life 3D` (`K`)
 
 ### Headless Rendering, Benchmarks & Verification
 
@@ -109,13 +118,14 @@ ferron --software view --width 640 --height 400 --headless out/ --frames 4
 | --- | --- |
 | `0` / `1`-`9` | Switch named mode (`0` = Kerr Black Hole 3D, `1`-`9` = forward photon presets) |
 | `H` / `Tab` | Toggle minimal floating HUD visibility |
-| `P` | Pause / resume orbital clock in Solar System mode |
-| Left click / drag | Focus clicked body or pan (Solar System), orbit (3D Black Hole), or drag emitter / optical element |
+| `P` | Pause / resume the orbital clock (Solar System) or the particles |
+| Left click / drag | Focus clicked body or pan (Solar System), orbit (3D Black Hole), drag emitter / optical element, or pan / orbit the particles |
 | `Shift` + Left drag | Rotate selected optical element |
 | Right drag | Aim active photon emitter beam angle |
-| Scroll wheel | Seamless zoom across 6+ orders of magnitude (Solar System) or adjust camera field of view |
+| Scroll wheel | Seamless zoom across 6+ orders of magnitude (Solar System), adjust camera field of view, or zoom in on the particles |
 | `M` | Toggle Steady accumulation vs Wavefront pulse mode |
-| `Space` | Fire synchronized photon wavefront pulse (Wavefront mode) |
+| `Space` | Fire synchronized photon wavefront pulse (Wavefront mode), or pause / resume the particles |
+| `N` / `C` | New rules for the particles / scatter them again |
 | `[` / `]` | Halve / double Solar System time warp, or decrease / increase Kerr spin `a` / dispersion scale |
 | `Q` / `E` | Rotate selected object or emitter angle |
 | `Delete` / `Backspace` | Delete selected object or extra emitter |
@@ -143,6 +153,18 @@ ferron --software view --width 640 --height 400 --headless out/ --frames 4
 | `--headless` | unset | `view` / `photons view`: render the studio offscreen into this directory instead of opening a window |
 | `--frames` | `8` | With `--headless`: studio frames to step before capturing |
 | `--input` | unset | With `--headless`: script of keys and pointer actions to play back |
+
+### Configuration (Particle Life)
+
+The box is 1.6 x 1 in 2D and 1 x 1 x 1 in 3D. `ferron particles view` also takes `--headless`, `--frames` and `--input` from the table above.
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--scene` | `life-2d` | `life-2d` or `life-3d` |
+| `--count` | `20000` | How many particles, up to `1000000` |
+| `--species` | `6` | How many species, up to `16` |
+| `--radius` | `0.03` (2D), `0.09` (3D) | How far particles notice each other, `0.002` to `0.3`. The default shrinks for more than `20000` particles, and the maximum for very many |
+| `--seed` | `8` | Chooses the rules and where the particles start |
 
 ## Using the Crates
 
@@ -174,7 +196,7 @@ make fmt
 make fmt-check
 make ci
 make build
-make bench      # every benchmark: blackhole-bench, photons-bench and grid-bench
+make bench      # every benchmark: blackhole-bench, photons-bench, grid-bench and particles-bench
 make render
 make golden     # rewrite the reference images and studio states after an intended change
 make clean
