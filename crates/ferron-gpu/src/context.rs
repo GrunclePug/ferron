@@ -44,7 +44,8 @@ pub fn block_on<F: Future>(future: F) -> F::Output {
     }
 }
 
-/// Shared GPU device, queue, and adapter capability metadata.
+/// Shared GPU device, queue, and adapter capability metadata. Clones share all of it.
+#[derive(Clone)]
 pub struct GpuContext {
     pub instance: wgpu::Instance,
     pub adapter: wgpu::Adapter,
@@ -129,13 +130,14 @@ impl GpuContext {
         // Timestamps are only used for profiling, so take them if they're there.
         let required_features = adapter.features() & wgpu::Features::TIMESTAMP_QUERY;
 
-        // Request adapter limits up to 512 MiB storage buffers so 4K ray buffers never fail.
+        // Up to 1 GiB, for the rays of a picture in 4K and the contacts of 50,000 bodies.
+        const LARGEST: u64 = 1 << 30;
         let adapter_limits = adapter.limits();
         let required_limits = wgpu::Limits {
-            max_buffer_size: adapter_limits.max_buffer_size.min(512 * 1024 * 1024),
+            max_buffer_size: adapter_limits.max_buffer_size.min(LARGEST),
             max_storage_buffer_binding_size: adapter_limits
                 .max_storage_buffer_binding_size
-                .min(512 * 1024 * 1024),
+                .min(LARGEST),
             max_texture_dimension_2d: adapter_limits.max_texture_dimension_2d.min(8192),
             ..Default::default()
         };
@@ -205,6 +207,18 @@ impl GpuContext {
         target: &wgpu::Buffer,
         data: &[T],
     ) {
+        self.record_write_at(encoder, target, 0, data);
+    }
+
+    /// The same as [`GpuContext::record_write`], but into the part of `target` that starts after
+    /// `first` values.
+    pub fn record_write_at<T: Pod>(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::Buffer,
+        first: usize,
+        data: &[T],
+    ) {
         let bytes: &[u8] = bytemuck::cast_slice(data);
         if bytes.is_empty() {
             return;
@@ -216,7 +230,8 @@ impl GpuContext {
                 contents: bytes,
                 usage: wgpu::BufferUsages::COPY_SRC,
             });
-        encoder.copy_buffer_to_buffer(&upload, 0, target, 0, bytes.len() as u64);
+        let start = (first * size_of::<T>()) as u64;
+        encoder.copy_buffer_to_buffer(&upload, 0, target, start, bytes.len() as u64);
     }
 
     /// Block until all submitted GPU work on this device has finished.

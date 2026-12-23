@@ -37,6 +37,9 @@
 //!
 //! `docs/design.md` in the repository has the measurements.
 
+#[cfg(any(feature = "dim2-gpu", feature = "dim3-gpu"))]
+mod free_spin;
+
 #[cfg(feature = "dim2")]
 pub mod dim2;
 #[cfg(feature = "dim3")]
