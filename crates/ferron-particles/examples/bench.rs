@@ -61,8 +61,8 @@ fn box_of<D: Dim>(count: u32, density: f32, radius: f32) -> GridSettings<D> {
 }
 
 /// All kinds. Particles that push or follow each other have 8 of them for each square or cube as
-/// wide as the radius. Particle Lenia has as many as in the article that introduced it, and springs
-/// are packed tightly and tied to all that they touch.
+/// wide as the radius. In Particle Lenia about 90 are in reach in 2D and 280 in 3D. Springs are
+/// packed tightly and tied to all that they touch.
 fn measure_all<D: Dim>(gpu: &GpuContext, count: u32) {
     let mut rng = Rng::new(1, 0);
     let grid = box_of::<D>(count, 8.0, 1.0);

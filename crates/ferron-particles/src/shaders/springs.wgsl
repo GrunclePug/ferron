@@ -5,8 +5,10 @@ struct Springs {
     gravity: vec4<f32>,
     pull_at: vec4<f32>,      // a point that something pulls towards
     pull_along: vec4<f32>,   // the direction of a line through it, or zero
+    pull_velocity: vec4<f32>,
     pull_reach: f32,
     pull_strength: f32,
+    pull_drag: f32,
     radius: f32,             // particles closer than this push each other away
     contact: f32,            // how hard they do
     damping: f32,            // force for each unit of speed along a bond or contact
@@ -15,8 +17,7 @@ struct Springs {
     drift: f32,              // way in half a step for a speed of 1, with drag
     decay: f32,              // what drag leaves of the speed after half a step
     stiffness: f32,          // multiplies that of all bonds
-    pad0: u32,
-    pad1: u32,
+    pad: u32,
 }
 
 @group(0) @binding(1) var<uniform> springs: Springs;
@@ -47,16 +48,20 @@ fn place(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 }
 
-// The acceleration towards the point or line that something pulls to.
-fn pulled(p: Vec) -> Vec {
+// The acceleration towards the point or line that something pulls to, for a particle at p with
+// the velocity v.
+fn pulled(p: Vec, v: Vec) -> Vec {
     var way: Vec;
     var along: Vec;
+    var change: Vec;
     for (var axis = 0u; axis < DIM; axis++) {
         way[axis] = springs.pull_at[axis] - p[axis];
         along[axis] = springs.pull_along[axis];
+        change[axis] = springs.pull_velocity[axis] - v[axis];
     }
     way -= along * dot(way, along);
-    return way * springs.pull_strength * max(1.0 - length(way) / springs.pull_reach, 0.0);
+    return (way * springs.pull_strength + change * springs.pull_drag)
+        * max(1.0 - length(way) / springs.pull_reach, 0.0);
 }
 
 @compute @workgroup_size(256)
@@ -111,7 +116,7 @@ fn interact(@builtin(global_invocation_id) id: vec3<u32>) {
 
     let lightness = bitcast<f32>(ties[2u * number + 1u]);
     if lightness > 0.0 {
-        var change = force * lightness + pulled(p);
+        var change = force * lightness + pulled(p, v);
         for (var axis = 0u; axis < DIM; axis++) {
             change[axis] += springs.gravity[axis];
         }

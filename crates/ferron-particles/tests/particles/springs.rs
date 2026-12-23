@@ -38,6 +38,11 @@ fn mass<D: Dim>(start: &Start<D>, i: usize) -> f64 {
 }
 
 /// The same steps in `f64`, looking at every pair.
+///
+/// # Panics
+///
+/// If a bond comes so close to breaking that rounding decides on which step it does. Everything
+/// after that depends on it, so there would be nothing to compare.
 fn reference<D: Dim>(rules: &Springs<D>, start: &Start<D>, steps: u32) -> State<D> {
     let half = f64::from(rules.time_step) / 2.0;
     let rate = std::f64::consts::LN_2 / f64::from(rules.half_life);
@@ -74,7 +79,12 @@ fn reference<D: Dim>(rules: &Springs<D>, start: &Start<D>, steps: u32) -> State<
             let [i, j] = bond.ends.map(|end| end as usize);
             let distance = length::<D>(&offset(&rules.grid, &now[i].0, &now[j].0));
             let rest = f64::from(bond.length);
-            *broken |= distance > rest * (1.0 + f64::from(rules.stretch));
+            let longest = rest * (1.0 + f64::from(rules.stretch));
+            assert!(
+                *broken || (distance / longest - 1.0).abs() > 1e-5,
+                "too close to call: choose another start"
+            );
+            *broken |= distance > longest;
             if !*broken {
                 let stiffness = f64::from(bond.stiffness) * f64::from(rules.stiffness);
                 push(i, j, stiffness, rest);
@@ -99,7 +109,10 @@ fn reference<D: Dim>(rules: &Springs<D>, start: &Start<D>, steps: u32) -> State<
                 let deep: f64 = (0..D::AXES).map(|axis| to[axis] * along[axis]).sum();
                 let to = D::per_axis(|axis| to[axis] - along[axis] * deep);
                 let fade = (1.0 - length::<D>(&to) / f64::from(hand.reach)).max(0.0);
-                pull = D::per_axis(|axis| to[axis] * fade * f64::from(hand.strength));
+                pull = D::per_axis(|axis| {
+                    let change = f64::from(hand.velocity[axis]) - v[axis];
+                    (to[axis] * f64::from(hand.strength) + change * f64::from(hand.drag)) * fade
+                });
             }
             for axis in 0..D::AXES {
                 let gravity = f64::from(rules.gravity[axis]);
@@ -148,13 +161,13 @@ fn blocks<D: Dim>(grid: &GridSettings<D>) -> Start<D> {
 
 fn matches_the_reference<D: Dim>() {
     let gpu = lavapipe();
-    let mut rng = Rng::new(5, 0);
+    let mut rng = Rng::new(7, 0);
     for wrap in [false, true] {
         let mut rules = Springs {
             stiffness: 1.4,
             contact: 400.0,
             damping: 0.5,
-            stretch: 0.25,
+            stretch: 1.0,
             gravity: D::vec(|axis| [1.0, -8.0, 2.0][axis]),
             half_life: 0.7,
             pull: Some(Pull {
@@ -163,6 +176,8 @@ fn matches_the_reference<D: Dim>() {
                 along: D::vec(|axis| [0.0, 0.0, 1.0][axis]),
                 reach: 3.0,
                 strength: 30.0,
+                drag: 2.0,
+                velocity: D::vec(|axis| [3.0, 1.0, -2.0][axis]),
             }),
             ..plain::<D>(D::vec(|_| 12.0), 0.95, 0.005)
         };
@@ -188,7 +203,7 @@ fn matches_the_reference<D: Dim>() {
                 .iter()
                 .filter(|bond| {
                     let [i, j] = bond.ends.map(|end| end as usize);
-                    length::<D>(&offset(&rules.grid, &expected[i].0, &expected[j].0)) < 1.25
+                    length::<D>(&offset(&rules.grid, &expected[i].0, &expected[j].0)) < 2.0
                 })
                 .count();
         println!(
@@ -579,6 +594,8 @@ fn impossible_settings_are_refused() {
         along: Vec2::ZERO,
         reach: 1.0,
         strength: 1.0,
+        drag: 0.0,
+        velocity: Vec2::ZERO,
     };
     for (expected, rules) in [
         ("stiffness", bad(|r| r.stiffness = f32::INFINITY)),
