@@ -6,6 +6,8 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 
 ![A wrecking ball on a chain that breaks through a brick wall in 3D](docs/wrecking-ball.png)
 
+![A pyramid of 50,000 boxes in 3D, simulated on the GPU, with two large balls that were thrown into its side](docs/pyramid-gpu.png)
+
 ![1,500 boxes, balls, cones, stones and jacks in 3D that fell into a pile](docs/pile-3d.png)
 
 ![Soft and hard cubes and balloons in a cloth between four posts](docs/soft-bodies.png)
@@ -42,14 +44,14 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 
 ## Overview
 
-`ferron` is a modular physics engine with no `unsafe` code. Most of it runs on the GPU, with `wgpu` (Vulkan) and WGSL compute shaders. Bodies run on the CPU, with [Rapier](https://rapier.rs). Each simulation is a library crate of its own, so a program can take only what it needs. The `ferron` binary puts them all in one studio with a headless command line. More kinds of physics are planned in 2D and 3D: see the [design](docs/design.md).
+`ferron` is a modular physics engine with no `unsafe` code. Most of it runs on the GPU, with `wgpu` (Vulkan) and WGSL compute shaders. Bodies run on the CPU with [Rapier](https://rapier.rs), or on the GPU with [Nexus](https://github.com/dimforge/nexus). Each simulation is a library crate of its own, so a program can take only what it needs. The `ferron` binary puts them all in one studio with a headless command line. More kinds of physics are planned in 2D and 3D: see the [design](docs/design.md).
 
 * **ferron-core**: 2D and 3D types, and random numbers from a seed or for any step and particle.
 * **ferron-gpu**: The GPU device that the simulations share, timing, reading results back, random numbers, prefix sums, and sorting.
 * **ferron-view**: AgX tone mapping, light spectra to colours, drawing particles and solid shapes, and writing images.
 * **ferron-grid**: Finds which particles are near each other in 2D and 3D, the base for the particle simulations.
 * **ferron-particles**: Particle life, where species attract, repel and chase each other, flocks, the Vicsek model, Particle Lenia, and springs for jelly, cloth and ropes.
-* **ferron-bodies**: Rigid and soft bodies, joints and contacts. Uses Rapier, and adds free spin that keeps its energy, and the energy and momentum of a whole world.
+* **ferron-bodies**: Rigid and soft bodies, joints and contacts. Uses Rapier, and Nexus for tens of thousands of rigid bodies on the GPU. Adds free spin that keeps its energy, and the energy and momentum of a whole world.
 * **ferron-blackhole**: Backward-traced 3D rotating Kerr black hole renderer verified against an independent Boyer-Lindquist CPU `f64` oracle.
 * **ferron-photons**: Real-time forward-in-time spectral (`380..780 nm`) photon engine for optical sandboxes with many light sources, continuous GRIN eikonal fields, and curved equatorial Ingoing Kerr-Schild spacetime.
 * **ferron-space**: True-ratio `f64` Keplerian Solar System with planet pictures, drawn by `ferron-photons`.
@@ -72,9 +74,10 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * **Jelly and cloth in 2D and 3D**: Soft things made of particles and springs that you can grab, throw and tear. Swings, sound waves and hanging chains [match their formulas](docs/design.md#particles-ferron-particles), and a step with a million particles takes 0.9 ms in 3D.
 * **Particle Lenia in 2D and 3D**: Artificial life in which particles gather into cells and rings that turn, crawl and divide.
 * **Rigid and soft bodies in 2D and 3D**: Piles, chains, bridges, ragdolls, cloth and balloons that you can grab and throw things at. A step with 10,000 bodies in a pile takes 14 ms in 3D and 5.5 ms in 2D on a Ryzen 9 5950X ([benchmarks](docs/benchmarks.md#bodies)). Sliding, rolling, bouncing, swinging and spinning [match their formulas](docs/design.md#bodies-ferron-bodies), and a pile falls the same way to the last bit with any number of threads.
+* **50,000 bodies on the GPU**: Piles and pyramids that you can still grab and throw things at. A step with 50,000 bodies in a 3D pile takes 12 ms on an RTX 4080, and 132 ms on a Ryzen 9 5950X.
 * **Fast neighbour search**: Sorts a million particles into a 2D or 3D grid in 0.07 ms on an RTX 4080 ([benchmarks](docs/benchmarks.md)), in boxes with walls or wrap-around, and is checked against brute force.
 * **Same input, same result**: `clippy.toml` bans hash maps, wall-clock reads and platform float functions in every crate, which use `libm` instead.
-* **Pure safe Rust**: Compiles with `unsafe_code = "forbid"`, embedded WGSL shaders, and no C/C++ build toolchain.
+* **Safe Rust**: Compiles with `unsafe_code = "forbid"` and embedded shaders. Only the shader compiler for bodies on the GPU, which `make tools` installs, needs C++.
 
 ## Installation
 
@@ -82,6 +85,7 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 
 * Rust `1.100` or newer (edition 2024)
 * GNU Make
+* A C++ compiler, once: `make tools` installs [`cargo-gpu`](https://github.com/Rust-GPU/cargo-gpu) and the nightly Rust that it needs through `rustup`, and the first build compiles its shader compiler
 * A Vulkan 1.2+ driver (NVIDIA, AMD, Intel, or Mesa `lavapipe` for software headless verification; `make test` requires `lavapipe`)
 
 ### Build
@@ -89,6 +93,7 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 ```sh
 git clone https://github.com/grunclepug/ferron
 cd ferron
+make tools
 make build
 sudo make install
 ```
@@ -114,6 +119,7 @@ ferron particles view --scene jelly-3d --species 12
 ferron particles view --scene cloth-3d
 ferron bodies view --scene wrecking-3d
 ferron bodies view --scene pile-3d --count 1500
+ferron bodies view --scene pile-3d --count 50000 --gpu
 ferron bodies view --scene pendulums-2d
 ```
 
@@ -218,18 +224,19 @@ The box is 1.6 x 1 in 2D and 1 x 1 x 1 in 3D. `ferron particles view` also takes
 | `--scene` | `pyramid-2d` | `pyramid-2d`, `pile-2d`, `bridge-2d`, `soft-2d`, `cradle-2d`, `pendulums-2d`, `pyramid-3d`, `pile-3d`, `bridge-3d`, `soft-3d`, `wrecking-3d`, `ragdolls-3d` or `spin-3d` |
 | `--count` | see below | How many things there are. Each scene has a maximum. If a step takes too long, they move in slow motion |
 | `--seed` | `1` | Chooses shapes, colours and where things start |
+| `--gpu` | off | Moves things with the GPU, for pyramids and piles. The other scenes need Rapier, and nothing bounces on the GPU. The first time, the graphics driver takes a while to compile the shaders: 15 s on an RTX 4080 |
 
-| Scenes | Count | Most |
-| --- | --- | --- |
-| `pyramid-2d`, `pyramid-3d` | `210`, `385` | `5000`, `10000` |
-| `pile-2d`, `pile-3d` | `400`, `500` | `5000`, `10000` |
-| `bridge-2d`, `bridge-3d` | `60` | `1000` |
-| `soft-2d`, `soft-3d` | `24` | `300`, `200` |
-| `cradle-2d` | `5` | `12` |
-| `pendulums-2d` | `60` | `500` |
-| `wrecking-3d` | `300` | `5000` |
-| `ragdolls-3d` | `24` | `400` |
-| `spin-3d` | `12` | `400` |
+| Scenes | Count | Most | With `--gpu` |
+| --- | --- | --- | --- |
+| `pyramid-2d`, `pyramid-3d` | `210`, `385` | `5000`, `10000` | `50000` |
+| `pile-2d`, `pile-3d` | `400`, `500` | `5000`, `10000` | `50000` |
+| `bridge-2d`, `bridge-3d` | `60` | `1000` | |
+| `soft-2d`, `soft-3d` | `24` | `300`, `200` | |
+| `cradle-2d` | `5` | `12` | |
+| `pendulums-2d` | `60` | `500` | |
+| `wrecking-3d` | `300` | `5000` | |
+| `ragdolls-3d` | `24` | `400` | |
+| `spin-3d` | `12` | `400` | |
 
 ## Using the Crates
 
@@ -267,9 +274,23 @@ for _ in 0..60 {
 println!("at {}, energy {}", world.bodies[ball].translation(), Totals::of(&world).energy());
 ```
 
+With the feature `dim3-gpu` or `dim2-gpu`, which needs `make tools`, the same world can go to the GPU and come back:
+
+```rust
+use ferron_bodies::dim3::gpu::{GpuBodies, Programs, Room};
+
+let programs = Arc::new(Programs::new(&gpu)?);
+let mut bodies = GpuBodies::new(&gpu, &programs, &world, Room::for_pile(&world))?;
+for _ in 0..60 {
+    bodies.step(&gpu)?;
+}
+bodies.read_back(&gpu, &mut world)?;
+```
+
 ## Development
 
 ```sh
+make tools      # once, the shader compiler for bodies on the GPU
 make run
 make test       # includes the reference images
 make lint

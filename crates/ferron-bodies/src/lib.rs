@@ -22,6 +22,10 @@
 //! # }
 //! ```
 //!
+//! With the features `dim2-gpu` and `dim3-gpu`, `dim2::gpu` and `dim3::gpu` run the rigid bodies
+//! of a world on the GPU, with [Nexus](https://github.com/dimforge/nexus). That is faster from
+//! about 10,000 bodies in 3D. Building it needs `make tools` from the repository.
+//!
 //! What is worth knowing about Rapier:
 //!
 //! * With the `parallel` feature it uses every logical core, which is often slower than eight

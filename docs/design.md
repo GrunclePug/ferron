@@ -23,7 +23,7 @@ Not goals: a general game engine, engineering certification, or one framework th
 | `ferron-view` | Colour science, tone mapping, drawing points and solid shapes, PNG output | both | both |
 | `ferron-grid` | Finds which particles are near each other | GPU | both |
 | `ferron-particles` | Particle life, flocking, Particle Lenia, springs | GPU | both |
-| `ferron-bodies` | Rigid and soft bodies, joints, contacts | CPU, then GPU | both |
+| `ferron-bodies` | Rigid and soft bodies, joints, contacts | CPU, rigid bodies also GPU | both |
 | `ferron-gravity` | Orbits and N-body gravity | CPU `f64`, then GPU | both |
 | `ferron-fluids` | Liquids, smoke, fire, airflow | GPU | both |
 | `ferron-materials` | Sand, snow, mud, elastic solids | GPU | both |
@@ -175,16 +175,18 @@ Particles are sorted by grid cell, so neighbours sit next to each other in memor
 
 [Rapier](https://rapier.rs) is the default. It covers 2D and 3D, `f32` and `f64`, joints, and since 0.36 ropes, cloth and soft volumes. It can give identical results across machines. Writing our own would take years to match it.
 
-[Nexus](https://github.com/dimforge/nexus), from the same authors, runs rigid bodies on the GPU, starts from a Rapier scene and accepts an existing `wgpu` device. It is the backend for very large counts, and part of the normal studio build. It differs from our other GPU code in four ways:
+[Nexus](https://github.com/dimforge/nexus), from the same authors, runs rigid bodies on the GPU, starts from a Rapier scene and accepts an existing `wgpu` device. It is the backend for very large counts, and part of the normal studio build. We use its two packages for rigid bodies, `nexus_rbd2d` and `nexus_rbd3d` 0.7.0. It differs from our other GPU code in three ways:
 
-* **It submits its own work.** Its encoder can't wrap the caller's, so this backend has a `step` method that submits to the shared queue.
-* **Its repeatable mode is off by default** and has fixed capacities for collision pairs, triangle contacts, solver colours and the contacts of jointed bodies. Past them, contacts are lost without a word. We turn it on, size all of them up front, and read back every count Nexus makes public, so an overflow is reported a step or more late. A scene that could overflow one we can't read is refused. In Nexus 0.7 that means scenes with triangle meshes or polylines.
-* **It can't take every scene.** Height fields aren't supported, and a sensor would silently become solid. Moving a scene over first checks for everything Nexus would drop or change, and returns an error.
-* **It needs special tools to build.** Its shaders are compiled with `cargo-gpu` and a pinned nightly Rust, which in turn builds a C++ library. A `make` target installs them, and CI does the same. It also switches on `wgpu`'s default features in every build that includes it, which the `gpu` feature of `ferron-bodies` keeps out of other programs.
+* **It submits its own work.** Its encoder can't wrap the caller's, so `GpuBodies` has a `step` method that submits to the shared queue.
+* **Contacts can get lost without a word** in its repeatable mode, which has fixed capacities. We turn that mode on and make sure that nothing is lost:
+  * **Pairs of colliders.** A pass of our own keeps the highest number there ever was, and reading the bodies back returns an error if that was more than there is room for. The studio then goes on from the last good state with more room.
+  * **Triangles of meshes and segments of polylines.** Nexus keeps that count to itself, so scenes with these are refused.
+  * **Groups of contacts** that are solved at the same time. A contact needs a group that none of the others on its two bodies has. With 16 groups up to 192 contacts of a pile were left out in a step. Nexus splits bodies with more than 32 contacts into parts, so 63 groups are always enough, and that is what we use. In a pile of 50,000 a step takes 15% longer than with 32.
+* **It needs special tools to build.** Its shaders are compiled with `cargo-gpu` and a pinned nightly Rust, which in turn builds a C++ library. `make tools` installs them, and CI does the same. It also switches on `wgpu`'s default features in every build that includes it.
 
-Both engines ship 2D and 3D as separate packages, so `ferron-bodies` has `dim2`, `dim3` and `gpu` cargo features. They can be combined freely. `dim2` and `dim3` are on by default. `gpu` is off, so other programs never need Nexus's build tools, and the studio turns it on.
+Both engines ship 2D and 3D as separate packages, so `ferron-bodies` has the cargo features `dim2`, `dim3`, `dim2-gpu` and `dim3-gpu`. They can be combined freely. `dim2` and `dim3` are on by default. The other two are off, so other programs never need Nexus's build tools, and the studio turns them on.
 
-Rapier's types are used directly instead of being wrapped. `ferron-bodies` adds what neither has: free spin that keeps its energy, the energy and momentum of a whole world, moving a scene between the two, exposing buffers, and the hooks for coupling. The last three come with Nexus and with stage 9.
+Rapier's types are used directly instead of being wrapped. `ferron-bodies` adds what neither has: free spin that keeps its energy, the energy and momentum of a whole world, moving a scene between the two, and buffers with a documented layout. The hooks for coupling come with stage 9.
 
 Rapier 0.36.1 was still the best choice when the stage began, in December 2026. No newer solver came with an independent comparison of accuracy.
 
@@ -206,7 +208,7 @@ Rapier 0.36.1 was still the best choice when the stage began, in December 2026. 
 | 100 bodies crash into each other | the momentum before | below 1e-6 m/s |
 | The same | the angular momentum before | 2% |
 
-**What to know about it:**
+**What to know about Rapier:**
 
 * **Joints.** An ordinary joint is a constraint that gets corrected in every small step, which costs energy. A pendulum that starts at 1.5 rad keeps 56% of its energy for half a minute, 84% with steps a quarter as long, and 95% with a sixteenth. In a multibody the joint can't come apart, and it keeps its energy within 2%. Rapier slows multibodies down unless their damping is set to zero.
 * **Multibodies grow expensive.** Everything that hangs from one body by such joints is one multibody, even if that body can't move, and its cost grows with the cube of its size. 60 pendulums need a hook each.
@@ -219,6 +221,17 @@ Rapier 0.36.1 was still the best choice when the stage began, in December 2026. 
   * soft bodies in 2D, in every step (`atan2`)
   * soft bodies in 3D that resist bending, such as balloons, when they are built and in every step (`acos`). The balloons in the studio leave that out.
 * **Soft bodies** count in the energy of a world with their motion and height, but not with what is stored in their bent and stretched parts.
+
+**What to know about the GPU:**
+
+* **When it pays.** From about 10,000 bodies in a 3D pile, or 30,000 in 2D, on the machine of our [benchmarks](benchmarks.md#bodies). With fewer, Rapier is faster.
+* **It can't take every scene.** Copying a world to the GPU first checks for everything that Nexus would leave out or change, and returns an error that names it: soft bodies, multibodies, kinematic bodies, sensors, damping, locked axes, continuous collision detection, joints between bodies that don't touch each other, meshes, height fields, and more. Compounds are split into their parts.
+* **Nothing bounces.** Nexus lets a contact begin a little before two bodies touch, and that contact takes the speed out again that bouncing gave. Free bodies with a bounciness of 0.5, 0.8 and 1 all stayed on the floor. Such colliders are refused.
+* **Free spin is ours.** Nexus leaves out that a free body's axis can change. Two passes of our own, before and after each step, do the same as on the CPU with `f32`. In two seconds the energy of a tumbling box was off by 0.005%, its angular momentum by 0.003%, and its direction by 0.0012 rad from the CPU's.
+* **How accurate it is.** `cargo test -p ferron-bodies --features dim2-gpu,dim3-gpu -- --nocapture` prints these on lavapipe. Falling for a second ends 0.02 mm off, sliding is within 0.03% of the formula, and rolling balls within 0.05% of it. A crash keeps momentum to 3e-7 m/s. A pile is as high as with Rapier within 1% after a second, when chance hasn't taken over yet. Pendulums on ordinary joints lose as much energy as with Rapier.
+* **Heavy loads sink in.** On a plate that carries 90 boxes, more contacts than groups, things end up 1.4 cm off in 3D and 3.3 cm in 2D. With Rapier it is less than 1 mm.
+* **Bodies never sleep,** so a pile at rest costs as much as one that moves.
+* **Joints without loss.** Nexus has multibodies too, whose contacts have a capacity of their own. *Candidate*, once that count can be read.
 
 Augmented Vertex Block Descent simulated 110,000 blocks in 9.8 ms per frame on an RTX 4090, 3.5 ms of it in the solver [6]. It loses energy over time, and forces need many iterations to travel through long chains. *Candidate* only if a scene is too much for both.
 
@@ -253,7 +266,7 @@ Each stage is finished, tested, benchmarked and usable in the studio before the 
 
 1. **Foundation.** See below.
 2. **Particles.** Particle life, flocking, Particle Lenia, springs.
-3. **Bodies.** Rapier (done), then Nexus.
+3. **Bodies.** Rapier and Nexus.
 4. **Gravity.** Accurate orbits, then galaxies.
 5. **Fluids.** Liquids, smoke, fire, airflow.
 6. **Materials.** Sand, snow, mud.
