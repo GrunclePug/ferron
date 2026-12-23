@@ -14,8 +14,8 @@ use crate::{GridError, GridSettings};
 ///
 /// * `grid_coord(grid, p)`: the cell that holds a position, counted along each axis.
 /// * `grid_cell(grid, coord)`: the number of that cell.
-/// * `grid_neighbour(grid, coord, k)`: the number of one of the `NEIGHBOURS` cells around it,
-///   itself included, or `NO_CELL` behind a wall.
+/// * `grid_range(grid, coord, k)`: the cells around it, itself included, as `RANGES` ranges of
+///   consecutive numbers, from `first` up to, but not including, `end`.
 /// * `grid_offset(grid, a, b)`: the way from one position to the nearest copy of another.
 pub const WGSL: &str = include_str!("shaders/grid.wgsl");
 

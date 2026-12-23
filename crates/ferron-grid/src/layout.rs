@@ -74,11 +74,12 @@ pub(crate) struct GridParams {
     lower: [f32; 4],
     size: [f32; 4],
     scale: [f32; 4],
+    inverse: [f32; 4],
     cells: [u32; 4],
     wrap: [u32; 4],
 }
 
-const _: () = assert!(size_of::<GridParams>() == 80);
+const _: () = assert!(size_of::<GridParams>() == 96);
 
 impl<D: Dim> GridSettings<D> {
     /// Check the settings and choose the cells.
@@ -91,6 +92,7 @@ impl<D: Dim> GridSettings<D> {
             lower: [0.0; 4],
             size: [1.0; 4],
             scale: [1.0; 4],
+            inverse: [1.0; 4],
             cells: [1; 4],
             wrap: [0; 4],
         };
@@ -109,6 +111,7 @@ impl<D: Dim> GridSettings<D> {
             let fit = 1.0 / (f64::from(radius) / f64::from(size) + ROUNDING);
             params.lower[axis] = lower;
             params.size[axis] = size;
+            params.inverse[axis] = 1.0 / size;
             // `fit` is at most 2^19.
             params.cells[axis] = (fit as u32).max(if wrap { 3 } else { 1 });
             params.wrap[axis] = u32::from(wrap);

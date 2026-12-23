@@ -1,15 +1,13 @@
 // Walking the grid from another shader. Needs the dimension prelude of ferron-gpu in front.
 
 struct GridParams {
-    lower: vec4<f32>,  // corner of the box with the smallest coordinates
-    size: vec4<f32>,   // length of each side of the box
-    scale: vec4<f32>,  // cells for each unit of length
-    cells: vec4<u32>,  // cells along each axis
-    wrap: vec4<u32>,   // 1 if the axis wraps around
+    lower: vec4<f32>,   // corner of the box with the smallest coordinates
+    size: vec4<f32>,    // length of each side of the box
+    scale: vec4<f32>,   // cells for each unit of length
+    inverse: vec4<f32>, // 1 / size
+    cells: vec4<u32>,   // cells along each axis
+    wrap: vec4<u32>,    // 1 if the axis wraps around
 }
-
-// What grid_neighbour returns behind a wall.
-const NO_CELL: u32 = 0xffffffffu;
 
 // The cell that holds position p, counted along each axis. Positions behind a wall belong to
 // the cell next to it.
@@ -36,25 +34,50 @@ fn grid_cell(g: GridParams, coord: UVec) -> u32 {
     return cell;
 }
 
-// The number of the neighbour k, from 0 to NEIGHBOURS - 1, of the cell at coord. The cell itself
-// is one of them. NO_CELL if there is a wall in between.
-fn grid_neighbour(g: GridParams, coord: UVec, k: u32) -> u32 {
-    var neighbour: UVec;
-    var rest = k;
-    for (var axis = 0u; axis < DIM; axis++) {
+// Cells next to each other in memory: from the number `first` up to, but not including, `end`.
+struct CellRange {
+    first: u32,
+    end: u32,
+}
+
+const RANGES: u32 = NEIGHBOURS / 3u * 2u;
+
+// All cells around the one at coord, itself included, in ranges numbered from 0 to RANGES - 1.
+// Some are empty.
+//
+// Cells are numbered along x first, so the three in a row are one range. Every second range is
+// for the cell on the other side of the box, if the row wraps around right there.
+fn grid_range(g: GridParams, coord: UVec, k: u32) -> CellRange {
+    let across = g.cells.x;
+    var first = max(coord.x, 1u) - 1u;
+    var end = min(coord.x + 2u, across);
+    if k % 2u == 1u {
+        if g.wrap.x == 0u || (coord.x > 0u && coord.x < across - 1u) {
+            return CellRange(0u, 0u);
+        }
+        first = select(0u, across - 1u, coord.x == 0u);
+        end = first + 1u;
+    }
+
+    var row = 0u;
+    var stride = across;
+    var rest = k / 2u;
+    for (var axis = 1u; axis < DIM; axis++) {
         let cells = g.cells[axis];
         // One too far, so that it can't go below 0.
-        let c = coord[axis] + rest % 3u;
+        var c = coord[axis] + rest % 3u;
         rest /= 3u;
         if g.wrap[axis] == 1u {
-            neighbour[axis] = (c + cells - 1u) % cells;
+            c = (c + cells - 1u) % cells;
         } else if c == 0u || c > cells {
-            return NO_CELL;
+            return CellRange(0u, 0u);
         } else {
-            neighbour[axis] = c - 1u;
+            c -= 1u;
         }
+        row += c * stride;
+        stride *= cells;
     }
-    return grid_cell(g, neighbour);
+    return CellRange(row + first, row + end);
 }
 
 // The way from a to b, or to the nearest copy of b if the box wraps around.
@@ -62,7 +85,7 @@ fn grid_offset(g: GridParams, a: Vec, b: Vec) -> Vec {
     var offset = b - a;
     for (var axis = 0u; axis < DIM; axis++) {
         if g.wrap[axis] == 1u {
-            offset[axis] -= round(offset[axis] / g.size[axis]) * g.size[axis];
+            offset[axis] -= round(offset[axis] * g.inverse[axis]) * g.size[axis];
         }
     }
     return offset;
