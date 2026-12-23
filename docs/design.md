@@ -119,7 +119,7 @@ Some simulations have no real-world counterpart. Particle life breaks Newton's t
 
 ### Repeatability
 
-* **CPU crates:** the same bytes on every machine. They use `libm` and avoid hash maps, clocks and platform maths functions. Clippy enforces this in our code. Rapier needs its `enhanced-determinism` feature for the same promise, so `ferron-bodies` turns it on.
+* **CPU crates:** the same bytes on every machine. They use `libm` and avoid hash maps, clocks and platform maths functions. Clippy enforces this in our code. Rapier needs its `enhanced-determinism` feature for the same promise, so `ferron-bodies` turns it on. Results recorded on a developer's machine are compared again on CI, which has another processor and C library.
 * **GPU crates:** the same bytes for the same adapter, driver and build. WGSL lets drivers reorder and fuse floating-point maths, so different GPUs agree only within a tolerance.
 
 Atomic counters hand out slots in whatever order threads arrive, and adding floats in a different order gives a different sum. Grid sorting therefore has to be stable, and lists built with atomics have to be put in order before they are summed.
@@ -157,7 +157,7 @@ Particles are sorted by grid cell, so neighbours sit next to each other in memor
 * **It submits its own work.** Its encoder can't wrap the caller's, so this backend has a `step` method that submits to the shared queue.
 * **Its repeatable mode is off by default** and has fixed capacities. We turn it on, size the capacities up front, and report an error if one overflows, because collisions would be lost.
 * **It can't take every shape.** Some Rapier shapes, such as height fields, aren't supported. Moving a scene over checks this first and returns an error.
-* **It needs special tools to build.** Its shaders are compiled with `cargo-gpu` and a pinned nightly Rust, which in turn builds a C++ library. A `make` target installs them, and CI does the same.
+* **It needs special tools to build.** Its shaders are compiled with `cargo-gpu` and a pinned nightly Rust, which in turn builds a C++ library. A `make` target installs them, and CI does the same. It also switches on `wgpu`'s default features in every build that includes it, which the `gpu` feature of `ferron-bodies` keeps out of other programs.
 
 Both engines ship 2D and 3D as separate packages, so `ferron-bodies` has `dim2`, `dim3` and `gpu` cargo features. All are on by default and can be combined freely.
 
