@@ -1,0 +1,36 @@
+# More personal space, then all the way down in the panel to the colours and the walls.
+2 cursor 545 313
+3 press left
+4 cursor 565 313
+5 release left
+6 dump
+7 cursor 480 300
+8 scroll -40
+14 cursor 350 300
+15 press left
+16 release left
+17 cursor 350 327
+18 press left
+19 release left
+20 dump
+
+# New rules in 3D.
+21 key KeyF
+22 key KeyN
+23 dump
+
+# The Vicsek model: back up in the panel, then the other kind of noise, and more of it. Its
+# steps take a 60th of a second.
+24 key KeyV
+25 cursor 480 300
+26 scroll 40
+32 cursor 488 285
+33 press left
+34 release left
+35 cursor 563 313
+36 press left
+37 cursor 583 313
+38 release left
+39 dump
+40 key KeyX
+42 key KeyN

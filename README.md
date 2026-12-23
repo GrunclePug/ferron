@@ -1,12 +1,16 @@
 # ferron
 
-Modular GPU physics engine in pure safe Rust, with an interactive studio. So far it simulates particle life in 2D and 3D, and light: a Solar System at exact `1:1` NASA scale or as an exaggerated Orrery, a verified rotating Kerr black hole, an optical sandbox, and continuous graded-index (GRIN) optics.
+Modular GPU physics engine in pure safe Rust, with an interactive studio. So far it simulates particle life and flocks in 2D and 3D, and light: a Solar System at exact `1:1` NASA scale or as an exaggerated Orrery, a verified rotating Kerr black hole, an optical sandbox, and continuous graded-index (GRIN) optics.
 
 ![Exaggerated Orrery Solar System with 5778K Sun, all 8 planets, moons, Rayleigh skies, and Saturn rings](docs/solar-system.png)
 
 ![Particle life in 2D, where 60,000 particles of six species form cells with rings around them](docs/particle-life.png)
 
 ![Particle life in 3D, with 40,000 particles in a cube](docs/particle-life-3d.png)
+
+![12,000 particles of three species in 3D, split into flocks that each fly together](docs/flock-3d.png)
+
+![The Vicsek model in 2D, where 60,000 particles coloured by direction move in dense bands](docs/vicsek.png)
 
 ![Binary star system with Red Dwarf and Blue Giant casting real dual-colored overlapping shadows behind Earth](docs/binary-stars.png)
 
@@ -26,11 +30,11 @@ Modular GPU physics engine in pure safe Rust, with an interactive studio. So far
 
 `ferron` is a modular GPU physics engine built on `wgpu` (Vulkan) and WGSL compute shaders, with no `unsafe` code. Each simulation is a library crate of its own, so a program can take only what it needs. The `ferron` binary puts them all in one studio with a headless command line. More kinds of physics are planned in 2D and 3D: see the [design](docs/design.md).
 
-* **ferron-core**: 2D and 3D types, and random numbers from a seed.
-* **ferron-gpu**: The GPU device that the simulations share, timing, reading results back, prefix sums, and sorting.
+* **ferron-core**: 2D and 3D types, and random numbers from a seed or for any step and particle.
+* **ferron-gpu**: The GPU device that the simulations share, timing, reading results back, random numbers, prefix sums, and sorting.
 * **ferron-view**: AgX tone mapping, light spectra to colours, drawing particles, and writing images.
 * **ferron-grid**: Finds which particles are near each other in 2D and 3D, the base for the particle simulations.
-* **ferron-particles**: Particle life: species of particles that attract, repel and chase each other.
+* **ferron-particles**: Particle life, where species attract, repel and chase each other, flocks, and the Vicsek model.
 * **ferron-blackhole**: Backward-traced 3D rotating Kerr black hole renderer verified against an independent Boyer-Lindquist CPU `f64` oracle.
 * **ferron-photons**: Real-time forward-in-time spectral (`380..780 nm`) photon engine for optical sandboxes with many light sources, continuous GRIN eikonal fields, and curved equatorial Ingoing Kerr-Schild spacetime.
 * **ferron-space**: True-ratio `f64` Keplerian Solar System with planet pictures, drawn by `ferron-photons`.
@@ -48,7 +52,8 @@ Modular GPU physics engine in pure safe Rust, with an interactive studio. So far
 * **Exact rotating Kerr geodesics (3D & 2D)**: Traces 3D Outgoing Kerr-Schild geodesics with a Page-Thorne (1974) accretion disk and 2D forward Ingoing Kerr-Schild photon wavefronts with Shapiro delay and frame-dragging asymmetry across `a in [-0.998, +0.998]`.
 * **High-FPS stochastic strided spectral splatting**: Accumulates strictly non-negative fixed-point CIE 1931 XYZ with unbiased strided arc-length splatting, smooth temporal EMA for animated orbits, and automatic idle convergence.
 * **Independent verification**: Tests GPU black hole outputs against a CPU `f64` Boyer-Lindquist DOPRI5 oracle, alongside unit tests for NASA radii/Kepler's Third Law/eclipse geometry, Fresnel/prism refraction, Planck/Rayleigh physics, GRIN lensing, and headless `lavapipe` determinism.
-* **Particle life in 2D and 3D**: Up to a million particles of 1 to 16 species, with rules you can change while it runs. A step with a million takes 0.6 ms in 2D and 1.6 ms in 3D on an RTX 4080 ([benchmarks](docs/benchmarks.md#particle-life)).
+* **Particle life in 2D and 3D**: Up to a million particles of 1 to 16 species, with rules you can change while it runs. A step with a million takes 0.6 ms in 2D and 1.7 ms in 3D on an RTX 4080 ([benchmarks](docs/benchmarks.md#particles)).
+* **Flocks and the Vicsek model in 2D and 3D**: Boids that keep apart, fly the same way and stay together, with a field of view, and the standard physics model of flocking, whose order matches [published values](docs/design.md#particles-ferron-particles).
 * **Fast neighbour search**: Sorts a million particles into a 2D or 3D grid in 0.07 ms on an RTX 4080 ([benchmarks](docs/benchmarks.md)), in boxes with walls or wrap-around, and is checked against brute force.
 * **Same input, same result**: `clippy.toml` bans hash maps, wall-clock reads and platform float functions in every crate, which use `libm` instead.
 * **Pure safe Rust**: Compiles with `unsafe_code = "forbid"`, embedded WGSL shaders, and no C/C++ build toolchain.
@@ -84,13 +89,15 @@ ferron photons view --scene prism
 ferron view --spin 0.95 --radius 22 --inclination 82
 ferron particles view --count 60000
 ferron particles view --scene life-3d --species 4 --seed 3
+ferron particles view --scene flock-3d --count 12000
+ferron particles view --scene vicsek-2d
 ```
 
 Tabs & built-in presets:
 
 * **Space**: `Solar System` (`Orrery` & `Real (1:1)`, `4`), `Black Hole 3D` (`0`), `Kerr Beam` (`9`), `Kerr Pulsar`
 * **Sandbox**: `Prism` (`1`, default), `Cavity` (`2`), `Lens` (`3`), `Multi-Lab` (`5`), `Luneburg` (`6`), `Optical BH` (`7`), `Mirage` (`8`)
-* **Particles**: `Life 2D` (`L`, default), `Life 3D` (`K`)
+* **Particles**: `Life 2D` (`L`, default), `Life 3D` (`K`), `Flock 2D` (`B`), `Flock 3D` (`F`), `Vicsek 2D` (`V`), `Vicsek 3D` (`X`)
 
 ### Headless Rendering, Benchmarks & Verification
 
@@ -125,7 +132,8 @@ ferron --software view --width 640 --height 400 --headless out/ --frames 4
 | Scroll wheel | Seamless zoom across 6+ orders of magnitude (Solar System), adjust camera field of view, or zoom in on the particles |
 | `M` | Toggle Steady accumulation vs Wavefront pulse mode |
 | `Space` | Fire synchronized photon wavefront pulse (Wavefront mode), or pause / resume the particles |
-| `N` / `C` | New rules for the particles / scatter them again |
+| `L` / `K` / `B` / `F` / `V` / `X` | Switch to a particle preset |
+| `N` / `C` | New rules or noise for the particles / scatter them again |
 | `[` / `]` | Halve / double Solar System time warp, or decrease / increase Kerr spin `a` / dispersion scale |
 | `Q` / `E` | Rotate selected object or emitter angle |
 | `Delete` / `Backspace` | Delete selected object or extra emitter |
@@ -154,17 +162,23 @@ ferron --software view --width 640 --height 400 --headless out/ --frames 4
 | `--frames` | `8` | With `--headless`: studio frames to step before capturing |
 | `--input` | unset | With `--headless`: script of keys and pointer actions to play back |
 
-### Configuration (Particle Life)
+### Configuration (Particles)
 
-The box is 1.6 x 1 in 2D and 1 x 1 x 1 in 3D. `ferron particles view` also takes `--headless`, `--frames` and `--input` from the table above.
+The box is 1.6 x 1 in 2D and 1 x 1 x 1 in 3D. `ferron particles view` also takes `--headless`, `--frames` and `--input` from the table above. The other flags are for the scene it opens with. The rest start with their defaults.
 
 | Flag | Default | Description |
 | --- | --- | --- |
-| `--scene` | `life-2d` | `life-2d` or `life-3d` |
-| `--count` | `20000` | How many particles, up to `1000000` |
-| `--species` | `6` | How many species, up to `16` |
-| `--radius` | `0.03` (2D), `0.09` (3D) | How far particles notice each other, `0.002` to `0.3`. The default shrinks for more than `20000` particles, and the maximum for very many |
-| `--seed` | `8` | Chooses the rules and where the particles start |
+| `--scene` | `life-2d` | `life-2d`, `life-3d`, `flock-2d`, `flock-3d`, `vicsek-2d` or `vicsek-3d` |
+| `--count` | see below | How many particles, up to `1000000` |
+| `--species` | see below | How many species, up to `16`. The Vicsek model only has one |
+| `--radius` | see below | How far particles notice each other, `0.001` to `0.3`. The default shrinks when there are more particles, and the maximum when there are very many |
+| `--seed` | see below | Chooses where the particles start, the rules of particle life, and the noise of the Vicsek model |
+
+| Scenes | Count | Species | Radius | Seed |
+| --- | --- | --- | --- | --- |
+| `life-2d`, `life-3d` | `20000` | `6` | `0.03`, `0.09` | `8` |
+| `flock-2d`, `flock-3d` | `4000`, `8000` | `3` | `0.05`, `0.1` | `1` |
+| `vicsek-2d`, `vicsek-3d` | `32000` | `1` | `0.01`, `0.025` | `1` |
 
 ## Using the Crates
 
