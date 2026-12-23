@@ -98,6 +98,35 @@ lavapipe (Mesa 26.3.2) on a Ryzen 9 5950X, with `ARGS=--software`:
 | Springs | 2D | 10,000 | 0.797 | 0.771 |
 | Springs | 3D | 10,000 | 1.104 | 1.070 |
 
+## Bodies
+
+One step of `ferron-bodies` of 1/60 s, once things have fallen for two seconds. Nothing is allowed to sleep. A pyramid is one wall of boxes. A pile is made of boxes, balls and capsules between walls. Chains have ten links each, held by joints, and the table counts links. Blocks of jelly have 100 particles in 2D and 125 in 3D, and the table counts blocks.
+
+`make bodies-bench`, 23 December 2026, version 0.13.0, on a Ryzen 9 5950X (16 cores, 32 threads), while another program used four to five of the cores:
+
+| Scene |  | Things | 1 thread (ms) | 4 threads (ms) | 8 threads (ms) | 16 threads (ms) | 32 threads (ms) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Pyramid | 2D | 1,035 | 0.72 | 0.57 | 0.62 | 0.69 | 1.27 |
+| Pyramid | 2D | 10,011 | 14.01 | 6.12 | 5.05 | 5.18 | 6.87 |
+| Pile | 2D | 1,000 | 0.67 | 0.53 | 0.54 | 0.72 | 1.35 |
+| Pile | 2D | 10,000 | 16.02 | 7.04 | 5.49 | 5.52 | 7.10 |
+| Chains | 2D | 1,000 | 1.54 | 0.96 | 1.19 | 1.43 | 2.41 |
+| Chains | 2D | 10,000 | 50.05 | 19.58 | 19.15 | 17.09 | 20.01 |
+| Jelly | 2D | 10 | 1.32 | 0.86 | 1.40 | 1.81 | 2.66 |
+| Jelly | 2D | 100 | 19.61 | 7.69 | 7.09 | 7.88 | 13.93 |
+| Pyramid | 3D | 1,035 | 2.02 | 1.10 | 0.89 | 0.93 | 1.49 |
+| Pyramid | 3D | 10,011 | 35.73 | 13.04 | 10.50 | 9.79 | 12.85 |
+| Pile | 3D | 1,000 | 2.68 | 1.41 | 1.24 | 1.51 | 2.13 |
+| Pile | 3D | 10,000 | 58.18 | 18.01 | 13.90 | 12.40 | 16.85 |
+| Chains | 3D | 1,000 | 3.76 | 1.89 | 1.79 | 2.08 | 2.94 |
+| Chains | 3D | 10,000 | 60.74 | 23.39 | 18.85 | 18.57 | 23.00 |
+| Jelly | 3D | 10 | 1.21 | 1.33 | 2.55 | 3.21 | 3.44 |
+| Jelly | 3D | 100 | 97.37 | 36.35 | 28.60 | 28.39 | 40.83 |
+
+More than 8 threads rarely help, and Rapier's default, one for each of the 32, is slower than 8 in all of these scenes. The studio takes 8 at most. Results are the same with any number.
+
+`enhanced-determinism` costs nothing here. A program that only steps a solid 3D pyramid of 9,455 boxes, with Rapier 0.36.1 and one of its features at a time, took 73 ms for a step without any, 69 ms with `enhanced-determinism`, and 88 ms with `simd8`, which can't be combined with it. With `parallel` it took 21 ms, and 22 ms with `enhanced-determinism` as well.
+
 ## Counting sort against radix sort
 
 Why `ferron-grid` uses a counting sort. Both sorts were stable and gave the same buffers. The radix sort took 8 bits at a time, which was as fast as 4 bits or faster in most cases. The last column compares building and searching together: below zero, the counting sort is faster. Its time includes finding the cell of each particle, which the radix sort was given for free.
