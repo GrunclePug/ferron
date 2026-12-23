@@ -199,17 +199,20 @@ fn state_dump(app: &StudioApp, frames: u32, stats: &UiStats) -> String {
     let _ = writeln!(s, "mode: {} [{}]", app.mode.display_name(), app.mode.slug());
     let _ = writeln!(s, "show_ui: {}", app.show_ui);
     let _ = writeln!(s, "show_inspector: {}", app.show_inspector);
-    let _ = writeln!(s, "selection: {:?}", app.selection);
-    let _ = writeln!(s, "camera: {:?}", app.camera);
-    let _ = writeln!(s, "bh_params: {:?}", app.bh_params);
-    let _ = writeln!(s, "bh_settings: {:?}", app.bh_settings);
-    let _ = writeln!(s, "bh_full_res: {}", app.bh_full_res);
-    let _ = writeln!(s, "photon_settings: {:?}", app.photon_settings);
-    let _ = writeln!(s, "photon_accum_frames: {accum_frames}");
-    if app.mode == StudioMode::Space {
-        dump_solar(&mut s, app);
+    if app.mode == StudioMode::BlackHole3D {
+        let _ = writeln!(s, "camera: {:?}", app.camera);
+        let _ = writeln!(s, "params: {:?}", app.bh_params);
+        let _ = writeln!(s, "settings: {:?}", app.bh_settings);
+        let _ = writeln!(s, "full_res: {}", app.bh_full_res);
     } else {
-        dump_scene(&mut s, &app.photon_scene);
+        let _ = writeln!(s, "photon_settings: {:?}", app.photon_settings);
+        let _ = writeln!(s, "photon_accum_frames: {accum_frames}");
+        if app.mode == StudioMode::Space {
+            dump_solar(&mut s, app);
+        } else {
+            let _ = writeln!(s, "selection: {:?}", app.selection);
+            dump_scene(&mut s, &app.photon_scene);
+        }
     }
     let _ = writeln!(
         s,

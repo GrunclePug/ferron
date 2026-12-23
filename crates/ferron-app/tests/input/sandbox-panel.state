@@ -3,13 +3,9 @@ size: 640x400
 mode: Photon Sandbox [sandbox]
 show_ui: true
 show_inspector: true
-selection: Emitter(2)
-camera: Camera { radius: 32.0, inclination: 1.4311699866353502, azimuth: 0.0, vfov: 0.7853981633974483 }
-bh_params: KerrParams { spin: 0.95, disk_outer: 16.0, r_escape: 1000.0 }
-bh_settings: RenderSettings { eta_near: 0.008, eta_far: 0.075, max_steps: 2048, disk_enabled: true, disk_peak_temp_k: 5500.0, exposure: 1.8, sky_intensity: 0.35, debug_view: Beauty }
-bh_full_res: true
 photon_settings: PhotonSettings { num_photons: 1000, substeps: 4, dt_substep: 0.08, mode: Accumulate, pulse_decay: 0.87, pulse_period_frames: 110, exposure: 1.0, seed: 42, interactive_drag: true }
 photon_accum_frames: 2
+selection: Emitter(2)
 scene: sandbox
 scene_view: center=[0.0, 0.0] half_height=5.4
 scene_counts: emitters=3 elements=3 segments=4 circles=2
@@ -26,13 +22,9 @@ size: 640x400
 mode: Photon Sandbox [sandbox]
 show_ui: true
 show_inspector: true
-selection: Emitter(0)
-camera: Camera { radius: 32.0, inclination: 1.4311699866353502, azimuth: 0.0, vfov: 0.7853981633974483 }
-bh_params: KerrParams { spin: 0.95, disk_outer: 16.0, r_escape: 1000.0 }
-bh_settings: RenderSettings { eta_near: 0.008, eta_far: 0.075, max_steps: 2048, disk_enabled: true, disk_peak_temp_k: 5500.0, exposure: 1.8, sky_intensity: 0.35, debug_view: Beauty }
-bh_full_res: true
 photon_settings: PhotonSettings { num_photons: 1000, substeps: 4, dt_substep: 0.08, mode: Accumulate, pulse_decay: 0.87, pulse_period_frames: 110, exposure: 1.0, seed: 42, interactive_drag: true }
 photon_accum_frames: 2
+selection: Emitter(0)
 scene: sandbox
 scene_view: center=[0.0, 0.0] half_height=5.4
 scene_counts: emitters=2 elements=3 segments=4 circles=2
@@ -48,13 +40,9 @@ size: 640x400
 mode: Luneburg Lens [luneburg]
 show_ui: true
 show_inspector: true
-selection: Emitter(0)
-camera: Camera { radius: 32.0, inclination: 1.4311699866353502, azimuth: 0.0, vfov: 0.7853981633974483 }
-bh_params: KerrParams { spin: 0.95, disk_outer: 16.0, r_escape: 1000.0 }
-bh_settings: RenderSettings { eta_near: 0.008, eta_far: 0.075, max_steps: 2048, disk_enabled: true, disk_peak_temp_k: 5500.0, exposure: 1.8, sky_intensity: 0.35, debug_view: Beauty }
-bh_full_res: true
 photon_settings: PhotonSettings { num_photons: 1000, substeps: 4, dt_substep: 0.08, mode: Accumulate, pulse_decay: 0.87, pulse_period_frames: 110, exposure: 1.0, seed: 42, interactive_drag: true }
 photon_accum_frames: 2
+selection: Emitter(0)
 scene: luneburg
 scene_view: center=[0.8, 0.0] half_height=5.0
 scene_counts: emitters=1 elements=0 segments=0 circles=0
@@ -66,13 +54,9 @@ size: 640x400
 mode: Luneburg Lens [luneburg]
 show_ui: true
 show_inspector: true
-selection: Emitter(0)
-camera: Camera { radius: 32.0, inclination: 1.4311699866353502, azimuth: 0.0, vfov: 0.7853981633974483 }
-bh_params: KerrParams { spin: 0.95, disk_outer: 16.0, r_escape: 1000.0 }
-bh_settings: RenderSettings { eta_near: 0.008, eta_far: 0.075, max_steps: 2048, disk_enabled: true, disk_peak_temp_k: 5500.0, exposure: 1.8, sky_intensity: 0.35, debug_view: Beauty }
-bh_full_res: true
 photon_settings: PhotonSettings { num_photons: 1000, substeps: 4, dt_substep: 0.08, mode: Accumulate, pulse_decay: 0.87, pulse_period_frames: 110, exposure: 1.0, seed: 42, interactive_drag: false }
 photon_accum_frames: 2
+selection: Emitter(0)
 scene: luneburg
 scene_view: center=[0.8, 0.0] half_height=5.0
 scene_counts: emitters=1 elements=0 segments=0 circles=0
