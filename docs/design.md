@@ -20,7 +20,7 @@ Not goals: a general game engine, engineering certification, or one framework th
 | --- | --- | --- | --- |
 | `ferron-core` | 2D and 3D types, random numbers. No GPU code | CPU | both |
 | `ferron-gpu` | GPU device, timing, buffer helpers, shader assembly, random numbers, prefix sum and sort | GPU | n/a |
-| `ferron-view` | Colour science, tone mapping, point drawing, PNG output | both | both |
+| `ferron-view` | Colour science, tone mapping, drawing points and solid shapes, PNG output | both | both |
 | `ferron-grid` | Finds which particles are near each other | GPU | both |
 | `ferron-particles` | Particle life, flocking, Particle Lenia, springs | GPU | both |
 | `ferron-bodies` | Rigid and soft bodies, joints, contacts | CPU, then GPU | both |
@@ -121,7 +121,7 @@ Some simulations have no real-world counterpart. Particle life, boids and Partic
 
 ### Repeatability
 
-* **CPU crates:** the same bytes on every machine. They use `libm` and avoid hash maps, clocks and platform maths functions. Clippy enforces this in our code. Rapier needs its `enhanced-determinism` feature for the same promise, so `ferron-bodies` turns it on and gives up Rapier's 8-lane SIMD. The promise covers processors with standard floating point, and scenes whose bodies are added and removed in the same order. Results recorded on a developer's machine are compared again on CI, which has another processor and C library.
+* **CPU crates:** the same bytes on every machine. They use `libm` and avoid hash maps, clocks and platform maths functions. Clippy enforces this in our code. Rapier needs its `enhanced-determinism` feature for the same promise, so `ferron-bodies` turns it on. That rules out Rapier's 8-lane SIMD, which [would not have been faster](benchmarks.md#bodies). The promise covers processors with standard floating point, and scenes whose bodies are added and removed in the same order. Results recorded on a developer's machine are compared again on CI, which has another processor and C library.
 * **GPU crates:** the same bytes for the same adapter, driver and build. WGSL lets drivers reorder and fuse floating-point maths, so different GPUs agree only within a tolerance.
 
 Atomic counters hand out slots in whatever order threads arrive, and adding floats in a different order gives a different sum. Grid sorting therefore has to be stable, and lists built with atomics have to be put in order before they are summed.
@@ -184,7 +184,36 @@ Particles are sorted by grid cell, so neighbours sit next to each other in memor
 
 Both engines ship 2D and 3D as separate packages, so `ferron-bodies` has `dim2`, `dim3` and `gpu` cargo features. They can be combined freely. `dim2` and `dim3` are on by default. `gpu` is off, so other programs never need Nexus's build tools, and the studio turns it on.
 
-Rapier's types are used directly instead of being wrapped. `ferron-bodies` adds what neither has: moving a scene between the two, exposing buffers, and the hooks for coupling.
+Rapier's types are used directly instead of being wrapped. `ferron-bodies` adds what neither has: free spin that keeps its energy, the energy and momentum of a whole world, moving a scene between the two, exposing buffers, and the hooks for coupling. The last three come with Nexus and with stage 9.
+
+Rapier 0.36.1 was still the best choice when the stage began, in December 2026. No newer solver came with an independent comparison of accuracy.
+
+**Free spin.** A body that isn't round changes its axis while it spins, even if nothing touches it. Rapier takes one simple step for that, and a tumbling rod lost 37% of its energy in ten seconds. `ferron_bodies::dim3::step` works out the free part of the motion itself, in `f64` and in small steps, and leaves what contacts, joints and forces add to Rapier. Bodies in a multibody are left to Rapier entirely.
+
+**How accurate it is.** `cargo test -p ferron-bodies -- --nocapture` prints these, with steps of 1/60 s, each of them four small steps for Rapier:
+
+| What happens | Compared with | Off by |
+| --- | --- | --- |
+| Something falls for a second | the formula for steps of this length | 0.008 mm |
+| A box slides down a slope | `g (sin a - f cos a)` | 0.002% |
+| A ball rolls down a slope | the formula with its inertia | 0.3% |
+| Two balls collide head on | the formula for their masses and bounciness | below 1e-5 |
+| A ball bounces | its speed times its bounciness | below 1e-5 |
+| A pendulum in a multibody swings, from 0.1 to 2.8 rad | the exact period, an elliptic integral | 0.002% |
+| A long top wobbles freely | `L / I` | 0.0005% |
+| A flat box turns over again and again (the tennis racket effect) | the exact period, an elliptic integral | 0.04% |
+| A spinning top goes around on its tip | the exact rate for a steady top | 1.8%, or 0.5% with steps a quarter as long |
+| 100 bodies crash into each other | the momentum before | below 1e-6 m/s |
+| The same | the angular momentum before | 2% |
+
+**What to know about it:**
+
+* **Joints.** An ordinary joint is a constraint that gets corrected in every small step, which costs energy. A pendulum that starts at 1.5 rad keeps 56% of its energy for half a minute, 84% with steps a quarter as long, and 95% with a sixteenth. In a multibody the joint can't come apart, and it keeps its energy within 2%. Rapier slows multibodies down unless their damping is set to zero.
+* **Multibodies grow expensive.** Everything that hangs from one body by such joints is one multibody, even if that body can't move, and its cost grows with the cube of its size. 60 pendulums need a hook each.
+* **Bounces happen once in a whole step,** however many small ones it has. For a ball that must not sink into the floor, shorten `dt` and not the small steps.
+* **Several hits at once** are solved together, which isn't how a Newton's cradle works. There the balls hang a few millimetres apart, and steps are so short that each has one hit.
+* **Stacks give a little.** The top of 20 boxes of 1 m ends up about 0.1 m too low. They come to rest.
+* **Soft bodies** count in the energy of a world with their motion and height, but not with what is stored in their bent and stretched parts.
 
 Augmented Vertex Block Descent simulated 110,000 blocks in 9.8 ms per frame on an RTX 4090, 3.5 ms of it in the solver [6]. It loses energy over time, and forces need many iterations to travel through long chains. *Candidate* only if a scene is too much for both.
 
@@ -219,7 +248,7 @@ Each stage is finished, tested, benchmarked and usable in the studio before the 
 
 1. **Foundation.** See below.
 2. **Particles.** Particle life, flocking, Particle Lenia, springs.
-3. **Bodies.** Rapier, then Nexus.
+3. **Bodies.** Rapier (done), then Nexus.
 4. **Gravity.** Accurate orbits, then galaxies.
 5. **Fluids.** Liquids, smoke, fire, airflow.
 6. **Materials.** Sand, snow, mud.

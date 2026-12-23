@@ -1,8 +1,16 @@
 # ferron
 
-Modular GPU physics engine in pure safe Rust, with an interactive studio. So far it simulates particle life, flocks, jelly and cloth in 2D and 3D, and light: a Solar System at exact `1:1` NASA scale or as an exaggerated Orrery, a verified rotating Kerr black hole, an optical sandbox, and continuous graded-index (GRIN) optics.
+Modular physics engine in pure safe Rust, with an interactive studio. So far it simulates rigid and soft bodies, particle life, flocks, jelly and cloth in 2D and 3D, and light: a Solar System at exact `1:1` NASA scale or as an exaggerated Orrery, a verified rotating Kerr black hole, an optical sandbox, and continuous graded-index (GRIN) optics.
 
 ![Exaggerated Orrery Solar System with 5778K Sun, all 8 planets, moons, Rayleigh skies, and Saturn rings](docs/solar-system.png)
+
+![A wrecking ball on a chain that breaks through a brick wall in 3D](docs/wrecking-ball.png)
+
+![1,500 boxes, balls, cones, stones and jacks in 3D that fell into a pile](docs/pile-3d.png)
+
+![Soft and hard cubes and balloons in a cloth between four posts](docs/soft-bodies.png)
+
+![60 double pendulums in 2D that started almost the same and end up all over the place](docs/pendulums.png)
 
 ![Particle life in 2D, where 60,000 particles of six species form cells with rings around them](docs/particle-life.png)
 
@@ -34,13 +42,14 @@ Modular GPU physics engine in pure safe Rust, with an interactive studio. So far
 
 ## Overview
 
-`ferron` is a modular GPU physics engine built on `wgpu` (Vulkan) and WGSL compute shaders, with no `unsafe` code. Each simulation is a library crate of its own, so a program can take only what it needs. The `ferron` binary puts them all in one studio with a headless command line. More kinds of physics are planned in 2D and 3D: see the [design](docs/design.md).
+`ferron` is a modular physics engine with no `unsafe` code. Most of it runs on the GPU, with `wgpu` (Vulkan) and WGSL compute shaders. Bodies run on the CPU, with [Rapier](https://rapier.rs). Each simulation is a library crate of its own, so a program can take only what it needs. The `ferron` binary puts them all in one studio with a headless command line. More kinds of physics are planned in 2D and 3D: see the [design](docs/design.md).
 
 * **ferron-core**: 2D and 3D types, and random numbers from a seed or for any step and particle.
 * **ferron-gpu**: The GPU device that the simulations share, timing, reading results back, random numbers, prefix sums, and sorting.
-* **ferron-view**: AgX tone mapping, light spectra to colours, drawing particles, and writing images.
+* **ferron-view**: AgX tone mapping, light spectra to colours, drawing particles and solid shapes, and writing images.
 * **ferron-grid**: Finds which particles are near each other in 2D and 3D, the base for the particle simulations.
 * **ferron-particles**: Particle life, where species attract, repel and chase each other, flocks, the Vicsek model, Particle Lenia, and springs for jelly, cloth and ropes.
+* **ferron-bodies**: Rigid and soft bodies, joints and contacts. Uses Rapier, and adds free spin that keeps its energy, and the energy and momentum of a whole world.
 * **ferron-blackhole**: Backward-traced 3D rotating Kerr black hole renderer verified against an independent Boyer-Lindquist CPU `f64` oracle.
 * **ferron-photons**: Real-time forward-in-time spectral (`380..780 nm`) photon engine for optical sandboxes with many light sources, continuous GRIN eikonal fields, and curved equatorial Ingoing Kerr-Schild spacetime.
 * **ferron-space**: True-ratio `f64` Keplerian Solar System with planet pictures, drawn by `ferron-photons`.
@@ -62,6 +71,7 @@ Modular GPU physics engine in pure safe Rust, with an interactive studio. So far
 * **Flocks and the Vicsek model in 2D and 3D**: Boids that keep apart, fly the same way and stay together, with a field of view, and the standard physics model of flocking, whose order matches [published values](docs/design.md#particles-ferron-particles).
 * **Jelly and cloth in 2D and 3D**: Soft things made of particles and springs that you can grab, throw and tear. Swings, sound waves and hanging chains [match their formulas](docs/design.md#particles-ferron-particles), and a step with a million particles takes 0.9 ms in 3D.
 * **Particle Lenia in 2D and 3D**: Artificial life in which particles gather into cells and rings that turn, crawl and divide.
+* **Rigid and soft bodies in 2D and 3D**: Piles, chains, bridges, ragdolls, cloth and balloons that you can grab and throw things at. A step with 10,000 bodies in a pile takes 14 ms in 3D and 5.5 ms in 2D on a Ryzen 9 5950X ([benchmarks](docs/benchmarks.md#bodies)). Sliding, rolling, bouncing, swinging and spinning [match their formulas](docs/design.md#bodies-ferron-bodies), and a pile falls the same way to the last bit with any number of threads.
 * **Fast neighbour search**: Sorts a million particles into a 2D or 3D grid in 0.07 ms on an RTX 4080 ([benchmarks](docs/benchmarks.md)), in boxes with walls or wrap-around, and is checked against brute force.
 * **Same input, same result**: `clippy.toml` bans hash maps, wall-clock reads and platform float functions in every crate, which use `libm` instead.
 * **Pure safe Rust**: Compiles with `unsafe_code = "forbid"`, embedded WGSL shaders, and no C/C++ build toolchain.
@@ -87,7 +97,7 @@ sudo make install
 
 ### Unified Interactive Studio
 
-Launch the unified studio — it opens in the **Space** tab on the exaggerated **Orrery** Solar System view, with a minimal three-tab top bar (**Space**, **Sandbox**, defaulting to **Prism**, and **Particles**) and presets inside each tab's controls panel:
+Launch the unified studio — it opens in the **Space** tab on the exaggerated **Orrery** Solar System view, with a minimal four-tab top bar (**Space**, **Sandbox**, defaulting to **Prism**, **Particles** and **Bodies**) and presets inside each tab's controls panel:
 
 ```sh
 ferron
@@ -102,6 +112,9 @@ ferron particles view --scene vicsek-2d
 ferron particles view --scene lenia-2d --count 9000
 ferron particles view --scene jelly-3d --species 12
 ferron particles view --scene cloth-3d
+ferron bodies view --scene wrecking-3d
+ferron bodies view --scene pile-3d --count 1500
+ferron bodies view --scene pendulums-2d
 ```
 
 Tabs & built-in presets:
@@ -109,6 +122,7 @@ Tabs & built-in presets:
 * **Space**: `Solar System` (`Orrery` & `Real (1:1)`, `4`), `Black Hole 3D` (`0`), `Kerr Beam` (`9`), `Kerr Pulsar`
 * **Sandbox**: `Prism` (`1`, default), `Cavity` (`2`), `Lens` (`3`), `Multi-Lab` (`5`), `Luneburg` (`6`), `Optical BH` (`7`), `Mirage` (`8`)
 * **Particles**: `Life 2D` (`L`, default), `Life 3D` (`K`), `Flock 2D` (`B`), `Flock 3D` (`F`), `Vicsek 2D` (`V`), `Vicsek 3D` (`X`), `Lenia 2D` (`U`), `Lenia 3D` (`I`), `Jelly 2D` (`J`), `Jelly 3D` (`G`), `Cloth 2D` (`T`), `Cloth 3D` (`Y`)
+* **Bodies**: `Pyramid 2D` (default), `Pile 2D`, `Bridge 2D`, `Soft 2D`, `Cradle`, `Pendulums`, `Pyramid 3D`, `Pile 3D`, `Bridge 3D`, `Soft 3D`, `Wrecking Ball`, `Ragdolls`, `Free Spin`
 
 ### Headless Rendering, Benchmarks & Verification
 
@@ -136,15 +150,16 @@ ferron --software view --width 640 --height 400 --headless out/ --frames 4
 | --- | --- |
 | `0` / `1`-`9` | Switch named mode (`0` = Kerr Black Hole 3D, `1`-`9` = forward photon presets) |
 | `H` / `Tab` | Toggle minimal floating HUD visibility |
-| `P` | Pause / resume the orbital clock (Solar System) or the particles |
-| Left click / drag | Focus clicked body or pan (Solar System), orbit (3D Black Hole), drag emitter / optical element, or pan / orbit the particles |
+| `P` | Pause / resume the orbital clock (Solar System), the particles or the bodies |
+| Left click / drag | Focus clicked body or pan (Solar System), orbit (3D Black Hole), drag emitter / optical element, or pan / orbit the particles and bodies |
 | `Shift` + Left drag | Rotate selected optical element |
-| Right drag | Aim active photon emitter beam angle, or grab jelly and cloth |
-| Scroll wheel | Seamless zoom across 6+ orders of magnitude (Solar System), adjust camera field of view, or zoom in on the particles |
+| Right drag | Aim active photon emitter beam angle, or grab jelly, cloth and bodies |
+| Scroll wheel | Seamless zoom across 6+ orders of magnitude (Solar System), adjust camera field of view, or zoom in on the particles and bodies |
 | `M` | Toggle Steady accumulation vs Wavefront pulse mode |
-| `Space` | Fire synchronized photon wavefront pulse (Wavefront mode), or pause / resume the particles |
+| `Space` | Fire synchronized photon wavefront pulse (Wavefront mode), or pause / resume the particles or bodies |
 | `L` / `K` / `B` / `F` / `V` / `X` / `U` / `I` / `J` / `G` / `T` / `Y` | Switch to a particle preset |
-| `N` / `C` | New rules, noise or shapes for the particles / start them over |
+| `N` / `C` | New rules, noise or shapes for the particles, or a new start for the bodies / start over |
+| `W` | Throw a heavy ball at the bodies under the pointer |
 | `[` / `]` | Halve / double Solar System time warp, or decrease / increase Kerr spin `a` / dispersion scale |
 | `Q` / `E` | Rotate selected object or emitter angle |
 | `Delete` / `Backspace` | Delete selected object or extra emitter |
@@ -194,6 +209,28 @@ The box is 1.6 x 1 in 2D and 1 x 1 x 1 in 3D. `ferron particles view` also takes
 | `jelly-2d`, `jelly-3d` | `6000`, `12000` | `6` | | `1` |
 | `cloth-2d`, `cloth-3d` | `3000`, `14000` | `4` | | `1` |
 
+### Configuration (Bodies)
+
+`ferron bodies view` also takes `--headless`, `--frames` and `--input` from the first table. The other flags are for the scene it opens with. Gravity, friction, bounciness and the length of a step are in the controls panel.
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--scene` | `pyramid-2d` | `pyramid-2d`, `pile-2d`, `bridge-2d`, `soft-2d`, `cradle-2d`, `pendulums-2d`, `pyramid-3d`, `pile-3d`, `bridge-3d`, `soft-3d`, `wrecking-3d`, `ragdolls-3d` or `spin-3d` |
+| `--count` | see below | How many things there are. Each scene has a maximum. If a step takes too long, they move in slow motion |
+| `--seed` | `1` | Chooses shapes, colours and where things start |
+
+| Scenes | Count | Most |
+| --- | --- | --- |
+| `pyramid-2d`, `pyramid-3d` | `210`, `385` | `5000`, `10000` |
+| `pile-2d`, `pile-3d` | `400`, `500` | `5000`, `10000` |
+| `bridge-2d`, `bridge-3d` | `60` | `1000` |
+| `soft-2d`, `soft-3d` | `24` | `300`, `200` |
+| `cradle-2d` | `5` | `12` |
+| `pendulums-2d` | `60` | `500` |
+| `wrecking-3d` | `300` | `5000` |
+| `ragdolls-3d` | `24` | `400` |
+| `spin-3d` | `12` | `400` |
+
 ## Using the Crates
 
 A program that already has a `wgpu` device can run the simulations on it. Each GPU crate publishes the limits it needs, and draws into your command encoder and texture:
@@ -214,6 +251,22 @@ photons.encode_frame(&gpu, &mut encoder, &view, &prism, &PhotonSettings::default
 
 `GpuContext::new_headless` creates a device instead, for programs without one.
 
+Bodies need no GPU. `ferron-bodies` gives you Rapier's own types, once for 2D and once for 3D, and the features `dim2` and `dim3` choose which of them get built:
+
+```rust
+use ferron_bodies::dim3::rapier::prelude::*;
+use ferron_bodies::dim3::{Totals, step};
+
+let mut world = PhysicsWorld::new();
+world.insert_collider(ColliderBuilder::cuboid(10.0, 0.1, 10.0), None);
+let body = RigidBodyBuilder::dynamic().translation(Vector::new(0.0, 5.0, 0.0));
+let (ball, _) = world.insert(body, ColliderBuilder::ball(0.5));
+for _ in 0..60 {
+    step(&mut world);
+}
+println!("at {}, energy {}", world.bodies[ball].translation(), Totals::of(&world).energy());
+```
+
 ## Development
 
 ```sh
@@ -224,7 +277,7 @@ make fmt
 make fmt-check
 make ci
 make build
-make bench      # every benchmark: blackhole-bench, photons-bench, grid-bench and particles-bench
+make bench      # every benchmark: blackhole-bench, photons-bench, grid-bench, particles-bench and bodies-bench
 make render
 make golden     # rewrite the reference images and studio states after an intended change
 make clean
