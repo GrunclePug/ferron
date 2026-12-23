@@ -22,7 +22,7 @@ Not goals: a general game engine, engineering certification, or one framework th
 | `ferron-gpu` | GPU device, timing, buffer helpers, shader assembly, random numbers, prefix sum and sort | GPU | n/a |
 | `ferron-view` | Colour science, tone mapping, point drawing, PNG output | both | both |
 | `ferron-grid` | Finds which particles are near each other | GPU | both |
-| `ferron-particles` | Particle life, flocking, springs | GPU | both |
+| `ferron-particles` | Particle life, flocking, Particle Lenia, springs | GPU | both |
 | `ferron-bodies` | Rigid and soft bodies, joints, contacts | CPU, then GPU | both |
 | `ferron-gravity` | Orbits and N-body gravity | CPU `f64`, then GPU | both |
 | `ferron-fluids` | Liquids, smoke, fire, airflow | GPU | both |
@@ -111,7 +111,7 @@ Each method ships with the tests that apply to it:
 4. **Convergence.** Halving the time step or cell size reduces the error by the amount the method promises.
 5. **Repeatability.** Two runs give the same bytes.
 
-Some simulations have no real-world counterpart. Particle life and boids break Newton's third law on purpose, so energy and momentum aren't conserved. They get tests 1 and 5, plus a check that halving the time step converges to the same path over a short run. The documentation of each crate says what is physical and what isn't.
+Some simulations have no real-world counterpart. Particle life, boids and Particle Lenia break Newton's third law on purpose, so energy and momentum aren't conserved. They get tests 1 and 5, plus a check that halving the time step converges to the same path over a short run. The documentation of each crate says what is physical and what isn't.
 
 ### Precision
 
@@ -149,7 +149,8 @@ Particles are sorted by grid cell, so neighbours sit next to each other in memor
 
 ### Particles (`ferron-particles`)
 
-* **Particle life:** attraction and repulsion between coloured species. A step moves the particles for half its time, applies the forces once, and moves them for the other half. Friction is exact in both halves, so the time step doesn't change how fast particles slow down. Halving the time step cuts the error to a quarter. Particle Lenia [3] is a variant that follows an energy function.
+* **Particle life:** attraction and repulsion between coloured species. A step moves the particles for half its time, applies the forces once, and moves them for the other half. Friction is exact in both halves, so the time step doesn't change how fast particles slow down. Halving the time step cuts the error to a quarter.
+* **Particle Lenia** [3]: each particle feels how many others are on a ring or shell around it, and moves to where that number suits it better. There is no momentum and no species. The steps and the default settings are those of the article, so halving the time step halves the error. We cut the ring off four widths from its middle, where a neighbour counts less than a millionth of what it does on the ring. Tests: a pair that drifts apart as a formula says, and an energy that falls. A project from 2026 adds species and a memory to each particle, and shows millions of them [25]. *Candidate.*
 * **Boids:** Reynolds' rules [4]: keep apart, go the same way, stay together. Each species is a flock of its own, and all keep apart from each other. The forces depend on the velocity, so this takes simple steps, and halving the time step halves the error. It is made to look right.
 * **The Vicsek model** [5]: particles take the mean direction of their neighbours, with noise. It is the standard model for how flocks form, and changes from disorder to order at a certain noise. We follow Chaté et al. [22], with both of their kinds of noise, and compare the order: the length of the mean direction, from 0 to 1. `make test` measures it over 3,000 steps on lavapipe. The published values are read off their figures 1, 2 and 4:
 
@@ -163,7 +164,12 @@ Particles are sorted by grid cell, so neighbours sit next to each other in memor
 
   Two more tests have exact answers: a crowd in which everybody sees everybody, and noise so strong that nobody follows.
 * **A fixed number of neighbours:** starlings seem to follow their six or seven nearest neighbours, however far those are [23]. The usual model for that takes the neighbours from a Voronoi diagram, and needed a million particles to show its bands [24]. *Candidate*, because the grid can't find such neighbours yet.
-* **Springs:** tested against the exact period of an oscillator.
+* **Springs** tie particles together into jelly, cloth and ropes. Bonds break when they are stretched too far, and particles that aren't tied push each other away. A step moves the particles for half its time, applies the forces once, and moves them for the other half. Small steps like that, instead of a few large ones that each take many rounds of solving, are also what research on cloth and soft bodies recommends [26].
+  * **How long a step may be** follows from the stiffness, the masses, and how many bonds the busiest particle has. Gershgorin's circle theorem turns those into a bound that is always safe, `Springs::longest_time_step`. A test runs a crowd at exactly that step.
+  * **What it stands for:** particles packed as tightly as possible, with equal springs to all that they touch. In 2D that is a real elastic sheet with a Young's modulus of `2k / sqrt(3)` and a Poisson's ratio of 1/3, and springs can't have another ratio [27]. Materials that need one wait for stage 6.
+  * **Tests with exact answers:** the period of two masses on a spring, including the small error that the steps cause, sound waves of both kinds through a crystal, and a hanging chain. Energy changes by less than 0.1% over 10,000 steps without damping, and momentum stays.
+  * The comparison with the CPU version refuses a start in which a bond comes within 0.001% of breaking. There, rounding decides on which step it breaks, and the two would go separate ways without either being wrong.
+  * Very stiff things need very short steps. Vertex Block Descent [28] and its augmented version [6] are stable at any step. *Candidates*, to be compared at equal error.
 
 ### Bodies (`ferron-bodies`)
 
@@ -212,7 +218,7 @@ Finite differences on a grid, with Yee's scheme [20] for electromagnetism. Tests
 Each stage is finished, tested, benchmarked and usable in the studio before the next one starts. The research for a stage is checked again when it begins.
 
 1. **Foundation.** See below.
-2. **Particles.** Particle life, flocking, springs.
+2. **Particles.** Particle life, flocking, Particle Lenia, springs.
 3. **Bodies.** Rapier, then Nexus.
 4. **Gravity.** Accurate orbits, then galaxies.
 5. **Fluids.** Liquids, smoke, fire, airflow.
@@ -258,3 +264,7 @@ Each stage is finished, tested, benchmarked and usable in the studio before the 
 22. Chaté, Ginelli, Grégoire and Raynaud 2008, Collective motion of self-propelled particles interacting without cohesion, Physical Review E 77, 046113, [arXiv:0712.2062](https://arxiv.org/abs/0712.2062).
 23. Ballerini et al. 2008, Interaction ruling animal collective behavior depends on topological rather than metric distance, PNAS 105, 1232.
 24. Packard and Sussman 2024, Banded phases in topological flocks, [arXiv:2409.05198](https://arxiv.org/abs/2409.05198).
+25. Pajouheshgar 2026, [Pandora: Scaling Particle Lenia to Millions of Particles](https://pajouheshgar.github.io/blog/posts/pandora-artificial-life). A blog post, not peer reviewed.
+26. Macklin et al. 2019, Small steps in physics simulation, Symposium on Computer Animation.
+27. Kot, Nagahashi and Szymczak 2015, Elastic moduli of simple mass spring models, The Visual Computer 31, 1339.
+28. Chen et al. 2024, Vertex Block Descent, [arXiv:2403.06321](https://arxiv.org/abs/2403.06321).

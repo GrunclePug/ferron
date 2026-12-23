@@ -7,11 +7,14 @@ use ferron_view::palette;
 use ferron_view::points::PointShape;
 use winit::keyboard::KeyCode;
 
-use super::{Model, ORBIT_HINT, PAN_HINT, Preset, scene};
+use super::{Hand, Model, ORBIT_HINT, PAN_HINT, Preset, scene};
 use crate::studio::simulation::Scene;
 use crate::studio::widgets::{labeled_slider, section_label};
 
 impl<D: Dim> Model for ParticleLife<D> {
+    type Dim = D;
+    type Rules = Self;
+
     const SCENES: [&'static [Scene]; 2] = [
         &[scene(
             "life-2d",
@@ -61,6 +64,14 @@ impl<D: Dim> Model for ParticleLife<D> {
             half_life: 0.04,
             time_step: 0.01,
         }
+    }
+
+    fn rules(&self, _hand: Option<Hand>) -> Self {
+        self.clone()
+    }
+
+    fn grid(&self) -> &GridSettings<D> {
+        &self.grid
     }
 
     fn grid_mut(&mut self) -> &mut GridSettings<D> {

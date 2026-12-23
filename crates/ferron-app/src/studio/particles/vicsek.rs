@@ -5,7 +5,7 @@ use ferron_particles::{GridSettings, Noise, Vicsek};
 use ferron_view::points::PointShape;
 use winit::keyboard::KeyCode;
 
-use super::{Model, Preset, scene};
+use super::{Hand, Model, Preset, scene};
 use crate::studio::simulation::Scene;
 use crate::studio::widgets::{chip, labeled_slider, section_label};
 
@@ -13,6 +13,9 @@ use crate::studio::widgets::{chip, labeled_slider, section_label};
 const STEP: f32 = 1.0 / 60.0;
 
 impl<D: Dim> Model for Vicsek<D> {
+    type Dim = D;
+    type Rules = Self;
+
     const SCENES: [&'static [Scene]; 2] = [
         &[scene(
             "vicsek-2d",
@@ -63,6 +66,14 @@ impl<D: Dim> Model for Vicsek<D> {
             noise: Noise::Vectorial(0.58),
             seed,
         }
+    }
+
+    fn rules(&self, _hand: Option<Hand>) -> Self {
+        self.clone()
+    }
+
+    fn grid(&self) -> &GridSettings<D> {
+        &self.grid
     }
 
     fn grid_mut(&mut self) -> &mut GridSettings<D> {

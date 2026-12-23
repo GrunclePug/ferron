@@ -3,17 +3,17 @@ size: 640x400
 mode: Flocks [flock-2d]
 show_ui: true
 show_inspector: true
-particles: Choices { rules: Flock { grid: GridSettings { lower: Vec2(0.0, 0.0), size: Vec2(1.6, 1.0), wrap: [true, true], radius: 0.071 }, space: 0.6, separation: 6.0, alignment: 3.0, cohesion: 4.0, limit: 20.0, speed: 4.0, half_life: 0.3, view: 4.712389, time_step: 0.01 }, count: 2000, species: 3, seed: 1, speed: 1.0, size: 0.4, by_direction: false }
+particles: Choices { model: Flock { grid: GridSettings { lower: Vec2(0.0, 0.0), size: Vec2(1.6, 1.0), wrap: [true, true], radius: 0.071 }, space: 0.6, separation: 6.0, alignment: 3.0, cohesion: 4.0, limit: 20.0, speed: 4.0, half_life: 0.3, view: 4.712389, time_step: 0.01 }, count: 2000, crowd: Crowd { count: 2000, radius: 0.071 }, species: 3, seed: 1, speed: 1.0, size: 0.4, by_direction: false }
 camera: Flat { centre: Vec2(0.8, 0.5), height: 1.08 }
 steps: 10
 paused: false
-egui: shapes=85 textures_set=3
+egui: shapes=91 textures_set=3
 frames: 20
 size: 640x400
 mode: Flocks [flock-2d]
 show_ui: true
 show_inspector: true
-particles: Choices { rules: Flock { grid: GridSettings { lower: Vec2(0.0, 0.0), size: Vec2(1.6, 1.0), wrap: [false, false], radius: 0.071 }, space: 0.6, separation: 6.0, alignment: 3.0, cohesion: 4.0, limit: 20.0, speed: 4.0, half_life: 0.3, view: 4.712389, time_step: 0.01 }, count: 2000, species: 3, seed: 1, speed: 1.0, size: 0.4, by_direction: true }
+particles: Choices { model: Flock { grid: GridSettings { lower: Vec2(0.0, 0.0), size: Vec2(1.6, 1.0), wrap: [false, false], radius: 0.071 }, space: 0.6, separation: 6.0, alignment: 3.0, cohesion: 4.0, limit: 20.0, speed: 4.0, half_life: 0.3, view: 4.712389, time_step: 0.01 }, count: 2000, crowd: Crowd { count: 2000, radius: 0.071 }, species: 3, seed: 1, speed: 1.0, size: 0.4, by_direction: true }
 camera: Flat { centre: Vec2(0.8, 0.5), height: 1.08 }
 steps: 33
 paused: false
@@ -23,7 +23,7 @@ size: 640x400
 mode: Flocks [flock-3d]
 show_ui: true
 show_inspector: true
-particles: Choices { rules: Flock { grid: GridSettings { lower: Vec3(0.0, 0.0, 0.0), size: Vec3(1.0, 1.0, 1.0), wrap: [true, true, true], radius: 0.1 }, space: 0.23, separation: 10.22, alignment: 3.2, cohesion: 3.84, limit: 20.0, speed: 4.06, half_life: 0.3, view: 3.9629445, time_step: 0.01 }, count: 8000, species: 3, seed: 2, speed: 1.0, size: 0.3, by_direction: false }
+particles: Choices { model: Flock { grid: GridSettings { lower: Vec3(0.0, 0.0, 0.0), size: Vec3(1.0, 1.0, 1.0), wrap: [true, true, true], radius: 0.1 }, space: 0.23, separation: 10.22, alignment: 3.2, cohesion: 3.84, limit: 20.0, speed: 4.06, half_life: 0.3, view: 3.9629445, time_step: 0.01 }, count: 8000, crowd: Crowd { count: 8000, radius: 0.1 }, species: 3, seed: 2, speed: 1.0, size: 0.3, by_direction: false }
 camera: Orbit { target: Vec3(0.5, 0.5, 0.5), distance: 2.6, azimuth: 0.6, elevation: 0.35, fov: 0.7 }
 steps: 5
 paused: false
@@ -33,18 +33,18 @@ size: 640x400
 mode: Vicsek Model [vicsek-2d]
 show_ui: true
 show_inspector: true
-particles: Choices { rules: Vicsek { grid: GridSettings { lower: Vec2(0.0, 0.0), size: Vec2(1.6, 1.0), wrap: [true, true], radius: 0.01 }, speed: 0.5, noise: Angular(0.78), seed: 1 }, count: 32000, species: 1, seed: 1, speed: 1.0, size: 0.4, by_direction: true }
+particles: Choices { model: Vicsek { grid: GridSettings { lower: Vec2(0.0, 0.0), size: Vec2(1.6, 1.0), wrap: [true, true], radius: 0.01 }, speed: 0.5, noise: Angular(0.78), seed: 1 }, count: 32000, crowd: Crowd { count: 32000, radius: 0.01 }, species: 1, seed: 1, speed: 1.0, size: 0.4, by_direction: true }
 camera: Flat { centre: Vec2(0.8, 0.5), height: 1.08 }
 steps: 16
 paused: false
-egui: shapes=78 textures_set=11
+egui: shapes=89 textures_set=11
 frames: 44
 size: 640x400
 mode: Vicsek Model [vicsek-3d]
 show_ui: true
 show_inspector: true
-particles: Choices { rules: Vicsek { grid: GridSettings { lower: Vec3(0.0, 0.0, 0.0), size: Vec3(1.0, 1.0, 1.0), wrap: [true, true, true], radius: 0.025 }, speed: 0.5, noise: Vectorial(0.58), seed: 2 }, count: 32000, species: 1, seed: 2, speed: 1.0, size: 0.25, by_direction: true }
+particles: Choices { model: Vicsek { grid: GridSettings { lower: Vec3(0.0, 0.0, 0.0), size: Vec3(1.0, 1.0, 1.0), wrap: [true, true, true], radius: 0.025 }, speed: 0.5, noise: Vectorial(0.58), seed: 2 }, count: 32000, crowd: Crowd { count: 32000, radius: 0.025 }, species: 1, seed: 2, speed: 1.0, size: 0.25, by_direction: true }
 camera: Orbit { target: Vec3(0.5, 0.5, 0.5), distance: 2.6, azimuth: 0.6, elevation: 0.35, fov: 0.7 }
 steps: 5
 paused: false
-egui: shapes=86 textures_set=12
+egui: shapes=97 textures_set=12

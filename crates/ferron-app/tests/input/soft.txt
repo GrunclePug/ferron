@@ -1,0 +1,50 @@
+# Firmer jelly, then one shape more, which starts over.
+2 cursor 565 308
+3 press left
+4 cursor 580 308
+5 release left
+6 dump
+7 cursor 538 262
+8 press left
+9 cursor 546 262
+10 release left
+11 dump
+
+# Grab something. The hand takes a few frames to catch up with the pointer.
+12 cursor 100 330
+13 press right
+14 cursor 100 200
+16 dump
+26 dump
+27 release right
+
+# Jelly in 3D: grab a line through it, then new shapes.
+28 key KeyG
+29 cursor 200 250
+30 press right
+31 cursor 220 200
+33 dump
+34 release right
+35 key KeyN
+36 dump
+
+# A hammock, then a cloth that starts over. Dragging with the left button still moves the camera.
+37 key KeyT
+38 dump
+39 key KeyY
+40 cursor 100 200
+41 press left
+42 cursor 160 230
+43 release left
+44 key KeyC
+45 dump
+
+# Particle Lenia, with another setting in 2D and a new start in 3D. There is nothing to grab.
+46 key KeyU
+47 cursor 200 250
+48 press right
+49 cursor 220 250
+50 release right
+51 dump
+52 key KeyI
+53 key KeyN

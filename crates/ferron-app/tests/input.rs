@@ -6,13 +6,14 @@ use std::process::Command;
 use std::thread;
 
 /// Script name, the arguments that open the Studio, and how many frames to run.
-const SCRIPTS: [(&str, &str, u32); 8] = [
+const SCRIPTS: [(&str, &str, u32); 9] = [
     ("flocks", "particles view --scene flock-2d --count 2000", 44),
     ("kerr", "view", 17),
     ("modes", "view", 24),
     ("particles", "particles view --count 2000", 39),
     ("sandbox", "photons view --scene sandbox", 21),
     ("sandbox-panel", "photons view --scene sandbox", 17),
+    ("soft", "particles view --scene jelly-2d --count 1500", 55),
     ("space", "photons view --scene solar-system", 19),
     ("space-guests", "photons view --scene solar-system", 20),
 ];
