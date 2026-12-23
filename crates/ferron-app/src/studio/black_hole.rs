@@ -12,7 +12,7 @@ use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
 use super::simulation::{Canvas, Input, Scene, Simulation, Target};
-use super::widgets::{chip, labeled_slider, section_label};
+use super::widgets::{checkbox, chip, labeled_slider, section_label};
 
 static SCENES: [Scene; 1] = [Scene {
     slug: "blackhole-3d",
@@ -177,9 +177,7 @@ impl Simulation for BlackHole {
             params.spin = f64::from(spin);
             moved = true;
         }
-        moved |= ui
-            .checkbox(&mut settings.disk_enabled, "Accretion Disk")
-            .changed();
+        moved |= checkbox(ui, &mut settings.disk_enabled, "Accretion Disk").changed();
         if settings.disk_enabled {
             labeled_slider(
                 ui,

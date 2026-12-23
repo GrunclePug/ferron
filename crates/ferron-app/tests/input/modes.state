@@ -183,7 +183,7 @@ size: 640x400
 mode: Pyramid [pyramid-2d]
 show_ui: true
 show_inspector: true
-bodies: Choices { count: 210, seed: 1, gravity: 9.81, friction: 0.5, bounciness: 0.0, steps: 1, speed: 1.0, dim_sleeping: false }
+bodies: Choices { count: 210, seed: 1, gravity: 9.81, friction: 0.5, bounciness: 0.0, steps: 1, speed: 1.0, dim_sleeping: false, gpu: false }
 count: [210, 210]
 energy: [0.40494844, 1759.0001]
 state: dde0cd9852312bf7

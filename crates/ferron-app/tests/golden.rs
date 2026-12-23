@@ -131,9 +131,13 @@ fn cases() -> Vec<Case> {
         "wrecking-3d",
         "ragdolls-3d",
         "spin-3d",
+        // On the GPU only what stands still, because a pile falls in another way with every driver.
+        "pyramid-2d --count 55 --gpu",
+        "pyramid-3d --count 55 --gpu",
     ] {
+        let name = scene.replace(" --count 55 --", "-");
         cases.push(Case {
-            name: format!("bodies-{scene}"),
+            name: format!("bodies-{name}"),
             args: format!(
                 "bodies view --scene {scene} --width 640 --height 400 --frames {FALLING}"
             ),

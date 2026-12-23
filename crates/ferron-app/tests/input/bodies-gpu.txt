@@ -1,0 +1,24 @@
+# Lift the top box off the pyramid, then throw a ball at the rest.
+30 cursor 318 185
+31 press right
+33 cursor 200 120
+60 dump
+61 release right
+62 cursor 290 260
+63 key KeyW
+75 dump
+
+# Back to the processor with the box in the panel. A new start makes the state exact again.
+76 cursor 550 250
+77 scroll -3
+88 cursor 400 278
+89 press left
+90 release left
+91 key KeyC
+105 dump
+
+# To the GPU in the middle of a run, with a ball on its way.
+106 press left
+107 release left
+108 cursor 290 260
+109 key KeyW

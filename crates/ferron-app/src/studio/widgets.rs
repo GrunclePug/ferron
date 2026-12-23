@@ -88,6 +88,17 @@ pub fn chip(ui: &mut egui::Ui, label: &str, active: bool) -> bool {
     .clicked()
 }
 
+/// Something that is on or off, with a box that can be seen in both cases.
+pub fn checkbox(ui: &mut egui::Ui, on: &mut bool, label: &str) -> egui::Response {
+    ui.scope(|ui| {
+        let still = &mut ui.visuals_mut().widgets.inactive;
+        still.bg_stroke = Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 80));
+        still.corner_radius = CornerRadius::same(3);
+        ui.checkbox(on, label)
+    })
+    .inner
+}
+
 /// Heading above a group of controls.
 pub fn section_label(ui: &mut egui::Ui, label: &str) {
     ui.label(
