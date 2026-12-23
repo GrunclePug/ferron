@@ -18,6 +18,7 @@ Not goals: a general game engine, engineering certification, or one framework th
 
 | Crate | What it does | Runs on | Dimensions |
 | --- | --- | --- | --- |
+| `ferron-core` | 2D and 3D types, seeded random numbers. No GPU code | CPU | both |
 | `ferron-gpu` | GPU device, timing, buffer helpers, shader assembly, prefix sum and sort | GPU | n/a |
 | `ferron-view` | Colour science, tone mapping, point drawing, PNG output | both | both |
 | `ferron-grid` | Finds which particles are near each other | GPU | both |
@@ -30,34 +31,41 @@ Not goals: a general game engine, engineering certification, or one framework th
 | `ferron-photons` | Light: refraction, scattering, curved space | GPU | 2D, 3D in stage 7 |
 | `ferron-blackhole` | Rotating black hole renderer | GPU | 3D |
 | `ferron-space` | The solar system as a scene for `ferron-photons` | CPU | 2D, 3D in stage 7 |
+| `ferron-coupling` | Joins simulations that affect each other, from stage 9 | both | both |
 | `ferron-app` | The `ferron` binary: studio and command line | both | both |
 
-`ferron-gpu` and `ferron-view` replace `ferron-core`. `ferron-space` is split out of `ferron-photons`. A crate is created when its first simulation is, not before.
+`ferron-gpu` and `ferron-view` replace the old `ferron-core`, whose name moves to the new crate above. `ferron-space` is split out of `ferron-photons`. A crate is created when something first needs it, not before.
 
 ### Dependency rules
 
 ```
-tools         ferron-gpu    ferron-view
+base          ferron-core
+gpu           ferron-gpu
+view          ferron-view
 methods       ferron-grid
 simulations   particles  bodies  gravity  fluids  materials  fields  photons  blackhole
-scenes        ferron-space
+scenes        ferron-space  ferron-coupling
 programs      ferron-app
 ```
 
 * A crate may depend on layers above it in this list, never on its own layer or a lower one. Tests may break this rule: `ferron-photons` checks itself against `ferron-blackhole`.
-* Only `ferron-app` depends on a window, `egui`, `clap` or `anyhow`. Other crates return their own error type.
+* A crate that also works without a GPU puts its GPU half behind a `gpu` feature. A program that only wants accurate orbits doesn't build `wgpu`.
+* Only `ferron-app` depends on a window, `egui`, `clap` or `anyhow`. Other crates return typed errors.
 * A simulation depends on `ferron-view` only if colour is part of its physics, as in `ferron-photons` and `ferron-blackhole`. The others expose their buffers, and the program draws them.
-* Two simulations that affect each other are joined in stage 9 by code above both, not by a dependency between them.
+* Two simulations that affect each other are joined by `ferron-coupling`, not by a dependency between them.
 
 ### How a simulation crate looks
 
 There is no shared `Simulation` trait. GPU simulations follow the same shape instead, so a program can use any of them the same way:
 
 * `new(&GpuContext, settings)` checks its settings and returns an error for bad ones.
-* `encode(&mut encoder, steps)` records work into the caller's encoder. It never submits, waits or reads the clock.
+* `encode(&gpu, &mut encoder, steps)` records work into the caller's encoder. It never submits, waits or reads the clock.
 * Buffers are readable through methods that document their layout.
-* Settings that change between steps are recorded in the encoder. `Queue::write_buffer` is not used for them, because all of its writes land before the whole submission runs, so two steps in one submission would both see the last value.
+* Settings are recorded in the encoder too, by copying from a small upload buffer made for that call. `Queue::write_buffer` isn't used for them, because all of its writes land before the whole submission runs, so two calls in one submission would both see the last value.
+* Recorded work has to be submitted, in order. A program that throws an encoder away resets the simulation, because its counters and caches have already moved on.
 * The time step is a setting. The caller decides how many steps to run, so results don't depend on the frame rate.
+
+`ferron-photons` and `ferron-blackhole` move to these rules when the crates are split, except that they draw a frame instead of taking steps. The GPU backend of `ferron-bodies` is an exception, described [below](#bodies-ferron-bodies).
 
 If three finished simulations turn out to share real code, that code moves into a tool crate then.
 
@@ -69,15 +77,15 @@ If three finished simulations turn out to share real code, that code moves into 
 GpuContext::from_wgpu(instance, adapter, device, queue)
 ```
 
-Each GPU crate publishes the `wgpu` features and limits it needs, so a host can ask for them when it creates its device. Constructors return an error if the device lacks one. All crates use one `wgpu` version, which `ferron-gpu` re-exports. A host has to use the same major version.
+Each GPU crate publishes the `wgpu` limits it needs, so a host can ask for them when it creates its device. Constructors return an error if the device falls short. What a device can do is read from the device, not from its adapter, because a host may not have enabled everything the hardware offers. A test runs each crate on a separately created device with no optional features. All crates use one `wgpu` version, which `ferron-gpu` re-exports. A host has to use the same major version.
 
 The minimum hardware is a laptop's integrated GPU. Everything must also run on lavapipe, Mesa's software Vulkan driver, because that is what CI has. Optional features such as subgroups may speed something up but can't be required.
 
 ## Two and three dimensions
 
-One crate holds both versions, chosen by a type parameter such as `ParticleLife<D2>`. `D2` and `D3` implement a sealed `Dim` trait in `ferron-gpu`. They are not cargo features, because a program may want both at once.
+One crate holds both versions, chosen by a type parameter such as `ParticleLife<D2>`. `D2` and `D3` implement a sealed `Dim` trait in `ferron-core`. They are not cargo features, because a program may want both at once. `ferron-bodies` is the exception, since its 2D and 3D engines are separate dependencies.
 
-Shaders are written once. A short prelude is placed in front of the shared code:
+Shaders are written once. A prelude is placed in front of the shared code. In part:
 
 ```wgsl
 alias Vec = vec3<f32>;      // vec2<f32> in 2D
@@ -107,18 +115,18 @@ Some simulations have no real-world counterpart. Particle life breaks Newton's t
 
 * Orbits and black hole references use `f64` on the CPU.
 * GPU work uses `f32`. A position near 1,000 has a resolution of about 0.00006, which is fine for a bounded box and useless for a solar system.
-* Storing positions relative to their grid cell keeps small numbers small, and allows 16-bit storage. One SPH study measured a 1.5x speedup from 16-bit neighbour search, and a further 2.7x from better memory layout [1]. *Candidate* for `ferron-grid`, once a benchmark or a large domain asks for it.
+* Storing positions relative to their grid cell keeps small numbers small, and allows 16-bit storage. One SPH study measured 16-bit neighbour search at 1.5 times the speed of 64-bit, and a further 2.7 times from better memory layout [1]. *Candidate* for `ferron-grid`, once a benchmark or a large domain asks for it.
 
 ### Repeatability
 
-* **CPU crates:** the same bytes on every machine. They use `libm` and avoid hash maps, clocks and platform maths functions. Clippy enforces this.
+* **CPU crates:** the same bytes on every machine. They use `libm` and avoid hash maps, clocks and platform maths functions. Clippy enforces this in our code. Rapier needs its `enhanced-determinism` feature for the same promise, so `ferron-bodies` turns it on.
 * **GPU crates:** the same bytes for the same adapter, driver and build. WGSL lets drivers reorder and fuse floating-point maths, so different GPUs agree only within a tolerance.
 
-Atomic counters hand out slots in whatever order threads arrive, and adding floats in a different order gives a different sum. Grid sorting therefore has to be stable.
+Atomic counters hand out slots in whatever order threads arrive, and adding floats in a different order gives a different sum. Grid sorting therefore has to be stable, and lists built with atomics have to be put in order before they are summed.
 
 ## Speed
 
-`make bench` runs every benchmark and reports median GPU time per step with particle count, adapter and driver. Results go in `docs/benchmarks.md` with the command that produced them. Published numbers from papers are never listed as ours.
+`make bench` grows from the black hole benchmark it runs today to cover every simulation, and reports median GPU time per step with particle count, adapter and driver. Results go in `docs/benchmarks.md` with the command that produced them. Published numbers from papers are never listed as ours.
 
 The simple version is written first and stays as the test reference. A replacement has to be faster at the same measured error on a discrete GPU, and must not be slower on an integrated one, or it becomes an option instead of the default.
 
@@ -126,48 +134,57 @@ The simple version is written first and stays as the test reference. A replaceme
 
 ### Finding neighbours (`ferron-grid`)
 
-Particles are sorted by grid cell, so neighbours sit next to each other in memory. One small open project measured this at 2.7 to 3.7 times faster than scattering with atomics, on one integrated GPU and for one 2D material simulation [2]. We measure it ourselves on both kinds of GPU.
+Particles are sorted by grid cell, so neighbours sit next to each other in memory. The crate returns where each cell starts and the order the particles were sorted into. The simulation uses that order to rearrange its own data, so a particle keeps its identity.
 
 * The first version covers a box with walls or wrap-around on each axis, and particles of similar size.
+* Cells are at least as wide as the interaction radius, and a wrapped axis has at least three cells. With fewer, the same cell would be visited twice. The constructor rejects both. Distances across a wrapped edge use the nearest copy.
 * Two stable sorts are compared: a radix sort, and a counting sort that then orders each cell by previous index. The faster one is kept.
-* Prefix sums start with the simple two-pass version. Decoupled Fallback, a one-pass version that works without special GPU guarantees, reached 133% to 149% of the two-pass throughput [3]. *Candidate*, only if the prefix sum shows up in a profile.
+* Prefix sums start with the simple two-pass version. Decoupled Fallback, a one-pass version that works without special GPU guarantees, reached 133% to 149% of the two-pass throughput [2]. *Candidate*, only if the prefix sum shows up in a profile.
+* The reference is a brute-force search over all pairs, including small wrapped boxes.
 
 ### Particles (`ferron-particles`)
 
-* **Particle life:** attraction and repulsion between coloured species, with exact friction decay so the time step doesn't change the behaviour. Particle Lenia [4] is a variant that follows an energy function.
-* **Flocking:** Reynolds' rules [5], plus the Vicsek model [6], whose change from order to disorder has published values to test against.
+* **Particle life:** attraction and repulsion between coloured species, with exact friction decay so the time step doesn't change the behaviour. Particle Lenia [3] is a variant that follows an energy function.
+* **Flocking:** Reynolds' rules [4], plus the Vicsek model [5], whose change from order to disorder has published values to test against.
 * **Springs:** tested against the exact period of an oscillator.
 
 ### Bodies (`ferron-bodies`)
 
 [Rapier](https://rapier.rs) is the default. It covers 2D and 3D, `f32` and `f64`, joints, and since 0.36 ropes, cloth and soft volumes. It can give identical results across machines. Writing our own would take years to match it.
 
-[Nexus](https://github.com/dimforge/nexus), from the same authors, runs rigid bodies on the GPU and accepts Rapier scenes and an existing `wgpu` device. It is the backend for very large counts, and part of the normal studio build. Its shaders are compiled with a pinned nightly Rust and `cargo-gpu`, which a `make` target installs. The library crate puts it behind a cargo feature, so other programs can leave it out.
+[Nexus](https://github.com/dimforge/nexus), from the same authors, runs rigid bodies on the GPU, starts from a Rapier scene and accepts an existing `wgpu` device. It is the backend for very large counts, and part of the normal studio build. It differs from our other GPU code in four ways:
+
+* **It submits its own work.** Its encoder can't wrap the caller's, so this backend has a `step` method that submits to the shared queue.
+* **Its repeatable mode is off by default** and has fixed capacities. We turn it on, size the capacities up front, and report an error if one overflows, because collisions would be lost.
+* **It can't take every shape.** Some Rapier shapes, such as height fields, aren't supported. Moving a scene over checks this first and returns an error.
+* **It needs special tools to build.** Its shaders are compiled with `cargo-gpu` and a pinned nightly Rust, which in turn builds a C++ library. A `make` target installs them, and CI does the same.
+
+Both engines ship 2D and 3D as separate packages, so `ferron-bodies` has `dim2`, `dim3` and `gpu` cargo features. All are on by default and can be combined freely.
 
 Rapier's types are used directly instead of being wrapped. `ferron-bodies` adds what neither has: moving a scene between the two, exposing buffers, and the hooks for coupling.
 
-Augmented Vertex Block Descent solved 110,000 stacked blocks in 3.5 ms on an RTX 4090 [7]. It loses energy over time, and forces need many iterations to travel through long chains. *Candidate* only if a scene is too much for both.
+Augmented Vertex Block Descent simulated 110,000 blocks in 9.8 ms per frame on an RTX 4090, 3.5 ms of it in the solver [6]. It loses energy over time, and forces need many iterations to travel through long chains. *Candidate* only if a scene is too much for both.
 
 ### Gravity (`ferron-gravity`)
 
-* **Few bodies:** IAS15 [8] with the improved step size rule of 2024 [9], which holds energy error near the limit of `f64`. TRACE [10] was 15 times faster at similar accuracy in the authors' scattering tests. *Candidate* for long runs.
-* **Many bodies:** direct summation on the GPU first, as the reference, then a tree. Stochastic Barnes-Hut [11] took up to 9.4 times less time at equal median error, but its worst errors were about 10 times larger. *Candidate* for pictures, not measurements.
-* **Tests:** Kepler orbits, the figure-eight orbit, and Mercury's 43 arcseconds of extra precession per century.
+* **Few bodies:** IAS15 [7] with the improved step size rule of 2024 [8], which holds energy error near the limit of `f64`. General relativity's first correction to Newton is an optional extra force. TRACE [9] was 15 times faster at similar accuracy in the authors' scattering tests. *Candidate* for long runs.
+* **Many bodies:** direct summation on the GPU first, as the reference, then a tree. Stochastic Barnes-Hut [10] took up to 9.4 times less time at equal median error, but its worst errors were about 10 times larger. *Candidate* for pictures, not measurements.
+* **Tests:** Kepler orbits, the figure-eight orbit, and, with the relativistic correction on, Mercury's 43 arcseconds of extra precession per century.
 
 ### Fluids (`ferron-fluids`)
 
-* **Liquids:** divergence-free SPH [12] against Implicit Position-Based Fluids [13]. The second is stable at any step size, but took 159 ms per frame for a million particles on an RTX 4090. We build both and compare them at equal error.
-* **Airflow:** lattice Boltzmann with in-place streaming [14] and 16-bit storage [15]. Both cut memory use, which is what limits its size.
+* **Liquids:** divergence-free SPH [11] against Implicit Position-Based Fluids [12]. The second is stable at any step size, but took 159 ms per frame for a million particles on an RTX 4090. We build both and compare them at equal error.
+* **Airflow:** lattice Boltzmann with in-place streaming [13] and 16-bit storage [14]. Both cut memory use, which is what limits its size.
 * **Smoke and fire:** a grid solver, chosen when the stage starts.
-* **Tests:** Taylor-Green vortex, lid-driven cavity [16], dam break [17], and the shedding rate of eddies behind a cylinder.
+* **Tests:** Taylor-Green vortex, lid-driven cavity [15], dam break [16], and the shedding rate of eddies behind a cylinder.
 
 ### Materials (`ferron-materials`)
 
-The moving least squares material point method [18]. Nexus includes a GPU version, which is measured before we write one. Tests: collapse of a sand column [19] and bending of an elastic beam.
+The moving least squares material point method [17]. Nexus includes a GPU version, which is measured before we write one. The slow part is adding particles to the grid. One small open project made its simulation 2.2 times faster on an integrated GPU by keeping a list of particles per cell instead of adding with atomics, and 3.3 times faster with a better memory layout as well [18]. *Candidate.* Tests: collapse of a sand column [19] and bending of an elastic beam.
 
 ### Fields (`ferron-fields`)
 
-Finite differences on a grid, with Yee's scheme [20] for electromagnetism. Tests: spreading of a heat pulse, wave speed at several wavelengths, resonances of a metal box, and the double slit pattern compared with `ferron-photons`.
+Finite differences on a grid, with Yee's scheme [20] for electromagnetism. Tests: spreading of a heat pulse, wave speed at several wavelengths, resonances of a metal box, and the double slit pattern against its formula. `ferron-photons` traces rays without wave phase, so the two are only compared where waves don't matter, such as the angle light bends at a glass surface.
 
 ### Light, relativity and space
 
@@ -189,30 +206,34 @@ Each stage is finished, tested, benchmarked and usable in the studio before the 
 
 ### Foundation
 
-1. **Reference images.** `make golden` stores small renders of every existing scene from lavapipe, and `make golden-check` compares against them. CI runs the check with a tolerance, because its Mesa version differs.
-2. **Split the crates.** `ferron-core` becomes `ferron-gpu` and `ferron-view`. The solar system and planet images move to `ferron-space`. Today `PhotonScene` and `SolarSystem` depend on each other, and the pipeline asks which scene it is drawing. Afterwards the pipeline takes a plain description of a frame (emitters, surfaces, images, black hole, brightness, step size), and `ferron-space` produces one. Images must stay identical on the same machine.
-3. **Open up the studio.** Black hole, space and sandbox become separate modules behind one small trait inside `ferron-app`, with input, stepping, drawing, controls and state dump. Adding a simulation means adding a module and one line to a list. Images stay identical.
-4. **Grid.** `ferron-grid` in 2D and 3D, with its CPU reference and benchmarks.
+1. **Reference images.** `make test` renders every existing scene on lavapipe and compares it with a stored image. At most 1% of pixels may differ visibly, and the average difference must stay under 1 in 255, because CI has another Mesa version. `make golden` rewrites the images.
+2. **Split the crates.**
+   * The old `ferron-core` becomes `ferron-gpu` and `ferron-view`. Library crates get typed errors, `GpuContext::from_wgpu`, published limits, and settings recorded in the encoder.
+   * The solar system and planet images move to `ferron-space`. Today `PhotonScene` and `SolarSystem` depend on each other, and the pipeline asks which scene it is drawing. Afterwards the pipeline takes a plain description of a frame, and every place that asked becomes a field: view, emitters, surfaces, black hole, brightness, step size, photon budget and splat spacing.
+   * Images are a set that the program uploads once, when it creates the pipeline. Surfaces refer to them by number. The sandbox gets its planet images the same way, from the program.
+   * Rendered images must stay identical on the same machine.
+3. **Open up the studio.** Black hole, space and sandbox become separate modules behind one small trait inside `ferron-app`, with input, stepping, drawing, controls and state dump. Adding a simulation means adding a module and one line to a list. Images can't catch broken input, so the headless studio first learns to play back a script of keys, drags and scrolls. The state dumps from each script must match before and after.
+4. **Grid.** `ferron-core` with the 2D and 3D types, then shader assembly, prefix sum and sort in `ferron-gpu`, then `ferron-grid` with its CPU reference and benchmarks.
 
 ## Sources
 
 1. Mao et al. 2024, [arXiv:2401.08586](https://arxiv.org/abs/2401.08586). Mixed-precision SPH with cell-relative positions.
-2. [salitre](https://github.com/edwin042331-hue/salitre). Benchmarks from a personal project, not peer reviewed.
-3. Smith, Levien and Owens, SPAA 2025, [Decoupled Fallback](https://escholarship.org/uc/item/0bk9z4bt).
-4. Mordvintsev, Niklasson and Randazzo 2022, [Particle Lenia](https://google-research.github.io/self-organising-systems/particle-lenia/).
-5. Reynolds 1987, Flocks, herds and schools, SIGGRAPH.
-6. Vicsek et al. 1995, Physical Review Letters 75, 1226.
-7. Giles, Diaz and Yuksel, SIGGRAPH 2025, [Augmented Vertex Block Descent](https://graphics.cs.utah.edu/research/projects/avbd/).
-8. Rein and Spiegel 2015, [arXiv:1409.4779](https://arxiv.org/abs/1409.4779). IAS15.
-9. Pham, Rein and Spiegel 2024, [arXiv:2401.02849](https://arxiv.org/abs/2401.02849).
-10. Lu, Hernandez and Rein 2024, [arXiv:2405.03800](https://arxiv.org/abs/2405.03800). TRACE.
-11. Stochastic Barnes-Hut, SIGGRAPH 2025, [arXiv:2506.02219](https://arxiv.org/abs/2506.02219).
-12. Bender and Koschier 2017, Divergence-free SPH for incompressible and viscous fluids, IEEE TVCG 23(3).
-13. [Implicit Position-Based Fluids](https://graphics.cs.utah.edu/research/projects/ipbf/), SIGGRAPH Asia 2025.
-14. Lehmann 2022, Esoteric Pull and Esoteric Push, Computation 10(6), 92.
-15. Lehmann et al. 2022, Physical Review E 106, 015308.
-16. Ghia, Ghia and Shin 1982, Journal of Computational Physics 48, 387.
-17. Martin and Moyce 1952, Philosophical Transactions of the Royal Society A 244, 312.
-18. Hu et al. 2018, A moving least squares material point method, ACM TOG 37(4).
+2. Smith, Levien and Owens, SPAA 2025, [Decoupled Fallback](https://escholarship.org/uc/item/0bk9z4bt).
+3. Mordvintsev, Niklasson and Randazzo 2022, [Particle Lenia](https://google-research.github.io/self-organising-systems/particle-lenia/).
+4. Reynolds 1987, Flocks, herds and schools, SIGGRAPH.
+5. Vicsek et al. 1995, Physical Review Letters 75, 1226.
+6. Giles, Diaz and Yuksel, SIGGRAPH 2025, [Augmented Vertex Block Descent](https://graphics.cs.utah.edu/research/projects/avbd/).
+7. Rein and Spiegel 2015, [arXiv:1409.4779](https://arxiv.org/abs/1409.4779). IAS15.
+8. Pham, Rein and Spiegel 2024, [arXiv:2401.02849](https://arxiv.org/abs/2401.02849).
+9. Lu, Hernandez and Rein 2024, [arXiv:2405.03800](https://arxiv.org/abs/2405.03800). TRACE.
+10. Stochastic Barnes-Hut, SIGGRAPH 2025, [arXiv:2506.02219](https://arxiv.org/abs/2506.02219).
+11. Bender and Koschier 2017, Divergence-free SPH for incompressible and viscous fluids, IEEE TVCG 23(3).
+12. [Implicit Position-Based Fluids](https://graphics.cs.utah.edu/research/projects/ipbf/), SIGGRAPH Asia 2025.
+13. Lehmann 2022, Esoteric Pull and Esoteric Push, Computation 10(6), 92.
+14. Lehmann et al. 2022, Physical Review E 106, 015308.
+15. Ghia, Ghia and Shin 1982, Journal of Computational Physics 48, 387.
+16. Martin and Moyce 1952, Philosophical Transactions of the Royal Society A 244, 312.
+17. Hu et al. 2018, A moving least squares material point method, ACM TOG 37(4).
+18. [salitre](https://github.com/edwin042331-hue/salitre). Benchmarks from a personal project, not peer reviewed.
 19. Lube et al. 2004, Journal of Fluid Mechanics 508, 175.
 20. Yee 1966, IEEE Transactions on Antennas and Propagation 14, 302.
