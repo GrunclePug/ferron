@@ -62,7 +62,7 @@ impl PhotonSceneId {
     ];
 
     /// CLI identifier slug.
-    pub fn name(self) -> &'static str {
+    pub const fn name(self) -> &'static str {
         match self {
             Self::Prism => "prism",
             Self::Cardioid => "cardioid",
@@ -77,7 +77,7 @@ impl PhotonSceneId {
     }
 
     /// Human-readable full name for UI headers.
-    pub fn display_name(self) -> &'static str {
+    pub const fn display_name(self) -> &'static str {
         match self {
             Self::Prism => "Dispersive Prism",
             Self::Cardioid => "Nephroid Cavity",
@@ -106,7 +106,7 @@ impl PhotonSceneId {
         }
     }
 
-    pub fn category(self) -> SceneCategory {
+    pub const fn category(self) -> SceneCategory {
         match self {
             Self::Prism | Self::Cardioid | Self::Lens | Self::Sandbox => SceneCategory::Optics,
             Self::GrinLuneburg | Self::GrinBlackHole | Self::GrinMirage => SceneCategory::Grin,

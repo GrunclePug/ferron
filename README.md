@@ -178,6 +178,8 @@ make golden     # rewrite the reference images and studio states after an intend
 make clean
 ```
 
+To add a simulation to the studio, write a module that implements the `Simulation` trait in [`studio/simulation.rs`](crates/ferron-app/src/studio/simulation.rs) and add a line to `simulations` in [`studio.rs`](crates/ferron-app/src/studio.rs).
+
 ## Texture Credits
 
 * **Sun, Mercury, Venus, Earth (+ Clouds), Moon, Mars, Jupiter, Saturn (+ Rings), Uranus, Neptune**: [Solar System Scope Textures](https://www.solarsystemscope.com/textures/) (NASA elevation and spacecraft imagery, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).

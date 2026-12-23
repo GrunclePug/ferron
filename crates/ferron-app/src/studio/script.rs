@@ -21,7 +21,7 @@ use egui::{Event, PointerButton, Pos2, Vec2};
 use winit::event::MouseButton;
 use winit::keyboard::{KeyCode, ModifiersState};
 
-use super::Input;
+use super::simulation::Input;
 
 /// Keys a script can press, by their `KeyCode` name.
 const KEYS: [KeyCode; 29] = [
