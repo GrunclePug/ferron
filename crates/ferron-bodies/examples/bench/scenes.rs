@@ -1,4 +1,7 @@
+use std::sync::Arc;
 use std::time::Instant;
+
+use ferron_gpu::GpuContext;
 
 use super::*;
 
@@ -105,15 +108,25 @@ fn soft(world: &mut PhysicsWorld, count: usize) {
     });
 }
 
-/// Median milliseconds for one step, once everything has fallen down. The world goes on the same
-/// way with any number of threads, so they take turns.
-#[expect(clippy::disallowed_methods, reason = "measuring time is the point")]
-fn time(build: Build, count: usize, threads: &[usize]) -> Vec<f64> {
+fn start(build: Build, count: usize) -> PhysicsWorld {
     let mut world = PhysicsWorld::new();
     world.gravity = at([0.0, -9.81, 0.0]);
     let floor = cuboid([1000.0, 1.0, 1000.0]).translation(at([0.0, -1.0, 0.0]));
     world.insert_collider(floor, None);
     build(&mut world, count);
+    world
+}
+
+fn median(mut samples: Vec<f64>) -> f64 {
+    samples.sort_by(f64::total_cmp);
+    samples[SAMPLES / 2]
+}
+
+/// Median milliseconds for one step, once everything has fallen down. The world goes on the same
+/// way with any number of threads, so they take turns.
+#[expect(clippy::disallowed_methods, reason = "measuring time is the point")]
+fn time(build: Build, count: usize, threads: &[usize]) -> Vec<f64> {
+    let mut world = start(build, count);
     let mut pools = vec![];
     for &threads in threads {
         world.configure_thread_pool(threads).expect("start threads");
@@ -132,11 +145,30 @@ fn time(build: Build, count: usize, threads: &[usize]) -> Vec<f64> {
             samples.push(start.elapsed().as_secs_f64() * 1000.0);
         }
     }
-    let median = |(_, mut samples): (_, Vec<f64>)| {
-        samples.sort_by(f64::total_cmp);
-        samples[SAMPLES / 2]
-    };
-    pools.into_iter().map(median).collect()
+    let samples = pools.into_iter().map(|(_, samples)| samples);
+    samples.map(median).collect()
+}
+
+/// The same on the GPU, until it is done with the step.
+#[expect(clippy::disallowed_methods, reason = "measuring time is the point")]
+fn time_on_gpu(gpu: &GpuContext, programs: &Arc<Programs>, build: Build, count: usize) -> f64 {
+    let mut world = start(build, count);
+    let room = Room::for_pile(&world);
+    let bodies = GpuBodies::new(gpu, programs, &world, room);
+    let mut bodies = bodies.expect("the GPU can do all of it");
+    for _ in 0..SETTLE {
+        bodies.step(gpu).expect("submit a step");
+    }
+    gpu.wait_idle().expect("the GPU works");
+    let samples = (0..SAMPLES).map(|_| {
+        let start = Instant::now();
+        bodies.step(gpu).expect("submit a step");
+        gpu.wait_idle().expect("the GPU works");
+        start.elapsed().as_secs_f64() * 1000.0
+    });
+    let median = median(samples.collect());
+    bodies.read_back(gpu, &mut world).expect("enough room");
+    median
 }
 
 type Build = fn(&mut PhysicsWorld, usize);
@@ -155,6 +187,22 @@ pub fn measure_all(threads: &[usize]) {
                 print!(" {milliseconds:.2} |");
             }
             println!();
+        }
+    }
+}
+
+/// Rapier against Nexus.
+pub fn compare(gpu: &GpuContext, threads: usize) {
+    let scenes: [(&str, Build, &[usize]); 2] = [
+        ("Pyramid", pyramid, &[1_035, 10_011, 50_086]),
+        ("Pile", pile, &[1_000, 10_000, 50_000]),
+    ];
+    let programs = Arc::new(Programs::new(gpu).expect("the shaders compile"));
+    for (name, build, counts) in scenes {
+        for &count in counts {
+            let rapier = time(build, count, &[threads])[0];
+            let nexus = time_on_gpu(gpu, &programs, build, count);
+            println!("| {name} | {AXES}D | {count} | {rapier:.2} | {nexus:.2} |");
         }
     }
 }

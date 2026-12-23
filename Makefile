@@ -67,9 +67,9 @@ grid-bench: sweep
 particles-bench: sweep
 	$(CARGO) run --release -p ferron-particles --example bench -- $(ARGS)
 
-# Measure steps of rigid and soft bodies with different numbers of threads.
+# Measure steps of rigid and soft bodies with different numbers of threads, and on the GPU.
 bodies-bench: sweep
-	$(CARGO) run --release -p ferron-bodies --example bench
+	$(CARGO) run --release -p ferron-bodies --features dim2-gpu,dim3-gpu --example bench -- $(ARGS)
 
 # Render a headless Kerr black hole PNG.
 render: sweep

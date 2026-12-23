@@ -37,4 +37,4 @@ libm.workspace = true
 
 [[example]]
 name = "bench"
-required-features = ["dim2", "dim3", "parallel"]
+required-features = ["dim2-gpu", "dim3-gpu", "parallel"]
