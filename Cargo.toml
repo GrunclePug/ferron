@@ -6,6 +6,7 @@ members = [
     "crates/ferron-view",
     "crates/ferron-grid",
     "crates/ferron-particles",
+    "crates/ferron-bodies",
     "crates/ferron-blackhole",
     "crates/ferron-photons",
     "crates/ferron-space",
@@ -39,12 +40,15 @@ glam = "0.34.3"
 libm = "0.2.16"
 log = "0.4.35"
 png = "0.18.1"
+rapier2d = { version = "0.36.1", default-features = false, features = ["dim2", "f32", "std", "block-solver", "enhanced-determinism"] }
+rapier3d = { version = "0.36.1", default-features = false, features = ["dim3", "f32", "std", "enhanced-determinism"] }
 tempfile = "3.27.0"
 thiserror = "2.0.21"
 wgpu = { version = "30.0.2", default-features = false, features = ["std", "parking_lot", "vulkan", "wgsl"] }
 winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
 zune-jpeg = "0.5.15"
 
+ferron-bodies = { path = "crates/ferron-bodies" }
 ferron-core = { path = "crates/ferron-core" }
 ferron-gpu = { path = "crates/ferron-gpu" }
 ferron-grid = { path = "crates/ferron-grid" }
