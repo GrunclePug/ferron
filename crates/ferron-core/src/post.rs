@@ -41,7 +41,7 @@ const _: () = {
     assert!(std::mem::offset_of!(PostUniforms, dims) == 16);
 };
 
-/// GPU uniform block for shared `caustic-core/src/shaders/post_agx.wgsl` (`struct AgxUniforms`).
+/// GPU uniform block for shared `ferron-core/src/shaders/post_agx.wgsl` (`struct AgxUniforms`).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
 pub struct AgxUniforms {

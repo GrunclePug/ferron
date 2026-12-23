@@ -1,4 +1,4 @@
-//! Unified minimal dark-glass interactive photon playground & relativity studio for `caustic`.
+//! Unified minimal dark-glass interactive photon playground & relativity studio for `ferron`.
 //!
 //! Hosts both the 3D Outgoing Kerr-Schild black hole tracer and all 10 forward spectral
 //! photon modes (dispersive optics, Solar System orrery, multi-emitter sandbox, continuous
@@ -26,19 +26,19 @@ mod headless;
 
 pub use headless::run_studio_headless;
 
-use caustic_blackhole::gpu_tracer::{BlackHolePipeline, FrameView, RenderSettings};
-use caustic_blackhole::kerr::{
+use ferron_blackhole::gpu_tracer::{BlackHolePipeline, FrameView, RenderSettings};
+use ferron_blackhole::kerr::{
     Camera, KerrParams, MAX_CAMERA_RADIUS, MAX_SPIN, MIN_CAMERA_HORIZON_MARGIN, r_plus,
 };
-use caustic_core::gpu::GpuContext;
-use caustic_core::post::{DebugView, readback_rgba8_texture, write_rgba8_png};
-use caustic_core::spectrum::cie_1931_xyz;
-use caustic_photons::gpu_sim::{PhotonPipeline, PhotonSettings};
-use caustic_photons::scene::{
+use ferron_core::gpu::GpuContext;
+use ferron_core::post::{DebugView, readback_rgba8_texture, write_rgba8_png};
+use ferron_core::spectrum::cie_1931_xyz;
+use ferron_photons::gpu_sim::{PhotonPipeline, PhotonSettings};
+use ferron_photons::scene::{
     ElementKind, EmitterKind, EmitterSpectrum, GlassMaterial, PhotonMode, PhotonScene,
     PhotonSceneId, SceneCategory,
 };
-use caustic_photons::solar::{
+use ferron_photons::solar::{
     BODY_EARTH, BODY_EUROPA, BODY_IO, BODY_JUPITER, BODY_MARS, BODY_MERCURY, BODY_MOON,
     BODY_NEPTUNE, BODY_SATURN, BODY_SUN, BODY_URANUS, BODY_VENUS, SUN_RADIUS_AU, SolarFocus,
     SolarScale, SolarSystem, StarClass, format_distance_au, format_duration_s, format_warp,
@@ -526,7 +526,7 @@ impl StudioApp {
         };
         self.shot_counter += 1;
         let path = PathBuf::from(format!(
-            "caustic-{}-{:03}.png",
+            "ferron-{}-{:03}.png",
             self.mode.slug(),
             self.shot_counter
         ));
@@ -1102,7 +1102,7 @@ impl StudioApp {
 
         // 2. Top floating pill bar: brand + Space / Sandbox tabs + live telemetry + inspector toggle.
         let active_tab = self.mode.tab();
-        egui::Area::new(Id::unique("caustic_top_bar"))
+        egui::Area::new(Id::unique("ferron_top_bar"))
             .anchor(Align2::CENTER_TOP, Vec2::new(0.0, 12.0))
             .fade_in(false)
             .show(&ctx, |ui| {
@@ -1110,7 +1110,7 @@ impl StudioApp {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 4.0;
                         ui.label(
-                            RichText::new("caustic")
+                            RichText::new("ferron")
                                 .strong()
                                 .size(12.5)
                                 .color(Color32::from_rgb(236, 241, 249)),
@@ -1159,7 +1159,7 @@ impl StudioApp {
 
             let max_panel_h = ((height_px as f32) / ppp - 96.0).max(260.0);
 
-            egui::Area::new(Id::unique("caustic_inspector"))
+            egui::Area::new(Id::unique("ferron_inspector"))
                 .anchor(Align2::RIGHT_TOP, Vec2::new(-14.0, 56.0))
                 .fade_in(false)
                 .show(&ctx, |ui| {
@@ -2409,7 +2409,7 @@ impl StudioApp {
             ))
             .corner_radius(CornerRadius::same(8))
             .inner_margin(Margin::symmetric(10, 5));
-        egui::Area::new(Id::unique("caustic_hint"))
+        egui::Area::new(Id::unique("ferron_hint"))
             .anchor(Align2::LEFT_BOTTOM, Vec2::new(14.0, -12.0))
             .interactable(false)
             .fade_in(false)
@@ -2728,7 +2728,7 @@ impl StudioApp {
             && let Some(win) = &gfx.win
         {
             win.window.set_title(&format!(
-                "caustic · {} · {:.0} fps",
+                "ferron · {} · {:.0} fps",
                 self.mode.display_name(),
                 self.smoothed_fps
             ));
@@ -2759,7 +2759,7 @@ impl ApplicationHandler for StudioApp {
         }
         let init_res = (|| -> Result<StudioGfx> {
             let attrs = Window::default_attributes()
-                .with_title("caustic")
+                .with_title("ferron")
                 .with_inner_size(LogicalSize::new(self.init_width, self.init_height));
             let window = Arc::new(
                 event_loop
@@ -3368,7 +3368,7 @@ fn labeled_slider(
     changed
 }
 
-/// Launch the unified minimal interactive `caustic` studio window.
+/// Launch the unified minimal interactive `ferron` studio window.
 pub fn run_studio(cfg: StudioConfig) -> Result<()> {
     let event_loop = EventLoop::new().context("create winit event loop")?;
     let mut app = StudioApp::new(cfg, wall_now());

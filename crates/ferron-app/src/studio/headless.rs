@@ -12,8 +12,8 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use egui::{Pos2, Rect, Vec2};
 
-use caustic_core::gpu::{GpuContext, block_on};
-use caustic_core::post::{readback_rgba8_texture, write_atomic, write_rgba8_png};
+use ferron_core::gpu::{GpuContext, block_on};
+use ferron_core::post::{readback_rgba8_texture, write_atomic, write_rgba8_png};
 
 use super::{StudioApp, StudioConfig, apply_minimal_theme};
 
@@ -175,7 +175,7 @@ fn state_dump(app: &StudioApp, frames: u32, stats: &UiStats) -> String {
     // Writing to a String cannot fail.
     let _ = writeln!(
         s,
-        "caustic {} studio headless state",
+        "ferron {} studio headless state",
         env!("CARGO_PKG_VERSION")
     );
     let _ = writeln!(s, "frames: {frames}");

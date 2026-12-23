@@ -1,6 +1,6 @@
 [package]
-name = "caustic-app"
-description = "CLI and interactive viewer for caustic GPU physics simulations"
+name = "ferron-app"
+description = "CLI and interactive viewer for ferron GPU physics simulations"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,14 +11,14 @@ repository.workspace = true
 workspace = true
 
 [[bin]]
-name = "caustic"
+name = "ferron"
 path = "src/main.rs"
 
 [dependencies]
 anyhow.workspace = true
-caustic-blackhole.workspace = true
-caustic-core.workspace = true
-caustic-photons.workspace = true
+ferron-blackhole.workspace = true
+ferron-core.workspace = true
+ferron-photons.workspace = true
 clap.workspace = true
 egui.workspace = true
 egui-wgpu.workspace = true

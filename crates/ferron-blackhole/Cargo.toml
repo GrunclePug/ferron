@@ -1,6 +1,6 @@
 [package]
-name = "caustic-photons"
-description = "Real-time forward spectral photon simulation in dispersive optics and curved Kerr spacetime"
+name = "ferron-blackhole"
+description = "General-relativistic Kerr black hole GPU geodesic tracer and CPU f64 oracle"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,12 +13,7 @@ workspace = true
 [dependencies]
 anyhow.workspace = true
 bytemuck.workspace = true
-caustic-core.workspace = true
+ferron-core.workspace = true
 glam = { workspace = true, features = ["libm"] }
 libm.workspace = true
-png.workspace = true
 wgpu.workspace = true
-zune-jpeg.workspace = true
-
-[dev-dependencies]
-caustic-blackhole.workspace = true

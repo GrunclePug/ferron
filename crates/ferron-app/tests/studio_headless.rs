@@ -5,18 +5,18 @@ use std::fs::File;
 use std::path::Path;
 use std::process::Command;
 
-/// Run `caustic --software <args> --headless <dir>` and return the state dump.
+/// Run `ferron --software <args> --headless <dir>` and return the state dump.
 fn run_headless(args: &[&str], dir: &Path) -> String {
-    let out = Command::new(env!("CARGO_BIN_EXE_caustic"))
+    let out = Command::new(env!("CARGO_BIN_EXE_ferron"))
         .arg("--software")
         .args(args)
         .arg("--headless")
         .arg(dir)
         .output()
-        .expect("spawn caustic");
+        .expect("spawn ferron");
     assert!(
         out.status.success(),
-        "caustic {args:?} failed: {}\n{}",
+        "ferron {args:?} failed: {}\n{}",
         out.status,
         String::from_utf8_lossy(&out.stderr)
     );
@@ -128,12 +128,12 @@ fn photon_edit_debounce_uses_synthetic_clock() {
 #[test]
 fn headless_rejects_oversized_target() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let out = Command::new(env!("CARGO_BIN_EXE_caustic"))
+    let out = Command::new(env!("CARGO_BIN_EXE_ferron"))
         .args(["--software", "view", "--width", "100000", "--height", "1"])
         .args(["--frames", "1", "--headless"])
         .arg(dir.path())
         .output()
-        .expect("spawn caustic");
+        .expect("spawn ferron");
     assert_eq!(out.status.code(), Some(1), "{out:?}");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("texture limit"), "{stderr}");

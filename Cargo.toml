@@ -1,18 +1,18 @@
 [workspace]
 resolver = "3"
 members = [
-    "crates/caustic-core",
-    "crates/caustic-blackhole",
-    "crates/caustic-photons",
-    "crates/caustic-app",
+    "crates/ferron-core",
+    "crates/ferron-blackhole",
+    "crates/ferron-photons",
+    "crates/ferron-app",
 ]
 
 [workspace.package]
-version = "0.6.0"
+version = "0.7.0"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT"
-repository = "https://github.com/grunclepug/caustic"
+repository = "https://github.com/grunclepug/ferron"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -39,9 +39,9 @@ wgpu = { version = "30.0.2", default-features = false, features = ["std", "parki
 winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
 zune-jpeg = "0.5.15"
 
-caustic-core = { path = "crates/caustic-core" }
-caustic-blackhole = { path = "crates/caustic-blackhole" }
-caustic-photons = { path = "crates/caustic-photons" }
+ferron-core = { path = "crates/ferron-core" }
+ferron-blackhole = { path = "crates/ferron-blackhole" }
+ferron-photons = { path = "crates/ferron-photons" }
 
 [profile.dev]
 debug = "line-tables-only"

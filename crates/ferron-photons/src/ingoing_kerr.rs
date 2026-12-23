@@ -143,7 +143,7 @@ pub fn init_forward_kerr_photon(pos: DVec2, aim_dir: DVec2, a: f64) -> (f64, DVe
 #[cfg(test)]
 mod tests {
     use super::*;
-    use caustic_blackhole::oracle::exact_equatorial_deflection;
+    use ferron_blackhole::oracle::exact_equatorial_deflection;
 
     #[test]
     fn ingoing_ks_metric_pullback_equals_boyer_lindquist() {

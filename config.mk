@@ -1,6 +1,6 @@
-# caustic build configuration, included by the Makefile.
+# ferron build configuration, included by the Makefile.
 
-APP = caustic
+APP = ferron
 PREFIX ?= /usr/local
 CARGO ?= cargo
 # Keep target/ under this many GiB (see the sweep target).

@@ -1,4 +1,4 @@
-# caustic
+# ferron
 
 GPU-accelerated photon playground and general-relativistic physics studio in pure safe Rust, unifying a Solar System photon simulator (both exact `1:1` NASA scale and an exaggerated all-in-one Orrery mode), a verified 3D rotating Kerr black hole tracer, an interactive multi-emitter optical sandbox, and continuous graded-index (GRIN) optics.
 
@@ -16,16 +16,16 @@ GPU-accelerated photon playground and general-relativistic physics studio in pur
 
 ![Dispersive prism and concave mirror spectral caustic](docs/photons-prism.png)
 
-![Rotating Kerr black hole rendered by caustic](docs/kerr-blackhole.png)
+![Rotating Kerr black hole rendered by ferron](docs/kerr-blackhole.png)
 
 ## Overview
 
-`caustic` is a modular GPU physics engine built on `wgpu` (Vulkan) and WGSL compute shaders with zero `unsafe` code. Launching `caustic` opens a unified dark-glass interactive studio where every named mode sits one click away in a minimal floating pill bar (`H` or `Tab` hides all UI for a full-bleed canvas):
+`ferron` is a modular GPU physics engine built on `wgpu` (Vulkan) and WGSL compute shaders with zero `unsafe` code. Launching `ferron` opens a unified dark-glass interactive studio where every named mode sits one click away in a minimal floating pill bar (`H` or `Tab` hides all UI for a full-bleed canvas):
 
-* **caustic-core**: Shared Vulkan/WGSL GPU context, timestamp profiling, CIE 1931 2-degree spectral/blackbody LUTs, and Troy Sobotka AgX Punchy presentation pass.
-* **caustic-blackhole**: Backward-traced 3D rotating Kerr black hole renderer verified against an independent Boyer-Lindquist CPU `f64` oracle.
-* **caustic-photons**: Real-time forward-in-time spectral (`380..780 nm`) photon engine supporting a true-ratio `f64` Keplerian Solar System, multi-emitter optical sandboxes, continuous GRIN eikonal fields, and curved equatorial Ingoing Kerr-Schild spacetime.
-* **caustic-app**: Unified minimal `egui` studio and headless CLI for rendering, benchmarking, and physics verification.
+* **ferron-core**: Shared Vulkan/WGSL GPU context, timestamp profiling, CIE 1931 2-degree spectral/blackbody LUTs, and Troy Sobotka AgX Punchy presentation pass.
+* **ferron-blackhole**: Backward-traced 3D rotating Kerr black hole renderer verified against an independent Boyer-Lindquist CPU `f64` oracle.
+* **ferron-photons**: Real-time forward-in-time spectral (`380..780 nm`) photon engine supporting a true-ratio `f64` Keplerian Solar System, multi-emitter optical sandboxes, continuous GRIN eikonal fields, and curved equatorial Ingoing Kerr-Schild spacetime.
+* **ferron-app**: Unified minimal `egui` studio and headless CLI for rendering, benchmarking, and physics verification.
 
 ## Features
 
@@ -39,7 +39,7 @@ GPU-accelerated photon playground and general-relativistic physics studio in pur
 * **Exact rotating Kerr geodesics (3D & 2D)**: Traces 3D Outgoing Kerr-Schild geodesics with a Page-Thorne (1974) accretion disk and 2D forward Ingoing Kerr-Schild photon wavefronts with Shapiro delay and frame-dragging asymmetry across `a in [-0.998, +0.998]`.
 * **High-FPS stochastic strided spectral splatting**: Accumulates strictly non-negative fixed-point CIE 1931 XYZ with unbiased strided arc-length splatting, smooth temporal EMA for animated orbits, and automatic idle convergence.
 * **Independent verification**: Tests GPU black hole outputs against a CPU `f64` Boyer-Lindquist DOPRI5 oracle, alongside unit tests for NASA radii/Kepler's Third Law/eclipse geometry, Fresnel/prism refraction, Planck/Rayleigh physics, GRIN lensing, and headless `lavapipe` determinism.
-* **Deterministic simulation crates**: `clippy.toml` bans hash maps, wall-clock reads, and platform float transcendentals in `caustic-blackhole` and `caustic-photons`, which use `libm` instead.
+* **Deterministic simulation crates**: `clippy.toml` bans hash maps, wall-clock reads, and platform float transcendentals in `ferron-blackhole` and `ferron-photons`, which use `libm` instead.
 * **Pure safe Rust**: Compiles with `unsafe_code = "forbid"`, embedded WGSL shaders, and no C/C++ build toolchain.
 
 ## Installation
@@ -53,8 +53,8 @@ GPU-accelerated photon playground and general-relativistic physics studio in pur
 ### Build
 
 ```sh
-git clone https://github.com/grunclepug/caustic
-cd caustic
+git clone https://github.com/grunclepug/ferron
+cd ferron
 make build
 sudo make install
 ```
@@ -66,11 +66,11 @@ sudo make install
 Launch the unified studio — it opens in the **Space** tab on the exaggerated **Orrery** Solar System view, with a minimal two-tab top bar (**Space** and **Sandbox**, defaulting to **Prism**) and presets inside each tab's controls panel:
 
 ```sh
-caustic
-caustic photons view --scene solar-system --solar-scale real --solar-focus solar-eclipse
-caustic photons view --scene solar-system --solar-scale orrery
-caustic photons view --scene prism
-caustic view --spin 0.95 --radius 22 --inclination 82
+ferron
+ferron photons view --scene solar-system --solar-scale real --solar-focus solar-eclipse
+ferron photons view --scene solar-system --solar-scale orrery
+ferron photons view --scene prism
+ferron view --spin 0.95 --radius 22 --inclination 82
 ```
 
 Tabs & built-in presets:
@@ -81,19 +81,19 @@ Tabs & built-in presets:
 ### Headless Rendering, Benchmarks & Verification
 
 ```sh
-caustic photons render --scene solar-system --solar-focus solar-eclipse --frames 120 --output solar-eclipse.png
-caustic photons render --scene solar-system --solar-focus lunar-eclipse --frames 120 --output lunar-eclipse.png
-caustic photons render --scene solar-system --solar-focus saturn --frames 120 --output saturn.png
-caustic photons render --scene solar-system --solar-focus io-transit --frames 120 --output io-transit.png
-caustic photons render --scene solar-system --solar-focus solar-eclipse --mode pulse --frames 72 --output solar-pulse.png
-caustic photons bench --scene solar-system --solar-focus lunar-eclipse --width 1920 --height 1080
+ferron photons render --scene solar-system --solar-focus solar-eclipse --frames 120 --output solar-eclipse.png
+ferron photons render --scene solar-system --solar-focus lunar-eclipse --frames 120 --output lunar-eclipse.png
+ferron photons render --scene solar-system --solar-focus saturn --frames 120 --output saturn.png
+ferron photons render --scene solar-system --solar-focus io-transit --frames 120 --output io-transit.png
+ferron photons render --scene solar-system --solar-focus solar-eclipse --mode pulse --frames 72 --output solar-pulse.png
+ferron photons bench --scene solar-system --solar-focus lunar-eclipse --width 1920 --height 1080
 
-caustic render --spin 0.998 --radius 20 --inclination 82 --output kerr.png
-caustic bench --spin 0.998
-caustic verify --width 512 --height 512
+ferron render --spin 0.998 --radius 20 --inclination 82 --output kerr.png
+ferron bench --spin 0.998
+ferron verify --width 512 --height 512
 
-caustic --software photons view --scene prism --width 640 --height 400 --headless out/
-caustic --software view --width 640 --height 400 --headless out/ --frames 4
+ferron --software photons view --scene prism --width 640 --height 400 --headless out/
+ferron --software view --width 640 --height 400 --headless out/ --frames 4
 ```
 
 `--headless DIR` renders the full studio (simulation plus UI overlay) offscreen on a fixed 60 Hz clock instead of opening a window, and writes `studio.png` and a deterministic `studio-state.txt` into `DIR`. Identical runs on the same adapter produce byte-identical state dumps.
@@ -157,7 +157,7 @@ make clean
 ## Texture Credits
 
 * **Sun, Mercury, Venus, Earth (+ Clouds), Moon, Mars, Jupiter, Saturn (+ Rings), Uranus, Neptune**: [Solar System Scope Textures](https://www.solarsystemscope.com/textures/) (NASA elevation and spacecraft imagery, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
-* **Io & Europa**: NASA / JPL / USGS Galileo and Voyager global mosaics (Public Domain / CC0 via Wikimedia Commons). See [crates/caustic-photons/assets/planets/CREDITS.md](crates/caustic-photons/assets/planets/CREDITS.md).
+* **Io & Europa**: NASA / JPL / USGS Galileo and Voyager global mosaics (Public Domain / CC0 via Wikimedia Commons). See [crates/ferron-photons/assets/planets/CREDITS.md](crates/ferron-photons/assets/planets/CREDITS.md).
 
 ## Contributing
 

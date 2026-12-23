@@ -1,13 +1,13 @@
 //! GPU forward spectral photon simulation pipeline (Pass 1 step+splat, Pass 2 resolve+overlay,
-//! Pass 3 shared `caustic-core` AgX tone mapping).
+//! Pass 3 shared `ferron-core` AgX tone mapping).
 
 use std::time::Instant;
 
 use anyhow::Result;
 use bytemuck::{Pod, Zeroable};
-use caustic_core::gpu::{GpuContext, GpuTimers};
-use caustic_core::post::{AgxPresentPass, readback_rgba8_texture};
-use caustic_core::spectrum::build_spectral_xyz_lut;
+use ferron_core::gpu::{GpuContext, GpuTimers};
+use ferron_core::post::{AgxPresentPass, readback_rgba8_texture};
+use ferron_core::spectrum::build_spectral_xyz_lut;
 use wgpu::util::DeviceExt;
 
 use crate::ingoing_kerr::r_plus;

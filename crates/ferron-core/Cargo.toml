@@ -1,6 +1,6 @@
 [package]
-name = "caustic-blackhole"
-description = "General-relativistic Kerr black hole GPU geodesic tracer and CPU f64 oracle"
+name = "ferron-core"
+description = "Shared GPU runtime, spectral CIE colorimetry, and AgX post-processing for ferron"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,7 +13,7 @@ workspace = true
 [dependencies]
 anyhow.workspace = true
 bytemuck.workspace = true
-caustic-core.workspace = true
-glam = { workspace = true, features = ["libm"] }
-libm.workspace = true
+log.workspace = true
+png.workspace = true
+tempfile.workspace = true
 wgpu.workspace = true

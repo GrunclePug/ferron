@@ -1,4 +1,4 @@
-//! Caustic CLI and unified interactive studio: general-relativistic Kerr black hole
+//! Ferron CLI and unified interactive studio: general-relativistic Kerr black hole
 //! tracer and real-time forward spectral photon / GRIN optics simulator.
 
 mod studio;
@@ -10,16 +10,16 @@ use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use glam::DVec3;
 
-use caustic_blackhole::gpu_tracer::{BlackHolePipeline, FrameTelemetry, RenderSettings};
-use caustic_blackhole::kerr::{
+use ferron_blackhole::gpu_tracer::{BlackHolePipeline, FrameTelemetry, RenderSettings};
+use ferron_blackhole::kerr::{
     Camera, KerrParams, MAX_CAMERA_RADIUS, MAX_SPIN, MIN_CAMERA_HORIZON_MARGIN, r_isco, r_plus,
 };
-use caustic_blackhole::oracle::{RayStatus, trace_oracle_pixel};
-use caustic_core::gpu::GpuContext;
-use caustic_core::post::{DebugView, write_rgba8_png};
-use caustic_photons::gpu_sim::{PhotonPipeline, PhotonSettings, PhotonTelemetry};
-use caustic_photons::scene::{PhotonMode, PhotonScene, PhotonSceneId};
-use caustic_photons::solar::{
+use ferron_blackhole::oracle::{RayStatus, trace_oracle_pixel};
+use ferron_core::gpu::GpuContext;
+use ferron_core::post::{DebugView, write_rgba8_png};
+use ferron_photons::gpu_sim::{PhotonPipeline, PhotonSettings, PhotonTelemetry};
+use ferron_photons::scene::{PhotonMode, PhotonScene, PhotonSceneId};
+use ferron_photons::solar::{
     BODY_EARTH, BODY_IO, BODY_JUPITER, BODY_MARS, BODY_MERCURY, BODY_MOON, BODY_NEPTUNE, BODY_SUN,
     BODY_URANUS, BODY_VENUS, SolarFocus, SolarScale,
 };
@@ -28,7 +28,7 @@ use crate::studio::{StudioConfig, StudioMode, run_studio, run_studio_headless};
 
 #[derive(Debug, Parser)]
 #[command(
-    name = "caustic",
+    name = "ferron",
     version,
     about = "GPU-accelerated general-relativistic Kerr black hole, GRIN optics, and spectral photon simulator"
 )]
@@ -707,7 +707,7 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
 
     let Some(command) = cli.command else {
-        // Bare `caustic` opens the unified studio in Space -> Solar System (Orrery system view).
+        // Bare `ferron` opens the unified studio in Space -> Solar System (Orrery system view).
         let mut photon_scene = PhotonScene::preset(PhotonSceneId::SolarSystem);
         photon_scene.sync_solar_to_gpu(1440.0 / 860.0);
         return run_studio(StudioConfig {

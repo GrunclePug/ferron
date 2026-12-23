@@ -1,9 +1,9 @@
-//! Headless `lavapipe` GPU smoke and determinism tests for `caustic-photons`
+//! Headless `lavapipe` GPU smoke and determinism tests for `ferron-photons`
 //! covering both dispersive flat-space optics (`prism`) and curved Ingoing Kerr-Schild (`kerr-beam`).
 
-use caustic_core::gpu::GpuContext;
-use caustic_photons::gpu_sim::{PhotonPipeline, PhotonSettings};
-use caustic_photons::scene::{PhotonMode, PhotonScene, PhotonSceneId};
+use ferron_core::gpu::GpuContext;
+use ferron_photons::gpu_sim::{PhotonPipeline, PhotonSettings};
+use ferron_photons::scene::{PhotonMode, PhotonScene, PhotonSceneId};
 
 #[test]
 fn lavapipe_prism_and_kerr_beam_render_deterministically() {
@@ -98,7 +98,7 @@ fn blend_accumulation_unfreezes_after_convergence() {
     let mut scene = PhotonScene::preset(PhotonSceneId::SolarSystem);
     scene
         .solar
-        .set_scale(caustic_photons::solar::SolarScale::Orrery);
+        .set_scale(ferron_photons::solar::SolarScale::Orrery);
     scene.sync_solar_to_gpu(16.0 / 9.0);
 
     let settings = PhotonSettings {

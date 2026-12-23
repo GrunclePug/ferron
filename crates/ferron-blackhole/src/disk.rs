@@ -1,7 +1,7 @@
 //! Physically-based Page-Thorne (1974) relativistic thin accretion disk flux/temperature
-//! profile, re-exporting shared CIE 1931 blackbody LUT types from `caustic-core`.
+//! profile, re-exporting shared CIE 1931 blackbody LUT types from `ferron-core`.
 
-pub use caustic_core::spectrum::{
+pub use ferron_core::spectrum::{
     BLACKBODY_LUT_LEN, BLACKBODY_T_MAX, BLACKBODY_T_MIN, BLACKBODY_T_REF, BlackbodyLut,
     cie_1931_xyz, integrate_blackbody_xyz, planck_lambda,
 };

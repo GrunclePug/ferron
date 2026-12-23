@@ -153,7 +153,7 @@ impl GpuContext {
         };
 
         let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            label: Some("caustic-device"),
+            label: Some("ferron-device"),
             required_features,
             required_limits,
             experimental_features: wgpu::ExperimentalFeatures::disabled(),

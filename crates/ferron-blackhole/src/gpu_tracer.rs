@@ -12,8 +12,8 @@ use anyhow::{Context, Result};
 use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
 
-use caustic_core::gpu::{GpuContext, GpuTimers};
-use caustic_core::post::{DebugView, PostUniforms, readback_rgba8_texture};
+use ferron_core::gpu::{GpuContext, GpuTimers};
+use ferron_core::post::{DebugView, PostUniforms, readback_rgba8_texture};
 
 use crate::disk::{
     BLACKBODY_LUT_LEN, BLACKBODY_T_MAX, BLACKBODY_T_MIN, BlackbodyLut, DISK_LUT_LEN,

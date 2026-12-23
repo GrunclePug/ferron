@@ -1,5 +1,5 @@
-# Workspace-wide clippy configuration. Simulation crates (caustic-blackhole,
-# caustic-photons) carry their own clippy.toml with the same rules plus the
+# Workspace-wide clippy configuration. Simulation crates (ferron-blackhole,
+# ferron-photons) carry their own clippy.toml with the same rules plus the
 # float transcendental bans; clippy reads only the nearest file.
 allow-unwrap-in-tests = true
 
