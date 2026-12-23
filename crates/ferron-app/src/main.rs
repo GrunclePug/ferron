@@ -16,6 +16,7 @@ use ferron_blackhole::kerr::{
 };
 use ferron_blackhole::oracle::{RayStatus, trace_oracle_pixel};
 use ferron_gpu::GpuContext;
+use ferron_particles::MAX_SPECIES;
 use ferron_photons::frame::PhotonFrame;
 use ferron_photons::gpu_sim::{PhotonPipeline, PhotonSettings, PhotonTelemetry};
 use ferron_photons::scene::{PhotonMode, PhotonScene, PhotonSceneId};
@@ -28,7 +29,8 @@ use ferron_space::solar::{
 use ferron_view::image::write_rgba8_png;
 
 use crate::studio::{
-    BlackHoleView, Setup, StudioConfig, build_elements, run_studio, run_studio_headless,
+    BlackHoleView, MAX_PARTICLES, PARTICLE_RADIUS, ParticleSetup, Setup, StudioConfig,
+    build_elements, run_studio, run_studio_headless,
 };
 
 #[derive(Debug, Parser)]
@@ -437,6 +439,56 @@ enum PhotonCommand {
     },
 }
 
+/// Whether particles move on a plane or in space.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum ParticleScene {
+    #[value(name = "life-2d")]
+    Life2d,
+    #[value(name = "life-3d")]
+    Life3d,
+}
+
+fn particle_radius(text: &str) -> Result<f32, String> {
+    let radius: f32 = text.parse().map_err(|_| "not a number".to_owned())?;
+    let [smallest, largest] = PARTICLE_RADIUS;
+    if (smallest..=largest).contains(&radius) {
+        Ok(radius)
+    } else {
+        Err(format!("not between {smallest} and {largest}"))
+    }
+}
+
+#[derive(Debug, Subcommand)]
+enum ParticleCommand {
+    /// Open the studio on particle life.
+    View {
+        #[arg(long, value_enum, default_value = "life-2d")]
+        scene: ParticleScene,
+        /// How many particles to start with [default: 20000].
+        #[arg(long, value_parser = clap::value_parser!(u32).range(1..=i64::from(MAX_PARTICLES)))]
+        count: Option<u32>,
+        /// How many species there are [default: 6].
+        #[arg(long, value_parser = clap::value_parser!(u32).range(1..=i64::from(MAX_SPECIES)))]
+        species: Option<u32>,
+        /// How far particles notice each other, in a box of 1.6 x 1 or 1 x 1 x 1, from 0.002 to
+        /// 0.3, or less if there are many [default: 0.03 in 2D and 0.09 in 3D, less for more
+        /// than 20000].
+        #[arg(long, value_parser = particle_radius)]
+        radius: Option<f32>,
+        /// Chooses the rules and where the particles start [default: 8].
+        #[arg(long)]
+        seed: Option<u32>,
+        /// Initial window width in pixels.
+        #[arg(long, default_value_t = 1280)]
+        width: u32,
+        /// Initial window height in pixels.
+        #[arg(long, default_value_t = 720)]
+        height: u32,
+        #[command(flatten)]
+        headless: HeadlessArgs,
+    },
+}
+
 #[derive(Debug, Subcommand)]
 enum Command {
     /// Launch the interactive windowed Kerr black hole orbit viewer.
@@ -491,6 +543,11 @@ enum Command {
         /// Maximum RK4 steps per ray.
         #[arg(long, default_value_t = 2048)]
         max_steps: u32,
+    },
+    /// Particles that attract, repel and chase each other, in 2D and 3D.
+    Particles {
+        #[command(subcommand)]
+        command: ParticleCommand,
     },
     /// Forward spectral photon simulator (dispersive optics & relativistic Kerr wavefronts).
     Photons {
@@ -922,6 +979,39 @@ fn main() -> Result<()> {
             )?;
             println!("ALL VERIFICATION GATES PASSED.");
             Ok(())
+        }
+        Command::Particles { command } => {
+            let ParticleCommand::View {
+                scene,
+                count,
+                species,
+                radius,
+                seed,
+                width,
+                height,
+                headless,
+            } = command;
+            launch_studio(
+                StudioConfig {
+                    scene: Some(match scene {
+                        ParticleScene::Life2d => "life-2d",
+                        ParticleScene::Life3d => "life-3d",
+                    }),
+                    setup: Setup {
+                        particles: ParticleSetup {
+                            count,
+                            species,
+                            radius,
+                            seed,
+                        },
+                        ..Setup::default()
+                    },
+                    width,
+                    height,
+                    force_fallback: cli.software,
+                },
+                &headless,
+            )
         }
         Command::Photons { command } => match command {
             PhotonCommand::View {

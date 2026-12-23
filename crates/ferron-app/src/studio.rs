@@ -13,6 +13,7 @@ use egui::{
     Align2, Color32, CornerRadius, Frame, Id, LayerId, Margin, RichText, Stroke, Vec2, ViewportId,
 };
 use egui_wgpu::{Renderer as EguiRenderer, RendererOptions, ScreenDescriptor};
+use ferron_core::{D2, D3};
 use ferron_gpu::{GpuContext, read_rgba8_texture};
 use ferron_photons::gpu_sim::PhotonSettings;
 use ferron_photons::scene::{PhotonScene, PhotonSceneId};
@@ -28,6 +29,7 @@ use winit::window::{Window, WindowId};
 mod black_hole;
 mod headless;
 mod light;
+mod particles;
 mod sandbox;
 mod script;
 mod simulation;
@@ -36,9 +38,11 @@ mod widgets;
 
 pub use black_hole::BlackHoleView;
 pub use headless::run_studio_headless;
+pub use particles::{MAX_PARTICLES, PARTICLE_RADIUS, ParticleSetup};
 pub use sandbox::build_elements;
 
 use black_hole::BlackHole;
+use particles::Particles;
 use sandbox::Sandbox;
 use simulation::{Canvas, Input, Scene, Simulation, Target};
 use space::Space;
@@ -53,6 +57,8 @@ fn simulations(setup: Setup, aspect: f64) -> Vec<Box<dyn Simulation>> {
         Box::new(Space::new(setup.solar, setup.photon_settings, aspect)),
         Box::new(BlackHole::new(setup.black_hole)),
         Box::new(Sandbox::new(setup.photon_scene, setup.photon_settings)),
+        Box::new(Particles::<D2>::new(setup.particles)),
+        Box::new(Particles::<D3>::new(setup.particles)),
     ]
 }
 
@@ -63,6 +69,8 @@ pub struct Setup {
     pub photon_scene: PhotonScene,
     /// For the solar system and the sandbox.
     pub photon_settings: PhotonSettings,
+    /// In both dimensions.
+    pub particles: ParticleSetup,
 }
 
 impl Default for Setup {
@@ -72,6 +80,7 @@ impl Default for Setup {
             solar: SolarSystem::new(),
             photon_scene: PhotonScene::preset(PhotonSceneId::Prism),
             photon_settings: PhotonSettings::default(),
+            particles: ParticleSetup::default(),
         }
     }
 }

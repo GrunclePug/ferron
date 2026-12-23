@@ -40,6 +40,30 @@ lavapipe (Mesa 26.3.2) on a Ryzen 9 5950X, with `ARGS=--software`:
 
 Neighbouring cells along x are next to each other in memory, so the search walks them as one range instead of three. In version 0.9.0, which took them one by one, the search took 8% to 72% longer on the RTX 4080, and up to 82% longer on lavapipe.
 
+## Particle life
+
+One step of `ferron-particles`: moving, building the grid, and the forces. The particles start out evenly, 8 for each square or cube as wide as the radius. After 390 steps they have formed clusters, so there are more neighbours to look at.
+
+`make particles-bench`, 23 December 2026, version 0.10.0.
+
+NVIDIA GeForce RTX 4080, driver 620.85.02:
+
+|  | Particles | At the start (ms) | After 390 steps (ms) |
+| --- | --- | --- | --- |
+| 2D | 10,000 | 0.064 | 0.082 |
+| 3D | 10,000 | 0.110 | 0.179 |
+| 2D | 100,000 | 0.099 | 0.126 |
+| 3D | 100,000 | 0.204 | 0.310 |
+| 2D | 1,000,000 | 0.439 | 0.554 |
+| 3D | 1,000,000 | 1.157 | 1.609 |
+
+lavapipe (Mesa 26.3.2) on a Ryzen 9 5950X, with `ARGS=--software`:
+
+|  | Particles | At the start (ms) | After 390 steps (ms) |
+| --- | --- | --- | --- |
+| 2D | 10,000 | 0.918 | 0.923 |
+| 3D | 10,000 | 1.765 | 1.957 |
+
 ## Counting sort against radix sort
 
 Why `ferron-grid` uses a counting sort. Both sorts were stable and gave the same buffers. The radix sort took 8 bits at a time, which was as fast as 4 bits or faster in most cases. The last column compares building and searching together: below zero, the counting sort is faster. Its time includes finding the cell of each particle, which the radix sort was given for free.

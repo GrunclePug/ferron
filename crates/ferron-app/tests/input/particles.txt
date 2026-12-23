@@ -1,0 +1,47 @@
+# Particle life in 2D: pan, then zoom in on the pointer.
+2 cursor 100 200
+3 press left
+4 cursor 140 180
+5 release left
+6 cursor 200 200
+6 scroll 3
+7 dump
+
+# Drag the first rule down, which must not move the camera. Then add a species: the rules that
+# were there stay, and the particles start over.
+8 cursor 379 288
+9 press left
+10 cursor 379 298
+11 cursor 379 318
+12 release left
+13 dump
+14 cursor 538 216
+15 press left
+16 cursor 546 216
+17 release left
+18 dump
+
+# Pause, and choose new rules. No steps while paused.
+19 key Space
+20 key KeyN
+22 dump
+
+# 3D has a state of its own: orbit and zoom.
+23 key KeyK
+24 cursor 100 200
+25 press left
+26 cursor 160 230
+27 release left
+28 scroll -2
+29 dump
+
+# A frame that isn't drawn keeps its steps for the next one, and C scatters the particles.
+30 skip
+32 dump
+33 key KeyC
+34 dump
+
+# Back to 2D, which is still paused, and reset it.
+35 key KeyL
+36 dump
+37 key KeyR

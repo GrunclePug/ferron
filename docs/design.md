@@ -145,7 +145,7 @@ Particles are sorted by grid cell, so neighbours sit next to each other in memor
 
 ### Particles (`ferron-particles`)
 
-* **Particle life:** attraction and repulsion between coloured species, with exact friction decay so the time step doesn't change the behaviour. Particle Lenia [3] is a variant that follows an energy function.
+* **Particle life:** attraction and repulsion between coloured species. A step moves the particles for half its time, applies the forces once, and moves them for the other half. Friction is exact in both halves, so the time step doesn't change how fast particles slow down. Halving the time step cuts the error to a quarter. Particle Lenia [3] is a variant that follows an energy function.
 * **Flocking:** Reynolds' rules [4], plus the Vicsek model [5], whose change from order to disorder has published values to test against.
 * **Springs:** tested against the exact period of an oscillator.
 

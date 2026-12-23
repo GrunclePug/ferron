@@ -123,14 +123,23 @@ pub fn subtle_rule(ui: &mut egui::Ui) {
 }
 
 /// Slider with its name on the left. Returns whether it was moved.
-pub fn labeled_slider(
+pub fn labeled_slider<N: egui::emath::Numeric>(
     ui: &mut egui::Ui,
     label: &str,
-    value: &mut f32,
-    range: std::ops::RangeInclusive<f32>,
+    value: &mut N,
+    range: std::ops::RangeInclusive<N>,
     logarithmic: bool,
 ) -> bool {
     let mut changed = false;
+    // Enough to tell the smallest value from zero.
+    let smallest = range.start().to_f64();
+    let decimals = if N::INTEGRAL {
+        0
+    } else if smallest > 0.0 && smallest < 0.01 {
+        3
+    } else {
+        2
+    };
     ui.horizontal(|ui| {
         ui.label(
             RichText::new(label)
@@ -141,7 +150,7 @@ pub fn labeled_slider(
             let resp = ui.add(
                 egui::Slider::new(value, range)
                     .logarithmic(logarithmic)
-                    .max_decimals(2),
+                    .max_decimals(decimals),
             );
             changed = resp.changed();
         });

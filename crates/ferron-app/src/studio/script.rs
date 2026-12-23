@@ -25,7 +25,7 @@ use winit::keyboard::{KeyCode, ModifiersState};
 use super::simulation::Input;
 
 /// Keys a script can press, by their `KeyCode` name.
-const KEYS: [KeyCode; 29] = [
+const KEYS: [KeyCode; 32] = [
     KeyCode::Backquote,
     KeyCode::Backspace,
     KeyCode::BracketLeft,
@@ -46,7 +46,10 @@ const KEYS: [KeyCode; 29] = [
     KeyCode::KeyD,
     KeyCode::KeyE,
     KeyCode::KeyH,
+    KeyCode::KeyK,
+    KeyCode::KeyL,
     KeyCode::KeyM,
+    KeyCode::KeyN,
     KeyCode::KeyP,
     KeyCode::KeyQ,
     KeyCode::KeyR,
