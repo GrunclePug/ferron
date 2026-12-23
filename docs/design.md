@@ -52,7 +52,7 @@ programs      ferron-app
 * A crate that also works without a GPU puts its GPU half behind a `gpu` feature. A program that only wants accurate orbits doesn't build `wgpu`.
 * Only `ferron-app` depends on a window, `egui`, `clap` or `anyhow`. Other crates return typed errors.
 * A simulation depends on `ferron-view` only if colour is part of its physics, as in `ferron-photons` and `ferron-blackhole`. The others expose their buffers, and the program draws them.
-* Two simulations that affect each other are joined by `ferron-coupling`, not by a dependency between them.
+* Two simulations that affect each other are joined by `ferron-coupling`, not by a dependency between them. Each pairing there is a cargo feature, so a boat on water doesn't pull in light.
 
 ### How a simulation crate looks
 
@@ -62,7 +62,7 @@ There is no shared `Simulation` trait. GPU simulations follow the same shape ins
 * `encode(&gpu, &mut encoder, steps)` records work into the caller's encoder. It never submits, waits or reads the clock.
 * Buffers are readable through methods that document their layout.
 * Settings are recorded in the encoder too, by copying from a small upload buffer made for that call. `Queue::write_buffer` isn't used for them, because all of its writes land before the whole submission runs, so two calls in one submission would both see the last value.
-* Recorded work has to be submitted, in order. A program that throws an encoder away resets the simulation, because its counters and caches have already moved on.
+* Recorded work has to be submitted, in order. A program that throws an encoder away has to reset the simulation itself, because its counters and caches have already moved on.
 * The time step is a setting. The caller decides how many steps to run, so results don't depend on the frame rate.
 
 `ferron-photons` and `ferron-blackhole` move to these rules when the crates are split, except that they draw a frame instead of taking steps. The GPU backend of `ferron-bodies` is an exception, described [below](#bodies-ferron-bodies).
@@ -119,7 +119,7 @@ Some simulations have no real-world counterpart. Particle life breaks Newton's t
 
 ### Repeatability
 
-* **CPU crates:** the same bytes on every machine. They use `libm` and avoid hash maps, clocks and platform maths functions. Clippy enforces this in our code. Rapier needs its `enhanced-determinism` feature for the same promise, so `ferron-bodies` turns it on. Results recorded on a developer's machine are compared again on CI, which has another processor and C library.
+* **CPU crates:** the same bytes on every machine. They use `libm` and avoid hash maps, clocks and platform maths functions. Clippy enforces this in our code. Rapier needs its `enhanced-determinism` feature for the same promise, so `ferron-bodies` turns it on and gives up Rapier's 8-lane SIMD. The promise covers processors with standard floating point, and scenes whose bodies are added and removed in the same order. Results recorded on a developer's machine are compared again on CI, which has another processor and C library.
 * **GPU crates:** the same bytes for the same adapter, driver and build. WGSL lets drivers reorder and fuse floating-point maths, so different GPUs agree only within a tolerance.
 
 Atomic counters hand out slots in whatever order threads arrive, and adding floats in a different order gives a different sum. Grid sorting therefore has to be stable, and lists built with atomics have to be put in order before they are summed.
@@ -141,6 +141,7 @@ Particles are sorted by grid cell, so neighbours sit next to each other in memor
 * Two stable sorts are compared: a radix sort, and a counting sort that then orders each cell by previous index. The faster one is kept.
 * Prefix sums start with the simple two-pass version. Decoupled Fallback, a one-pass version that works without special GPU guarantees, reached 133% to 149% of the two-pass throughput [2]. *Candidate*, only if the prefix sum shows up in a profile.
 * The reference is a brute-force search over all pairs, including small wrapped boxes.
+* Tests and benchmarks include crowded cells, up to every particle in one. Particle life and flocking clump, and that is where a sort inside each cell or a fixed capacity breaks first.
 
 ### Particles (`ferron-particles`)
 
@@ -155,8 +156,8 @@ Particles are sorted by grid cell, so neighbours sit next to each other in memor
 [Nexus](https://github.com/dimforge/nexus), from the same authors, runs rigid bodies on the GPU, starts from a Rapier scene and accepts an existing `wgpu` device. It is the backend for very large counts, and part of the normal studio build. It differs from our other GPU code in four ways:
 
 * **It submits its own work.** Its encoder can't wrap the caller's, so this backend has a `step` method that submits to the shared queue.
-* **Its repeatable mode is off by default** and has fixed capacities. We turn it on, size the capacities up front, and report an error if one overflows, because collisions would be lost.
-* **It can't take every shape.** Some Rapier shapes, such as height fields, aren't supported. Moving a scene over checks this first and returns an error.
+* **Its repeatable mode is off by default** and has fixed capacities. Past them, collisions are lost without a word. We turn it on, size the capacities up front, and read the collision pair count back, so an overflow is reported a step or more late. The matching count for triangle meshes and polylines is private in Nexus 0.7, so scenes with those shapes are refused in this mode until it can be read.
+* **It can't take every scene.** Height fields aren't supported, and a sensor would silently become solid. Moving a scene over first checks for everything Nexus would drop or change, and returns an error.
 * **It needs special tools to build.** Its shaders are compiled with `cargo-gpu` and a pinned nightly Rust, which in turn builds a C++ library. A `make` target installs them, and CI does the same. It also switches on `wgpu`'s default features in every build that includes it, which the `gpu` feature of `ferron-bodies` keeps out of other programs.
 
 Both engines ship 2D and 3D as separate packages, so `ferron-bodies` has `dim2`, `dim3` and `gpu` cargo features. All are on by default and can be combined freely.
@@ -206,12 +207,12 @@ Each stage is finished, tested, benchmarked and usable in the studio before the 
 
 ### Foundation
 
-1. **Reference images.** `make test` renders every existing scene on lavapipe and compares it with a stored image. At most 1% of pixels may differ visibly, and the average difference must stay under 1 in 255, because CI has another Mesa version. `make golden` rewrites the images.
+1. **Reference images.** `make test` renders every existing scene on lavapipe and compares it with a stored image. At most 1% of pixels may differ by more than 24 of 255 in any channel, and the average difference must stay under 1, because CI has another Mesa version. `make golden` rewrites the images.
 2. **Split the crates.**
    * The old `ferron-core` becomes `ferron-gpu` and `ferron-view`. Library crates get typed errors, `GpuContext::from_wgpu`, published limits, and settings recorded in the encoder.
-   * The solar system and planet images move to `ferron-space`. Today `PhotonScene` and `SolarSystem` depend on each other, and the pipeline asks which scene it is drawing. Afterwards the pipeline takes a plain description of a frame, and every place that asked becomes a field: view, emitters, surfaces, black hole, brightness, step size, photon budget and splat spacing.
+   * The solar system and planet images move to `ferron-space`. Today `PhotonScene` and `SolarSystem` depend on each other, and the pipeline asks which scene it is drawing. Afterwards the pipeline takes a plain description of a frame, and every place that asked becomes a field: the kind of physics with its spin, strength and dispersion, the view, emitters, surfaces, black hole, brightness, step size and splat spacing. The photon budget follows from these.
    * Images are a set that the program uploads once, when it creates the pipeline. Surfaces refer to them by number. The sandbox gets its planet images the same way, from the program.
-   * Rendered images must stay identical on the same machine.
+   * Rendered images must stay identical on the same machine. The tolerance in `make test` would hide a small slip, so the check is that `make golden` leaves no image changed in Git.
 3. **Open up the studio.** Black hole, space and sandbox become separate modules behind one small trait inside `ferron-app`, with input, stepping, drawing, controls and state dump. Adding a simulation means adding a module and one line to a list. Images can't catch broken input, so `make test` also plays scripts of keys, clicks, drags and scrolls into the headless studio. The state dumps from each script must match before and after.
 4. **Grid.** `ferron-core` with the 2D and 3D types, then shader assembly, prefix sum and sort in `ferron-gpu`, then `ferron-grid` with its CPU reference and benchmarks.
 
