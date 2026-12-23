@@ -1,5 +1,6 @@
 //! What differs in 3D.
 
+use ferron_bodies::dim3::gpu::{GpuBodies, Programs, Room};
 use ferron_bodies::dim3::rapier::prelude::*;
 use ferron_bodies::dim3::step;
 
@@ -28,4 +29,4 @@ fn jelly(middle: Vector) -> SoftBodyBuilder {
 )]
 #[path = "scenes.rs"]
 mod scenes;
-pub use scenes::measure_all;
+pub use scenes::{compare, measure_all};
