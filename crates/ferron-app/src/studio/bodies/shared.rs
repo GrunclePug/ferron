@@ -5,8 +5,10 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
 use ferron_core::glam::Vec3;
+use ferron_gpu::GpuContext;
 use ferron_view::solids::{Mesh, Solid};
 
+use super::gpu::{GpuBodies, GpuBodiesError, Programs, Room, Snapshot};
 use super::rapier::prelude::*;
 use super::{AXES, form, look, mesh, meshes, narrow, pick, quaternion, skin, step, wide};
 use crate::studio::bodies::{Drawing, GREY, HIDDEN, Preset, Space};
@@ -36,11 +38,19 @@ pub struct Stage {
     soft_before: Vec<Vec<Vector>>,
     held: Option<Held>,
     thrown: VecDeque<RigidBodyHandle>,
+    gpu: Option<GpuBodies>,
+    /// What the GPU does at the moment: the state before the last of its steps, if there is more
+    /// than one, and the one after it.
+    coming: Option<(Option<Snapshot>, Snapshot)>,
+    /// Whether the world isn't the one that the GPU has any more.
+    changed: bool,
+    /// Room for this many pairs if the usual number is less, because that wasn't enough.
+    pairs: u32,
 }
 
 /// Something that a hand holds.
 struct Held {
-    /// What follows the pointer.
+    /// What follows the pointer. In the world of the stand-in, if there is one.
     hand: RigidBodyHandle,
     what: Holds,
 }
@@ -49,6 +59,14 @@ enum Holds {
     Rigid(RigidBodyHandle),
     /// Some of its particles.
     Soft(SoftBodyHandle, Vec<usize>),
+    /// A body on the GPU. Nothing there can follow a hand, so a stand-in does that in a world of
+    /// its own, and the body gets its velocity.
+    Far(RigidBodyHandle, Box<StandIn>),
+}
+
+struct StandIn {
+    world: PhysicsWorld,
+    body: RigidBodyHandle,
 }
 
 /// A linear sRGB colour to keep in the `user_data` of a body.
@@ -67,15 +85,7 @@ fn painted(data: u128) -> [f32; 3] {
 
 impl Stage {
     fn remember(&mut self) {
-        self.before.clear();
-        for (handle, body) in self.world.bodies.iter() {
-            let (index, _) = handle.into_raw_parts();
-            let index = index as usize;
-            if self.before.len() <= index {
-                self.before.resize(index + 1, *body.position());
-            }
-            self.before[index] = *body.position();
-        }
+        remember(&self.world, &mut self.before);
         self.soft_before.clear();
         self.soft_before.extend(
             self.world
@@ -92,10 +102,88 @@ impl Stage {
             _ => *body.position(),
         }
     }
+
+    /// Whether balls that are thrown can't pass through things between two steps. The GPU has no
+    /// such thing.
+    fn guard_thrown(&mut self, guard: bool) {
+        for ball in &self.thrown {
+            if let Some(ball) = self.world.bodies.get_mut(*ball) {
+                ball.enable_ccd(guard);
+            }
+        }
+    }
+
+    /// Wait for the steps that the GPU takes, and put their result into the world.
+    fn arrive(&mut self, gpu: &GpuContext) -> Result<(), GpuBodiesError> {
+        let Some((first, last)) = self.coming.take() else {
+            return Ok(());
+        };
+        if let Some(first) = first {
+            first.read(gpu, &mut self.world)?;
+        }
+        remember(&self.world, &mut self.before);
+        last.read(gpu, &mut self.world)
+    }
+
+    /// Take steps on the GPU, and get the result of those before them. That way the GPU can work
+    /// while the last result is drawn.
+    fn go_on(
+        &mut self,
+        gpu: &GpuContext,
+        programs: &Arc<Programs>,
+        steps: u32,
+        dt: f32,
+    ) -> Result<(), GpuBodiesError> {
+        if steps == 0 {
+            return Ok(());
+        }
+        self.world.integration_parameters.dt = dt;
+        if self.gpu.is_none() {
+            self.release();
+            self.guard_thrown(false);
+            self.world.wake_up_all(true);
+        }
+        match self.arrive(gpu) {
+            // Go on from the last state that is right, and leave some room for more.
+            Err(GpuBodiesError::TooManyPairs { found, .. }) => {
+                self.pairs = found.saturating_add(found / 4);
+                self.changed = true;
+            }
+            result => result?,
+        }
+        let room = |world| Room {
+            pairs: Room::for_pile(world).pairs.max(self.pairs),
+        };
+        let bodies = match &mut self.gpu {
+            Some(bodies) if !self.changed => bodies,
+            old => old.insert(GpuBodies::new(
+                gpu,
+                programs,
+                &self.world,
+                room(&self.world),
+            )?),
+        };
+        self.changed = false;
+        bodies.set_time_step(dt);
+        let dragged = drag(&self.world, &mut self.held, dt * steps as f32);
+        if let Some((body, velocity)) = dragged {
+            let mut encoder = gpu.device.create_command_encoder(&Default::default());
+            bodies.record_velocity(gpu, &mut encoder, body, &velocity);
+            gpu.queue.submit(Some(encoder.finish()));
+        }
+        for _ in 1..steps {
+            bodies.step(gpu)?;
+        }
+        let first = (steps > 1).then(|| bodies.snapshot(gpu));
+        bodies.step(gpu)?;
+        self.coming = Some((first, bodies.snapshot(gpu)));
+        Ok(())
+    }
 }
 
 impl Space for Stage {
     type World = PhysicsWorld;
+    type Programs = Programs;
 
     const SCENES: &'static [Scene] = super::SCENES;
     const PRESETS: &'static [Preset<Self>] = super::PRESETS;
@@ -115,6 +203,10 @@ impl Space for Stage {
             soft_before: vec![],
             held: None,
             thrown: VecDeque::new(),
+            gpu: None,
+            coming: None,
+            changed: false,
+            pairs: 0,
         };
         stage.remember();
         stage
@@ -130,9 +222,34 @@ impl Space for Stage {
         step(&mut self.world);
     }
 
+    fn programs(gpu: &GpuContext) -> Result<Programs, String> {
+        Programs::new(gpu).map_err(|error| error.to_string())
+    }
+
+    fn step_on_gpu(
+        &mut self,
+        gpu: &GpuContext,
+        programs: &Arc<Programs>,
+        steps: u32,
+        dt: f32,
+    ) -> Result<(), String> {
+        let done = self.go_on(gpu, programs, steps, dt);
+        done.map_err(|error| error.to_string())
+    }
+
+    fn leave_gpu(&mut self) {
+        self.release();
+        self.guard_thrown(true);
+        self.gpu = None;
+        self.coming = None;
+    }
+
     fn set_gravity(&mut self, gravity: f32) {
         self.world.gravity = Vector::Y * -gravity;
         self.world.wake_up_all(true);
+        if let Some(gpu) = &mut self.gpu {
+            gpu.set_gravity(self.world.gravity);
+        }
     }
 
     fn set_surface(&mut self, friction: f32, bounciness: f32) {
@@ -140,6 +257,7 @@ impl Space for Stage {
             collider.set_friction(friction);
             collider.set_restitution(bounciness);
         }
+        self.changed = true;
     }
 
     fn energy(&self) -> [f32; 2] {
@@ -150,31 +268,63 @@ impl Space for Stage {
     fn count(&self) -> [usize; 2] {
         let movable = |body: &&RigidBody| body.is_dynamic();
         let all = self.world.bodies.iter().map(|(_, body)| body);
+        let all = all.filter(movable).count();
+        if self.gpu.is_some() {
+            return [all; 2];
+        }
         let awake = self.world.active_bodies().map(|(_, body)| body);
-        [all.filter(movable).count(), awake.filter(movable).count()]
+        [all, awake.filter(movable).count()]
     }
 
     fn grab(&mut self, hand: Hand) -> Option<Vec3> {
         self.release();
+        if self.gpu.is_some() {
+            // Rapier doesn't know yet where the GPU moved things.
+            self.world.detect_collisions(&(), &());
+        }
         let (collider, at) = pick(&self.world, hand)?;
         let anchor = RigidBodyBuilder::kinematic_position_based().translation(at);
-        let hand = self.world.insert_body(anchor);
         let collider = &self.world.colliders[collider];
-        let what = if let Some(mesh) = collider.deformable_mesh_ref() {
-            Holds::Soft(mesh.body, self.hold_soft(mesh.body, hand, at)?)
+        let soft = collider.deformable_mesh_ref().map(|mesh| mesh.body);
+        let held = if let Some(body) = soft {
+            let hand = self.world.insert_body(anchor);
+            let what = Holds::Soft(body, self.hold_soft(body, hand, at)?);
+            Held { hand, what }
         } else {
             let body = collider.parent()?;
-            self.hold_rigid(body, hand, at);
-            Holds::Rigid(body)
+            let real = &self.world.bodies[body];
+            let mass = real.mass();
+            if self.gpu.is_some() {
+                let own = RigidBodyBuilder::dynamic()
+                    .pose(*real.position())
+                    .additional_mass_properties(real.mass_properties().local_mprops);
+                let mut world = PhysicsWorld::new();
+                world.gravity = Vector::ZERO;
+                let own = world.insert_body(own);
+                let hand = world.insert_body(anchor);
+                hold_rigid(&mut world, own, hand, at, mass);
+                let what = Holds::Far(body, Box::new(StandIn { world, body: own }));
+                Held { hand, what }
+            } else {
+                let hand = self.world.insert_body(anchor);
+                hold_rigid(&mut self.world, body, hand, at, mass);
+                let what = Holds::Rigid(body);
+                Held { hand, what }
+            }
         };
-        self.held = Some(Held { hand, what });
+        self.held = Some(held);
         Some(wide(at))
     }
 
     fn pull(&mut self, to: Vec3) {
-        if let Some(Held { hand, what }) = &self.held {
-            self.world.bodies[*hand].set_next_kinematic_translation(narrow(to));
+        if let Some(Held { hand, what }) = &mut self.held {
+            let world = match what {
+                Holds::Far(_, stand_in) => &mut stand_in.world,
+                _ => &mut self.world,
+            };
+            world.bodies[*hand].set_next_kinematic_translation(narrow(to));
             match what {
+                Holds::Far(..) => {}
                 Holds::Rigid(body) => self.world.wake_up(*body, true),
                 Holds::Soft(body, _) => {
                     if let Some(body) = self.world.soft_bodies.get_mut(*body) {
@@ -186,16 +336,21 @@ impl Space for Stage {
     }
 
     fn release(&mut self) {
-        if let Some(Held { hand, what }) = self.held.take() {
-            if let Holds::Soft(body, particles) = what
-                && let Some(body) = self.world.soft_bodies.get_mut(body)
-            {
-                for particle in particles {
-                    body.detach_particle(particle);
+        let Some(Held { hand, what }) = self.held.take() else {
+            return;
+        };
+        match what {
+            Holds::Far(..) => return,
+            Holds::Rigid(_) => {}
+            Holds::Soft(body, particles) => {
+                if let Some(body) = self.world.soft_bodies.get_mut(body) {
+                    for particle in particles {
+                        body.detach_particle(particle);
+                    }
                 }
             }
-            self.world.remove_body(hand);
         }
+        self.world.remove_body(hand);
     }
 
     fn throw(&mut self, from: Vec3, velocity: Vec3, radius: f32, surface: [f32; 2]) {
@@ -203,7 +358,7 @@ impl Space for Stage {
             && let Some(oldest) = self.thrown.pop_front()
         {
             if let Some(held) = &self.held
-                && matches!(held.what, Holds::Rigid(body) if body == oldest)
+                && matches!(held.what, Holds::Rigid(body) | Holds::Far(body, _) if body == oldest)
             {
                 self.release();
             }
@@ -213,7 +368,7 @@ impl Space for Stage {
         let ball = RigidBodyBuilder::dynamic()
             .translation(narrow(from))
             .linvel(narrow(velocity))
-            .ccd_enabled(true)
+            .ccd_enabled(self.gpu.is_none())
             .user_data(paint([0.7, 0.71, 0.75]));
         let shape = ColliderBuilder::ball(radius)
             .density(4.0)
@@ -221,6 +376,7 @@ impl Space for Stage {
             .restitution(bounciness);
         let (ball, _) = self.world.insert(ball, shape);
         self.thrown.push_back(ball);
+        self.changed = true;
         self.remember();
     }
 
@@ -304,29 +460,64 @@ impl Space for Stage {
     }
 }
 
-impl Stage {
-    /// Tie a body to a hand with a spring, which works on every mass in the same way.
-    fn hold_rigid(&mut self, body: RigidBodyHandle, hand: RigidBodyHandle, at: Vector) {
-        let holds = &self.world.bodies[body];
-        let mass = holds.mass();
-        let own = holds.position().inverse_transform_point(at);
-        let speed = GRIP * std::f32::consts::TAU;
-        let mut joint = GenericJointBuilder::new(JointAxesMask::empty()).local_anchor2(own);
-        let (straight, around) = AXES;
-        for axis in straight {
-            joint = joint
-                .motor_model(*axis, MotorModel::AccelerationBased)
-                .motor_position(*axis, 0.0, speed * speed, 2.0 * speed)
-                .motor_max_force(*axis, 1000.0 * mass);
+/// Keep where the bodies are.
+fn remember(world: &PhysicsWorld, before: &mut Vec<Pose>) {
+    before.clear();
+    for (handle, body) in world.bodies.iter() {
+        let (index, _) = handle.into_raw_parts();
+        let index = index as usize;
+        if before.len() <= index {
+            before.resize(index + 1, *body.position());
         }
-        for axis in around {
-            joint = joint
-                .motor_model(*axis, MotorModel::AccelerationBased)
-                .motor_velocity(*axis, 0.0, 4.0);
-        }
-        self.world.insert_impulse_joint(hand, body, joint);
+        before[index] = *body.position();
     }
+}
 
+/// The velocity that a hand gives to a body on the GPU in the next `dt` seconds.
+fn drag(
+    real: &PhysicsWorld,
+    held: &mut Option<Held>,
+    dt: f32,
+) -> Option<(RigidBodyHandle, RigidBodyVelocity<f32>)> {
+    let Holds::Far(body, stand_in) = &mut held.as_mut()?.what else {
+        return None;
+    };
+    let real = real.bodies.get(*body)?;
+    let StandIn { world, body: own } = &mut **stand_in;
+    world.bodies[*own].set_position(*real.position(), true);
+    world.bodies[*own].set_vels(*real.vels(), true);
+    world.integration_parameters.dt = dt;
+    step(world);
+    Some((*body, *world.bodies[*own].vels()))
+}
+
+/// Tie a body to a hand with a spring, which works on every mass in the same way.
+fn hold_rigid(
+    world: &mut PhysicsWorld,
+    body: RigidBodyHandle,
+    hand: RigidBodyHandle,
+    at: Vector,
+    mass: f32,
+) {
+    let own = world.bodies[body].position().inverse_transform_point(at);
+    let speed = GRIP * std::f32::consts::TAU;
+    let mut joint = GenericJointBuilder::new(JointAxesMask::empty()).local_anchor2(own);
+    let (straight, around) = AXES;
+    for axis in straight {
+        joint = joint
+            .motor_model(*axis, MotorModel::AccelerationBased)
+            .motor_position(*axis, 0.0, speed * speed, 2.0 * speed)
+            .motor_max_force(*axis, 1000.0 * mass);
+    }
+    for axis in around {
+        joint = joint
+            .motor_model(*axis, MotorModel::AccelerationBased)
+            .motor_velocity(*axis, 0.0, 4.0);
+    }
+    world.insert_impulse_joint(hand, body, joint);
+}
+
+impl Stage {
     /// Tie the nearest particles of a soft body to a hand.
     fn hold_soft(
         &mut self,

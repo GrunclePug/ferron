@@ -74,6 +74,8 @@ pub struct Target<'a> {
     /// Covers the whole canvas. Nothing has been drawn to it yet.
     pub view: &'a wgpu::TextureView,
     pub format: wgpu::TextureFormat,
+    /// Wait for work in other threads, so that a headless run does the same every time.
+    pub patient: bool,
 }
 
 /// A simulation the studio can show.

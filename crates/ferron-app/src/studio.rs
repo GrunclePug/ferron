@@ -380,6 +380,7 @@ impl StudioApp {
                 encoder: &mut enc,
                 view: &view,
                 format: gfx.format,
+                patient: gfx.win.is_none(),
             },
             &canvas,
         )?;
@@ -689,6 +690,7 @@ impl StudioApp {
                 encoder: &mut enc,
                 view,
                 format: gfx.format,
+                patient: gfx.win.is_none(),
             },
             &canvas,
         )?;

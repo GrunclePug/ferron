@@ -16,7 +16,7 @@ use winit::keyboard::KeyCode;
 
 use super::light::{FlatView, Light};
 use super::simulation::{Canvas, Input, Scene, Simulation, Target};
-use super::widgets::{card_frame, chip, labeled_slider, section_label, subtle_rule};
+use super::widgets::{card_frame, checkbox, chip, labeled_slider, section_label, subtle_rule};
 
 /// In the order of [`PhotonSceneId::ALL`].
 static SCENES: [Scene; PhotonSceneId::ALL.len()] = [
@@ -670,7 +670,7 @@ impl Sandbox {
                             edit.light = true;
                         }
                         let mut has_ring = *ring_outer > *radius * 1.15;
-                        if ui.checkbox(&mut has_ring, "Icy Rings").changed() {
+                        if checkbox(ui, &mut has_ring, "Icy Rings").changed() {
                             *ring_outer = if has_ring { *radius * 2.15 } else { 0.0 };
                             edit.surfaces = true;
                             edit.light = true;

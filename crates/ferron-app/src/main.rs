@@ -592,6 +592,9 @@ enum BodyCommand {
         /// Chooses where things start, and what else is random.
         #[arg(long)]
         seed: Option<u32>,
+        /// Move things with the GPU, which takes many more of them. Only for pyramids and piles.
+        #[arg(long)]
+        gpu: bool,
         /// Initial window width in pixels.
         #[arg(long, default_value_t = 1280)]
         width: u32,
@@ -1104,6 +1107,7 @@ fn main() -> Result<()> {
                 scene,
                 count,
                 seed,
+                gpu,
                 width,
                 height,
                 headless,
@@ -1113,7 +1117,12 @@ fn main() -> Result<()> {
                 StudioConfig {
                     scene,
                     setup: Setup {
-                        bodies: BodySetup { scene, count, seed },
+                        bodies: BodySetup {
+                            scene,
+                            count,
+                            seed,
+                            gpu,
+                        },
                         ..Setup::default()
                     },
                     width,

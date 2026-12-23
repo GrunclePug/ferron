@@ -1,6 +1,6 @@
 //! The scenes on a plane.
 
-pub use ferron_bodies::dim2::{Totals, rapier, step};
+pub use ferron_bodies::dim2::{Totals, gpu, rapier, step};
 
 use std::f32::consts::{PI, TAU};
 
@@ -42,6 +42,8 @@ pub const PRESETS: &[Preset<Stage>] = &[
         view: || flat([0.0, 5.3], 13.0),
         count: 210,
         most: 5000,
+        most_on_gpu: 50_000,
+        growth: 1.0 / 2.0,
         ..Preset::PLAIN
     },
     Preset {
@@ -49,6 +51,8 @@ pub const PRESETS: &[Preset<Stage>] = &[
         view: || flat([0.0, 8.0], 19.0),
         count: 400,
         most: 5000,
+        most_on_gpu: 50_000,
+        growth: 1.0 / 2.0,
         ..Preset::PLAIN
     },
     Preset {

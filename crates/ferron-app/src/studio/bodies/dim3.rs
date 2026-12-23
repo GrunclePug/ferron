@@ -1,6 +1,6 @@
 //! The scenes in space.
 
-pub use ferron_bodies::dim3::{Totals, rapier, step};
+pub use ferron_bodies::dim3::{Totals, gpu, rapier, step};
 
 use std::f32::consts::TAU;
 
@@ -45,6 +45,8 @@ pub const PRESETS: &[Preset<Stage>] = &[
         view: || orbit([0.0, 1.9, 0.0], 12.0, 0.6, 0.28, true),
         count: 385,
         most: 10_000,
+        most_on_gpu: 50_000,
+        growth: 1.0 / 3.0,
         floor: Some(0.0),
         reach: 9.0,
         ..Preset::PLAIN
@@ -54,6 +56,8 @@ pub const PRESETS: &[Preset<Stage>] = &[
         view: || orbit([0.0, 1.0, 0.0], 17.0, 0.6, 0.4, true),
         count: 500,
         most: 10_000,
+        most_on_gpu: 50_000,
+        growth: 1.0 / 3.0,
         floor: Some(0.0),
         reach: 11.0,
         ..Preset::PLAIN

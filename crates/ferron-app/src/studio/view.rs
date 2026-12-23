@@ -65,6 +65,25 @@ impl View {
         self
     }
 
+    /// Fit a scene that is `by` times as large as before, around the origin.
+    pub fn scale(&mut self, by: f32) {
+        for camera in [&mut self.start, &mut self.camera] {
+            match camera {
+                Camera::Flat { centre, height } => {
+                    *centre *= by;
+                    *height *= by;
+                }
+                Camera::Orbit {
+                    target, distance, ..
+                } => {
+                    *target *= by;
+                    *distance *= by;
+                }
+            }
+        }
+        self.zoom = *self.zoom.start()..=self.zoom.end() * by;
+    }
+
     /// Look from where it started.
     pub fn reset(&mut self) {
         self.camera = self.start;

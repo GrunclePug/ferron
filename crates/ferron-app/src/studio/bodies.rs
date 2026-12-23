@@ -8,11 +8,14 @@ mod dim3;
 
 use std::collections::VecDeque;
 use std::fmt::Write as _;
+use std::sync::Arc;
+use std::thread::JoinHandle;
 
 use anyhow::Result;
 use egui::{Color32, Painter, Pos2, RichText, Sense, Stroke};
 use ferron_core::Rng;
 use ferron_core::glam::{DVec2, Vec3};
+use ferron_gpu::GpuContext;
 use ferron_view::camera::{Camera, Picture};
 use ferron_view::solids::{Batch, Mesh, Shape, Solid, SolidRenderer, SolidStyle};
 use winit::event::MouseButton;
@@ -21,7 +24,7 @@ use winit::keyboard::KeyCode;
 use super::clock::Clock;
 use super::simulation::{Canvas, Input, Scene, Simulation, Target};
 use super::view::{Grab, Hand, View};
-use super::widgets::{labeled_slider, section_label};
+use super::widgets::{checkbox, labeled_slider, section_label};
 
 /// Frames in a second for a simulation: a step takes one of them, or a part of one.
 const FRAME: f32 = 1.0 / 60.0;
@@ -58,6 +61,8 @@ pub struct BodySetup {
     pub scene: Option<&'static str>,
     pub count: Option<u32>,
     pub seed: Option<u32>,
+    /// Whether the scene runs on the GPU, if it can.
+    pub gpu: bool,
 }
 
 /// What a scene starts with.
@@ -68,6 +73,10 @@ struct Preset<S: Space> {
     count: u32,
     /// The largest `count` that the slider offers.
     most: u32,
+    /// The same if it runs on the GPU. 0 for a scene that only Rapier can do.
+    most_on_gpu: u32,
+    /// With `n` times as many things as usual, the scene is `n` to this power times as large.
+    growth: f32,
     /// What the slider for the count says.
     things: &'static str,
     gravity: f32,
@@ -87,6 +96,8 @@ impl<S: Space> Preset<S> {
         view: || View::new(NOWHERE, 1.0..=1.0),
         count: 1,
         most: 1,
+        most_on_gpu: 0,
+        growth: 0.0,
         things: "Things",
         gravity: 9.81,
         friction: 0.5,
@@ -95,6 +106,19 @@ impl<S: Space> Preset<S> {
         floor: None,
         reach: 1.0,
     };
+
+    /// How large the scene is with this many things, where 1 is the usual size. It isn't smaller
+    /// than that.
+    fn size(&self, count: u32) -> f32 {
+        libm::powf(count as f32 / self.count as f32, self.growth).max(1.0)
+    }
+
+    /// Where to look from.
+    fn view(&self, count: u32) -> View {
+        let mut view = (self.view)();
+        view.scale(self.size(count));
+        view
+    }
 }
 
 const NOWHERE: Camera = Camera::Flat {
@@ -138,6 +162,8 @@ struct Drawing {
 /// Rapier's world in 2D or in 3D.
 trait Space: Sized + 'static {
     type World;
+    /// What the GPU needs to move things.
+    type Programs: Send + Sync + 'static;
 
     const SCENES: &'static [Scene];
     /// One for each of the scenes.
@@ -152,6 +178,22 @@ trait Space: Sized + 'static {
     fn draw(&mut self, part: f32, dim_sleeping: bool) -> Drawing;
 
     fn step(&mut self, dt: f32);
+
+    /// Build the programs for the GPU, which can take seconds.
+    fn programs(gpu: &GpuContext) -> Result<Self::Programs, String>;
+
+    /// Take steps on the GPU instead. Their result is there after the next call that takes some.
+    /// The error says what the GPU can't do.
+    fn step_on_gpu(
+        &mut self,
+        gpu: &GpuContext,
+        programs: &Arc<Self::Programs>,
+        steps: u32,
+        dt: f32,
+    ) -> Result<(), String>;
+
+    /// Go on with Rapier.
+    fn leave_gpu(&mut self);
 
     fn set_gravity(&mut self, gravity: f32);
 
@@ -192,6 +234,15 @@ struct Choices {
     speed: f32,
     /// Whether things that came to rest are darker.
     dim_sleeping: bool,
+    /// Whether the GPU moves things.
+    gpu: bool,
+}
+
+/// The programs for the GPU, which a thread builds when they are first needed.
+enum Programs<S: Space> {
+    Missing,
+    Coming(JoinHandle<Result<S::Programs, String>>),
+    Ready(Arc<S::Programs>),
 }
 
 /// The scenes of one [`Space`], with a camera and a clock.
@@ -205,6 +256,11 @@ struct Bodies<S: Space> {
     clock: Clock,
     /// Steps since the start.
     steps: u64,
+    /// Steps for the GPU to take when it draws.
+    due: u32,
+    programs: Programs<S>,
+    /// Why the GPU stopped.
+    refused: Option<String>,
     /// The place in the scene where a hand holds something.
     held: Option<Vec3>,
     /// Kinetic and potential energy after each of the last frames.
@@ -223,8 +279,12 @@ pub fn worlds(setup: BodySetup) -> [Box<dyn Simulation>; 2] {
 
 /// The largest number of things that any scene offers.
 pub fn most_things() -> u32 {
-    let flat = dim2::PRESETS.iter().map(|preset| preset.most);
-    let deep = dim3::PRESETS.iter().map(|preset| preset.most);
+    let flat = dim2::PRESETS
+        .iter()
+        .map(|preset| preset.most.max(preset.most_on_gpu));
+    let deep = dim3::PRESETS
+        .iter()
+        .map(|preset| preset.most.max(preset.most_on_gpu));
     flat.chain(deep).max().unwrap_or(1)
 }
 
@@ -232,14 +292,18 @@ impl<S: Space> Bodies<S> {
     fn new(setup: BodySetup) -> Self {
         let own = S::SCENES.iter().position(|s| Some(s.slug) == setup.scene);
         let scene = own.unwrap_or(0);
+        let now = Self::choices(setup, scene);
         Self {
             setup,
             scene,
-            now: Self::choices(setup, scene),
-            view: (S::PRESETS[scene].view)(),
+            now,
+            view: S::PRESETS[scene].view(now.count),
             stage: None,
             clock: Clock::new(4 * MAX_STEPS),
             steps: 0,
+            due: 0,
+            programs: Programs::Missing,
+            refused: None,
             held: None,
             energy: VecDeque::new(),
             gpu: None,
@@ -251,8 +315,10 @@ impl<S: Space> Bodies<S> {
         let preset = &S::PRESETS[scene];
         let own = setup.scene == Some(S::SCENES[scene].slug);
         let setup = if own { setup } else { BodySetup::default() };
+        let gpu = setup.gpu && preset.most_on_gpu > 0;
+        let most = if gpu { preset.most_on_gpu } else { preset.most };
         Choices {
-            count: setup.count.unwrap_or(preset.count).min(preset.most),
+            count: setup.count.unwrap_or(preset.count).min(most),
             seed: setup.seed.unwrap_or(1),
             gravity: preset.gravity,
             friction: preset.friction,
@@ -260,6 +326,7 @@ impl<S: Space> Bodies<S> {
             steps: preset.steps,
             speed: 1.0,
             dim_sleeping: false,
+            gpu,
         }
     }
 
@@ -267,6 +334,8 @@ impl<S: Space> Bodies<S> {
         self.stage = None;
         self.held = None;
         self.steps = 0;
+        self.due = 0;
+        self.refused = None;
         self.clock.owed = 0.0;
         self.energy.clear();
         if let Some((_, shapes)) = &mut self.gpu {
@@ -300,7 +369,9 @@ impl<S: Space> Bodies<S> {
 
     /// Throw a ball at what is under the pointer.
     fn throw(&mut self, canvas: &Canvas) {
-        let [radius, speed] = THROW;
+        // Larger scenes get a larger ball, as fast as if it had fallen from their height.
+        let size = S::PRESETS[self.scene].size(self.now.count);
+        let [radius, speed] = [THROW[0] * size, THROW[1] * size.sqrt()];
         let middle = DVec2::new(f64::from(canvas.width), f64::from(canvas.height)) / 2.0;
         let at = canvas.cursor.map_or(middle, |(x, y)| DVec2::new(x, y));
         let hand = self.view.under(canvas, Grab::still(at));
@@ -317,11 +388,84 @@ impl<S: Space> Bodies<S> {
         self.stage().throw(from, along * speed, radius, surface);
     }
 
+    /// Count steps, and remember the energy after them.
+    fn moved(&mut self, steps: u32) {
+        self.steps += u64::from(steps);
+        if steps > 0 || self.energy.is_empty() {
+            let energy = self.stage().energy();
+            if self.energy.len() == HISTORY {
+                self.energy.pop_front();
+            }
+            self.energy.push_back(energy);
+        }
+    }
+
+    /// The programs for the GPU, or nothing yet if a thread still builds them and there is no time
+    /// to wait.
+    fn programs(
+        &mut self,
+        gpu: &GpuContext,
+        wait: bool,
+    ) -> Result<Option<Arc<S::Programs>>, String> {
+        let thread = match std::mem::replace(&mut self.programs, Programs::Missing) {
+            Programs::Missing => {
+                let gpu = gpu.clone();
+                std::thread::spawn(move || S::programs(&gpu))
+            }
+            Programs::Coming(thread) => thread,
+            Programs::Ready(programs) => {
+                self.programs = Programs::Ready(programs.clone());
+                return Ok(Some(programs));
+            }
+        };
+        if !wait && !thread.is_finished() {
+            self.programs = Programs::Coming(thread);
+            return Ok(None);
+        }
+        let built = thread.join().map_err(|_| "its programs can't be built")?;
+        let programs = Arc::new(built?);
+        self.programs = Programs::Ready(programs.clone());
+        Ok(Some(programs))
+    }
+
+    /// Let the GPU take the steps that are due, or go on without it if it can't.
+    fn step_on_gpu(&mut self, gpu: &GpuContext, wait: bool) {
+        let (steps, step) = (std::mem::take(&mut self.due), self.step_time());
+        let done = match self.programs(gpu, wait) {
+            Ok(None) => return,
+            Ok(Some(programs)) => self.stage().step_on_gpu(gpu, &programs, steps, step),
+            Err(why) => Err(why),
+        };
+        match done {
+            Ok(()) => self.moved(steps),
+            Err(why) => self.leave_gpu(Some(why)),
+        }
+    }
+
+    /// Go on with Rapier, or start over if there are too many things for it.
+    fn leave_gpu(&mut self, why: Option<String>) {
+        let most = S::PRESETS[self.scene].most;
+        self.now.gpu = false;
+        self.held = None;
+        self.due = 0;
+        if self.now.count > most {
+            let preset = &S::PRESETS[self.scene];
+            self.view
+                .scale(preset.size(most) / preset.size(self.now.count));
+            self.now.count = most;
+            self.restart();
+        } else {
+            self.stage().leave_gpu();
+        }
+        self.refused = why;
+    }
+
     fn render(&mut self, target: Target<'_>, canvas: &Canvas) {
         let part = (self.clock.owed / self.step_time()).clamp(0.0, 1.0);
         let dim_sleeping = self.now.dim_sleeping;
         let drawing = self.stage().draw(part, dim_sleeping);
         let Preset { floor, reach, .. } = S::PRESETS[self.scene];
+        let reach = reach * S::PRESETS[self.scene].size(self.now.count);
         let gpu = target.gpu;
         let (renderer, shapes) = self
             .gpu
@@ -441,7 +585,7 @@ impl<S: Space> Simulation for Bodies<S> {
         if fresh || scene != self.scene {
             self.scene = scene;
             self.now = Self::choices(self.setup, scene);
-            self.view = (S::PRESETS[scene].view)();
+            self.view = S::PRESETS[scene].view(self.now.count);
             self.clock.paused = false;
             self.restart();
         }
@@ -449,7 +593,7 @@ impl<S: Space> Simulation for Bodies<S> {
 
     fn reset(&mut self, _canvas: &Canvas) {
         self.now = Self::choices(self.setup, self.scene);
-        self.view.reset();
+        self.view = S::PRESETS[self.scene].view(self.now.count);
         self.clock.paused = false;
         self.restart();
     }
@@ -489,18 +633,18 @@ impl<S: Space> Simulation for Bodies<S> {
         }
         let step = self.step_time();
         let due = self.clock.pass(dt, self.now.speed, step);
+        // Until the GPU is ready, the processor moves things if there aren't too many.
+        let early = matches!(self.programs, Programs::Coming(_))
+            && self.now.count <= S::PRESETS[self.scene].most;
+        if self.now.gpu && !early {
+            self.due += due;
+            return;
+        }
         let stage = self.stage();
         for _ in 0..due {
             stage.step(step);
         }
-        self.steps += u64::from(due);
-        if due > 0 || self.energy.is_empty() {
-            let energy = self.stage().energy();
-            if self.energy.len() == HISTORY {
-                self.energy.pop_front();
-            }
-            self.energy.push_back(energy);
-        }
+        self.moved(due);
     }
 
     /// The place where something is held.
@@ -539,17 +683,40 @@ impl<S: Space> Simulation for Bodies<S> {
             steps,
             speed,
             dim_sleeping,
+            gpu,
             ..
         } = &mut self.now;
-        let restart = labeled_slider(ui, preset.things, count, 1..=preset.most, true);
+        let most = if *gpu {
+            preset.most_on_gpu
+        } else {
+            preset.most
+        };
+        let restart = labeled_slider(ui, preset.things, count, 1..=most, true);
         labeled_slider(ui, "Gravity", gravity, 0.0..=20.0, false);
         labeled_slider(ui, "Friction", friction, 0.0..=1.5, false);
-        labeled_slider(ui, "Bounciness", bounciness, 0.0..=1.0, false);
+        ui.add_enabled_ui(!*gpu, |ui| {
+            labeled_slider(ui, "Bounciness", bounciness, 0.0..=1.0, false);
+        });
         labeled_slider(ui, "Accuracy", steps, 1..=MAX_STEPS, true);
+
+        if preset.most_on_gpu > 0 {
+            let text = "For tens of thousands of things. Nothing bounces there.";
+            checkbox(ui, gpu, "Run on the GPU").on_hover_text(text);
+            if *gpu {
+                *bounciness = 0.0;
+            }
+        }
+        if let Some(why) = &self.refused {
+            ui.label(RichText::new(format!("Back on the processor: {why}")).size(10.5));
+        }
+        if *gpu && matches!(self.programs, Programs::Coming(_)) {
+            let text = "Getting the GPU ready. The first time takes up to half a minute.";
+            ui.label(RichText::new(text).size(10.5));
+        }
 
         section_label(ui, "VIEW");
         labeled_slider(ui, "Speed", speed, 0.05..=2.0, true);
-        ui.checkbox(dim_sleeping, "Darken what is at rest");
+        checkbox(ui, dim_sleeping, "Darken what is at rest");
 
         section_label(ui, "ENERGY");
         self.show_energy(ui);
@@ -558,7 +725,14 @@ impl<S: Space> Simulation for Bodies<S> {
         ui.label(RichText::new(text).size(10.5));
 
         let now = self.now;
+        if now.gpu {
+            self.refused = None;
+        } else if before.gpu {
+            self.leave_gpu(None);
+        }
         if restart {
+            let size = preset.size(self.now.count) / preset.size(before.count);
+            self.view.scale(size);
             self.restart();
         } else {
             if now.gravity != before.gravity {
@@ -578,6 +752,9 @@ impl<S: Space> Simulation for Bodies<S> {
     }
 
     fn draw(&mut self, target: Target<'_>, canvas: &Canvas) -> Result<()> {
+        if self.now.gpu {
+            self.step_on_gpu(target.gpu, target.patient);
+        }
         self.render(target, canvas);
         Ok(())
     }
@@ -592,11 +769,15 @@ impl<S: Space> Simulation for Bodies<S> {
         let _ = writeln!(out, "bodies: {:?}", self.now);
         if let Some(stage) = &self.stage {
             let _ = writeln!(out, "count: {:?}", stage.count());
-            let _ = writeln!(out, "energy: {:?}", stage.energy());
-            let _ = writeln!(out, "state: {:016x}", stage.digest());
+            // The GPU of another machine may round in another way.
+            if !self.now.gpu {
+                let _ = writeln!(out, "energy: {:?}", stage.energy());
+                let _ = writeln!(out, "state: {:016x}", stage.digest());
+            }
         }
         if let Some(at) = self.held {
-            let _ = writeln!(out, "hand: {at:.3}");
+            let digits = if self.now.gpu { 1 } else { 3 };
+            let _ = writeln!(out, "hand: {at:.digits$}");
         }
         let _ = writeln!(out, "camera: {:?}", self.view.camera);
         let _ = writeln!(out, "steps: {}", self.steps);
@@ -613,6 +794,7 @@ mod tests {
             scene: Some(S::SCENES[scene].slug),
             count,
             seed: None,
+            gpu: false,
         })
     }
 

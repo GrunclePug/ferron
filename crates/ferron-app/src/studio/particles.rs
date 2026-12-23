@@ -25,7 +25,7 @@ use winit::keyboard::KeyCode;
 use super::clock::Clock;
 use super::simulation::{Canvas, Input, Scene, Simulation, Target};
 use super::view::{Grab, Hand, View};
-use super::widgets::{labeled_slider, section_label};
+use super::widgets::{checkbox, labeled_slider, section_label};
 use soft::{Cloth, Jelly};
 
 /// What the mouse and keys do in 2D and in 3D.
@@ -570,10 +570,10 @@ impl<M: Model> Simulation for World<M> {
         section_label(ui, "VIEW");
         labeled_slider(ui, "Speed", speed, 0.1..=4.0, true);
         labeled_slider(ui, "Size", size, 0.1..=1.0, false);
-        ui.checkbox(by_direction, "Colour by direction");
+        checkbox(ui, by_direction, "Colour by direction");
         let grid = model.grid_mut();
         let mut wrap = grid.wrap[0];
-        if ui.checkbox(&mut wrap, "Edges wrap around").changed() {
+        if checkbox(ui, &mut wrap, "Edges wrap around").changed() {
             grid.wrap = M::Dim::per_axis(|_| wrap);
         }
         if restart {
