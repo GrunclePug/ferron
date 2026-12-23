@@ -8,12 +8,10 @@
 
 use std::time::Instant;
 
-use anyhow::{Context, Result};
 use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
 
-use ferron_core::gpu::{GpuContext, GpuTimers};
-use ferron_core::post::{DebugView, PostUniforms, readback_rgba8_texture};
+use ferron_gpu::{GpuContext, GpuError, GpuTimers, read_buffer, read_rgba8_texture};
 
 use crate::disk::{
     BLACKBODY_LUT_LEN, BLACKBODY_T_MAX, BLACKBODY_T_MIN, BlackbodyLut, DISK_LUT_LEN,
@@ -21,6 +19,38 @@ use crate::disk::{
 };
 use crate::kerr::{Camera, KerrParams};
 use crate::oracle::RayStatus;
+
+/// What the black hole renderer draws.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[repr(u32)]
+pub enum DebugView {
+    /// Physical beauty render (Exposure + AgX tone mapping).
+    #[default]
+    Beauty = 0,
+    /// RK4 integration step-count heatmap (turbo colormap).
+    StepHeatmap = 1,
+    /// Relativistic redshift `g`-factor map (blue = blueshift, red = redshift).
+    Redshift = 2,
+    /// 4-way ray hit classification (black=Captured, gold/cyan/white=DiskHit n=0/1/2, blue=Escaped, magenta=BudgetExhausted).
+    HitClass = 3,
+}
+
+/// GPU uniform block for `post_agx.wgsl` (`struct PostUniforms`).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Pod, Zeroable)]
+struct PostUniforms {
+    /// x = exposure multiplier, y = max_steps_scale (for heatmap), z = reserved, w = reserved.
+    params: [f32; 4],
+    /// x = width, y = height, z = debug_mode, w = reserved.
+    dims: [u32; 4],
+}
+
+// Layout must match the WGSL struct byte for byte.
+const _: () = {
+    assert!(std::mem::size_of::<PostUniforms>() == 32);
+    assert!(std::mem::offset_of!(PostUniforms, params) == 0);
+    assert!(std::mem::offset_of!(PostUniforms, dims) == 16);
+};
 
 /// Matches `struct TraceUniforms` in `src/shaders/kerr_trace.wgsl`.
 #[repr(C)]
@@ -949,28 +979,10 @@ impl BlackHolePipeline {
         camera: &Camera,
         params: &KerrParams,
         settings: &RenderSettings,
-    ) -> Result<(Vec<GpuRayHit>, Vec<[f32; 4]>)> {
+    ) -> Result<(Vec<GpuRayHit>, Vec<[f32; 4]>), GpuError> {
         let aspect = f64::from(self.sized.width) / f64::from(self.sized.height);
         self.write_uniforms(gpu, camera, params, settings, aspect);
         self.last_trace_key = None;
-
-        let num_pixels = usize::try_from(self.sized.width).expect("width fits usize")
-            * usize::try_from(self.sized.height).expect("height fits usize");
-        let hit_bytes = (num_pixels * std::mem::size_of::<GpuRayHit>()) as u64;
-        let sky_bytes = (num_pixels * 16) as u64;
-
-        let hit_stage = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("ray-hits-readback"),
-            size: hit_bytes,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let sky_stage = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("ray-skies-readback"),
-            size: sky_bytes,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
 
         let mut encoder = gpu
             .device
@@ -990,13 +1002,16 @@ impl BlackHolePipeline {
                 1,
             );
         }
-        encoder.copy_buffer_to_buffer(&self.sized.ray_hits_buf, 0, &hit_stage, 0, hit_bytes);
-        encoder.copy_buffer_to_buffer(&self.sized.ray_skies_buf, 0, &sky_stage, 0, sky_bytes);
         gpu.queue.submit(Some(encoder.finish()));
 
-        let hits = map_read_vec::<GpuRayHit>(gpu, &hit_stage)?;
-        let skies = map_read_vec::<[f32; 4]>(gpu, &sky_stage)?;
+        let hits = self.read_ray_hits(gpu)?;
+        let skies = read_buffer(gpu, &self.sized.ray_skies_buf, hits.len())?;
         Ok((hits, skies))
+    }
+
+    fn read_ray_hits(&self, gpu: &GpuContext) -> Result<Vec<GpuRayHit>, GpuError> {
+        let pixels = self.sized.width as usize * self.sized.height as usize;
+        read_buffer(gpu, &self.sized.ray_hits_buf, pixels)
     }
 
     /// Render a complete headless frame (Pass 1 + Pass 2 + Pass 3), returning RGBA8 pixels
@@ -1012,7 +1027,7 @@ impl BlackHolePipeline {
         params: &KerrParams,
         settings: &RenderSettings,
         collect_ray_stats: bool,
-    ) -> Result<(Vec<u8>, FrameTelemetry)> {
+    ) -> Result<(Vec<u8>, FrameTelemetry), GpuError> {
         let w = self.sized.width;
         let h = self.sized.height;
         let aspect = f64::from(w) / f64::from(h);
@@ -1062,25 +1077,10 @@ impl BlackHolePipeline {
             None
         };
 
-        let rgba = readback_rgba8_texture(gpu, &out_tex, w, h)?;
+        let rgba = read_rgba8_texture(gpu, &out_tex, w, h)?;
 
         let (mean_steps, p95_steps, max_steps_seen, simt_eff, counts) = if collect_ray_stats {
-            let num_pixels = u64::from(w) * u64::from(h);
-            let hit_bytes = num_pixels * (std::mem::size_of::<GpuRayHit>() as u64);
-            let stage = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("stats-readback"),
-                size: hit_bytes,
-                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                mapped_at_creation: false,
-            });
-            let mut enc = gpu
-                .device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("stats-copy"),
-                });
-            enc.copy_buffer_to_buffer(&self.sized.ray_hits_buf, 0, &stage, 0, hit_bytes);
-            gpu.queue.submit(Some(enc.finish()));
-            let hits = map_read_vec::<GpuRayHit>(gpu, &stage)?;
+            let hits = self.read_ray_hits(gpu)?;
             compute_ray_stats(&hits, w, h)
         } else {
             (0.0, 0, 0, 0.0, [0; 4])
@@ -1129,7 +1129,7 @@ impl BlackHolePipeline {
         settings: &RenderSettings,
         warmup_iters: usize,
         measure_iters: usize,
-    ) -> Result<FrameTelemetry> {
+    ) -> Result<FrameTelemetry, GpuError> {
         let w = self.sized.width;
         let h = self.sized.height;
         let aspect = f64::from(w) / f64::from(h);
@@ -1211,22 +1211,7 @@ impl BlackHolePipeline {
         }
 
         // Read back ray hits once for step & classification telemetry.
-        let num_pixels = u64::from(w) * u64::from(h);
-        let hit_bytes = num_pixels * (std::mem::size_of::<GpuRayHit>() as u64);
-        let stage = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("bench-stats-readback"),
-            size: hit_bytes,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let mut enc = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("bench-stats-copy"),
-            });
-        enc.copy_buffer_to_buffer(&self.sized.ray_hits_buf, 0, &stage, 0, hit_bytes);
-        gpu.queue.submit(Some(enc.finish()));
-        let hits = map_read_vec::<GpuRayHit>(gpu, &stage)?;
+        let hits = self.read_ray_hits(gpu)?;
         let (mean_steps, p95_steps, max_steps_seen, simt_eff, counts) =
             compute_ray_stats(&hits, w, h);
 
@@ -1268,25 +1253,6 @@ fn median(values: &mut [f64]) -> f64 {
     } else {
         0.5 * (values[mid - 1] + values[mid])
     }
-}
-
-fn map_read_vec<T: Pod>(gpu: &GpuContext, buf: &wgpu::Buffer) -> Result<Vec<T>> {
-    let slice = buf.slice(..);
-    let (tx, rx) = std::sync::mpsc::channel();
-    slice.map_async(wgpu::MapMode::Read, move |res| {
-        let _ = tx.send(res);
-    });
-    gpu.wait_idle()?;
-    rx.recv()
-        .context("receive buffer map result")?
-        .context("map readback buffer")?;
-    let view = slice
-        .get_mapped_range()
-        .context("get readback mapped range")?;
-    let out = bytemuck::cast_slice::<u8, T>(&view).to_vec();
-    drop(view);
-    buf.unmap();
-    Ok(out)
 }
 
 fn compute_ray_stats(

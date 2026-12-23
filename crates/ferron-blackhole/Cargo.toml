@@ -11,9 +11,9 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-anyhow.workspace = true
 bytemuck.workspace = true
-ferron-core.workspace = true
+ferron-gpu.workspace = true
+ferron-view.workspace = true
 glam = { workspace = true, features = ["libm"] }
 libm.workspace = true
 wgpu.workspace = true

@@ -1,5 +1,4 @@
-//! Pure-safe `wgpu` Vulkan context supporting both headless (RTX 4080 + lavapipe)
-//! and windowed `winit` surfaces, plus optional GPU timestamp profiling.
+//! Creating a GPU device, or wrapping one that already exists.
 
 use std::future::Future;
 use std::pin::pin;
@@ -7,7 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll, Wake, Waker};
 use std::thread::{self, Thread};
 
-use anyhow::{Context as _, Result, bail};
+use crate::GpuError;
 
 /// Serializes Vulkan instance, adapter, and device creation across the process.
 ///
@@ -58,7 +57,7 @@ impl GpuContext {
     ///
     /// When `force_fallback` is `true`, selects the Mesa lavapipe (`llvmpipe`) software
     /// adapter explicitly and fails if it is not installed.
-    pub fn new_headless(force_fallback: bool) -> Result<Self> {
+    pub fn new_headless(force_fallback: bool) -> Result<Self, GpuError> {
         let _guard = GPU_INIT_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
         let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
         desc.backends = wgpu::Backends::VULKAN;
@@ -74,7 +73,7 @@ impl GpuContext {
         instance: wgpu::Instance,
         surface: &wgpu::Surface<'_>,
         force_fallback: bool,
-    ) -> Result<Self> {
+    ) -> Result<Self, GpuError> {
         let _guard = GPU_INIT_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
         Self::from_instance(instance, Some(surface), force_fallback)
     }
@@ -83,7 +82,7 @@ impl GpuContext {
     fn software_adapter(
         instance: &wgpu::Instance,
         compatible_surface: Option<&wgpu::Surface<'_>>,
-    ) -> Result<wgpu::Adapter> {
+    ) -> Result<wgpu::Adapter, GpuError> {
         let adapters = block_on(instance.enumerate_adapters(wgpu::Backends::VULKAN));
         let mut seen = Vec::with_capacity(adapters.len());
         for adapter in adapters {
@@ -103,23 +102,16 @@ impl GpuContext {
             }
             seen.push(format!("{} ({:?})", info.name, info.device_type));
         }
-        bail!(
-            "software Vulkan adapter `{SOFTWARE_ADAPTER_NAME}` (Mesa lavapipe) not found{}; \
-             found: [{}]",
-            if compatible_surface.is_some() {
-                " for this surface"
-            } else {
-                ""
-            },
-            seen.join(", ")
-        )
+        Err(GpuError::NoSoftwareAdapter {
+            found: seen.join(", "),
+        })
     }
 
     fn from_instance(
         instance: wgpu::Instance,
         compatible_surface: Option<&wgpu::Surface<'_>>,
         force_fallback: bool,
-    ) -> Result<Self> {
+    ) -> Result<Self, GpuError> {
         let adapter = if force_fallback {
             Self::software_adapter(&instance, compatible_surface)?
         } else {
@@ -128,18 +120,11 @@ impl GpuContext {
                 force_fallback_adapter: false,
                 compatible_surface,
                 apply_limit_buckets: false,
-            }))
-            .context("request Vulkan GPU adapter")?
+            }))?
         };
 
-        let adapter_info = adapter.get_info();
-        let supported = adapter.features();
-        let has_timestamps = supported.contains(wgpu::Features::TIMESTAMP_QUERY);
-        let required_features = if has_timestamps {
-            wgpu::Features::TIMESTAMP_QUERY
-        } else {
-            wgpu::Features::empty()
-        };
+        // Timestamps are only used for profiling, so take them if they're there.
+        let required_features = adapter.features() & wgpu::Features::TIMESTAMP_QUERY;
 
         // Request adapter limits up to 512 MiB storage buffers so 4K ray buffers never fail.
         let adapter_limits = adapter.limits();
@@ -159,138 +144,59 @@ impl GpuContext {
             experimental_features: wgpu::ExperimentalFeatures::disabled(),
             memory_hints: wgpu::MemoryHints::Performance,
             trace: wgpu::Trace::Off,
-        }))
-        .context("create wgpu device")?;
+        }))?;
 
-        let timestamp_period_ns = queue.get_timestamp_period();
+        let gpu = Self::from_wgpu(instance, adapter, device, queue);
         log::info!(
             "GPU adapter: {} ({:?}, {:?}), timestamps={}",
-            adapter_info.name,
-            adapter_info.device_type,
-            adapter_info.backend,
-            has_timestamps
+            gpu.adapter_info.name,
+            gpu.adapter_info.device_type,
+            gpu.adapter_info.backend,
+            gpu.has_timestamps
         );
+        Ok(gpu)
+    }
 
-        Ok(Self {
+    /// Use a device that another program created.
+    ///
+    /// The handles are reference counted, so the program keeps using its own. Only features
+    /// that were enabled on `device` are used, whatever else `adapter` supports.
+    pub fn from_wgpu(
+        instance: wgpu::Instance,
+        adapter: wgpu::Adapter,
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+    ) -> Self {
+        Self {
+            adapter_info: adapter.get_info(),
+            has_timestamps: device.features().contains(wgpu::Features::TIMESTAMP_QUERY),
+            timestamp_period_ns: queue.get_timestamp_period(),
             instance,
             adapter,
             device,
             queue,
-            adapter_info,
-            has_timestamps,
-            timestamp_period_ns,
-        })
+        }
+    }
+
+    /// Check that the device was created with at least `limits`.
+    pub fn require_limits(&self, limits: &wgpu::Limits) -> Result<(), GpuError> {
+        let mut missing = Vec::new();
+        limits.check_limits_with_fail_fn(&self.device.limits(), false, |name, need, have| {
+            missing.push(format!("{name} is {have}, needs {need}"));
+        });
+        if missing.is_empty() {
+            Ok(())
+        } else {
+            Err(GpuError::Unsupported(missing.join("; ")))
+        }
     }
 
     /// Block until all submitted GPU work on this device has finished.
-    pub fn wait_idle(&self) -> Result<()> {
-        self.device
-            .poll(wgpu::PollType::Wait {
-                submission_index: None,
-                timeout: None,
-            })
-            .context("poll GPU device")?;
+    pub fn wait_idle(&self) -> Result<(), GpuError> {
+        self.device.poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: None,
+        })?;
         Ok(())
-    }
-}
-
-/// Optional GPU timestamp query helper recording up to 3 pass pairs (6 timestamps).
-pub struct GpuTimers {
-    query_set: wgpu::QuerySet,
-    resolve_buf: wgpu::Buffer,
-    readback_buf: wgpu::Buffer,
-    period_ns: f32,
-}
-
-impl GpuTimers {
-    /// Number of timestamp slots (3 passes x start/end).
-    pub const SLOTS: u32 = 6;
-
-    /// Allocate timestamp resources if supported by `gpu`.
-    pub fn new(gpu: &GpuContext) -> Option<Self> {
-        if !gpu.has_timestamps {
-            return None;
-        }
-        let query_set = gpu.device.create_query_set(&wgpu::QuerySetDescriptor {
-            label: Some("pass-timestamps"),
-            ty: wgpu::QueryType::Timestamp,
-            count: Self::SLOTS,
-        });
-        let size = u64::from(Self::SLOTS) * 8;
-        let resolve_buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("timestamp-resolve"),
-            size,
-            usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
-            mapped_at_creation: false,
-        });
-        let readback_buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("timestamp-readback"),
-            size,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        Some(Self {
-            query_set,
-            resolve_buf,
-            readback_buf,
-            period_ns: gpu.timestamp_period_ns,
-        })
-    }
-
-    /// Compute-pass timestamp writes for pass `pass_idx in 0..3`.
-    pub fn compute_writes(&self, pass_idx: u32) -> wgpu::ComputePassTimestampWrites<'_> {
-        wgpu::ComputePassTimestampWrites {
-            query_set: &self.query_set,
-            beginning_of_pass_write_index: Some(pass_idx * 2),
-            end_of_pass_write_index: Some(pass_idx * 2 + 1),
-        }
-    }
-
-    /// Render-pass timestamp writes for pass `pass_idx in 0..3`.
-    pub fn render_writes(&self, pass_idx: u32) -> wgpu::RenderPassTimestampWrites<'_> {
-        wgpu::RenderPassTimestampWrites {
-            query_set: &self.query_set,
-            beginning_of_pass_write_index: Some(pass_idx * 2),
-            end_of_pass_write_index: Some(pass_idx * 2 + 1),
-        }
-    }
-
-    /// Resolve all recorded timestamps into the staging buffer.
-    pub fn resolve(&self, encoder: &mut wgpu::CommandEncoder, count: u32) {
-        let c = count.min(Self::SLOTS);
-        encoder.resolve_query_set(&self.query_set, 0..c, &self.resolve_buf, 0);
-        encoder.copy_buffer_to_buffer(
-            &self.resolve_buf,
-            0,
-            &self.readback_buf,
-            0,
-            u64::from(c) * 8,
-        );
-    }
-
-    /// Synchronously read back pass durations in milliseconds after queue submission.
-    pub fn read_pass_ms(&self, gpu: &GpuContext, num_passes: usize) -> Result<Vec<f64>> {
-        let slice = self.readback_buf.slice(..);
-        let (tx, rx) = std::sync::mpsc::channel();
-        slice.map_async(wgpu::MapMode::Read, move |res| {
-            let _ = tx.send(res);
-        });
-        gpu.wait_idle()?;
-        rx.recv()
-            .context("receive timestamp map result")?
-            .context("map timestamp readback buffer")?;
-
-        let view = slice
-            .get_mapped_range()
-            .context("get timestamp mapped range")?;
-        let raw: &[u64] = bytemuck::cast_slice(&view);
-        let mut out = Vec::with_capacity(num_passes);
-        for i in 0..num_passes {
-            let dt = raw[i * 2 + 1].saturating_sub(raw[i * 2]);
-            out.push((dt as f64) * f64::from(self.period_ns) * 1e-6);
-        }
-        drop(view);
-        self.readback_buf.unmap();
-        Ok(out)
     }
 }

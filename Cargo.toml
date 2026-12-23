@@ -1,7 +1,8 @@
 [workspace]
 resolver = "3"
 members = [
-    "crates/ferron-core",
+    "crates/ferron-gpu",
+    "crates/ferron-view",
     "crates/ferron-blackhole",
     "crates/ferron-photons",
     "crates/ferron-app",
@@ -35,11 +36,13 @@ libm = "0.2.16"
 log = "0.4.35"
 png = "0.18.1"
 tempfile = "3.27.0"
+thiserror = "2.0.21"
 wgpu = { version = "30.0.2", default-features = false, features = ["std", "parking_lot", "vulkan", "wgsl"] }
 winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
 zune-jpeg = "0.5.15"
 
-ferron-core = { path = "crates/ferron-core" }
+ferron-gpu = { path = "crates/ferron-gpu" }
+ferron-view = { path = "crates/ferron-view" }
 ferron-blackhole = { path = "crates/ferron-blackhole" }
 ferron-photons = { path = "crates/ferron-photons" }
 

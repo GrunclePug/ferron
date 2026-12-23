@@ -10,19 +10,20 @@ use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use glam::DVec3;
 
-use ferron_blackhole::gpu_tracer::{BlackHolePipeline, FrameTelemetry, RenderSettings};
+use ferron_blackhole::gpu_tracer::{BlackHolePipeline, DebugView, FrameTelemetry, RenderSettings};
 use ferron_blackhole::kerr::{
     Camera, KerrParams, MAX_CAMERA_RADIUS, MAX_SPIN, MIN_CAMERA_HORIZON_MARGIN, r_isco, r_plus,
 };
 use ferron_blackhole::oracle::{RayStatus, trace_oracle_pixel};
-use ferron_core::gpu::GpuContext;
-use ferron_core::post::{DebugView, write_rgba8_png};
+use ferron_gpu::GpuContext;
 use ferron_photons::gpu_sim::{PhotonPipeline, PhotonSettings, PhotonTelemetry};
 use ferron_photons::scene::{PhotonMode, PhotonScene, PhotonSceneId};
 use ferron_photons::solar::{
     BODY_EARTH, BODY_IO, BODY_JUPITER, BODY_MARS, BODY_MERCURY, BODY_MOON, BODY_NEPTUNE, BODY_SUN,
     BODY_URANUS, BODY_VENUS, SolarFocus, SolarScale,
 };
+
+use ferron_view::image::write_rgba8_png;
 
 use crate::studio::{StudioConfig, StudioMode, run_studio, run_studio_headless};
 
