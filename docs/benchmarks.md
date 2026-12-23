@@ -125,6 +125,25 @@ One step of `ferron-bodies` of 1/60 s, once things have fallen for two seconds. 
 
 More than 8 threads rarely help, and Rapier's default, one for each of the 32, is slower than 8 in all of these scenes. The studio takes 8 at most. Results are the same with any number.
 
+The same command also compares the 8 threads with the GPU, an RTX 4080, in its repeatable mode and with our passes for free spin and for lost contacts. The time ends when the GPU is done. Version 0.14.0, while a game used the same processor and GPU:
+
+| Scene |  | Things | 8 threads (ms) | GPU (ms) |
+| --- | --- | --- | --- | --- |
+| Pyramid | 2D | 1,035 | 0.30 | 7.29 |
+| Pyramid | 2D | 10,011 | 4.87 | 7.55 |
+| Pyramid | 2D | 50,086 | 32.76 | 9.13 |
+| Pile | 2D | 1,000 | 0.59 | 7.90 |
+| Pile | 2D | 10,000 | 3.65 | 9.08 |
+| Pile | 2D | 50,000 | 16.62 | 9.26 |
+| Pyramid | 3D | 1,035 | 0.73 | 9.98 |
+| Pyramid | 3D | 10,011 | 10.04 | 10.07 |
+| Pyramid | 3D | 50,086 | 87.30 | 12.12 |
+| Pile | 3D | 1,000 | 1.13 | 10.41 |
+| Pile | 3D | 10,000 | 14.34 | 10.13 |
+| Pile | 3D | 50,000 | 132.36 | 12.22 |
+
+On the GPU the number of things hardly matters up to 50,000, because a step is made of many small passes, and there are as many of them for a small scene.
+
 `enhanced-determinism` costs nothing here. A program that only steps a solid 3D pyramid of 9,455 boxes, with Rapier 0.36.1 and one of its features at a time, took 73 ms for a step without any, 69 ms with `enhanced-determinism`, and 88 ms with `simd8`, which can't be combined with it. With `parallel` it took 21 ms, and 22 ms with `enhanced-determinism` as well.
 
 ## Counting sort against radix sort
