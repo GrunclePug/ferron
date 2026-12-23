@@ -50,17 +50,22 @@ pub struct Springs<D: Dim> {
     pub time_step: f32,
 }
 
-/// Something that pulls particles towards a point, or in 3D towards a line.
+/// Something that holds on to particles around a point, or in 3D around a line.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pull<D: Dim> {
     /// The point, or any point on the line.
     pub at: D::Vec,
     /// The direction of the line, as a vector of length 1. Zero for a point.
     pub along: D::Vec,
+    /// How fast it moves. This doesn't move `at`.
+    pub velocity: D::Vec,
     /// How far it reaches. The pull fades to nothing towards there.
     pub reach: f32,
     /// How strong it is: the acceleration for each unit of distance, close by.
     pub strength: f32,
+    /// How firmly it carries particles along: the acceleration for each unit that their speed
+    /// differs from its own, close by. A strong pull squeezes what it holds, but this doesn't.
+    pub drag: f32,
 }
 
 impl<D: Dim> Springs<D> {
@@ -77,12 +82,14 @@ impl<D: Dim> Springs<D> {
         let lightness = 1.0 / f64::from(facts.lightest);
         // Gershgorin's circles: the square of the highest frequency is at most twice the
         // stiffness of all springs on one particle by its mass. The same goes for damping.
-        let pull = self.pull.map_or(0.0, |pull| f64::from(pull.strength));
+        let (pull, drag) = self.pull.map_or((0.0, 0.0), |pull| {
+            (f64::from(pull.strength), f64::from(pull.drag))
+        });
         let square = 2.0
             * (facts.stiffest * f64::from(self.stiffness)
                 + touching * f64::from(self.contact) * lightness)
             + pull;
-        let damping = 2.0 * f64::from(self.damping) * (facts.busiest + touching * lightness);
+        let damping = 2.0 * f64::from(self.damping) * (facts.busiest + touching * lightness) + drag;
         // The steps are stable while `square * h^2 + 2 * damping * h < 4`.
         if square > 0.0 {
             ((libm::sqrt(damping * damping + 4.0 * square) - damping) / square) as f32
@@ -101,8 +108,10 @@ struct Uniform {
     gravity: [f32; 4],
     pull_at: [f32; 4],
     pull_along: [f32; 4],
+    pull_velocity: [f32; 4],
     pull_reach: f32,
     pull_strength: f32,
+    pull_drag: f32,
     radius: f32,
     contact: f32,
     damping: f32,
@@ -111,10 +120,10 @@ struct Uniform {
     drift: f32,
     decay: f32,
     stiffness: f32,
-    pad: [u32; 2],
+    pad: u32,
 }
 
-const _: () = assert!(size_of::<Uniform>() == 96);
+const _: () = assert!(size_of::<Uniform>() == 112);
 
 impl<D: Dim> Rules for Springs<D> {
     type Dim = D;
@@ -147,8 +156,10 @@ impl<D: Dim> Sealed for Springs<D> {
         if let Some(pull) = self.pull {
             finite("pull.at", pull.at)?;
             finite("pull.along", pull.along)?;
+            finite("pull.velocity", pull.velocity)?;
             check_positive("pull.reach", pull.reach)?;
             check_not_negative("pull.strength", pull.strength)?;
+            check_not_negative("pull.drag", pull.drag)?;
         }
         check_positive("time_step", self.time_step)?;
         let longest = self.longest(facts);
@@ -175,15 +186,19 @@ impl<D: Dim> Sealed for Springs<D> {
         let pull = self.pull.unwrap_or(Pull {
             at: zero,
             along: zero,
+            velocity: zero,
             reach: 1.0,
             strength: 0.0,
+            drag: 0.0,
         });
         bytemuck::bytes_of(&Uniform {
             gravity: wide(self.gravity),
             pull_at: wide(pull.at),
             pull_along: wide(pull.along),
+            pull_velocity: wide(pull.velocity),
             pull_reach: pull.reach,
             pull_strength: pull.strength,
+            pull_drag: pull.drag,
             radius: self.grid.radius,
             contact: self.contact,
             damping: self.damping,
@@ -197,7 +212,7 @@ impl<D: Dim> Sealed for Springs<D> {
             },
             decay: libm::exp(-rate * half) as f32,
             stiffness: self.stiffness,
-            pad: [0; 2],
+            pad: 0,
         })
         .to_vec()
     }
