@@ -584,7 +584,7 @@ impl BodyScene {
 enum BodyCommand {
     /// Open the studio on one of the scenes with bodies. Each has its own defaults.
     View {
-        #[arg(long, value_enum, default_value = "pyramid-3d")]
+        #[arg(long, value_enum, default_value = "pyramid-2d")]
         scene: BodyScene,
         /// How many things to start with, up to the most that the scene can have.
         #[arg(long, value_parser = clap::value_parser!(u32).range(1..=i64::from(most_things())))]
