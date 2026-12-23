@@ -1,6 +1,6 @@
 include config.mk
 
-.PHONY: all build run test fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench particles-bench render golden golden-ci
+.PHONY: all build run test fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench particles-bench bodies-bench render golden golden-ci
 
 all: build
 
@@ -12,6 +12,7 @@ run: sweep
 
 test: sweep
 	$(CARGO) test --workspace --all-targets --locked
+	$(CARGO) test -p ferron-bodies --no-default-features --features dim2,dim3 --all-targets --locked
 	$(CARGO) test --workspace --doc --locked
 
 fmt:
@@ -22,6 +23,9 @@ fmt-check:
 
 lint: sweep
 	$(CARGO) clippy --workspace --all-targets --locked -- -D warnings
+	for dim in dim2 dim3; do \
+		$(CARGO) clippy -p ferron-bodies --no-default-features --features $$dim --all-targets --locked -- -D warnings || exit 1; \
+	done
 
 # Everything CI runs: formatting, lints, and tests (GPU tests need lavapipe).
 ci: fmt-check lint test
@@ -40,7 +44,7 @@ golden-ci:
 	done
 
 # Run every benchmark on the active Vulkan adapter, or on lavapipe with ARGS=--software.
-bench: blackhole-bench photons-bench grid-bench particles-bench
+bench: blackhole-bench photons-bench grid-bench particles-bench bodies-bench
 
 # Run the headless black hole benchmark gate.
 blackhole-bench: sweep
@@ -57,6 +61,10 @@ grid-bench: sweep
 # Measure steps of particle life in 2D and 3D.
 particles-bench: sweep
 	$(CARGO) run --release -p ferron-particles --example bench -- $(ARGS)
+
+# Measure steps of rigid and soft bodies with different numbers of threads.
+bodies-bench: sweep
+	$(CARGO) run --release -p ferron-bodies --example bench
 
 # Render a headless Kerr black hole PNG.
 render: sweep

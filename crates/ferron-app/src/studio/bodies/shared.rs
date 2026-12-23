@@ -19,6 +19,10 @@ const THROWN: usize = 60;
 /// How hard a hand pulls: a spring that would swing this often in a second.
 const GRIP: f32 = 4.0;
 
+/// More threads than this make a step slower, see `docs/benchmarks.md`. Things move the same way
+/// with any number of them.
+const THREADS: usize = 8;
+
 /// A scene while it runs.
 pub struct Stage {
     world: PhysicsWorld,
@@ -98,6 +102,10 @@ impl Space for Stage {
 
     fn build(build: impl FnOnce(&mut PhysicsWorld)) -> Self {
         let mut world = PhysicsWorld::new();
+        let threads = std::thread::available_parallelism().map_or(1, |all| all.get().min(THREADS));
+        if let Err(error) = world.configure_thread_pool(threads) {
+            log::warn!("Bodies share the threads of the whole program: {error}");
+        }
         build(&mut world);
         let mut stage = Self {
             world,
