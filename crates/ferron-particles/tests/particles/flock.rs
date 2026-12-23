@@ -145,6 +145,7 @@ fn a_loner_reaches_its_speed() {
         positions: vec![[5.0; 3].into()],
         velocities: vec![[0.6, 0.0, 0.8].into()],
         species: vec![0],
+        ..Start::default()
     };
     // Half the way from 1 to 1.5 in one half-life.
     let (_, v) = run(&gpu, &rules, &start, 10, 10)[0];
@@ -171,6 +172,7 @@ fn a_pair_agrees_on_a_velocity() {
         positions: vec![[5.0, 5.0].into(), [5.0, 5.2].into()],
         velocities: vec![[1.0, 0.1].into(), [1.0, -0.1].into()],
         species: vec![0, 0],
+        ..Start::default()
     };
     let apart = |rules: &Flock<D2>| {
         let state = run(&gpu, rules, &start, 1000, 100);

@@ -30,7 +30,7 @@ fn runs_on_a_device_with_only_the_published_limits() {
     let wrap = |(device, queue)| {
         GpuContext::from_wgpu(own.instance.clone(), own.adapter.clone(), device, queue)
     };
-    let host = wrap(request(required_limits::<D3>(COUNT)));
+    let host = wrap(request(required_limits::<D3>(COUNT, 0)));
     assert!(host.device.features().is_empty());
 
     let mut rng = Rng::new(6, 0);

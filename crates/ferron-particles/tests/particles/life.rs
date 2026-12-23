@@ -133,6 +133,7 @@ fn friction_does_not_depend_on_the_time_step() {
         positions: vec![[1.0, 50.0, 50.0].into()],
         velocities: vec![[10.0, -5.0, 2.0].into()],
         species: vec![0],
+        ..Start::default()
     };
     // After three half-lives an eighth of the speed is left.
     let seconds = 0.6;
@@ -175,6 +176,7 @@ fn a_pair_settles_at_the_edge_of_the_core() {
         positions: vec![[99.8, 0.1, 50.0].into(), [0.9, 99.6, 50.5].into()],
         velocities: vec![[0.0; 3].into(); 2],
         species: vec![0, 0],
+        ..Start::default()
     };
     let state = run(&gpu, &settings, &start, 1000, 100);
     let distance = length::<D3>(&offset(&settings.grid, &state[0].0, &state[1].0));
@@ -200,6 +202,7 @@ fn a_chase_reaches_the_speed_set_by_friction() {
         positions: vec![[10.0, 20.0, 30.0].into(), [10.0 + apart, 20.0, 30.0].into()],
         velocities: vec![[0.0; 3].into(); 2],
         species: vec![0, 1],
+        ..Start::default()
     };
     let warm_up = 200;
     let steps = 50;
@@ -285,6 +288,7 @@ fn new_settings_apply_from_the_next_step() {
         positions: halfway.iter().map(|(p, _)| narrow(p)).collect(),
         velocities: halfway.iter().map(|(_, v)| narrow(v)).collect(),
         species: start.species.clone(),
+        ..Start::default()
     };
     let expected = reference(&after, &halfway, 10);
     let error = difference(&after, &expected, &got);
@@ -299,6 +303,7 @@ fn impossible_settings_are_refused() {
         positions: vec![[1.0; 3].into(); 2],
         velocities: vec![[0.0; 3].into(); 2],
         species: vec![0, 1],
+        ..Start::default()
     };
     let mut life = Particles::new(&gpu, good.clone(), &start).expect("valid settings");
     let mut nan = Attraction::none(2);

@@ -6,7 +6,7 @@ use bytemuck::{Pod, Zeroable};
 use ferron_core::{Dim, Rng};
 use ferron_grid::GridSettings;
 
-use crate::particles::{ParticleError, Rules, Sealed, check, check_positive};
+use crate::particles::{Facts, ParticleError, Rules, Sealed, check, check_positive};
 
 /// Most species that [`ParticleLife`] can tell apart.
 pub const MAX_SPECIES: u32 = 16;
@@ -138,11 +138,11 @@ impl<D: Dim> Sealed for ParticleLife<D> {
     const FEELS_SPEED: bool = true;
     const NOISY: bool = false;
 
-    fn check(&self, highest: u32) -> Result<(), ParticleError> {
+    fn check(&self, facts: &Facts) -> Result<(), ParticleError> {
         let species = self.attraction.species;
-        if highest >= species {
+        if facts.highest >= species {
             return Err(ParticleError::Species {
-                found: highest,
+                found: facts.highest,
                 species,
             });
         }

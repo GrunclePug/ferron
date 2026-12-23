@@ -1,13 +1,14 @@
 //! How long a step takes for each kind of particles. `make particles-bench` runs it.
 //! `--software` measures lavapipe instead of the graphics card.
 
+use std::f32::consts::SQRT_2;
 use std::time::Instant;
 
 use ferron_core::Rng;
 use ferron_gpu::GpuContext;
 use ferron_particles::{
-    Attraction, D2, D3, Dim, Flock, GridSettings, Noise, ParticleLife, Particles, Rules, Start,
-    Vicsek,
+    Attraction, D2, D3, Dim, Flock, GridSettings, Lenia, Noise, ParticleLife, Particles, Rules,
+    Springs, Start, Vicsek,
 };
 
 const SAMPLES: usize = 9;
@@ -48,16 +49,23 @@ fn measure<R: Rules>(gpu: &GpuContext, name: &str, rules: R, start: &Start<R::Di
     );
 }
 
-/// All kinds, with 8 particles for each square or cube as wide as the radius.
-fn measure_all<D: Dim>(gpu: &GpuContext, count: u32) {
-    let mut rng = Rng::new(1, 0);
-    let side = libm::pow(f64::from(count) / 8.0, 1.0 / D::AXES as f64) as f32;
-    let grid = GridSettings::<D> {
+/// A box that wraps around, for `count` particles with `density` in each unit of space.
+fn box_of<D: Dim>(count: u32, density: f32, radius: f32) -> GridSettings<D> {
+    let side = libm::pow(f64::from(count) / f64::from(density), 1.0 / D::AXES as f64) as f32;
+    GridSettings {
         lower: D::vec(|_| 0.0),
         size: D::vec(|_| side),
         wrap: D::per_axis(|_| true),
-        radius: 1.0,
-    };
+        radius,
+    }
+}
+
+/// All kinds. Particles that push or follow each other have 8 of them for each square or cube as
+/// wide as the radius. Particle Lenia has as many as in the article that introduced it, and springs
+/// are packed tightly and tied to all that they touch.
+fn measure_all<D: Dim>(gpu: &GpuContext, count: u32) {
+    let mut rng = Rng::new(1, 0);
+    let grid = box_of::<D>(count, 8.0, 1.0);
     let attraction = Attraction::random(6, &mut rng);
     let start = Start::scattered(&grid, count, 6, &mut rng);
     measure(
@@ -99,6 +107,55 @@ fn measure_all<D: Dim>(gpu: &GpuContext, count: u32) {
             speed: 0.1,
             noise: Noise::Angular(0.2),
             seed: 1,
+        },
+        &start,
+    );
+
+    let [ring, width, density, tolerance, filled] = if D::AXES == 2 {
+        [4.0, 1.0, 0.6, 0.15, 0.45]
+    } else {
+        [4.3, 1.1, 0.23, 0.06, 0.1]
+    };
+    let grid = box_of::<D>(count, filled, ring + 4.0 * width);
+    let start = Start::scattered(&grid, count, 1, &mut rng);
+    measure(
+        gpu,
+        "Lenia",
+        Lenia {
+            grid,
+            ring,
+            width,
+            density,
+            tolerance,
+            repulsion: 1.0,
+            time_step: 0.1,
+        },
+        &start,
+    );
+
+    // Room for a few more, because the pattern doesn't fit the box exactly.
+    let tightest = if D::AXES == 2 { 1.1547 } else { SQRT_2 };
+    let grid = box_of::<D>(count + count / 20, tightest, 0.95);
+    let mut left = count;
+    let start = Start::packed(&grid, 1.0, |_| {
+        left = left.checked_sub(1)?;
+        Some(0)
+    })
+    .tied(&grid, 1.1, 100.0)
+    .moving(1.0, &mut rng);
+    measure(
+        gpu,
+        "Springs",
+        Springs {
+            grid,
+            stiffness: 1.0,
+            contact: 100.0,
+            damping: 0.1,
+            stretch: 0.2,
+            gravity: D::vec(|_| 0.0),
+            half_life: f32::INFINITY,
+            pull: None,
+            time_step: 0.01,
         },
         &start,
     );

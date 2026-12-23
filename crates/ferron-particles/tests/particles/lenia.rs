@@ -140,6 +140,7 @@ fn a_pair_parts_as_calculated() {
         positions: vec![[2.0, 2.0].into(), [2.0 + 0.2 * unit, 2.0].into()],
         velocities: vec![[0.0; 2].into(); 2],
         species: vec![0; 2],
+        ..Start::default()
     };
     for steps in [1, 5, 20] {
         let got = run(&gpu, &rules, &start, steps, steps);
