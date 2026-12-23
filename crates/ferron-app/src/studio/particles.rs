@@ -8,23 +8,23 @@ mod life;
 mod soft;
 mod vicsek;
 
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::PI;
 use std::fmt::Write as _;
 
 use anyhow::{Context, Result};
-use egui::{Color32, Painter, Pos2, Stroke};
-use ferron_core::glam::{DVec2, Vec2, Vec3, Vec4Swizzles as _};
+use egui::{Color32, Painter, Stroke};
+use ferron_core::glam::{DVec2, Vec2, Vec3};
 use ferron_core::{D2, D3, Dim, Rng};
 use ferron_particles::{Flock, GridSettings, Lenia, ParticleLife, Particles, Rules, Start, Vicsek};
+use ferron_view::camera::{Camera, Picture};
 use ferron_view::palette;
-use ferron_view::points::{
-    COLOURS, ColourBy, PointBuffers, PointCamera, PointRenderer, PointShape, PointStyle,
-    PointTarget,
-};
+use ferron_view::points::{COLOURS, ColourBy, PointBuffers, PointRenderer, PointShape, PointStyle};
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
+use super::clock::Clock;
 use super::simulation::{Canvas, Input, Scene, Simulation, Target};
+use super::view::{Grab, Hand, View};
 use super::widgets::{labeled_slider, section_label};
 use soft::{Cloth, Jelly};
 
@@ -103,21 +103,6 @@ struct Crowd {
 /// would slip out of what it holds.
 const HAND_SPEED: f64 = 1.5;
 
-/// Where on the canvas a hand grabs something, and how fast it moves there per second.
-#[derive(Debug, Clone, Copy)]
-struct Grab {
-    at: DVec2,
-    velocity: DVec2,
-}
-
-/// The same in the scene: a line through it, or a point in 2D, where `along` is zero.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Hand {
-    at: Vec3,
-    along: Vec3,
-    velocity: Vec3,
-}
-
 /// One kind of particles in the studio, with everything about it that the user can change. Pairs
 /// are for 2D and 3D.
 trait Model: Clone + std::fmt::Debug + PartialEq + 'static {
@@ -138,8 +123,7 @@ trait Model: Clone + std::fmt::Debug + PartialEq + 'static {
     const WRAPS: bool = true;
     /// Whether the right mouse button grabs particles.
     const GRABS: bool = false;
-    /// Most steps in one frame. If that isn't enough, the simulation runs slower than it should
-    /// instead of making the next frame even later.
+    /// Most steps in one frame.
     const MAX_STEPS: u32 = 8;
 
     fn new(grid: GridSettings<Self::Dim>, species: u32, seed: u32) -> Self;
@@ -288,19 +272,12 @@ type Drawn<M> = (
 struct World<M: Model> {
     start: Choices<M>,
     now: Choices<M>,
-    camera: PointCamera,
-    /// The button that holds the canvas.
-    drag: Option<MouseButton>,
+    view: View,
     /// The hand that follows the pointer while it grabs something.
     hand: Option<Grab>,
-    paused: bool,
-    /// Simulated seconds that have passed but were not enough for a step yet.
-    owed: f32,
+    clock: Clock,
     /// Steps to take before the next picture.
     due: u32,
-    /// Most steps in a frame for now. It drops when frames take long, so that the studio still
-    /// answers on a slow computer.
-    most: u32,
     /// Steps since the particles were scattered.
     steps: u64,
     /// Scatter the particles before the next picture.
@@ -334,13 +311,10 @@ impl<M: Model> World<M> {
         Self {
             start: choices.clone(),
             now: choices,
-            camera: camera::<M::Dim>(),
-            drag: None,
+            view: view::<M::Dim>(),
             hand: None,
-            paused: false,
-            owed: 0.0,
+            clock: Clock::new(M::MAX_STEPS),
             due: 0,
-            most: M::MAX_STEPS,
             steps: 0,
             scatter: false,
             gpu: None,
@@ -359,25 +333,7 @@ impl<M: Model> World<M> {
         self.scatter = true;
         self.steps = 0;
         self.due = 0;
-        self.owed = 0.0;
-    }
-
-    /// Let `dt` seconds pass, and work out how many steps that takes.
-    fn pass(&mut self, dt: f32) {
-        if self.paused {
-            return;
-        }
-        if dt > 1.0 / 25.0 {
-            self.most = (self.most / 2).max(1);
-        } else if dt < 1.0 / 50.0 {
-            self.most = (self.most + 1).min(M::MAX_STEPS);
-        }
-        let step = self.now.model.step_time();
-        self.owed += dt * self.now.speed;
-        let due = (self.owed / step) as u32;
-        self.owed -= due as f32 * step;
-        // Frames may go by without a picture.
-        self.due = (self.due + due).min(self.most);
+        self.clock.owed = 0.0;
     }
 
     /// Bring the simulation up to date and draw it.
@@ -394,7 +350,7 @@ impl<M: Model> World<M> {
         let hand = self.hand.map(|mut grab| {
             // A second in the simulation isn't one for the pointer.
             grab.velocity /= f64::from(self.now.speed);
-            under(&self.camera, canvas, grab)
+            self.view.under(canvas, grab)
         });
         let rules = model.rules(hand);
         if self.scatter || self.gpu.is_none() {
@@ -424,19 +380,19 @@ impl<M: Model> World<M> {
                 *slot = colour;
             }
         }
-        let far = match self.camera {
-            PointCamera::Flat { .. } => [1.0, 2.0],
-            PointCamera::Orbit { distance, .. } => [distance - 0.8, distance + 0.8],
+        let far = match self.view.camera {
+            Camera::Flat { .. } => [1.0, 2.0],
+            Camera::Orbit { distance, .. } => [distance - 0.8, distance + 0.8],
         };
         points.encode(
             target.gpu,
             target.encoder,
-            PointTarget {
+            Picture {
                 view: target.view,
                 width: canvas.width,
                 height: canvas.height,
             },
-            &self.camera,
+            &self.view.camera,
             &PointStyle {
                 radius: size * model.apart(),
                 shape: M::SHAPE,
@@ -454,7 +410,7 @@ impl<M: Model> World<M> {
                 velocities: particles.velocities(),
                 labels: particles.labels(),
                 count: particles.count(),
-                ahead: model.ahead(self.owed),
+                ahead: model.ahead(self.clock.owed),
             },
         );
         Ok(())
@@ -462,61 +418,23 @@ impl<M: Model> World<M> {
 }
 
 /// The whole box, with some room around it.
-fn camera<D: Dim>() -> PointCamera {
+fn view<D: Dim>() -> View {
     if D::AXES == 2 {
-        PointCamera::Flat {
+        let camera = Camera::Flat {
             centre: Vec2::new(0.8, 0.5),
             height: 1.08,
-        }
+        };
+        View::new(camera, 0.02..=4.0)
     } else {
-        PointCamera::Orbit {
+        let camera = Camera::Orbit {
             target: Vec3::splat(0.5),
             distance: 2.6,
             azimuth: 0.6,
             elevation: 0.35,
             fov: 0.7,
-        }
+        };
+        View::new(camera, 0.2..=8.0)
     }
-}
-
-/// What is under a place on the canvas.
-fn under(camera: &PointCamera, canvas: &Canvas, grab: Grab) -> Hand {
-    // In half heights of the canvas from its middle, with y up.
-    let unit = f64::from(canvas.height) / 2.0;
-    let middle = DVec2::new(f64::from(canvas.width), f64::from(canvas.height)) / 2.0;
-    let flip = DVec2::new(1.0, -1.0);
-    let at = ((grab.at - middle) * flip / unit).as_vec2();
-    let velocity = (grab.velocity * flip / unit).as_vec2();
-    match *camera {
-        PointCamera::Flat { centre, height } => Hand {
-            at: (centre + at * height / 2.0).extend(0.0),
-            along: Vec3::ZERO,
-            velocity: (velocity * height / 2.0).extend(0.0),
-        },
-        PointCamera::Orbit { fov, distance, .. } => {
-            let back = camera.view().inverse();
-            let half = libm::tanf(fov / 2.0);
-            let ahead = (at * half).extend(-1.0).normalize();
-            Hand {
-                at: back.transform_point3(Vec3::ZERO),
-                along: back.transform_vector3(ahead).normalize(),
-                // Right for things as far away as the target of the camera.
-                velocity: back.transform_vector3((velocity * half * distance).extend(0.0)),
-            }
-        }
-    }
-}
-
-/// The place on the canvas of a point in the world, unless it is behind the camera.
-fn on_canvas(camera: &PointCamera, canvas: &Canvas, point: Vec3) -> Option<Pos2> {
-    let clip = camera.projection(canvas.aspect() as f32) * camera.view() * point.extend(1.0);
-    (clip.w > 1e-3).then(|| {
-        let at = clip.xy() / clip.w;
-        Pos2::new(
-            (at.x * 0.5 + 0.5) * canvas.width as f32,
-            (0.5 - at.y * 0.5) * canvas.height as f32,
-        )
-    })
 }
 
 impl<M: Model> Simulation for World<M> {
@@ -526,83 +444,34 @@ impl<M: Model> Simulation for World<M> {
 
     /// Carries on where it was.
     fn open(&mut self, _scene: usize, _fresh: bool, _canvas: &Canvas) {
-        self.drag = None;
+        self.view.release();
         self.hand = None;
     }
 
     fn reset(&mut self, _canvas: &Canvas) {
         self.now = self.start.clone();
-        self.camera = camera::<M::Dim>();
+        self.view.reset();
         self.hand = None;
-        self.paused = false;
+        self.clock.paused = false;
         self.restart();
     }
 
     fn input(&mut self, input: Input, canvas: &Canvas) {
-        let height = canvas.height as f32;
         match input {
-            Input::Button { pressed: false, .. } => {
-                self.drag = None;
-                self.hand = None;
-            }
             Input::Button {
                 button: MouseButton::Right,
-                ..
+                pressed: true,
             } if M::GRABS => {
-                self.hand = canvas.cursor.map(|(x, y)| Grab {
-                    at: DVec2::new(x, y),
-                    velocity: DVec2::ZERO,
-                });
+                self.hand = canvas.cursor.map(|(x, y)| Grab::still(DVec2::new(x, y)));
             }
-            Input::Button { button, .. } => self.drag = Some(button),
-            Input::Cursor(x, y) => {
-                let (Some(_), Some((px, py))) = (self.drag, canvas.cursor) else {
-                    return;
-                };
-                let moved = Vec2::new((x - px) as f32, (y - py) as f32);
-                match &mut self.camera {
-                    PointCamera::Flat {
-                        centre,
-                        height: shown,
-                    } => {
-                        let scale = *shown / height;
-                        *centre += Vec2::new(-moved.x, moved.y) * scale;
-                    }
-                    PointCamera::Orbit {
-                        azimuth, elevation, ..
-                    } => {
-                        *azimuth = (*azimuth - moved.x * 0.006).rem_euclid(TAU);
-                        *elevation = (*elevation + moved.y * 0.006).clamp(-1.5, 1.5);
-                    }
-                }
+            Input::Button { pressed: false, .. } => {
+                self.view.input(input, canvas);
+                self.hand = None;
             }
-            Input::Scroll(lines) => {
-                let factor = libm::expf(-lines * 0.1);
-                match &mut self.camera {
-                    PointCamera::Flat {
-                        centre,
-                        height: shown,
-                    } => {
-                        let zoomed = (*shown * factor).clamp(0.02, 4.0);
-                        // Keep what is under the pointer there.
-                        if let Some((x, y)) = canvas.cursor {
-                            let from_middle = Vec2::new(
-                                x as f32 - canvas.width as f32 / 2.0,
-                                height / 2.0 - y as f32,
-                            );
-                            *centre += from_middle * (*shown - zoomed) / height;
-                        }
-                        *shown = zoomed;
-                    }
-                    PointCamera::Orbit { distance, .. } => {
-                        *distance = (*distance * factor).clamp(0.2, 8.0);
-                    }
-                }
-            }
-            Input::Key(KeyCode::Space | KeyCode::KeyP) => self.paused = !self.paused,
+            Input::Key(KeyCode::Space | KeyCode::KeyP) => self.clock.paused = !self.clock.paused,
             Input::Key(KeyCode::KeyN) => self.new_rules(),
             Input::Key(KeyCode::KeyC) => self.restart(),
-            _ => {}
+            _ => self.view.input(input, canvas),
         }
     }
 
@@ -615,7 +484,10 @@ impl<M: Model> Simulation for World<M> {
             grab.velocity = ((DVec2::new(x, y) - grab.at) / dt).clamp_length_max(most);
             grab.at += grab.velocity * dt;
         }
-        self.pass(dt);
+        let step = self.now.model.step_time();
+        let due = self.clock.pass(dt, self.now.speed, step);
+        // Frames may go by without a picture.
+        self.due = (self.due + due).min(self.clock.most);
     }
 
     /// The edges of the box.
@@ -636,8 +508,8 @@ impl<M: Model> Simulation for World<M> {
             for axis in 0..axes {
                 let to = from | 1 << axis;
                 if to != from
-                    && let Some(a) = on_canvas(&self.camera, canvas, corner(from))
-                    && let Some(b) = on_canvas(&self.camera, canvas, corner(to))
+                    && let Some(a) = self.view.on_canvas(canvas, corner(from))
+                    && let Some(b) = self.view.on_canvas(canvas, corner(to))
                 {
                     painter.line_segment([a, b], stroke);
                 }
@@ -648,10 +520,10 @@ impl<M: Model> Simulation for World<M> {
     fn controls(&mut self, ui: &mut egui::Ui, _canvas: &Canvas) {
         ui.horizontal(|ui| {
             if ui
-                .button(if self.paused { "Play" } else { "Pause" })
+                .button(if self.clock.paused { "Play" } else { "Pause" })
                 .clicked()
             {
-                self.paused = !self.paused;
+                self.clock.paused = !self.clock.paused;
             }
             if ui.button(M::RENEW).clicked() {
                 self.new_rules();
@@ -730,9 +602,9 @@ impl<M: Model> Simulation for World<M> {
         if let Some(Grab { at, .. }) = self.hand {
             let _ = writeln!(out, "hand: {:.1} {:.1}", at.x, at.y);
         }
-        let _ = writeln!(out, "camera: {:?}", self.camera);
+        let _ = writeln!(out, "camera: {:?}", self.view.camera);
         let _ = writeln!(out, "steps: {}", self.steps);
-        let _ = writeln!(out, "paused: {}", self.paused);
+        let _ = writeln!(out, "paused: {}", self.clock.paused);
     }
 }
 
@@ -778,20 +650,5 @@ mod tests {
         check::<Jelly<D3>>();
         check::<Cloth<D2>>();
         check::<Cloth<D3>>();
-    }
-
-    #[test]
-    fn slow_frames_take_fewer_steps() {
-        let mut world = World::<ParticleLife<D2>>::new(ParticleSetup::default());
-        let mut due = |dt| {
-            world.due = 0;
-            world.pass(dt);
-            world.due
-        };
-        assert_eq!([due(0.1), due(0.1), due(0.1), due(0.1)], [4, 2, 1, 1]);
-        for _ in 0..8 {
-            due(0.01);
-        }
-        assert_eq!(world.most, 8);
     }
 }

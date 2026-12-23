@@ -25,15 +25,19 @@
 # The tabs at the top go back to the scene last used there.
 12 key Digit4
 12 key BracketRight
-13 cursor 257 29
+13 cursor 230 29
 14 press left
 15 release left
 16 dump
-17 cursor 204 29
+17 cursor 178 29
 18 press left
 19 release left
 20 dump
-21 cursor 315 29
+21 cursor 288 29
 22 press left
 23 release left
 24 dump
+25 cursor 342 29
+26 press left
+27 release left
+28 dump

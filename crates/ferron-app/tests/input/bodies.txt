@@ -1,0 +1,47 @@
+# Throw a ball at the pile, then lift something from it. It hangs a little below the hand.
+2 cursor 290 220
+30 key KeyW
+45 dump
+70 press right
+72 cursor 220 100
+110 dump
+111 release right
+130 dump
+
+# Paused, then another pile. Dragging with the left button still moves the camera.
+131 key Space
+132 cursor 200 200
+133 press left
+134 cursor 240 180
+135 release left
+140 dump
+141 key KeyN
+142 key Space
+150 dump
+
+# Soft bodies in 2D from the menu: pull the jelly on top up.
+151 cursor 545 124
+152 press left
+153 release left
+200 dump
+201 cursor 222 262
+202 press right
+204 cursor 240 120
+240 dump
+241 release right
+
+# The cradle: a ball from the button, less gravity, then starting over keeps the setting.
+250 cursor 363 147
+251 press left
+252 release left
+260 cursor 415 230
+261 press left
+262 release left
+263 cursor 554 285
+264 press left
+265 cursor 520 285
+266 release left
+290 dump
+291 key KeyC
+292 dump
+293 key KeyR

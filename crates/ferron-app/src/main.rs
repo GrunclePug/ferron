@@ -29,8 +29,8 @@ use ferron_space::solar::{
 use ferron_view::image::write_rgba8_png;
 
 use crate::studio::{
-    BlackHoleView, MAX_PARTICLES, PARTICLE_RADIUS, ParticleSetup, Setup, StudioConfig,
-    build_elements, run_studio, run_studio_headless,
+    BlackHoleView, BodySetup, MAX_PARTICLES, PARTICLE_RADIUS, ParticleSetup, Setup, StudioConfig,
+    build_elements, most_things, run_studio, run_studio_headless,
 };
 
 #[derive(Debug, Parser)]
@@ -529,6 +529,80 @@ enum ParticleCommand {
     },
 }
 
+/// What bodies do, and whether they do it on a plane or in space.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum BodyScene {
+    #[value(name = "pyramid-2d")]
+    Pyramid2d,
+    #[value(name = "pyramid-3d")]
+    Pyramid3d,
+    #[value(name = "pile-2d")]
+    Pile2d,
+    #[value(name = "pile-3d")]
+    Pile3d,
+    #[value(name = "bridge-2d")]
+    Bridge2d,
+    #[value(name = "bridge-3d")]
+    Bridge3d,
+    #[value(name = "soft-2d")]
+    Soft2d,
+    #[value(name = "soft-3d")]
+    Soft3d,
+    #[value(name = "cradle-2d")]
+    Cradle2d,
+    #[value(name = "pendulums-2d")]
+    Pendulums2d,
+    #[value(name = "wrecking-3d")]
+    Wrecking3d,
+    #[value(name = "ragdolls-3d")]
+    Ragdolls3d,
+    #[value(name = "spin-3d")]
+    Spin3d,
+}
+
+impl BodyScene {
+    fn slug(self) -> &'static str {
+        match self {
+            Self::Pyramid2d => "pyramid-2d",
+            Self::Pyramid3d => "pyramid-3d",
+            Self::Pile2d => "pile-2d",
+            Self::Pile3d => "pile-3d",
+            Self::Bridge2d => "bridge-2d",
+            Self::Bridge3d => "bridge-3d",
+            Self::Soft2d => "soft-2d",
+            Self::Soft3d => "soft-3d",
+            Self::Cradle2d => "cradle-2d",
+            Self::Pendulums2d => "pendulums-2d",
+            Self::Wrecking3d => "wrecking-3d",
+            Self::Ragdolls3d => "ragdolls-3d",
+            Self::Spin3d => "spin-3d",
+        }
+    }
+}
+
+#[derive(Debug, Subcommand)]
+enum BodyCommand {
+    /// Open the studio on one of the scenes with bodies. Each has its own defaults.
+    View {
+        #[arg(long, value_enum, default_value = "pyramid-3d")]
+        scene: BodyScene,
+        /// How many things to start with, up to the most that the scene can have.
+        #[arg(long, value_parser = clap::value_parser!(u32).range(1..=i64::from(most_things())))]
+        count: Option<u32>,
+        /// Chooses where things start, and what else is random.
+        #[arg(long)]
+        seed: Option<u32>,
+        /// Initial window width in pixels.
+        #[arg(long, default_value_t = 1280)]
+        width: u32,
+        /// Initial window height in pixels.
+        #[arg(long, default_value_t = 720)]
+        height: u32,
+        #[command(flatten)]
+        headless: HeadlessArgs,
+    },
+}
+
 #[derive(Debug, Subcommand)]
 enum Command {
     /// Launch the interactive windowed Kerr black hole orbit viewer.
@@ -583,6 +657,11 @@ enum Command {
         /// Maximum RK4 steps per ray.
         #[arg(long, default_value_t = 2048)]
         max_steps: u32,
+    },
+    /// Rigid and soft bodies that fall, collide and swing, in 2D and 3D.
+    Bodies {
+        #[command(subcommand)]
+        command: BodyCommand,
     },
     /// Particles that attract, repel and follow each other, in 2D and 3D.
     Particles {
@@ -1019,6 +1098,30 @@ fn main() -> Result<()> {
             )?;
             println!("ALL VERIFICATION GATES PASSED.");
             Ok(())
+        }
+        Command::Bodies { command } => {
+            let BodyCommand::View {
+                scene,
+                count,
+                seed,
+                width,
+                height,
+                headless,
+            } = command;
+            let scene = Some(scene.slug());
+            launch_studio(
+                StudioConfig {
+                    scene,
+                    setup: Setup {
+                        bodies: BodySetup { scene, count, seed },
+                        ..Setup::default()
+                    },
+                    width,
+                    height,
+                    force_fallback: cli.software,
+                },
+                &headless,
+            )
         }
         Command::Particles { command } => {
             let ParticleCommand::View {
