@@ -3,7 +3,8 @@
 //! One action per line, starting with the frame it happens before. Actions reach both the
 //! canvas and the UI, as they would in the window. Positions are in pixels, `#` starts a
 //! comment, and frames may not go backwards. `dump` records the state after its frame, on
-//! top of the one written at the end:
+//! top of the one written at the end. `skip` runs its frame without drawing it, as happens
+//! when the window is hidden:
 //!
 //! ```text
 //! 2 cursor 120 80
@@ -61,6 +62,7 @@ const KEYS: [KeyCode; 29] = [
 enum Action {
     Input(Input),
     Dump,
+    Skip,
 }
 
 /// A parsed script: actions in order, each with its frame.
@@ -104,6 +106,11 @@ impl Script {
     pub(super) fn dumps(&self, frame: u32) -> bool {
         self.actions.contains(&(frame, Action::Dump))
     }
+
+    /// Whether to run `frame` without drawing it.
+    pub(super) fn skips(&self, frame: u32) -> bool {
+        self.actions.contains(&(frame, Action::Skip))
+    }
 }
 
 fn parse_line(words: &[&str]) -> Result<(u32, Action)> {
@@ -112,6 +119,7 @@ fn parse_line(words: &[&str]) -> Result<(u32, Action)> {
     ensure!(frame > 0, "frames start at 1");
     let input = match *action {
         ["dump"] => return Ok((frame, Action::Dump)),
+        ["skip"] => return Ok((frame, Action::Skip)),
         ["cursor", x, y] => Input::Cursor(x.parse()?, y.parse()?),
         ["press", button] => Input::Button {
             button: parse_button(button)?,

@@ -149,6 +149,39 @@ fn screenshot_key_saves_what_is_on_screen() {
 }
 
 #[test]
+fn skipped_frames_keep_their_ui_textures() {
+    // The black hole looks the same in every frame, so only a lost font or icon can make a
+    // difference. Frame 1 sends the font atlas, and frame 3 the glyphs of another scene.
+    let draw = |script: &str| {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        std::fs::write(dir.path().join("script.txt"), script).expect("write script");
+        let out = Command::new(env!("CARGO_BIN_EXE_ferron"))
+            .args(["--software", "photons", "view", "--photons", "1000"])
+            .args([
+                "--scene",
+                "solar-system",
+                "--width",
+                "640",
+                "--height",
+                "400",
+            ])
+            .args(["--frames", "5", "--input", "script.txt", "--headless", "."])
+            .current_dir(dir.path())
+            .output()
+            .expect("spawn ferron");
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        read_png(&dir.path().join("studio.png"), 640, 400)
+    };
+    let drawn = draw("3 key Digit0\n");
+    let skipped = draw("1 skip\n3 key Digit0\n3 skip\n");
+    assert!(drawn == skipped, "skipping frames changed the picture");
+}
+
+#[test]
 fn headless_rejects_oversized_target() {
     let dir = tempfile::tempdir().expect("create temp dir");
     let out = Command::new(env!("CARGO_BIN_EXE_ferron"))

@@ -114,34 +114,19 @@ pub fn run_studio_headless(
             let shift = app.modifiers.shift_key();
             raw_input.events.extend(egui_event(input, pointer, shift));
         }
-        let Some(output) = app.step_frame(raw_input, now) else {
-            bail!("studio GPU state missing after initialization");
-        };
-        let egui::FullOutput {
-            mut textures_delta,
-            shapes,
-            pixels_per_point,
-            ..
-        } = output;
-        stats.shapes = shapes.len();
-        stats.textures_set += textures_delta.set.len();
-
-        if let Some(gfx) = &mut app.gfx {
-            gfx.apply_texture_uploads(&mut textures_delta);
-        }
-        let submits = app
-            .encode_frame(&view, shapes, pixels_per_point)
+        let output = app
+            .run_frame(raw_input, now, |_| {
+                (!script.skips(frame)).then(|| (view.clone(), ()))
+            })
             .with_context(|| format!("draw the {width}x{height} headless studio"))?;
-        if let Some(scope) = oom_scope.take()
+        stats.shapes = output.shapes;
+        stats.textures_set += output.textures_set;
+        if output.drawn.is_some()
+            && let Some(scope) = oom_scope.take()
             && let Some(err) = block_on(scope.pop())
         {
             bail!("allocate {width}x{height} headless studio: {err}");
         }
-        let Some(gfx) = &mut app.gfx else {
-            bail!("studio GPU state missing after encoding");
-        };
-        gfx.gpu.queue.submit(submits);
-        gfx.apply_texture_frees(&mut textures_delta);
         if frame == frames || script.dumps(frame) {
             dump.push_str(&state_dump(&app, frame, &stats));
         }
