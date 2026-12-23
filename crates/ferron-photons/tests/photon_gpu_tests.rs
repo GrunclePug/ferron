@@ -1,7 +1,7 @@
 //! Headless `lavapipe` GPU smoke and determinism tests for `ferron-photons`
 //! covering both dispersive flat-space optics (`prism`) and curved Ingoing Kerr-Schild (`kerr-beam`).
 
-use ferron_core::gpu::GpuContext;
+use ferron_gpu::GpuContext;
 use ferron_photons::gpu_sim::{PhotonPipeline, PhotonSettings};
 use ferron_photons::scene::{PhotonMode, PhotonScene, PhotonSceneId};
 

@@ -1,13 +1,12 @@
 //! GPU forward spectral photon simulation pipeline (Pass 1 step+splat, Pass 2 resolve+overlay,
-//! Pass 3 shared `ferron-core` AgX tone mapping).
+//! Pass 3 shared `ferron-view` AgX tone mapping).
 
 use std::time::Instant;
 
-use anyhow::Result;
 use bytemuck::{Pod, Zeroable};
-use ferron_core::gpu::{GpuContext, GpuTimers};
-use ferron_core::post::{AgxPresentPass, readback_rgba8_texture};
-use ferron_core::spectrum::build_spectral_xyz_lut;
+use ferron_gpu::{GpuContext, GpuError, GpuTimers, read_rgba8_texture};
+use ferron_view::agx::AgxPresentPass;
+use ferron_view::spectrum::build_spectral_xyz_lut;
 use wgpu::util::DeviceExt;
 
 use crate::ingoing_kerr::r_plus;
@@ -885,7 +884,7 @@ impl PhotonPipeline {
         scene: &PhotonScene,
         settings: &PhotonSettings,
         frames: u32,
-    ) -> Result<(Vec<u8>, PhotonTelemetry)> {
+    ) -> Result<(Vec<u8>, PhotonTelemetry), GpuError> {
         let w = self.sized.width;
         let h = self.sized.height;
         self.upload_scene(gpu, scene);
@@ -930,7 +929,7 @@ impl PhotonPipeline {
         } else {
             None
         };
-        let rgba = readback_rgba8_texture(gpu, &out_tex, w, h)?;
+        let rgba = read_rgba8_texture(gpu, &out_tex, w, h)?;
 
         let p1 = pass_ms.as_ref().map(|v| v[0]);
         let step_sec = p1.unwrap_or(last_wall_ms) * 1e-3;
@@ -974,7 +973,7 @@ impl PhotonPipeline {
         settings: &PhotonSettings,
         warmup_iters: usize,
         measure_iters: usize,
-    ) -> Result<PhotonTelemetry> {
+    ) -> Result<PhotonTelemetry, GpuError> {
         let w = self.sized.width;
         let h = self.sized.height;
         self.upload_scene(gpu, scene);

@@ -8,7 +8,7 @@
 use std::io::Cursor;
 use std::sync::OnceLock;
 
-use ferron_core::gpu::GpuContext;
+use ferron_gpu::GpuContext;
 use zune_jpeg::JpegDecoder;
 
 /// Equirectangular texture width for every planet layer.

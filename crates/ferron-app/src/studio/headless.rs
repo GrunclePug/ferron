@@ -12,8 +12,8 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use egui::{Pos2, Rect, Vec2};
 
-use ferron_core::gpu::{GpuContext, block_on};
-use ferron_core::post::{readback_rgba8_texture, write_atomic, write_rgba8_png};
+use ferron_gpu::{GpuContext, block_on, read_rgba8_texture};
+use ferron_view::image::{write_atomic, write_rgba8_png};
 
 use super::script::{Script, egui_event};
 use super::{StudioApp, StudioConfig, UiClaims, apply_minimal_theme, ui_claims};
@@ -152,7 +152,7 @@ pub fn run_studio_headless(
     let Some(gfx) = &app.gfx else {
         bail!("studio GPU state missing before readback");
     };
-    let rgba = readback_rgba8_texture(&gfx.gpu, &target, width, height)
+    let rgba = read_rgba8_texture(&gfx.gpu, &target, width, height)
         .context("read back headless studio frame")?;
 
     let png = out_dir.join("studio.png");

@@ -736,8 +736,9 @@ dependencies = [
  "egui-winit",
  "env_logger",
  "ferron-blackhole",
- "ferron-core",
+ "ferron-gpu",
  "ferron-photons",
+ "ferron-view",
  "glam",
  "libm",
  "log",
@@ -751,24 +752,21 @@ dependencies = [
 name = "ferron-blackhole"
 version = "0.7.0"
 dependencies = [
- "anyhow",
  "bytemuck",
- "ferron-core",
+ "ferron-gpu",
+ "ferron-view",
  "glam",
  "libm",
  "wgpu",
 ]
 
 [[package]]
-name = "ferron-core"
+name = "ferron-gpu"
 version = "0.7.0"
 dependencies = [
- "anyhow",
  "bytemuck",
- "libm",
  "log",
- "png",
- "tempfile",
+ "thiserror 2.0.21",
  "wgpu",
 ]
 
@@ -776,15 +774,27 @@ dependencies = [
 name = "ferron-photons"
 version = "0.7.0"
 dependencies = [
- "anyhow",
  "bytemuck",
  "ferron-blackhole",
- "ferron-core",
+ "ferron-gpu",
+ "ferron-view",
  "glam",
  "libm",
  "png",
  "wgpu",
  "zune-jpeg",
+]
+
+[[package]]
+name = "ferron-view"
+version = "0.7.0"
+dependencies = [
+ "bytemuck",
+ "ferron-gpu",
+ "libm",
+ "png",
+ "tempfile",
+ "wgpu",
 ]
 
 [[package]]

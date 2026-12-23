@@ -27,13 +27,11 @@ mod script;
 
 pub use headless::run_studio_headless;
 
-use ferron_blackhole::gpu_tracer::{BlackHolePipeline, FrameView, RenderSettings};
+use ferron_blackhole::gpu_tracer::{BlackHolePipeline, DebugView, FrameView, RenderSettings};
 use ferron_blackhole::kerr::{
     Camera, KerrParams, MAX_CAMERA_RADIUS, MAX_SPIN, MIN_CAMERA_HORIZON_MARGIN, r_plus,
 };
-use ferron_core::gpu::GpuContext;
-use ferron_core::post::{DebugView, readback_rgba8_texture, write_rgba8_png};
-use ferron_core::spectrum::cie_1931_xyz;
+use ferron_gpu::{GpuContext, read_rgba8_texture};
 use ferron_photons::gpu_sim::{PhotonPipeline, PhotonSettings};
 use ferron_photons::scene::{
     ElementKind, EmitterKind, EmitterSpectrum, GlassMaterial, PhotonMode, PhotonScene,
@@ -44,6 +42,8 @@ use ferron_photons::solar::{
     BODY_NEPTUNE, BODY_SATURN, BODY_SUN, BODY_URANUS, BODY_VENUS, SUN_RADIUS_AU, SolarFocus,
     SolarScale, SolarSystem, StarClass, format_distance_au, format_duration_s, format_warp,
 };
+use ferron_view::image::write_rgba8_png;
+use ferron_view::spectrum::cie_1931_xyz;
 
 /// Stop stepping new photon frames in `Accumulate` mode once converged to save GPU/power.
 const MAX_CONVERGED_FRAMES: u64 = 256;
@@ -603,16 +603,20 @@ impl StudioApp {
             }
         }
         gfx.gpu.queue.submit(Some(enc.finish()));
-        match readback_rgba8_texture(&gfx.gpu, &tex, w, h)
-            .and_then(|rgba| write_rgba8_png(&path, w, h, &rgba))
-        {
+        let saved = read_rgba8_texture(&gfx.gpu, &tex, w, h)
+            .context("read back frame")
+            .and_then(|rgba| {
+                write_rgba8_png(&path, w, h, &rgba)
+                    .with_context(|| format!("write {}", path.display()))
+            });
+        match saved {
             Ok(()) => {
                 let msg = format!("Saved {}", path.display());
                 log::info!("{msg}");
                 self.status_toast = Some((msg, self.clock_now()));
             }
             Err(err) => {
-                let msg = format!("Screenshot failed: {err}");
+                let msg = format!("Screenshot failed: {err:#}");
                 log::error!("{msg}");
                 self.status_toast = Some((msg, self.clock_now()));
             }

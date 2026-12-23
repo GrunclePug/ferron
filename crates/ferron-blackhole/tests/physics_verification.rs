@@ -7,7 +7,7 @@
 use ferron_blackhole::gpu_tracer::{BlackHolePipeline, RenderSettings};
 use ferron_blackhole::kerr::{Camera, KerrParams, r_isco};
 use ferron_blackhole::oracle::{RayStatus, trace_oracle_pixel};
-use ferron_core::gpu::GpuContext;
+use ferron_gpu::GpuContext;
 use glam::DVec3;
 
 fn angle_wrap(a: f64, b: f64) -> f64 {
