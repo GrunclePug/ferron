@@ -5,6 +5,7 @@ members = [
     "crates/ferron-gpu",
     "crates/ferron-view",
     "crates/ferron-grid",
+    "crates/ferron-particles",
     "crates/ferron-blackhole",
     "crates/ferron-photons",
     "crates/ferron-space",
@@ -46,6 +47,7 @@ zune-jpeg = "0.5.15"
 
 ferron-core = { path = "crates/ferron-core" }
 ferron-gpu = { path = "crates/ferron-gpu" }
+ferron-grid = { path = "crates/ferron-grid" }
 ferron-view = { path = "crates/ferron-view" }
 ferron-blackhole = { path = "crates/ferron-blackhole" }
 ferron-photons = { path = "crates/ferron-photons" }
