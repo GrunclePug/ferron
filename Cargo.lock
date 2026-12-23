@@ -785,6 +785,7 @@ dependencies = [
  "egui-winit",
  "env_logger",
  "ferron-blackhole",
+ "ferron-bodies",
  "ferron-core",
  "ferron-gpu",
  "ferron-particles",

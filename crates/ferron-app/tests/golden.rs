@@ -25,17 +25,27 @@ const PHOTONS: &str = "--width 240 --height 150 --frames 6 --photons 60000";
 const KERR: &str = "render --width 160 --height 100";
 const STUDIO: &str = "--width 640 --height 400 --frames 4";
 
+/// Frames before the pictures of bodies: long enough for most things to land.
+const FALLING: u32 = 100;
+
 struct Case {
     name: String,
     args: String,
     /// The studio writes `studio.png` into a directory instead of a named file.
     studio: bool,
+    /// What happens in the studio before the picture.
+    script: Option<String>,
 }
 
 fn cases() -> Vec<Case> {
     let mut cases = Vec::new();
     let mut add = |name: String, args: String, studio: bool| {
-        cases.push(Case { name, args, studio });
+        cases.push(Case {
+            name,
+            args,
+            studio,
+            script: None,
+        });
     };
     for scene in [
         "prism",
@@ -103,6 +113,34 @@ fn cases() -> Vec<Case> {
         let args = format!("particles view --scene {scene} --width 640 --height 400 --frames 60");
         add(format!("studio-{scene}"), args, true);
     }
+    // Only the last frame is drawn, without the panels.
+    let skipped: String = (1..FALLING)
+        .map(|frame| format!("{frame} skip\n"))
+        .collect();
+    for scene in [
+        "pyramid-2d",
+        "pyramid-3d",
+        "pile-2d",
+        "pile-3d",
+        "bridge-2d",
+        "bridge-3d",
+        "soft-2d",
+        "soft-3d",
+        "cradle-2d",
+        "pendulums-2d",
+        "wrecking-3d",
+        "ragdolls-3d",
+        "spin-3d",
+    ] {
+        cases.push(Case {
+            name: format!("bodies-{scene}"),
+            args: format!(
+                "bodies view --scene {scene} --width 640 --height 400 --frames {FALLING}"
+            ),
+            studio: true,
+            script: Some(format!("1 key KeyH\n{skipped}")),
+        });
+    }
     cases
 }
 
@@ -112,6 +150,11 @@ fn render(case: &Case, dir: &Path) -> Result<PathBuf, String> {
     let actual = dir.join("actual.png");
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_ferron"));
     cmd.arg("--software").args(case.args.split_whitespace());
+    if let Some(script) = &case.script {
+        let path = dir.join("input.txt");
+        std::fs::write(&path, script).map_err(|e| format!("write {}: {e}", path.display()))?;
+        cmd.arg("--input").arg(path);
+    }
     if case.studio {
         cmd.arg("--headless").arg(dir);
     } else {

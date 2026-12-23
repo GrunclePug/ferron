@@ -26,6 +26,8 @@ use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
 use winit::window::{Window, WindowId};
 
 mod black_hole;
+mod bodies;
+mod clock;
 mod headless;
 mod light;
 mod particles;
@@ -33,9 +35,11 @@ mod sandbox;
 mod script;
 mod simulation;
 mod space;
+mod view;
 mod widgets;
 
 pub use black_hole::BlackHoleView;
+pub use bodies::{BodySetup, most_things};
 pub use headless::run_studio_headless;
 pub use particles::{MAX_PARTICLES, PARTICLE_RADIUS, ParticleSetup};
 pub use sandbox::build_elements;
@@ -57,6 +61,7 @@ fn simulations(setup: Setup, aspect: f64) -> Vec<Box<dyn Simulation>> {
         Box::new(Sandbox::new(setup.photon_scene, setup.photon_settings)),
     ];
     simulations.extend(particles::worlds(setup.particles));
+    simulations.extend(bodies::worlds(setup.bodies));
     simulations
 }
 
@@ -68,6 +73,7 @@ pub struct Setup {
     /// For the solar system and the sandbox.
     pub photon_settings: PhotonSettings,
     pub particles: ParticleSetup,
+    pub bodies: BodySetup,
 }
 
 impl Default for Setup {
@@ -78,6 +84,7 @@ impl Default for Setup {
             photon_scene: PhotonScene::preset(PhotonSceneId::Prism),
             photon_settings: PhotonSettings::default(),
             particles: ParticleSetup::default(),
+            bodies: BodySetup::default(),
         }
     }
 }

@@ -4,79 +4,12 @@ use std::marker::PhantomData;
 
 use bytemuck::{Pod, Zeroable};
 use ferron_core::Dim;
-// `wgpu` has the clip space of DirectX.
-use ferron_core::glam::camera::rh::proj::directx;
-use ferron_core::glam::{Mat4, Vec2, Vec3};
 use ferron_gpu::{GpuContext, prelude};
+
+use crate::camera::{Camera, DEPTH, Picture, SAMPLES, Samples};
 
 /// Colours in a [`PointStyle`].
 pub const COLOURS: usize = 16;
-
-const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
-
-/// Samples for each pixel in 3D, where the smooth edge of a ball becomes a number of samples.
-/// Blending would need the balls sorted from back to front.
-const SAMPLES: u32 = 4;
-
-/// Where to look from.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum PointCamera {
-    /// Straight at a flat world.
-    Flat {
-        /// What is in the middle of the picture.
-        centre: Vec2,
-        /// How much of the world fits in the picture from top to bottom.
-        height: f32,
-    },
-    /// From a point on a sphere around the target, with y up.
-    Orbit {
-        /// What is in the middle of the picture.
-        target: Vec3,
-        /// How far away the camera is.
-        distance: f32,
-        /// The way around the target in radians, 0 on the side of z.
-        azimuth: f32,
-        /// The angle above the horizon in radians, between -pi/2 and pi/2.
-        elevation: f32,
-        /// The angle that fits in the picture from top to bottom, in radians.
-        fov: f32,
-    },
-}
-
-impl PointCamera {
-    /// From the world to the camera, which looks along -z.
-    pub fn view(&self) -> Mat4 {
-        match *self {
-            Self::Flat { centre, .. } => Mat4::from_translation(-centre.extend(0.0)),
-            Self::Orbit {
-                target,
-                distance,
-                azimuth,
-                elevation,
-                ..
-            } => {
-                Mat4::from_translation(Vec3::new(0.0, 0.0, -distance))
-                    * Mat4::from_rotation_x(elevation)
-                    * Mat4::from_rotation_y(-azimuth)
-                    * Mat4::from_translation(-target)
-            }
-        }
-    }
-
-    /// From the camera to the picture, for a width of `aspect` times the height. In 3D
-    /// the nearest things have a depth of 1 and the furthest 0.
-    pub fn projection(&self, aspect: f32) -> Mat4 {
-        match *self {
-            Self::Flat { height, .. } => {
-                let half = Vec2::new(height * aspect, height) / 2.0;
-                directx::orthographic(-half.x, half.x, -half.y, half.y, -1.0, 1.0)
-            }
-            Self::Orbit { distance, fov, .. } => {
-                directx::perspective_infinite_reverse(fov, aspect, distance * 1e-3)
-            }
-        }
-    }
-}
 
 /// The outline of a point.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -132,17 +65,6 @@ pub struct PointBuffers<'a> {
     pub ahead: f32,
 }
 
-/// The picture to draw to.
-#[derive(Clone, Copy, Debug)]
-pub struct PointTarget<'a> {
-    /// All of it is covered.
-    pub view: &'a wgpu::TextureView,
-    /// Its width in pixels.
-    pub width: u32,
-    /// Its height in pixels.
-    pub height: u32,
-}
-
 /// `Points` in `points.wgsl`.
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -167,8 +89,9 @@ pub struct PointRenderer<D: Dim> {
     pipeline: wgpu::RenderPipeline,
     uniform: wgpu::Buffer,
     format: wgpu::TextureFormat,
-    /// Samples of colour and depth, as large as the last picture. 3D only.
-    samples: Option<[wgpu::Texture; 2]>,
+    /// 3D only, where the smooth edge of a ball becomes a number of samples. Blending would need
+    /// the balls sorted from back to front.
+    samples: Samples,
     dim: PhantomData<D>,
 }
 
@@ -235,7 +158,7 @@ impl<D: Dim> PointRenderer<D> {
                 mapped_at_creation: false,
             }),
             format,
-            samples: None,
+            samples: Samples::default(),
             dim: PhantomData,
         }
     }
@@ -245,12 +168,12 @@ impl<D: Dim> PointRenderer<D> {
         &mut self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
-        target: PointTarget<'_>,
-        camera: &PointCamera,
+        target: Picture<'_>,
+        camera: &Camera,
         style: &PointStyle,
         points: PointBuffers<'_>,
     ) {
-        let PointTarget {
+        let Picture {
             view,
             width,
             height,
@@ -292,11 +215,7 @@ impl<D: Dim> PointRenderer<D> {
                 },
             ],
         });
-        let samples = (D::AXES == 3).then(|| {
-            self.samples(gpu, width, height)
-                .each_ref()
-                .map(|texture| texture.create_view(&wgpu::TextureViewDescriptor::default()))
-        });
+        let samples = (D::AXES == 3).then(|| self.samples.views(gpu, self.format, width, height));
         let [r, g, b] = style.background.map(f64::from);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("points"),
@@ -331,88 +250,20 @@ impl<D: Dim> PointRenderer<D> {
         pass.set_bind_group(0, &group, &[]);
         pass.draw(0..4, 0..points.count);
     }
-
-    /// Textures for the samples of colour and depth, made again if the size changed.
-    fn samples(&mut self, gpu: &GpuContext, width: u32, height: u32) -> &[wgpu::Texture; 2] {
-        if self
-            .samples
-            .as_ref()
-            .is_some_and(|[colour, _]| (colour.width(), colour.height()) != (width, height))
-        {
-            self.samples = None;
-        }
-        self.samples.get_or_insert_with(|| {
-            [("points-colour", self.format), ("points-depth", DEPTH)].map(|(label, format)| {
-                gpu.device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some(label),
-                    size: wgpu::Extent3d {
-                        width,
-                        height,
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: SAMPLES,
-                    dimension: wgpu::TextureDimension::D2,
-                    format,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-                    view_formats: &[],
-                })
-            })
-        })
-    }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::f32::consts::FRAC_PI_2;
-
+    use ferron_core::glam::{Vec2, Vec3};
     use ferron_core::{D2, D3};
     use ferron_gpu::read_rgba8_texture;
     use wgpu::util::DeviceExt as _;
 
     use super::*;
 
-    /// Where a point ends up in the picture: x and y from -1 to 1, y up.
-    fn on_screen(camera: &PointCamera, aspect: f32, point: Vec3) -> Vec2 {
-        (camera.projection(aspect) * camera.view())
-            .project_point3(point)
-            .truncate()
-    }
-
-    #[test]
-    fn cameras_put_points_where_they_belong() {
-        let flat = PointCamera::Flat {
-            centre: Vec2::new(3.0, 5.0),
-            height: 4.0,
-        };
-        let orbit = |azimuth, elevation| PointCamera::Orbit {
-            target: Vec3::new(1.0, 2.0, 3.0),
-            distance: 10.0,
-            azimuth,
-            elevation,
-            fov: FRAC_PI_2,
-        };
-        for (camera, point, expected) in [
-            (flat, Vec3::new(3.0, 5.0, 0.0), Vec2::ZERO),
-            (flat, Vec3::new(3.0, 7.0, 0.0), Vec2::Y),
-            (flat, Vec3::new(7.0, 5.0, 0.0), Vec2::X),
-            (orbit(0.7, 0.3), Vec3::new(1.0, 2.0, 3.0), Vec2::ZERO),
-            // From the side of z, x points right and y up.
-            (orbit(0.0, 0.0), Vec3::new(1.0, 12.0, 3.0), Vec2::Y),
-            (orbit(0.0, 0.0), Vec3::new(21.0, 2.0, 3.0), Vec2::X),
-            // From the side of x, z points left.
-            (orbit(FRAC_PI_2, 0.0), Vec3::new(1.0, 2.0, 23.0), -Vec2::X),
-            // From above, z points down.
-            (orbit(0.0, FRAC_PI_2), Vec3::new(1.0, 2.0, 13.0), -Vec2::Y),
-        ] {
-            let got = on_screen(&camera, 2.0, point);
-            assert!(got.distance(expected) < 1e-5, "{camera:?}: {got}");
-        }
-    }
-
     /// Draw two moving points of radius 1 on a small square picture and return its pixels.
     /// `points` is where they get to in the time they are drawn ahead.
-    fn draw<D: Dim>(camera: &PointCamera, points: [Vec3; 2]) -> Vec<[u8; 4]> {
+    fn draw<D: Dim>(camera: &Camera, points: [Vec3; 2]) -> Vec<[u8; 4]> {
         let velocity = Vec3::new(3.0, -2.0, 1.0);
         draw_as::<D>(PointShape::Round, ColourBy::Label, velocity, camera, points)
     }
@@ -421,7 +272,7 @@ mod tests {
         shape: PointShape,
         colour_by: ColourBy,
         velocity: Vec3,
-        camera: &PointCamera,
+        camera: &Camera,
         points: [Vec3; 2],
     ) -> Vec<[u8; 4]> {
         const SIZE: u32 = 64;
@@ -464,7 +315,7 @@ mod tests {
         PointRenderer::<D>::new(&gpu, target.format()).encode(
             &gpu,
             &mut encoder,
-            PointTarget {
+            Picture {
                 view: &target.create_view(&Default::default()),
                 width: SIZE,
                 height: SIZE,
@@ -499,7 +350,7 @@ mod tests {
 
     #[test]
     fn flat_points_are_round_and_have_the_right_size() {
-        let camera = PointCamera::Flat {
+        let camera = Camera::Flat {
             centre: Vec2::ZERO,
             height: 8.0,
         };
@@ -522,7 +373,7 @@ mod tests {
 
     #[test]
     fn darts_point_where_they_go() {
-        let camera = PointCamera::Flat {
+        let camera = Camera::Flat {
             centre: Vec2::ZERO,
             height: 8.0,
         };
@@ -561,7 +412,7 @@ mod tests {
     /// In 3D, colours go around from x to z.
     #[test]
     fn balls_show_where_they_go() {
-        let camera = PointCamera::Orbit {
+        let camera = Camera::Orbit {
             target: Vec3::ZERO,
             distance: 10.0,
             azimuth: 0.0,
@@ -586,7 +437,7 @@ mod tests {
 
     #[test]
     fn near_balls_hide_far_ones() {
-        let camera = PointCamera::Orbit {
+        let camera = Camera::Orbit {
             target: Vec3::ZERO,
             distance: 10.0,
             azimuth: 0.0,
@@ -604,7 +455,7 @@ mod tests {
     /// The smooth edge of a ball lets the ball behind it through, not the background.
     #[test]
     fn edges_blend_with_what_is_behind_them() {
-        let camera = PointCamera::Orbit {
+        let camera = Camera::Orbit {
             target: Vec3::ZERO,
             distance: 6.0,
             azimuth: 0.0,
