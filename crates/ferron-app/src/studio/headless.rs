@@ -22,8 +22,8 @@ use super::{StudioApp, StudioConfig, StudioMode, UiClaims, apply_minimal_theme, 
 /// Synthetic frame step of the headless clock (60 Hz).
 const FRAME_DT: Duration = Duration::from_nanos(16_666_667);
 
-/// Offscreen target format; matches the sRGB swapchain formats the window prefers.
-const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
+/// Offscreen target format: the one most windows get.
+const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8UnormSrgb;
 
 /// Files written by [`run_studio_headless`].
 #[derive(Debug)]

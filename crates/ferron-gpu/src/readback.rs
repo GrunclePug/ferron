@@ -48,7 +48,8 @@ pub fn read_buffer<T: Pod>(
     read_mapped(gpu, &staging)
 }
 
-/// Copy a texture with four 8-bit channels back as tightly packed rows.
+/// Copy a texture with four 8-bit channels back as tightly packed RGBA rows, whether it stores
+/// them as RGBA or as BGRA like most windows do.
 pub fn read_rgba8_texture(
     gpu: &GpuContext,
     texture: &wgpu::Texture,
@@ -97,6 +98,14 @@ pub fn read_rgba8_texture(
     let mut out = Vec::with_capacity(unpadded_bpr as usize * height as usize);
     for row in padded.chunks_exact(padded_bpr as usize) {
         out.extend_from_slice(&row[..unpadded_bpr as usize]);
+    }
+    if matches!(
+        texture.format(),
+        wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
+    ) {
+        for pixel in out.as_chunks_mut::<4>().0 {
+            pixel.swap(0, 2);
+        }
     }
     Ok(out)
 }

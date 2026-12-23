@@ -23,20 +23,23 @@ fn run_headless(args: &[&str], dir: &Path) -> String {
     std::fs::read_to_string(dir.join("studio-state.txt")).expect("read state dump")
 }
 
-/// Decode `studio.png`, check its size, and return the number of distinct pixels.
-fn distinct_pixels(path: &Path, width: u32, height: u32) -> usize {
-    let file = File::open(path).expect("open studio.png");
+/// Decode an RGBA image and check its size.
+fn read_png(path: &Path, width: u32, height: u32) -> Vec<u8> {
+    let file = File::open(path).expect("open PNG");
     let decoder = png::Decoder::new(std::io::BufReader::new(file));
     let mut reader = decoder.read_info().expect("read PNG header");
     let mut buf = vec![0; reader.output_buffer_size().expect("PNG buffer size fits")];
     let info = reader.next_frame(&mut buf).expect("decode PNG frame");
     assert_eq!((info.width, info.height), (width, height));
     assert_eq!(info.color_type, png::ColorType::Rgba);
-    let mut pixels: Vec<&[u8; 4]> = buf[..info.buffer_size()]
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .collect();
+    buf.truncate(info.buffer_size());
+    buf
+}
+
+/// The number of distinct pixels in an image.
+fn distinct_pixels(path: &Path, width: u32, height: u32) -> usize {
+    let buf = read_png(path, width, height);
+    let mut pixels: Vec<&[u8; 4]> = buf.as_chunks::<4>().0.iter().collect();
     pixels.sort_unstable();
     pixels.dedup();
     pixels.len()
@@ -123,6 +126,26 @@ fn photon_edit_debounce_uses_synthetic_clock() {
     );
     assert!(state.contains("interactive_drag: false"), "{state}");
     assert!(state.contains("photon_accum_frames: 16\n"), "{state}");
+}
+
+#[test]
+fn screenshot_key_saves_what_is_on_screen() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    std::fs::write(dir.path().join("keys.txt"), "1 key KeyH\n3 key KeyS\n").expect("write script");
+    let out = Command::new(env!("CARGO_BIN_EXE_ferron"))
+        .args(["--software", "view", "--width", "160", "--height", "100"])
+        .args(["--frames", "4", "--input", "keys.txt", "--headless", "."])
+        .current_dir(dir.path())
+        .output()
+        .expect("spawn ferron");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let shot = read_png(&dir.path().join("ferron-blackhole-3d-001.png"), 160, 100);
+    let screen = read_png(&dir.path().join("studio.png"), 160, 100);
+    assert!(shot == screen, "the screenshot differs from the screen");
 }
 
 #[test]
