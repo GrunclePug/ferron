@@ -5,11 +5,12 @@ members = [
     "crates/ferron-view",
     "crates/ferron-blackhole",
     "crates/ferron-photons",
+    "crates/ferron-space",
     "crates/ferron-app",
 ]
 
 [workspace.package]
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT"
@@ -45,6 +46,7 @@ ferron-gpu = { path = "crates/ferron-gpu" }
 ferron-view = { path = "crates/ferron-view" }
 ferron-blackhole = { path = "crates/ferron-blackhole" }
 ferron-photons = { path = "crates/ferron-photons" }
+ferron-space = { path = "crates/ferron-space" }
 
 [profile.dev]
 debug = "line-tables-only"

@@ -5,7 +5,7 @@
 //! GRIN eikonal optics, and equatorial Ingoing Kerr-Schild relativity) behind a minimal
 //! `egui` 0.37 / `egui-wgpu` overlay (`H` or `Tab` hides all UI cleanly).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -37,10 +37,12 @@ use ferron_photons::scene::{
     ElementKind, EmitterKind, EmitterSpectrum, GlassMaterial, PhotonMode, PhotonScene,
     PhotonSceneId, SceneCategory,
 };
-use ferron_photons::solar::{
+use ferron_space::planets;
+use ferron_space::solar::{
     BODY_EARTH, BODY_EUROPA, BODY_IO, BODY_JUPITER, BODY_MARS, BODY_MERCURY, BODY_MOON,
     BODY_NEPTUNE, BODY_SATURN, BODY_SUN, BODY_URANUS, BODY_VENUS, SUN_RADIUS_AU, SolarFocus,
-    SolarScale, SolarSystem, StarClass, format_distance_au, format_duration_s, format_warp,
+    SolarFrame, SolarScale, SolarSystem, StarClass, format_distance_au, format_duration_s,
+    format_warp,
 };
 use ferron_view::image::write_rgba8_png;
 use ferron_view::spectrum::cie_1931_xyz;
@@ -68,10 +70,7 @@ impl StudioTab {
     fn presets(self) -> &'static [(&'static str, StudioMode)] {
         match self {
             Self::Space => &[
-                (
-                    "Solar System",
-                    StudioMode::Photons(PhotonSceneId::SolarSystem),
-                ),
+                ("Solar System", StudioMode::Space),
                 ("Black Hole 3D", StudioMode::BlackHole3D),
                 ("Kerr Beam", StudioMode::Photons(PhotonSceneId::KerrBeam)),
                 (
@@ -99,6 +98,8 @@ impl StudioTab {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StudioMode {
     BlackHole3D,
+    /// The solar system.
+    Space,
     Photons(PhotonSceneId),
 }
 
@@ -106,9 +107,10 @@ impl StudioMode {
     fn tab(self) -> StudioTab {
         match self {
             Self::BlackHole3D
-            | Self::Photons(
-                PhotonSceneId::SolarSystem | PhotonSceneId::KerrBeam | PhotonSceneId::KerrPulsar,
-            ) => StudioTab::Space,
+            | Self::Space
+            | Self::Photons(PhotonSceneId::KerrBeam | PhotonSceneId::KerrPulsar) => {
+                StudioTab::Space
+            }
             Self::Photons(_) => StudioTab::Sandbox,
         }
     }
@@ -116,6 +118,7 @@ impl StudioMode {
     pub fn display_name(self) -> &'static str {
         match self {
             Self::BlackHole3D => "Kerr Black Hole",
+            Self::Space => "Solar System",
             Self::Photons(id) => id.display_name(),
         }
     }
@@ -123,7 +126,7 @@ impl StudioMode {
     pub fn category_badge(self) -> &'static str {
         match self {
             Self::BlackHole3D => "3D RELATIVITY",
-            Self::Photons(PhotonSceneId::SolarSystem) => "SOLAR SYSTEM",
+            Self::Space => "SOLAR SYSTEM",
             Self::Photons(PhotonSceneId::Sandbox) => "PLAYGROUND",
             Self::Photons(id) => match id.category() {
                 SceneCategory::Optics => "OPTICAL BENCH",
@@ -133,9 +136,15 @@ impl StudioMode {
         }
     }
 
+    /// Whether the photon pipeline draws this mode.
+    fn has_photons(self) -> bool {
+        self != Self::BlackHole3D
+    }
+
     pub fn slug(self) -> &'static str {
         match self {
             Self::BlackHole3D => "blackhole-3d",
+            Self::Space => "solar-system",
             Self::Photons(id) => id.name(),
         }
     }
@@ -147,6 +156,7 @@ pub struct StudioConfig {
     pub camera: Camera,
     pub bh_params: KerrParams,
     pub bh_settings: RenderSettings,
+    pub solar: SolarSystem,
     pub photon_scene: PhotonScene,
     pub photon_settings: PhotonSettings,
     pub width: u32,
@@ -181,6 +191,27 @@ enum Input {
 struct UiClaims {
     pointer: bool,
     keyboard: bool,
+}
+
+/// The part of the flat world that the canvas shows.
+#[derive(Debug, Clone, Copy)]
+struct CanvasView {
+    /// World position in the middle.
+    center: [f32; 2],
+    /// World distance from the middle to the top edge.
+    half_height: f32,
+}
+
+impl CanvasView {
+    /// UI position of a world position on a canvas of `width` x `height` pixels.
+    fn to_egui(self, world: [f32; 2], width: u32, height: u32, ppp: f32) -> Pos2 {
+        let fw = width.max(1) as f32;
+        let fh = height.max(1) as f32;
+        let half_w = self.half_height * (fw / fh);
+        let u = (world[0] - self.center[0]) / half_w * 0.5 + 0.5;
+        let v = 0.5 - (world[1] - self.center[1]) / self.half_height * 0.5;
+        Pos2::new((u * fw) / ppp, (v * fh) / ppp)
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -257,7 +288,6 @@ struct StudioApp {
     mode: StudioMode,
     last_space_mode: StudioMode,
     last_sandbox_mode: StudioMode,
-    saved_solar: Option<SolarSystem>,
     // 3D Kerr black hole state
     camera: Camera,
     bh_params: KerrParams,
@@ -269,6 +299,11 @@ struct StudioApp {
     bh_shade_dirty: bool,
     bh_full_res: bool,
     bh_last_input: Instant,
+
+    // Solar system state
+    solar: SolarSystem,
+    /// `solar` as last seen by the camera.
+    solar_frame: SolarFrame,
 
     // 2D Forward photon playground state
     photon_scene: PhotonScene,
@@ -296,7 +331,7 @@ struct StudioApp {
     frame_now: Instant,
     shot_counter: u32,
     status_toast: Option<(String, Instant)>,
-    init_error: Option<anyhow::Error>,
+    error: Option<anyhow::Error>,
     /// Set by the quit key; the window closes after the current event.
     quit: bool,
 }
@@ -306,7 +341,7 @@ impl StudioApp {
         let last_space_mode = if cfg.initial_mode.tab() == StudioTab::Space {
             cfg.initial_mode
         } else {
-            StudioMode::Photons(PhotonSceneId::SolarSystem)
+            StudioMode::Space
         };
         let last_sandbox_mode = if cfg.initial_mode.tab() == StudioTab::Sandbox {
             cfg.initial_mode
@@ -317,7 +352,6 @@ impl StudioApp {
             mode: cfg.initial_mode,
             last_space_mode,
             last_sandbox_mode,
-            saved_solar: None,
             camera: cfg.camera,
             bh_params: cfg.bh_params,
             bh_settings: cfg.bh_settings,
@@ -328,6 +362,10 @@ impl StudioApp {
             bh_shade_dirty: true,
             bh_full_res: true,
             bh_last_input: now,
+            solar_frame: cfg
+                .solar
+                .frame(f64::from(cfg.width.max(1)) / f64::from(cfg.height.max(1))),
+            solar: cfg.solar,
             photon_scene: cfg.photon_scene,
             photon_settings: cfg.photon_settings,
             selection: Selection::Emitter(0),
@@ -350,7 +388,7 @@ impl StudioApp {
             frame_now: now,
             shot_counter: 0,
             status_toast: None,
-            init_error: None,
+            error: None,
             quit: false,
         }
     }
@@ -364,23 +402,20 @@ impl StudioApp {
         width: u32,
         height: u32,
         format: wgpu::TextureFormat,
-    ) -> StudioGfx {
-        if self.photon_scene.id.is_solar_system() {
-            self.photon_scene
-                .sync_solar_to_gpu(f64::from(width) / f64::from(height));
-        }
-        let bh_pipeline = BlackHolePipeline::new(&gpu, width, height, format);
+    ) -> Result<StudioGfx> {
+        self.solar_frame = self.solar.frame(f64::from(width) / f64::from(height));
+        let bh_pipeline = BlackHolePipeline::new(&gpu, width, height, format)?;
         let mut photon_pipeline = PhotonPipeline::new(
             &gpu,
             width,
             height,
             self.photon_settings.num_photons,
             format,
-        );
-        photon_pipeline.upload_scene(&gpu, &self.photon_scene);
+            Some(planets::images()),
+        )?;
         photon_pipeline.reset_accumulation();
         let egui_renderer = EguiRenderer::new(&gpu.device, format, RendererOptions::default());
-        StudioGfx {
+        Ok(StudioGfx {
             win,
             width,
             height,
@@ -389,7 +424,7 @@ impl StudioApp {
             photon_pipeline,
             egui_ctx,
             egui_renderer,
-        }
+        })
     }
 
     fn active_emitter_idx(&self) -> usize {
@@ -406,33 +441,39 @@ impl StudioApp {
             .unwrap_or(16.0 / 9.0)
     }
 
-    fn sync_solar_scene(&mut self, clear_accum: bool, blend: bool) {
-        if !self.photon_scene.id.is_solar_system() {
-            return;
+    /// What the canvas shows, in the units of the current scene.
+    fn view(&self) -> CanvasView {
+        match self.mode {
+            StudioMode::Space => CanvasView {
+                center: self.solar_frame.light.view_center,
+                half_height: self.solar_frame.light.view_half_height,
+            },
+            _ => CanvasView {
+                center: self.photon_scene.view_center,
+                half_height: self.photon_scene.view_half_height,
+            },
         }
-        let aspect = self.viewport_aspect();
-        self.photon_scene.sync_solar_to_gpu(aspect);
+    }
+
+    /// Look at the solar system again after time passed or the view changed.
+    fn sync_solar_frame(&mut self, clear_accum: bool, blend: bool) {
+        self.solar_frame = self.solar.frame(self.viewport_aspect());
         // When zoomed out to map overview (System / Inner), the Sun sits still at the origin and
         // sub-pixel planets move only on the KSP/KSA HUD overlay, so keep accumulating smoothly!
         let static_gpu_map = !clear_accum
-            && self.photon_scene.circles.is_empty()
-            && self.photon_scene.segments.is_empty()
-            && !self.photon_scene.solar.companion.enabled
-            && !self.photon_scene.solar.black_hole.enabled
-            && self
-                .photon_scene
-                .last_solar_frame
-                .as_ref()
-                .is_some_and(|sf| !sf.far_sun_mode);
-        if let Some(gfx) = &mut self.gfx {
-            gfx.photon_pipeline
-                .upload_scene(&gfx.gpu, &self.photon_scene);
-            if self.photon_settings.mode == PhotonMode::Accumulate && !static_gpu_map {
-                if clear_accum {
-                    gfx.photon_pipeline.clear_accumulation();
-                } else if blend {
-                    gfx.photon_pipeline.blend_accumulation();
-                }
+            && self.solar_frame.light.circles.is_empty()
+            && self.solar_frame.light.segments.is_empty()
+            && !self.solar.companion.enabled
+            && !self.solar.black_hole.enabled
+            && !self.solar_frame.far_sun_mode;
+        if let Some(gfx) = &mut self.gfx
+            && self.photon_settings.mode == PhotonMode::Accumulate
+            && !static_gpu_map
+        {
+            if clear_accum {
+                gfx.photon_pipeline.clear_accumulation();
+            } else if blend {
+                gfx.photon_pipeline.blend_accumulation();
             }
         }
     }
@@ -441,21 +482,23 @@ impl StudioApp {
         if self.mode.tab() == tab {
             return;
         }
-        if matches!(self.mode, StudioMode::Photons(PhotonSceneId::SolarSystem)) {
-            self.saved_solar = Some(self.photon_scene.solar.clone());
-        }
         let target = match tab {
             StudioTab::Space => self.last_space_mode,
             StudioTab::Sandbox => self.last_sandbox_mode,
         };
-        self.switch_mode_inner(target, true);
+        self.enter_mode(target);
     }
 
+    /// Open `next` in its starting state.
     fn switch_mode(&mut self, next: StudioMode) {
-        self.switch_mode_inner(next, false);
+        if next == StudioMode::Space {
+            self.solar = SolarSystem::new();
+        }
+        self.enter_mode(next);
     }
 
-    fn switch_mode_inner(&mut self, next: StudioMode, restore_solar: bool) {
+    /// Open `next`, with the solar system as it was left.
+    fn enter_mode(&mut self, next: StudioMode) {
         self.mode = next;
         match next.tab() {
             StudioTab::Space => self.last_space_mode = next,
@@ -470,36 +513,32 @@ impl StudioApp {
                 self.bh_shade_dirty = true;
                 self.bh_full_res = true;
             }
+            StudioMode::Space => {
+                self.solar_frame = self.solar.frame(self.viewport_aspect());
+                self.reset_photons();
+            }
             StudioMode::Photons(id) => {
                 self.photon_scene = PhotonScene::preset(id);
-                if id.is_solar_system() {
-                    if restore_solar && let Some(prev_solar) = self.saved_solar.take() {
-                        self.photon_scene.solar = prev_solar;
-                    }
-                    let aspect = self.viewport_aspect();
-                    self.photon_scene.sync_solar_to_gpu(aspect);
-                }
-                if let Some(gfx) = &mut self.gfx {
-                    gfx.photon_pipeline
-                        .upload_scene(&gfx.gpu, &self.photon_scene);
-                    gfx.photon_pipeline.reset_accumulation();
-                }
+                build_elements(&mut self.photon_scene);
+                self.reset_photons();
             }
         }
     }
 
-    fn mark_photon_edited(&mut self, reupload_geometry: bool, interactive: bool) {
-        if reupload_geometry {
-            self.photon_scene.compile_elements();
-        }
+    fn reset_photons(&mut self) {
         if let Some(gfx) = &mut self.gfx {
-            if reupload_geometry {
-                gfx.photon_pipeline
-                    .upload_scene(&gfx.gpu, &self.photon_scene);
-            }
-            if self.photon_settings.mode == PhotonMode::Accumulate {
-                gfx.photon_pipeline.clear_accumulation();
-            }
+            gfx.photon_pipeline.reset_accumulation();
+        }
+    }
+
+    fn mark_photon_edited(&mut self, elements_changed: bool, interactive: bool) {
+        if elements_changed {
+            build_elements(&mut self.photon_scene);
+        }
+        if let Some(gfx) = &mut self.gfx
+            && self.photon_settings.mode == PhotonMode::Accumulate
+        {
+            gfx.photon_pipeline.clear_accumulation();
         }
         if interactive {
             self.photon_last_edit = self.clock_now();
@@ -521,42 +560,40 @@ impl StudioApp {
         let w = f64::from(gfx.width);
         let h = f64::from(gfx.height);
         let aspect = (w / h) as f32;
-        let half_h = self.photon_scene.view_half_height;
-        let half_w = half_h * aspect;
+        let view = self.view();
+        let half_w = view.half_height * aspect;
         let u = (px / w) as f32;
         let v = (py / h) as f32;
-        let wx = self.photon_scene.view_center[0] + (u * 2.0 - 1.0) * half_w;
-        let wy = self.photon_scene.view_center[1] + (1.0 - v * 2.0) * half_h;
+        let wx = view.center[0] + (u * 2.0 - 1.0) * half_w;
+        let wy = view.center[1] + (1.0 - v * 2.0) * view.half_height;
         Some([wx, wy])
     }
 
-    fn world_to_egui(
-        world: [f32; 2],
-        scene: &PhotonScene,
-        width_px: u32,
-        height_px: u32,
-        ppp: f32,
-    ) -> Pos2 {
-        let fw = width_px.max(1) as f32;
-        let fh = height_px.max(1) as f32;
-        let aspect = fw / fh;
-        let half_h = scene.view_half_height;
-        let half_w = half_h * aspect;
-        let u = (world[0] - scene.view_center[0]) / half_w * 0.5 + 0.5;
-        let v = 0.5 - (world[1] - scene.view_center[1]) / half_h * 0.5;
-        Pos2::new((u * fw) / ppp, (v * fh) / ppp)
-    }
-
+    /// Save the simulation, without the UI, as a PNG in the current directory.
     fn save_screenshot(&mut self) {
-        let Some(gfx) = &mut self.gfx else {
-            return;
-        };
         self.shot_counter += 1;
         let path = PathBuf::from(format!(
             "ferron-{}-{:03}.png",
             self.mode.slug(),
             self.shot_counter
         ));
+        let msg = match self.write_screenshot(&path) {
+            Ok(()) => {
+                let msg = format!("Saved {}", path.display());
+                log::info!("{msg}");
+                msg
+            }
+            Err(err) => {
+                let msg = format!("Screenshot failed: {err:#}");
+                log::error!("{msg}");
+                msg
+            }
+        };
+        self.status_toast = Some((msg, self.clock_now()));
+    }
+
+    fn write_screenshot(&mut self, path: &Path) -> Result<()> {
+        let gfx = self.gfx.as_mut().context("the GPU isn't ready")?;
         let w = gfx.width;
         let h = gfx.height;
         let tex = gfx.gpu.device.create_texture(&wgpu::TextureDescriptor {
@@ -582,7 +619,7 @@ impl StudioApp {
             });
         match self.mode {
             StudioMode::BlackHole3D => {
-                gfx.bh_pipeline.ensure_size(&gfx.gpu, w, h);
+                gfx.bh_pipeline.ensure_size(&gfx.gpu, w, h)?;
                 gfx.bh_pipeline.encode_frame(
                     &gfx.gpu,
                     &mut enc,
@@ -596,31 +633,15 @@ impl StudioApp {
                     false,
                 );
             }
-            StudioMode::Photons(_) => {
-                gfx.photon_pipeline.ensure_size(&gfx.gpu, w, h);
+            StudioMode::Space | StudioMode::Photons(_) => {
+                gfx.photon_pipeline.ensure_size(&gfx.gpu, w, h)?;
                 gfx.photon_pipeline
                     .encode_present_only(&gfx.gpu, &mut enc, &view);
             }
         }
         gfx.gpu.queue.submit(Some(enc.finish()));
-        let saved = read_rgba8_texture(&gfx.gpu, &tex, w, h)
-            .context("read back frame")
-            .and_then(|rgba| {
-                write_rgba8_png(&path, w, h, &rgba)
-                    .with_context(|| format!("write {}", path.display()))
-            });
-        match saved {
-            Ok(()) => {
-                let msg = format!("Saved {}", path.display());
-                log::info!("{msg}");
-                self.status_toast = Some((msg, self.clock_now()));
-            }
-            Err(err) => {
-                let msg = format!("Screenshot failed: {err:#}");
-                log::error!("{msg}");
-                self.status_toast = Some((msg, self.clock_now()));
-            }
-        }
+        let rgba = read_rgba8_texture(&gfx.gpu, &tex, w, h).context("read back frame")?;
+        write_rgba8_png(path, w, h, &rgba).with_context(|| format!("write {}", path.display()))
     }
 
     /// Apply one input to the canvas, unless `ui` has claimed it.
@@ -639,14 +660,14 @@ impl StudioApp {
                     (StudioMode::BlackHole3D, MouseButton::Left) => {
                         self.drag = Some(CanvasDrag::Orbit3D);
                     }
-                    (StudioMode::Photons(PhotonSceneId::SolarSystem), MouseButton::Left) => {
+                    (StudioMode::Space, MouseButton::Left) => {
                         // Drag Rogue Black Hole or Companion Star, click a planet/moon to focus, or drag to pan.
                         let mut grabbed_special: Option<CanvasDrag> = None;
                         let mut clicked_body: Option<usize> = None;
                         if let Some((cx, cy)) = self.last_cursor
                             && let Some(gfx) = &self.gfx
-                            && let Some(sf) = &self.photon_scene.last_solar_frame
                         {
+                            let sf = &self.solar_frame;
                             let w = f64::from(gfx.width);
                             let h = f64::from(gfx.height);
                             let aspect = w / h;
@@ -675,7 +696,7 @@ impl StudioApp {
 
                             if grabbed_special.is_none() {
                                 let mut best_d = 18.0_f64;
-                                for (i, b) in self.photon_scene.solar.bodies.iter().enumerate() {
+                                for (i, b) in self.solar.bodies.iter().enumerate() {
                                     if b.parent.is_some()
                                         && (b.semi_major_au * inv_s) * (h * 0.5) < 14.0
                                     {
@@ -696,14 +717,13 @@ impl StudioApp {
                         if let Some(special) = grabbed_special {
                             self.drag = Some(special);
                         } else if let Some(idx) = clicked_body {
-                            self.photon_scene.solar.set_focus(SolarFocus::Body(idx));
-                            self.sync_solar_scene(true, false);
+                            self.solar.set_focus(SolarFocus::Body(idx));
+                            self.sync_solar_frame(true, false);
                             self.photon_last_edit = self.clock_now();
                         } else {
                             self.drag = Some(CanvasDrag::SolarPan);
                         }
                     }
-                    (StudioMode::Photons(PhotonSceneId::SolarSystem), MouseButton::Right) => {}
                     (StudioMode::Photons(id), MouseButton::Left) => {
                         if let Some((cx, cy)) = self.last_cursor
                             && let Some(world) = self.cursor_to_world(cx, cy)
@@ -788,10 +808,10 @@ impl StudioApp {
                             && let Some(gfx) = &self.gfx
                         {
                             let h = f64::from(gfx.height);
-                            let au_per_px = (2.0 * self.photon_scene.solar.view_half_height_au) / h;
-                            self.photon_scene.solar.pan_offset_au[0] -= (x - px) * au_per_px;
-                            self.photon_scene.solar.pan_offset_au[1] += (y - py) * au_per_px;
-                            self.sync_solar_scene(true, false);
+                            let au_per_px = (2.0 * self.solar.view_half_height_au) / h;
+                            self.solar.pan_offset_au[0] -= (x - px) * au_per_px;
+                            self.solar.pan_offset_au[1] += (y - py) * au_per_px;
+                            self.sync_solar_frame(true, false);
                             self.photon_last_edit = self.clock_now();
                         }
                     }
@@ -800,13 +820,13 @@ impl StudioApp {
                             let w = f64::from(gfx.width);
                             let h = f64::from(gfx.height);
                             let aspect = w / h;
-                            let half_h = self.photon_scene.solar.view_half_height_au;
-                            let c = self.photon_scene.solar.view_center_au();
+                            let half_h = self.solar.view_half_height_au;
+                            let c = self.solar.view_center_au();
                             let nx = (x / w) * 2.0 - 1.0;
                             let ny = 1.0 - (y / h) * 2.0;
                             let pos_au = [c[0] + nx * half_h * aspect, c[1] + ny * half_h];
-                            self.photon_scene.solar.set_companion_pos_au(pos_au);
-                            self.sync_solar_scene(true, false);
+                            self.solar.set_companion_pos_au(pos_au);
+                            self.sync_solar_frame(true, false);
                             self.photon_last_edit = self.clock_now();
                         }
                     }
@@ -815,13 +835,13 @@ impl StudioApp {
                             let w = f64::from(gfx.width);
                             let h = f64::from(gfx.height);
                             let aspect = w / h;
-                            let half_h = self.photon_scene.solar.view_half_height_au;
-                            let c = self.photon_scene.solar.view_center_au();
+                            let half_h = self.solar.view_half_height_au;
+                            let c = self.solar.view_center_au();
                             let nx = (x / w) * 2.0 - 1.0;
                             let ny = 1.0 - (y / h) * 2.0;
-                            self.photon_scene.solar.black_hole.pos_au =
+                            self.solar.black_hole.pos_au =
                                 [c[0] + nx * half_h * aspect, c[1] + ny * half_h];
-                            self.sync_solar_scene(true, false);
+                            self.sync_solar_frame(true, false);
                             self.photon_last_edit = self.clock_now();
                         }
                     }
@@ -903,13 +923,12 @@ impl StudioApp {
                         self.bh_full_res = false;
                         self.bh_last_input = self.clock_now();
                     }
-                    StudioMode::Photons(PhotonSceneId::SolarSystem) => {
-                        let (z_min, z_max) = self.photon_scene.solar.zoom_bounds();
+                    StudioMode::Space => {
+                        let (z_min, z_max) = self.solar.zoom_bounds();
                         let factor = libm::exp(-f64::from(scroll) * 0.14);
-                        self.photon_scene.solar.view_half_height_au =
-                            (self.photon_scene.solar.view_half_height_au * factor)
-                                .clamp(z_min, z_max);
-                        self.sync_solar_scene(true, false);
+                        self.solar.view_half_height_au =
+                            (self.solar.view_half_height_au * factor).clamp(z_min, z_max);
+                        self.sync_solar_frame(true, false);
                         self.photon_last_edit = self.clock_now();
                     }
                     StudioMode::Photons(_) => {
@@ -934,9 +953,7 @@ impl StudioApp {
             KeyCode::KeyH | KeyCode::Tab => {
                 self.show_ui = !self.show_ui;
             }
-            KeyCode::KeyP
-                if matches!(self.mode, StudioMode::Photons(PhotonSceneId::SolarSystem)) =>
-            {
+            KeyCode::KeyP if self.mode == StudioMode::Space => {
                 self.orbit_paused = !self.orbit_paused;
                 if self.orbit_paused {
                     self.mark_photon_edited(false, false);
@@ -946,7 +963,7 @@ impl StudioApp {
             KeyCode::Digit1 => self.switch_mode(StudioMode::Photons(PhotonSceneId::Prism)),
             KeyCode::Digit2 => self.switch_mode(StudioMode::Photons(PhotonSceneId::Cardioid)),
             KeyCode::Digit3 => self.switch_mode(StudioMode::Photons(PhotonSceneId::Lens)),
-            KeyCode::Digit4 => self.switch_mode(StudioMode::Photons(PhotonSceneId::SolarSystem)),
+            KeyCode::Digit4 => self.switch_mode(StudioMode::Space),
             KeyCode::Digit5 => self.switch_mode(StudioMode::Photons(PhotonSceneId::Sandbox)),
             KeyCode::Digit6 => self.switch_mode(StudioMode::Photons(PhotonSceneId::GrinLuneburg)),
             KeyCode::Digit7 => self.switch_mode(StudioMode::Photons(PhotonSceneId::GrinBlackHole)),
@@ -962,14 +979,14 @@ impl StudioApp {
                     self.bh_shade_dirty = true;
                     self.bh_full_res = true;
                 }
-                StudioMode::Photons(id) => self.switch_mode(StudioMode::Photons(id)),
+                mode => self.switch_mode(mode),
             },
             KeyCode::Equal => match self.mode {
                 StudioMode::BlackHole3D => {
                     self.bh_settings.exposure = (self.bh_settings.exposure * 1.2).min(16.0);
                     self.bh_shade_dirty = true;
                 }
-                StudioMode::Photons(_) => {
+                StudioMode::Space | StudioMode::Photons(_) => {
                     self.photon_settings.exposure = (self.photon_settings.exposure * 1.2).min(16.0);
                     self.mark_photon_edited(false, false);
                 }
@@ -979,12 +996,12 @@ impl StudioApp {
                     self.bh_settings.exposure = (self.bh_settings.exposure / 1.2).max(0.05);
                     self.bh_shade_dirty = true;
                 }
-                StudioMode::Photons(_) => {
+                StudioMode::Space | StudioMode::Photons(_) => {
                     self.photon_settings.exposure = (self.photon_settings.exposure / 1.2).max(0.05);
                     self.mark_photon_edited(false, false);
                 }
             },
-            KeyCode::KeyM if matches!(self.mode, StudioMode::Photons(_)) => {
+            KeyCode::KeyM if self.mode.has_photons() => {
                 self.photon_settings.mode = match self.photon_settings.mode {
                     PhotonMode::Accumulate => PhotonMode::Pulse,
                     PhotonMode::Pulse => PhotonMode::Accumulate,
@@ -993,7 +1010,7 @@ impl StudioApp {
                     gfx.photon_pipeline.reset_accumulation();
                 }
             }
-            KeyCode::Space if matches!(self.mode, StudioMode::Photons(_)) => {
+            KeyCode::Space if self.mode.has_photons() => {
                 if let Some(gfx) = &mut self.gfx {
                     match self.photon_settings.mode {
                         PhotonMode::Pulse => gfx.photon_pipeline.trigger_pulse(),
@@ -1043,16 +1060,9 @@ impl StudioApp {
                     self.bh_params.spin = (self.bh_params.spin + 0.05).clamp(-MAX_SPIN, MAX_SPIN);
                     self.bh_trace_dirty = true;
                 }
+                StudioMode::Space => self.scale_time_warp(2.0),
                 StudioMode::Photons(id) => {
-                    if id.is_solar_system() {
-                        let (lo, hi) = if self.photon_scene.solar.scale.is_orrery() {
-                            (0.1, 16.0)
-                        } else {
-                            (1.0, 5_000_000.0)
-                        };
-                        self.photon_scene.solar.time_warp =
-                            (self.photon_scene.solar.time_warp * 2.0).clamp(lo, hi);
-                    } else if id.is_kerr() {
+                    if id.is_kerr() {
                         self.photon_scene.spin =
                             (self.photon_scene.spin + 0.05).clamp(-0.998, 0.998);
                         self.mark_photon_edited(false, true);
@@ -1068,16 +1078,9 @@ impl StudioApp {
                     self.bh_params.spin = (self.bh_params.spin - 0.05).clamp(-MAX_SPIN, MAX_SPIN);
                     self.bh_trace_dirty = true;
                 }
+                StudioMode::Space => self.scale_time_warp(0.5),
                 StudioMode::Photons(id) => {
-                    if id.is_solar_system() {
-                        let (lo, hi) = if self.photon_scene.solar.scale.is_orrery() {
-                            (0.1, 16.0)
-                        } else {
-                            (1.0, 5_000_000.0)
-                        };
-                        self.photon_scene.solar.time_warp =
-                            (self.photon_scene.solar.time_warp * 0.5).clamp(lo, hi);
-                    } else if id.is_kerr() {
+                    if id.is_kerr() {
                         self.photon_scene.spin =
                             (self.photon_scene.spin - 0.05).clamp(-0.998, 0.998);
                         self.mark_photon_edited(false, true);
@@ -1092,11 +1095,20 @@ impl StudioApp {
                 self.bh_settings.disk_enabled = !self.bh_settings.disk_enabled;
                 self.bh_trace_dirty = true;
             }
-            KeyCode::KeyC if matches!(self.mode, StudioMode::Photons(_)) => {
+            KeyCode::KeyC if self.mode.has_photons() => {
                 self.mark_photon_edited(false, false);
             }
             _ => {}
         }
+    }
+
+    fn scale_time_warp(&mut self, factor: f64) {
+        let (lo, hi) = if self.solar.scale.is_orrery() {
+            (0.1, 16.0)
+        } else {
+            (1.0, 5_000_000.0)
+        };
+        self.solar.time_warp = (self.solar.time_warp * factor).clamp(lo, hi);
     }
 
     fn build_ui(
@@ -1115,242 +1127,219 @@ impl StudioApp {
         }
 
         // 1. Subtle world-space handles & KSP/KSA Solar System orbit guides / reticles.
-        if let StudioMode::Photons(scene_id) = self.mode {
+        if self.mode.has_photons() {
             let painter = ctx.layer_painter(LayerId::background());
-            if scene_id.is_solar_system() {
-                if let Some(sf) = &self.photon_scene.last_solar_frame {
-                    let solar = &self.photon_scene.solar;
-                    let half_h_au = sf.view_half_height_au.max(1e-9);
-                    let inv_s = 1.0 / half_h_au;
-                    let c_au = sf.view_center_au;
-                    let aspect = (width_px.max(1) as f64) / (height_px.max(1) as f64);
-                    let px_per_gpu = (height_px.max(1) as f32) * 0.5 / ppp;
+            let view = self.view();
+            if self.mode == StudioMode::Space {
+                let sf = &self.solar_frame;
+                let solar = &self.solar;
+                let half_h_au = sf.view_half_height_au.max(1e-9);
+                let inv_s = 1.0 / half_h_au;
+                let c_au = sf.view_center_au;
+                let aspect = (width_px.max(1) as f64) / (height_px.max(1) as f64);
+                let px_per_gpu = (height_px.max(1) as f32) * 0.5 / ppp;
 
-                    // Crisp Keplerian orbit ellipses (planets in map view, moons when zoomed near host).
-                    for (i, b) in solar.bodies.iter().enumerate().skip(1) {
-                        let a_gpu = b.semi_major_au * inv_s;
-                        let a_px = (a_gpu as f32) * px_per_gpu;
-                        if !(12.0..=12_000.0).contains(&a_px) {
+                // Crisp Keplerian orbit ellipses (planets in map view, moons when zoomed near host).
+                for (i, b) in solar.bodies.iter().enumerate().skip(1) {
+                    let a_gpu = b.semi_major_au * inv_s;
+                    let a_px = (a_gpu as f32) * px_per_gpu;
+                    if !(12.0..=12_000.0).contains(&a_px) {
+                        continue;
+                    }
+                    let is_focused = solar.focus == SolarFocus::Body(i);
+                    let alpha = if is_focused { 155 } else { 82 };
+                    let col = Color32::from_rgba_unmultiplied(
+                        b.map_color[0],
+                        b.map_color[1],
+                        b.map_color[2],
+                        alpha,
+                    );
+                    let pts = solar.sample_orbit_ellipse_au(i, 96);
+                    let screen_pts: Vec<Pos2> = pts
+                        .into_iter()
+                        .map(|p| {
+                            view.to_egui(
+                                [
+                                    ((p[0] - c_au[0]) * inv_s) as f32,
+                                    ((p[1] - c_au[1]) * inv_s) as f32,
+                                ],
+                                width_px,
+                                height_px,
+                                ppp,
+                            )
+                        })
+                        .collect();
+                    let stroke_w = if is_focused { 1.5 } else { 1.15 };
+                    for seg in screen_pts.windows(2) {
+                        painter.line_segment([seg[0], seg[1]], Stroke::new(stroke_w, col));
+                    }
+                }
+
+                // KSP/KSA clickable body reticles & clean shadowed labels.
+                for (i, b) in solar.bodies.iter().enumerate() {
+                    let Some(&gp) = sf.body_gpu_pos.get(i) else {
+                        continue;
+                    };
+                    if gp[0].abs() > aspect * 1.15 || gp[1].abs() > 1.15 {
+                        continue;
+                    }
+                    // Hide moon markers when zoomed way out so they don't overlap parent planets.
+                    if b.parent.is_some() {
+                        let orbit_px = ((b.semi_major_au * inv_s) as f32) * px_per_gpu;
+                        if orbit_px < 14.0 {
                             continue;
                         }
-                        let is_focused = solar.focus == SolarFocus::Body(i);
-                        let alpha = if is_focused { 155 } else { 82 };
-                        let col = Color32::from_rgba_unmultiplied(
-                            b.map_color[0],
-                            b.map_color[1],
-                            b.map_color[2],
-                            alpha,
+                    }
+                    let pos = view.to_egui([gp[0] as f32, gp[1] as f32], width_px, height_px, ppp);
+                    let r_px = (sf.body_gpu_rad[i] as f32) * px_per_gpu;
+                    let is_focused = solar.focus == SolarFocus::Body(i);
+                    let tint = Color32::from_rgb(b.map_color[0], b.map_color[1], b.map_color[2]);
+
+                    if r_px < 8.5 && i != BODY_SUN {
+                        painter.circle_filled(
+                            pos,
+                            6.8,
+                            Color32::from_rgba_unmultiplied(8, 10, 15, 145),
                         );
-                        let pts = solar.sample_orbit_ellipse_au(i, 96);
-                        let screen_pts: Vec<Pos2> = pts
+                        painter.circle_filled(pos, if is_focused { 3.2 } else { 2.5 }, tint);
+                        painter.circle_stroke(
+                            pos,
+                            if is_focused { 8.0 } else { 6.5 },
+                            Stroke::new(
+                                if is_focused { 1.6 } else { 1.25 },
+                                if is_focused {
+                                    Color32::from_rgba_unmultiplied(136, 198, 255, 245)
+                                } else {
+                                    Color32::from_rgba_unmultiplied(
+                                        b.map_color[0],
+                                        b.map_color[1],
+                                        b.map_color[2],
+                                        220,
+                                    )
+                                },
+                            ),
+                        );
+                    } else if is_focused && r_px < 90.0 {
+                        painter.circle_stroke(
+                            pos,
+                            r_px + 5.0,
+                            Stroke::new(1.1, Color32::from_rgba_unmultiplied(136, 198, 255, 130)),
+                        );
+                    }
+
+                    let lbl_pos = pos + Vec2::new(0.0, r_px.max(7.0) + 5.0);
+                    let body_label = if i == BODY_SUN {
+                        solar.sun_class.label()
+                    } else {
+                        b.name
+                    };
+                    painter.text(
+                        lbl_pos + Vec2::new(1.0, 1.0),
+                        Align2::CENTER_TOP,
+                        body_label,
+                        FontId::proportional(10.0),
+                        Color32::from_rgba_unmultiplied(0, 0, 0, 220),
+                    );
+                    painter.text(
+                        lbl_pos,
+                        Align2::CENTER_TOP,
+                        body_label,
+                        FontId::proportional(10.0),
+                        if is_focused {
+                            Color32::from_rgb(245, 249, 255)
+                        } else {
+                            Color32::from_rgba_unmultiplied(222, 232, 246, 205)
+                        },
+                    );
+                }
+
+                // Optional Companion Star orbit guide, draggable reticle & label.
+                if let Some((cgp, cgr, cclass)) = sf.companion_gpu {
+                    let mc = cclass.map_color();
+                    let comp_pts = solar.sample_companion_orbit_au(96);
+                    if !comp_pts.is_empty() {
+                        let c_col = Color32::from_rgba_unmultiplied(mc[0], mc[1], mc[2], 90);
+                        let spts: Vec<Pos2> = comp_pts
                             .into_iter()
                             .map(|p| {
-                                Self::world_to_egui(
+                                view.to_egui(
                                     [
                                         ((p[0] - c_au[0]) * inv_s) as f32,
                                         ((p[1] - c_au[1]) * inv_s) as f32,
                                     ],
-                                    &self.photon_scene,
                                     width_px,
                                     height_px,
                                     ppp,
                                 )
                             })
                             .collect();
-                        let stroke_w = if is_focused { 1.5 } else { 1.15 };
-                        for seg in screen_pts.windows(2) {
-                            painter.line_segment([seg[0], seg[1]], Stroke::new(stroke_w, col));
+                        for seg in spts.windows(2) {
+                            painter.line_segment([seg[0], seg[1]], Stroke::new(1.1, c_col));
                         }
                     }
-
-                    // KSP/KSA clickable body reticles & clean shadowed labels.
-                    for (i, b) in solar.bodies.iter().enumerate() {
-                        let Some(&gp) = sf.body_gpu_pos.get(i) else {
-                            continue;
-                        };
-                        if gp[0].abs() > aspect * 1.15 || gp[1].abs() > 1.15 {
-                            continue;
-                        }
-                        // Hide moon markers when zoomed way out so they don't overlap parent planets.
-                        if b.parent.is_some() {
-                            let orbit_px = ((b.semi_major_au * inv_s) as f32) * px_per_gpu;
-                            if orbit_px < 14.0 {
-                                continue;
-                            }
-                        }
-                        let pos = Self::world_to_egui(
-                            [gp[0] as f32, gp[1] as f32],
-                            &self.photon_scene,
-                            width_px,
-                            height_px,
-                            ppp,
-                        );
-                        let r_px = (sf.body_gpu_rad[i] as f32) * px_per_gpu;
-                        let is_focused = solar.focus == SolarFocus::Body(i);
-                        let tint =
-                            Color32::from_rgb(b.map_color[0], b.map_color[1], b.map_color[2]);
-
-                        if r_px < 8.5 && i != BODY_SUN {
-                            painter.circle_filled(
-                                pos,
-                                6.8,
-                                Color32::from_rgba_unmultiplied(8, 10, 15, 145),
-                            );
-                            painter.circle_filled(pos, if is_focused { 3.2 } else { 2.5 }, tint);
-                            painter.circle_stroke(
-                                pos,
-                                if is_focused { 8.0 } else { 6.5 },
-                                Stroke::new(
-                                    if is_focused { 1.6 } else { 1.25 },
-                                    if is_focused {
-                                        Color32::from_rgba_unmultiplied(136, 198, 255, 245)
-                                    } else {
-                                        Color32::from_rgba_unmultiplied(
-                                            b.map_color[0],
-                                            b.map_color[1],
-                                            b.map_color[2],
-                                            220,
-                                        )
-                                    },
-                                ),
-                            );
-                        } else if is_focused && r_px < 90.0 {
-                            painter.circle_stroke(
-                                pos,
-                                r_px + 5.0,
-                                Stroke::new(
-                                    1.1,
-                                    Color32::from_rgba_unmultiplied(136, 198, 255, 130),
-                                ),
-                            );
-                        }
-
-                        let lbl_pos = pos + Vec2::new(0.0, r_px.max(7.0) + 5.0);
-                        let body_label = if i == BODY_SUN {
-                            solar.sun_class.label()
-                        } else {
-                            b.name
-                        };
-                        painter.text(
-                            lbl_pos + Vec2::new(1.0, 1.0),
-                            Align2::CENTER_TOP,
-                            body_label,
-                            FontId::proportional(10.0),
-                            Color32::from_rgba_unmultiplied(0, 0, 0, 220),
-                        );
-                        painter.text(
-                            lbl_pos,
-                            Align2::CENTER_TOP,
-                            body_label,
-                            FontId::proportional(10.0),
-                            if is_focused {
-                                Color32::from_rgb(245, 249, 255)
-                            } else {
-                                Color32::from_rgba_unmultiplied(222, 232, 246, 205)
-                            },
-                        );
-                    }
-
-                    // Optional Companion Star orbit guide, draggable reticle & label.
-                    if let Some((cgp, cgr, cclass)) = sf.companion_gpu {
-                        let mc = cclass.map_color();
-                        let comp_pts = solar.sample_companion_orbit_au(96);
-                        if !comp_pts.is_empty() {
-                            let c_col = Color32::from_rgba_unmultiplied(mc[0], mc[1], mc[2], 90);
-                            let spts: Vec<Pos2> = comp_pts
-                                .into_iter()
-                                .map(|p| {
-                                    Self::world_to_egui(
-                                        [
-                                            ((p[0] - c_au[0]) * inv_s) as f32,
-                                            ((p[1] - c_au[1]) * inv_s) as f32,
-                                        ],
-                                        &self.photon_scene,
-                                        width_px,
-                                        height_px,
-                                        ppp,
-                                    )
-                                })
-                                .collect();
-                            for seg in spts.windows(2) {
-                                painter.line_segment([seg[0], seg[1]], Stroke::new(1.1, c_col));
-                            }
-                        }
-                        if cgp[0].abs() <= aspect * 1.15 && cgp[1].abs() <= 1.15 {
-                            let pos = Self::world_to_egui(
-                                [cgp[0] as f32, cgp[1] as f32],
-                                &self.photon_scene,
-                                width_px,
-                                height_px,
-                                ppp,
-                            );
-                            let r_px = (cgr as f32) * px_per_gpu;
-                            painter.circle_stroke(
-                                pos,
-                                r_px.max(7.0) + 4.0,
-                                Stroke::new(
-                                    1.2,
-                                    Color32::from_rgba_unmultiplied(mc[0], mc[1], mc[2], 165),
-                                ),
-                            );
-                            let lbl_pos = pos + Vec2::new(0.0, r_px.max(7.0) + 7.0);
-                            painter.text(
-                                lbl_pos + Vec2::new(1.0, 1.0),
-                                Align2::CENTER_TOP,
-                                cclass.label(),
-                                FontId::proportional(10.0),
-                                Color32::from_rgba_unmultiplied(0, 0, 0, 220),
-                            );
-                            painter.text(
-                                lbl_pos,
-                                Align2::CENTER_TOP,
-                                cclass.label(),
-                                FontId::proportional(10.0),
-                                Color32::from_rgb(mc[0], mc[1], mc[2]),
-                            );
-                        }
-                    }
-
-                    // Optional Rogue Black Hole draggable reticle & label.
-                    if let Some((bgp, bm)) = sf.black_hole_gpu
-                        && bgp[0].abs() <= aspect * 1.15
-                        && bgp[1].abs() <= 1.15
-                    {
-                        let pos = Self::world_to_egui(
-                            [bgp[0] as f32, bgp[1] as f32],
-                            &self.photon_scene,
-                            width_px,
-                            height_px,
-                            ppp,
-                        );
-                        let ph_px = ((1.866_025_4 * bm) as f32) * px_per_gpu;
+                    if cgp[0].abs() <= aspect * 1.15 && cgp[1].abs() <= 1.15 {
+                        let pos =
+                            view.to_egui([cgp[0] as f32, cgp[1] as f32], width_px, height_px, ppp);
+                        let r_px = (cgr as f32) * px_per_gpu;
                         painter.circle_stroke(
                             pos,
-                            ph_px.max(10.0) + 4.0,
-                            Stroke::new(1.2, Color32::from_rgba_unmultiplied(150, 190, 255, 140)),
+                            r_px.max(7.0) + 4.0,
+                            Stroke::new(
+                                1.2,
+                                Color32::from_rgba_unmultiplied(mc[0], mc[1], mc[2], 165),
+                            ),
                         );
-                        let lbl_pos = pos + Vec2::new(0.0, ph_px.max(10.0) + 7.0);
+                        let lbl_pos = pos + Vec2::new(0.0, r_px.max(7.0) + 7.0);
                         painter.text(
                             lbl_pos + Vec2::new(1.0, 1.0),
                             Align2::CENTER_TOP,
-                            "Black Hole",
+                            cclass.label(),
                             FontId::proportional(10.0),
                             Color32::from_rgba_unmultiplied(0, 0, 0, 220),
                         );
                         painter.text(
                             lbl_pos,
                             Align2::CENTER_TOP,
-                            "Black Hole",
+                            cclass.label(),
                             FontId::proportional(10.0),
-                            Color32::from_rgb(174, 210, 255),
+                            Color32::from_rgb(mc[0], mc[1], mc[2]),
                         );
                     }
+                }
+
+                // Optional Rogue Black Hole draggable reticle & label.
+                if let Some((bgp, bm)) = sf.black_hole_gpu
+                    && bgp[0].abs() <= aspect * 1.15
+                    && bgp[1].abs() <= 1.15
+                {
+                    let pos =
+                        view.to_egui([bgp[0] as f32, bgp[1] as f32], width_px, height_px, ppp);
+                    let ph_px = ((1.866_025_4 * bm) as f32) * px_per_gpu;
+                    painter.circle_stroke(
+                        pos,
+                        ph_px.max(10.0) + 4.0,
+                        Stroke::new(1.2, Color32::from_rgba_unmultiplied(150, 190, 255, 140)),
+                    );
+                    let lbl_pos = pos + Vec2::new(0.0, ph_px.max(10.0) + 7.0);
+                    painter.text(
+                        lbl_pos + Vec2::new(1.0, 1.0),
+                        Align2::CENTER_TOP,
+                        "Black Hole",
+                        FontId::proportional(10.0),
+                        Color32::from_rgba_unmultiplied(0, 0, 0, 220),
+                    );
+                    painter.text(
+                        lbl_pos,
+                        Align2::CENTER_TOP,
+                        "Black Hole",
+                        FontId::proportional(10.0),
+                        Color32::from_rgb(174, 210, 255),
+                    );
                 }
             } else {
                 for (i, em) in self.photon_scene.emitters.iter().enumerate() {
                     let selected = self.selection == Selection::Emitter(i);
-                    let em_pos =
-                        Self::world_to_egui(em.pos, &self.photon_scene, width_px, height_px, ppp);
+                    let em_pos = view.to_egui(em.pos, width_px, height_px, ppp);
                     let dot_col = spectrum_preview_color(em.spectrum);
 
                     if em.kind == EmitterKind::Disk {
@@ -1398,13 +1387,7 @@ impl StudioApp {
                 if let Selection::Element(idx) = self.selection
                     && let Some(el) = self.photon_scene.elements.get(idx)
                 {
-                    let h_pos = Self::world_to_egui(
-                        el.handle_pos(),
-                        &self.photon_scene,
-                        width_px,
-                        height_px,
-                        ppp,
-                    );
+                    let h_pos = view.to_egui(el.handle_pos(), width_px, height_px, ppp);
                     let dir = Vec2::new(libm::cosf(el.angle), -libm::sinf(el.angle));
                     painter.circle_stroke(
                         h_pos,
@@ -1600,22 +1583,21 @@ impl StudioApp {
                                             }
                                         });
                                     }
-                                    StudioMode::Photons(id) => {
+                                    StudioMode::Space | StudioMode::Photons(_) => {
                                         // Solar System controls: Real (1:1) exact NASA ratios vs exaggerated Orrery scale
-                                        if id.is_solar_system() {
+                                        if self.mode == StudioMode::Space {
                                             ui.spacing_mut().item_spacing.y = 4.5;
-                                            let is_orrery =
-                                                self.photon_scene.solar.scale.is_orrery();
+                                            let is_orrery = self.solar.scale.is_orrery();
                                             ui.horizontal(|ui| {
                                                 for sc in [SolarScale::Orrery, SolarScale::Real1To1]
                                                 {
                                                     if mode_chip(
                                                         ui,
                                                         sc.label(),
-                                                        self.photon_scene.solar.scale == sc,
-                                                    ) && self.photon_scene.solar.scale != sc
+                                                        self.solar.scale == sc,
+                                                    ) && self.solar.scale != sc
                                                     {
-                                                        self.photon_scene.solar.set_scale(sc);
+                                                        self.solar.set_scale(sc);
                                                         actions.solar_changed = true;
                                                     }
                                                 }
@@ -1630,10 +1612,10 @@ impl StudioApp {
                                                     if mode_chip(
                                                         ui,
                                                         sc.label(),
-                                                        self.photon_scene.solar.sun_class == sc,
-                                                    ) && self.photon_scene.solar.sun_class != sc
+                                                        self.solar.sun_class == sc,
+                                                    ) && self.solar.sun_class != sc
                                                     {
-                                                        self.photon_scene.solar.sun_class = sc;
+                                                        self.solar.sun_class = sc;
                                                         actions.solar_changed = true;
                                                     }
                                                 }
@@ -1642,8 +1624,7 @@ impl StudioApp {
                                                 ui.spacing_mut().item_spacing = Vec2::new(4.0, 3.0);
                                                 ui.spacing_mut().button_padding =
                                                     Vec2::new(6.0, 2.5);
-                                                let has_comp =
-                                                    self.photon_scene.solar.companion.enabled;
+                                                let has_comp = self.solar.companion.enabled;
                                                 if mode_chip(
                                                     ui,
                                                     if has_comp {
@@ -1653,11 +1634,10 @@ impl StudioApp {
                                                     },
                                                     has_comp,
                                                 ) {
-                                                    self.photon_scene.solar.toggle_companion();
+                                                    self.solar.toggle_companion();
                                                     actions.solar_changed = true;
                                                 }
-                                                let has_bh =
-                                                    self.photon_scene.solar.black_hole.enabled;
+                                                let has_bh = self.solar.black_hole.enabled;
                                                 if mode_chip(
                                                     ui,
                                                     if has_bh {
@@ -1667,11 +1647,11 @@ impl StudioApp {
                                                     },
                                                     has_bh,
                                                 ) {
-                                                    self.photon_scene.solar.toggle_black_hole();
+                                                    self.solar.toggle_black_hole();
                                                     actions.solar_changed = true;
                                                 }
                                             });
-                                            if self.photon_scene.solar.companion.enabled {
+                                            if self.solar.companion.enabled {
                                                 ui.horizontal(|ui| {
                                                     ui.label(
                                                         RichText::new("Companion")
@@ -1694,22 +1674,12 @@ impl StudioApp {
                                                                 if mode_chip(
                                                                     ui,
                                                                     sc.short_label(),
-                                                                    self.photon_scene
-                                                                        .solar
-                                                                        .companion
-                                                                        .class
+                                                                    self.solar.companion.class
                                                                         == sc,
-                                                                ) && self
-                                                                    .photon_scene
-                                                                    .solar
-                                                                    .companion
-                                                                    .class
+                                                                ) && self.solar.companion.class
                                                                     != sc
                                                                 {
-                                                                    self.photon_scene
-                                                                        .solar
-                                                                        .companion
-                                                                        .class = sc;
+                                                                    self.solar.companion.class = sc;
                                                                     actions.solar_changed = true;
                                                                 }
                                                             }
@@ -1717,15 +1687,11 @@ impl StudioApp {
                                                     );
                                                 });
                                             }
-                                            if self.photon_scene.solar.black_hole.enabled
+                                            if self.solar.black_hole.enabled
                                                 && labeled_slider(
                                                     ui,
                                                     "BH Mass",
-                                                    &mut self
-                                                        .photon_scene
-                                                        .solar
-                                                        .black_hole
-                                                        .mass_scale,
+                                                    &mut self.solar.black_hole.mass_scale,
                                                     0.3..=2.5,
                                                     false,
                                                 )
@@ -1737,31 +1703,27 @@ impl StudioApp {
                                             ui.horizontal_wrapped(|ui| {
                                                 ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
                                                 if ui.small_button("Lunar Eclipse").clicked() {
-                                                    self.photon_scene.solar.stage_lunar_eclipse();
+                                                    self.solar.stage_lunar_eclipse();
                                                     actions.solar_changed = true;
                                                 }
                                                 if ui.small_button("Solar Eclipse").clicked() {
-                                                    self.photon_scene.solar.stage_solar_eclipse();
+                                                    self.solar.stage_solar_eclipse();
                                                     actions.solar_changed = true;
                                                 }
                                                 if ui.small_button("Saturn Rings").clicked() {
-                                                    self.photon_scene.solar.stage_saturn_rings();
+                                                    self.solar.stage_saturn_rings();
                                                     actions.solar_changed = true;
                                                 }
                                                 if ui.small_button("Io Transit").clicked() {
-                                                    self.photon_scene
-                                                        .solar
-                                                        .stage_jupiter_io_transit();
+                                                    self.solar.stage_jupiter_io_transit();
                                                     actions.solar_changed = true;
                                                 }
                                                 if ui.small_button("Binary Shadows").clicked() {
-                                                    self.photon_scene.solar.stage_binary_shadows();
+                                                    self.solar.stage_binary_shadows();
                                                     actions.solar_changed = true;
                                                 }
                                                 if ui.small_button("BH Lensing").clicked() {
-                                                    self.photon_scene
-                                                        .solar
-                                                        .stage_black_hole_lensing();
+                                                    self.solar.stage_black_hole_lensing();
                                                     actions.solar_changed = true;
                                                 }
                                             });
@@ -1788,10 +1750,9 @@ impl StudioApp {
                                                     ("Neptune", SolarFocus::Body(BODY_NEPTUNE)),
                                                 ];
                                                 for (lbl, tgt) in targets {
-                                                    let active =
-                                                        self.photon_scene.solar.focus == tgt;
+                                                    let active = self.solar.focus == tgt;
                                                     if mode_chip(ui, lbl, active) {
-                                                        self.photon_scene.solar.set_focus(tgt);
+                                                        self.solar.set_focus(tgt);
                                                         actions.solar_changed = true;
                                                     }
                                                 }
@@ -1817,8 +1778,8 @@ impl StudioApp {
                                                     |ui| {
                                                         ui.label(
                                                             RichText::new(format_warp(
-                                                                self.photon_scene.solar.time_warp,
-                                                                self.photon_scene.solar.scale,
+                                                                self.solar.time_warp,
+                                                                self.solar.scale,
                                                             ))
                                                             .monospace()
                                                             .size(10.5)
@@ -1852,89 +1813,82 @@ impl StudioApp {
                                                     ]
                                                 };
                                                 for &(lbl, wv) in presets {
-                                                    let sel = (self.photon_scene.solar.time_warp
-                                                        - wv)
-                                                        .abs()
+                                                    let sel = (self.solar.time_warp - wv).abs()
                                                         / wv.max(0.01)
                                                         < 0.12;
                                                     if mode_chip(ui, lbl, sel) {
-                                                        self.photon_scene.solar.time_warp = wv;
+                                                        self.solar.time_warp = wv;
                                                     }
                                                 }
                                             });
 
-                                            if let Some(sf) = &self.photon_scene.last_solar_frame {
-                                                card_frame().show(ui, |ui| {
-                                                    ui.spacing_mut().item_spacing.y = 2.5;
-                                                    let rows: Vec<(&str, String)> = if is_orrery {
-                                                        vec![
-                                                            ("Scale", "Orrery (Cartoon)".into()),
-                                                            (
-                                                                "Bodies",
-                                                                "Sun + 8 Planets + 3 Moons".into(),
+                                            let sf = &self.solar_frame;
+                                            card_frame().show(ui, |ui| {
+                                                ui.spacing_mut().item_spacing.y = 2.5;
+                                                let rows: Vec<(&str, String)> = if is_orrery {
+                                                    vec![
+                                                        ("Scale", "Orrery (Cartoon)".into()),
+                                                        (
+                                                            "Bodies",
+                                                            "Sun + 8 Planets + 3 Moons".into(),
+                                                        ),
+                                                    ]
+                                                } else {
+                                                    vec![
+                                                        (
+                                                            "View Height",
+                                                            format_distance_au(
+                                                                2.0 * sf.view_half_height_au,
                                                             ),
-                                                        ]
-                                                    } else {
-                                                        vec![
-                                                            (
-                                                                "View Height",
-                                                                format_distance_au(
-                                                                    2.0 * sf.view_half_height_au,
-                                                                ),
+                                                        ),
+                                                        (
+                                                            "Sun Dist",
+                                                            format_distance_au(sf.sun_dist_au),
+                                                        ),
+                                                        (
+                                                            "Sun Angular Ø",
+                                                            if sf.sun_dist_au
+                                                                <= SUN_RADIUS_AU * 1.05
+                                                            {
+                                                                "—".to_string()
+                                                            } else {
+                                                                format!(
+                                                                    "{:.4}°",
+                                                                    sf.sun_angular_diam_deg
+                                                                )
+                                                            },
+                                                        ),
+                                                        (
+                                                            "Light Time",
+                                                            format_duration_s(sf.light_time_s),
+                                                        ),
+                                                    ]
+                                                };
+                                                for (k, v) in rows {
+                                                    ui.horizontal(|ui| {
+                                                        ui.label(
+                                                            RichText::new(k).size(10.0).color(
+                                                                Color32::from_rgb(146, 158, 178),
                                                             ),
-                                                            (
-                                                                "Sun Dist",
-                                                                format_distance_au(sf.sun_dist_au),
+                                                        );
+                                                        ui.with_layout(
+                                                            egui::Layout::right_to_left(
+                                                                egui::Align::Center,
                                                             ),
-                                                            (
-                                                                "Sun Angular Ø",
-                                                                if sf.sun_dist_au
-                                                                    <= SUN_RADIUS_AU * 1.05
-                                                                {
-                                                                    "—".to_string()
-                                                                } else {
-                                                                    format!(
-                                                                        "{:.4}°",
-                                                                        sf.sun_angular_diam_deg
-                                                                    )
-                                                                },
-                                                            ),
-                                                            (
-                                                                "Light Time",
-                                                                format_duration_s(sf.light_time_s),
-                                                            ),
-                                                        ]
-                                                    };
-                                                    for (k, v) in rows {
-                                                        ui.horizontal(|ui| {
-                                                            ui.label(
-                                                                RichText::new(k).size(10.0).color(
-                                                                    Color32::from_rgb(
-                                                                        146, 158, 178,
-                                                                    ),
-                                                                ),
-                                                            );
-                                                            ui.with_layout(
-                                                                egui::Layout::right_to_left(
-                                                                    egui::Align::Center,
-                                                                ),
-                                                                |ui| {
-                                                                    ui.label(
-                                                                        RichText::new(v)
-                                                                            .monospace()
-                                                                            .size(10.0)
-                                                                            .color(
-                                                                                Color32::from_rgb(
-                                                                                    228, 236, 248,
-                                                                                ),
-                                                                            ),
-                                                                    );
-                                                                },
-                                                            );
-                                                        });
-                                                    }
-                                                });
-                                            }
+                                                            |ui| {
+                                                                ui.label(
+                                                                    RichText::new(v)
+                                                                        .monospace()
+                                                                        .size(10.0)
+                                                                        .color(Color32::from_rgb(
+                                                                            228, 236, 248,
+                                                                        )),
+                                                                );
+                                                            },
+                                                        );
+                                                    });
+                                                }
+                                            });
                                             subtle_rule(ui);
                                         }
 
@@ -1998,17 +1952,7 @@ impl StudioApp {
                                             );
                                         }
 
-                                        if id.is_solar_system() {
-                                            if labeled_slider(
-                                                ui,
-                                                "Exposure",
-                                                &mut self.photon_settings.exposure,
-                                                0.15..=4.0,
-                                                true,
-                                            ) {
-                                                actions.photon_edited = true;
-                                            }
-                                        } else {
+                                        if let StudioMode::Photons(id) = self.mode {
                                             // Multi-emitter controls
                                             subtle_rule(ui);
                                             section_label(ui, "EMITTERS");
@@ -2294,17 +2238,15 @@ impl StudioApp {
                                                     actions.photon_edited = true;
                                                 }
                                             } else {
-                                                if !id.is_solar_system()
-                                                    && labeled_slider(
-                                                        ui,
-                                                        "Dispersion",
-                                                        &mut self.photon_scene.dispersion_scale,
-                                                        0.0..=3.0,
-                                                        false,
-                                                    )
-                                                {
+                                                if labeled_slider(
+                                                    ui,
+                                                    "Dispersion",
+                                                    &mut self.photon_scene.dispersion_scale,
+                                                    0.0..=3.0,
+                                                    false,
+                                                ) {
                                                     actions.photon_edited = true;
-                                                    actions.photon_reupload = id.is_optics();
+                                                    actions.elements_changed = id.is_optics();
                                                 }
                                                 if id.is_grin()
                                                     && labeled_slider(
@@ -2344,7 +2286,7 @@ impl StudioApp {
                                                             GlassMaterial::StudioFlint,
                                                         );
                                                         self.selection = Selection::Element(idx);
-                                                        actions.photon_reupload = true;
+                                                        actions.elements_changed = true;
                                                         actions.photon_edited = true;
                                                     }
                                                     if ui.small_button("+ Lens").clicked() {
@@ -2359,7 +2301,7 @@ impl StudioApp {
                                                             GlassMaterial::CrownBk7,
                                                         );
                                                         self.selection = Selection::Element(idx);
-                                                        actions.photon_reupload = true;
+                                                        actions.elements_changed = true;
                                                         actions.photon_edited = true;
                                                     }
                                                     if ui.small_button("+ Mirror").clicked() {
@@ -2373,7 +2315,7 @@ impl StudioApp {
                                                             GlassMaterial::CrownBk7,
                                                         );
                                                         self.selection = Selection::Element(idx);
-                                                        actions.photon_reupload = true;
+                                                        actions.elements_changed = true;
                                                         actions.photon_edited = true;
                                                     }
                                                     if ui.small_button("+ Arc").clicked() {
@@ -2388,7 +2330,7 @@ impl StudioApp {
                                                             GlassMaterial::CrownBk7,
                                                         );
                                                         self.selection = Selection::Element(idx);
-                                                        actions.photon_reupload = true;
+                                                        actions.elements_changed = true;
                                                         actions.photon_edited = true;
                                                     }
                                                     if ui.small_button("+ Splitter").clicked() {
@@ -2402,7 +2344,7 @@ impl StudioApp {
                                                             GlassMaterial::CrownBk7,
                                                         );
                                                         self.selection = Selection::Element(idx);
-                                                        actions.photon_reupload = true;
+                                                        actions.elements_changed = true;
                                                         actions.photon_edited = true;
                                                     }
                                                     if ui.small_button("+ Wall").clicked() {
@@ -2417,7 +2359,7 @@ impl StudioApp {
                                                             GlassMaterial::CrownBk7,
                                                         );
                                                         self.selection = Selection::Element(idx);
-                                                        actions.photon_reupload = true;
+                                                        actions.elements_changed = true;
                                                         actions.photon_edited = true;
                                                     }
                                                     if ui.small_button("+ Planet").clicked() {
@@ -2433,13 +2375,14 @@ impl StudioApp {
                                                                 orbit_speed: 0.0,
                                                                 orbit_phase: 0.0,
                                                                 parent_idx: None,
+                                                                image: None,
                                                             },
                                                             [c[0] + 1.5, c[1]],
                                                             0.0,
                                                             GlassMaterial::CrownBk7,
                                                         );
                                                         self.selection = Selection::Element(idx);
-                                                        actions.photon_reupload = true;
+                                                        actions.elements_changed = true;
                                                         actions.photon_edited = true;
                                                     }
                                                     if ui.small_button("+ Stop").clicked() {
@@ -2451,7 +2394,7 @@ impl StudioApp {
                                                             GlassMaterial::CrownBk7,
                                                         );
                                                         self.selection = Selection::Element(idx);
-                                                        actions.photon_reupload = true;
+                                                        actions.elements_changed = true;
                                                         actions.photon_edited = true;
                                                     }
                                                     if !self.photon_scene.elements.is_empty()
@@ -2459,7 +2402,7 @@ impl StudioApp {
                                                     {
                                                         self.photon_scene.clear_elements();
                                                         self.selection = Selection::Emitter(0);
-                                                        actions.photon_reupload = true;
+                                                        actions.elements_changed = true;
                                                         actions.photon_edited = true;
                                                     }
                                                 });
@@ -2516,7 +2459,7 @@ impl StudioApp {
                                                                         self.photon_scene
                                                                             .elements[idx]
                                                                             .material = mat;
-                                                                        actions.photon_reupload =
+                                                                        actions.elements_changed =
                                                                             true;
                                                                         actions.photon_edited =
                                                                             true;
@@ -2577,7 +2520,7 @@ impl StudioApp {
                                                                                 atmo_t;
                                                                             *atmo_density = atmo_d;
                                                                             actions
-                                                                                .photon_reupload =
+                                                                                .elements_changed =
                                                                                 true;
                                                                             actions.photon_edited =
                                                                                 true;
@@ -2596,7 +2539,7 @@ impl StudioApp {
                                                                     {
                                                                         *atmo_thickness = 0.45;
                                                                     }
-                                                                    actions.photon_reupload = true;
+                                                                    actions.elements_changed = true;
                                                                     actions.photon_edited = true;
                                                                 }
                                                                 let mut has_ring =
@@ -2613,7 +2556,7 @@ impl StudioApp {
                                                                     } else {
                                                                         0.0
                                                                     };
-                                                                    actions.photon_reupload = true;
+                                                                    actions.elements_changed = true;
                                                                     actions.photon_edited = true;
                                                                 }
                                                             }
@@ -2647,7 +2590,7 @@ impl StudioApp {
                                                                         {
                                                                             *color = col;
                                                                             actions
-                                                                                .photon_reupload =
+                                                                                .elements_changed =
                                                                                 true;
                                                                             actions.photon_edited =
                                                                                 true;
@@ -2675,7 +2618,7 @@ impl StudioApp {
                                                         ) {
                                                             self.photon_scene.elements[idx].angle =
                                                                 deg.to_radians();
-                                                            actions.photon_reupload = true;
+                                                            actions.elements_changed = true;
                                                             actions.photon_edited = true;
                                                         }
 
@@ -2693,7 +2636,7 @@ impl StudioApp {
                                                             self.photon_scene.elements[idx]
                                                                 .kind
                                                                 .set_size(sz);
-                                                            actions.photon_reupload = true;
+                                                            actions.elements_changed = true;
                                                             actions.photon_edited = true;
                                                         }
                                                     });
@@ -2701,10 +2644,20 @@ impl StudioApp {
                                                     if delete_it {
                                                         self.photon_scene.remove_element(idx);
                                                         self.selection = Selection::Emitter(0);
-                                                        actions.photon_reupload = true;
+                                                        actions.elements_changed = true;
                                                         actions.photon_edited = true;
                                                     }
                                                 }
+                                            }
+                                        } else {
+                                            if labeled_slider(
+                                                ui,
+                                                "Exposure",
+                                                &mut self.photon_settings.exposure,
+                                                0.15..=4.0,
+                                                true,
+                                            ) {
+                                                actions.photon_edited = true;
                                             }
                                         }
                                     }
@@ -2727,7 +2680,7 @@ impl StudioApp {
         // 4. Bottom-left subtle gesture hint pill & temporary screenshot toast.
         let hint_text = match self.mode {
             StudioMode::BlackHole3D => "LMB Orbit · Scroll Zoom · H Hide UI",
-            StudioMode::Photons(PhotonSceneId::SolarSystem) => {
+            StudioMode::Space => {
                 "Click Body Focus · Drag Star/BH or Pan · Scroll Zoom · P Pause · M Wavefront · H Hide UI"
             }
             StudioMode::Photons(id) if id.is_optics() => {
@@ -2804,12 +2757,12 @@ impl StudioApp {
         }
 
         // Advance true-ratio f64 Keplerian Solar System orbital clock when running.
-        if matches!(self.mode, StudioMode::Photons(PhotonSceneId::SolarSystem))
+        if self.mode == StudioMode::Space
             && !self.orbit_paused
             && self.drag.is_none()
-            && self.photon_scene.solar.step_time(f64::from(dt_sec))
+            && self.solar.step_time(f64::from(dt_sec))
         {
-            self.sync_solar_scene(false, true);
+            self.sync_solar_frame(false, true);
         }
 
         if self.mode == StudioMode::BlackHole3D
@@ -2842,7 +2795,7 @@ impl StudioApp {
                     self.bh_shade_dirty = true;
                     self.bh_full_res = true;
                 }
-                StudioMode::Photons(id) => self.switch_mode(StudioMode::Photons(id)),
+                mode => self.switch_mode(mode),
             }
         }
         if ui_actions.bh_trace_dirty {
@@ -2854,7 +2807,7 @@ impl StudioApp {
             self.bh_shade_dirty = true;
         }
         if ui_actions.solar_changed {
-            self.sync_solar_scene(true, false);
+            self.sync_solar_frame(true, false);
             self.photon_last_edit = now;
         }
         if ui_actions.photon_reset_accum
@@ -2867,14 +2820,14 @@ impl StudioApp {
         {
             gfx.photon_pipeline.trigger_pulse();
         }
-        if ui_actions.photon_edited || ui_actions.photon_reupload {
-            self.mark_photon_edited(ui_actions.photon_reupload, true);
+        if ui_actions.photon_edited || ui_actions.elements_changed {
+            self.mark_photon_edited(ui_actions.elements_changed, true);
         }
         if ui_actions.save_png {
             self.save_screenshot();
         }
 
-        if matches!(self.mode, StudioMode::Photons(_)) {
+        if self.mode.has_photons() {
             let active_now = self.drag.is_some()
                 || now.saturating_duration_since(self.photon_last_edit)
                     < Duration::from_millis(120);
@@ -2901,10 +2854,8 @@ impl StudioApp {
         view: &wgpu::TextureView,
         shapes: Vec<egui::epaint::ClippedShape>,
         pixels_per_point: f32,
-    ) -> Vec<wgpu::CommandBuffer> {
-        let Some(gfx) = &mut self.gfx else {
-            return Vec::new();
-        };
+    ) -> Result<Vec<wgpu::CommandBuffer>> {
+        let gfx = self.gfx.as_mut().context("the GPU isn't ready")?;
         let (w, h) = (gfx.width, gfx.height);
         let mut enc = gfx
             .gpu
@@ -2920,7 +2871,7 @@ impl StudioApp {
                 } else {
                     ((w / 2).max(1), (h / 2).max(1))
                 };
-                gfx.bh_pipeline.ensure_size(&gfx.gpu, tw, th);
+                gfx.bh_pipeline.ensure_size(&gfx.gpu, tw, th)?;
                 gfx.bh_pipeline.encode_frame(
                     &gfx.gpu,
                     &mut enc,
@@ -2936,8 +2887,8 @@ impl StudioApp {
                 self.bh_trace_dirty = false;
                 self.bh_shade_dirty = false;
             }
-            StudioMode::Photons(_) => {
-                gfx.photon_pipeline.ensure_size(&gfx.gpu, w, h);
+            StudioMode::Space | StudioMode::Photons(_) => {
+                gfx.photon_pipeline.ensure_size(&gfx.gpu, w, h)?;
                 let converged = self.photon_settings.mode == PhotonMode::Accumulate
                     && !self.photon_settings.interactive_drag
                     && gfx.photon_pipeline.is_converged(MAX_CONVERGED_FRAMES);
@@ -2945,11 +2896,18 @@ impl StudioApp {
                     gfx.photon_pipeline
                         .encode_present_only(&gfx.gpu, &mut enc, view);
                 } else {
+                    let sandbox;
+                    let frame = if self.mode == StudioMode::Space {
+                        &self.solar_frame.light
+                    } else {
+                        sandbox = self.photon_scene.frame();
+                        &sandbox
+                    };
                     gfx.photon_pipeline.encode_frame(
                         &gfx.gpu,
                         &mut enc,
                         view,
-                        &self.photon_scene,
+                        frame,
                         &self.photon_settings,
                         false,
                     );
@@ -2992,7 +2950,7 @@ impl StudioApp {
                 .render(&mut rpass, &paint_jobs, &screen_desc);
         }
         submits.push(enc.finish());
-        submits
+        Ok(submits)
     }
 
     /// Run one interactive frame: UI, simulation, egui overlay, and swapchain present.
@@ -3051,7 +3009,13 @@ impl StudioApp {
         let view = frame
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
-        let submits = self.encode_frame(&view, shapes, pixels_per_point);
+        let submits = match self.encode_frame(&view, shapes, pixels_per_point) {
+            Ok(submits) => submits,
+            Err(err) => {
+                self.error = Some(err);
+                return;
+            }
+        };
         let gfx = self
             .gfx
             .as_mut()
@@ -3081,7 +3045,7 @@ struct UiActions {
     bh_shade_dirty: bool,
     solar_changed: bool,
     photon_edited: bool,
-    photon_reupload: bool,
+    elements_changed: bool,
     photon_reset_accum: bool,
     fire_pulse: bool,
     reset: bool,
@@ -3157,13 +3121,13 @@ impl ApplicationHandler for StudioApp {
                 surface_config,
                 egui_state,
             };
-            Ok(self.create_gfx(gpu, egui_ctx, Some(win), w, h, format))
+            self.create_gfx(gpu, egui_ctx, Some(win), w, h, format)
         })();
 
         match init_res {
             Ok(gfx) => self.gfx = Some(gfx),
             Err(err) => {
-                self.init_error = Some(err);
+                self.error = Some(err);
                 event_loop.exit();
             }
         }
@@ -3203,10 +3167,10 @@ impl ApplicationHandler for StudioApp {
                     win.surface.configure(&gfx.gpu.device, &win.surface_config);
                     self.bh_trace_dirty = true;
                     self.bh_full_res = true;
-                    resized_solar = self.photon_scene.id.is_solar_system();
+                    resized_solar = self.mode == StudioMode::Space;
                 }
                 if resized_solar {
-                    self.sync_solar_scene(true, false);
+                    self.sync_solar_frame(true, false);
                 }
             }
             WindowEvent::MouseInput { state, button, .. } => {
@@ -3233,7 +3197,7 @@ impl ApplicationHandler for StudioApp {
             WindowEvent::RedrawRequested => self.render_frame(),
             _ => {}
         }
-        if self.quit {
+        if self.quit || self.error.is_some() {
             event_loop.exit();
         }
     }
@@ -3244,6 +3208,25 @@ impl ApplicationHandler for StudioApp {
             win.window.request_redraw();
         }
     }
+}
+
+/// Turn the scene's elements into surfaces, giving each planet the picture that suits it best.
+pub fn build_elements(scene: &mut PhotonScene) {
+    for el in &mut scene.elements {
+        if let ElementKind::Planet {
+            radius,
+            albedo,
+            atmo_thickness,
+            ring_outer,
+            image,
+            ..
+        } = &mut el.kind
+        {
+            let ringed = *ring_outer > *radius * 1.15;
+            *image = Some(planets::closest_image(*albedo, *atmo_thickness, ringed));
+        }
+    }
+    scene.compile_elements();
 }
 
 /// Whether the pointer is over the UI and whether a text field has the keyboard.
@@ -3433,7 +3416,7 @@ pub fn run_studio(cfg: StudioConfig) -> Result<()> {
     event_loop
         .run_app(&mut app)
         .context("run winit event loop")?;
-    if let Some(err) = app.init_error {
+    if let Some(err) = app.error {
         return Err(err);
     }
     Ok(())

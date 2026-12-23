@@ -1,0 +1,21 @@
+[package]
+name = "ferron-space"
+description = "The solar system as a scene for ferron-photons"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ferron-photons.workspace = true
+libm.workspace = true
+png.workspace = true
+zune-jpeg.workspace = true
+
+[dev-dependencies]
+ferron-gpu.workspace = true
+wgpu.workspace = true

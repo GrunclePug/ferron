@@ -11,14 +11,13 @@ fn lavapipe_prism_and_kerr_beam_render_deterministically() {
 
     for scene_id in [
         PhotonSceneId::Prism,
-        PhotonSceneId::SolarSystem,
         PhotonSceneId::Sandbox,
         PhotonSceneId::GrinLuneburg,
         PhotonSceneId::GrinBlackHole,
         PhotonSceneId::GrinMirage,
         PhotonSceneId::KerrBeam,
     ] {
-        let scene = PhotonScene::preset(scene_id);
+        let frame = PhotonScene::preset(scene_id).frame();
         let settings = PhotonSettings {
             num_photons: 16_384,
             substeps: 4,
@@ -33,9 +32,11 @@ fn lavapipe_prism_and_kerr_beam_render_deterministically() {
             72,
             settings.num_photons,
             wgpu::TextureFormat::Rgba8UnormSrgb,
-        );
+            None,
+        )
+        .expect("lavapipe meets the limits");
         let (img_a, _) = p1
-            .render_headless(&gpu, &scene, &settings, 12)
+            .render_headless(&gpu, &frame, &settings, 12)
             .expect("first lavapipe photon render");
 
         let mut p2 = PhotonPipeline::new(
@@ -44,9 +45,11 @@ fn lavapipe_prism_and_kerr_beam_render_deterministically() {
             72,
             settings.num_photons,
             wgpu::TextureFormat::Rgba8UnormSrgb,
-        );
+            None,
+        )
+        .expect("lavapipe meets the limits");
         let (img_b, _) = p2
-            .render_headless(&gpu, &scene, &settings, 12)
+            .render_headless(&gpu, &frame, &settings, 12)
             .expect("second lavapipe photon render");
 
         // Verify non-trivial spectral photon deposition happened (bright pixels exist).
@@ -73,7 +76,7 @@ fn lavapipe_prism_and_kerr_beam_render_deterministically() {
         // Verify a SINGLE frame (as during continuous live emitter dragging/aiming)
         // traces complete end-to-end trajectories all the way into the right half of the frame!
         let (img_single, _) = p1
-            .render_headless(&gpu, &scene, &settings, 1)
+            .render_headless(&gpu, &frame, &settings, 1)
             .expect("single-frame live-drag lavapipe photon render");
         let mut right_half_lit = 0_usize;
         for py in 0..72_usize {
@@ -95,11 +98,7 @@ fn lavapipe_prism_and_kerr_beam_render_deterministically() {
 #[test]
 fn blend_accumulation_unfreezes_after_convergence() {
     let gpu = GpuContext::new_headless(true).expect("headless lavapipe Vulkan context");
-    let mut scene = PhotonScene::preset(PhotonSceneId::SolarSystem);
-    scene
-        .solar
-        .set_scale(ferron_photons::solar::SolarScale::Orrery);
-    scene.sync_solar_to_gpu(16.0 / 9.0);
+    let frame = PhotonScene::preset(PhotonSceneId::Prism).frame();
 
     let settings = PhotonSettings {
         num_photons: 4_096,
@@ -115,9 +114,11 @@ fn blend_accumulation_unfreezes_after_convergence() {
         36,
         settings.num_photons,
         wgpu::TextureFormat::Rgba8UnormSrgb,
-    );
+        None,
+    )
+    .expect("lavapipe meets the limits");
     let (_, telemetry) = pipeline
-        .render_headless(&gpu, &scene, &settings, 4)
+        .render_headless(&gpu, &frame, &settings, 4)
         .expect("converge paused frame");
     assert_eq!(telemetry.accum_frames, 4);
     assert!(
@@ -153,7 +154,7 @@ fn blend_accumulation_unfreezes_after_convergence() {
         .create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("blend-unfreeze-enc"),
         });
-    pipeline.encode_frame(&gpu, &mut enc, &out_view, &scene, &settings, false);
+    pipeline.encode_frame(&gpu, &mut enc, &out_view, &frame, &settings, false);
     gpu.queue.submit(Some(enc.finish()));
     gpu.wait_idle().expect("gpu idle after blended frame");
 

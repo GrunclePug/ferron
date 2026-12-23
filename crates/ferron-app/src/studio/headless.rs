@@ -13,10 +13,11 @@ use anyhow::{Context, Result, bail};
 use egui::{Pos2, Rect, Vec2};
 
 use ferron_gpu::{GpuContext, block_on, read_rgba8_texture};
+use ferron_photons::scene::PhotonScene;
 use ferron_view::image::{write_atomic, write_rgba8_png};
 
 use super::script::{Script, egui_event};
-use super::{StudioApp, StudioConfig, UiClaims, apply_minimal_theme, ui_claims};
+use super::{StudioApp, StudioConfig, StudioMode, UiClaims, apply_minimal_theme, ui_claims};
 
 /// Synthetic frame step of the headless clock (60 Hz).
 const FRAME_DT: Duration = Duration::from_nanos(16_666_667);
@@ -69,10 +70,8 @@ pub fn run_studio_headless(
     if width > max_side || height > max_side {
         bail!("headless size {width}x{height} exceeds the adapter's {max_side} px texture limit");
     }
-    // Per-pixel simulation buffers can still exceed buffer limits below the texture limit;
-    // capture those validation and allocation errors instead of letting wgpu panic.
+    // Report running out of memory instead of letting wgpu panic.
     let oom_scope = gpu.device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
-    let validation_scope = gpu.device.push_error_scope(wgpu::ErrorFilter::Validation);
 
     // Only differences between clock readings matter, so any base instant gives the
     // same simulation; every later reading is base + n * FRAME_DT.
@@ -80,7 +79,9 @@ pub fn run_studio_headless(
     let mut app = StudioApp::new(cfg, start);
     let egui_ctx = egui::Context::default();
     apply_minimal_theme(&egui_ctx);
-    let gfx = app.create_gfx(gpu, egui_ctx, None, width, height, FORMAT);
+    let gfx = app
+        .create_gfx(gpu, egui_ctx, None, width, height, FORMAT)
+        .with_context(|| format!("allocate {width}x{height} headless studio"))?;
 
     let target = gfx.gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("studio-headless-target"),
@@ -97,9 +98,6 @@ pub fn run_studio_headless(
         view_formats: &[],
     });
     let view = target.create_view(&wgpu::TextureViewDescriptor::default());
-    if let Some(err) = block_on(validation_scope.pop()) {
-        bail!("allocate {width}x{height} headless studio: {err}");
-    }
     if let Some(err) = block_on(oom_scope.pop()) {
         bail!("allocate {width}x{height} headless studio: {err}");
     }
@@ -138,7 +136,7 @@ pub fn run_studio_headless(
         if let Some(gfx) = &mut app.gfx {
             gfx.apply_texture_uploads(&mut textures_delta);
         }
-        let submits = app.encode_frame(&view, shapes, pixels_per_point);
+        let submits = app.encode_frame(&view, shapes, pixels_per_point)?;
         let Some(gfx) = &mut app.gfx else {
             bail!("studio GPU state missing after encoding");
         };
@@ -187,7 +185,6 @@ fn frame_input(width: u32, height: u32, elapsed: Duration) -> egui::RawInput {
 /// dump does not depend on the host.
 fn state_dump(app: &StudioApp, frames: u32, stats: &UiStats) -> String {
     let mut s = String::new();
-    let scene = &app.photon_scene;
     let (width, height, accum_frames) = app.gfx.as_ref().map_or((0, 0, 0), |g| {
         (g.width, g.height, g.photon_pipeline.accum_frames())
     });
@@ -209,6 +206,20 @@ fn state_dump(app: &StudioApp, frames: u32, stats: &UiStats) -> String {
     let _ = writeln!(s, "bh_full_res: {}", app.bh_full_res);
     let _ = writeln!(s, "photon_settings: {:?}", app.photon_settings);
     let _ = writeln!(s, "photon_accum_frames: {accum_frames}");
+    if app.mode == StudioMode::Space {
+        dump_solar(&mut s, app);
+    } else {
+        dump_scene(&mut s, &app.photon_scene);
+    }
+    let _ = writeln!(
+        s,
+        "egui: shapes={} textures_set={}",
+        stats.shapes, stats.textures_set
+    );
+    s
+}
+
+fn dump_scene(s: &mut String, scene: &PhotonScene) {
     let _ = writeln!(s, "scene: {}", scene.id.name());
     let _ = writeln!(
         s,
@@ -246,28 +257,28 @@ fn state_dump(app: &StudioApp, frames: u32, stats: &UiStats) -> String {
         "scene_physics: spin={:?} dispersion={:?} strength={:?}",
         scene.spin, scene.dispersion_scale, scene.grin_strength
     );
-    if scene.id.is_solar_system() {
-        let solar = &scene.solar;
-        let _ = writeln!(
-            s,
-            "solar_view: scale={:?} focus={:?} pan_au={:?} sun={:?}",
-            solar.scale, solar.focus, solar.pan_offset_au, solar.sun_class
-        );
-        let _ = writeln!(s, "companion: {:?}", solar.companion);
-        let _ = writeln!(s, "black_hole: {:?}", solar.black_hole);
-        let _ = writeln!(
-            s,
-            "solar: time_s={:?} warp={:?} view_half_height_au={:?} paused={}",
-            scene.solar.sim_time_s,
-            scene.solar.time_warp,
-            scene.solar.view_half_height_au,
-            app.orbit_paused
-        );
-    }
+}
+
+fn dump_solar(s: &mut String, app: &StudioApp) {
+    let solar = &app.solar;
+    let light = &app.solar_frame.light;
     let _ = writeln!(
         s,
-        "egui: shapes={} textures_set={}",
-        stats.shapes, stats.textures_set
+        "solar_view: scale={:?} focus={:?} pan_au={:?} sun={:?}",
+        solar.scale, solar.focus, solar.pan_offset_au, solar.sun_class
     );
-    s
+    let _ = writeln!(
+        s,
+        "solar_counts: emitters={} segments={} circles={}",
+        light.emitters.len(),
+        light.segments.len(),
+        light.circles.len()
+    );
+    let _ = writeln!(s, "companion: {:?}", solar.companion);
+    let _ = writeln!(s, "black_hole: {:?}", solar.black_hole);
+    let _ = writeln!(
+        s,
+        "solar: time_s={:?} warp={:?} view_half_height_au={:?} paused={}",
+        solar.sim_time_s, solar.time_warp, solar.view_half_height_au, app.orbit_paused
+    );
 }

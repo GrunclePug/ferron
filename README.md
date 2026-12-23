@@ -1,6 +1,6 @@
 # ferron
 
-GPU-accelerated photon playground and general-relativistic physics studio in pure safe Rust, unifying a Solar System photon simulator (both exact `1:1` NASA scale and an exaggerated all-in-one Orrery mode), a verified 3D rotating Kerr black hole tracer, an interactive multi-emitter optical sandbox, and continuous graded-index (GRIN) optics.
+Modular GPU physics engine in pure safe Rust, with an interactive studio. So far it simulates light: a Solar System at exact `1:1` NASA scale or as an exaggerated Orrery, a verified rotating Kerr black hole, an optical sandbox, and continuous graded-index (GRIN) optics.
 
 ![Exaggerated Orrery Solar System with 5778K Sun, all 8 planets, moons, Rayleigh skies, and Saturn rings](docs/solar-system.png)
 
@@ -20,12 +20,14 @@ GPU-accelerated photon playground and general-relativistic physics studio in pur
 
 ## Overview
 
-`ferron` is a modular GPU physics engine built on `wgpu` (Vulkan) and WGSL compute shaders with zero `unsafe` code. Launching `ferron` opens a unified dark-glass interactive studio where every named mode sits one click away in a minimal floating pill bar (`H` or `Tab` hides all UI for a full-bleed canvas):
+`ferron` is a modular GPU physics engine built on `wgpu` (Vulkan) and WGSL compute shaders, with no `unsafe` code. Each simulation is a library crate of its own, so a program can take only what it needs. The `ferron` binary puts them all in one studio with a headless command line. More kinds of physics are planned in 2D and 3D: see the [design](docs/design.md).
 
-* **ferron-core**: Shared Vulkan/WGSL GPU context, timestamp profiling, CIE 1931 2-degree spectral/blackbody LUTs, and Troy Sobotka AgX Punchy presentation pass.
+* **ferron-gpu**: The GPU device that the simulations share, timing, and reading results back.
+* **ferron-view**: AgX tone mapping, light spectra to colours, and writing images.
 * **ferron-blackhole**: Backward-traced 3D rotating Kerr black hole renderer verified against an independent Boyer-Lindquist CPU `f64` oracle.
-* **ferron-photons**: Real-time forward-in-time spectral (`380..780 nm`) photon engine supporting a true-ratio `f64` Keplerian Solar System, multi-emitter optical sandboxes, continuous GRIN eikonal fields, and curved equatorial Ingoing Kerr-Schild spacetime.
-* **ferron-app**: Unified minimal `egui` studio and headless CLI for rendering, benchmarking, and physics verification.
+* **ferron-photons**: Real-time forward-in-time spectral (`380..780 nm`) photon engine for optical sandboxes with many light sources, continuous GRIN eikonal fields, and curved equatorial Ingoing Kerr-Schild spacetime.
+* **ferron-space**: True-ratio `f64` Keplerian Solar System with planet pictures, drawn by `ferron-photons`.
+* **ferron-app**: The `egui` studio and headless command line for rendering, benchmarking, and physics verification.
 
 ## Features
 
@@ -139,6 +141,26 @@ ferron --software view --width 640 --height 400 --headless out/ --frames 4
 | `--frames` | `8` | With `--headless`: studio frames to step before capturing |
 | `--input` | unset | With `--headless`: script of keys and pointer actions to play back |
 
+## Using the Crates
+
+A program that already has a `wgpu` device can run the simulations on it. Each GPU crate publishes the limits it needs, and draws into your command encoder and texture:
+
+```rust
+use ferron_gpu::GpuContext;
+use ferron_photons::gpu_sim::{PhotonPipeline, PhotonSettings, required_limits};
+use ferron_photons::scene::{PhotonScene, PhotonSceneId};
+
+// Ask for these limits when you create the device.
+let limits = required_limits(width, height, 1_000_000, None);
+
+let gpu = GpuContext::from_wgpu(instance, adapter, device, queue);
+let mut photons = PhotonPipeline::new(&gpu, width, height, 1_000_000, format, None)?;
+let prism = PhotonScene::preset(PhotonSceneId::Prism).frame();
+photons.encode_frame(&gpu, &mut encoder, &view, &prism, &PhotonSettings::default(), false);
+```
+
+`GpuContext::new_headless` creates a device instead, for programs without one.
+
 ## Development
 
 ```sh
@@ -159,7 +181,7 @@ make clean
 ## Texture Credits
 
 * **Sun, Mercury, Venus, Earth (+ Clouds), Moon, Mars, Jupiter, Saturn (+ Rings), Uranus, Neptune**: [Solar System Scope Textures](https://www.solarsystemscope.com/textures/) (NASA elevation and spacecraft imagery, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
-* **Io & Europa**: NASA / JPL / USGS Galileo and Voyager global mosaics (Public Domain / CC0 via Wikimedia Commons). See [crates/ferron-photons/assets/planets/CREDITS.md](crates/ferron-photons/assets/planets/CREDITS.md).
+* **Io & Europa**: NASA / JPL / USGS Galileo and Voyager global mosaics (Public Domain / CC0 via Wikimedia Commons). See [crates/ferron-space/assets/planets/CREDITS.md](crates/ferron-space/assets/planets/CREDITS.md).
 
 ## Contributing
 

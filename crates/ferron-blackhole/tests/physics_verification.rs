@@ -30,7 +30,8 @@ fn verify_view(
         ..RenderSettings::default()
     };
     let mut pipeline =
-        BlackHolePipeline::new(gpu, width, height, wgpu::TextureFormat::Rgba8UnormSrgb);
+        BlackHolePipeline::new(gpu, width, height, wgpu::TextureFormat::Rgba8UnormSrgb)
+            .expect("the device meets the limits");
     let (gpu_hits, gpu_skies) = pipeline
         .trace_and_readback(gpu, &camera, &params, &settings)
         .expect("GPU trace and readback");

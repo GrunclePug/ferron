@@ -8,9 +8,10 @@
 //! cartoon scale where the Sun, all 8 planets, 3 moons, atmospheres, and Saturn's rings
 //! fit together on one screen.
 
-use crate::scene::{
+use ferron_photons::frame::{Lens, PhotonFrame};
+use ferron_photons::scene::{
     EMITTER_DISK, EMITTER_SOLAR_FAR, GpuEmitter, MAT_ATMOSPHERE, MAT_DIFFUSE, MAT_SPLITTER,
-    OptCircle, OptSegment, SPEC_BLACKBODY,
+    OptCircle, OptSegment, PhysicsKind, SPEC_BLACKBODY,
 };
 
 /// Astronomical Unit in kilometers (IAU 2012 exact definition).
@@ -242,12 +243,11 @@ impl Default for RogueBlackHole {
     }
 }
 
-/// Compiled floating-origin GPU snapshot + HUD telemetry for the Solar System.
+/// The solar system as seen by the camera: what to draw, and numbers for the display.
 #[derive(Debug, Clone)]
-pub struct SolarGpuFrame {
-    pub emitters: Vec<GpuEmitter>,
-    pub segments: Vec<OptSegment>,
-    pub circles: Vec<OptCircle>,
+pub struct SolarFrame {
+    /// The picture, in units where the view reaches from -1 to 1 vertically.
+    pub light: PhotonFrame,
     /// True if using far-field frustum-sampled sunlight (Sun outside viewport).
     pub far_sun_mode: bool,
     /// Current `view_half_height` in AU.
@@ -1204,7 +1204,7 @@ impl SolarSystem {
     /// Automatically switches between direct `EMITTER_DISK` (when the Sun is inside/near the frame)
     /// and frustum importance-sampled `EMITTER_SOLAR_FAR` (when zoomed into a distant planet/moon,
     /// preserving exact solar angular diameter and sub-pixel FP32 precision).
-    pub fn compile_to_gpu(&self, aspect: f64) -> SolarGpuFrame {
+    pub fn frame(&self, aspect: f64) -> SolarFrame {
         let center = self.view_center_au();
         let half_h = self.view_half_height_au.max(1e-6);
         let inv_s = 1.0 / half_h;
@@ -1420,10 +1420,37 @@ impl SolarSystem {
             None
         };
 
-        SolarGpuFrame {
+        // Brightness that suits each kind of view, a little higher with a second star.
+        let (steady, pulse) = if far_sun_mode {
+            (0.26, 1.15)
+        } else if self.scale.is_orrery() {
+            (0.44, 1.25)
+        } else {
+            (0.30, 0.95)
+        };
+        let boost = if emitters.len() >= 2 { 1.28 } else { 1.0 };
+        let light = PhotonFrame {
+            physics: PhysicsKind::Optics,
+            view_center: [0.0, 0.0],
+            view_half_height: 1.0,
             emitters,
             segments,
             circles,
+            lens: black_hole_gpu.map(|(pos, mass)| Lens {
+                pos: [pos[0] as f32, pos[1] as f32],
+                mass: mass as f32,
+            }),
+            spin: 0.0,
+            grin_strength: 1.0,
+            dispersion_scale: 1.0,
+            step_scale: 0.11,
+            splat_stride: 1.5,
+            steady_gain: steady * boost,
+            pulse_gain: pulse * boost,
+        };
+
+        SolarFrame {
+            light,
             far_sun_mode,
             view_half_height_au: half_h,
             view_center_au: center,
@@ -1593,7 +1620,7 @@ mod tests {
 
         let mut sys = SolarSystem::new_real();
         sys.stage_solar_eclipse();
-        let frame = sys.compile_to_gpu(16.0 / 9.0);
+        let frame = sys.frame(16.0 / 9.0);
         assert!(
             frame.far_sun_mode,
             "Earth eclipse closeup must use far-sun importance sampling"
@@ -1605,11 +1632,11 @@ mod tests {
         );
         // Both Earth (diffuse + atmosphere) and Moon (diffuse) must be compiled into GPU circles!
         assert!(
-            frame.circles.len() >= 3,
+            frame.light.circles.len() >= 3,
             "expected Earth + Earth atmo + Moon circles, got {}",
-            frame.circles.len()
+            frame.light.circles.len()
         );
-        let d_spawn = f32::from_bits(frame.emitters[0].info[2]);
+        let d_spawn = f32::from_bits(frame.light.emitters[0].info[2]);
         assert!(
             d_spawn > 1.5 && d_spawn.is_finite(),
             "invalid upstream spawn distance d_spawn={d_spawn}"
@@ -1639,7 +1666,7 @@ mod tests {
         // Verify exaggerated Orrery mode renders all planets, moons, atmospheres, and Saturn's rings in one view,
         // with clean circular planet orbits centered dead-on the Sun!
         sys.set_scale(SolarScale::Orrery);
-        let orr = sys.compile_to_gpu(16.0 / 9.0);
+        let orr = sys.frame(16.0 / 9.0);
         assert!(
             !orr.far_sun_mode,
             "Orrery system view must place Sun directly on screen"
@@ -1673,12 +1700,12 @@ mod tests {
             );
         }
         assert!(
-            orr.circles.len() >= 15,
+            orr.light.circles.len() >= 15,
             "expected all 8 planets + 3 moons + atmospheres in Orrery view, got {}",
-            orr.circles.len()
+            orr.light.circles.len()
         );
         assert_eq!(
-            orr.segments.len(),
+            orr.light.segments.len(),
             2,
             "expected Saturn's 2 ring segments in Orrery view"
         );
@@ -1689,23 +1716,23 @@ mod tests {
         // 1. Verify Binary Star staging compiles 2 emitters with valid CDF & distinct star temps.
         let mut sys = SolarSystem::new();
         sys.stage_binary_shadows();
-        let bin = sys.compile_to_gpu(16.0 / 9.0);
-        assert_eq!(bin.emitters.len(), 2, "binary mode must emit 2 stars");
-        assert!((bin.emitters[0].spec[0] - StarClass::RedDwarf.temp_k()).abs() < 1.0);
-        assert!((bin.emitters[1].spec[0] - StarClass::BlueGiant.temp_k()).abs() < 1.0);
-        assert!(bin.emitters[0].spec[2] > 0.1 && bin.emitters[0].spec[2] < 0.9);
-        assert!((bin.emitters[1].spec[2] - 1.0).abs() < 1e-6);
+        let bin = sys.frame(16.0 / 9.0);
+        assert_eq!(bin.light.emitters.len(), 2, "binary mode must emit 2 stars");
+        assert!((bin.light.emitters[0].spec[0] - StarClass::RedDwarf.temp_k()).abs() < 1.0);
+        assert!((bin.light.emitters[1].spec[0] - StarClass::BlueGiant.temp_k()).abs() < 1.0);
+        assert!(bin.light.emitters[0].spec[2] > 0.1 && bin.light.emitters[0].spec[2] < 0.9);
+        assert!((bin.light.emitters[1].spec[2] - 1.0).abs() < 1e-6);
         assert!(bin.companion_gpu.is_some());
 
         // 2. Verify Rogue Black Hole staging compiles valid GPU mass & position in both Orrery and Real.
         sys.stage_black_hole_lensing();
-        let bh_orr = sys.compile_to_gpu(16.0 / 9.0);
+        let bh_orr = sys.frame(16.0 / 9.0);
         let (_, m_orr) = bh_orr.black_hole_gpu.expect("Orrery black hole active");
         assert!(m_orr > 0.01 && m_orr < 0.2);
 
         sys.set_scale(SolarScale::Real1To1);
         sys.stage_black_hole_lensing();
-        let bh_real = sys.compile_to_gpu(16.0 / 9.0);
+        let bh_real = sys.frame(16.0 / 9.0);
         let (_, m_real) = bh_real.black_hole_gpu.expect("Real 1:1 black hole active");
         assert!(m_real > 0.01 && m_real < 0.2);
 
