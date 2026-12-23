@@ -241,6 +241,8 @@ struct StudioGfx {
     /// Render target size in physical pixels (always at least 1).
     width: u32,
     height: u32,
+    /// Render target format, which the pipelines are built for.
+    format: wgpu::TextureFormat,
     gpu: GpuContext,
     bh_pipeline: BlackHolePipeline,
     photon_pipeline: PhotonPipeline,
@@ -419,6 +421,7 @@ impl StudioApp {
             win,
             width,
             height,
+            format,
             gpu,
             bh_pipeline,
             photon_pipeline,
@@ -606,7 +609,7 @@ impl StudioApp {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            format: gfx.format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
