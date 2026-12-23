@@ -142,7 +142,7 @@ ferron --software view --width 640 --height 400 --headless out/ --frames 4
 
 ```sh
 make run
-make test
+make test       # includes the reference images
 make lint
 make fmt
 make fmt-check
@@ -151,6 +151,7 @@ make build
 make bench
 make photons-bench
 make render
+make golden     # rewrite the reference images after an intended visual change
 make clean
 ```
 

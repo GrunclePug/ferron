@@ -1,6 +1,6 @@
 include config.mk
 
-.PHONY: all build run test fmt fmt-check lint ci clean sweep install uninstall bench photons-bench render
+.PHONY: all build run test fmt fmt-check lint ci clean sweep install uninstall bench photons-bench render golden golden-ci
 
 all: build
 
@@ -25,6 +25,18 @@ lint: sweep
 
 # Everything CI runs: formatting, lints, and tests (GPU tests need lavapipe).
 ci: fmt-check lint test
+
+# Rewrite the reference images in crates/ferron-app/tests/golden with this machine's lavapipe.
+golden: sweep
+	FERRON_BLESS=1 $(CARGO) test --locked -p ferron-app --test golden
+
+# Copy the images a CI run rendered over the reference images.
+golden-ci:
+	@test -n "$(RUN)" || { echo "usage: make golden-ci RUN=<run id>"; exit 1; }
+	gh run download $(RUN) -n golden -D target/ci-golden-$(RUN)
+	for f in target/ci-golden-$(RUN)/*/actual.png; do \
+		cp "$$f" "crates/ferron-app/tests/golden/$$(basename "$$(dirname "$$f")").png"; \
+	done
 
 # Run the headless GPU benchmark gate on the active Vulkan adapter.
 bench: sweep

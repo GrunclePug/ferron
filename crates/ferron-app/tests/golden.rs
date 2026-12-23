@@ -1,0 +1,211 @@
+//! Reference images: every scene is rendered on lavapipe and compared with the PNGs in
+//! `tests/golden/`. `make golden` rewrites them; `make golden-ci RUN=<id>` takes CI's.
+//!
+//! Photon paths amplify rounding, so a different Mesa version moves some noise around. A few
+//! pixels may differ a lot, but the image as a whole has to match closely.
+
+use std::fs::File;
+use std::io::BufReader;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
+
+/// A pixel differs when one of its channels is off by more than this.
+const CHANNEL_TOLERANCE: u8 = 24;
+/// Largest share of pixels that may differ.
+const MAX_DIFFERING: f64 = 0.01;
+/// Largest mean absolute channel difference over the whole image.
+const MAX_MEAN: f64 = 1.0;
+
+/// Renders running at once. Lavapipe is already multithreaded within each one.
+const WORKERS: usize = 4;
+
+const PHOTONS: &str = "--width 240 --height 150 --frames 6 --photons 60000";
+const KERR: &str = "render --width 160 --height 100";
+const STUDIO: &str = "--width 640 --height 400 --frames 4";
+
+struct Case {
+    name: String,
+    args: String,
+    /// The studio writes `studio.png` into a directory instead of a named file.
+    studio: bool,
+}
+
+fn cases() -> Vec<Case> {
+    let mut cases = Vec::new();
+    let mut add = |name: String, args: String, studio: bool| {
+        cases.push(Case { name, args, studio });
+    };
+    for scene in [
+        "prism",
+        "cardioid",
+        "lens",
+        "solar-system",
+        "sandbox",
+        "luneburg",
+        "optical-bh",
+        "mirage",
+        "kerr-beam",
+        "kerr-pulsar",
+    ] {
+        let args = format!("photons render --scene {scene} {PHOTONS}");
+        add(format!("scene-{scene}"), args, false);
+    }
+    for focus in [
+        "solar-eclipse",
+        "lunar-eclipse",
+        "saturn",
+        "io-transit",
+        "binary",
+        "bh-lens",
+        "jupiter",
+    ] {
+        let args = format!(
+            "photons render --scene solar-system --solar-scale real --solar-focus {focus} {PHOTONS}"
+        );
+        add(format!("space-{focus}"), args, false);
+    }
+    for scene in ["prism", "solar-system"] {
+        let args = format!("photons render --scene {scene} --mode pulse {PHOTONS}");
+        add(format!("pulse-{scene}"), args, false);
+    }
+    add(
+        "kerr-prograde".to_owned(),
+        format!("{KERR} --spin 0.95"),
+        false,
+    );
+    add(
+        "kerr-retrograde".to_owned(),
+        format!("{KERR} --spin -0.5 --inclination 60"),
+        false,
+    );
+    add("studio-kerr".to_owned(), format!("view {STUDIO}"), true);
+    for scene in ["sandbox", "solar-system"] {
+        let args = format!("photons view --scene {scene} --photons 60000 {STUDIO}");
+        add(format!("studio-{scene}"), args, true);
+    }
+    cases
+}
+
+/// Render `case` into `dir` and return the image's path.
+fn render(case: &Case, dir: &Path) -> Result<PathBuf, String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
+    let actual = dir.join("actual.png");
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_ferron"));
+    cmd.arg("--software").args(case.args.split_whitespace());
+    if case.studio {
+        cmd.arg("--headless").arg(dir);
+    } else {
+        cmd.arg("--output").arg(&actual);
+    }
+    let out = cmd.output().map_err(|e| format!("spawn ferron: {e}"))?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        return Err(format!("render failed: {}\n{stderr}", out.status));
+    }
+    if case.studio {
+        std::fs::rename(dir.join("studio.png"), &actual)
+            .map_err(|e| format!("rename studio.png: {e}"))?;
+    }
+    Ok(actual)
+}
+
+fn read_png(path: &Path) -> Result<(u32, u32, Vec<u8>), String> {
+    let err = |e: &dyn std::fmt::Display| format!("read {}: {e}", path.display());
+    let file = File::open(path).map_err(|e| err(&e))?;
+    let mut reader = png::Decoder::new(BufReader::new(file))
+        .read_info()
+        .map_err(|e| err(&e))?;
+    let size = reader
+        .output_buffer_size()
+        .ok_or_else(|| err(&"image too large"))?;
+    let mut pixels = vec![0; size];
+    let info = reader.next_frame(&mut pixels).map_err(|e| err(&e))?;
+    if info.color_type != png::ColorType::Rgba {
+        return Err(err(&"not an RGBA image"));
+    }
+    pixels.truncate(info.buffer_size());
+    Ok((info.width, info.height, pixels))
+}
+
+/// Compare two images: a summary when they match, an error when they don't.
+fn compare(actual: &Path, golden: &Path) -> Result<String, String> {
+    let (aw, ah, a) = read_png(actual)?;
+    let (gw, gh, g) = read_png(golden)?;
+    if (aw, ah) != (gw, gh) {
+        return Err(format!("size {aw}x{ah}, expected {gw}x{gh}"));
+    }
+    let mut differing = 0_u32;
+    let mut total = 0_u32;
+    for (pa, pg) in a.as_chunks::<4>().0.iter().zip(g.as_chunks::<4>().0) {
+        let mut worst = 0;
+        for (ca, cg) in pa.iter().zip(pg) {
+            let d = ca.abs_diff(*cg);
+            total += u32::from(d);
+            worst = worst.max(d);
+        }
+        differing += u32::from(worst > CHANNEL_TOLERANCE);
+    }
+    let pixels = f64::from(aw) * f64::from(ah);
+    let share = f64::from(differing) / pixels;
+    let mean = f64::from(total) / (pixels * 4.0);
+    let summary = format!("{:.3}% of pixels differ, mean {mean:.4}", share * 100.0);
+    if share > MAX_DIFFERING || mean > MAX_MEAN {
+        return Err(summary);
+    }
+    Ok(summary)
+}
+
+#[test]
+fn scenes_match_reference_images() {
+    let bless = std::env::var_os("FERRON_BLESS").is_some();
+    let golden_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
+    let out_dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("golden");
+
+    let cases = cases();
+    let next = AtomicUsize::new(0);
+    let run = || {
+        let mut results = Vec::new();
+        while let Some(case) = cases.get(next.fetch_add(1, Ordering::Relaxed)) {
+            let golden = golden_dir.join(format!("{}.png", case.name));
+            let result = render(case, &out_dir.join(&case.name)).and_then(|actual| {
+                if bless {
+                    std::fs::copy(&actual, &golden)
+                        .map(|_| "written".to_owned())
+                        .map_err(|e| format!("write {}: {e}", golden.display()))
+                } else {
+                    compare(&actual, &golden)
+                }
+            });
+            results.push((case.name.as_str(), result));
+        }
+        results
+    };
+    let mut results: Vec<_> = thread::scope(|s| {
+        let workers: Vec<_> = (0..WORKERS).map(|_| s.spawn(run)).collect();
+        workers
+            .into_iter()
+            .flat_map(|w| w.join().expect("render worker panicked"))
+            .collect()
+    });
+    results.sort_unstable_by_key(|(name, _)| *name);
+
+    let mut failed = 0;
+    for (name, result) in &results {
+        match result {
+            Ok(summary) => println!("ok      {name}: {summary}"),
+            Err(why) => {
+                failed += 1;
+                println!("FAILED  {name}: {why}");
+            }
+        }
+    }
+    assert_eq!(
+        failed,
+        0,
+        "{failed} of {} images don't match; renders are in {}",
+        results.len(),
+        out_dir.display()
+    );
+}
