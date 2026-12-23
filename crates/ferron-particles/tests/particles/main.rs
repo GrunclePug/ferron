@@ -4,4 +4,5 @@ mod common;
 mod flock;
 mod lenia;
 mod life;
+mod springs;
 mod vicsek;

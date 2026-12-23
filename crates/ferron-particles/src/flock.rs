@@ -4,7 +4,9 @@ use bytemuck::{Pod, Zeroable};
 use ferron_core::Dim;
 use ferron_grid::GridSettings;
 
-use crate::particles::{ParticleError, Rules, Sealed, check, check_not_negative, check_positive};
+use crate::particles::{
+    Facts, ParticleError, Rules, Sealed, check, check_not_negative, check_positive,
+};
 
 /// Birds or fish that stay together (Reynolds 1987, "Flocks, Herds and Schools: A Distributed
 /// Behavioral Model").
@@ -76,7 +78,7 @@ impl<D: Dim> Sealed for Flock<D> {
     const FEELS_SPEED: bool = true;
     const NOISY: bool = false;
 
-    fn check(&self, _highest: u32) -> Result<(), ParticleError> {
+    fn check(&self, _facts: &Facts) -> Result<(), ParticleError> {
         let (space, view) = (self.space, self.view);
         let tau = std::f32::consts::TAU;
         check("space", space, (0.0..=1.0).contains(&space), "from 0 to 1")?;

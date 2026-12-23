@@ -4,7 +4,9 @@ use bytemuck::{Pod, Zeroable};
 use ferron_core::Dim;
 use ferron_grid::GridSettings;
 
-use crate::particles::{ParticleError, Rules, Sealed, check, check_not_negative, check_positive};
+use crate::particles::{
+    Facts, ParticleError, Rules, Sealed, check, check_not_negative, check_positive,
+};
 
 /// How many widths from the ring a neighbour still counts. Beyond this it would add less than a
 /// millionth of what it adds on the ring.
@@ -112,7 +114,7 @@ impl<D: Dim> Sealed for Lenia<D> {
     const FEELS_SPEED: bool = false;
     const NOISY: bool = false;
 
-    fn check(&self, _highest: u32) -> Result<(), ParticleError> {
+    fn check(&self, _facts: &Facts) -> Result<(), ParticleError> {
         check_not_negative("ring", self.ring)?;
         check_positive("width", self.width)?;
         let reach = self.ring + REACH * self.width;

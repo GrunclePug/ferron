@@ -4,7 +4,7 @@ use bytemuck::{Pod, Zeroable};
 use ferron_core::Dim;
 use ferron_grid::GridSettings;
 
-use crate::particles::{ParticleError, Rules, Sealed, check, check_positive};
+use crate::particles::{Facts, ParticleError, Rules, Sealed, check, check_positive};
 
 /// Particles that turn the way their neighbours go (Vicsek et al. 1995, "Novel Type of Phase
 /// Transition in a System of Self-Driven Particles").
@@ -78,7 +78,7 @@ impl<D: Dim> Sealed for Vicsek<D> {
     const FEELS_SPEED: bool = true;
     const NOISY: bool = true;
 
-    fn check(&self, _highest: u32) -> Result<(), ParticleError> {
+    fn check(&self, _facts: &Facts) -> Result<(), ParticleError> {
         let noise = self.noise.amount();
         check("noise", noise, (0.0..=1.0).contains(&noise), "from 0 to 1")?;
         check_positive("speed", self.speed)

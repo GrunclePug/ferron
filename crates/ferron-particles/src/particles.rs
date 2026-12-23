@@ -2,18 +2,20 @@
 
 use std::fmt::Debug;
 
-use ferron_core::{Dim, Rng};
+use ferron_core::Dim;
 use ferron_gpu::{GpuContext, RANDOM, prelude};
 use ferron_grid::{Grid, GridError, GridSettings};
 use thiserror::Error;
 use wgpu::util::DeviceExt as _;
 
+use crate::start::{Bond, Start};
+
 /// Most species that a [`Start`] can have. The rules may allow fewer.
 const MAX_LABEL: u32 = 256;
 
 /// What particles do to each other: [`ParticleLife`](crate::ParticleLife),
-/// [`Flock`](crate::Flock), [`Vicsek`](crate::Vicsek) or [`Lenia`](crate::Lenia). There can't be
-/// others outside this crate.
+/// [`Flock`](crate::Flock), [`Vicsek`](crate::Vicsek), [`Lenia`](crate::Lenia) or
+/// [`Springs`](crate::Springs). There can't be others outside this crate.
 pub trait Rules: Clone + Debug + PartialEq + Sealed {
     /// Whether the particles move on a plane or in space.
     type Dim: Dim;
@@ -31,57 +33,56 @@ pub trait Sealed {
     const DRIFTS: bool;
     /// Whether `interact` looks at the velocities.
     const FEELS_SPEED: bool;
+    /// Whether the particles have masses and bonds. The WGSL then has the function `place` for
+    /// finding the other end of a bond.
+    const TIED: bool = false;
     /// Whether the uniform depends on the step.
     const NOISY: bool;
 
-    /// Whether the rules make sense for particles whose highest species is `highest`.
-    fn check(&self, highest: u32) -> Result<(), ParticleError>;
+    /// Whether the rules make sense for these particles.
+    fn check(&self, facts: &Facts) -> Result<(), ParticleError>;
 
     /// The uniform at binding 1, for step number `step`.
     fn uniform(&self, step: u32) -> Vec<u8>;
 }
 
-/// Particles to start with. All three have the same length.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Start<D: Dim> {
-    /// Where they are.
-    pub positions: Vec<D::Vec>,
-    /// How fast they move.
-    pub velocities: Vec<D::Vec>,
-    /// What they are, counted from 0.
-    pub species: Vec<u32>,
+/// What rules may need to know about the particles.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Facts {
+    /// The highest species of a particle.
+    pub highest: u32,
+    /// The smallest mass.
+    pub lightest: f32,
+    /// The stiffness of all bonds of a particle by its mass, where that is the most.
+    pub stiffest: f64,
+    /// The number of bonds of a particle by its mass, where that is the most.
+    pub busiest: f64,
 }
 
-impl<D: Dim> Start<D> {
-    /// `count` particles at rest, spread over the box, each of a random one of `species` species.
-    ///
-    /// # Panics
-    ///
-    /// If `species` is 0.
-    pub fn scattered(grid: &GridSettings<D>, count: u32, species: u32, rng: &mut Rng) -> Self {
-        Self {
-            positions: (0..count)
-                .map(|_| D::vec(|axis| grid.lower[axis] + rng.next_f32() * grid.size[axis]))
-                .collect(),
-            velocities: (0..count).map(|_| D::vec(|_| 0.0)).collect(),
-            species: (0..count).map(|_| rng.below(species)).collect(),
-        }
-    }
-
-    /// The same particles, each moving in a random direction at `speed`.
-    pub fn moving(mut self, speed: f32, rng: &mut Rng) -> Self {
-        for velocity in &mut self.velocities {
-            // Points spread evenly over a ball have no favourite direction.
-            *velocity = loop {
-                let point = D::vec(|_| rng.next_f32() * 2.0 - 1.0);
-                let squared: f32 = (0..D::AXES).map(|axis| point[axis] * point[axis]).sum();
-                if squared > 0.01 && squared < 1.0 {
-                    let scale = speed / libm::sqrtf(squared);
-                    break D::vec(|axis| point[axis] * scale);
+impl Facts {
+    pub fn of<D: Dim>(start: &Start<D>) -> Self {
+        let mass = |i: usize| start.masses.get(i).copied().unwrap_or(1.0);
+        let mut sums = vec![(0.0, 0.0); start.positions.len()];
+        for bond in &start.bonds {
+            for end in bond.ends {
+                if let Some((stiffness, count)) = sums.get_mut(end as usize) {
+                    *stiffness += f64::from(bond.stiffness);
+                    *count += 1.0;
                 }
-            };
+            }
         }
-        self
+        let mut facts = Self {
+            highest: start.species.iter().copied().max().unwrap_or(0),
+            lightest: f32::INFINITY,
+            stiffest: 0.0,
+            busiest: 0.0,
+        };
+        for (i, (stiffness, count)) in sums.into_iter().enumerate() {
+            facts.lightest = facts.lightest.min(mass(i));
+            facts.stiffest = facts.stiffest.max(stiffness / f64::from(mass(i)));
+            facts.busiest = facts.busiest.max(count / f64::from(mass(i)));
+        }
+        facts
     }
 }
 
@@ -98,8 +99,8 @@ pub enum ParticleError {
         /// What it can be.
         range: &'static str,
     },
-    /// The lists of positions, velocities and species have different lengths.
-    #[error("{positions} positions, {velocities} velocities and {species} species")]
+    /// The lists of positions, velocities, species and masses have different lengths.
+    #[error("{positions} positions, {velocities} velocities, {species} species, {masses} masses")]
     Lengths {
         /// How many positions there are.
         positions: usize,
@@ -107,6 +108,8 @@ pub enum ParticleError {
         velocities: usize,
         /// How many species there are.
         species: usize,
+        /// How many masses there are. None is fine, too.
+        masses: usize,
     },
     /// A particle belongs to a species that the rules don't have.
     #[error("a particle is of species {found}, but there are only {species}")]
@@ -115,6 +118,23 @@ pub enum ParticleError {
         found: u32,
         /// How many species there can be.
         species: u32,
+    },
+    /// Only [`Springs`](crate::Springs) has masses and bonds.
+    #[error("these rules don't work with masses and bonds")]
+    Untied,
+    /// A mass isn't above 0.
+    #[error("particle {0} has a mass of {1}, but it has to be above 0")]
+    Mass(usize, f32),
+    /// A bond has the same particle or none at an end, or a bad length or stiffness.
+    #[error("bond {0} makes no sense: {1:?}")]
+    Bond(usize, Bond),
+    /// Some particle would swing faster than the steps can follow.
+    #[error("a time step of {time_step} is too long for these springs, which need {longest}")]
+    TimeStep {
+        /// The time step asked for.
+        time_step: f32,
+        /// The longest that works.
+        longest: f32,
     },
     /// The box, the radius, the number of particles or the device doesn't work.
     #[error(transparent)]
@@ -155,14 +175,18 @@ pub(crate) fn check_not_negative(name: &'static str, value: f32) -> Result<(), P
     )
 }
 
-/// The limits a device needs for `count` particles, whatever the rules.
-pub fn required_limits<D: Dim>(count: u32) -> wgpu::Limits {
+/// The limits a device needs for `count` particles with `bonds` bonds, whatever the rules.
+pub fn required_limits<D: Dim>(count: u32, bonds: u32) -> wgpu::Limits {
     let base = ferron_grid::required_limits::<D>(count);
     let near = u64::from(count) * 16;
+    // Two values for each particle and one more, and three for each end of a bond.
+    let ties = (2 * u64::from(count) + 1 + 6 * u64::from(bonds)) * 4;
+    let most = near.max(ties);
+    let tied = if bonds > 0 { 8 } else { 6 };
     wgpu::Limits {
-        max_buffer_size: base.max_buffer_size.max(near),
-        max_storage_buffer_binding_size: base.max_storage_buffer_binding_size.max(near),
-        max_storage_buffers_per_shader_stage: base.max_storage_buffers_per_shader_stage.max(6),
+        max_buffer_size: base.max_buffer_size.max(most),
+        max_storage_buffer_binding_size: base.max_storage_buffer_binding_size.max(most),
+        max_storage_buffers_per_shader_stage: base.max_storage_buffers_per_shader_stage.max(tied),
         ..base
     }
 }
@@ -171,16 +195,15 @@ pub fn required_limits<D: Dim>(count: u32) -> wgpu::Limits {
 pub struct Particles<R: Rules> {
     rules: R,
     count: u32,
-    /// The highest species of a particle.
-    highest: u32,
+    facts: Facts,
     /// Steps recorded so far.
     step: u32,
     grid: Grid<R::Dim>,
     buffers: Buffers,
-    /// `gather`, `interact`, and `drift` if the rules have it.
-    pipelines: Vec<wgpu::ComputePipeline>,
-    /// For the pipelines, in the same order.
-    groups: Vec<wgpu::BindGroup>,
+    /// What to run before the grid sorts the particles.
+    before: Vec<Stage>,
+    /// What to run after that.
+    after: Vec<Stage>,
 }
 
 impl<R: Rules> Particles<R> {
@@ -189,26 +212,18 @@ impl<R: Rules> Particles<R> {
     /// Fails if the rules or the particles make no sense, or the device doesn't meet
     /// [`required_limits`].
     pub fn new(gpu: &GpuContext, rules: R, start: &Start<R::Dim>) -> Result<Self, ParticleError> {
-        let len = start.positions.len();
-        if start.velocities.len() != len || start.species.len() != len {
-            return Err(ParticleError::Lengths {
-                positions: len,
-                velocities: start.velocities.len(),
-                species: start.species.len(),
-            });
-        }
-        let highest = start.species.iter().copied().max().unwrap_or(0);
-        if highest >= MAX_LABEL {
-            return Err(ParticleError::Species {
-                found: highest,
-                species: MAX_LABEL,
-            });
-        }
-        rules.check(highest)?;
-        let count = u32::try_from(len).unwrap_or(u32::MAX);
+        check_start(start, R::TIED)?;
+        let facts = Facts::of(start);
+        rules.check(&facts)?;
+        let count = u32::try_from(start.positions.len()).unwrap_or(u32::MAX);
+        let bonds = u32::try_from(start.bonds.len()).unwrap_or(u32::MAX);
         let grid = Grid::new(gpu, rules.grid(), count)?;
-        gpu.require_limits(&required_limits::<R::Dim>(count))
-            .map_err(GridError::from)?;
+        let mut limits = required_limits::<R::Dim>(count, bonds);
+        if R::TIED {
+            // Even if there happen to be none.
+            limits.max_storage_buffers_per_shader_stage = 8;
+        }
+        gpu.require_limits(&limits).map_err(GridError::from)?;
 
         // A grid holds fewer than 2^24 particles, so their numbers fit above the species.
         let labels: Vec<u32> = (0..count)
@@ -237,6 +252,10 @@ impl<R: Rules> Particles<R> {
             labels: filled("labels", bytemuck::cast_slice(&labels)),
             near: gpu.storage_buffer("near", count * 4),
             speeds: gpu.storage_buffer("speeds", count * axes),
+            ties: R::TIED.then(|| Ties {
+                places: gpu.storage_buffer("places", count),
+                ties: filled("ties", bytemuck::cast_slice(&ties(start))),
+            }),
         };
         let source = [
             &prelude::<R::Dim>(),
@@ -246,24 +265,33 @@ impl<R: Rules> Particles<R> {
             R::SHADER,
         ]
         .concat();
-        let entries: &[&str] = if R::DRIFTS {
-            &["gather", "interact", "drift"]
-        } else {
-            &["gather", "interact"]
+        let stages = |entries: &[(bool, Entry)]| {
+            entries
+                .iter()
+                .filter(|(needed, _)| *needed)
+                .map(|(_, entry)| {
+                    let pipeline = gpu.compute_pipeline(&source, entry.name());
+                    Stage {
+                        group: buffers.bind::<R>(gpu, *entry, &pipeline, &grid),
+                        entry: *entry,
+                        pipeline,
+                    }
+                })
+                .collect()
         };
-        let pipelines: Vec<_> = entries
-            .iter()
-            .map(|entry| gpu.compute_pipeline(&source, entry))
-            .collect();
         Ok(Self {
-            groups: buffers.bind::<R>(gpu, &pipelines, &grid),
+            before: stages(&[(R::DRIFTS, Entry::Drift)]),
+            after: stages(&[
+                (true, Entry::Gather),
+                (R::TIED, Entry::Place),
+                (true, Entry::Interact),
+            ]),
             rules,
-            highest,
+            facts,
             count,
             step: 0,
             grid,
             buffers,
-            pipelines,
         })
     }
 
@@ -274,13 +302,16 @@ impl<R: Rules> Particles<R> {
 
     /// Change the rules from the next step on. The particles stay where they are.
     ///
-    /// Fails if the rules make no sense or lack a species that some particle has, and changes
-    /// nothing then.
+    /// Fails if the rules make no sense for these particles, and changes nothing then.
     pub fn set_rules(&mut self, gpu: &GpuContext, rules: R) -> Result<(), ParticleError> {
-        rules.check(self.highest)?;
+        rules.check(&self.facts)?;
         if rules.grid() != self.rules.grid() {
             self.grid.resize(gpu, rules.grid(), self.count)?;
-            self.groups = self.buffers.bind::<R>(gpu, &self.pipelines, &self.grid);
+            for stage in self.before.iter_mut().chain(&mut self.after) {
+                stage.group = self
+                    .buffers
+                    .bind::<R>(gpu, stage.entry, &stage.pipeline, &self.grid);
+            }
         }
         self.rules = rules;
         Ok(())
@@ -296,15 +327,15 @@ impl<R: Rules> Particles<R> {
                     &self.rules.uniform(self.step),
                 );
             }
-            self.pass(encoder, 2..self.pipelines.len());
+            self.pass(encoder, &self.before);
             self.grid.encode(gpu, encoder, &self.buffers.positions);
-            self.pass(encoder, 0..2);
+            self.pass(encoder, &self.after);
             // Random numbers repeat after four billion steps.
             self.step = self.step.wrapping_add(1);
         }
     }
 
-    fn pass(&self, encoder: &mut wgpu::CommandEncoder, stages: std::ops::Range<usize>) {
+    fn pass(&self, encoder: &mut wgpu::CommandEncoder, stages: &[Stage]) {
         if stages.is_empty() {
             return;
         }
@@ -313,8 +344,8 @@ impl<R: Rules> Particles<R> {
             timestamp_writes: None,
         });
         for stage in stages {
-            pass.set_pipeline(&self.pipelines[stage]);
-            pass.set_bind_group(0, &self.groups[stage], &[]);
+            pass.set_pipeline(&stage.pipeline);
+            pass.set_bind_group(0, &stage.group, &[]);
             pass.dispatch_workgroups(self.count.div_ceil(256), 1, 1);
         }
     }
@@ -342,6 +373,98 @@ impl<R: Rules> Particles<R> {
     }
 }
 
+/// Whether the lists in `start` fit together, and only have masses and bonds if they can be
+/// `tied`.
+fn check_start<D: Dim>(start: &Start<D>, tied: bool) -> Result<(), ParticleError> {
+    let len = start.positions.len();
+    let masses = start.masses.len();
+    if start.velocities.len() != len || start.species.len() != len || (masses != len && masses != 0)
+    {
+        return Err(ParticleError::Lengths {
+            positions: len,
+            velocities: start.velocities.len(),
+            species: start.species.len(),
+            masses,
+        });
+    }
+    let highest = start.species.iter().copied().max().unwrap_or(0);
+    if highest >= MAX_LABEL {
+        return Err(ParticleError::Species {
+            found: highest,
+            species: MAX_LABEL,
+        });
+    }
+    if !tied && !(start.masses.is_empty() && start.bonds.is_empty()) {
+        return Err(ParticleError::Untied);
+    }
+    for (i, mass) in start.masses.iter().enumerate() {
+        if mass.is_nan() || *mass <= 0.0 {
+            return Err(ParticleError::Mass(i, *mass));
+        }
+    }
+    for (i, bond) in start.bonds.iter().enumerate() {
+        let [a, b] = bond.ends;
+        let number = |value: f32| value.is_finite() && value >= 0.0;
+        if a == b
+            || a.max(b) as usize >= len
+            || !number(bond.length)
+            || bond.length == 0.0
+            || !number(bond.stiffness)
+        {
+            return Err(ParticleError::Bond(i, *bond));
+        }
+    }
+    Ok(())
+}
+
+/// The array `ties` in `springs.wgsl`.
+fn ties<D: Dim>(start: &Start<D>) -> Vec<u32> {
+    let len = start.positions.len();
+    let mut ends = vec![Vec::new(); len];
+    for bond in &start.bonds {
+        let [a, b] = bond.ends;
+        for (this, other) in [(a, b), (b, a)] {
+            ends[this as usize].extend([other, bond.length.to_bits(), bond.stiffness.to_bits()]);
+        }
+    }
+    let mut ties = Vec::with_capacity(2 * len + 1 + 6 * start.bonds.len());
+    let mut begin = 2 * len as u32 + 1;
+    for (i, ends) in ends.iter().enumerate() {
+        let mass = start.masses.get(i).copied().unwrap_or(1.0);
+        ties.extend([begin, (1.0 / mass).to_bits()]);
+        begin += ends.len() as u32;
+    }
+    ties.push(begin);
+    ties.extend(ends.into_iter().flatten());
+    ties
+}
+
+/// A function in the shaders that runs once for each particle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Entry {
+    Drift,
+    Gather,
+    Place,
+    Interact,
+}
+
+impl Entry {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Drift => "drift",
+            Self::Gather => "gather",
+            Self::Place => "place",
+            Self::Interact => "interact",
+        }
+    }
+}
+
+struct Stage {
+    entry: Entry,
+    pipeline: wgpu::ComputePipeline,
+    group: wgpu::BindGroup,
+}
+
 struct Buffers {
     uniform: wgpu::Buffer,
     positions: wgpu::Buffer,
@@ -351,33 +474,46 @@ struct Buffers {
     near: wgpu::Buffer,
     /// Velocities in the order of the grid.
     speeds: wgpu::Buffer,
+    /// If the rules use them.
+    ties: Option<Ties>,
+}
+
+struct Ties {
+    /// Where each particle is now in the order of the grid.
+    places: wgpu::Buffer,
+    /// Masses and bonds.
+    ties: wgpu::Buffer,
 }
 
 impl Buffers {
-    /// Bind groups for `gather`, `interact` and `drift`.
     fn bind<R: Rules>(
         &self,
         gpu: &GpuContext,
-        pipelines: &[wgpu::ComputePipeline],
+        entry: Entry,
+        pipeline: &wgpu::ComputePipeline,
         grid: &Grid<R::Dim>,
-    ) -> Vec<wgpu::BindGroup> {
-        let (space, starts, order) = ((0, grid.params()), (6, grid.starts()), (5, grid.order()));
+    ) -> wgpu::BindGroup {
+        let space = (0, grid.params());
         let rules = (1, &self.uniform);
         let state = [(2, &self.positions), (3, &self.velocities)];
         let copies = [(4, &self.labels), (7, &self.near)];
         let speeds = (8, &self.speeds);
-        let mut entries = [
-            [&state[..], &copies, &[order, speeds]].concat(),
-            [&state[..], &copies, &[space, rules, starts]].concat(),
-            [&state[..], &[space, rules]].concat(),
-        ];
-        if R::FEELS_SPEED {
-            entries[1].push(speeds);
-        }
-        pipelines
-            .iter()
-            .zip(entries)
-            .map(|(pipeline, entries)| gpu.bind_group(pipeline, &entries))
-            .collect()
+        let places = self.ties.as_ref().map(|ties| (9, &ties.places));
+        let entries = match entry {
+            Entry::Drift => [&state[..], &[space, rules]].concat(),
+            Entry::Gather => [&state[..], &copies, &[(5, grid.order()), speeds]].concat(),
+            Entry::Place => [(7, &self.near)].into_iter().chain(places).collect(),
+            Entry::Interact => {
+                let mut entries =
+                    [&state[..], &copies, &[space, rules, (6, grid.starts())]].concat();
+                if R::FEELS_SPEED {
+                    entries.push(speeds);
+                }
+                entries.extend(places);
+                entries.extend(self.ties.as_ref().map(|ties| (10, &ties.ties)));
+                entries
+            }
+        };
+        gpu.bind_group(pipeline, &entries)
     }
 }

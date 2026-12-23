@@ -8,6 +8,7 @@
 //! * [`Vicsek`]: the simplest model of such a flock, which physicists study because it has a phase
 //!   transition.
 //! * [`Lenia`]: particles that gather into something like living cells.
+//! * [`Springs`]: particles tied to each other, for jelly, cloth, ropes and nets.
 //!
 //! Each of them says how much it has to do with the real world.
 //!
@@ -20,7 +21,7 @@
 //! };
 //!
 //! // Or `GpuContext::from_wgpu`, with a device that has at least
-//! // `required_limits::<D2>(1000)`.
+//! // `required_limits::<D2>(1000, 0)`.
 //! let gpu = GpuContext::new_headless(true)?;
 //!
 //! let mut rng = Rng::new(42, 0);
@@ -51,6 +52,8 @@ mod flock;
 mod lenia;
 mod life;
 mod particles;
+mod springs;
+mod start;
 mod vicsek;
 
 pub use ferron_core::{D2, D3, Dim};
@@ -59,5 +62,7 @@ pub use ferron_grid::{GridError, GridSettings};
 pub use flock::Flock;
 pub use lenia::Lenia;
 pub use life::{Attraction, MAX_SPECIES, ParticleLife};
-pub use particles::{ParticleError, Particles, Rules, Start, required_limits};
+pub use particles::{ParticleError, Particles, Rules, required_limits};
+pub use springs::{Pull, Springs};
+pub use start::{Bond, Start};
 pub use vicsek::{Noise, Vicsek};
