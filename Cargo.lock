@@ -762,11 +762,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "ferron-core"
+version = "0.8.1"
+dependencies = [
+ "bytemuck",
+ "glam",
+]
+
+[[package]]
 name = "ferron-gpu"
 version = "0.8.1"
 dependencies = [
  "bytemuck",
+ "ferron-core",
  "log",
+ "thiserror 2.0.21",
+ "wgpu",
+]
+
+[[package]]
+name = "ferron-grid"
+version = "0.8.1"
+dependencies = [
+ "bytemuck",
+ "ferron-core",
+ "ferron-gpu",
+ "libm",
  "thiserror 2.0.21",
  "wgpu",
 ]
@@ -932,6 +953,7 @@ version = "0.34.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "627003914c6057c9c8f0832ee4f870b5a4f599d0cfa83f4072675114860cd0ff"
 dependencies = [
+ "bytemuck",
  "libm",
 ]
 

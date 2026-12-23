@@ -5,12 +5,18 @@
 
 mod context;
 mod error;
+mod prefix_sum;
 mod readback;
+mod shader;
+mod sort;
 mod timers;
 
 pub use wgpu;
 
 pub use context::{GpuContext, block_on};
 pub use error::GpuError;
+pub use prefix_sum::PrefixSum;
 pub use readback::{read_buffer, read_mapped, read_rgba8_texture};
+pub use shader::prelude;
+pub use sort::{CountingSort, RadixSort};
 pub use timers::GpuTimers;
