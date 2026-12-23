@@ -2,11 +2,11 @@
 
 use bytemuck::{Pod, Zeroable};
 use ferron_core::Dim;
-use ferron_gpu::GpuError;
+use ferron_gpu::{CountingSort, GpuError};
 use thiserror::Error;
 
 /// Most cells in a grid. A box that needs more gets wider cells instead.
-const MAX_CELLS: u64 = 1 << 22;
+const MAX_CELLS: u32 = 1 << 22;
 
 /// How far apart the cells of two particles can seem because of rounding, as a fraction of the box.
 ///
@@ -60,7 +60,7 @@ pub enum GridError {
         radius: f32,
     },
     /// There are no particles, or too many.
-    #[error("{0} particles, but a grid holds 1 to {max}", max = crate::grid::MAX_PARTICLES)]
+    #[error("{0} particles, but a grid holds 1 to {max}", max = CountingSort::MAX_LEN)]
     Particles(u32),
     /// The device can't do it.
     #[error(transparent)]
@@ -74,7 +74,7 @@ pub(crate) struct GridParams {
     lower: [f32; 4],
     size: [f32; 4],
     scale: [f32; 4],
-    pub(crate) cells: [u32; 4],
+    cells: [u32; 4],
     wrap: [u32; 4],
 }
 
@@ -113,7 +113,7 @@ impl<D: Dim> GridSettings<D> {
             params.cells[axis] = (fit as u32).max(if wrap { 3 } else { 1 });
             params.wrap[axis] = u32::from(wrap);
         }
-        while params.cell_count() > MAX_CELLS {
+        while params.cells_wanted() > u64::from(MAX_CELLS) {
             // Halving the longest axis of more than 2^22 cells leaves far more than 3.
             if let Some(longest) = params.cells.iter_mut().max() {
                 *longest /= 2;
@@ -127,9 +127,14 @@ impl<D: Dim> GridSettings<D> {
 }
 
 impl GridParams {
-    /// The number of cells in the grid.
-    pub(crate) fn cell_count(&self) -> u64 {
+    /// The number of cells before it is brought below [`MAX_CELLS`]: at most 2^57.
+    fn cells_wanted(&self) -> u64 {
         self.cells.iter().map(|n| u64::from(*n)).product()
+    }
+
+    /// The number of cells, at most [`MAX_CELLS`].
+    pub(crate) fn cell_count(&self) -> u32 {
+        self.cells.iter().product()
     }
 }
 

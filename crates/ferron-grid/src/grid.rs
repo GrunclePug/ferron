@@ -6,10 +6,8 @@ use ferron_core::Dim;
 use ferron_gpu::{CountingSort, GpuContext, prelude};
 use wgpu::util::DeviceExt as _;
 
+use crate::layout::GridParams;
 use crate::{GridError, GridSettings};
-
-/// Most particles in a grid: 256 for each of the 65,535 workgroups a dispatch can have.
-pub(crate) const MAX_PARTICLES: u32 = 256 * 65_535;
 
 /// Functions for walking a grid from another shader. Put [`prelude`] and then this in front of
 /// it, and bind [`Grid::params`] as `var<uniform> grid: GridParams`.
@@ -50,27 +48,33 @@ impl<D: Dim> Grid<D> {
         settings: &GridSettings<D>,
         count: u32,
     ) -> Result<Self, GridError> {
-        let params = settings.params()?;
-        if !(1..=MAX_PARTICLES).contains(&count) {
-            return Err(GridError::Particles(count));
-        }
-        gpu.require_limits(&required_limits::<D>(count))?;
+        let params = check(gpu, settings, count)?;
         let source = [&prelude::<D>(), WGSL, include_str!("shaders/assign.wgsl")].concat();
-        // A grid has at most 2^22 cells.
-        let cells = params.cell_count() as u32;
         Ok(Self {
             count,
-            params: gpu
-                .device
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("grid-params"),
-                    contents: bytemuck::bytes_of(&params),
-                    usage: wgpu::BufferUsages::UNIFORM,
-                }),
-            sort: CountingSort::new(gpu, count, cells),
+            params: params_buffer(gpu, &params),
+            sort: CountingSort::new(gpu, count, params.cell_count()),
             assign: gpu.compute_pipeline(&source, "assign_cells"),
             dim: PhantomData,
         })
+    }
+
+    /// Change the settings or the number of particles, which is much faster than starting over.
+    /// All buffers are new afterwards, so bind them again. Work that is already recorded keeps
+    /// using the old ones.
+    ///
+    /// Fails like [`Grid::new`], and changes nothing then.
+    pub fn resize(
+        &mut self,
+        gpu: &GpuContext,
+        settings: &GridSettings<D>,
+        count: u32,
+    ) -> Result<(), GridError> {
+        let params = check(gpu, settings, count)?;
+        self.count = count;
+        self.params = params_buffer(gpu, &params);
+        self.sort.resize(gpu, count, params.cell_count());
+        Ok(())
     }
 
     /// Record the sorting of `positions`, which holds `D::AXES` packed `f32` for each particle
@@ -101,11 +105,6 @@ impl<D: Dim> Grid<D> {
         &self.params
     }
 
-    /// The cell of each particle, for the comparison of sorts.
-    pub fn keys(&self) -> &wgpu::Buffer {
-        self.sort.keys()
-    }
-
     /// One `u32` for each cell and one more: where the cell begins in [`Grid::order`]. It ends
     /// where the next one begins.
     pub fn starts(&self) -> &wgpu::Buffer {
@@ -117,4 +116,26 @@ impl<D: Dim> Grid<D> {
     pub fn order(&self) -> &wgpu::Buffer {
         self.sort.order()
     }
+}
+
+fn check<D: Dim>(
+    gpu: &GpuContext,
+    settings: &GridSettings<D>,
+    count: u32,
+) -> Result<GridParams, GridError> {
+    let params = settings.params()?;
+    if !(1..=CountingSort::MAX_LEN).contains(&count) {
+        return Err(GridError::Particles(count));
+    }
+    gpu.require_limits(&required_limits::<D>(count))?;
+    Ok(params)
+}
+
+fn params_buffer(gpu: &GpuContext, params: &GridParams) -> wgpu::Buffer {
+    gpu.device
+        .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("grid-params"),
+            contents: bytemuck::bytes_of(params),
+            usage: wgpu::BufferUsages::UNIFORM,
+        })
 }

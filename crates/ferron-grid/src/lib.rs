@@ -20,6 +20,29 @@
 //! }
 //! ```
 //!
+//! The grid itself is recorded into the encoder of the program:
+//!
+//! ```no_run
+//! use ferron_core::glam::Vec2;
+//! use ferron_grid::{D2, Grid, GridError, GridSettings};
+//!
+//! # fn step(
+//! #     gpu: &ferron_gpu::GpuContext,
+//! #     encoder: &mut wgpu::CommandEncoder,
+//! #     positions: &wgpu::Buffer,
+//! # ) -> Result<(), GridError> {
+//! let settings = GridSettings::<D2> {
+//!     lower: Vec2::ZERO,
+//!     size: Vec2::new(200.0, 100.0),
+//!     wrap: [true, false],
+//!     radius: 1.5,
+//! };
+//! let grid = Grid::new(gpu, &settings, 100_000)?;
+//! grid.encode(gpu, encoder, positions);
+//! # Ok(())
+//! # }
+//! ```
+//!
 //! Two runs with the same input give the same order, whatever the GPU's threads do.
 
 mod grid;
