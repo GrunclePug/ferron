@@ -102,45 +102,45 @@ lavapipe (Mesa 26.3.2) on a Ryzen 9 5950X, with `ARGS=--software`:
 
 One step of `ferron-bodies` of 1/60 s, once things have fallen for two seconds. Nothing is allowed to sleep. A pyramid is one wall of boxes. A pile is made of boxes, balls and capsules between walls. Chains have ten links each, held by joints, and the table counts links. Blocks of jelly have 100 particles in 2D and 125 in 3D, and the table counts blocks.
 
-`make bodies-bench`, 23 December 2026, version 0.13.0, on a Ryzen 9 5950X (16 cores, 32 threads), while another program used four to five of the cores:
+`make bodies-bench`, 23 December 2026, version 0.14.0, on a Ryzen 9 5950X (16 cores, 32 threads). Each number is the median of three runs. Three quarters of them differ by less than 20% between runs. The shortest steps vary most, by up to 79%:
 
 | Scene |  | Things | 1 thread (ms) | 4 threads (ms) | 8 threads (ms) | 16 threads (ms) | 32 threads (ms) |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Pyramid | 2D | 1,035 | 0.72 | 0.57 | 0.62 | 0.69 | 1.27 |
-| Pyramid | 2D | 10,011 | 14.01 | 6.12 | 5.05 | 5.18 | 6.87 |
-| Pile | 2D | 1,000 | 0.67 | 0.53 | 0.54 | 0.72 | 1.35 |
-| Pile | 2D | 10,000 | 16.02 | 7.04 | 5.49 | 5.52 | 7.10 |
-| Chains | 2D | 1,000 | 1.54 | 0.96 | 1.19 | 1.43 | 2.41 |
-| Chains | 2D | 10,000 | 50.05 | 19.58 | 19.15 | 17.09 | 20.01 |
-| Jelly | 2D | 10 | 1.32 | 0.86 | 1.40 | 1.81 | 2.66 |
-| Jelly | 2D | 100 | 19.61 | 7.69 | 7.09 | 7.88 | 13.93 |
-| Pyramid | 3D | 1,035 | 2.02 | 1.10 | 0.89 | 0.93 | 1.49 |
-| Pyramid | 3D | 10,011 | 35.73 | 13.04 | 10.50 | 9.79 | 12.85 |
-| Pile | 3D | 1,000 | 2.68 | 1.41 | 1.24 | 1.51 | 2.13 |
-| Pile | 3D | 10,000 | 58.18 | 18.01 | 13.90 | 12.40 | 16.85 |
-| Chains | 3D | 1,000 | 3.76 | 1.89 | 1.79 | 2.08 | 2.94 |
-| Chains | 3D | 10,000 | 60.74 | 23.39 | 18.85 | 18.57 | 23.00 |
-| Jelly | 3D | 10 | 1.21 | 1.33 | 2.55 | 3.21 | 3.44 |
-| Jelly | 3D | 100 | 97.37 | 36.35 | 28.60 | 28.39 | 40.83 |
+| Pyramid | 2D | 1,035 | 0.66 | 0.61 | 0.48 | 0.56 | 0.90 |
+| Pyramid | 2D | 10,011 | 15.46 | 4.30 | 3.75 | 3.71 | 4.10 |
+| Pile | 2D | 1,000 | 0.57 | 0.58 | 0.59 | 0.63 | 0.92 |
+| Pile | 2D | 10,000 | 11.96 | 4.33 | 3.71 | 3.94 | 4.67 |
+| Chains | 2D | 1,000 | 1.23 | 1.05 | 0.82 | 1.22 | 1.68 |
+| Chains | 2D | 10,000 | 35.26 | 15.27 | 14.13 | 13.69 | 14.25 |
+| Jelly | 2D | 10 | 1.22 | 0.76 | 0.82 | 1.61 | 2.23 |
+| Jelly | 2D | 100 | 16.80 | 5.76 | 4.79 | 6.21 | 8.33 |
+| Pyramid | 3D | 1,035 | 1.61 | 1.00 | 0.82 | 0.86 | 1.06 |
+| Pyramid | 3D | 10,011 | 25.32 | 9.94 | 7.85 | 7.01 | 7.94 |
+| Pile | 3D | 1,000 | 1.96 | 1.15 | 1.15 | 1.28 | 1.68 |
+| Pile | 3D | 10,000 | 36.16 | 13.06 | 10.10 | 9.93 | 11.30 |
+| Chains | 3D | 1,000 | 3.00 | 1.60 | 1.65 | 1.87 | 2.13 |
+| Chains | 3D | 10,000 | 41.24 | 18.66 | 16.96 | 17.63 | 28.17 |
+| Jelly | 3D | 10 | 1.08 | 1.76 | 1.71 | 2.93 | 3.10 |
+| Jelly | 3D | 100 | 78.51 | 30.12 | 25.35 | 26.54 | 34.34 |
 
-More than 8 threads rarely help, and Rapier's default, one for each of the 32, is slower than 8 in all of these scenes. The studio takes 8 at most. Results are the same with any number.
+More than 8 threads rarely help, and Rapier's default, one for each of the 32, is never faster than 8 here. The studio takes 8 at most. Results are the same with any number.
 
-The same command also compares the 8 threads with the GPU, an RTX 4080, in its repeatable mode and with our passes for free spin and for lost contacts. The time ends when the GPU is done. Version 0.14.0, while a game used the same processor and GPU:
+The same command also compares the 8 threads with the GPU, an RTX 4080, in its repeatable mode and with our passes for free spin and for lost contacts. The time ends when the GPU is done. These are also medians of three runs:
 
 | Scene |  | Things | 8 threads (ms) | GPU (ms) |
 | --- | --- | --- | --- | --- |
-| Pyramid | 2D | 1,035 | 0.30 | 7.29 |
-| Pyramid | 2D | 10,011 | 4.87 | 7.55 |
-| Pyramid | 2D | 50,086 | 32.76 | 9.13 |
-| Pile | 2D | 1,000 | 0.59 | 7.90 |
-| Pile | 2D | 10,000 | 3.65 | 9.08 |
-| Pile | 2D | 50,000 | 16.62 | 9.26 |
-| Pyramid | 3D | 1,035 | 0.73 | 9.98 |
-| Pyramid | 3D | 10,011 | 10.04 | 10.07 |
-| Pyramid | 3D | 50,086 | 87.30 | 12.12 |
-| Pile | 3D | 1,000 | 1.13 | 10.41 |
-| Pile | 3D | 10,000 | 14.34 | 10.13 |
-| Pile | 3D | 50,000 | 132.36 | 12.22 |
+| Pyramid | 2D | 1,035 | 0.31 | 5.57 |
+| Pyramid | 2D | 10,011 | 2.85 | 5.70 |
+| Pyramid | 2D | 50,086 | 27.39 | 6.40 |
+| Pile | 2D | 1,000 | 0.36 | 6.46 |
+| Pile | 2D | 10,000 | 2.26 | 7.79 |
+| Pile | 2D | 50,000 | 13.23 | 6.63 |
+| Pyramid | 3D | 1,035 | 0.68 | 6.96 |
+| Pyramid | 3D | 10,011 | 7.85 | 8.15 |
+| Pyramid | 3D | 50,086 | 69.43 | 8.44 |
+| Pile | 3D | 1,000 | 0.85 | 7.38 |
+| Pile | 3D | 10,000 | 12.35 | 8.65 |
+| Pile | 3D | 50,000 | 107.44 | 8.82 |
 
 On the GPU the number of things hardly matters up to 50,000, because a step is made of many small passes, and there are as many of them for a small scene.
 
