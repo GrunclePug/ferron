@@ -135,6 +135,7 @@ impl<D: Dim> Rules for ParticleLife<D> {
 impl<D: Dim> Sealed for ParticleLife<D> {
     const SHADER: &'static str = include_str!("shaders/life.wgsl");
     const DRIFTS: bool = true;
+    const FEELS_SPEED: bool = true;
     const NOISY: bool = false;
 
     fn check(&self, highest: u32) -> Result<(), ParticleError> {

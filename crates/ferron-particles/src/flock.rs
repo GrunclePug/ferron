@@ -73,6 +73,7 @@ impl<D: Dim> Rules for Flock<D> {
 impl<D: Dim> Sealed for Flock<D> {
     const SHADER: &'static str = include_str!("shaders/flock.wgsl");
     const DRIFTS: bool = true;
+    const FEELS_SPEED: bool = true;
     const NOISY: bool = false;
 
     fn check(&self, _highest: u32) -> Result<(), ParticleError> {

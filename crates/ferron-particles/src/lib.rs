@@ -7,6 +7,7 @@
 //! * [`Flock`]: birds or fish that stay together, keep their distance and go the same way.
 //! * [`Vicsek`]: the simplest model of such a flock, which physicists study because it has a phase
 //!   transition.
+//! * [`Lenia`]: particles that gather into something like living cells.
 //!
 //! Each of them says how much it has to do with the real world.
 //!
@@ -47,6 +48,7 @@
 //! ```
 
 mod flock;
+mod lenia;
 mod life;
 mod particles;
 mod vicsek;
@@ -55,6 +57,7 @@ pub use ferron_core::{D2, D3, Dim};
 pub use ferron_grid::{GridError, GridSettings};
 
 pub use flock::Flock;
+pub use lenia::Lenia;
 pub use life::{Attraction, MAX_SPECIES, ParticleLife};
 pub use particles::{ParticleError, Particles, Rules, Start, required_limits};
 pub use vicsek::{Noise, Vicsek};

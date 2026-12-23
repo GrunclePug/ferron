@@ -2,5 +2,6 @@
 
 mod common;
 mod flock;
+mod lenia;
 mod life;
 mod vicsek;

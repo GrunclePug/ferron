@@ -12,8 +12,8 @@ use wgpu::util::DeviceExt as _;
 const MAX_LABEL: u32 = 256;
 
 /// What particles do to each other: [`ParticleLife`](crate::ParticleLife),
-/// [`Flock`](crate::Flock) or [`Vicsek`](crate::Vicsek). There can't be others outside this
-/// crate.
+/// [`Flock`](crate::Flock), [`Vicsek`](crate::Vicsek) or [`Lenia`](crate::Lenia). There can't be
+/// others outside this crate.
 pub trait Rules: Clone + Debug + PartialEq + Sealed {
     /// Whether the particles move on a plane or in space.
     type Dim: Dim;
@@ -29,6 +29,8 @@ pub trait Sealed {
     const SHADER: &'static str;
     /// Whether the WGSL also has the function `drift`, which moves them before that.
     const DRIFTS: bool;
+    /// Whether `interact` looks at the velocities.
+    const FEELS_SPEED: bool;
     /// Whether the uniform depends on the step.
     const NOISY: bool;
 
@@ -254,7 +256,7 @@ impl<R: Rules> Particles<R> {
             .map(|entry| gpu.compute_pipeline(&source, entry))
             .collect();
         Ok(Self {
-            groups: buffers.bind(gpu, &pipelines, &grid),
+            groups: buffers.bind::<R>(gpu, &pipelines, &grid),
             rules,
             highest,
             count,
@@ -278,7 +280,7 @@ impl<R: Rules> Particles<R> {
         rules.check(self.highest)?;
         if rules.grid() != self.rules.grid() {
             self.grid.resize(gpu, rules.grid(), self.count)?;
-            self.groups = self.buffers.bind(gpu, &self.pipelines, &self.grid);
+            self.groups = self.buffers.bind::<R>(gpu, &self.pipelines, &self.grid);
         }
         self.rules = rules;
         Ok(())
@@ -353,21 +355,25 @@ struct Buffers {
 
 impl Buffers {
     /// Bind groups for `gather`, `interact` and `drift`.
-    fn bind<D: Dim>(
+    fn bind<R: Rules>(
         &self,
         gpu: &GpuContext,
         pipelines: &[wgpu::ComputePipeline],
-        grid: &Grid<D>,
+        grid: &Grid<R::Dim>,
     ) -> Vec<wgpu::BindGroup> {
         let (space, starts, order) = ((0, grid.params()), (6, grid.starts()), (5, grid.order()));
         let rules = (1, &self.uniform);
         let state = [(2, &self.positions), (3, &self.velocities)];
-        let copies = [(4, &self.labels), (7, &self.near), (8, &self.speeds)];
-        let entries = [
-            [&state[..], &copies, &[order]].concat(),
+        let copies = [(4, &self.labels), (7, &self.near)];
+        let speeds = (8, &self.speeds);
+        let mut entries = [
+            [&state[..], &copies, &[order, speeds]].concat(),
             [&state[..], &copies, &[space, rules, starts]].concat(),
             [&state[..], &[space, rules]].concat(),
         ];
+        if R::FEELS_SPEED {
+            entries[1].push(speeds);
+        }
         pipelines
             .iter()
             .zip(entries)
