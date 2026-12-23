@@ -6,43 +6,45 @@ Measured on our own machines, with the command that produced each table. Times a
 
 Building a grid with `ferron-grid`, and then searching it: for every particle, count the neighbours within the radius. The search stands in for the forces of a simulation, which do at least as much work for each pair. The box has one cell for each 4 particles, and the particles crowd together in part of it until each cell they fill holds the number shown.
 
-`make grid-bench`, 23 December 2026, version 0.9.0.
+`make grid-bench`, 23 December 2026, version 0.10.0.
 
 NVIDIA GeForce RTX 4080, driver 620.85.02:
 
 |  | Particles | In each cell | Build (ms) | Search (ms) |
 | --- | --- | --- | --- | --- |
-| 2D | 1,000,000 | 2 | 0.064 | 0.175 |
-| 3D | 1,000,000 | 2 | 0.061 | 0.515 |
-| 2D | 1,000,000 | 8 | 0.067 | 0.286 |
-| 3D | 1,000,000 | 8 | 0.066 | 0.897 |
-| 2D | 1,000,000 | 32 | 0.104 | 0.670 |
-| 3D | 1,000,000 | 34 | 0.099 | 2.352 |
-| 2D | 1,000,000 | 129 | 0.175 | 2.220 |
-| 3D | 1,000,000 | 125 | 0.168 | 7.376 |
-| 2D | 1,000,000 | 977 | 0.835 | 13.883 |
-| 3D | 1,000,000 | 1,000 | 0.852 | 46.309 |
-| 2D | 100,000 | 100,000 | 10.853 | 22.857 |
-| 3D | 100,000 | 100,000 | 10.843 | 28.677 |
+| 2D | 1,000,000 | 2 | 0.058 | 0.125 |
+| 3D | 1,000,000 | 2 | 0.056 | 0.300 |
+| 2D | 1,000,000 | 8 | 0.061 | 0.204 |
+| 3D | 1,000,000 | 8 | 0.060 | 0.580 |
+| 2D | 1,000,000 | 32 | 0.093 | 0.514 |
+| 3D | 1,000,000 | 34 | 0.088 | 1.703 |
+| 2D | 1,000,000 | 129 | 0.155 | 1.755 |
+| 3D | 1,000,000 | 125 | 0.149 | 5.606 |
+| 2D | 1,000,000 | 977 | 0.837 | 12.718 |
+| 3D | 1,000,000 | 1,000 | 0.854 | 41.223 |
+| 2D | 100,000 | 100,000 | 10.850 | 21.165 |
+| 3D | 100,000 | 100,000 | 10.855 | 25.429 |
 
 lavapipe (Mesa 26.3.2) on a Ryzen 9 5950X, with `ARGS=--software`:
 
 |  | Particles | In each cell | Build (ms) | Search (ms) |
 | --- | --- | --- | --- | --- |
-| 2D | 100,000 | 2 | 0.697 | 3.010 |
-| 3D | 100,000 | 2 | 0.637 | 7.559 |
-| 2D | 100,000 | 8 | 0.623 | 5.099 |
-| 3D | 100,000 | 8 | 0.625 | 13.423 |
-| 2D | 100,000 | 32 | 0.864 | 12.670 |
-| 3D | 100,000 | 30 | 0.846 | 29.439 |
-| 2D | 10,000 | 10,000 | 11.367 | 30.855 |
-| 3D | 10,000 | 10,000 | 11.331 | 38.862 |
+| 2D | 100,000 | 2 | 0.608 | 1.658 |
+| 3D | 100,000 | 2 | 0.624 | 4.391 |
+| 2D | 100,000 | 8 | 0.611 | 3.463 |
+| 3D | 100,000 | 8 | 0.630 | 8.855 |
+| 2D | 100,000 | 32 | 0.866 | 9.105 |
+| 3D | 100,000 | 30 | 0.850 | 22.524 |
+| 2D | 10,000 | 10,000 | 11.446 | 25.291 |
+| 3D | 10,000 | 10,000 | 11.394 | 32.960 |
+
+Neighbouring cells along x are next to each other in memory, so the search walks them as one range instead of three. In version 0.9.0, which took them one by one, the search took 8% to 72% longer on the RTX 4080, and up to 82% longer on lavapipe.
 
 ## Counting sort against radix sort
 
 Why `ferron-grid` uses a counting sort. Both sorts were stable and gave the same buffers. The radix sort took 8 bits at a time, which was as fast as 4 bits or faster in most cases. The last column compares building and searching together: below zero, the counting sort is faster. Its time includes finding the cell of each particle, which the radix sort was given for free.
 
-The radix sort is gone since. The commit "feat: sort particles into a grid, with two sorts to compare" has both: `cargo run --release -p ferron-grid --example build_and_search`, 23 December 2026, on the RTX 4080:
+The radix sort is gone since, and the search has become faster. The commit "feat: sort particles into a grid, with two sorts to compare" has both: `cargo run --release -p ferron-grid --example build_and_search`, 23 December 2026, on the RTX 4080:
 
 |  | Particles | In each cell | Counting (ms) | Radix (ms) | Search (ms) | Difference |
 | --- | --- | --- | --- | --- | --- | --- |

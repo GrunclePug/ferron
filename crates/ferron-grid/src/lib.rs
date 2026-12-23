@@ -10,10 +10,9 @@
 //!
 //! ```wgsl
 //! let home = grid_coord(grid, p);
-//! for (var k = 0u; k < NEIGHBOURS; k++) {
-//!     let cell = grid_neighbour(grid, home, k);
-//!     if cell == NO_CELL { continue; }
-//!     for (var j = starts[cell]; j < starts[cell + 1u]; j++) {
+//! for (var k = 0u; k < RANGES; k++) {
+//!     let cells = grid_range(grid, home, k);
+//!     for (var j = starts[cells.first]; j < starts[cells.end]; j++) {
 //!         let offset = grid_offset(grid, p, position_of(order[j]));
 //!         if dot(offset, offset) < radius * radius { /* a neighbour, or p itself */ }
 //!     }

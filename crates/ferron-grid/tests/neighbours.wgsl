@@ -34,12 +34,9 @@ fn search(@builtin(global_invocation_id) id: vec3<u32>) {
     let home = grid_coord(grid, p);
     var count = 0u;
     var sum = 0u;
-    for (var k = 0u; k < NEIGHBOURS; k++) {
-        let cell = grid_neighbour(grid, home, k);
-        if cell == NO_CELL {
-            continue;
-        }
-        for (var i = starts[cell]; i < starts[cell + 1u]; i++) {
+    for (var k = 0u; k < RANGES; k++) {
+        let cells = grid_range(grid, home, k);
+        for (var i = starts[cells.first]; i < starts[cells.end]; i++) {
             let offset = grid_offset(grid, p, position(i));
             if dot(offset, offset) < RADIUS * RADIUS && i != id.x {
                 count += 1u;
