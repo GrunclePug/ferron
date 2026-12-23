@@ -3,14 +3,14 @@
 use ferron_core::Rng;
 use ferron_gpu::{GpuContext, GpuError, block_on, read_buffer};
 use ferron_particles::{
-    Attraction, D3, GridError, GridSettings, ParticleError, ParticleLife, ParticleLifeSettings,
-    Start,
+    Attraction, D3, GridError, GridSettings, ParticleError, ParticleLife, Particles, Start,
+    required_limits,
 };
 
 const COUNT: u32 = 2000;
 
-fn end_state(gpu: &GpuContext, settings: &ParticleLifeSettings<D3>, start: &Start<D3>) -> Vec<f32> {
-    let life = ParticleLife::new(gpu, settings.clone(), start).expect("the device is enough");
+fn end_state(gpu: &GpuContext, settings: &ParticleLife<D3>, start: &Start<D3>) -> Vec<f32> {
+    let mut life = Particles::new(gpu, settings.clone(), start).expect("the device is enough");
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
     life.encode(gpu, &mut encoder, 10);
     gpu.queue.submit(Some(encoder.finish()));
@@ -30,11 +30,11 @@ fn runs_on_a_device_with_only_the_published_limits() {
     let wrap = |(device, queue)| {
         GpuContext::from_wgpu(own.instance.clone(), own.adapter.clone(), device, queue)
     };
-    let host = wrap(request(ParticleLife::<D3>::required_limits(COUNT)));
+    let host = wrap(request(required_limits::<D3>(COUNT)));
     assert!(host.device.features().is_empty());
 
     let mut rng = Rng::new(6, 0);
-    let settings = ParticleLifeSettings::<D3> {
+    let settings = ParticleLife::<D3> {
         grid: GridSettings {
             lower: [0.0; 3].into(),
             size: [6.0; 3].into(),
@@ -47,7 +47,7 @@ fn runs_on_a_device_with_only_the_published_limits() {
         half_life: 0.04,
         time_step: 0.02,
     };
-    let start = Start::scattered(&settings, COUNT, &mut rng);
+    let start = Start::scattered(&settings.grid, COUNT, 4, &mut rng);
     assert!(
         end_state(&host, &settings, &start) == end_state(&own, &settings, &start),
         "the device matters"
@@ -56,7 +56,7 @@ fn runs_on_a_device_with_only_the_published_limits() {
     // Less than that is an error.
     let small = wrap(request(wgpu::Limits::downlevel_defaults()));
     assert!(matches!(
-        ParticleLife::new(&small, settings, &start),
+        Particles::new(&small, settings, &start),
         Err(ParticleError::Grid(GridError::Gpu(GpuError::Unsupported(
             _
         ))))
