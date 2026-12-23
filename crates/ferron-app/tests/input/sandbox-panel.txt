@@ -1,0 +1,17 @@
+# Clicks in the panel change the scene and never reach the canvas behind it.
+# Add a beam, then delete the first emitter.
+2 cursor 369 257
+3 press left
+4 release left
+5 dump
+6 cursor 580 292
+7 press left
+8 release left
+9 dump
+
+# Open a preset, then scroll the panel, which must not zoom the canvas.
+10 cursor 550 124
+11 press left
+12 release left
+13 dump
+14 scroll -3

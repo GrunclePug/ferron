@@ -212,7 +212,7 @@ Each stage is finished, tested, benchmarked and usable in the studio before the 
    * The solar system and planet images move to `ferron-space`. Today `PhotonScene` and `SolarSystem` depend on each other, and the pipeline asks which scene it is drawing. Afterwards the pipeline takes a plain description of a frame, and every place that asked becomes a field: view, emitters, surfaces, black hole, brightness, step size, photon budget and splat spacing.
    * Images are a set that the program uploads once, when it creates the pipeline. Surfaces refer to them by number. The sandbox gets its planet images the same way, from the program.
    * Rendered images must stay identical on the same machine.
-3. **Open up the studio.** Black hole, space and sandbox become separate modules behind one small trait inside `ferron-app`, with input, stepping, drawing, controls and state dump. Adding a simulation means adding a module and one line to a list. Images can't catch broken input, so the headless studio first learns to play back a script of keys, drags and scrolls. The state dumps from each script must match before and after.
+3. **Open up the studio.** Black hole, space and sandbox become separate modules behind one small trait inside `ferron-app`, with input, stepping, drawing, controls and state dump. Adding a simulation means adding a module and one line to a list. Images can't catch broken input, so `make test` also plays scripts of keys, clicks, drags and scrolls into the headless studio. The state dumps from each script must match before and after.
 4. **Grid.** `ferron-core` with the 2D and 3D types, then shader assembly, prefix sum and sort in `ferron-gpu`, then `ferron-grid` with its CPU reference and benchmarks.
 
 ## Sources

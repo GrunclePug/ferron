@@ -1,0 +1,30 @@
+# Pan from empty space, then zoom.
+2 cursor 60 220
+2 press left
+3 cursor 80 200
+4 cursor 100 210
+4 release left
+4 dump
+5 scroll 2
+5 dump
+
+# Focus a planet by clicking it, after going back to where it was.
+6 key KeyR
+7 dump
+8 cursor 131 324
+8 press left
+8 release left
+9 dump
+
+# Time warp and pause.
+10 key BracketRight
+10 key BracketRight
+11 dump
+12 key KeyP
+14 dump
+15 key BracketLeft
+15 key KeyP
+15 key Equal
+16 key KeyM
+17 key Space
+18 dump

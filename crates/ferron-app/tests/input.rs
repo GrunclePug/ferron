@@ -1,0 +1,97 @@
+//! Scripted input: plays keys, clicks, drags and scrolls into the headless Studio and
+//! compares the state dumps with the ones in `tests/input/`. `make golden` rewrites them.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::thread;
+
+/// Script name, the arguments that open the Studio, and how many frames to run.
+const SCRIPTS: [(&str, &str, u32); 6] = [
+    ("kerr", "view", 17),
+    ("modes", "view", 21),
+    ("sandbox", "photons view --scene sandbox", 21),
+    ("sandbox-panel", "photons view --scene sandbox", 17),
+    ("space", "photons view --scene solar-system", 19),
+    ("space-guests", "photons view --scene solar-system", 20),
+];
+
+/// Run a script and return the state it ends in, without the version lines.
+fn play(dir: &Path, name: &str, args: &str, frames: u32) -> String {
+    let out_dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("input")
+        .join(name);
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_ferron"));
+    cmd.arg("--software")
+        .args(args.split_whitespace())
+        .args(["--width", "640", "--height", "400"])
+        .args(["--frames", &frames.to_string()])
+        .arg("--input")
+        .arg(dir.join(format!("{name}.txt")))
+        .arg("--headless")
+        .arg(&out_dir);
+    if args.contains("photons") {
+        cmd.args(["--photons", "1000"]);
+    }
+    let out = cmd.output().expect("spawn ferron");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        out.status.success(),
+        "{name} failed: {}\n{stderr}",
+        out.status
+    );
+    std::fs::read_to_string(out_dir.join("studio-state.txt"))
+        .expect("read state dump")
+        .lines()
+        .filter(|line| !line.starts_with("ferron "))
+        .map(|line| format!("{line}\n"))
+        .collect()
+}
+
+/// The first line that differs, with the frame it belongs to.
+fn first_difference(actual: &str, expected: &str) -> Option<String> {
+    let mut frame = "";
+    let (mut a, mut e) = (actual.lines(), expected.lines());
+    loop {
+        match (a.next(), e.next()) {
+            (None, None) => return None,
+            (a, e) if a == e => {
+                frame = a.filter(|l| l.starts_with("frames: ")).unwrap_or(frame);
+            }
+            (a, e) => {
+                return Some(format!(
+                    "after {frame}\n  expected {}\n  got      {}",
+                    e.unwrap_or("the end"),
+                    a.unwrap_or("the end")
+                ));
+            }
+        }
+    }
+}
+
+#[test]
+fn scripts_end_in_the_recorded_state() {
+    let bless = std::env::var_os("FERRON_BLESS").is_some();
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/input");
+    let failures: Vec<String> = thread::scope(|s| {
+        let runs: Vec<_> = SCRIPTS
+            .iter()
+            .map(|&(name, args, frames)| {
+                let dir = &dir;
+                s.spawn(move || {
+                    let actual = play(dir, name, args, frames);
+                    let recorded = dir.join(format!("{name}.state"));
+                    if bless {
+                        std::fs::write(&recorded, &actual).expect("write recorded state");
+                        return None;
+                    }
+                    let expected = std::fs::read_to_string(&recorded).unwrap_or_default();
+                    first_difference(&actual, &expected).map(|d| format!("{name}: {d}"))
+                })
+            })
+            .collect();
+        runs.into_iter()
+            .filter_map(|run| run.join().expect("script run panicked"))
+            .collect()
+    });
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}

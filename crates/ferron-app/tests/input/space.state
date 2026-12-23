@@ -1,0 +1,168 @@
+frames: 4
+size: 640x400
+mode: Solar System [solar-system]
+show_ui: true
+show_inspector: true
+selection: Emitter(0)
+camera: Camera { radius: 32.0, inclination: 1.4311699866353502, azimuth: 0.0, vfov: 0.7853981633974483 }
+bh_params: KerrParams { spin: 0.95, disk_outer: 16.0, r_escape: 1000.0 }
+bh_settings: RenderSettings { eta_near: 0.008, eta_far: 0.075, max_steps: 2048, disk_enabled: true, disk_peak_temp_k: 5500.0, exposure: 1.8, sky_intensity: 0.35, debug_view: Beauty }
+bh_full_res: true
+photon_settings: PhotonSettings { num_photons: 1000, substeps: 4, dt_substep: 0.08, mode: Accumulate, pulse_decay: 0.87, pulse_period_frames: 110, exposure: 1.0, seed: 42, interactive_drag: true }
+photon_accum_frames: 1
+scene: solar-system
+scene_view: center=[0.0, 0.0] half_height=1.0
+scene_counts: emitters=0 elements=0 segments=2 circles=18
+scene_physics: spin=0.95 dispersion=1.0 strength=1.0
+solar_view: scale=Orrery focus=System pan_au=[-1.7800000000000002, -0.44500000000000006] sun=Sun
+companion: CompanionStar { enabled: false, class: BlueGiant, semi_major_au: 3.35, period_s: 28.0, phase_0: -0.58, radius_au: 0.72, power: 1.0, pos_au: [2.8, -1.84] }
+black_hole: RogueBlackHole { enabled: false, pos_au: [-3.4, 2.2], mass_au: 0.26, mass_scale: 1.0 }
+solar: time_s=0.03333333507180214 warp=1.0 view_half_height_au=8.9 paused=false
+egui: shapes=1191 textures_set=2
+frames: 5
+size: 640x400
+mode: Solar System [solar-system]
+show_ui: true
+show_inspector: true
+selection: Emitter(0)
+camera: Camera { radius: 32.0, inclination: 1.4311699866353502, azimuth: 0.0, vfov: 0.7853981633974483 }
+bh_params: KerrParams { spin: 0.95, disk_outer: 16.0, r_escape: 1000.0 }
+bh_settings: RenderSettings { eta_near: 0.008, eta_far: 0.075, max_steps: 2048, disk_enabled: true, disk_peak_temp_k: 5500.0, exposure: 1.8, sky_intensity: 0.35, debug_view: Beauty }
+bh_full_res: true
+photon_settings: PhotonSettings { num_photons: 1000, substeps: 4, dt_substep: 0.08, mode: Accumulate, pulse_decay: 0.87, pulse_period_frames: 110, exposure: 1.0, seed: 42, interactive_drag: true }
+photon_accum_frames: 1
+scene: solar-system
+scene_view: center=[0.0, 0.0] half_height=1.0
+scene_counts: emitters=0 elements=0 segments=2 circles=18
+scene_physics: spin=0.95 dispersion=1.0 strength=1.0
+solar_view: scale=Orrery focus=System pan_au=[-1.7800000000000002, -0.44500000000000006] sun=Sun
+companion: CompanionStar { enabled: false, class: BlueGiant, semi_major_au: 3.35, period_s: 28.0, phase_0: -0.58, radius_au: 0.72, power: 1.0, pos_au: [2.8, -1.84] }
+black_hole: RogueBlackHole { enabled: false, pos_au: [-3.4, 2.2], mass_au: 0.26, mass_scale: 1.0 }
+solar: time_s=0.05000000260770321 warp=1.0 view_half_height_au=6.726475298955957 paused=false
+egui: shapes=1185 textures_set=3
+frames: 7
+size: 640x400
+mode: Solar System [solar-system]
+show_ui: true
+show_inspector: true
+selection: Emitter(0)
+camera: Camera { radius: 32.0, inclination: 1.4311699866353502, azimuth: 0.0, vfov: 0.7853981633974483 }
+bh_params: KerrParams { spin: 0.95, disk_outer: 16.0, r_escape: 1000.0 }
+bh_settings: RenderSettings { eta_near: 0.008, eta_far: 0.075, max_steps: 2048, disk_enabled: true, disk_peak_temp_k: 5500.0, exposure: 1.8, sky_intensity: 0.35, debug_view: Beauty }
+bh_full_res: true
+photon_settings: PhotonSettings { num_photons: 1000, substeps: 4, dt_substep: 0.08, mode: Accumulate, pulse_decay: 0.87, pulse_period_frames: 110, exposure: 1.0, seed: 42, interactive_drag: true }
+photon_accum_frames: 1
+scene: solar-system
+scene_view: center=[0.0, 0.0] half_height=1.0
+scene_counts: emitters=0 elements=0 segments=2 circles=18
+scene_physics: spin=0.95 dispersion=1.0 strength=1.0
+solar_view: scale=Orrery focus=System pan_au=[0.0, 0.0] sun=Sun
+companion: CompanionStar { enabled: false, class: BlueGiant, semi_major_au: 3.35, period_s: 28.0, phase_0: -0.58, radius_au: 0.72, power: 1.0, pos_au: [2.8, -1.84] }
+black_hole: RogueBlackHole { enabled: false, pos_au: [-3.4, 2.2], mass_au: 0.26, mass_scale: 1.0 }
+solar: time_s=0.03333333507180214 warp=1.0 view_half_height_au=8.9 paused=false
+egui: shapes=1191 textures_set=3
+frames: 9
+size: 640x400
+mode: Solar System [solar-system]
+show_ui: true
+show_inspector: true
+selection: Emitter(0)
+camera: Camera { radius: 32.0, inclination: 1.4311699866353502, azimuth: 0.0, vfov: 0.7853981633974483 }
+bh_params: KerrParams { spin: 0.95, disk_outer: 16.0, r_escape: 1000.0 }
+bh_settings: RenderSettings { eta_near: 0.008, eta_far: 0.075, max_steps: 2048, disk_enabled: true, disk_peak_temp_k: 5500.0, exposure: 1.8, sky_intensity: 0.35, debug_view: Beauty }
+bh_full_res: true
+photon_settings: PhotonSettings { num_photons: 1000, substeps: 4, dt_substep: 0.08, mode: Accumulate, pulse_decay: 0.87, pulse_period_frames: 110, exposure: 1.0, seed: 42, interactive_drag: true }
+photon_accum_frames: 1
+scene: solar-system
+scene_view: center=[0.0, 0.0] half_height=1.0
+scene_counts: emitters=0 elements=0 segments=2 circles=17
+scene_physics: spin=0.95 dispersion=1.0 strength=1.0
+solar_view: scale=Orrery focus=Body(9) pan_au=[0.0, 0.0] sun=Sun
+companion: CompanionStar { enabled: false, class: BlueGiant, semi_major_au: 3.35, period_s: 28.0, phase_0: -0.58, radius_au: 0.72, power: 1.0, pos_au: [2.8, -1.84] }
+black_hole: RogueBlackHole { enabled: false, pos_au: [-3.4, 2.2], mass_au: 0.26, mass_scale: 1.0 }
+solar: time_s=0.05000000260770321 warp=0.5 view_half_height_au=2.1 paused=false
+egui: shapes=1146 textures_set=4
+frames: 11
+size: 640x400
+mode: Solar System [solar-system]
+show_ui: true
+show_inspector: true
+selection: Emitter(0)
+camera: Camera { radius: 32.0, inclination: 1.4311699866353502, azimuth: 0.0, vfov: 0.7853981633974483 }
+bh_params: KerrParams { spin: 0.95, disk_outer: 16.0, r_escape: 1000.0 }
+bh_settings: RenderSettings { eta_near: 0.008, eta_far: 0.075, max_steps: 2048, disk_enabled: true, disk_peak_temp_k: 5500.0, exposure: 1.8, sky_intensity: 0.35, debug_view: Beauty }
+bh_full_res: true
+photon_settings: PhotonSettings { num_photons: 1000, substeps: 4, dt_substep: 0.08, mode: Accumulate, pulse_decay: 0.87, pulse_period_frames: 110, exposure: 1.0, seed: 42, interactive_drag: true }
+photon_accum_frames: 1
+scene: solar-system
+scene_view: center=[0.0, 0.0] half_height=1.0
+scene_counts: emitters=0 elements=0 segments=2 circles=17
+scene_physics: spin=0.95 dispersion=1.0 strength=1.0
+solar_view: scale=Orrery focus=Body(9) pan_au=[0.0, 0.0] sun=Sun
+companion: CompanionStar { enabled: false, class: BlueGiant, semi_major_au: 3.35, period_s: 28.0, phase_0: -0.58, radius_au: 0.72, power: 1.0, pos_au: [2.8, -1.84] }
+black_hole: RogueBlackHole { enabled: false, pos_au: [-3.4, 2.2], mass_au: 0.26, mass_scale: 1.0 }
+solar: time_s=0.11666667275130749 warp=2.0 view_half_height_au=2.1 paused=false
+egui: shapes=1146 textures_set=5
+frames: 14
+size: 640x400
+mode: Solar System [solar-system]
+show_ui: true
+show_inspector: true
+selection: Emitter(0)
+camera: Camera { radius: 32.0, inclination: 1.4311699866353502, azimuth: 0.0, vfov: 0.7853981633974483 }
+bh_params: KerrParams { spin: 0.95, disk_outer: 16.0, r_escape: 1000.0 }
+bh_settings: RenderSettings { eta_near: 0.008, eta_far: 0.075, max_steps: 2048, disk_enabled: true, disk_peak_temp_k: 5500.0, exposure: 1.8, sky_intensity: 0.35, debug_view: Beauty }
+bh_full_res: true
+photon_settings: PhotonSettings { num_photons: 1000, substeps: 4, dt_substep: 0.08, mode: Accumulate, pulse_decay: 0.87, pulse_period_frames: 110, exposure: 1.0, seed: 42, interactive_drag: true }
+photon_accum_frames: 3
+scene: solar-system
+scene_view: center=[0.0, 0.0] half_height=1.0
+scene_counts: emitters=0 elements=0 segments=2 circles=17
+scene_physics: spin=0.95 dispersion=1.0 strength=1.0
+solar_view: scale=Orrery focus=Body(9) pan_au=[0.0, 0.0] sun=Sun
+companion: CompanionStar { enabled: false, class: BlueGiant, semi_major_au: 3.35, period_s: 28.0, phase_0: -0.58, radius_au: 0.72, power: 1.0, pos_au: [2.8, -1.84] }
+black_hole: RogueBlackHole { enabled: false, pos_au: [-3.4, 2.2], mass_au: 0.26, mass_scale: 1.0 }
+solar: time_s=0.11666667275130749 warp=2.0 view_half_height_au=2.1 paused=true
+egui: shapes=1146 textures_set=6
+frames: 18
+size: 640x400
+mode: Solar System [solar-system]
+show_ui: true
+show_inspector: true
+selection: Emitter(0)
+camera: Camera { radius: 32.0, inclination: 1.4311699866353502, azimuth: 0.0, vfov: 0.7853981633974483 }
+bh_params: KerrParams { spin: 0.95, disk_outer: 16.0, r_escape: 1000.0 }
+bh_settings: RenderSettings { eta_near: 0.008, eta_far: 0.075, max_steps: 2048, disk_enabled: true, disk_peak_temp_k: 5500.0, exposure: 1.8, sky_intensity: 0.35, debug_view: Beauty }
+bh_full_res: true
+photon_settings: PhotonSettings { num_photons: 1000, substeps: 4, dt_substep: 0.08, mode: Pulse, pulse_decay: 0.87, pulse_period_frames: 110, exposure: 1.2, seed: 42, interactive_drag: false }
+photon_accum_frames: 3
+scene: solar-system
+scene_view: center=[0.0, 0.0] half_height=1.0
+scene_counts: emitters=0 elements=0 segments=2 circles=17
+scene_physics: spin=0.95 dispersion=1.0 strength=1.0
+solar_view: scale=Orrery focus=Body(9) pan_au=[0.0, 0.0] sun=Sun
+companion: CompanionStar { enabled: false, class: BlueGiant, semi_major_au: 3.35, period_s: 28.0, phase_0: -0.58, radius_au: 0.72, power: 1.0, pos_au: [2.8, -1.84] }
+black_hole: RogueBlackHole { enabled: false, pos_au: [-3.4, 2.2], mass_au: 0.26, mass_scale: 1.0 }
+solar: time_s=0.18333334289491177 warp=1.0 view_half_height_au=2.1 paused=false
+egui: shapes=1146 textures_set=9
+frames: 19
+size: 640x400
+mode: Solar System [solar-system]
+show_ui: true
+show_inspector: true
+selection: Emitter(0)
+camera: Camera { radius: 32.0, inclination: 1.4311699866353502, azimuth: 0.0, vfov: 0.7853981633974483 }
+bh_params: KerrParams { spin: 0.95, disk_outer: 16.0, r_escape: 1000.0 }
+bh_settings: RenderSettings { eta_near: 0.008, eta_far: 0.075, max_steps: 2048, disk_enabled: true, disk_peak_temp_k: 5500.0, exposure: 1.8, sky_intensity: 0.35, debug_view: Beauty }
+bh_full_res: true
+photon_settings: PhotonSettings { num_photons: 1000, substeps: 4, dt_substep: 0.08, mode: Pulse, pulse_decay: 0.87, pulse_period_frames: 110, exposure: 1.2, seed: 42, interactive_drag: false }
+photon_accum_frames: 4
+scene: solar-system
+scene_view: center=[0.0, 0.0] half_height=1.0
+scene_counts: emitters=0 elements=0 segments=2 circles=17
+scene_physics: spin=0.95 dispersion=1.0 strength=1.0
+solar_view: scale=Orrery focus=Body(9) pan_au=[0.0, 0.0] sun=Sun
+companion: CompanionStar { enabled: false, class: BlueGiant, semi_major_au: 3.35, period_s: 28.0, phase_0: -0.58, radius_au: 0.72, power: 1.0, pos_au: [2.8, -1.84] }
+black_hole: RogueBlackHole { enabled: false, pos_au: [-3.4, 2.2], mass_au: 0.26, mass_scale: 1.0 }
+solar: time_s=0.20000001043081284 warp=1.0 view_half_height_au=2.1 paused=false
+egui: shapes=1146 textures_set=9

@@ -1,0 +1,24 @@
+# Add a companion star and a black hole from the panel, then drag both.
+2 key KeyP
+2 cursor 378 248
+3 press left
+4 release left
+5 dump
+6 cursor 454 248
+7 press left
+8 release left
+9 dump
+10 key KeyH
+10 cursor 356 124
+12 press left
+13 cursor 250 80
+13 release left
+13 dump
+14 cursor 228 167
+14 press left
+15 cursor 120 260
+15 release left
+15 dump
+
+# With the clock running again the companion orbits from its new place.
+16 key KeyP
