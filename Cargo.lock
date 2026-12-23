@@ -739,6 +739,7 @@ dependencies = [
  "ferron-core",
  "ferron-photons",
  "glam",
+ "libm",
  "log",
  "png",
  "tempfile",
@@ -764,6 +765,7 @@ version = "0.7.0"
 dependencies = [
  "anyhow",
  "bytemuck",
+ "libm",
  "log",
  "png",
  "tempfile",

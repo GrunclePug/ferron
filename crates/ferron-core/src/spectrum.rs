@@ -31,16 +31,16 @@ pub fn cie_1931_xyz(lambda_nm: f64) -> [f64; 3] {
     let t1 = (lambda_nm - 442.0) * if lambda_nm < 442.0 { 0.0624 } else { 0.0374 };
     let t2 = (lambda_nm - 599.8) * if lambda_nm < 599.8 { 0.0264 } else { 0.0323 };
     let t3 = (lambda_nm - 501.1) * if lambda_nm < 501.1 { 0.0490 } else { 0.0382 };
-    let x = 0.362 * (-0.5 * t1 * t1).exp() + 1.056 * (-0.5 * t2 * t2).exp()
-        - 0.065 * (-0.5 * t3 * t3).exp();
+    let x = 0.362 * libm::exp(-0.5 * t1 * t1) + 1.056 * libm::exp(-0.5 * t2 * t2)
+        - 0.065 * libm::exp(-0.5 * t3 * t3);
 
     let u1 = (lambda_nm - 568.8) * if lambda_nm < 568.8 { 0.0213 } else { 0.0247 };
     let u2 = (lambda_nm - 530.9) * if lambda_nm < 530.9 { 0.0613 } else { 0.0322 };
-    let y = 0.821 * (-0.5 * u1 * u1).exp() + 0.286 * (-0.5 * u2 * u2).exp();
+    let y = 0.821 * libm::exp(-0.5 * u1 * u1) + 0.286 * libm::exp(-0.5 * u2 * u2);
 
     let v1 = (lambda_nm - 437.0) * if lambda_nm < 437.0 { 0.0845 } else { 0.0278 };
     let v2 = (lambda_nm - 459.0) * if lambda_nm < 459.0 { 0.0385 } else { 0.0725 };
-    let z = 1.217 * (-0.5 * v1 * v1).exp() + 0.681 * (-0.5 * v2 * v2).exp();
+    let z = 1.217 * libm::exp(-0.5 * v1 * v1) + 0.681 * libm::exp(-0.5 * v2 * v2);
 
     [x.max(0.0), y.max(0.0), z.max(0.0)]
 }
@@ -101,7 +101,7 @@ pub fn planck_lambda(lambda_m: f64, temp_k: f64) -> f64 {
         return 0.0;
     }
     let c1 = 2.0 * PLANCK_H * SPEED_C * SPEED_C;
-    c1 / (lambda_m.powi(5) * exponent.exp_m1())
+    c1 / (libm::pow(lambda_m, 5.0) * libm::expm1(exponent))
 }
 
 /// Integrate absolute visible-band CIE XYZ radiance of a blackbody at temperature `temp_k` (K)
@@ -149,17 +149,17 @@ impl BlackbodyLut {
     pub fn build() -> Self {
         let ref_xyz = integrate_blackbody_xyz(BLACKBODY_T_REF);
         let y_ref = ref_xyz[1];
-        let ln_t_min = BLACKBODY_T_MIN.ln();
-        let ln_t_max = BLACKBODY_T_MAX.ln();
+        let ln_t_min = libm::log(BLACKBODY_T_MIN);
+        let ln_t_max = libm::log(BLACKBODY_T_MAX);
 
         let mut entries = Vec::with_capacity(BLACKBODY_LUT_LEN);
         for i in 0..BLACKBODY_LUT_LEN {
             let frac = (i as f64) / ((BLACKBODY_LUT_LEN - 1) as f64);
-            let t = (ln_t_min + frac * (ln_t_max - ln_t_min)).exp();
+            let t = libm::exp(ln_t_min + frac * (ln_t_max - ln_t_min));
             let xyz = integrate_blackbody_xyz(t);
-            let lx = (xyz[0] / y_ref).max(1e-300).ln() as f32;
-            let ly = (xyz[1] / y_ref).max(1e-300).ln() as f32;
-            let lz = (xyz[2] / y_ref).max(1e-300).ln() as f32;
+            let lx = libm::log((xyz[0] / y_ref).max(1e-300)) as f32;
+            let ly = libm::log((xyz[1] / y_ref).max(1e-300)) as f32;
+            let lz = libm::log((xyz[2] / y_ref).max(1e-300)) as f32;
             entries.push([lx, ly, lz, 0.0]);
         }
 
@@ -171,9 +171,9 @@ impl BlackbodyLut {
         if temp_k < BLACKBODY_T_MIN {
             return [0.0; 3];
         }
-        let ln_min = BLACKBODY_T_MIN.ln();
-        let ln_max = BLACKBODY_T_MAX.ln();
-        let u = ((temp_k.clamp(BLACKBODY_T_MIN, BLACKBODY_T_MAX).ln() - ln_min)
+        let ln_min = libm::log(BLACKBODY_T_MIN);
+        let ln_max = libm::log(BLACKBODY_T_MAX);
+        let u = ((libm::log(temp_k.clamp(BLACKBODY_T_MIN, BLACKBODY_T_MAX)) - ln_min)
             / (ln_max - ln_min))
             * ((BLACKBODY_LUT_LEN - 1) as f64);
         let i0 = (u.floor() as usize).min(BLACKBODY_LUT_LEN - 2);
@@ -184,9 +184,9 @@ impl BlackbodyLut {
         let ly = (a[1] + frac * (b[1] - a[1])) as f64;
         let lz = (a[2] + frac * (b[2] - a[2])) as f64;
         [
-            lx.exp() * self.y_ref,
-            ly.exp() * self.y_ref,
-            lz.exp() * self.y_ref,
+            libm::exp(lx) * self.y_ref,
+            libm::exp(ly) * self.y_ref,
+            libm::exp(lz) * self.y_ref,
         ]
     }
 }
@@ -227,7 +227,7 @@ mod tests {
                 let n = 400_usize;
                 let dl_nm = (LAMBDA_MAX_NM - LAMBDA_MIN_NM) / (n as f64);
                 let mut direct = [0.0_f64; 3];
-                let g5 = g.powi(5);
+                let g5 = libm::pow(g, 5.0);
                 for i in 0..=n {
                     let lam_nm = LAMBDA_MIN_NM + (i as f64) * dl_nm;
                     let lam_obs_m = lam_nm * 1e-9;

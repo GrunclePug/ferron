@@ -660,7 +660,7 @@ fn run_verify_view(
                         f64::from(gpu_skies[idx][2]),
                     )
                     .normalize();
-                    max_dir = max_dir.max(gd.dot(cr.escape_dir_ks).clamp(-1.0, 1.0).acos());
+                    max_dir = max_dir.max(libm::acos(gd.dot(cr.escape_dir_ks).clamp(-1.0, 1.0)));
                 }
                 RayStatus::Captured | RayStatus::BudgetExhausted => {}
             }

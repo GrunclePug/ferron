@@ -57,7 +57,7 @@ photon_accum_frames: 1
 scene: sandbox
 scene_view: center=[0.0, 0.0] half_height=5.4
 scene_counts: emitters=2 elements=3 segments=4 circles=2
-emitter: Beam WhiteFlat pos=[-6.21, 2.7] angle=-0.6556956 spread=0.24 power=1.0
+emitter: Beam WhiteFlat pos=[-6.21, 2.7] angle=-0.6556957 spread=0.24 power=1.0
 emitter: Beam Laser(532.0) pos=[-7.2, -2.0] angle=0.22 spread=0.08 power=0.55
 element: Beam Splitter pos=[-2.4, 0.4] angle=0.68 size=1.9 material=CrownBk7
 element: Diamond Prism pos=[1.6, 0.2] angle=0.15 size=1.85 material=Diamond
@@ -79,7 +79,7 @@ photon_accum_frames: 1
 scene: sandbox
 scene_view: center=[0.0, 0.0] half_height=5.4
 scene_counts: emitters=2 elements=3 segments=4 circles=2
-emitter: Beam WhiteFlat pos=[-6.21, 2.7] angle=-0.6556956 spread=0.24 power=1.0
+emitter: Beam WhiteFlat pos=[-6.21, 2.7] angle=-0.6556957 spread=0.24 power=1.0
 emitter: Beam Laser(532.0) pos=[-7.2, -2.0] angle=0.22 spread=0.08 power=0.55
 element: Beam Splitter pos=[-2.4, 0.4] angle=0.68 size=1.9 material=CrownBk7
 element: Diamond Prism pos=[1.6, 0.2] angle=0.15 size=1.85 material=Diamond
@@ -101,7 +101,7 @@ photon_accum_frames: 1
 scene: sandbox
 scene_view: center=[0.0, 0.0] half_height=5.4
 scene_counts: emitters=2 elements=3 segments=4 circles=2
-emitter: Beam WhiteFlat pos=[-6.21, 2.7] angle=-0.6556956 spread=0.24 power=1.0
+emitter: Beam WhiteFlat pos=[-6.21, 2.7] angle=-0.6556957 spread=0.24 power=1.0
 emitter: Beam Laser(532.0) pos=[-7.2, -2.0] angle=0.22 spread=0.08 power=0.55
 element: Beam Splitter pos=[-2.4, 0.4] angle=1.288751 size=1.9 material=CrownBk7
 element: Diamond Prism pos=[1.6, 0.2] angle=0.15 size=1.85 material=Diamond
@@ -123,7 +123,7 @@ photon_accum_frames: 1
 scene: sandbox
 scene_view: center=[0.0, 0.0] half_height=5.4
 scene_counts: emitters=2 elements=2 segments=3 circles=2
-emitter: Beam WhiteFlat pos=[-6.21, 2.7] angle=-0.6556956 spread=0.24 power=1.0
+emitter: Beam WhiteFlat pos=[-6.21, 2.7] angle=-0.6556957 spread=0.24 power=1.0
 emitter: Beam Laser(532.0) pos=[-7.2, -2.0] angle=0.22 spread=0.08 power=0.55
 element: Diamond Prism pos=[1.6, 0.2] angle=0.15 size=1.85 material=Diamond
 element: Planet pos=[-3.2200003, -3.2860003] angle=0.0 size=0.85 material=CrownBk7
@@ -144,7 +144,7 @@ photon_accum_frames: 1
 scene: sandbox
 scene_view: center=[0.0, 0.0] half_height=5.4
 scene_counts: emitters=2 elements=2 segments=3 circles=2
-emitter: Beam WhiteFlat pos=[-8.1, 3.78] angle=-0.6556956 spread=0.24 power=1.0
+emitter: Beam WhiteFlat pos=[-8.1, 3.78] angle=-0.6556957 spread=0.24 power=1.0
 emitter: Beam Laser(532.0) pos=[-7.2, -2.0] angle=0.22 spread=0.08 power=0.55
 element: Diamond Prism pos=[1.6, 0.2] angle=0.15 size=1.85 material=Diamond
 element: Planet pos=[-3.2200003, -3.2860003] angle=0.0 size=0.85 material=CrownBk7
@@ -163,7 +163,7 @@ bh_full_res: true
 photon_settings: PhotonSettings { num_photons: 1000, substeps: 4, dt_substep: 0.08, mode: Accumulate, pulse_decay: 0.87, pulse_period_frames: 110, exposure: 1.0, seed: 42, interactive_drag: true }
 photon_accum_frames: 1
 scene: sandbox
-scene_view: center=[0.0, 0.0] half_height=3.9212048
+scene_view: center=[0.0, 0.0] half_height=3.921205
 scene_counts: emitters=1 elements=2 segments=3 circles=2
 emitter: Beam Laser(532.0) pos=[-7.2, -2.0] angle=0.22 spread=0.08 power=0.55
 element: Diamond Prism pos=[1.6, 0.2] angle=0.15 size=1.85 material=Diamond
@@ -183,7 +183,7 @@ bh_full_res: true
 photon_settings: PhotonSettings { num_photons: 1000, substeps: 4, dt_substep: 0.08, mode: Pulse, pulse_decay: 0.87, pulse_period_frames: 110, exposure: 1.2, seed: 42, interactive_drag: true }
 photon_accum_frames: 2
 scene: sandbox
-scene_view: center=[0.0, 0.0] half_height=3.9212048
+scene_view: center=[0.0, 0.0] half_height=3.921205
 scene_counts: emitters=1 elements=2 segments=3 circles=2
 emitter: Beam Laser(532.0) pos=[-7.2, -2.0] angle=0.22 spread=0.08 power=0.55
 element: Diamond Prism pos=[1.6, 0.2] angle=0.15 size=1.85 material=Diamond
@@ -203,7 +203,7 @@ bh_full_res: true
 photon_settings: PhotonSettings { num_photons: 1000, substeps: 4, dt_substep: 0.08, mode: Accumulate, pulse_decay: 0.87, pulse_period_frames: 110, exposure: 1.0, seed: 42, interactive_drag: true }
 photon_accum_frames: 1
 scene: sandbox
-scene_view: center=[0.0, 0.0] half_height=3.9212048
+scene_view: center=[0.0, 0.0] half_height=3.921205
 scene_counts: emitters=1 elements=2 segments=3 circles=2
 emitter: Beam Laser(532.0) pos=[-7.2, -2.0] angle=0.22 spread=0.08 power=0.55
 element: Diamond Prism pos=[1.6, 0.2] angle=0.15 size=1.85 material=Diamond

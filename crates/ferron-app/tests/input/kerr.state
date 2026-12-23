@@ -24,7 +24,7 @@ mode: Kerr Black Hole [blackhole-3d]
 show_ui: true
 show_inspector: true
 selection: Emitter(0)
-camera: Camera { radius: 26.199384098495422, inclination: 1.6111699866353502, azimuth: 5.923185307179586, vfov: 0.7853981633974483 }
+camera: Camera { radius: 26.19938409849542, inclination: 1.6111699866353502, azimuth: 5.923185307179586, vfov: 0.7853981633974483 }
 bh_params: KerrParams { spin: 0.95, disk_outer: 16.0, r_escape: 1000.0 }
 bh_settings: RenderSettings { eta_near: 0.008, eta_far: 0.075, max_steps: 2048, disk_enabled: true, disk_peak_temp_k: 5500.0, exposure: 1.8, sky_intensity: 0.35, debug_view: Beauty }
 bh_full_res: false
@@ -44,7 +44,7 @@ mode: Kerr Black Hole [blackhole-3d]
 show_ui: true
 show_inspector: true
 selection: Emitter(0)
-camera: Camera { radius: 26.199384098495422, inclination: 1.6111699866353502, azimuth: 5.923185307179586, vfov: 0.7853981633974483 }
+camera: Camera { radius: 26.19938409849542, inclination: 1.6111699866353502, azimuth: 5.923185307179586, vfov: 0.7853981633974483 }
 bh_params: KerrParams { spin: 0.949999988079071, disk_outer: 16.0, r_escape: 1000.0 }
 bh_settings: RenderSettings { eta_near: 0.008, eta_far: 0.075, max_steps: 2048, disk_enabled: false, disk_peak_temp_k: 5500.0, exposure: 2.16, sky_intensity: 0.35, debug_view: Beauty }
 bh_full_res: false
