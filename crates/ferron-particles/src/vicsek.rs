@@ -75,6 +75,7 @@ impl<D: Dim> Rules for Vicsek<D> {
 impl<D: Dim> Sealed for Vicsek<D> {
     const SHADER: &'static str = include_str!("shaders/vicsek.wgsl");
     const DRIFTS: bool = false;
+    const FEELS_SPEED: bool = true;
     const NOISY: bool = true;
 
     fn check(&self, _highest: u32) -> Result<(), ParticleError> {
