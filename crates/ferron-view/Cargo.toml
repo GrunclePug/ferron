@@ -1,6 +1,6 @@
 [package]
 name = "ferron-view"
-description = "Colour science, tone mapping and PNG output for ferron"
+description = "Colour science, tone mapping, point drawing and PNG output for ferron"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 bytemuck.workspace = true
+ferron-core.workspace = true
 ferron-gpu.workspace = true
 libm.workspace = true
 png.workspace = true
