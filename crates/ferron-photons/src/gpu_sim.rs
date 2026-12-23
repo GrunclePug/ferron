@@ -9,15 +9,22 @@ use ferron_view::agx::AgxPresentPass;
 use ferron_view::spectrum::build_spectral_xyz_lut;
 use wgpu::util::DeviceExt;
 
+use crate::frame::{Lens, PhotonFrame};
+use crate::images::{SurfaceImages, SurfaceTextures};
 use crate::ingoing_kerr::r_plus;
-use crate::planets::PlanetTextures;
 use crate::scene::{
-    GpuEmitter, MAX_EMITTERS, OptCircle, OptSegment, PhotonMode, PhotonScene, PhysicsKind,
+    GpuEmitter, MAX_EMITTERS, OptCircle, OptSegment, PhotonMode, PhysicsKind, total_power,
 };
 
 /// Maximum segments / circles supported in scene storage buffers.
 const MAX_SEGMENTS: usize = 128;
 const MAX_CIRCLES: usize = 128;
+/// Smallest photon pool.
+const MIN_PHOTONS: u32 = 256;
+/// Photons stepped by one workgroup of `photon_step.wgsl`.
+const WORKGROUP_PHOTONS: u32 = 256;
+/// Bytes per pixel of the accumulated picture, the largest per-pixel buffer.
+const HDR_BYTES: u64 = 16;
 /// Fixed-point multiplier for `atomic<u32>` spectral CIE XYZ deposits.
 const FIXED_SCALE: f32 = 1024.0;
 
@@ -176,7 +183,7 @@ pub struct PhotonPipeline {
     segments_buf: wgpu::Buffer,
     circles_buf: wgpu::Buffer,
     emitters_buf: wgpu::Buffer,
-    planet_textures: PlanetTextures,
+    surface_textures: SurfaceTextures,
     sized: SizedBuffers,
     timers: Option<GpuTimers>,
     frame_idx: u32,
@@ -186,15 +193,53 @@ pub struct PhotonPipeline {
     pending_pulse: bool,
 }
 
+/// What a device must support to draw `width` x `height` pixels with `num_photons` photons.
+///
+/// To create a device for several simulations, merge their limits with
+/// [`wgpu::Limits::or_better_values_from`].
+pub fn required_limits(
+    width: u32,
+    height: u32,
+    num_photons: u32,
+    images: Option<&SurfaceImages>,
+) -> wgpu::Limits {
+    let base = wgpu::Limits::downlevel_defaults();
+    let (image_width, image_height) = images.map_or((1, 1), |i| i.layers()[0].size());
+    let image_layers = images.map_or(1, |i| i.layers().len());
+    let ring_width = images.map_or(1, |i| i.ring().len());
+    let photons = num_photons.max(MIN_PHOTONS);
+    let largest = (u64::from(photons) * size_of::<GpuPhoton>() as u64)
+        .max(u64::from(width) * u64::from(height) * HDR_BYTES);
+    wgpu::Limits {
+        max_texture_dimension_2d: [width, height, image_width, image_height, ring_width as u32]
+            .into_iter()
+            .fold(base.max_texture_dimension_2d, u32::max),
+        max_texture_array_layers: base.max_texture_array_layers.max(image_layers as u32),
+        max_storage_buffers_per_shader_stage: 6,
+        max_compute_workgroups_per_dimension: base
+            .max_compute_workgroups_per_dimension
+            .max(photons.div_ceil(WORKGROUP_PHOTONS)),
+        max_buffer_size: base.max_buffer_size.max(largest),
+        max_storage_buffer_binding_size: base.max_storage_buffer_binding_size.max(largest),
+        ..base
+    }
+}
+
 impl PhotonPipeline {
     /// Create all pipelines, photon state buffers, spectral CIE LUT, and resolution buffers.
+    ///
+    /// `images` are the pictures that surfaces can refer to by number. Fails if the device
+    /// doesn't meet [`required_limits`].
     pub fn new(
         gpu: &GpuContext,
         width: u32,
         height: u32,
         num_photons: u32,
         target_format: wgpu::TextureFormat,
-    ) -> Self {
+        images: Option<&SurfaceImages>,
+    ) -> Result<Self, GpuError> {
+        let limits = required_limits(width, height, num_photons, images);
+        gpu.require_limits(&limits)?;
         let step_shader = gpu
             .device
             .create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -326,7 +371,7 @@ impl PhotonPipeline {
             mapped_at_creation: false,
         });
 
-        let count = num_photons.max(256);
+        let count = num_photons.max(MIN_PHOTONS);
         let photons_buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("photon-state-buf"),
             size: u64::from(count) * (std::mem::size_of::<GpuPhoton>() as u64),
@@ -362,7 +407,7 @@ impl PhotonPipeline {
             mapped_at_creation: false,
         });
 
-        let planet_textures = PlanetTextures::upload(gpu);
+        let surface_textures = SurfaceTextures::new(gpu, images);
 
         let sized = Self::create_sized(
             gpu,
@@ -378,11 +423,11 @@ impl PhotonPipeline {
             &segments_buf,
             &circles_buf,
             &emitters_buf,
-            &planet_textures,
+            &surface_textures,
         );
         let timers = GpuTimers::new(gpu);
 
-        Self {
+        Ok(Self {
             step_pipeline,
             resolve_pipeline,
             agx_pass,
@@ -396,14 +441,14 @@ impl PhotonPipeline {
             segments_buf,
             circles_buf,
             emitters_buf,
-            planet_textures,
+            surface_textures,
             sized,
             timers,
             frame_idx: 0,
             accum_frames: 0,
             pending_clear_mode: 1,
             pending_pulse: true,
-        }
+        })
     }
 
     #[expect(
@@ -424,7 +469,7 @@ impl PhotonPipeline {
         segments_buf: &wgpu::Buffer,
         circles_buf: &wgpu::Buffer,
         emitters_buf: &wgpu::Buffer,
-        planet_textures: &PlanetTextures,
+        surface_textures: &SurfaceTextures,
     ) -> SizedBuffers {
         let num_px = u64::from(width) * u64::from(height);
         let accum_xyz_buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
@@ -435,7 +480,7 @@ impl PhotonPipeline {
         });
         let hdr_accum_buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("photon-hdr-accum"),
-            size: num_px * 16,
+            size: num_px * HDR_BYTES,
             usage: wgpu::BufferUsages::STORAGE,
             mapped_at_creation: false,
         });
@@ -484,15 +529,15 @@ impl PhotonPipeline {
                 bg_buf(6, emitters_buf),
                 wgpu::BindGroupEntry {
                     binding: 7,
-                    resource: wgpu::BindingResource::TextureView(&planet_textures.planet_view),
+                    resource: wgpu::BindingResource::TextureView(&surface_textures.layers),
                 },
                 wgpu::BindGroupEntry {
                     binding: 8,
-                    resource: wgpu::BindingResource::Sampler(&planet_textures.sampler),
+                    resource: wgpu::BindingResource::Sampler(&surface_textures.sampler),
                 },
                 wgpu::BindGroupEntry {
                     binding: 9,
-                    resource: wgpu::BindingResource::TextureView(&planet_textures.ring_view),
+                    resource: wgpu::BindingResource::TextureView(&surface_textures.ring),
                 },
             ],
         });
@@ -511,12 +556,20 @@ impl PhotonPipeline {
     }
 
     /// Resize screen buffers if needed (also clears accumulation).
-    pub fn ensure_size(&mut self, gpu: &GpuContext, width: u32, height: u32) {
+    ///
+    /// Fails, and keeps the old size, if the device doesn't meet [`required_limits`].
+    pub fn ensure_size(
+        &mut self,
+        gpu: &GpuContext,
+        width: u32,
+        height: u32,
+    ) -> Result<(), GpuError> {
         let w = width.max(1);
         let h = height.max(1);
         if self.sized.width == w && self.sized.height == h {
-            return;
+            return Ok(());
         }
+        gpu.require_limits(&required_limits(w, h, self.num_photons, None))?;
         self.sized = Self::create_sized(
             gpu,
             w,
@@ -531,9 +584,10 @@ impl PhotonPipeline {
             &self.segments_buf,
             &self.circles_buf,
             &self.emitters_buf,
-            &self.planet_textures,
+            &self.surface_textures,
         );
         self.reset_accumulation();
+        Ok(())
     }
 
     /// Clear accumulated HDR exposure and reset deterministic sequence/pulse state.
@@ -561,18 +615,12 @@ impl PhotonPipeline {
 
     /// Active photons dispatched per frame (full end-to-end trajectories in Accumulate mode;
     /// full persistent pool in Pulse mode).
-    pub fn dispatched_photons(&self, scene: &PhotonScene, settings: &PhotonSettings) -> u32 {
+    pub fn dispatched_photons(&self, frame: &PhotonFrame, settings: &PhotonSettings) -> u32 {
         match settings.mode {
             PhotonMode::Pulse => self.num_photons,
             PhotonMode::Accumulate => {
-                let phys = scene.id.physics_kind();
-                let has_solar_bh = scene.id.is_solar_system()
-                    && scene
-                        .last_solar_frame
-                        .as_ref()
-                        .and_then(|sf| sf.black_hole_gpu)
-                        .is_some_and(|(_, m)| m >= 1e-4);
-                let (div, cap) = match (phys, settings.interactive_drag, has_solar_bh) {
+                let has_lens = active_lens(frame).is_some();
+                let (div, cap) = match (frame.physics, settings.interactive_drag, has_lens) {
                     (PhysicsKind::Optics, true, true) => (64, 14_336),
                     (PhysicsKind::Optics, false, true) => (40, 24_576),
                     (PhysicsKind::Optics, true, false) => (40, 24_576),
@@ -604,42 +652,21 @@ impl PhotonPipeline {
         self.pending_pulse = true;
     }
 
-    /// Upload scene primitives (segments and circles) to the GPU.
-    pub fn upload_scene(&self, gpu: &GpuContext, scene: &PhotonScene) {
-        let n_seg = scene.segments.len().min(MAX_SEGMENTS);
-        if n_seg > 0 {
-            gpu.queue.write_buffer(
-                &self.segments_buf,
-                0,
-                bytemuck::cast_slice(&scene.segments[..n_seg]),
-            );
-        }
-        let n_cir = scene.circles.len().min(MAX_CIRCLES);
-        if n_cir > 0 {
-            gpu.queue.write_buffer(
-                &self.circles_buf,
-                0,
-                bytemuck::cast_slice(&scene.circles[..n_cir]),
-            );
-        }
-    }
-
     /// Encode one complete simulation & render frame (Step -> Resolve -> AgX) into `target_view`.
     pub fn encode_frame(
         &mut self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
         target_view: &wgpu::TextureView,
-        scene: &PhotonScene,
+        frame: &PhotonFrame,
         settings: &PhotonSettings,
         record_timestamps: bool,
     ) {
         let w = self.sized.width;
         let h = self.sized.height;
         let aspect = (w as f32) / (h as f32);
-        let phys = scene.id.physics_kind();
-        let is_kerr = phys == PhysicsKind::Kerr;
-        let spin = scene.spin.clamp(-0.998, 0.998);
+        let phys = frame.physics;
+        let spin = frame.spin.clamp(-0.998, 0.998);
         let rp = r_plus(f64::from(spin)) as f32;
 
         let auto_pulse = settings.mode == PhotonMode::Pulse
@@ -658,129 +685,67 @@ impl PhotonPipeline {
             self.accum_frames += 1;
         }
 
-        // Tune step scale so optical/GRIN scenes (~10 units wide), normalized Solar System views
-        // (view_half_height = 1.0), and Kerr scenes (~28M wide) traverse at a smooth visual speed in Pulse mode.
-        let dt_substep = if is_kerr {
-            settings.dt_substep * 2.2
-        } else if scene.id.is_solar_system() {
-            settings.dt_substep * 0.11
-        } else {
-            settings.dt_substep
-        };
+        let dt_substep = settings.dt_substep * frame.step_scale;
 
         // Unbiased stochastic strided splatting cuts atomic contention by ~3-4x on narrow beams
         // and high-DPI displays while keeping expected irradiance identical.
-        let splat_stride = match (settings.mode, settings.interactive_drag, phys) {
-            (PhotonMode::Pulse, _, _) => 1.5,
-            (PhotonMode::Accumulate, true, _) => 4.0,
-            (PhotonMode::Accumulate, false, PhysicsKind::Optics) if scene.id.is_solar_system() => {
-                1.5
-            }
-            (PhotonMode::Accumulate, false, PhysicsKind::Optics) => 2.5,
-            (PhotonMode::Accumulate, false, _) => 2.0,
+        let splat_stride = match (settings.mode, settings.interactive_drag) {
+            (PhotonMode::Pulse, _) => 1.5,
+            (PhotonMode::Accumulate, true) => 4.0,
+            (PhotonMode::Accumulate, false) => frame.splat_stride,
         };
 
-        let packed_emitters = scene.pack_gpu_emitters();
-        let num_emitters = packed_emitters.len().min(MAX_EMITTERS);
-        if num_emitters > 0 {
-            gpu.queue.write_buffer(
-                &self.emitters_buf,
-                0,
-                bytemuck::cast_slice(&packed_emitters[..num_emitters]),
-            );
-        }
-        let total_power: f32 = packed_emitters
-            .iter()
-            .map(|e| e.spec[1])
-            .sum::<f32>()
-            .max(0.01);
+        let emitters = &frame.emitters[..frame.emitters.len().min(MAX_EMITTERS)];
+        let segments = &frame.segments[..frame.segments.len().min(MAX_SEGMENTS)];
+        let circles = &frame.circles[..frame.circles.len().min(MAX_CIRCLES)];
+        gpu.record_write(encoder, &self.emitters_buf, emitters);
+        gpu.record_write(encoder, &self.segments_buf, segments);
+        gpu.record_write(encoder, &self.circles_buf, circles);
 
-        let bh_uniform = if scene.id.is_solar_system() {
-            scene
-                .last_solar_frame
-                .as_ref()
-                .and_then(|sf| sf.black_hole_gpu)
-                .filter(|(_, m)| *m >= 1e-4)
-                .map(|(p, m)| [p[0] as f32, p[1] as f32, m as f32, 0.0])
-                .unwrap_or([0.0; 4])
-        } else {
-            [0.0; 4]
-        };
+        let lens = active_lens(frame).map_or([0.0; 4], |l| [l.pos[0], l.pos[1], l.mass, 0.0]);
 
-        let active_photons = self.dispatched_photons(scene, settings);
+        let active_photons = self.dispatched_photons(frame, settings);
         let sim_u = SimUniforms {
             view: [
-                scene.view_center[0],
-                scene.view_center[1],
-                scene.view_half_height,
+                frame.view_center[0],
+                frame.view_center[1],
+                frame.view_half_height,
                 aspect,
             ],
-            emitter: [total_power, 0.0, 0.0, 0.0],
+            emitter: [total_power(emitters), 0.0, 0.0, 0.0],
             physics: [dt_substep, spin, rp, FIXED_SCALE],
             extra: [
                 splat_stride,
-                scene.grin_strength.clamp(0.1, 3.0),
-                scene.dispersion_scale.clamp(0.0, 4.0),
+                frame.grin_strength.clamp(0.1, 3.0),
+                frame.dispersion_scale.clamp(0.0, 4.0),
                 0.0,
             ],
-            bh: bh_uniform,
+            bh: lens,
             dims: [w, h, active_photons, settings.substeps.max(1)],
             flags: [
                 phys as u32,
                 settings.mode as u32,
-                num_emitters as u32,
+                emitters.len() as u32,
                 u32::from(pulse_trigger),
             ],
             counts: [
-                scene.segments.len().min(MAX_SEGMENTS) as u32,
-                scene.circles.len().min(MAX_CIRCLES) as u32,
+                segments.len() as u32,
+                circles.len() as u32,
                 self.frame_idx,
                 settings.seed,
             ],
         };
-        gpu.queue
-            .write_buffer(&self.sim_uniform_buf, 0, bytemuck::bytes_of(&sim_u));
+        gpu.record_write(encoder, &self.sim_uniform_buf, &[sim_u]);
 
         // Exact step-size-invariant arc-length splatting scales per-pixel density linearly with
         // (active_photons / height), so multiplying by (height / active_photons) keeps visual
         // exposure consistent across all resolutions, drag/settle budgets, and photon counts.
         let norm = (h as f32) / (active_photons as f32).max(1.0);
-        let solar_far = scene
-            .last_solar_frame
-            .as_ref()
-            .is_some_and(|sf| sf.far_sun_mode);
-        let solar_orrery = scene.solar.scale.is_orrery();
-        let binary_boost = if scene.id.is_solar_system() && num_emitters >= 2 {
-            1.28
-        } else {
-            1.0
+        let gain = match settings.mode {
+            PhotonMode::Accumulate => frame.steady_gain,
+            PhotonMode::Pulse => frame.pulse_gain,
         };
-        let gain_k = match (settings.mode, phys, scene.id.is_solar_system()) {
-            (PhotonMode::Accumulate, PhysicsKind::Optics, true) => {
-                (if solar_far {
-                    0.26
-                } else if solar_orrery {
-                    0.44
-                } else {
-                    0.30
-                }) * binary_boost
-            }
-            (PhotonMode::Accumulate, PhysicsKind::Optics, false) => 0.16 * total_power.sqrt(),
-            (PhotonMode::Accumulate, PhysicsKind::Kerr, _) => 0.14,
-            (PhotonMode::Accumulate, _, _) => 0.22,
-            (PhotonMode::Pulse, PhysicsKind::Kerr, _) => 0.42,
-            (PhotonMode::Pulse, _, true) => {
-                (if solar_far {
-                    1.15
-                } else if solar_orrery {
-                    1.25
-                } else {
-                    0.95
-                }) * binary_boost
-            }
-            (PhotonMode::Pulse, _, false) => 0.70,
-        };
-        let base_gain = gain_k * norm * settings.exposure;
+        let base_gain = gain * norm * settings.exposure;
         // For EMA blend mode (`clear_mode == 2`), pass previous `1 / prev_accum_frames` so shader
         // normalizes the previous accumulated sum before mixing with the fresh single frame.
         let accum_norm = if clear_mode == 2 {
@@ -800,20 +765,19 @@ impl PhotonPipeline {
             kerr: [
                 spin,
                 rp,
-                scene.grin_strength.clamp(0.1, 3.0),
-                scene.dispersion_scale.clamp(0.0, 4.0),
+                frame.grin_strength.clamp(0.1, 3.0),
+                frame.dispersion_scale.clamp(0.0, 4.0),
             ],
-            bh: bh_uniform,
+            bh: lens,
             dims: [w, h, phys as u32, settings.mode as u32],
             counts: [
-                scene.segments.len().min(MAX_SEGMENTS) as u32,
-                scene.circles.len().min(MAX_CIRCLES) as u32,
+                segments.len() as u32,
+                circles.len() as u32,
                 clear_mode,
-                num_emitters as u32,
+                emitters.len() as u32,
             ],
         };
-        gpu.queue
-            .write_buffer(&self.resolve_uniform_buf, 0, bytemuck::bytes_of(&resolve_u));
+        gpu.record_write(encoder, &self.resolve_uniform_buf, &[resolve_u]);
 
         {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
@@ -826,7 +790,7 @@ impl PhotonPipeline {
             });
             pass.set_pipeline(&self.step_pipeline);
             pass.set_bind_group(0, &self.sized.step_bg, &[]);
-            pass.dispatch_workgroups(active_photons.div_ceil(256), 1, 1);
+            pass.dispatch_workgroups(active_photons.div_ceil(WORKGROUP_PHOTONS), 1, 1);
         }
 
         {
@@ -881,13 +845,12 @@ impl PhotonPipeline {
     pub fn render_headless(
         &mut self,
         gpu: &GpuContext,
-        scene: &PhotonScene,
+        frame: &PhotonFrame,
         settings: &PhotonSettings,
         frames: u32,
     ) -> Result<(Vec<u8>, PhotonTelemetry), GpuError> {
         let w = self.sized.width;
         let h = self.sized.height;
-        self.upload_scene(gpu, scene);
         self.reset_accumulation();
 
         let out_tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
@@ -916,7 +879,7 @@ impl PhotonPipeline {
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("photon-headless-enc"),
                 });
-            self.encode_frame(gpu, &mut enc, &out_view, scene, settings, record);
+            self.encode_frame(gpu, &mut enc, &out_view, frame, settings, record);
             gpu.queue.submit(Some(enc.finish()));
             if record {
                 gpu.wait_idle()?;
@@ -933,7 +896,7 @@ impl PhotonPipeline {
 
         let p1 = pass_ms.as_ref().map(|v| v[0]);
         let step_sec = p1.unwrap_or(last_wall_ms) * 1e-3;
-        let dispatched = self.dispatched_photons(scene, settings);
+        let dispatched = self.dispatched_photons(frame, settings);
         let work_units = match settings.mode {
             PhotonMode::Accumulate => f64::from(dispatched),
             PhotonMode::Pulse => f64::from(dispatched) * f64::from(settings.substeps.max(1)),
@@ -969,14 +932,13 @@ impl PhotonPipeline {
     pub fn benchmark(
         &mut self,
         gpu: &GpuContext,
-        scene: &PhotonScene,
+        frame: &PhotonFrame,
         settings: &PhotonSettings,
         warmup_iters: usize,
         measure_iters: usize,
     ) -> Result<PhotonTelemetry, GpuError> {
         let w = self.sized.width;
         let h = self.sized.height;
-        self.upload_scene(gpu, scene);
         self.reset_accumulation();
 
         let out_tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
@@ -1001,7 +963,7 @@ impl PhotonPipeline {
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("photon-bench-warmup"),
                 });
-            self.encode_frame(gpu, &mut enc, &out_view, scene, settings, false);
+            self.encode_frame(gpu, &mut enc, &out_view, frame, settings, false);
             gpu.queue.submit(Some(enc.finish()));
             gpu.wait_idle()?;
         }
@@ -1018,7 +980,7 @@ impl PhotonPipeline {
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("photon-bench-measure"),
                 });
-            self.encode_frame(gpu, &mut enc, &out_view, scene, settings, true);
+            self.encode_frame(gpu, &mut enc, &out_view, frame, settings, true);
             gpu.queue.submit(Some(enc.finish()));
             gpu.wait_idle()?;
             walls.push(t0.elapsed().as_secs_f64() * 1000.0);
@@ -1046,7 +1008,7 @@ impl PhotonPipeline {
         let med_p2 = (!p2s.is_empty()).then(|| med(&mut p2s));
         let med_p3 = (!p3s.is_empty()).then(|| med(&mut p3s));
         let step_sec = med_p1.unwrap_or(med_wall) * 1e-3;
-        let dispatched = self.dispatched_photons(scene, settings);
+        let dispatched = self.dispatched_photons(frame, settings);
         let work_units = match settings.mode {
             PhotonMode::Accumulate => f64::from(dispatched),
             PhotonMode::Pulse => f64::from(dispatched) * f64::from(settings.substeps.max(1)),
@@ -1070,6 +1032,11 @@ impl PhotonPipeline {
             accum_frames: self.accum_frames,
         })
     }
+}
+
+/// The frame's lens, unless it is too light to bend anything.
+fn active_lens(frame: &PhotonFrame) -> Option<Lens> {
+    frame.lens.filter(|l| l.mass >= 1e-4)
 }
 
 fn bgl_buf(binding: u32, ty: wgpu::BufferBindingType) -> wgpu::BindGroupLayoutEntry {

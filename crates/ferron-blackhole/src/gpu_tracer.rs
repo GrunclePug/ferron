@@ -89,6 +89,9 @@ pub struct GpuRayHit {
     pub flags: u32,
 }
 
+/// Bytes per pixel in each of the two ray buffers.
+const RAY_BYTES: u64 = size_of::<GpuRayHit>() as u64;
+
 // Layout must match the WGSL struct byte for byte.
 const _: () = {
     assert!(std::mem::size_of::<GpuRayHit>() == 16);
@@ -275,14 +278,32 @@ pub struct BlackHolePipeline {
     last_disk_lut_key: Option<(u64, u64)>,
 }
 
+/// What a device must support to draw `width` x `height` pixels.
+///
+/// To create a device for several simulations, merge their limits with
+/// [`wgpu::Limits::or_better_values_from`].
+pub fn required_limits(width: u32, height: u32) -> wgpu::Limits {
+    let base = wgpu::Limits::downlevel_defaults();
+    let largest = u64::from(width) * u64::from(height) * RAY_BYTES;
+    wgpu::Limits {
+        max_texture_dimension_2d: base.max_texture_dimension_2d.max(width).max(height),
+        max_buffer_size: base.max_buffer_size.max(largest),
+        max_storage_buffer_binding_size: base.max_storage_buffer_binding_size.max(largest),
+        ..base
+    }
+}
+
 impl BlackHolePipeline {
     /// Create all pipelines, static LUT buffers, and initial resolution resources.
+    ///
+    /// Fails if the device doesn't meet [`required_limits`].
     pub fn new(
         gpu: &GpuContext,
         width: u32,
         height: u32,
         target_format: wgpu::TextureFormat,
-    ) -> Self {
+    ) -> Result<Self, GpuError> {
+        gpu.require_limits(&required_limits(width, height))?;
         let trace_shader = gpu
             .device
             .create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -583,7 +604,7 @@ impl BlackHolePipeline {
         );
         let timers = GpuTimers::new(gpu);
 
-        Self {
+        Ok(Self {
             trace_pipeline,
             shade_pipeline,
             post_pipeline,
@@ -600,7 +621,7 @@ impl BlackHolePipeline {
             timers,
             last_trace_key: None,
             last_disk_lut_key: None,
-        }
+        })
     }
 
     #[expect(
@@ -622,18 +643,17 @@ impl BlackHolePipeline {
         hdr_sampler: &wgpu::Sampler,
     ) -> SizedResources {
         let num_pixels = u64::from(width) * u64::from(height);
-        let hit_bytes = num_pixels * (std::mem::size_of::<GpuRayHit>() as u64);
-        let sky_bytes = num_pixels * 16;
+        let ray_bytes = num_pixels * RAY_BYTES;
 
         let ray_hits_buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("ray-hits-soa"),
-            size: hit_bytes,
+            size: ray_bytes,
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
             mapped_at_creation: false,
         });
         let ray_skies_buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("ray-skies-soa"),
-            size: sky_bytes,
+            size: ray_bytes,
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
             mapped_at_creation: false,
         });
@@ -740,12 +760,20 @@ impl BlackHolePipeline {
     }
 
     /// Resize the internal Ray Buffers and HDR texture if dimensions changed.
-    pub fn ensure_size(&mut self, gpu: &GpuContext, width: u32, height: u32) {
+    ///
+    /// Fails, and keeps the old size, if the device doesn't meet [`required_limits`].
+    pub fn ensure_size(
+        &mut self,
+        gpu: &GpuContext,
+        width: u32,
+        height: u32,
+    ) -> Result<(), GpuError> {
         let w = width.max(1);
         let h = height.max(1);
         if self.sized.width == w && self.sized.height == h {
-            return;
+            return Ok(());
         }
+        gpu.require_limits(&required_limits(w, h))?;
         self.sized = Self::create_sized(
             gpu,
             w,
@@ -761,6 +789,7 @@ impl BlackHolePipeline {
             &self.hdr_sampler,
         );
         self.last_trace_key = None;
+        Ok(())
     }
 
     /// Force Pass 1 to re-run on the next render call.
@@ -769,20 +798,25 @@ impl BlackHolePipeline {
     }
 
     /// Upload Page-Thorne LUT if spin or outer disk radius changed.
-    fn sync_disk_lut(&mut self, gpu: &GpuContext, params: &KerrParams) {
+    fn sync_disk_lut(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        params: &KerrParams,
+    ) {
         let key = (params.spin.to_bits(), params.disk_outer.to_bits());
         if self.last_disk_lut_key == Some(key) {
             return;
         }
         let lut = build_disk_temp_lut(params.spin, params.disk_outer);
-        gpu.queue
-            .write_buffer(&self.disk_lut_buf, 0, bytemuck::cast_slice(&lut));
+        gpu.record_write(encoder, &self.disk_lut_buf, &lut);
         self.last_disk_lut_key = Some(key);
     }
 
     fn write_uniforms(
         &self,
         gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
         camera: &Camera,
         params: &KerrParams,
         settings: &RenderSettings,
@@ -839,8 +873,7 @@ impl BlackHolePipeline {
                 u32::from(settings.disk_enabled),
             ],
         };
-        gpu.queue
-            .write_buffer(&self.trace_uniform_buf, 0, bytemuck::bytes_of(&trace_u));
+        gpu.record_write(encoder, &self.trace_uniform_buf, &[trace_u]);
 
         let shade_u = ShadeUniforms {
             disk_params: [
@@ -862,8 +895,7 @@ impl BlackHolePipeline {
                 BLACKBODY_LUT_LEN as u32,
             ],
         };
-        gpu.queue
-            .write_buffer(&self.shade_uniform_buf, 0, bytemuck::bytes_of(&shade_u));
+        gpu.record_write(encoder, &self.shade_uniform_buf, &[shade_u]);
 
         let post_u = PostUniforms {
             params: [1.0, (settings.max_steps as f32) * 0.5, 0.0, 0.0],
@@ -874,8 +906,7 @@ impl BlackHolePipeline {
                 0,
             ],
         };
-        gpu.queue
-            .write_buffer(&self.post_uniform_buf, 0, bytemuck::bytes_of(&post_u));
+        gpu.record_write(encoder, &self.post_uniform_buf, &[post_u]);
     }
 
     /// Encode Pass 1 (only when cache invalidated), Pass 2 (shading), and Pass 3 (post -> `target_view`).
@@ -889,9 +920,10 @@ impl BlackHolePipeline {
         view: FrameView<'_>,
         record_timestamps: bool,
     ) -> bool {
-        self.sync_disk_lut(gpu, view.params);
+        self.sync_disk_lut(gpu, encoder, view.params);
         self.write_uniforms(
             gpu,
+            encoder,
             view.camera,
             view.params,
             view.settings,
@@ -981,7 +1013,6 @@ impl BlackHolePipeline {
         settings: &RenderSettings,
     ) -> Result<(Vec<GpuRayHit>, Vec<[f32; 4]>), GpuError> {
         let aspect = f64::from(self.sized.width) / f64::from(self.sized.height);
-        self.write_uniforms(gpu, camera, params, settings, aspect);
         self.last_trace_key = None;
 
         let mut encoder = gpu
@@ -989,6 +1020,7 @@ impl BlackHolePipeline {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("trace-readback-encoder"),
             });
+        self.write_uniforms(gpu, &mut encoder, camera, params, settings, aspect);
         {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("pass1-verify"),

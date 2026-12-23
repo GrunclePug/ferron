@@ -6,6 +6,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll, Wake, Waker};
 use std::thread::{self, Thread};
 
+use bytemuck::Pod;
+use wgpu::util::DeviceExt as _;
+
 use crate::GpuError;
 
 /// Serializes Vulkan instance, adapter, and device creation across the process.
@@ -189,6 +192,31 @@ impl GpuContext {
         } else {
             Err(GpuError::Unsupported(missing.join("; ")))
         }
+    }
+
+    /// Record a copy of `data` into `target`, so work recorded after it in `encoder` sees the
+    /// new contents.
+    ///
+    /// `Queue::write_buffer` takes effect before the whole submission instead, so of two writes
+    /// to one buffer only the last would ever be seen. `target` needs `COPY_DST`.
+    pub fn record_write<T: Pod>(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::Buffer,
+        data: &[T],
+    ) {
+        let bytes: &[u8] = bytemuck::cast_slice(data);
+        if bytes.is_empty() {
+            return;
+        }
+        let upload = self
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("upload"),
+                contents: bytes,
+                usage: wgpu::BufferUsages::COPY_SRC,
+            });
+        encoder.copy_buffer_to_buffer(&upload, 0, target, 0, bytes.len() as u64);
     }
 
     /// Block until all submitted GPU work on this device has finished.

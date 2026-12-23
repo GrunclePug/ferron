@@ -16,16 +16,18 @@ use ferron_blackhole::kerr::{
 };
 use ferron_blackhole::oracle::{RayStatus, trace_oracle_pixel};
 use ferron_gpu::GpuContext;
+use ferron_photons::frame::PhotonFrame;
 use ferron_photons::gpu_sim::{PhotonPipeline, PhotonSettings, PhotonTelemetry};
 use ferron_photons::scene::{PhotonMode, PhotonScene, PhotonSceneId};
-use ferron_photons::solar::{
+use ferron_space::planets;
+use ferron_space::solar::{
     BODY_EARTH, BODY_IO, BODY_JUPITER, BODY_MARS, BODY_MERCURY, BODY_MOON, BODY_NEPTUNE, BODY_SUN,
-    BODY_URANUS, BODY_VENUS, SolarFocus, SolarScale,
+    BODY_URANUS, BODY_VENUS, SolarFocus, SolarScale, SolarSystem,
 };
 
 use ferron_view::image::write_rgba8_png;
 
-use crate::studio::{StudioConfig, StudioMode, run_studio, run_studio_headless};
+use crate::studio::{StudioConfig, StudioMode, build_elements, run_studio, run_studio_headless};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -75,20 +77,20 @@ enum PhotonSceneArg {
     KerrPulsar,
 }
 
-impl From<PhotonSceneArg> for PhotonSceneId {
-    fn from(value: PhotonSceneArg) -> Self {
-        match value {
-            PhotonSceneArg::Prism => Self::Prism,
-            PhotonSceneArg::Cardioid => Self::Cardioid,
-            PhotonSceneArg::Lens => Self::Lens,
-            PhotonSceneArg::SolarSystem => Self::SolarSystem,
-            PhotonSceneArg::Sandbox => Self::Sandbox,
-            PhotonSceneArg::Luneburg => Self::GrinLuneburg,
-            PhotonSceneArg::OpticalBh => Self::GrinBlackHole,
-            PhotonSceneArg::Mirage => Self::GrinMirage,
-            PhotonSceneArg::KerrBeam => Self::KerrBeam,
-            PhotonSceneArg::KerrPulsar => Self::KerrPulsar,
-        }
+impl PhotonSceneArg {
+    fn mode(self) -> StudioMode {
+        StudioMode::Photons(match self {
+            Self::SolarSystem => return StudioMode::Space,
+            Self::Prism => PhotonSceneId::Prism,
+            Self::Cardioid => PhotonSceneId::Cardioid,
+            Self::Lens => PhotonSceneId::Lens,
+            Self::Sandbox => PhotonSceneId::Sandbox,
+            Self::Luneburg => PhotonSceneId::GrinLuneburg,
+            Self::OpticalBh => PhotonSceneId::GrinBlackHole,
+            Self::Mirage => PhotonSceneId::GrinMirage,
+            Self::KerrBeam => PhotonSceneId::KerrBeam,
+            Self::KerrPulsar => PhotonSceneId::KerrPulsar,
+        })
     }
 }
 
@@ -282,51 +284,86 @@ struct PhotonArgs {
 }
 
 impl PhotonArgs {
-    fn to_parts(&self, aspect: f64) -> (PhotonScene, PhotonSettings) {
-        let mut scene = PhotonScene::preset(self.scene.into());
+    /// The scene to open in the sandbox; the plain prism when `--scene solar-system` is given.
+    fn photon_scene(&self) -> PhotonScene {
+        let StudioMode::Photons(id) = self.scene.mode() else {
+            return PhotonScene::preset(PhotonSceneId::Prism);
+        };
+        let mut scene = PhotonScene::preset(id);
         scene.spin = self.spin.clamp(-0.998, 0.998);
         scene.grin_strength = self.strength.clamp(0.1, 3.0);
         if let Some(d) = self.dispersion {
             scene.dispersion_scale = d.clamp(0.0, 4.0);
         }
-        if scene.id.is_solar_system() {
-            scene.solar.set_scale(self.solar_scale.into());
-            if let Some(focus) = self.solar_focus {
-                match focus {
-                    SolarFocusArg::LunarEclipse => scene.solar.stage_lunar_eclipse(),
-                    SolarFocusArg::SolarEclipse => scene.solar.stage_solar_eclipse(),
-                    SolarFocusArg::Saturn => scene.solar.stage_saturn_rings(),
-                    SolarFocusArg::IoTransit => scene.solar.stage_jupiter_io_transit(),
-                    SolarFocusArg::Binary => scene.solar.stage_binary_shadows(),
-                    SolarFocusArg::BhLens => scene.solar.stage_black_hole_lensing(),
-                    SolarFocusArg::System => scene.solar.set_focus(SolarFocus::System),
-                    SolarFocusArg::Inner => scene.solar.set_focus(SolarFocus::Inner),
-                    SolarFocusArg::Sun => scene.solar.set_focus(SolarFocus::Body(BODY_SUN)),
-                    SolarFocusArg::Mercury => scene.solar.set_focus(SolarFocus::Body(BODY_MERCURY)),
-                    SolarFocusArg::Venus => scene.solar.set_focus(SolarFocus::Body(BODY_VENUS)),
-                    SolarFocusArg::Earth => scene.solar.set_focus(SolarFocus::Body(BODY_EARTH)),
-                    SolarFocusArg::Moon => scene.solar.set_focus(SolarFocus::Body(BODY_MOON)),
-                    SolarFocusArg::Mars => scene.solar.set_focus(SolarFocus::Body(BODY_MARS)),
-                    SolarFocusArg::Jupiter => scene.solar.set_focus(SolarFocus::Body(BODY_JUPITER)),
-                    SolarFocusArg::Io => scene.solar.set_focus(SolarFocus::Body(BODY_IO)),
-                    SolarFocusArg::Uranus => scene.solar.set_focus(SolarFocus::Body(BODY_URANUS)),
-                    SolarFocusArg::Neptune => scene.solar.set_focus(SolarFocus::Body(BODY_NEPTUNE)),
-                }
-            }
-            scene.sync_solar_to_gpu(aspect);
-        } else if scene.id.is_optics() {
-            scene.compile_elements();
+        build_elements(&mut scene);
+        scene
+    }
+
+    fn solar_system(&self) -> SolarSystem {
+        let mut solar = SolarSystem::new();
+        solar.set_scale(self.solar_scale.into());
+        match self.solar_focus {
+            None => {}
+            Some(SolarFocusArg::LunarEclipse) => solar.stage_lunar_eclipse(),
+            Some(SolarFocusArg::SolarEclipse) => solar.stage_solar_eclipse(),
+            Some(SolarFocusArg::Saturn) => solar.stage_saturn_rings(),
+            Some(SolarFocusArg::IoTransit) => solar.stage_jupiter_io_transit(),
+            Some(SolarFocusArg::Binary) => solar.stage_binary_shadows(),
+            Some(SolarFocusArg::BhLens) => solar.stage_black_hole_lensing(),
+            Some(SolarFocusArg::System) => solar.set_focus(SolarFocus::System),
+            Some(SolarFocusArg::Inner) => solar.set_focus(SolarFocus::Inner),
+            Some(SolarFocusArg::Sun) => solar.set_focus(SolarFocus::Body(BODY_SUN)),
+            Some(SolarFocusArg::Mercury) => solar.set_focus(SolarFocus::Body(BODY_MERCURY)),
+            Some(SolarFocusArg::Venus) => solar.set_focus(SolarFocus::Body(BODY_VENUS)),
+            Some(SolarFocusArg::Earth) => solar.set_focus(SolarFocus::Body(BODY_EARTH)),
+            Some(SolarFocusArg::Moon) => solar.set_focus(SolarFocus::Body(BODY_MOON)),
+            Some(SolarFocusArg::Mars) => solar.set_focus(SolarFocus::Body(BODY_MARS)),
+            Some(SolarFocusArg::Jupiter) => solar.set_focus(SolarFocus::Body(BODY_JUPITER)),
+            Some(SolarFocusArg::Io) => solar.set_focus(SolarFocus::Body(BODY_IO)),
+            Some(SolarFocusArg::Uranus) => solar.set_focus(SolarFocus::Body(BODY_URANUS)),
+            Some(SolarFocusArg::Neptune) => solar.set_focus(SolarFocus::Body(BODY_NEPTUNE)),
         }
-        let settings = PhotonSettings {
+        solar
+    }
+
+    fn settings(&self) -> PhotonSettings {
+        PhotonSettings {
             num_photons: self.photons.max(256),
             substeps: self.substeps.max(1),
             mode: self.mode.into(),
             exposure: self.exposure,
             seed: self.seed,
             ..PhotonSettings::default()
-        };
-        (scene, settings)
+        }
     }
+
+    /// The picture to draw without the studio, for an output of `width` x `height` pixels.
+    fn frame(&self, width: u32, height: u32) -> PhotonFrame {
+        match self.scene.mode() {
+            StudioMode::Space => {
+                let aspect = f64::from(width.max(1)) / f64::from(height.max(1));
+                self.solar_system().frame(aspect).light
+            }
+            _ => self.photon_scene().frame(),
+        }
+    }
+}
+
+/// A photon pipeline that can draw every scene, planets included.
+fn photon_pipeline(
+    gpu: &GpuContext,
+    width: u32,
+    height: u32,
+    settings: &PhotonSettings,
+) -> Result<PhotonPipeline> {
+    Ok(PhotonPipeline::new(
+        gpu,
+        width,
+        height,
+        settings.num_photons,
+        wgpu::TextureFormat::Rgba8UnormSrgb,
+        Some(planets::images()),
+    )?)
 }
 
 /// Offscreen Studio rendering in place of the window (`view` and `photons view`).
@@ -547,7 +584,7 @@ fn run_verify_view(
 ) -> Result<()> {
     let t0 = Instant::now();
     let mut pipeline =
-        BlackHolePipeline::new(gpu, width, height, wgpu::TextureFormat::Rgba8UnormSrgb);
+        BlackHolePipeline::new(gpu, width, height, wgpu::TextureFormat::Rgba8UnormSrgb)?;
     let (gpu_hits, gpu_skies) = pipeline.trace_and_readback(gpu, &camera, &params, &settings)?;
     let aspect = f64::from(width) / f64::from(height);
     let w = width as usize;
@@ -718,14 +755,13 @@ fn main() -> Result<()> {
 
     let Some(command) = cli.command else {
         // Bare `ferron` opens the unified studio in Space -> Solar System (Orrery system view).
-        let mut photon_scene = PhotonScene::preset(PhotonSceneId::SolarSystem);
-        photon_scene.sync_solar_to_gpu(1440.0 / 860.0);
         return run_studio(StudioConfig {
-            initial_mode: StudioMode::Photons(PhotonSceneId::SolarSystem),
+            initial_mode: StudioMode::Space,
             camera: Camera::default(),
             bh_params: KerrParams::new(0.95, 16.0, 1000.0),
             bh_settings: RenderSettings::default(),
-            photon_scene,
+            solar: SolarSystem::new(),
+            photon_scene: PhotonScene::preset(PhotonSceneId::Prism),
             photon_settings: PhotonSettings::default(),
             width: 1440,
             height: 860,
@@ -747,6 +783,7 @@ fn main() -> Result<()> {
                     camera,
                     bh_params: params,
                     bh_settings: settings,
+                    solar: SolarSystem::new(),
                     photon_scene: PhotonScene::preset(PhotonSceneId::Prism),
                     photon_settings: PhotonSettings::default(),
                     width,
@@ -765,7 +802,7 @@ fn main() -> Result<()> {
             let (camera, params, settings) = scene.to_parts()?;
             let gpu = GpuContext::new_headless(cli.software)?;
             let mut pipeline =
-                BlackHolePipeline::new(&gpu, width, height, wgpu::TextureFormat::Rgba8UnormSrgb);
+                BlackHolePipeline::new(&gpu, width, height, wgpu::TextureFormat::Rgba8UnormSrgb)?;
             let (rgba, telemetry) =
                 pipeline.render_headless(&gpu, &camera, &params, &settings, true)?;
             write_rgba8_png(&output, width, height, &rgba)
@@ -797,7 +834,7 @@ fn main() -> Result<()> {
                 ("4K-settle", 3840, 2160),
             ] {
                 let mut pipeline =
-                    BlackHolePipeline::new(&gpu, w, h, wgpu::TextureFormat::Rgba8UnormSrgb);
+                    BlackHolePipeline::new(&gpu, w, h, wgpu::TextureFormat::Rgba8UnormSrgb)?;
                 let tel = pipeline.benchmark(&gpu, &camera, &params, &settings, 2, iters)?;
                 print_telemetry(label, &tel);
             }
@@ -889,25 +926,21 @@ fn main() -> Result<()> {
                 width,
                 height,
                 headless,
-            } => {
-                let (scene, settings) =
-                    args.to_parts(f64::from(width.max(1)) / f64::from(height.max(1)));
-                let initial_mode = StudioMode::Photons(scene.id);
-                launch_studio(
-                    StudioConfig {
-                        initial_mode,
-                        camera: Camera::default(),
-                        bh_params: KerrParams::new(0.95, 16.0, 1000.0),
-                        bh_settings: RenderSettings::default(),
-                        photon_scene: scene,
-                        photon_settings: settings,
-                        width,
-                        height,
-                        force_fallback: cli.software,
-                    },
-                    &headless,
-                )
-            }
+            } => launch_studio(
+                StudioConfig {
+                    initial_mode: args.scene.mode(),
+                    camera: Camera::default(),
+                    bh_params: KerrParams::new(0.95, 16.0, 1000.0),
+                    bh_settings: RenderSettings::default(),
+                    solar: args.solar_system(),
+                    photon_scene: args.photon_scene(),
+                    photon_settings: args.settings(),
+                    width,
+                    height,
+                    force_fallback: cli.software,
+                },
+                &headless,
+            ),
             PhotonCommand::Render {
                 args,
                 width,
@@ -915,24 +948,18 @@ fn main() -> Result<()> {
                 frames,
                 output,
             } => {
-                let (scene, settings) =
-                    args.to_parts(f64::from(width.max(1)) / f64::from(height.max(1)));
+                let settings = args.settings();
+                let frame = args.frame(width, height);
                 let gpu = GpuContext::new_headless(cli.software)?;
-                let mut pipeline = PhotonPipeline::new(
-                    &gpu,
-                    width,
-                    height,
-                    settings.num_photons,
-                    wgpu::TextureFormat::Rgba8UnormSrgb,
-                );
-                let (rgba, tel) = pipeline.render_headless(&gpu, &scene, &settings, frames)?;
+                let mut pipeline = photon_pipeline(&gpu, width, height, &settings)?;
+                let (rgba, tel) = pipeline.render_headless(&gpu, &frame, &settings, frames)?;
                 write_rgba8_png(&output, width, height, &rgba)
                     .with_context(|| format!("write PNG to {}", output.display()))?;
                 println!(
                     "Adapter: {} ({:?})",
                     gpu.adapter_info.name, gpu.adapter_info.device_type
                 );
-                print_photon_telemetry(scene.id.name(), &tel);
+                print_photon_telemetry(args.scene.mode().slug(), &tel);
                 println!("Saved {}", output.display());
                 Ok(())
             }
@@ -942,25 +969,19 @@ fn main() -> Result<()> {
                 height,
                 iters,
             } => {
-                let (scene, settings) =
-                    args.to_parts(f64::from(width.max(1)) / f64::from(height.max(1)));
+                let settings = args.settings();
+                let frame = args.frame(width, height);
                 let gpu = GpuContext::new_headless(cli.software)?;
                 println!(
                     "Adapter: {} ({:?}), scene={}, mode={:?}",
                     gpu.adapter_info.name,
                     gpu.adapter_info.device_type,
-                    scene.id.name(),
+                    args.scene.mode().slug(),
                     settings.mode
                 );
-                let mut pipeline = PhotonPipeline::new(
-                    &gpu,
-                    width,
-                    height,
-                    settings.num_photons,
-                    wgpu::TextureFormat::Rgba8UnormSrgb,
-                );
-                let tel = pipeline.benchmark(&gpu, &scene, &settings, 5, iters)?;
-                print_photon_telemetry(scene.id.name(), &tel);
+                let mut pipeline = photon_pipeline(&gpu, width, height, &settings)?;
+                let tel = pipeline.benchmark(&gpu, &frame, &settings, 5, iters)?;
+                print_photon_telemetry(args.scene.mode().slug(), &tel);
                 Ok(())
             }
         },

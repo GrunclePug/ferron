@@ -1,9 +1,9 @@
-//! Built-in optical, GRIN, solar-system, sandbox, and relativistic photon scenes plus
+//! Built-in optical, GRIN, sandbox, and relativistic photon scenes plus
 //! multi-emitter and editable optical bench primitives.
 
 use bytemuck::{Pod, Zeroable};
 
-use crate::solar::{SolarGpuFrame, SolarSystem};
+use crate::frame::PhotonFrame;
 
 /// Physics backend selector shared with `photon_step.wgsl` and `photon_resolve.wgsl`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,8 +33,6 @@ pub enum PhotonSceneId {
     Cardioid,
     /// Thick dispersive biconvex glass lens showing spherical & chromatic aberration caustics.
     Lens,
-    /// Orrery-scale solar system: 5778K Sun, orbiting planets, shadows, eclipses, and Rayleigh atmospheres.
-    SolarSystem,
     /// Clean blank-slate photon playground for combining multiple emitters, optics, walls, and planets.
     Sandbox,
     /// Analytical Luneburg GRIN sphere focusing parallel light with zero spherical aberration.
@@ -51,11 +49,10 @@ pub enum PhotonSceneId {
 
 impl PhotonSceneId {
     /// All built-in forward photon presets in UI display order.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 9] = [
         Self::Prism,
         Self::Cardioid,
         Self::Lens,
-        Self::SolarSystem,
         Self::Sandbox,
         Self::GrinLuneburg,
         Self::GrinBlackHole,
@@ -70,7 +67,6 @@ impl PhotonSceneId {
             Self::Prism => "prism",
             Self::Cardioid => "cardioid",
             Self::Lens => "lens",
-            Self::SolarSystem => "solar-system",
             Self::Sandbox => "sandbox",
             Self::GrinLuneburg => "luneburg",
             Self::GrinBlackHole => "optical-bh",
@@ -86,7 +82,6 @@ impl PhotonSceneId {
             Self::Prism => "Dispersive Prism",
             Self::Cardioid => "Nephroid Cavity",
             Self::Lens => "Chromatic Lens",
-            Self::SolarSystem => "Solar System",
             Self::Sandbox => "Photon Sandbox",
             Self::GrinLuneburg => "Luneburg Lens",
             Self::GrinBlackHole => "Optical Black Hole",
@@ -102,7 +97,6 @@ impl PhotonSceneId {
             Self::Prism => "Prism",
             Self::Cardioid => "Cavity",
             Self::Lens => "Lens",
-            Self::SolarSystem => "Solar",
             Self::Sandbox => "Sandbox",
             Self::GrinLuneburg => "Luneburg",
             Self::GrinBlackHole => "Optical BH",
@@ -114,9 +108,7 @@ impl PhotonSceneId {
 
     pub fn category(self) -> SceneCategory {
         match self {
-            Self::Prism | Self::Cardioid | Self::Lens | Self::SolarSystem | Self::Sandbox => {
-                SceneCategory::Optics
-            }
+            Self::Prism | Self::Cardioid | Self::Lens | Self::Sandbox => SceneCategory::Optics,
             Self::GrinLuneburg | Self::GrinBlackHole | Self::GrinMirage => SceneCategory::Grin,
             Self::KerrBeam | Self::KerrPulsar => SceneCategory::Relativity,
         }
@@ -124,9 +116,7 @@ impl PhotonSceneId {
 
     pub fn physics_kind(self) -> PhysicsKind {
         match self {
-            Self::Prism | Self::Cardioid | Self::Lens | Self::SolarSystem | Self::Sandbox => {
-                PhysicsKind::Optics
-            }
+            Self::Prism | Self::Cardioid | Self::Lens | Self::Sandbox => PhysicsKind::Optics,
             Self::GrinLuneburg => PhysicsKind::GrinLuneburg,
             Self::GrinBlackHole => PhysicsKind::GrinBlackHole,
             Self::GrinMirage => PhysicsKind::GrinMirage,
@@ -145,10 +135,6 @@ impl PhotonSceneId {
     pub fn is_optics(self) -> bool {
         self.category() == SceneCategory::Optics
     }
-
-    pub fn is_solar_system(self) -> bool {
-        self == Self::SolarSystem
-    }
 }
 
 /// Accumulation vs real-time pulse flight mode.
@@ -166,7 +152,7 @@ pub const EMITTER_BEAM: u32 = 0;
 pub const EMITTER_POINT: u32 = 1;
 pub const EMITTER_SPOT: u32 = 2;
 pub const EMITTER_DISK: u32 = 3;
-/// Frustum importance-sampled finite-angular-disk distant star (used by floating-origin Solar System).
+/// Frustum importance-sampled finite-angular-disk distant star (for a sun far outside the picture).
 pub const EMITTER_SOLAR_FAR: u32 = 4;
 
 /// Emitter spectrum modes shared with `photon_step.wgsl`.
@@ -343,6 +329,9 @@ pub enum ElementKind {
         orbit_phase: f32,
         /// Optional parent element index (for moons orbiting a planet).
         parent_idx: Option<usize>,
+        /// Which of the pipeline's [`SurfaceImages`](crate::images::SurfaceImages) layers covers
+        /// the planet (`None` = plain albedo).
+        image: Option<u32>,
     },
     /// Matte black optical stop / slit edge of total length `2 * half_len`.
     Absorber { half_len: f32 },
@@ -493,7 +482,7 @@ const _: () = {
 #[derive(Debug, Clone)]
 pub struct PhotonScene {
     pub id: PhotonSceneId,
-    /// World half-height in scene units (`M` for Kerr scenes, world units for optics/GRIN/solar).
+    /// World half-height in scene units (`M` for Kerr scenes, world units for optics/GRIN).
     pub view_half_height: f32,
     /// World center `(x, y)`.
     pub view_center: [f32; 2],
@@ -506,12 +495,8 @@ pub struct PhotonScene {
     pub dispersion_scale: f32,
     /// GRIN field strength multiplier (`1.0` default).
     pub grin_strength: f32,
-    /// Orbital animation speed multiplier (legacy; SolarSystem uses `solar.time_warp`).
+    /// Orbital animation speed multiplier for planets placed in the scene.
     pub orbit_speed: f32,
-    /// Double-precision true-ratio Solar System model (active when `id == PhotonSceneId::SolarSystem`).
-    pub solar: SolarSystem,
-    /// Most recently compiled Solar System floating-origin GPU snapshot (for HUD overlays & telemetry).
-    pub last_solar_frame: Option<SolarGpuFrame>,
     /// High-level editable optical & planetary elements (compiled into `segments` and `circles`).
     pub elements: Vec<OpticalElement>,
     next_element_id: u32,
@@ -534,8 +519,6 @@ impl PhotonScene {
             dispersion_scale: 1.0,
             grin_strength: 1.0,
             orbit_speed: 0.35,
-            solar: SolarSystem::new(),
-            last_solar_frame: None,
             elements: Vec::new(),
             next_element_id: 1,
             segments: Vec::new(),
@@ -596,27 +579,40 @@ impl PhotonScene {
         best.map(|(i, _)| i)
     }
 
-    /// Synchronize the double-precision floating-origin Solar System into normalized GPU buffers
-    /// (`view_center = [0, 0]`, `view_half_height = 1.0`) for the given viewport `aspect`.
-    pub fn sync_solar_to_gpu(&mut self, aspect: f64) {
-        if !self.id.is_solar_system() {
-            return;
+    /// Describe the scene as it is now for the pipeline to draw.
+    pub fn frame(&self) -> PhotonFrame {
+        let emitters = self.pack_gpu_emitters();
+        let physics = self.id.physics_kind();
+        let (step_scale, splat_stride, steady_gain, pulse_gain) = match physics {
+            // Optics scenes are lit by several lamps, so brightness follows their total power.
+            PhysicsKind::Optics => {
+                let power = total_power(&emitters);
+                (1.0, 2.5, 0.16 * power.sqrt(), 0.70)
+            }
+            // Kerr scenes are about three times wider than the others.
+            PhysicsKind::Kerr => (2.2, 2.0, 0.14, 0.42),
+            _ => (1.0, 2.0, 0.22, 0.70),
+        };
+        PhotonFrame {
+            physics,
+            view_center: self.view_center,
+            view_half_height: self.view_half_height,
+            emitters,
+            segments: self.segments.clone(),
+            circles: self.circles.clone(),
+            lens: None,
+            spin: self.spin,
+            grin_strength: self.grin_strength,
+            dispersion_scale: self.dispersion_scale,
+            step_scale,
+            splat_stride,
+            steady_gain,
+            pulse_gain,
         }
-        let frame = self.solar.compile_to_gpu(aspect);
-        self.view_center = [0.0, 0.0];
-        self.view_half_height = 1.0;
-        self.segments = frame.segments.clone();
-        self.circles = frame.circles.clone();
-        self.last_solar_frame = Some(frame);
     }
 
     /// Pack all emitters into GPU records with cumulative power distribution for multi-emitter sampling.
     pub fn pack_gpu_emitters(&self) -> Vec<GpuEmitter> {
-        if self.id.is_solar_system()
-            && let Some(sf) = &self.last_solar_frame
-        {
-            return sf.emitters.clone();
-        }
         let total_power: f32 = self
             .emitters
             .iter()
@@ -767,9 +763,6 @@ impl PhotonScene {
 
     /// Compile `self.elements` into GPU `segments` and `circles` without touching emitters or camera.
     pub fn compile_elements(&mut self) {
-        if self.id.is_solar_system() {
-            return;
-        }
         self.segments.clear();
         self.circles.clear();
         let disp = self.dispersion_scale.clamp(0.0, 4.0);
@@ -862,29 +855,16 @@ impl PhotonScene {
                     atmo_thickness,
                     atmo_density,
                     ring_outer,
+                    image,
                     ..
                 } => {
-                    // Solid planetary body (diffuse Lambertian reflector) with matching 2K planet map.
-                    let tex_id = if ring_outer > radius * 1.15 {
-                        (crate::solar::BODY_SATURN as u32) + 1
-                    } else if albedo[0] > 0.55 && albedo[2] < 0.30 {
-                        (crate::solar::BODY_MARS as u32) + 1
-                    } else if atmo_thickness > 0.02 && albedo[2] > albedo[0] {
-                        if albedo[1] > 0.65 {
-                            (crate::solar::BODY_URANUS as u32) + 1
-                        } else {
-                            (crate::solar::BODY_EARTH as u32) + 1
-                        }
-                    } else if atmo_thickness <= 0.02 {
-                        (crate::solar::BODY_MOON as u32) + 1
-                    } else {
-                        (crate::solar::BODY_NEPTUNE as u32) + 1
-                    };
+                    // Solid planetary body (diffuse Lambertian reflector). 0 = no image.
+                    let image = image.map_or(0, |i| i + 1);
                     self.circles.push(OptCircle {
                         geom: [el.pos[0], el.pos[1], radius, 0.0],
                         clip_arc: [0.0, 0.0, -2.0, 0.0],
                         material: [albedo[0], albedo[1], albedo[2], 0.45],
-                        meta: [MAT_DIFFUSE, tex_id, 0, 0],
+                        meta: [MAT_DIFFUSE, image, 0, 0],
                     });
                     // Optional Rayleigh atmosphere shell.
                     if atmo_thickness > 0.02 && atmo_density > 0.01 {
@@ -1020,12 +1000,6 @@ impl PhotonScene {
                     GlassMaterial::StudioFlint,
                 );
             }
-            PhotonSceneId::SolarSystem => {
-                // Exact true-ratio Solar System with f64 Keplerian orbits and floating-origin camera!
-                self.solar = SolarSystem::new();
-                self.dispersion_scale = 1.0;
-                self.sync_solar_to_gpu(16.0 / 9.0);
-            }
             PhotonSceneId::Sandbox => {
                 // Multi-emitter playground starter: a 532nm green laser + white spotlight + beam splitter
                 // + diamond prism + Rayleigh planet so users immediately see what they can mix!
@@ -1075,6 +1049,7 @@ impl PhotonScene {
                         orbit_speed: 0.0,
                         orbit_phase: 0.0,
                         parent_idx: None,
+                        image: None,
                     },
                     [-1.6, -2.8],
                     0.0,
@@ -1150,6 +1125,11 @@ impl PhotonScene {
         }
         self.compile_elements();
     }
+}
+
+/// Combined power of packed emitters, never quite zero.
+pub(crate) fn total_power(emitters: &[GpuEmitter]) -> f32 {
+    emitters.iter().map(|e| e.spec[1]).sum::<f32>().max(0.01)
 }
 
 fn dist_point_segment(p: [f32; 2], a: [f32; 2], b: [f32; 2]) -> f32 {

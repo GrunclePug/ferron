@@ -160,8 +160,7 @@ impl AgxPresentPass {
         let u = AgxUniforms {
             params: [exposure, 0.0, 0.0, 0.0],
         };
-        gpu.queue
-            .write_buffer(&self.uniform_buf, 0, bytemuck::bytes_of(&u));
+        gpu.record_write(encoder, &self.uniform_buf, &[u]);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("agx-pass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {

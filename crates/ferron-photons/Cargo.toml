@@ -16,9 +16,7 @@ ferron-gpu.workspace = true
 ferron-view.workspace = true
 glam = { workspace = true, features = ["libm"] }
 libm.workspace = true
-png.workspace = true
 wgpu.workspace = true
-zune-jpeg.workspace = true
 
 [dev-dependencies]
 ferron-blackhole.workspace = true
