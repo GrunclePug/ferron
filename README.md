@@ -1,6 +1,6 @@
 # ferron
 
-Modular GPU physics engine in pure safe Rust, with an interactive studio. So far it simulates particle life and flocks in 2D and 3D, and light: a Solar System at exact `1:1` NASA scale or as an exaggerated Orrery, a verified rotating Kerr black hole, an optical sandbox, and continuous graded-index (GRIN) optics.
+Modular GPU physics engine in pure safe Rust, with an interactive studio. So far it simulates particle life, flocks, jelly and cloth in 2D and 3D, and light: a Solar System at exact `1:1` NASA scale or as an exaggerated Orrery, a verified rotating Kerr black hole, an optical sandbox, and continuous graded-index (GRIN) optics.
 
 ![Exaggerated Orrery Solar System with 5778K Sun, all 8 planets, moons, Rayleigh skies, and Saturn rings](docs/solar-system.png)
 
@@ -11,6 +11,12 @@ Modular GPU physics engine in pure safe Rust, with an interactive studio. So far
 ![12,000 particles of three species in 3D, split into flocks that each fly together](docs/flock-3d.png)
 
 ![The Vicsek model in 2D, where 60,000 particles coloured by direction move in dense bands](docs/vicsek.png)
+
+![Particle Lenia in 2D, where 9,000 particles form a web of cells and small rings](docs/particle-lenia.png)
+
+![Twelve soft balls, blocks and rings in 3D that fell on top of each other](docs/jelly-3d.png)
+
+![A cloth in 3D that hangs from its corners and holds five balls](docs/cloth-3d.png)
 
 ![Binary star system with Red Dwarf and Blue Giant casting real dual-colored overlapping shadows behind Earth](docs/binary-stars.png)
 
@@ -34,7 +40,7 @@ Modular GPU physics engine in pure safe Rust, with an interactive studio. So far
 * **ferron-gpu**: The GPU device that the simulations share, timing, reading results back, random numbers, prefix sums, and sorting.
 * **ferron-view**: AgX tone mapping, light spectra to colours, drawing particles, and writing images.
 * **ferron-grid**: Finds which particles are near each other in 2D and 3D, the base for the particle simulations.
-* **ferron-particles**: Particle life, where species attract, repel and chase each other, flocks, and the Vicsek model.
+* **ferron-particles**: Particle life, where species attract, repel and chase each other, flocks, the Vicsek model, Particle Lenia, and springs for jelly, cloth and ropes.
 * **ferron-blackhole**: Backward-traced 3D rotating Kerr black hole renderer verified against an independent Boyer-Lindquist CPU `f64` oracle.
 * **ferron-photons**: Real-time forward-in-time spectral (`380..780 nm`) photon engine for optical sandboxes with many light sources, continuous GRIN eikonal fields, and curved equatorial Ingoing Kerr-Schild spacetime.
 * **ferron-space**: True-ratio `f64` Keplerian Solar System with planet pictures, drawn by `ferron-photons`.
@@ -54,6 +60,8 @@ Modular GPU physics engine in pure safe Rust, with an interactive studio. So far
 * **Independent verification**: Tests GPU black hole outputs against a CPU `f64` Boyer-Lindquist DOPRI5 oracle, alongside unit tests for NASA radii/Kepler's Third Law/eclipse geometry, Fresnel/prism refraction, Planck/Rayleigh physics, GRIN lensing, and headless `lavapipe` determinism.
 * **Particle life in 2D and 3D**: Up to a million particles of 1 to 16 species, with rules you can change while it runs. A step with a million takes 0.6 ms in 2D and 1.7 ms in 3D on an RTX 4080 ([benchmarks](docs/benchmarks.md#particles)).
 * **Flocks and the Vicsek model in 2D and 3D**: Boids that keep apart, fly the same way and stay together, with a field of view, and the standard physics model of flocking, whose order matches [published values](docs/design.md#particles-ferron-particles).
+* **Jelly and cloth in 2D and 3D**: Soft things made of particles and springs that you can grab, throw and tear. Swings, sound waves and hanging chains [match their formulas](docs/design.md#particles-ferron-particles), and a step with a million particles takes 0.9 ms in 3D.
+* **Particle Lenia in 2D and 3D**: Artificial life in which particles gather into cells and rings that turn, crawl and divide.
 * **Fast neighbour search**: Sorts a million particles into a 2D or 3D grid in 0.07 ms on an RTX 4080 ([benchmarks](docs/benchmarks.md)), in boxes with walls or wrap-around, and is checked against brute force.
 * **Same input, same result**: `clippy.toml` bans hash maps, wall-clock reads and platform float functions in every crate, which use `libm` instead.
 * **Pure safe Rust**: Compiles with `unsafe_code = "forbid"`, embedded WGSL shaders, and no C/C++ build toolchain.
@@ -91,13 +99,16 @@ ferron particles view --count 60000
 ferron particles view --scene life-3d --species 4 --seed 3
 ferron particles view --scene flock-3d --count 12000
 ferron particles view --scene vicsek-2d
+ferron particles view --scene lenia-2d --count 9000
+ferron particles view --scene jelly-3d --species 12
+ferron particles view --scene cloth-3d
 ```
 
 Tabs & built-in presets:
 
 * **Space**: `Solar System` (`Orrery` & `Real (1:1)`, `4`), `Black Hole 3D` (`0`), `Kerr Beam` (`9`), `Kerr Pulsar`
 * **Sandbox**: `Prism` (`1`, default), `Cavity` (`2`), `Lens` (`3`), `Multi-Lab` (`5`), `Luneburg` (`6`), `Optical BH` (`7`), `Mirage` (`8`)
-* **Particles**: `Life 2D` (`L`, default), `Life 3D` (`K`), `Flock 2D` (`B`), `Flock 3D` (`F`), `Vicsek 2D` (`V`), `Vicsek 3D` (`X`)
+* **Particles**: `Life 2D` (`L`, default), `Life 3D` (`K`), `Flock 2D` (`B`), `Flock 3D` (`F`), `Vicsek 2D` (`V`), `Vicsek 3D` (`X`), `Lenia 2D` (`U`), `Lenia 3D` (`I`), `Jelly 2D` (`J`), `Jelly 3D` (`G`), `Cloth 2D` (`T`), `Cloth 3D` (`Y`)
 
 ### Headless Rendering, Benchmarks & Verification
 
@@ -128,12 +139,12 @@ ferron --software view --width 640 --height 400 --headless out/ --frames 4
 | `P` | Pause / resume the orbital clock (Solar System) or the particles |
 | Left click / drag | Focus clicked body or pan (Solar System), orbit (3D Black Hole), drag emitter / optical element, or pan / orbit the particles |
 | `Shift` + Left drag | Rotate selected optical element |
-| Right drag | Aim active photon emitter beam angle |
+| Right drag | Aim active photon emitter beam angle, or grab jelly and cloth |
 | Scroll wheel | Seamless zoom across 6+ orders of magnitude (Solar System), adjust camera field of view, or zoom in on the particles |
 | `M` | Toggle Steady accumulation vs Wavefront pulse mode |
 | `Space` | Fire synchronized photon wavefront pulse (Wavefront mode), or pause / resume the particles |
-| `L` / `K` / `B` / `F` / `V` / `X` | Switch to a particle preset |
-| `N` / `C` | New rules or noise for the particles / scatter them again |
+| `L` / `K` / `B` / `F` / `V` / `X` / `U` / `I` / `J` / `G` / `T` / `Y` | Switch to a particle preset |
+| `N` / `C` | New rules, noise or shapes for the particles / start them over |
 | `[` / `]` | Halve / double Solar System time warp, or decrease / increase Kerr spin `a` / dispersion scale |
 | `Q` / `E` | Rotate selected object or emitter angle |
 | `Delete` / `Backspace` | Delete selected object or extra emitter |
@@ -168,17 +179,20 @@ The box is 1.6 x 1 in 2D and 1 x 1 x 1 in 3D. `ferron particles view` also takes
 
 | Flag | Default | Description |
 | --- | --- | --- |
-| `--scene` | `life-2d` | `life-2d`, `life-3d`, `flock-2d`, `flock-3d`, `vicsek-2d` or `vicsek-3d` |
-| `--count` | see below | How many particles, up to `1000000` |
-| `--species` | see below | How many species, up to `16`. The Vicsek model only has one |
-| `--radius` | see below | How far particles notice each other, `0.001` to `0.3`. The default shrinks when there are more particles, and the maximum when there are very many |
-| `--seed` | see below | Chooses where the particles start, the rules of particle life, and the noise of the Vicsek model |
+| `--scene` | `life-2d` | `life-2d`, `life-3d`, `flock-2d`, `flock-3d`, `vicsek-2d`, `vicsek-3d`, `lenia-2d`, `lenia-3d`, `jelly-2d`, `jelly-3d`, `cloth-2d` or `cloth-3d` |
+| `--count` | see below | How many particles, up to `1000000`. Jelly and cloth take about as many, and need more steps the more there are, so with too many they move in slow motion |
+| `--species` | see below | How many species, up to `16`. The Vicsek model and Particle Lenia only have one. For jelly and cloth, how many things there are |
+| `--radius` | see below | How far particles notice each other, `0.001` to `0.3`. The default shrinks when there are more particles, and the maximum when there are very many. Has no effect on jelly and cloth, where it follows from the count |
+| `--seed` | see below | Chooses where the particles start, the rules of particle life, the noise of the Vicsek model, and the shapes of jelly |
 
 | Scenes | Count | Species | Radius | Seed |
 | --- | --- | --- | --- | --- |
 | `life-2d`, `life-3d` | `20000` | `6` | `0.03`, `0.09` | `8` |
 | `flock-2d`, `flock-3d` | `4000`, `8000` | `3` | `0.05`, `0.1` | `1` |
 | `vicsek-2d`, `vicsek-3d` | `32000` | `1` | `0.01`, `0.025` | `1` |
+| `lenia-2d`, `lenia-3d` | `4500`, `4000` | `1` | `0.1`, `0.25` | `1` |
+| `jelly-2d`, `jelly-3d` | `6000`, `12000` | `6` | | `1` |
+| `cloth-2d`, `cloth-3d` | `3000`, `14000` | `4` | | `1` |
 
 ## Using the Crates
 

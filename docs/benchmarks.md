@@ -42,43 +42,61 @@ Neighbouring cells along x are next to each other in memory, so the search walks
 
 ## Particles
 
-One step of `ferron-particles`: moving, building the grid, and looking at the neighbours. The particles start out evenly, 8 for each square or cube as wide as the radius. After 390 steps they have formed clusters, flocks or bands, so most have more neighbours to look at.
+One step of `ferron-particles`: moving, building the grid, and looking at the neighbours.
 
-`make particles-bench`, 23 December 2026, version 0.11.0.
+Particle life, flocks and the Vicsek model start out evenly, with 8 particles for each square or cube as wide as the radius. After 390 steps they have formed clusters, flocks or bands, so most have more neighbours to look at. Particle Lenia looks much further for its size: about 90 neighbours are in reach in 2D, and 280 in 3D. Springs are one block of jelly, with 6 bonds for each particle inside it in 2D and 12 in 3D.
+
+`make particles-bench`, 23 December 2026, version 0.12.0.
 
 NVIDIA GeForce RTX 4080, driver 620.85.02:
 
 | Rules |  | Particles | At the start (ms) | After 390 steps (ms) |
 | --- | --- | --- | --- | --- |
-| Particle life | 2D | 10,000 | 0.064 | 0.083 |
-| Particle life | 3D | 10,000 | 0.110 | 0.173 |
-| Particle life | 2D | 100,000 | 0.089 | 0.117 |
-| Particle life | 3D | 100,000 | 0.186 | 0.314 |
-| Particle life | 2D | 1,000,000 | 0.448 | 0.568 |
-| Particle life | 3D | 1,000,000 | 1.203 | 1.704 |
-| Flock | 2D | 10,000 | 0.060 | 0.077 |
-| Flock | 3D | 10,000 | 0.102 | 0.157 |
-| Flock | 2D | 100,000 | 0.080 | 0.118 |
-| Flock | 3D | 100,000 | 0.171 | 0.298 |
-| Flock | 2D | 1,000,000 | 0.347 | 0.511 |
-| Flock | 3D | 1,000,000 | 1.043 | 1.751 |
-| Vicsek | 2D | 10,000 | 0.093 | 0.104 |
-| Vicsek | 3D | 10,000 | 0.118 | 0.096 |
-| Vicsek | 2D | 100,000 | 0.099 | 0.150 |
-| Vicsek | 3D | 100,000 | 0.256 | 0.174 |
-| Vicsek | 2D | 1,000,000 | 0.450 | 0.711 |
-| Vicsek | 3D | 1,000,000 | 1.280 | 1.219 |
+| Particle life | 2D | 10,000 | 0.065 | 0.087 |
+| Particle life | 3D | 10,000 | 0.101 | 0.163 |
+| Particle life | 2D | 100,000 | 0.091 | 0.114 |
+| Particle life | 3D | 100,000 | 0.187 | 0.297 |
+| Particle life | 2D | 1,000,000 | 0.446 | 0.592 |
+| Particle life | 3D | 1,000,000 | 1.196 | 1.696 |
+| Flock | 2D | 10,000 | 0.060 | 0.078 |
+| Flock | 3D | 10,000 | 0.102 | 0.163 |
+| Flock | 2D | 100,000 | 0.079 | 0.116 |
+| Flock | 3D | 100,000 | 0.170 | 0.298 |
+| Flock | 2D | 1,000,000 | 0.352 | 0.514 |
+| Flock | 3D | 1,000,000 | 1.023 | 1.767 |
+| Vicsek | 2D | 10,000 | 0.092 | 0.095 |
+| Vicsek | 3D | 10,000 | 0.117 | 0.100 |
+| Vicsek | 2D | 100,000 | 0.101 | 0.149 |
+| Vicsek | 3D | 100,000 | 0.239 | 0.177 |
+| Vicsek | 2D | 1,000,000 | 0.460 | 0.690 |
+| Vicsek | 3D | 1,000,000 | 1.198 | 1.155 |
+| Particle Lenia | 2D | 10,000 | 0.094 | 0.095 |
+| Particle Lenia | 3D | 10,000 | 0.343 | 0.346 |
+| Particle Lenia | 2D | 100,000 | 0.149 | 0.144 |
+| Particle Lenia | 3D | 100,000 | 0.806 | 0.777 |
+| Particle Lenia | 2D | 1,000,000 | 0.835 | 0.877 |
+| Particle Lenia | 3D | 1,000,000 | 5.447 | 5.421 |
+| Springs | 2D | 10,000 | 0.042 | 0.042 |
+| Springs | 3D | 10,000 | 0.059 | 0.057 |
+| Springs | 2D | 100,000 | 0.071 | 0.069 |
+| Springs | 3D | 100,000 | 0.132 | 0.130 |
+| Springs | 2D | 1,000,000 | 0.440 | 0.440 |
+| Springs | 3D | 1,000,000 | 0.852 | 0.846 |
 
 lavapipe (Mesa 26.3.2) on a Ryzen 9 5950X, with `ARGS=--software`:
 
 | Rules |  | Particles | At the start (ms) | After 390 steps (ms) |
 | --- | --- | --- | --- | --- |
-| Particle life | 2D | 10,000 | 1.002 | 0.996 |
-| Particle life | 3D | 10,000 | 1.820 | 2.089 |
-| Flock | 2D | 10,000 | 0.995 | 1.274 |
-| Flock | 3D | 10,000 | 1.944 | 2.943 |
-| Vicsek | 2D | 10,000 | 1.367 | 1.078 |
-| Vicsek | 3D | 10,000 | 1.974 | 1.720 |
+| Particle life | 2D | 10,000 | 1.052 | 0.990 |
+| Particle life | 3D | 10,000 | 1.940 | 2.100 |
+| Flock | 2D | 10,000 | 0.984 | 1.193 |
+| Flock | 3D | 10,000 | 2.017 | 2.995 |
+| Vicsek | 2D | 10,000 | 1.248 | 1.097 |
+| Vicsek | 3D | 10,000 | 2.007 | 1.765 |
+| Particle Lenia | 2D | 10,000 | 1.459 | 1.467 |
+| Particle Lenia | 3D | 10,000 | 8.234 | 8.214 |
+| Springs | 2D | 10,000 | 0.797 | 0.771 |
+| Springs | 3D | 10,000 | 1.104 | 1.070 |
 
 ## Counting sort against radix sort
 

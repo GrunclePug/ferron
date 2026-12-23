@@ -454,6 +454,18 @@ enum ParticleScene {
     Vicsek2d,
     #[value(name = "vicsek-3d")]
     Vicsek3d,
+    #[value(name = "lenia-2d")]
+    Lenia2d,
+    #[value(name = "lenia-3d")]
+    Lenia3d,
+    #[value(name = "jelly-2d")]
+    Jelly2d,
+    #[value(name = "jelly-3d")]
+    Jelly3d,
+    #[value(name = "cloth-2d")]
+    Cloth2d,
+    #[value(name = "cloth-3d")]
+    Cloth3d,
 }
 
 impl ParticleScene {
@@ -465,6 +477,12 @@ impl ParticleScene {
             Self::Flock3d => "flock-3d",
             Self::Vicsek2d => "vicsek-2d",
             Self::Vicsek3d => "vicsek-3d",
+            Self::Lenia2d => "lenia-2d",
+            Self::Lenia3d => "lenia-3d",
+            Self::Jelly2d => "jelly-2d",
+            Self::Jelly3d => "jelly-3d",
+            Self::Cloth2d => "cloth-2d",
+            Self::Cloth3d => "cloth-3d",
         }
     }
 }
@@ -488,11 +506,13 @@ enum ParticleCommand {
         /// How many particles to start with.
         #[arg(long, value_parser = clap::value_parser!(u32).range(1..=i64::from(MAX_PARTICLES)))]
         count: Option<u32>,
-        /// How many species there are. The Vicsek model only has one.
+        /// How many species there are. The Vicsek model and Particle Lenia only have one. For
+        /// jelly and cloth, how many things.
         #[arg(long, value_parser = clap::value_parser!(u32).range(1..=i64::from(MAX_SPECIES)))]
         species: Option<u32>,
         /// How far particles notice each other, in a box of 1.6 x 1 or 1 x 1 x 1, from 0.001 to
-        /// 0.3, or less if there are many. Without it, more particles get a shorter one.
+        /// 0.3, or less if there are many. Without it, more particles get a shorter one. Jelly and
+        /// cloth don't use it.
         #[arg(long, value_parser = particle_radius)]
         radius: Option<f32>,
         /// Chooses where the particles start, and what else is random.

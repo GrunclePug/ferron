@@ -1,0 +1,103 @@
+frames: 6
+size: 640x400
+mode: Jelly [jelly-2d]
+show_ui: true
+show_inspector: true
+particles: Choices { model: Jelly(Soft { grid: GridSettings { lower: Vec2(0.0, 0.0), size: Vec2(1.6, 1.0), wrap: [false, false], radius: 0.01581481 }, bodies: 6, firmness: 16.0, damping: 0.1, stretch: 3.0, gravity: 2.0 }), count: 1500, crowd: Crowd { count: 6000, radius: 0.008 }, species: 6, seed: 1, speed: 1.0, size: 0.5, by_direction: false }
+camera: Flat { centre: Vec2(0.8, 0.5), height: 1.08 }
+steps: 115
+paused: false
+egui: shapes=91 textures_set=4
+frames: 11
+size: 640x400
+mode: Jelly [jelly-2d]
+show_ui: true
+show_inspector: true
+particles: Choices { model: Jelly(Soft { grid: GridSettings { lower: Vec2(0.0, 0.0), size: Vec2(1.6, 1.0), wrap: [false, false], radius: 0.01581481 }, bodies: 7, firmness: 16.0, damping: 0.1, stretch: 3.0, gravity: 2.0 }), count: 1500, crowd: Crowd { count: 6000, radius: 0.008 }, species: 7, seed: 1, speed: 1.0, size: 0.5, by_direction: false }
+camera: Flat { centre: Vec2(0.8, 0.5), height: 1.08 }
+steps: 46
+paused: false
+egui: shapes=91 textures_set=7
+frames: 16
+size: 640x400
+mode: Jelly [jelly-2d]
+show_ui: true
+show_inspector: true
+particles: Choices { model: Jelly(Soft { grid: GridSettings { lower: Vec2(0.0, 0.0), size: Vec2(1.6, 1.0), wrap: [false, false], radius: 0.01581481 }, bodies: 7, firmness: 16.0, damping: 0.1, stretch: 3.0, gravity: 2.0 }), count: 1500, crowd: Crowd { count: 6000, radius: 0.008 }, species: 7, seed: 1, speed: 1.0, size: 0.5, by_direction: false }
+hand: 100.0 300.0
+camera: Flat { centre: Vec2(0.8, 0.5), height: 1.08 }
+steps: 163
+paused: false
+egui: shapes=91 textures_set=8
+frames: 26
+size: 640x400
+mode: Jelly [jelly-2d]
+show_ui: true
+show_inspector: true
+particles: Choices { model: Jelly(Soft { grid: GridSettings { lower: Vec2(0.0, 0.0), size: Vec2(1.6, 1.0), wrap: [false, false], radius: 0.01581481 }, bodies: 7, firmness: 16.0, damping: 0.1, stretch: 3.0, gravity: 2.0 }), count: 1500, crowd: Crowd { count: 6000, radius: 0.008 }, species: 7, seed: 1, speed: 1.0, size: 0.5, by_direction: false }
+hand: 100.0 200.0
+camera: Flat { centre: Vec2(0.8, 0.5), height: 1.08 }
+steps: 398
+paused: false
+egui: shapes=91 textures_set=9
+frames: 33
+size: 640x400
+mode: Jelly [jelly-3d]
+show_ui: true
+show_inspector: true
+particles: Choices { model: Jelly(Soft { grid: GridSettings { lower: Vec3(0.0, 0.0, 0.0), size: Vec3(1.0, 1.0, 1.0), wrap: [false, false, false], radius: 0.020069268 }, bodies: 6, firmness: 8.0, damping: 0.1, stretch: 3.0, gravity: 2.0 }), count: 12000, crowd: Crowd { count: 12000, radius: 0.02 }, species: 6, seed: 1, speed: 1.0, size: 0.5, by_direction: false }
+hand: 211.1 222.1
+camera: Orbit { target: Vec3(0.5, 0.5, 0.5), distance: 2.6, azimuth: 0.6, elevation: 0.35, fov: 0.7 }
+steps: 123
+paused: false
+egui: shapes=99 textures_set=10
+frames: 36
+size: 640x400
+mode: Jelly [jelly-3d]
+show_ui: true
+show_inspector: true
+particles: Choices { model: Jelly(Soft { grid: GridSettings { lower: Vec3(0.0, 0.0, 0.0), size: Vec3(1.0, 1.0, 1.0), wrap: [false, false, false], radius: 0.020069268 }, bodies: 6, firmness: 8.0, damping: 0.1, stretch: 3.0, gravity: 2.0 }), count: 12000, crowd: Crowd { count: 12000, radius: 0.02 }, species: 6, seed: 2, speed: 1.0, size: 0.5, by_direction: false }
+camera: Orbit { target: Vec3(0.5, 0.5, 0.5), distance: 2.6, azimuth: 0.6, elevation: 0.35, fov: 0.7 }
+steps: 41
+paused: false
+egui: shapes=99 textures_set=11
+frames: 38
+size: 640x400
+mode: Hammock [cloth-2d]
+show_ui: true
+show_inspector: true
+particles: Choices { model: Cloth(Soft { grid: GridSettings { lower: Vec2(0.0, 0.0), size: Vec2(1.6, 1.0), wrap: [false, false], radius: 0.005952477 }, bodies: 4, firmness: 12.0, damping: 0.1, stretch: 1.0, gravity: 1.0 }), count: 3000, crowd: Crowd { count: 3000, radius: 0.006 }, species: 4, seed: 1, speed: 1.0, size: 0.5, by_direction: false }
+camera: Flat { centre: Vec2(0.8, 0.5), height: 1.08 }
+steps: 104
+paused: false
+egui: shapes=91 textures_set=12
+frames: 45
+size: 640x400
+mode: Cloth [cloth-3d]
+show_ui: true
+show_inspector: true
+particles: Choices { model: Cloth(Soft { grid: GridSettings { lower: Vec3(0.0, 0.0, 0.0), size: Vec3(1.0, 1.0, 1.0), wrap: [false, false, false], radius: 0.009984296 }, bodies: 4, firmness: 12.0, damping: 0.1, stretch: 1.0, gravity: 1.0 }), count: 14000, crowd: Crowd { count: 14000, radius: 0.011 }, species: 4, seed: 1, speed: 1.0, size: 0.5, by_direction: false }
+camera: Orbit { target: Vec3(0.5, 0.5, 0.5), distance: 2.6, azimuth: 0.24000001, elevation: 0.53, fov: 0.7 }
+steps: 97
+paused: false
+egui: shapes=99 textures_set=13
+frames: 51
+size: 640x400
+mode: Particle Lenia [lenia-2d]
+show_ui: true
+show_inspector: true
+particles: Choices { model: Lenia { grid: GridSettings { lower: Vec2(0.0, 0.0), size: Vec2(1.6, 1.0), wrap: [true, true], radius: 0.1 }, ring: 4.0, width: 1.0, density: 0.6, tolerance: 0.15, repulsion: 1.0, time_step: 0.1 }, count: 4500, crowd: Crowd { count: 4500, radius: 0.1 }, species: 1, seed: 1, speed: 1.0, size: 0.4, by_direction: true }
+camera: Flat { centre: Vec2(0.746, 0.5), height: 1.08 }
+steps: 24
+paused: false
+egui: shapes=91 textures_set=14
+frames: 55
+size: 640x400
+mode: Particle Lenia [lenia-3d]
+show_ui: true
+show_inspector: true
+particles: Choices { model: Lenia { grid: GridSettings { lower: Vec3(0.0, 0.0, 0.0), size: Vec3(1.0, 1.0, 1.0), wrap: [true, true, true], radius: 0.25 }, ring: 2.24, width: 1.32, density: 0.21, tolerance: 0.044, repulsion: 1.18, time_step: 0.1 }, count: 4000, crowd: Crowd { count: 4000, radius: 0.25 }, species: 1, seed: 2, speed: 1.0, size: 0.4, by_direction: true }
+camera: Orbit { target: Vec3(0.5, 0.5, 0.5), distance: 2.6, azimuth: 0.6, elevation: 0.35, fov: 0.7 }
+steps: 16
+paused: false
+egui: shapes=99 textures_set=15

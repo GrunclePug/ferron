@@ -9,15 +9,15 @@
 
 # Drag the first rule down, which must not move the camera. Then add a species: the rules that
 # were there stay, and the particles start over.
-8 cursor 379 339
+8 cursor 379 362
 9 press left
-10 cursor 379 349
-11 cursor 379 369
+10 cursor 379 372
+11 cursor 379 392
 12 release left
 13 dump
-14 cursor 538 239
+14 cursor 538 262
 15 press left
-16 cursor 546 239
+16 cursor 546 262
 17 release left
 18 dump
 

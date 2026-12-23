@@ -3,7 +3,9 @@
 //! [`World`] does what they all need, and there is a [`Model`] for each kind.
 
 mod flock;
+mod lenia;
 mod life;
+mod soft;
 mod vicsek;
 
 use std::f32::consts::{PI, TAU};
@@ -11,9 +13,9 @@ use std::fmt::Write as _;
 
 use anyhow::{Context, Result};
 use egui::{Color32, Painter, Pos2, Stroke};
-use ferron_core::glam::{Vec2, Vec3, Vec4Swizzles as _};
+use ferron_core::glam::{DVec2, Vec2, Vec3, Vec4Swizzles as _};
 use ferron_core::{D2, D3, Dim, Rng};
-use ferron_particles::{Flock, GridSettings, ParticleLife, Particles, Rules, Start, Vicsek};
+use ferron_particles::{Flock, GridSettings, Lenia, ParticleLife, Particles, Rules, Start, Vicsek};
 use ferron_view::palette;
 use ferron_view::points::{
     COLOURS, ColourBy, PointBuffers, PointCamera, PointRenderer, PointShape, PointStyle,
@@ -24,15 +26,12 @@ use winit::keyboard::KeyCode;
 
 use super::simulation::{Canvas, Input, Scene, Simulation, Target};
 use super::widgets::{labeled_slider, section_label};
+use soft::{Cloth, Jelly};
 
 /// What the mouse and keys do in 2D and in 3D.
 const PAN_HINT: &str = "Drag Pan · Scroll Zoom · Space Pause · N New Rules · C Scatter · H Hide UI";
 const ORBIT_HINT: &str =
     "Drag Orbit · Scroll Zoom · Space Pause · N New Rules · C Scatter · H Hide UI";
-
-/// Most steps in one frame. If that isn't enough, the simulation runs slower than it should
-/// instead of making the next frame even later.
-const MAX_STEPS: u32 = 8;
 
 /// Most particles the slider offers.
 pub const MAX_PARTICLES: u32 = 1_000_000;
@@ -93,24 +92,84 @@ struct Preset {
     by_direction: bool,
 }
 
-/// One kind of particles in the studio. Pairs are for 2D and 3D.
-trait Model: Rules {
+/// A number of particles, and how far they notice each other then.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Crowd {
+    count: u32,
+    radius: f32,
+}
+
+/// How fast the hand follows the pointer, in heights of the canvas per second. Any faster, and it
+/// would slip out of what it holds.
+const HAND_SPEED: f64 = 1.5;
+
+/// Where on the canvas a hand grabs something, and how fast it moves there per second.
+#[derive(Debug, Clone, Copy)]
+struct Grab {
+    at: DVec2,
+    velocity: DVec2,
+}
+
+/// The same in the scene: a line through it, or a point in 2D, where `along` is zero.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Hand {
+    at: Vec3,
+    along: Vec3,
+    velocity: Vec3,
+}
+
+/// One kind of particles in the studio, with everything about it that the user can change. Pairs
+/// are for 2D and 3D.
+trait Model: Clone + std::fmt::Debug + PartialEq + 'static {
+    type Dim: Dim;
+    type Rules: Rules<Dim = Self::Dim>;
+
     /// The only scene.
     const SCENES: [&'static [Scene]; 2];
     const HINTS: [&'static str; 2];
     const PRESETS: [Preset; 2];
     const MAX_SPECIES: u32;
+    /// What the slider for the species says.
+    const SPECIES: &'static str = "Species";
     const SHAPE: PointShape;
+    /// Whether the user can change how far particles notice each other.
+    const RANGED: bool = true;
+    /// Whether the box wraps around at first.
+    const WRAPS: bool = true;
+    /// Whether the right mouse button grabs particles.
+    const GRABS: bool = false;
+    /// Most steps in one frame. If that isn't enough, the simulation runs slower than it should
+    /// instead of making the next frame even later.
+    const MAX_STEPS: u32 = 8;
 
     fn new(grid: GridSettings<Self::Dim>, species: u32, seed: u32) -> Self;
 
+    /// What the particles do.
+    fn rules(&self, hand: Option<Hand>) -> Self::Rules;
+
+    fn grid(&self) -> &GridSettings<Self::Dim>;
+
     fn grid_mut(&mut self) -> &mut GridSettings<Self::Dim>;
+
+    /// Get ready for `count` particles, as crowded as `crowd`.
+    fn set_count(&mut self, count: u32, crowd: Crowd) {
+        self.grid_mut().radius = same_crowd::<Self::Dim>(crowd.radius, crowd.count, count);
+    }
+
+    /// The particles to start with.
+    fn start(&self, count: u32, species: u32, seed: u32) -> Start<Self::Dim> {
+        let mut rng = Rng::new(u64::from(seed), 1);
+        Start::scattered(self.grid(), count, species, &mut rng).moving(self.start_speed(), &mut rng)
+    }
 
     /// Get ready for another number of species.
     fn set_species(&mut self, _species: u32, _seed: u32) {}
 
     /// What [`Model::renew`] does, for its button.
     const RENEW: &'static str;
+
+    /// Whether that needs other particles to start with.
+    const RENEWS_START: bool = false;
 
     /// Other rules, chosen by the seed.
     fn renew(&mut self, seed: u32);
@@ -153,16 +212,19 @@ const fn scene(
     }
 }
 
-/// The entry of a pair that is for the dimension of `R`.
-fn pick<R: Rules, T>([flat, deep]: [T; 2]) -> T {
-    if R::Dim::AXES == 2 { flat } else { deep }
+/// The entry of a pair that is for `D`.
+fn pick<D: Dim, T>([flat, deep]: [T; 2]) -> T {
+    if D::AXES == 2 { flat } else { deep }
 }
 
 /// Everything the user can change.
 #[derive(Debug, Clone, PartialEq)]
-struct Choices<R> {
-    rules: R,
+struct Choices<M> {
+    model: M,
     count: u32,
+    /// What the user chose last. The range follows from it when the count changes, so that
+    /// changing it back brings back the same range.
+    crowd: Crowd,
     species: u32,
     /// For the rules and the starting positions.
     seed: u32,
@@ -175,25 +237,38 @@ struct Choices<R> {
 
 impl<M: Model> Choices<M> {
     fn new(setup: ParticleSetup) -> Self {
-        let preset = pick::<M, _>(M::PRESETS);
+        let preset = pick::<M::Dim, _>(M::PRESETS);
         let count = setup.count.unwrap_or(preset.count);
         let species = setup.species.unwrap_or(preset.species).min(M::MAX_SPECIES);
         let seed = setup.seed.unwrap_or(preset.seed);
         // As wide as most screens.
-        let width = pick::<M, _>([1.6, 1.0]);
+        let width = pick::<M::Dim, _>([1.6, 1.0]);
         let size = M::Dim::vec(|axis| if axis == 0 { width } else { 1.0 });
-        let radius = setup
-            .radius
-            .unwrap_or_else(|| same_crowd::<M::Dim>(preset.radius, preset.count, count));
         let grid = GridSettings {
             lower: M::Dim::vec(|_| 0.0),
             size,
-            wrap: M::Dim::per_axis(|_| true),
-            radius: radius.min(largest_radius::<M::Dim>(count, size)),
+            wrap: M::Dim::per_axis(|_| M::WRAPS),
+            radius: preset.radius,
         };
+        let mut model = M::new(grid, species, seed);
+        let mut crowd = Crowd {
+            count: preset.count,
+            radius: preset.radius,
+        };
+        model.set_count(count, crowd);
+        let radius = &mut model.grid_mut().radius;
+        if let Some(chosen) = setup.radius {
+            *radius = chosen;
+            crowd = Crowd {
+                count,
+                radius: chosen,
+            };
+        }
+        *radius = radius.min(largest_radius::<M::Dim>(count, size));
         Self {
-            rules: M::new(grid, species, seed),
+            model,
             count,
+            crowd,
             species,
             seed,
             speed: 1.0,
@@ -203,6 +278,12 @@ impl<M: Model> Choices<M> {
     }
 }
 
+/// What a [`World`] keeps on the GPU.
+type Drawn<M> = (
+    Particles<<M as Model>::Rules>,
+    PointRenderer<<M as Model>::Dim>,
+);
+
 /// One kind of particles, with a camera and a clock.
 struct World<M: Model> {
     start: Choices<M>,
@@ -210,6 +291,8 @@ struct World<M: Model> {
     camera: PointCamera,
     /// The button that holds the canvas.
     drag: Option<MouseButton>,
+    /// The hand that follows the pointer while it grabs something.
+    hand: Option<Grab>,
     paused: bool,
     /// Simulated seconds that have passed but were not enough for a step yet.
     owed: f32,
@@ -223,7 +306,7 @@ struct World<M: Model> {
     /// Scatter the particles before the next picture.
     scatter: bool,
     /// Created by the first draw.
-    gpu: Option<(Particles<M>, PointRenderer<M::Dim>)>,
+    gpu: Option<Drawn<M>>,
 }
 
 /// Every kind of particles, for the list of simulations.
@@ -235,22 +318,29 @@ pub fn worlds(setup: ParticleSetup) -> Vec<Box<dyn Simulation>> {
         Box::new(World::<Flock<D3>>::new(setup)),
         Box::new(World::<Vicsek<D2>>::new(setup)),
         Box::new(World::<Vicsek<D3>>::new(setup)),
+        Box::new(World::<Lenia<D2>>::new(setup)),
+        Box::new(World::<Lenia<D3>>::new(setup)),
+        Box::new(World::<Jelly<D2>>::new(setup)),
+        Box::new(World::<Jelly<D3>>::new(setup)),
+        Box::new(World::<Cloth<D2>>::new(setup)),
+        Box::new(World::<Cloth<D3>>::new(setup)),
     ]
 }
 
 impl<M: Model> World<M> {
     fn new(setup: ParticleSetup) -> Self {
-        let own = setup.scene == Some(pick::<M, _>(M::SCENES)[0].slug);
+        let own = setup.scene == Some(pick::<M::Dim, _>(M::SCENES)[0].slug);
         let choices = Choices::new(if own { setup } else { ParticleSetup::default() });
         Self {
             start: choices.clone(),
             now: choices,
             camera: camera::<M::Dim>(),
             drag: None,
+            hand: None,
             paused: false,
             owed: 0.0,
             due: 0,
-            most: MAX_STEPS,
+            most: M::MAX_STEPS,
             steps: 0,
             scatter: false,
             gpu: None,
@@ -259,7 +349,10 @@ impl<M: Model> World<M> {
 
     fn new_rules(&mut self) {
         self.now.seed = self.now.seed.wrapping_add(1);
-        self.now.rules.renew(self.now.seed);
+        self.now.model.renew(self.now.seed);
+        if M::RENEWS_START {
+            self.restart();
+        }
     }
 
     fn restart(&mut self) {
@@ -277,9 +370,9 @@ impl<M: Model> World<M> {
         if dt > 1.0 / 25.0 {
             self.most = (self.most / 2).max(1);
         } else if dt < 1.0 / 50.0 {
-            self.most = (self.most + 1).min(MAX_STEPS);
+            self.most = (self.most + 1).min(M::MAX_STEPS);
         }
-        let step = self.now.rules.step_time();
+        let step = self.now.model.step_time();
         self.owed += dt * self.now.speed;
         let due = (self.owed / step) as u32;
         self.owed -= due as f32 * step;
@@ -290,7 +383,7 @@ impl<M: Model> World<M> {
     /// Bring the simulation up to date and draw it.
     fn render(&mut self, target: Target<'_>, canvas: &Canvas) -> Result<()> {
         let Choices {
-            rules,
+            model,
             count,
             species,
             seed,
@@ -298,10 +391,14 @@ impl<M: Model> World<M> {
             by_direction,
             ..
         } = &self.now;
+        let hand = self.hand.map(|mut grab| {
+            // A second in the simulation isn't one for the pointer.
+            grab.velocity /= f64::from(self.now.speed);
+            under(&self.camera, canvas, grab)
+        });
+        let rules = model.rules(hand);
         if self.scatter || self.gpu.is_none() {
-            let mut rng = Rng::new(u64::from(*seed), 1);
-            let start = Start::scattered(rules.grid(), *count, *species, &mut rng)
-                .moving(rules.start_speed(), &mut rng);
+            let start = model.start(*count, *species, *seed);
             let particles = Particles::new(target.gpu, rules.clone(), &start)
                 .context("set up the particles")?;
             let points = match self.gpu.take() {
@@ -312,8 +409,8 @@ impl<M: Model> World<M> {
             self.scatter = false;
         }
         let (particles, points) = self.gpu.as_mut().expect("created above if missing");
-        if particles.rules() != rules {
-            particles.set_rules(target.gpu, rules.clone())?;
+        if *particles.rules() != rules {
+            particles.set_rules(target.gpu, rules)?;
         }
         if self.due > 0 {
             particles.encode(target.gpu, target.encoder, self.due);
@@ -341,7 +438,7 @@ impl<M: Model> World<M> {
             },
             &self.camera,
             &PointStyle {
-                radius: size * rules.apart(),
+                radius: size * model.apart(),
                 shape: M::SHAPE,
                 colours,
                 colour_by: if *by_direction {
@@ -357,7 +454,7 @@ impl<M: Model> World<M> {
                 velocities: particles.velocities(),
                 labels: particles.labels(),
                 count: particles.count(),
-                ahead: rules.ahead(self.owed),
+                ahead: model.ahead(self.owed),
             },
         );
         Ok(())
@@ -382,6 +479,34 @@ fn camera<D: Dim>() -> PointCamera {
     }
 }
 
+/// What is under a place on the canvas.
+fn under(camera: &PointCamera, canvas: &Canvas, grab: Grab) -> Hand {
+    // In half heights of the canvas from its middle, with y up.
+    let unit = f64::from(canvas.height) / 2.0;
+    let middle = DVec2::new(f64::from(canvas.width), f64::from(canvas.height)) / 2.0;
+    let flip = DVec2::new(1.0, -1.0);
+    let at = ((grab.at - middle) * flip / unit).as_vec2();
+    let velocity = (grab.velocity * flip / unit).as_vec2();
+    match *camera {
+        PointCamera::Flat { centre, height } => Hand {
+            at: (centre + at * height / 2.0).extend(0.0),
+            along: Vec3::ZERO,
+            velocity: (velocity * height / 2.0).extend(0.0),
+        },
+        PointCamera::Orbit { fov, distance, .. } => {
+            let back = camera.view().inverse();
+            let half = libm::tanf(fov / 2.0);
+            let ahead = (at * half).extend(-1.0).normalize();
+            Hand {
+                at: back.transform_point3(Vec3::ZERO),
+                along: back.transform_vector3(ahead).normalize(),
+                // Right for things as far away as the target of the camera.
+                velocity: back.transform_vector3((velocity * half * distance).extend(0.0)),
+            }
+        }
+    }
+}
+
 /// The place on the canvas of a point in the world, unless it is behind the camera.
 fn on_canvas(camera: &PointCamera, canvas: &Canvas, point: Vec3) -> Option<Pos2> {
     let clip = camera.projection(canvas.aspect() as f32) * camera.view() * point.extend(1.0);
@@ -396,17 +521,19 @@ fn on_canvas(camera: &PointCamera, canvas: &Canvas, point: Vec3) -> Option<Pos2>
 
 impl<M: Model> Simulation for World<M> {
     fn scenes(&self) -> &'static [Scene] {
-        pick::<M, _>(M::SCENES)
+        pick::<M::Dim, _>(M::SCENES)
     }
 
     /// Carries on where it was.
     fn open(&mut self, _scene: usize, _fresh: bool, _canvas: &Canvas) {
         self.drag = None;
+        self.hand = None;
     }
 
     fn reset(&mut self, _canvas: &Canvas) {
         self.now = self.start.clone();
         self.camera = camera::<M::Dim>();
+        self.hand = None;
         self.paused = false;
         self.restart();
     }
@@ -414,7 +541,19 @@ impl<M: Model> Simulation for World<M> {
     fn input(&mut self, input: Input, canvas: &Canvas) {
         let height = canvas.height as f32;
         match input {
-            Input::Button { pressed: false, .. } => self.drag = None,
+            Input::Button { pressed: false, .. } => {
+                self.drag = None;
+                self.hand = None;
+            }
+            Input::Button {
+                button: MouseButton::Right,
+                ..
+            } if M::GRABS => {
+                self.hand = canvas.cursor.map(|(x, y)| Grab {
+                    at: DVec2::new(x, y),
+                    velocity: DVec2::ZERO,
+                });
+            }
             Input::Button { button, .. } => self.drag = Some(button),
             Input::Cursor(x, y) => {
                 let (Some(_), Some((px, py))) = (self.drag, canvas.cursor) else {
@@ -467,14 +606,22 @@ impl<M: Model> Simulation for World<M> {
         }
     }
 
-    fn step(&mut self, dt: f32, _canvas: &Canvas) {
+    fn step(&mut self, dt: f32, canvas: &Canvas) {
+        if let (Some(grab), Some((x, y))) = (&mut self.hand, canvas.cursor)
+            && dt > 0.0
+        {
+            let dt = f64::from(dt);
+            let most = HAND_SPEED * f64::from(canvas.height);
+            grab.velocity = ((DVec2::new(x, y) - grab.at) / dt).clamp_length_max(most);
+            grab.at += grab.velocity * dt;
+        }
         self.pass(dt);
     }
 
     /// The edges of the box.
     fn paint(&self, painter: &Painter, canvas: &Canvas) {
         let axes = M::Dim::AXES;
-        let size = &self.now.rules.grid().size;
+        let size = &self.now.model.grid().size;
         let corner = |bits: usize| {
             Vec3::from_array(std::array::from_fn(|axis| {
                 if axis < axes && bits >> axis & 1 == 1 {
@@ -514,8 +661,9 @@ impl<M: Model> Simulation for World<M> {
             }
         });
         let Choices {
-            rules,
+            model,
             count,
+            crowd,
             species,
             seed,
             speed,
@@ -524,31 +672,34 @@ impl<M: Model> Simulation for World<M> {
         } = &mut self.now;
         let mut restart = false;
 
-        let before = *count;
         if labeled_slider(ui, "Particles", count, 1000..=MAX_PARTICLES, true) {
-            let grid = rules.grid_mut();
-            grid.radius = same_crowd::<M::Dim>(grid.radius, before, *count);
+            model.set_count(*count, *crowd);
             restart = true;
         }
-        if M::MAX_SPECIES > 1 && labeled_slider(ui, "Species", species, 1..=M::MAX_SPECIES, false) {
-            rules.set_species(*species, *seed);
+        if M::MAX_SPECIES > 1 && labeled_slider(ui, M::SPECIES, species, 1..=M::MAX_SPECIES, false)
+        {
+            model.set_species(*species, *seed);
             restart = true;
         }
-        let grid = rules.grid_mut();
-        labeled_slider(
-            ui,
-            "Range",
-            &mut grid.radius,
-            PARTICLE_RADIUS[0]..=largest_radius::<M::Dim>(*count, grid.size),
-            true,
-        );
-        rules.controls(ui);
+        if M::RANGED {
+            let grid = model.grid_mut();
+            let [smallest, _] = PARTICLE_RADIUS;
+            let largest = largest_radius::<M::Dim>(*count, grid.size);
+            grid.radius = grid.radius.min(largest);
+            if labeled_slider(ui, "Range", &mut grid.radius, smallest..=largest, true) {
+                *crowd = Crowd {
+                    count: *count,
+                    radius: grid.radius,
+                };
+            }
+        }
+        model.controls(ui);
 
         section_label(ui, "VIEW");
         labeled_slider(ui, "Speed", speed, 0.1..=4.0, true);
         labeled_slider(ui, "Size", size, 0.1..=1.0, false);
         ui.checkbox(by_direction, "Colour by direction");
-        let grid = rules.grid_mut();
+        let grid = model.grid_mut();
         let mut wrap = grid.wrap[0];
         if ui.checkbox(&mut wrap, "Edges wrap around").changed() {
             grid.wrap = M::Dim::per_axis(|_| wrap);
@@ -559,7 +710,7 @@ impl<M: Model> Simulation for World<M> {
     }
 
     fn hint(&self) -> &'static str {
-        pick::<M, _>(M::HINTS)
+        pick::<M::Dim, _>(M::HINTS)
     }
 
     fn draw(&mut self, target: Target<'_>, canvas: &Canvas) -> Result<()> {
@@ -576,6 +727,9 @@ impl<M: Model> Simulation for World<M> {
     fn dump(&self, out: &mut String) {
         // Writing to a String cannot fail.
         let _ = writeln!(out, "particles: {:?}", self.now);
+        if let Some(Grab { at, .. }) = self.hand {
+            let _ = writeln!(out, "hand: {:.1} {:.1}", at.x, at.y);
+        }
         let _ = writeln!(out, "camera: {:?}", self.camera);
         let _ = writeln!(out, "steps: {}", self.steps);
         let _ = writeln!(out, "paused: {}", self.paused);
@@ -588,18 +742,16 @@ mod tests {
 
     /// How many pairs of particles notice each other when they are spread evenly.
     fn pairs<M: Model>(choices: &Choices<M>) -> f32 {
-        let grid = choices.rules.grid();
+        let grid = choices.model.grid();
         let r = grid.radius;
-        let ball = pick::<M, _>([PI * r * r, 4.0 / 3.0 * PI * r * r * r]);
+        let ball = pick::<M::Dim, _>([PI * r * r, 4.0 / 3.0 * PI * r * r * r]);
         let space: f32 = (0..M::Dim::AXES).map(|axis| grid.size[axis]).product();
         let count = choices.count as f32;
         count * count * ball / space
     }
 
     fn check<M: Model>() {
-        let Preset { count, radius, .. } = pick::<M, _>(M::PRESETS);
-        let (usual, wide) = (count, radius);
-        for count in [1, 1000, usual, 300_000, MAX_PARTICLES] {
+        for count in [1, 1000, 300_000, MAX_PARTICLES] {
             for radius in [None, Some(PARTICLE_RADIUS[0]), Some(PARTICLE_RADIUS[1])] {
                 let choices = Choices::<M>::new(ParticleSetup {
                     count: Some(count),
@@ -608,12 +760,6 @@ mod tests {
                 });
                 let pairs = pairs(&choices);
                 assert!(pairs < MAX_PAIRS * 1.001, "{count} {radius:?}: {pairs}");
-            }
-            // Dragging the slider there and back changes nothing.
-            if count >= 1000 {
-                let there = same_crowd::<M::Dim>(wide, usual, count);
-                let back = same_crowd::<M::Dim>(there, count, usual);
-                assert!((back - wide).abs() < 1e-6, "{count}: {back}, not {wide}");
             }
         }
     }
@@ -626,6 +772,12 @@ mod tests {
         check::<Flock<D3>>();
         check::<Vicsek<D2>>();
         check::<Vicsek<D3>>();
+        check::<Lenia<D2>>();
+        check::<Lenia<D3>>();
+        check::<Jelly<D2>>();
+        check::<Jelly<D3>>();
+        check::<Cloth<D2>>();
+        check::<Cloth<D3>>();
     }
 
     #[test]
@@ -637,9 +789,9 @@ mod tests {
             world.due
         };
         assert_eq!([due(0.1), due(0.1), due(0.1), due(0.1)], [4, 2, 1, 1]);
-        for _ in 0..MAX_STEPS {
+        for _ in 0..8 {
             due(0.01);
         }
-        assert_eq!(world.most, MAX_STEPS);
+        assert_eq!(world.most, 8);
     }
 }

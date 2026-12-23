@@ -92,8 +92,14 @@ fn cases() -> Vec<Case> {
         "flock-3d",
         "vicsek-2d",
         "vicsek-3d",
+        "lenia-2d",
+        "lenia-3d",
+        "jelly-2d",
+        "jelly-3d",
+        "cloth-2d",
+        "cloth-3d",
     ] {
-        // Long enough for the first clumps and flocks.
+        // Long enough for the first clumps and flocks, and for things to land on each other.
         let args = format!("particles view --scene {scene} --width 640 --height 400 --frames 60");
         add(format!("studio-{scene}"), args, true);
     }

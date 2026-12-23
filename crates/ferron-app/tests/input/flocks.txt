@@ -1,7 +1,7 @@
 # More personal space, then all the way down in the panel to the colours and the walls.
-2 cursor 545 313
+2 cursor 545 336
 3 press left
-4 cursor 565 313
+4 cursor 565 336
 5 release left
 6 dump
 7 cursor 480 300
@@ -24,12 +24,12 @@
 24 key KeyV
 25 cursor 480 300
 26 scroll 40
-32 cursor 488 285
+32 cursor 488 308
 33 press left
 34 release left
-35 cursor 563 313
+35 cursor 563 336
 36 press left
-37 cursor 583 313
+37 cursor 583 336
 38 release left
 39 dump
 40 key KeyX
