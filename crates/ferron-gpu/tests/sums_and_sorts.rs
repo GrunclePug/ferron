@@ -1,7 +1,7 @@
 //! Prefix sums and sorts against the same thing done on the CPU.
 
 use ferron_core::Rng;
-use ferron_gpu::{CountingSort, GpuContext, PrefixSum, RadixSort, read_buffer};
+use ferron_gpu::{CountingSort, GpuContext, PrefixSum, read_buffer};
 
 fn lavapipe() -> GpuContext {
     GpuContext::new_headless(true).expect("lavapipe is installed")
@@ -48,6 +48,7 @@ fn random_keys(rng: &mut Rng, len: u32, bound: u32, crowd: u32) -> Vec<u32> {
 fn sorts_match_the_cpu() {
     let gpu = lavapipe();
     let mut rng = Rng::new(2, 0);
+    let mut sort = CountingSort::new(&gpu, 10, 10);
     for (len, bound, crowd) in [
         (1, 1, 1),
         (255, 7, 1),
@@ -62,46 +63,24 @@ fn sorts_match_the_cpu() {
         // `sort_by_key` is stable.
         let mut order: Vec<u32> = (0..len).collect();
         order.sort_by_key(|i| keys[*i as usize]);
-        let mut starts = vec![0_u32; bound as usize + 1];
-        for key in &keys {
-            starts[*key as usize + 1] += 1;
-        }
-        for i in 0..bound as usize {
-            starts[i + 1] += starts[i];
-        }
+        let starts: Vec<u32> = (0..=bound)
+            .map(|key| order.partition_point(|i| keys[*i as usize] < key) as u32)
+            .collect();
 
-        let check =
-            |name: &str,
-             encode: &dyn Fn(&mut wgpu::CommandEncoder),
-             [key_buffer, start_buffer, order_buffer]: [&wgpu::Buffer; 3]| {
-                gpu.queue
-                    .write_buffer(key_buffer, 0, bytemuck::cast_slice(&keys));
-                // The second round has to clean up after the first.
-                for _ in 0..2 {
-                    let mut encoder = gpu.device.create_command_encoder(&Default::default());
-                    encode(&mut encoder);
-                    gpu.queue.submit(Some(encoder.finish()));
-                    let got: Vec<u32> = read_buffer(&gpu, start_buffer, bound as usize + 1)
-                        .expect("read the starts");
-                    assert!(got == starts, "{name}: starts of {len} below {bound}");
-                    let got: Vec<u32> =
-                        read_buffer(&gpu, order_buffer, len as usize).expect("read the order");
-                    assert!(got == order, "{name}: order of {len} below {bound}");
-                }
-            };
-        let sort = CountingSort::new(&gpu, len, bound);
-        check(
-            "counting",
-            &|encoder| sort.encode(encoder),
-            [sort.keys(), sort.starts(), sort.order()],
-        );
-        for bits in [4, 8] {
-            let sort = RadixSort::new(&gpu, len, bound, bits);
-            check(
-                &format!("radix {bits}"),
-                &|encoder| sort.encode(encoder),
-                [sort.keys(), sort.starts(), sort.order()],
-            );
+        sort.resize(&gpu, len, bound);
+        gpu.queue
+            .write_buffer(sort.keys(), 0, bytemuck::cast_slice(&keys));
+        // The second round has to clean up after the first.
+        for _ in 0..2 {
+            let mut encoder = gpu.device.create_command_encoder(&Default::default());
+            sort.encode(&mut encoder);
+            gpu.queue.submit(Some(encoder.finish()));
+            let got: Vec<u32> =
+                read_buffer(&gpu, sort.starts(), starts.len()).expect("read the starts");
+            assert!(got == starts, "starts of {len} below {bound}");
+            let got: Vec<u32> =
+                read_buffer(&gpu, sort.order(), order.len()).expect("read the order");
+            assert!(got == order, "order of {len} below {bound}");
         }
     }
 }

@@ -1,6 +1,6 @@
 include config.mk
 
-.PHONY: all build run test fmt fmt-check lint ci clean sweep install uninstall bench photons-bench render golden golden-ci
+.PHONY: all build run test fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench render golden golden-ci
 
 all: build
 
@@ -39,13 +39,20 @@ golden-ci:
 		cp "$$f" "crates/ferron-app/tests/golden/$$(basename "$$(dirname "$$f")").png"; \
 	done
 
-# Run the headless GPU benchmark gate on the active Vulkan adapter.
-bench: sweep
+# Run every benchmark on the active Vulkan adapter, or on lavapipe with ARGS=--software.
+bench: blackhole-bench photons-bench grid-bench
+
+# Run the headless black hole benchmark gate.
+blackhole-bench: sweep
 	$(CARGO) run --release -- bench $(ARGS)
 
-# Run the headless forward photon benchmark on the active Vulkan adapter.
+# Run the headless forward photon benchmark.
 photons-bench: sweep
 	$(CARGO) run --release -- photons bench $(ARGS)
+
+# Time building a grid and searching it for neighbours.
+grid-bench: sweep
+	$(CARGO) run --release -p ferron-grid --example bench -- $(ARGS)
 
 # Render a headless Kerr black hole PNG.
 render: sweep

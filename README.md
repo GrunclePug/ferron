@@ -22,8 +22,10 @@ Modular GPU physics engine in pure safe Rust, with an interactive studio. So far
 
 `ferron` is a modular GPU physics engine built on `wgpu` (Vulkan) and WGSL compute shaders, with no `unsafe` code. Each simulation is a library crate of its own, so a program can take only what it needs. The `ferron` binary puts them all in one studio with a headless command line. More kinds of physics are planned in 2D and 3D: see the [design](docs/design.md).
 
-* **ferron-gpu**: The GPU device that the simulations share, timing, and reading results back.
+* **ferron-core**: 2D and 3D types, and random numbers from a seed.
+* **ferron-gpu**: The GPU device that the simulations share, timing, reading results back, prefix sums, and sorting.
 * **ferron-view**: AgX tone mapping, light spectra to colours, and writing images.
+* **ferron-grid**: Finds which particles are near each other in 2D and 3D, the base for the particle simulations to come.
 * **ferron-blackhole**: Backward-traced 3D rotating Kerr black hole renderer verified against an independent Boyer-Lindquist CPU `f64` oracle.
 * **ferron-photons**: Real-time forward-in-time spectral (`380..780 nm`) photon engine for optical sandboxes with many light sources, continuous GRIN eikonal fields, and curved equatorial Ingoing Kerr-Schild spacetime.
 * **ferron-space**: True-ratio `f64` Keplerian Solar System with planet pictures, drawn by `ferron-photons`.
@@ -41,6 +43,7 @@ Modular GPU physics engine in pure safe Rust, with an interactive studio. So far
 * **Exact rotating Kerr geodesics (3D & 2D)**: Traces 3D Outgoing Kerr-Schild geodesics with a Page-Thorne (1974) accretion disk and 2D forward Ingoing Kerr-Schild photon wavefronts with Shapiro delay and frame-dragging asymmetry across `a in [-0.998, +0.998]`.
 * **High-FPS stochastic strided spectral splatting**: Accumulates strictly non-negative fixed-point CIE 1931 XYZ with unbiased strided arc-length splatting, smooth temporal EMA for animated orbits, and automatic idle convergence.
 * **Independent verification**: Tests GPU black hole outputs against a CPU `f64` Boyer-Lindquist DOPRI5 oracle, alongside unit tests for NASA radii/Kepler's Third Law/eclipse geometry, Fresnel/prism refraction, Planck/Rayleigh physics, GRIN lensing, and headless `lavapipe` determinism.
+* **Fast neighbour search**: Sorts a million particles into a 2D or 3D grid in 0.07 ms on an RTX 4080 ([benchmarks](docs/benchmarks.md)), in boxes with walls or wrap-around, and is checked against brute force.
 * **Same input, same result**: `clippy.toml` bans hash maps, wall-clock reads and platform float functions in every crate, which use `libm` instead.
 * **Pure safe Rust**: Compiles with `unsafe_code = "forbid"`, embedded WGSL shaders, and no C/C++ build toolchain.
 
@@ -171,8 +174,7 @@ make fmt
 make fmt-check
 make ci
 make build
-make bench
-make photons-bench
+make bench      # every benchmark: blackhole-bench, photons-bench and grid-bench
 make render
 make golden     # rewrite the reference images and studio states after an intended change
 make clean

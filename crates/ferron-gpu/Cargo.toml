@@ -1,6 +1,6 @@
 [package]
 name = "ferron-gpu"
-description = "GPU device, timing and readback shared by the ferron simulations"
+description = "GPU device, timing, readback, shader assembly, prefix sum and sort for the ferron simulations"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

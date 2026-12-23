@@ -126,7 +126,7 @@ Atomic counters hand out slots in whatever order threads arrive, and adding floa
 
 ## Speed
 
-`make bench` grows from the black hole benchmark it runs today to cover every simulation, and reports median GPU time per step with particle count, adapter and driver. Results go in `docs/benchmarks.md` with the command that produced them. Published numbers from papers are never listed as ours.
+`make bench` covers every simulation, and reports the median time per step with particle count, adapter and driver. Results go in [benchmarks.md](benchmarks.md) with the command that produced them. Published numbers from papers are never listed as ours.
 
 The simple version is written first and stays as the test reference. A replacement has to be faster at the same measured error on a discrete GPU, and must not be slower on an integrated one, or it becomes an option instead of the default.
 
@@ -137,11 +137,11 @@ The simple version is written first and stays as the test reference. A replaceme
 Particles are sorted by grid cell, so neighbours sit next to each other in memory. The crate returns where each cell starts and the order the particles were sorted into. The simulation uses that order to rearrange its own data, so a particle keeps its identity.
 
 * The first version covers a box with walls or wrap-around on each axis, and particles of similar size.
-* Cells are at least as wide as the interaction radius, and a wrapped axis has at least three cells. With fewer, the same cell would be visited twice. The constructor rejects both. Distances across a wrapped edge use the nearest copy.
-* Two stable sorts are compared: a radix sort, and a counting sort that then orders each cell by previous index. The faster one is kept.
+* The grid picks its cells: as small as the interaction radius allows, with a margin for the rounding of `f32`, and wider if there would be more than four million. A wrapped axis has at least three cells, because with fewer the same cell would be visited twice. The constructor rejects a box that is too small for that. Distances across a wrapped edge use the nearest copy.
+* The sort is a counting sort that then orders each cell by previous index. It was compared with a radix sort. Building and searching together were 3% to 34% faster with it up to 32 particles in each cell, up to 5% slower at a thousand, and 36% to 45% slower with 100,000 in a single cell ([benchmarks](benchmarks.md#counting-sort-against-radix-sort)). Ordering a cell takes time that grows with the square of its particles, but so does the search. A simulation that stops at a fixed number of neighbours doesn't have that growth, and should measure again.
 * Prefix sums start with the simple two-pass version. Decoupled Fallback, a one-pass version that works without special GPU guarantees, reached 133% to 149% of the two-pass throughput [2]. *Candidate*, only if the prefix sum shows up in a profile.
 * The reference is a brute-force search over all pairs, including small wrapped boxes.
-* Tests and benchmarks include crowded cells, up to every particle in one. Particle life and flocking clump, and that is where a sort inside each cell or a fixed capacity breaks first.
+* Tests and benchmarks include crowded cells, up to every particle in one, because particle life and flocking clump.
 
 ### Particles (`ferron-particles`)
 

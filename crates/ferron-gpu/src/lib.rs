@@ -1,4 +1,5 @@
-//! The GPU device every ferron simulation runs on, with timing and readback helpers.
+//! The GPU device every ferron simulation runs on, with helpers for timing, reading results back,
+//! shaders in 2D and 3D, prefix sums and sorting.
 //!
 //! A program either lets [`GpuContext`] create a device or wraps the one it already has with
 //! [`GpuContext::from_wgpu`]. All crates share the `wgpu` version re-exported here.
@@ -18,5 +19,5 @@ pub use error::GpuError;
 pub use prefix_sum::PrefixSum;
 pub use readback::{read_buffer, read_mapped, read_rgba8_texture};
 pub use shader::prelude;
-pub use sort::{CountingSort, RadixSort};
+pub use sort::CountingSort;
 pub use timers::GpuTimers;
