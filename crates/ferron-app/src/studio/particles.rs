@@ -1,18 +1,23 @@
-//! Particle life, in 2D and in 3D.
+//! Particles that attract, repel and follow each other, in 2D and in 3D.
+//!
+//! [`World`] does what they all need, and there is a [`Model`] for each kind.
+
+mod flock;
+mod life;
+mod vicsek;
 
 use std::f32::consts::{PI, TAU};
 use std::fmt::Write as _;
 
 use anyhow::{Context, Result};
-use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Sense, Stroke, StrokeKind};
+use egui::{Color32, Painter, Pos2, Stroke};
 use ferron_core::glam::{Vec2, Vec3, Vec4Swizzles as _};
-use ferron_core::{Dim, Rng};
-use ferron_particles::{
-    Attraction, GridSettings, MAX_SPECIES, ParticleLife, ParticleLifeSettings, Start,
-};
+use ferron_core::{D2, D3, Dim, Rng};
+use ferron_particles::{Flock, GridSettings, ParticleLife, Particles, Rules, Start, Vicsek};
 use ferron_view::palette;
 use ferron_view::points::{
-    COLOURS, PointBuffers, PointCamera, PointRenderer, PointStyle, PointTarget,
+    COLOURS, ColourBy, PointBuffers, PointCamera, PointRenderer, PointShape, PointStyle,
+    PointTarget,
 };
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
@@ -20,37 +25,21 @@ use winit::keyboard::KeyCode;
 use super::simulation::{Canvas, Input, Scene, Simulation, Target};
 use super::widgets::{labeled_slider, section_label};
 
-static FLAT: [Scene; 1] = [Scene {
-    slug: "life-2d",
-    tab: "Particles",
-    label: "Life 2D",
-    title: "Particle Life",
-    badge: "2D",
-    keys: &[KeyCode::KeyL],
-}];
-
-static DEEP: [Scene; 1] = [Scene {
-    slug: "life-3d",
-    tab: "Particles",
-    label: "Life 3D",
-    title: "Particle Life",
-    badge: "3D",
-    keys: &[KeyCode::KeyK],
-}];
+/// What the mouse and keys do in 2D and in 3D.
+const PAN_HINT: &str = "Drag Pan · Scroll Zoom · Space Pause · N New Rules · C Scatter · H Hide UI";
+const ORBIT_HINT: &str =
+    "Drag Orbit · Scroll Zoom · Space Pause · N New Rules · C Scatter · H Hide UI";
 
 /// Most steps in one frame. If that isn't enough, the simulation runs slower than it should
 /// instead of making the next frame even later.
 const MAX_STEPS: u32 = 8;
-
-/// Particles to start with.
-const START: u32 = 20_000;
 
 /// Most particles the slider offers.
 pub const MAX_PARTICLES: u32 = 1_000_000;
 
 /// Smallest and largest radius on offer. The box wraps around, so a third of its side is the most
 /// that works.
-pub const PARTICLE_RADIUS: [f32; 2] = [0.002, 0.3];
+pub const PARTICLE_RADIUS: [f32; 2] = [0.001, 0.3];
 
 /// Most pairs of particles that notice each other when they are spread evenly. Beyond this, a
 /// step could keep a slow graphics card busy until its driver gives up.
@@ -81,82 +70,143 @@ fn same_crowd<D: Dim>(radius: f32, old: u32, new: u32) -> f32 {
     (radius * scale).clamp(PARTICLE_RADIUS[0], PARTICLE_RADIUS[1])
 }
 
-/// How to start particle life, with defaults for what is `None`.
+/// How to start one of the scenes, with its defaults for what is `None`.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ParticleSetup {
+    /// The scene this is for. All others start with their defaults.
+    pub scene: Option<&'static str>,
     pub count: Option<u32>,
     pub species: Option<u32>,
     pub radius: Option<f32>,
     pub seed: Option<u32>,
 }
 
+/// What a scene starts with.
+struct Preset {
+    count: u32,
+    species: u32,
+    radius: f32,
+    seed: u32,
+    /// Radius of a point, as a fraction of [`Model::apart`].
+    size: f32,
+    /// Whether the colours show directions instead of species.
+    by_direction: bool,
+}
+
+/// One kind of particles in the studio. Pairs are for 2D and 3D.
+trait Model: Rules {
+    /// The only scene.
+    const SCENES: [&'static [Scene]; 2];
+    const HINTS: [&'static str; 2];
+    const PRESETS: [Preset; 2];
+    const MAX_SPECIES: u32;
+    const SHAPE: PointShape;
+
+    fn new(grid: GridSettings<Self::Dim>, species: u32, seed: u32) -> Self;
+
+    fn grid_mut(&mut self) -> &mut GridSettings<Self::Dim>;
+
+    /// Get ready for another number of species.
+    fn set_species(&mut self, _species: u32, _seed: u32) {}
+
+    /// What [`Model::renew`] does, for its button.
+    const RENEW: &'static str;
+
+    /// Other rules, chosen by the seed.
+    fn renew(&mut self, seed: u32);
+
+    /// Seconds that a step takes at normal speed.
+    fn step_time(&self) -> f32;
+
+    /// How far along their velocities to draw particles, `owed` seconds after the last step.
+    fn ahead(&self, owed: f32) -> f32 {
+        owed
+    }
+
+    /// How fast particles move at the start.
+    fn start_speed(&self) -> f32 {
+        0.0
+    }
+
+    /// About how far particles stay apart.
+    fn apart(&self) -> f32;
+
+    /// Sliders for the rules.
+    fn controls(&mut self, ui: &mut egui::Ui);
+}
+
+/// A scene in the Particles tab.
+const fn scene(
+    slug: &'static str,
+    label: &'static str,
+    title: &'static str,
+    badge: &'static str,
+    keys: &'static [KeyCode],
+) -> Scene {
+    Scene {
+        slug,
+        tab: "Particles",
+        label,
+        title,
+        badge,
+        keys,
+    }
+}
+
+/// The entry of a pair that is for the dimension of `R`.
+fn pick<R: Rules, T>([flat, deep]: [T; 2]) -> T {
+    if R::Dim::AXES == 2 { flat } else { deep }
+}
+
 /// Everything the user can change.
 #[derive(Debug, Clone, PartialEq)]
-struct Rules<D: Dim> {
-    settings: ParticleLifeSettings<D>,
+struct Choices<R> {
+    rules: R,
     count: u32,
-    /// For the attraction and the starting positions.
+    species: u32,
+    /// For the rules and the starting positions.
     seed: u32,
     /// Seconds of simulation in a second.
     speed: f32,
-    /// Radius of a particle in the picture, as a fraction of the distance at which they repel.
+    /// Radius of a point, as a fraction of [`Model::apart`].
     size: f32,
+    by_direction: bool,
 }
 
-impl<D: Dim> Rules<D> {
+impl<M: Model> Choices<M> {
     fn new(setup: ParticleSetup) -> Self {
-        let flat = D::AXES == 2;
-        let species = setup.species.unwrap_or(6);
-        // These rules make cells with rings around them.
-        let seed = setup.seed.unwrap_or(8);
-        let count = setup.count.unwrap_or(START);
+        let preset = pick::<M, _>(M::PRESETS);
+        let count = setup.count.unwrap_or(preset.count);
+        let species = setup.species.unwrap_or(preset.species).min(M::MAX_SPECIES);
+        let seed = setup.seed.unwrap_or(preset.seed);
         // As wide as most screens.
-        let size = D::vec(|axis| if flat && axis == 0 { 1.6 } else { 1.0 });
+        let width = pick::<M, _>([1.6, 1.0]);
+        let size = M::Dim::vec(|axis| if axis == 0 { width } else { 1.0 });
         let radius = setup
             .radius
-            .unwrap_or_else(|| same_crowd::<D>(if flat { 0.03 } else { 0.09 }, START, count));
+            .unwrap_or_else(|| same_crowd::<M::Dim>(preset.radius, preset.count, count));
+        let grid = GridSettings {
+            lower: M::Dim::vec(|_| 0.0),
+            size,
+            wrap: M::Dim::per_axis(|_| true),
+            radius: radius.min(largest_radius::<M::Dim>(count, size)),
+        };
         Self {
-            settings: ParticleLifeSettings {
-                grid: GridSettings {
-                    lower: D::vec(|_| 0.0),
-                    size,
-                    wrap: D::per_axis(|_| true),
-                    radius: radius.min(largest_radius::<D>(count, size)),
-                },
-                core: 0.3,
-                attraction: attraction(species, seed),
-                strength: 10.0,
-                half_life: 0.04,
-                time_step: 0.01,
-            },
+            rules: M::new(grid, species, seed),
             count,
+            species,
             seed,
             speed: 1.0,
-            size: 0.25,
+            size: preset.size,
+            by_direction: preset.by_direction,
         }
     }
 }
 
-/// The rules that belong to a seed.
-fn attraction(species: u32, seed: u32) -> Attraction {
-    Attraction::random(species, &mut Rng::new(u64::from(seed), 0))
-}
-
-/// `old` for a different number of species. New ones get rules that belong to the seed.
-fn resized(old: &Attraction, species: u32, seed: u32) -> Attraction {
-    let mut new = attraction(species, seed);
-    let both = species.min(old.species());
-    for who in 0..both {
-        for whom in 0..both {
-            new.set(who, whom, old.get(who, whom));
-        }
-    }
-    new
-}
-
-pub struct Particles<D: Dim> {
-    start: Rules<D>,
-    rules: Rules<D>,
+/// One kind of particles, with a camera and a clock.
+struct World<M: Model> {
+    start: Choices<M>,
+    now: Choices<M>,
     camera: PointCamera,
     /// The button that holds the canvas.
     drag: Option<MouseButton>,
@@ -173,16 +223,29 @@ pub struct Particles<D: Dim> {
     /// Scatter the particles before the next picture.
     scatter: bool,
     /// Created by the first draw.
-    gpu: Option<(ParticleLife<D>, PointRenderer<D>)>,
+    gpu: Option<(Particles<M>, PointRenderer<M::Dim>)>,
 }
 
-impl<D: Dim> Particles<D> {
-    pub fn new(setup: ParticleSetup) -> Self {
-        let rules = Rules::new(setup);
+/// Every kind of particles, for the list of simulations.
+pub fn worlds(setup: ParticleSetup) -> Vec<Box<dyn Simulation>> {
+    vec![
+        Box::new(World::<ParticleLife<D2>>::new(setup)),
+        Box::new(World::<ParticleLife<D3>>::new(setup)),
+        Box::new(World::<Flock<D2>>::new(setup)),
+        Box::new(World::<Flock<D3>>::new(setup)),
+        Box::new(World::<Vicsek<D2>>::new(setup)),
+        Box::new(World::<Vicsek<D3>>::new(setup)),
+    ]
+}
+
+impl<M: Model> World<M> {
+    fn new(setup: ParticleSetup) -> Self {
+        let own = setup.scene == Some(pick::<M, _>(M::SCENES)[0].slug);
+        let choices = Choices::new(if own { setup } else { ParticleSetup::default() });
         Self {
-            start: rules.clone(),
-            rules,
-            camera: camera::<D>(),
+            start: choices.clone(),
+            now: choices,
+            camera: camera::<M::Dim>(),
             drag: None,
             paused: false,
             owed: 0.0,
@@ -195,9 +258,8 @@ impl<D: Dim> Particles<D> {
     }
 
     fn new_rules(&mut self) {
-        self.rules.seed = self.rules.seed.wrapping_add(1);
-        let species = self.rules.settings.attraction.species();
-        self.rules.settings.attraction = attraction(species, self.rules.seed);
+        self.now.seed = self.now.seed.wrapping_add(1);
+        self.now.rules.renew(self.now.seed);
     }
 
     fn restart(&mut self) {
@@ -217,8 +279,8 @@ impl<D: Dim> Particles<D> {
         } else if dt < 1.0 / 50.0 {
             self.most = (self.most + 1).min(MAX_STEPS);
         }
-        let step = self.rules.settings.time_step;
-        self.owed += dt * self.rules.speed;
+        let step = self.now.rules.step_time();
+        self.owed += dt * self.now.speed;
         let due = (self.owed / step) as u32;
         self.owed -= due as f32 * step;
         // Frames may go by without a picture.
@@ -227,41 +289,43 @@ impl<D: Dim> Particles<D> {
 
     /// Bring the simulation up to date and draw it.
     fn render(&mut self, target: Target<'_>, canvas: &Canvas) -> Result<()> {
-        let Rules {
-            settings,
+        let Choices {
+            rules,
             count,
+            species,
             seed,
             size,
+            by_direction,
             ..
-        } = &self.rules;
+        } = &self.now;
         if self.scatter || self.gpu.is_none() {
             let mut rng = Rng::new(u64::from(*seed), 1);
-            let start = Start::scattered(settings, *count, &mut rng);
-            let life = ParticleLife::new(target.gpu, settings.clone(), &start)
+            let start = Start::scattered(rules.grid(), *count, *species, &mut rng)
+                .moving(rules.start_speed(), &mut rng);
+            let particles = Particles::new(target.gpu, rules.clone(), &start)
                 .context("set up the particles")?;
             let points = match self.gpu.take() {
                 Some((_, points)) => points,
                 None => PointRenderer::new(target.gpu, target.format),
             };
-            self.gpu = Some((life, points));
+            self.gpu = Some((particles, points));
             self.scatter = false;
         }
-        let (life, points) = self.gpu.as_mut().expect("created above if missing");
-        if life.settings() != settings {
-            life.set_settings(target.gpu, settings.clone())?;
+        let (particles, points) = self.gpu.as_mut().expect("created above if missing");
+        if particles.rules() != rules {
+            particles.set_rules(target.gpu, rules.clone())?;
         }
         if self.due > 0 {
-            life.encode(target.gpu, target.encoder, self.due);
+            particles.encode(target.gpu, target.encoder, self.due);
             self.steps += u64::from(self.due);
             self.due = 0;
         }
 
-        let mut colours = [[0.0; 3]; COLOURS];
-        for (slot, colour) in colours
-            .iter_mut()
-            .zip(palette::distinct(settings.attraction.species()))
-        {
-            *slot = colour;
+        let mut colours = palette::wheel::<COLOURS>();
+        if !by_direction {
+            for (slot, colour) in colours.iter_mut().zip(palette::distinct(*species)) {
+                *slot = colour;
+            }
         }
         let far = match self.camera {
             PointCamera::Flat { .. } => [1.0, 2.0],
@@ -277,17 +341,23 @@ impl<D: Dim> Particles<D> {
             },
             &self.camera,
             &PointStyle {
-                radius: size * settings.core * settings.grid.radius,
+                radius: size * rules.apart(),
+                shape: M::SHAPE,
                 colours,
+                colour_by: if *by_direction {
+                    ColourBy::Direction
+                } else {
+                    ColourBy::Label
+                },
                 background: [0.002, 0.0025, 0.004],
                 fade: far,
             },
             PointBuffers {
-                positions: life.positions(),
-                velocities: life.velocities(),
-                labels: life.labels(),
-                count: life.count(),
-                ahead: self.owed,
+                positions: particles.positions(),
+                velocities: particles.velocities(),
+                labels: particles.labels(),
+                count: particles.count(),
+                ahead: rules.ahead(self.owed),
             },
         );
         Ok(())
@@ -324,9 +394,9 @@ fn on_canvas(camera: &PointCamera, canvas: &Canvas, point: Vec3) -> Option<Pos2>
     })
 }
 
-impl<D: Dim> Simulation for Particles<D> {
+impl<M: Model> Simulation for World<M> {
     fn scenes(&self) -> &'static [Scene] {
-        if D::AXES == 2 { &FLAT } else { &DEEP }
+        pick::<M, _>(M::SCENES)
     }
 
     /// Carries on where it was.
@@ -335,8 +405,8 @@ impl<D: Dim> Simulation for Particles<D> {
     }
 
     fn reset(&mut self, _canvas: &Canvas) {
-        self.rules = self.start.clone();
-        self.camera = camera::<D>();
+        self.now = self.start.clone();
+        self.camera = camera::<M::Dim>();
         self.paused = false;
         self.restart();
     }
@@ -403,10 +473,11 @@ impl<D: Dim> Simulation for Particles<D> {
 
     /// The edges of the box.
     fn paint(&self, painter: &Painter, canvas: &Canvas) {
-        let size = &self.rules.settings.grid.size;
+        let axes = M::Dim::AXES;
+        let size = &self.now.rules.grid().size;
         let corner = |bits: usize| {
             Vec3::from_array(std::array::from_fn(|axis| {
-                if axis < D::AXES && bits >> axis & 1 == 1 {
+                if axis < axes && bits >> axis & 1 == 1 {
                     size[axis]
                 } else {
                     0.0
@@ -414,8 +485,8 @@ impl<D: Dim> Simulation for Particles<D> {
             }))
         };
         let stroke = Stroke::new(1.0, Color32::from_rgba_unmultiplied(150, 170, 205, 46));
-        for from in 0..1 << D::AXES {
-            for axis in 0..D::AXES {
+        for from in 0..1 << axes {
+            for axis in 0..axes {
                 let to = from | 1 << axis;
                 if to != from
                     && let Some(a) = on_canvas(&self.camera, canvas, corner(from))
@@ -435,70 +506,60 @@ impl<D: Dim> Simulation for Particles<D> {
             {
                 self.paused = !self.paused;
             }
-            if ui.button("New rules").clicked() {
+            if ui.button(M::RENEW).clicked() {
                 self.new_rules();
             }
             if ui.button("Scatter").clicked() {
                 self.restart();
             }
         });
-        let Rules {
-            settings,
+        let Choices {
+            rules,
             count,
+            species,
+            seed,
             speed,
             size,
-            seed,
-        } = &mut self.rules;
+            by_direction,
+        } = &mut self.now;
         let mut restart = false;
 
         let before = *count;
         if labeled_slider(ui, "Particles", count, 1000..=MAX_PARTICLES, true) {
-            settings.grid.radius = same_crowd::<D>(settings.grid.radius, before, *count);
+            let grid = rules.grid_mut();
+            grid.radius = same_crowd::<M::Dim>(grid.radius, before, *count);
             restart = true;
         }
-        let mut species = settings.attraction.species();
-        if labeled_slider(ui, "Species", &mut species, 1..=MAX_SPECIES, false) {
-            settings.attraction = resized(&settings.attraction, species, *seed);
+        if M::MAX_SPECIES > 1 && labeled_slider(ui, "Species", species, 1..=M::MAX_SPECIES, false) {
+            rules.set_species(*species, *seed);
             restart = true;
         }
-
-        section_label(ui, "RULES: ROWS ARE DRAWN TO COLUMNS, DRAG TO CHANGE");
-        matrix(ui, &mut settings.attraction);
+        let grid = rules.grid_mut();
         labeled_slider(
             ui,
             "Range",
-            &mut settings.grid.radius,
-            PARTICLE_RADIUS[0]..=largest_radius::<D>(*count, settings.grid.size),
+            &mut grid.radius,
+            PARTICLE_RADIUS[0]..=largest_radius::<M::Dim>(*count, grid.size),
             true,
         );
-        labeled_slider(ui, "Core", &mut settings.core, 0.05..=0.8, false);
-        labeled_slider(ui, "Strength", &mut settings.strength, 0.0..=40.0, false);
-        labeled_slider(
-            ui,
-            "Friction half-life",
-            &mut settings.half_life,
-            0.005..=1.0,
-            true,
-        );
-        let mut wrap = settings.grid.wrap[0];
-        if ui.checkbox(&mut wrap, "Edges wrap around").changed() {
-            settings.grid.wrap = D::per_axis(|_| wrap);
-        }
+        rules.controls(ui);
 
         section_label(ui, "VIEW");
         labeled_slider(ui, "Speed", speed, 0.1..=4.0, true);
         labeled_slider(ui, "Size", size, 0.1..=1.0, false);
+        ui.checkbox(by_direction, "Colour by direction");
+        let grid = rules.grid_mut();
+        let mut wrap = grid.wrap[0];
+        if ui.checkbox(&mut wrap, "Edges wrap around").changed() {
+            grid.wrap = M::Dim::per_axis(|_| wrap);
+        }
         if restart {
             self.restart();
         }
     }
 
     fn hint(&self) -> &'static str {
-        if D::AXES == 2 {
-            "Drag Pan · Scroll Zoom · Space Pause · N New Rules · C Scatter · H Hide UI"
-        } else {
-            "Drag Orbit · Scroll Zoom · Space Pause · N New Rules · C Scatter · H Hide UI"
-        }
+        pick::<M, _>(M::HINTS)
     }
 
     fn draw(&mut self, target: Target<'_>, canvas: &Canvas) -> Result<()> {
@@ -514,144 +575,71 @@ impl<D: Dim> Simulation for Particles<D> {
 
     fn dump(&self, out: &mut String) {
         // Writing to a String cannot fail.
-        let _ = writeln!(out, "rules: {:?}", self.rules);
+        let _ = writeln!(out, "particles: {:?}", self.now);
         let _ = writeln!(out, "camera: {:?}", self.camera);
         let _ = writeln!(out, "steps: {}", self.steps);
         let _ = writeln!(out, "paused: {}", self.paused);
     }
 }
 
-/// A table of who is drawn to whom. Dragging a cell up or down changes it.
-fn matrix(ui: &mut egui::Ui, attraction: &mut Attraction) {
-    let species = attraction.species();
-    let colours: Vec<Color32> = palette::distinct(species)
-        .into_iter()
-        .map(|[r, g, b]| egui::Rgba::from_rgb(r, g, b).into())
-        .collect();
-    let cell = (ui.available_width() / (species + 1) as f32).min(24.0);
-    let side = cell * (species + 1) as f32;
-    let (area, _) = ui.allocate_exact_size(egui::Vec2::splat(side), Sense::hover());
-    let place = |row: u32, column: u32| {
-        Rect::from_min_size(
-            area.min + egui::Vec2::new(column as f32, row as f32) * cell,
-            egui::Vec2::splat(cell),
-        )
-        .shrink(1.0)
-    };
-    for (i, colour) in (0..species).zip(&colours) {
-        for at in [place(i + 1, 0), place(0, i + 1)] {
-            ui.painter()
-                .circle_filled(at.center(), cell * 0.22, *colour);
-        }
-    }
-    let mut pointed = None;
-    for who in 0..species {
-        for whom in 0..species {
-            let at = place(who + 1, whom + 1);
-            let id = ui.scope_id().with(("attraction", who, whom));
-            let cell = ui.interact(at, id, Sense::click_and_drag());
-            let mut value = attraction.get(who, whom);
-            if cell.dragged() {
-                value = (value - cell.drag_delta().y * 0.02).clamp(-1.0, 1.0);
-                attraction.set(who, whom, value);
-            }
-            ui.painter().rect_filled(at, 2.0, attraction_colour(value));
-            if cell.hovered() || cell.dragged() {
-                pointed = Some((at, value));
-            }
-        }
-    }
-    if let Some((at, value)) = pointed {
-        let painter = ui.painter();
-        painter.rect_stroke(
-            at,
-            2.0,
-            Stroke::new(1.0, Color32::WHITE),
-            StrokeKind::Outside,
-        );
-        painter.text(
-            Pos2::new(area.right() + 6.0, at.center().y),
-            Align2::LEFT_CENTER,
-            format!("{value:+.2}"),
-            FontId::monospace(10.0),
-            Color32::from_rgb(212, 220, 232),
-        );
-    }
-}
-
-/// Blue for attraction, orange for repulsion, dark in between.
-fn attraction_colour(value: f32) -> Color32 {
-    let strongest = if value > 0.0 {
-        [86.0, 168.0, 255.0]
-    } else {
-        [255.0, 140.0, 56.0]
-    };
-    let neutral = [30.0, 34.0, 44.0];
-    let [r, g, b] = std::array::from_fn(|i| {
-        let amount = value.abs().min(1.0);
-        (neutral[i] + (strongest[i] - neutral[i]) * amount) as u8
-    });
-    Color32::from_rgb(r, g, b)
-}
-
 #[cfg(test)]
 mod tests {
-    use ferron_core::{D2, D3};
-
     use super::*;
 
     /// How many pairs of particles notice each other when they are spread evenly.
-    fn pairs<D: Dim>(rules: &Rules<D>) -> f32 {
-        let grid = &rules.settings.grid;
+    fn pairs<M: Model>(choices: &Choices<M>) -> f32 {
+        let grid = choices.rules.grid();
         let r = grid.radius;
-        let ball = if D::AXES == 2 {
-            PI * r * r
-        } else {
-            4.0 / 3.0 * PI * r * r * r
-        };
-        let space: f32 = (0..D::AXES).map(|axis| grid.size[axis]).product();
-        let count = rules.count as f32;
+        let ball = pick::<M, _>([PI * r * r, 4.0 / 3.0 * PI * r * r * r]);
+        let space: f32 = (0..M::Dim::AXES).map(|axis| grid.size[axis]).product();
+        let count = choices.count as f32;
         count * count * ball / space
     }
 
-    fn check<D: Dim>() {
-        for count in [1, 1000, START, 300_000, MAX_PARTICLES] {
-            for radius in [None, Some(0.002), Some(0.3)] {
-                let rules = Rules::<D>::new(ParticleSetup {
+    fn check<M: Model>() {
+        let Preset { count, radius, .. } = pick::<M, _>(M::PRESETS);
+        let (usual, wide) = (count, radius);
+        for count in [1, 1000, usual, 300_000, MAX_PARTICLES] {
+            for radius in [None, Some(PARTICLE_RADIUS[0]), Some(PARTICLE_RADIUS[1])] {
+                let choices = Choices::<M>::new(ParticleSetup {
                     count: Some(count),
                     radius,
                     ..ParticleSetup::default()
                 });
-                let pairs = pairs(&rules);
+                let pairs = pairs(&choices);
                 assert!(pairs < MAX_PAIRS * 1.001, "{count} {radius:?}: {pairs}");
             }
             // Dragging the slider there and back changes nothing.
             if count >= 1000 {
-                let there = same_crowd::<D>(0.03, START, count);
-                let back = same_crowd::<D>(there, count, START);
-                assert!((back - 0.03).abs() < 1e-6, "{count}: {back}");
+                let there = same_crowd::<M::Dim>(wide, usual, count);
+                let back = same_crowd::<M::Dim>(there, count, usual);
+                assert!((back - wide).abs() < 1e-6, "{count}: {back}, not {wide}");
             }
         }
     }
 
     #[test]
     fn no_setting_is_too_much_work() {
-        check::<D2>();
-        check::<D3>();
+        check::<ParticleLife<D2>>();
+        check::<ParticleLife<D3>>();
+        check::<Flock<D2>>();
+        check::<Flock<D3>>();
+        check::<Vicsek<D2>>();
+        check::<Vicsek<D3>>();
     }
 
     #[test]
     fn slow_frames_take_fewer_steps() {
-        let mut particles = Particles::<D2>::new(ParticleSetup::default());
+        let mut world = World::<ParticleLife<D2>>::new(ParticleSetup::default());
         let mut due = |dt| {
-            particles.due = 0;
-            particles.pass(dt);
-            particles.due
+            world.due = 0;
+            world.pass(dt);
+            world.due
         };
         assert_eq!([due(0.1), due(0.1), due(0.1), due(0.1)], [4, 2, 1, 1]);
         for _ in 0..MAX_STEPS {
             due(0.01);
         }
-        assert_eq!(particles.most, MAX_STEPS);
+        assert_eq!(world.most, MAX_STEPS);
     }
 }

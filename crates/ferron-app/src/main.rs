@@ -439,13 +439,34 @@ enum PhotonCommand {
     },
 }
 
-/// Whether particles move on a plane or in space.
+/// What particles do, and whether they do it on a plane or in space.
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum ParticleScene {
     #[value(name = "life-2d")]
     Life2d,
     #[value(name = "life-3d")]
     Life3d,
+    #[value(name = "flock-2d")]
+    Flock2d,
+    #[value(name = "flock-3d")]
+    Flock3d,
+    #[value(name = "vicsek-2d")]
+    Vicsek2d,
+    #[value(name = "vicsek-3d")]
+    Vicsek3d,
+}
+
+impl ParticleScene {
+    fn slug(self) -> &'static str {
+        match self {
+            Self::Life2d => "life-2d",
+            Self::Life3d => "life-3d",
+            Self::Flock2d => "flock-2d",
+            Self::Flock3d => "flock-3d",
+            Self::Vicsek2d => "vicsek-2d",
+            Self::Vicsek3d => "vicsek-3d",
+        }
+    }
 }
 
 fn particle_radius(text: &str) -> Result<f32, String> {
@@ -460,22 +481,21 @@ fn particle_radius(text: &str) -> Result<f32, String> {
 
 #[derive(Debug, Subcommand)]
 enum ParticleCommand {
-    /// Open the studio on particle life.
+    /// Open the studio on one of the particle scenes. Each has its own defaults.
     View {
         #[arg(long, value_enum, default_value = "life-2d")]
         scene: ParticleScene,
-        /// How many particles to start with [default: 20000].
+        /// How many particles to start with.
         #[arg(long, value_parser = clap::value_parser!(u32).range(1..=i64::from(MAX_PARTICLES)))]
         count: Option<u32>,
-        /// How many species there are [default: 6].
+        /// How many species there are. The Vicsek model only has one.
         #[arg(long, value_parser = clap::value_parser!(u32).range(1..=i64::from(MAX_SPECIES)))]
         species: Option<u32>,
-        /// How far particles notice each other, in a box of 1.6 x 1 or 1 x 1 x 1, from 0.002 to
-        /// 0.3, or less if there are many [default: 0.03 in 2D and 0.09 in 3D, less for more
-        /// than 20000].
+        /// How far particles notice each other, in a box of 1.6 x 1 or 1 x 1 x 1, from 0.001 to
+        /// 0.3, or less if there are many. Without it, more particles get a shorter one.
         #[arg(long, value_parser = particle_radius)]
         radius: Option<f32>,
-        /// Chooses the rules and where the particles start [default: 8].
+        /// Chooses where the particles start, and what else is random.
         #[arg(long)]
         seed: Option<u32>,
         /// Initial window width in pixels.
@@ -544,7 +564,7 @@ enum Command {
         #[arg(long, default_value_t = 2048)]
         max_steps: u32,
     },
-    /// Particles that attract, repel and chase each other, in 2D and 3D.
+    /// Particles that attract, repel and follow each other, in 2D and 3D.
     Particles {
         #[command(subcommand)]
         command: ParticleCommand,
@@ -991,14 +1011,13 @@ fn main() -> Result<()> {
                 height,
                 headless,
             } = command;
+            let scene = Some(scene.slug());
             launch_studio(
                 StudioConfig {
-                    scene: Some(match scene {
-                        ParticleScene::Life2d => "life-2d",
-                        ParticleScene::Life3d => "life-3d",
-                    }),
+                    scene,
                     setup: Setup {
                         particles: ParticleSetup {
+                            scene,
                             count,
                             species,
                             radius,

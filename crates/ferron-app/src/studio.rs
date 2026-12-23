@@ -13,7 +13,6 @@ use egui::{
     Align2, Color32, CornerRadius, Frame, Id, LayerId, Margin, RichText, Stroke, Vec2, ViewportId,
 };
 use egui_wgpu::{Renderer as EguiRenderer, RendererOptions, ScreenDescriptor};
-use ferron_core::{D2, D3};
 use ferron_gpu::{GpuContext, read_rgba8_texture};
 use ferron_photons::gpu_sim::PhotonSettings;
 use ferron_photons::scene::{PhotonScene, PhotonSceneId};
@@ -42,7 +41,6 @@ pub use particles::{MAX_PARTICLES, PARTICLE_RADIUS, ParticleSetup};
 pub use sandbox::build_elements;
 
 use black_hole::BlackHole;
-use particles::Particles;
 use sandbox::Sandbox;
 use simulation::{Canvas, Input, Scene, Simulation, Target};
 use space::Space;
@@ -53,13 +51,13 @@ const NO_GPU: &str = "the GPU isn't ready";
 
 /// Every simulation in the studio, in menu order. The first scene is the default one.
 fn simulations(setup: Setup, aspect: f64) -> Vec<Box<dyn Simulation>> {
-    vec![
+    let mut simulations: Vec<Box<dyn Simulation>> = vec![
         Box::new(Space::new(setup.solar, setup.photon_settings, aspect)),
         Box::new(BlackHole::new(setup.black_hole)),
         Box::new(Sandbox::new(setup.photon_scene, setup.photon_settings)),
-        Box::new(Particles::<D2>::new(setup.particles)),
-        Box::new(Particles::<D3>::new(setup.particles)),
-    ]
+    ];
+    simulations.extend(particles::worlds(setup.particles));
+    simulations
 }
 
 /// Starting state of the simulations that have options on the command line.
@@ -69,7 +67,6 @@ pub struct Setup {
     pub photon_scene: PhotonScene,
     /// For the solar system and the sandbox.
     pub photon_settings: PhotonSettings,
-    /// In both dimensions.
     pub particles: ParticleSetup,
 }
 

@@ -173,8 +173,8 @@ size: 640x400
 mode: Particle Life [life-2d]
 show_ui: true
 show_inspector: true
-rules: Rules { settings: ParticleLifeSettings { grid: GridSettings { lower: Vec2(0.0, 0.0), size: Vec2(1.6, 1.0), wrap: [true, true], radius: 0.03 }, core: 0.3, attraction: Attraction { species: 6, values: [-0.40996408, -0.07976842, -0.93986297, -0.4982221, 0.5638721, 0.41294026, -0.45318687, -0.45297563, 0.32772267, -0.13110888, -0.063259125, 0.111498, -0.2729472, 0.29794085, 0.29337358, 0.82378817, 0.5061563, -0.12564278, 0.122712255, 0.23051476, -0.41935873, 0.6128032, -0.26451147, 0.88393533, -0.54306734, 0.3577491, 0.037629724, -0.2713071, 0.62770224, -0.04756391, -0.15867412, -0.9749768, 0.19382381, 0.6405952, -0.12461138, -0.16184926] }, strength: 10.0, half_life: 0.04, time_step: 0.01 }, count: 20000, seed: 8, speed: 1.0, size: 0.25 }
+particles: Choices { rules: ParticleLife { grid: GridSettings { lower: Vec2(0.0, 0.0), size: Vec2(1.6, 1.0), wrap: [true, true], radius: 0.03 }, core: 0.3, attraction: Attraction { species: 6, values: [-0.40996408, -0.07976842, -0.93986297, -0.4982221, 0.5638721, 0.41294026, -0.45318687, -0.45297563, 0.32772267, -0.13110888, -0.063259125, 0.111498, -0.2729472, 0.29794085, 0.29337358, 0.82378817, 0.5061563, -0.12564278, 0.122712255, 0.23051476, -0.41935873, 0.6128032, -0.26451147, 0.88393533, -0.54306734, 0.3577491, 0.037629724, -0.2713071, 0.62770224, -0.04756391, -0.15867412, -0.9749768, 0.19382381, 0.6405952, -0.12461138, -0.16184926] }, strength: 10.0, half_life: 0.04, time_step: 0.01 }, count: 20000, species: 6, seed: 8, speed: 1.0, size: 0.25, by_direction: false }
 camera: Flat { centre: Vec2(0.8, 0.5), height: 1.08 }
 steps: 1
 paused: false
-egui: shapes=101 textures_set=15
+egui: shapes=115 textures_set=15

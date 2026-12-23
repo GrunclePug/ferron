@@ -40,29 +40,45 @@ lavapipe (Mesa 26.3.2) on a Ryzen 9 5950X, with `ARGS=--software`:
 
 Neighbouring cells along x are next to each other in memory, so the search walks them as one range instead of three. In version 0.9.0, which took them one by one, the search took 8% to 72% longer on the RTX 4080, and up to 82% longer on lavapipe.
 
-## Particle life
+## Particles
 
-One step of `ferron-particles`: moving, building the grid, and the forces. The particles start out evenly, 8 for each square or cube as wide as the radius. After 390 steps they have formed clusters, so there are more neighbours to look at.
+One step of `ferron-particles`: moving, building the grid, and looking at the neighbours. The particles start out evenly, 8 for each square or cube as wide as the radius. After 390 steps they have formed clusters, flocks or bands, so most have more neighbours to look at.
 
-`make particles-bench`, 23 December 2026, version 0.10.0.
+`make particles-bench`, 23 December 2026, version 0.11.0.
 
 NVIDIA GeForce RTX 4080, driver 620.85.02:
 
-|  | Particles | At the start (ms) | After 390 steps (ms) |
-| --- | --- | --- | --- |
-| 2D | 10,000 | 0.064 | 0.082 |
-| 3D | 10,000 | 0.110 | 0.179 |
-| 2D | 100,000 | 0.099 | 0.126 |
-| 3D | 100,000 | 0.204 | 0.310 |
-| 2D | 1,000,000 | 0.439 | 0.554 |
-| 3D | 1,000,000 | 1.157 | 1.609 |
+| Rules |  | Particles | At the start (ms) | After 390 steps (ms) |
+| --- | --- | --- | --- | --- |
+| Particle life | 2D | 10,000 | 0.064 | 0.083 |
+| Particle life | 3D | 10,000 | 0.110 | 0.173 |
+| Particle life | 2D | 100,000 | 0.089 | 0.117 |
+| Particle life | 3D | 100,000 | 0.186 | 0.314 |
+| Particle life | 2D | 1,000,000 | 0.448 | 0.568 |
+| Particle life | 3D | 1,000,000 | 1.203 | 1.704 |
+| Flock | 2D | 10,000 | 0.060 | 0.077 |
+| Flock | 3D | 10,000 | 0.102 | 0.157 |
+| Flock | 2D | 100,000 | 0.080 | 0.118 |
+| Flock | 3D | 100,000 | 0.171 | 0.298 |
+| Flock | 2D | 1,000,000 | 0.347 | 0.511 |
+| Flock | 3D | 1,000,000 | 1.043 | 1.751 |
+| Vicsek | 2D | 10,000 | 0.093 | 0.104 |
+| Vicsek | 3D | 10,000 | 0.118 | 0.096 |
+| Vicsek | 2D | 100,000 | 0.099 | 0.150 |
+| Vicsek | 3D | 100,000 | 0.256 | 0.174 |
+| Vicsek | 2D | 1,000,000 | 0.450 | 0.711 |
+| Vicsek | 3D | 1,000,000 | 1.280 | 1.219 |
 
 lavapipe (Mesa 26.3.2) on a Ryzen 9 5950X, with `ARGS=--software`:
 
-|  | Particles | At the start (ms) | After 390 steps (ms) |
-| --- | --- | --- | --- |
-| 2D | 10,000 | 0.918 | 0.923 |
-| 3D | 10,000 | 1.765 | 1.957 |
+| Rules |  | Particles | At the start (ms) | After 390 steps (ms) |
+| --- | --- | --- | --- | --- |
+| Particle life | 2D | 10,000 | 1.002 | 0.996 |
+| Particle life | 3D | 10,000 | 1.820 | 2.089 |
+| Flock | 2D | 10,000 | 0.995 | 1.274 |
+| Flock | 3D | 10,000 | 1.944 | 2.943 |
+| Vicsek | 2D | 10,000 | 1.367 | 1.078 |
+| Vicsek | 3D | 10,000 | 1.974 | 1.720 |
 
 ## Counting sort against radix sort
 

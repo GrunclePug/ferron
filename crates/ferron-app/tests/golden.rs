@@ -85,8 +85,15 @@ fn cases() -> Vec<Case> {
         let args = format!("photons view --scene {scene} --photons 60000 {STUDIO}");
         add(format!("studio-{scene}"), args, true);
     }
-    for scene in ["life-2d", "life-3d"] {
-        // Long enough for the first clumps.
+    for scene in [
+        "life-2d",
+        "life-3d",
+        "flock-2d",
+        "flock-3d",
+        "vicsek-2d",
+        "vicsek-3d",
+    ] {
+        // Long enough for the first clumps and flocks.
         let args = format!("particles view --scene {scene} --width 640 --height 400 --frames 60");
         add(format!("studio-{scene}"), args, true);
     }

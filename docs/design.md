@@ -18,8 +18,8 @@ Not goals: a general game engine, engineering certification, or one framework th
 
 | Crate | What it does | Runs on | Dimensions |
 | --- | --- | --- | --- |
-| `ferron-core` | 2D and 3D types, seeded random numbers. No GPU code | CPU | both |
-| `ferron-gpu` | GPU device, timing, buffer helpers, shader assembly, prefix sum and sort | GPU | n/a |
+| `ferron-core` | 2D and 3D types, random numbers. No GPU code | CPU | both |
+| `ferron-gpu` | GPU device, timing, buffer helpers, shader assembly, random numbers, prefix sum and sort | GPU | n/a |
 | `ferron-view` | Colour science, tone mapping, point drawing, PNG output | both | both |
 | `ferron-grid` | Finds which particles are near each other | GPU | both |
 | `ferron-particles` | Particle life, flocking, springs | GPU | both |
@@ -67,6 +67,8 @@ There is no shared `Simulation` trait. GPU simulations follow the same shape ins
 
 `ferron-photons` and `ferron-blackhole` move to these rules when the crates are split, except that they draw a frame instead of taking steps. The GPU backend of `ferron-bodies` is an exception, described [below](#bodies-ferron-bodies).
 
+Kinds of particles that differ only in how they react to their neighbours share one simulation, `Particles<R>`. `R` is a struct with the settings, such as `ParticleLife<D2>` or `Vicsek<D3>`, and brings its own shader for the reaction. The trait behind it is sealed, so other programs can't add rules, and it can still change.
+
 If three finished simulations turn out to share real code, that code moves into a tool crate then.
 
 ### Sharing a GPU device
@@ -83,7 +85,7 @@ The minimum hardware is a laptop's integrated GPU. Everything must also run on l
 
 ## Two and three dimensions
 
-One crate holds both versions, chosen by a type parameter such as `ParticleLife<D2>`. `D2` and `D3` implement a sealed `Dim` trait in `ferron-core`. They are not cargo features, because a program may want both at once. `ferron-bodies` is the exception, since its 2D and 3D engines are separate dependencies.
+One crate holds both versions, chosen by a type parameter, as in `ParticleLife<D2>`. `D2` and `D3` implement a sealed `Dim` trait in `ferron-core`. They are not cargo features, because a program may want both at once. `ferron-bodies` is the exception, since its 2D and 3D engines are separate dependencies.
 
 Shaders are written once. A prelude is placed in front of the shared code. In part:
 
@@ -109,7 +111,7 @@ Each method ships with the tests that apply to it:
 4. **Convergence.** Halving the time step or cell size reduces the error by the amount the method promises.
 5. **Repeatability.** Two runs give the same bytes.
 
-Some simulations have no real-world counterpart. Particle life breaks Newton's third law on purpose, so energy and momentum aren't conserved. It gets tests 1 and 5, plus a check that halving the time step converges to the same path over a short run. The documentation of each crate says what is physical and what isn't.
+Some simulations have no real-world counterpart. Particle life and boids break Newton's third law on purpose, so energy and momentum aren't conserved. They get tests 1 and 5, plus a check that halving the time step converges to the same path over a short run. The documentation of each crate says what is physical and what isn't.
 
 ### Precision
 
@@ -123,6 +125,8 @@ Some simulations have no real-world counterpart. Particle life breaks Newton's t
 * **GPU crates:** the same bytes for the same adapter, driver and build. WGSL lets drivers reorder and fuse floating-point maths, so different GPUs agree only within a tolerance.
 
 Atomic counters hand out slots in whatever order threads arrive, and adding floats in a different order gives a different sum. Grid sorting therefore has to be stable, and lists built with atomics have to be put in order before they are summed.
+
+Random numbers on the GPU come from Threefry-2x32 with 20 rounds [21]. It turns a seed, a step and a particle into random bits, with no state to store and no order to keep, so a run doesn't depend on how many steps go into one encoder. The CPU version in `ferron-core` gives the same bits. Both are checked against the authors' test vectors.
 
 ## Speed
 
@@ -146,7 +150,19 @@ Particles are sorted by grid cell, so neighbours sit next to each other in memor
 ### Particles (`ferron-particles`)
 
 * **Particle life:** attraction and repulsion between coloured species. A step moves the particles for half its time, applies the forces once, and moves them for the other half. Friction is exact in both halves, so the time step doesn't change how fast particles slow down. Halving the time step cuts the error to a quarter. Particle Lenia [3] is a variant that follows an energy function.
-* **Flocking:** Reynolds' rules [4], plus the Vicsek model [5], whose change from order to disorder has published values to test against.
+* **Boids:** Reynolds' rules [4]: keep apart, go the same way, stay together. Each species is a flock of its own, and all keep apart from each other. The forces depend on the velocity, so this takes simple steps, and halving the time step halves the error. It is made to look right.
+* **The Vicsek model** [5]: particles take the mean direction of their neighbours, with noise. It is the standard model for how flocks form, and changes from disorder to order at a certain noise. We follow Chaté et al. [22], with both of their kinds of noise, and compare the order: the length of the mean direction, from 0 to 1. `make test` measures it over 3,000 steps on lavapipe. The published values are read off their figures 1, 2 and 4:
+
+  | Noise |  | Measured | Published |
+  | --- | --- | --- | --- |
+  | Angular, 0.40 | 2D | 0.540 | 0.55 |
+  | Angular, 0.55 | 2D | 0.049 | 0.045 |
+  | Vectorial, 0.40 | 2D | 0.912 | 0.91 |
+  | Vectorial, 0.40 | 3D | 0.846 | 0.85 |
+  | Vectorial, 0.65 | 3D | 0.066 | 0.065 |
+
+  Two more tests have exact answers: a crowd in which everybody sees everybody, and noise so strong that nobody follows.
+* **A fixed number of neighbours:** starlings seem to follow their six or seven nearest neighbours, however far those are [23]. The usual model for that takes the neighbours from a Voronoi diagram, and needed a million particles to show its bands [24]. *Candidate*, because the grid can't find such neighbours yet.
 * **Springs:** tested against the exact period of an oscillator.
 
 ### Bodies (`ferron-bodies`)
@@ -238,3 +254,7 @@ Each stage is finished, tested, benchmarked and usable in the studio before the 
 18. [salitre](https://github.com/edwin042331-hue/salitre). Benchmarks from a personal project, not peer reviewed.
 19. Lube et al. 2004, Journal of Fluid Mechanics 508, 175.
 20. Yee 1966, IEEE Transactions on Antennas and Propagation 14, 302.
+21. Salmon et al. 2011, Parallel random numbers: as easy as 1, 2, 3, SC11. Threefry.
+22. Chaté, Ginelli, Grégoire and Raynaud 2008, Collective motion of self-propelled particles interacting without cohesion, Physical Review E 77, 046113, [arXiv:0712.2062](https://arxiv.org/abs/0712.2062).
+23. Ballerini et al. 2008, Interaction ruling animal collective behavior depends on topological rather than metric distance, PNAS 105, 1232.
+24. Packard and Sussman 2024, Banded phases in topological flocks, [arXiv:2409.05198](https://arxiv.org/abs/2409.05198).
