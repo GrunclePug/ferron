@@ -651,7 +651,7 @@ impl StudioApp {
                             if let Some((bgp, bm)) = sf.black_hole_gpu {
                                 let bx = (bgp[0] / aspect * 0.5 + 0.5) * w;
                                 let by = (0.5 - bgp[1] * 0.5) * h;
-                                let d = ((cx - bx).powi(2) + (cy - by).powi(2)).sqrt();
+                                let d = libm::hypot(cx - bx, cy - by);
                                 let pick = (1.866_025_4 * bm * h * 0.5 * 1.25).max(24.0);
                                 if d <= pick {
                                     grabbed_special = Some(CanvasDrag::SolarBlackHole);
@@ -662,7 +662,7 @@ impl StudioApp {
                             {
                                 let bx = (cgp[0] / aspect * 0.5 + 0.5) * w;
                                 let by = (0.5 - cgp[1] * 0.5) * h;
-                                let d = ((cx - bx).powi(2) + (cy - by).powi(2)).sqrt();
+                                let d = libm::hypot(cx - bx, cy - by);
                                 let pick = (cgr * h * 0.5 * 1.15).max(22.0);
                                 if d <= pick {
                                     grabbed_special = Some(CanvasDrag::SolarCompanion);
@@ -680,7 +680,7 @@ impl StudioApp {
                                     let gp = sf.body_gpu_pos[i];
                                     let bx = (gp[0] / aspect * 0.5 + 0.5) * w;
                                     let by = (0.5 - gp[1] * 0.5) * h;
-                                    let d = ((cx - bx).powi(2) + (cy - by).powi(2)).sqrt();
+                                    let d = libm::hypot(cx - bx, cy - by);
                                     let pick = (sf.body_gpu_rad[i] * h * 0.5).max(16.0);
                                     if d <= pick && d < best_d.max(pick) {
                                         best_d = d;
@@ -751,7 +751,7 @@ impl StudioApp {
                             let dx = world[0] - em.pos[0];
                             let dy = world[1] - em.pos[1];
                             if dx * dx + dy * dy > 1e-6 {
-                                em.angle = dy.atan2(dx);
+                                em.angle = libm::atan2f(dy, dx);
                                 self.mark_photon_edited(false, true);
                             }
                         }
@@ -836,7 +836,7 @@ impl StudioApp {
                             let dx = world[0] - em.pos[0];
                             let dy = world[1] - em.pos[1];
                             if dx * dx + dy * dy > 1e-6 {
-                                em.angle = dy.atan2(dx);
+                                em.angle = libm::atan2f(dy, dx);
                                 self.mark_photon_edited(false, true);
                             }
                         }
@@ -865,7 +865,7 @@ impl StudioApp {
                                 let dx = next[0] - sun[0];
                                 let dy = next[1] - sun[1];
                                 *orbit_radius = (dx * dx + dy * dy).sqrt().max(1.5);
-                                *orbit_phase = dy.atan2(dx);
+                                *orbit_phase = libm::atan2f(dy, dx);
                             }
                             self.mark_photon_edited(true, true);
                         }
@@ -878,7 +878,7 @@ impl StudioApp {
                             let dx = world[0] - center[0];
                             let dy = world[1] - center[1];
                             if dx * dx + dy * dy > 1e-6 {
-                                self.photon_scene.elements[idx].angle = dy.atan2(dx);
+                                self.photon_scene.elements[idx].angle = libm::atan2f(dy, dx);
                                 self.mark_photon_edited(true, true);
                             }
                         }
@@ -892,7 +892,7 @@ impl StudioApp {
                 match self.mode {
                     StudioMode::BlackHole3D => {
                         let min_r = r_plus(self.bh_params.spin) + MIN_CAMERA_HORIZON_MARGIN;
-                        let factor = (-f64::from(scroll) * 0.1).exp();
+                        let factor = libm::exp(-f64::from(scroll) * 0.1);
                         self.camera.radius =
                             (self.camera.radius * factor).clamp(min_r, MAX_CAMERA_RADIUS);
                         self.bh_trace_dirty = true;
@@ -901,7 +901,7 @@ impl StudioApp {
                     }
                     StudioMode::Photons(PhotonSceneId::SolarSystem) => {
                         let (z_min, z_max) = self.photon_scene.solar.zoom_bounds();
-                        let factor = (-f64::from(scroll) * 0.14).exp();
+                        let factor = libm::exp(-f64::from(scroll) * 0.14);
                         self.photon_scene.solar.view_half_height_au =
                             (self.photon_scene.solar.view_half_height_au * factor)
                                 .clamp(z_min, z_max);
@@ -910,7 +910,7 @@ impl StudioApp {
                     }
                     StudioMode::Photons(_) => {
                         self.photon_scene.view_half_height = (self.photon_scene.view_half_height
-                            * (-scroll * 0.08).exp())
+                            * libm::expf(-scroll * 0.08))
                         .clamp(1.0, 60.0);
                         self.mark_photon_edited(false, true);
                     }
@@ -1361,7 +1361,7 @@ impl StudioApp {
                             );
                         }
                     } else {
-                        let aim = Vec2::new(em.angle.cos(), -em.angle.sin());
+                        let aim = Vec2::new(libm::cosf(em.angle), -libm::sinf(em.angle));
                         painter.circle_filled(em_pos, if selected { 4.0 } else { 3.0 }, dot_col);
                         painter.circle_stroke(
                             em_pos,
@@ -1401,7 +1401,7 @@ impl StudioApp {
                         height_px,
                         ppp,
                     );
-                    let dir = Vec2::new(el.angle.cos(), -el.angle.sin());
+                    let dir = Vec2::new(libm::cosf(el.angle), -libm::sinf(el.angle));
                     painter.circle_stroke(
                         h_pos,
                         9.0,
@@ -3274,9 +3274,9 @@ fn spectrum_preview_color(spec: EmitterSpectrum) -> Color32 {
             let b = (0.0556434 * x - 0.2040259 * y + 1.0572252 * z).max(0.0);
             let m = r.max(g).max(b).max(1e-6);
             Color32::from_rgb(
-                ((r / m).powf(1.0 / 2.2) * 255.0) as u8,
-                ((g / m).powf(1.0 / 2.2) * 255.0) as u8,
-                ((b / m).powf(1.0 / 2.2) * 255.0) as u8,
+                (libm::pow(r / m, 1.0 / 2.2) * 255.0) as u8,
+                (libm::pow(g / m, 1.0 / 2.2) * 255.0) as u8,
+                (libm::pow(b / m, 1.0 / 2.2) * 255.0) as u8,
             )
         }
     }
