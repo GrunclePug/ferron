@@ -34,6 +34,10 @@ fn floor() -> ColliderBuilder {
     ColliderBuilder::cuboid(1000.0, 10.0, 1000.0).translation(at(0.0, -10.0))
 }
 
+fn jelly(middle: Vector) -> SoftBodyBuilder {
+    SoftBodyBuilder::cuboid(middle, Vector::splat(0.5), 4, 4, 4)
+}
+
 /// A hinge in the plane of the scene.
 fn hinge() -> RevoluteJointBuilder {
     RevoluteJointBuilder::new(Vector::Z)
