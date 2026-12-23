@@ -58,7 +58,8 @@ fn begin(world: &mut PhysicsWorld) -> Vec<Spinning> {
     let spinning: Vec<_> = world
         .rigid_bodies()
         .filter(|(handle, body)| {
-            body.is_dynamic()
+            // Not the hidden bodies that stand for soft ones.
+            body.body_type() == RigidBodyType::Dynamic
                 && !body.is_sleeping()
                 && body.gyroscopic_forces_enabled()
                 && world.multibody_joints.rigid_body_link(*handle).is_none()

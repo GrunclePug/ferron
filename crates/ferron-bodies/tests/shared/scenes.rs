@@ -298,6 +298,29 @@ fn crashes_keep_momentum() {
     }
 }
 
+/// Soft bodies fall as far as rigid ones, and have the energy and momentum that go with it.
+#[test]
+fn soft_bodies_count_as_well() {
+    let mut world = world(at(0.0, -9.81), 1);
+    world.insert_soft_body(jelly(at(0.0, 5.0)).mass(3.0));
+    let body = RigidBodyBuilder::dynamic().translation(at(4.0, 5.0));
+    let body = put(&mut world, body, cuboid(0.5).mass(2.0));
+    let before = Totals::of(&world);
+    assert!((before.mass - 5.0).abs() < 1e-5, "{}", before.mass);
+    run(&mut world, 0.5);
+    let after = Totals::of(&world);
+    let (_, soft) = world.soft_bodies().next().expect("just added");
+    let fell = [
+        5.0 - soft.center_of_mass().y,
+        5.0 - world.bodies[body].translation().y,
+    ];
+    println!("fell {fell:?}, {after:?}");
+    assert!((fell[0] - fell[1]).abs() < 1e-3);
+    assert!((after.momentum.y / (-9.81 * 0.5 * 5.0) - 1.0).abs() < 1e-3);
+    // They fall 1 cm too far, as above.
+    assert!((after.energy() / before.energy() - 1.0).abs() < 3e-3);
+}
+
 /// Things of all shapes that fall on each other, some of them on joints.
 pub fn pile() -> PhysicsWorld {
     let mut world = world(at(0.0, -9.81), 1);

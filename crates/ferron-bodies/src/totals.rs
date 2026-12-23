@@ -3,7 +3,7 @@
 use super::rapier::prelude::*;
 use super::{spin, turn};
 
-/// Sums over all bodies that can move and aren't controlled by the program.
+/// Sums over all rigid and soft bodies that can move and aren't controlled by the program.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Totals {
     pub mass: f32,
@@ -12,12 +12,12 @@ pub struct Totals {
     pub angular_momentum: AngVector,
     /// Of moving and of spinning.
     pub kinetic_energy: f32,
-    /// Zero at the origin. Falls when something falls.
+    /// Of the height. Zero at the origin. What it took to bend a soft body isn't counted.
     pub potential_energy: f32,
 }
 
 impl Totals {
-    /// Add up the rigid bodies in a world, asleep or not. Soft bodies aren't counted.
+    /// Add up everything in a world, asleep or not.
     pub fn of(world: &PhysicsWorld) -> Self {
         let mut totals = Self {
             mass: 0.0,
@@ -26,15 +26,36 @@ impl Totals {
             kinetic_energy: 0.0,
             potential_energy: 0.0,
         };
-        for (_, body) in world.bodies.iter().filter(|(_, body)| body.is_dynamic()) {
-            let momentum = body.linvel() * body.mass();
-            totals.mass += body.mass();
-            totals.momentum += momentum;
-            totals.angular_momentum += spin(body) + turn(body.center_of_mass(), momentum);
-            totals.kinetic_energy += body.kinetic_energy();
-            totals.potential_energy -= body.mass() * world.gravity.dot(body.center_of_mass());
+        for (_, body) in world.bodies.iter() {
+            // Soft bodies have a hidden rigid one as well, which counts as dynamic.
+            if body.body_type() == RigidBodyType::Dynamic {
+                totals.add(world, body.mass(), body.center_of_mass(), body.linvel());
+                totals.angular_momentum += spin(body);
+                let moving = body.mass() * body.linvel().length_squared() / 2.0;
+                totals.kinetic_energy += body.kinetic_energy() - moving;
+            }
+        }
+        for (_, body) in world.soft_bodies() {
+            for particle in body.particles().iter().filter(|p| !p.is_pinned()) {
+                totals.add(
+                    world,
+                    particle.mass(),
+                    particle.position(),
+                    particle.velocity(),
+                );
+            }
         }
         totals
+    }
+
+    /// Count a mass that doesn't spin.
+    fn add(&mut self, world: &PhysicsWorld, mass: f32, at: Vector, velocity: Vector) {
+        let momentum = velocity * mass;
+        self.mass += mass;
+        self.momentum += momentum;
+        self.angular_momentum += turn(at, momentum);
+        self.kinetic_energy += momentum.dot(velocity) / 2.0;
+        self.potential_energy -= mass * world.gravity.dot(at);
     }
 
     /// Kinetic and potential energy together.
