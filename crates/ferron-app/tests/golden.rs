@@ -63,7 +63,7 @@ struct Case {
 impl Case {
     /// Whether the image is made of random paths of light that rounding sends elsewhere.
     fn has_grain(&self) -> bool {
-        self.args.starts_with("light view")
+        self.args.starts_with("light view") || self.args.contains("--scene firelight")
     }
 }
 
