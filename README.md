@@ -24,9 +24,9 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 
 ![60 double pendulums in 2D that started almost the same and end up all over the place](docs/pendulums.png)
 
-![An island and a coast in a shallow sea, ten minutes after a tsunami set out](docs/tsunami.png)
+![A tsunami that has passed an island and is about to reach the coast](docs/tsunami.png)
 
-![Light that a glass lens gathers in a spot, next to the formula](docs/field-lens.png)
+![Light as waves, which a glass lens gathers in a spot](docs/field-lens.png)
 
 ![Particle life in 2D, where 60,000 particles of six species form cells with rings around them](docs/particle-life.png)
 
