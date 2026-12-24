@@ -186,7 +186,80 @@ fn stretched_jelly_breaks_at_its_limit() {
         grains.retain(|g| (g.place.x - 0.5).abs() < 0.05 && (g.place.y - 0.5).abs() < 0.05);
         mean(&grains, |g| g.memory)
     };
-    assert_eq!((broken(1.25), broken(1.35)), (0.0, 1.0));
+    let (below, above) = (broken(1.25), broken(1.35));
+    assert!(below == 0.0 && above >= 1.0, "{below} {above}");
+}
+
+/// Matter that falls, splashes up and comes together again fills as much room as before.
+///
+/// Returns the height of a flat layer with its centre of mass that high up.
+fn splash<D: Dim>(name: &str, material: Material, broken: bool) -> f64 {
+    let gpu = gpu();
+    let cell = 0.025;
+    let mut settings = quiet::<D>(cell, [16, 32, 8], vec![material]);
+    settings.gravity = D::vec(|axis| if axis == 1 { -9.81 } else { 0.0 });
+    let start = filled(&piece::<D>([0.0, 0.2, 0.0], [0.2, 0.4, 0.2], cell), |_| {
+        true
+    });
+    let mut matter = Matter::new(&gpu, &settings, &start).expect("it makes sense");
+    if broken {
+        let mut grains = read(&gpu, &matter);
+        for grain in &mut grains {
+            grain.memory = 1.0;
+        }
+        matter.write(&gpu, &grains);
+    }
+    run(&gpu, &mut matter, (2.5 / settings.time_step) as u32);
+    let grains = read(&gpu, &matter);
+    let height = 2.0 * mean(&grains, |g| g.place.y);
+    let speed = libm::sqrt(mean(&grains, |g| g.velocity.length_squared()));
+    println!(
+        "{}D {name}: {height:.4} m high, still at {speed:.1e} m/s",
+        D::AXES
+    );
+    height
+}
+
+#[test]
+fn what_splashed_up_takes_no_more_room_than_before() {
+    let sand = Material {
+        density: 1600.0,
+        law: Law::Sand {
+            stiffness: 4.0e5,
+            squeeze: 0.3,
+            friction: 0.2,
+            cohesion: 0.0,
+        },
+    };
+    let rubber = Material {
+        density: 1000.0,
+        law: Law::Elastic {
+            stiffness: 1.0e5,
+            squeeze: 0.35,
+            breaks_at: 1.5,
+        },
+    };
+    // Thick enough to come to rest.
+    let water = Material {
+        density: 1000.0,
+        law: Law::Liquid {
+            stiffness: 1.0e5,
+            viscosity: 1.0,
+        },
+    };
+    // As much of each as a layer of 0.1 m. Water gets flat, and the others stay a bit heaped up.
+    for (name, material, broken, highest) in [
+        ("water", water, false, 0.104),
+        ("slippery sand", sand, false, 0.12),
+        ("broken jelly", rubber, true, 0.13),
+    ] {
+        for height in [
+            splash::<D2>(name, material, broken),
+            splash::<D3>(name, material, broken),
+        ] {
+            assert!((0.097..highest).contains(&height), "{name}: {height}");
+        }
+    }
 }
 
 #[test]

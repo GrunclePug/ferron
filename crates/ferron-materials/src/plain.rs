@@ -41,7 +41,9 @@ pub struct Grain {
     pub rate: DMat3,
     /// Its elastic strain: the left Cauchy-Green tensor less 1.
     pub strain: DMat3,
-    /// What else its material remembers.
+    /// What else its material remembers. For sand and liquids by how much their volume grew, as a
+    /// logarithm. For snow the same, and below 0 if it is packed. For mud how far it has flowed.
+    /// For elastic matter 0, or 1 and more once it broke.
     pub memory: f64,
     /// Its volume at rest.
     pub volume: f64,

@@ -100,9 +100,14 @@ impl MapEach for DVec3 {
     }
 }
 
-/// The largest change of volume, as a logarithm, that sand and liquids remember. Matter that was
-/// spread out more than that is as good as new when it comes together again.
-pub const LOOSEST: f64 = 0.05;
+/// The largest change of volume, as a logarithm, that sand, liquids and crumbs remember: 20 times
+/// as much room as at rest. Matter that was spread out more than that is as good as new when it
+/// comes together again. A smaller limit makes everything that splashes take up more and more
+/// room, such as 1.2 times its volume for water and a limit of 0.05.
+pub const LOOSEST: f64 = 3.0;
+
+/// The sine of the angle of friction of elastic matter that broke: 30 degrees, as for most rubble.
+const CRUMBS: f64 = 0.5;
 
 /// What matter does about a strain that is more than it can bear: the elastic strain that is left,
 /// and the new memory. `change` is what [`deform`] got.
@@ -115,18 +120,13 @@ pub fn settle(
 ) -> (DMat3, f64) {
     match law.kind {
         Record::ELASTIC => {
-            let most = law.extra[0];
-            if most > 1.0e29 {
-                return (strain, memory);
-            }
-            let (values, vectors) = eigen(strain);
-            let broken = memory > 0.0 || values.max_element() > most;
-            if !broken {
+            if memory == 0.0 && eigen(strain).0.max_element() <= law.extra[0] {
                 return (strain, 0.0);
             }
-            (compose(values.min(DVec3::ZERO), vectors), 1.0)
+            let (strain, apart) = sand(law, [CRUMBS, 0.0], strain, (memory - 1.0).max(0.0));
+            (strain, 1.0 + apart)
         }
-        Record::SAND => sand(law, strain, memory),
+        Record::SAND => sand(law, [law.extra[0], law.extra[1]], strain, memory),
         Record::SNOW => {
             let [packs_at, crumbles_at, ..] = law.extra;
             let (values, vectors) = eigen(strain);
@@ -150,9 +150,8 @@ pub fn settle(
 }
 
 /// Mohr and Coulomb: the largest shear stress is at most the pressure on that plane times the
-/// friction. `memory` is how far the grains are apart.
-fn sand(law: &Law, strain: DMat3, memory: f64) -> (DMat3, f64) {
-    let [sine, cohesion, ..] = law.extra;
+/// friction, whose angle has this sine, and the cohesion. `memory` is how far the grains are apart.
+fn sand(law: &Law, [sine, cohesion]: [f64; 2], strain: DMat3, memory: f64) -> (DMat3, f64) {
     let (values, vectors) = eigen(strain);
     let logs = log_strain(values) + memory / 3.0;
     let trace = logs.element_sum();
@@ -221,11 +220,12 @@ const FLOW_ROUNDS: u32 = 6;
 pub fn stress(law: &Law, strain: DMat3, memory: f64, rate: DMat3) -> DMat3 {
     let trace = |m: DMat3| m.x_axis.x + m.y_axis.y + m.z_axis.z;
     match law.kind {
-        Record::ELASTIC => {
+        Record::ELASTIC if memory == 0.0 => {
             let volume = 0.5 * libm::log1p(grown(strain).max(-0.999));
             strain * law.mu + DMat3::from_diagonal(DVec3::splat(law.lambda * volume))
         }
-        Record::SAND | Record::MUD => {
+        // Elastic matter that broke is like sand.
+        Record::ELASTIC | Record::SAND | Record::MUD => {
             let (values, vectors) = eigen(strain);
             let logs = log_strain(values);
             let all = logs * 2.0 * law.mu + law.lambda * logs.element_sum();
@@ -438,10 +438,15 @@ mod tests {
         };
         assert_eq!(stretched(0.49).1, 0.0);
         let (strain, memory) = stretched(0.51);
-        assert_eq!(memory, 1.0);
+        assert!((memory - 1.0 - libm::log(1.51)).abs() < 1e-12, "{memory}");
         assert_eq!(stress(&rubber, strain, memory, DMat3::ZERO), DMat3::ZERO);
-        let press = DMat3::from_diagonal(DVec3::splat(-0.1));
-        let (strain, memory) = settle(&rubber, 1.0e-3, deform(strain, press), memory, press);
-        assert!(stress(&rubber, strain, memory, DMat3::ZERO).x_axis.x < 0.0);
+        // It is half as large again as before, and has to come together before it pushes.
+        let pressed = |by: f64| {
+            let press = DMat3::from_diagonal(DVec3::splat(-by));
+            let (strain, memory) = settle(&rubber, 1.0e-3, deform(strain, press), memory, press);
+            stress(&rubber, strain, memory, DMat3::ZERO).x_axis.x
+        };
+        assert_eq!(pressed(0.1), 0.0);
+        assert!(pressed(0.2) < 0.0);
     }
 }

@@ -35,7 +35,8 @@ pub enum Law {
         /// Poisson's ratio.
         squeeze: f32,
         /// How far it can be stretched before it breaks, such as 1.5 for half more than its
-        /// length, or infinity. Broken matter pushes but no longer pulls.
+        /// length, or infinity. Broken matter is like dry crumbs: it pushes and rubs, but no
+        /// longer pulls.
         breaks_at: f32,
     },
     /// Dry or damp grains that slide on each other: Mohr and Coulomb's law of friction.

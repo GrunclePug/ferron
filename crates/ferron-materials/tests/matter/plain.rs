@@ -2,7 +2,7 @@
 
 use ferron_core::{D2, D3, Dim, Rng};
 use ferron_materials::glam::{DMat3, Quat, Vec3};
-use ferron_materials::plain::{Plain, Transfer};
+use ferron_materials::plain::{Grain, Plain, Transfer};
 use ferron_materials::{Contact, Material, Matter, Obstacle, Piece, Push, Shape, Start};
 
 use crate::common::gpu;
@@ -79,29 +79,17 @@ fn a_bit_of_everything<D: Dim>(wrap: bool) {
     run(&gpu, &mut matter, steps - last);
     run(&gpu, &mut matter, last);
     let grains = matter.read(&gpu).expect("read the particles");
-    let mut off: [Vec<f64>; 5] = Default::default();
-    for (a, b) in grains.iter().zip(&plain.grains) {
-        assert_eq!(a.material, b.material);
-        let far = |a: DMat3, b: DMat3| (a - b).abs_max();
-        let mut way = (a.place - b.place).abs();
-        for axis in 0..D::AXES {
-            // Around the corner is close, too.
-            let size = f64::from(settings.upper()[axis] - settings.lower[axis]);
-            way[axis] = way[axis].min(size - way[axis]);
+    let size = [0, 1, 2].map(|axis| {
+        // There is only one place along the third axis of the plane.
+        if axis < D::AXES {
+            f64::from(settings.upper()[axis] - settings.lower[axis])
+        } else {
+            f64::INFINITY
         }
-        off[0].push(way.max_element() / f64::from(cell));
-        off[1].push((a.velocity - b.velocity).abs().max_element());
-        off[2].push(far(a.rate, b.rate) * f64::from(cell));
-        off[3].push(far(a.strain, b.strain));
-        off[4].push((a.memory - b.memory).abs());
-    }
-    // A few particles are so close to a surface that rounding decides whether they touch it.
-    let [most, worst] = [0.99, 1.0].map(|part| {
-        off.each_mut().map(|off| {
-            off.sort_by(f64::total_cmp);
-            off[((off.len() - 1) as f64 * part) as usize]
-        })
     });
+    let off = apart(&grains, &plain.grains, size, f64::from(cell));
+    // A few particles are so close to a surface that rounding decides whether they touch it.
+    let [most, worst] = [0.99, 1.0].map(|part| off.each_ref().map(|off| at(off, part)));
     println!(
         "{}D, wrap {wrap}, {} particles after {steps} steps, 99% of them and all: places off by \
          {:.1e} and {:.1e} cells, velocities by {:.1e} and {:.1e} m/s, their change over a cell \
@@ -125,9 +113,54 @@ fn a_bit_of_everything<D: Dim>(wrap: bool) {
         assert!((a.force - b.force).length() < 1.0e-2 * b.force.length());
         assert!((a.torque - b.torque).length() < 1.0e-2 * b.force.length());
     }
+    // Rounding grows from step to step, so this says less than the single step below.
     assert!(most[0] < 2.0e-3 && most[1] < 2.0e-3 && most[2] < 2.0e-3);
-    assert!(most[3] < 2.0e-4 && most[4] < 2.0e-4);
+    assert!(most[3] < 5.0e-4 && most[4] < 1.0e-3);
     assert!(worst[0] < 2.0e-2 && worst[3] < 5.0e-3);
+
+    // One step from exactly the same state.
+    matter.write(&gpu, &plain.grains);
+    plain.step();
+    run(&gpu, &mut matter, 1);
+    let grains = matter.read(&gpu).expect("read the particles");
+    let off = apart(&grains, &plain.grains, size, f64::from(cell));
+    let [most, worst] = [0.999, 1.0].map(|part| off.each_ref().map(|off| at(off, part)));
+    println!(
+        "  a single step, 99.9% of them: places off by {:.1e} cells, velocities by {:.1e} m/s; all \
+         of them: their change over a cell by {:.1e} m/s, strains by {:.1e}, memories by {:.1e}",
+        most[0], most[1], worst[2], worst[3], worst[4]
+    );
+    assert!(most[0] < 2.0e-5 && most[1] < 2.0e-5 && worst[2] < 2.0e-5);
+    assert!(worst[3] < 5.0e-7 && worst[4] < 5.0e-7);
+}
+
+/// How far apart places (in cells), velocities, their change over a cell, strains and memories
+/// are, each sorted.
+fn apart(some: &[Grain], others: &[Grain], size: [f64; 3], cell: f64) -> [Vec<f64>; 5] {
+    let mut off: [Vec<f64>; 5] = Default::default();
+    for (a, b) in some.iter().zip(others) {
+        assert_eq!(a.material, b.material);
+        let far = |a: DMat3, b: DMat3| (a - b).abs_max();
+        let mut way = (a.place - b.place).abs();
+        for (axis, size) in size.into_iter().enumerate() {
+            // Around the corner is close, too.
+            way[axis] = way[axis].min((size - way[axis]).abs());
+        }
+        off[0].push(way.max_element() / cell);
+        off[1].push((a.velocity - b.velocity).abs().max_element());
+        off[2].push(far(a.rate, b.rate) * cell);
+        off[3].push(far(a.strain, b.strain));
+        off[4].push((a.memory - b.memory).abs());
+    }
+    off.each_mut().map(|off| {
+        off.sort_by(f64::total_cmp);
+        std::mem::take(off)
+    })
+}
+
+/// The value that this part of a sorted list is not above.
+fn at(sorted: &[f64], part: f64) -> f64 {
+    sorted[((sorted.len() - 1) as f64 * part) as usize]
 }
 
 /// The largest entry of a matrix.
