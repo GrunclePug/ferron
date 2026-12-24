@@ -1,10 +1,10 @@
 //! Choosing between two and three dimensions with a type parameter.
 
 use std::fmt::Debug;
-use std::ops::{Add, Index, IndexMut, Mul, Sub};
+use std::ops::{Add, AddAssign, Index, IndexMut, Mul, Neg, Sub, SubAssign};
 
 use bytemuck::Pod;
-use glam::{Vec2, Vec3};
+use glam::{DVec2, DVec3, Vec2, Vec3};
 
 /// Two dimensions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,6 +32,22 @@ pub trait Dim: sealed::Sealed + Copy + Debug + PartialEq + Send + Sync + 'static
         + Sub<Output = Self::Vec>
         + Mul<f32, Output = Self::Vec>;
 
+    /// The same with `f64`, for work on the CPU.
+    type DVec: Pod
+        + Debug
+        + Default
+        + PartialEq
+        + Send
+        + Sync
+        + Index<usize, Output = f64>
+        + IndexMut<usize>
+        + Add<Output = Self::DVec>
+        + AddAssign
+        + Sub<Output = Self::DVec>
+        + SubAssign
+        + Mul<f64, Output = Self::DVec>
+        + Neg<Output = Self::DVec>;
+
     /// One value for each axis: `[T; 2]` or `[T; 3]`.
     type PerAxis<T: Copy + Debug + PartialEq + Send + Sync + 'static>: Copy
         + Debug
@@ -51,10 +67,17 @@ pub trait Dim: sealed::Sealed + Copy + Debug + PartialEq + Send + Sync + 'static
 
     /// Build a [`Dim::Vec`] from the number of each axis.
     fn vec(value: impl FnMut(usize) -> f32) -> Self::Vec;
+
+    /// Build a [`Dim::DVec`] from the number of each axis.
+    fn dvec(value: impl FnMut(usize) -> f64) -> Self::DVec;
+
+    /// The dot product.
+    fn dot(a: Self::DVec, b: Self::DVec) -> f64;
 }
 
 impl Dim for D2 {
     type Vec = Vec2;
+    type DVec = DVec2;
     type PerAxis<T: Copy + Debug + PartialEq + Send + Sync + 'static> = [T; 2];
 
     const AXES: usize = 2;
@@ -68,10 +91,19 @@ impl Dim for D2 {
     fn vec(value: impl FnMut(usize) -> f32) -> Vec2 {
         std::array::from_fn(value).into()
     }
+
+    fn dvec(value: impl FnMut(usize) -> f64) -> DVec2 {
+        std::array::from_fn(value).into()
+    }
+
+    fn dot(a: DVec2, b: DVec2) -> f64 {
+        a.dot(b)
+    }
 }
 
 impl Dim for D3 {
     type Vec = Vec3;
+    type DVec = DVec3;
     type PerAxis<T: Copy + Debug + PartialEq + Send + Sync + 'static> = [T; 3];
 
     const AXES: usize = 3;
@@ -85,6 +117,14 @@ impl Dim for D3 {
     fn vec(value: impl FnMut(usize) -> f32) -> Vec3 {
         std::array::from_fn(value).into()
     }
+
+    fn dvec(value: impl FnMut(usize) -> f64) -> DVec3 {
+        std::array::from_fn(value).into()
+    }
+
+    fn dot(a: DVec3, b: DVec3) -> f64 {
+        a.dot(b)
+    }
 }
 
 #[cfg(test)]
@@ -94,11 +134,16 @@ mod tests {
     fn axes_line_up<D: Dim>() {
         let numbers = D::per_axis(|axis| axis);
         let vec = D::vec(|axis| axis as f32);
+        let wide = D::dvec(|axis| axis as f64);
         for axis in 0..D::AXES {
             assert_eq!(numbers[axis], axis);
             assert_eq!(vec[axis], axis as f32);
+            assert_eq!(wide[axis], axis as f64);
         }
         assert_eq!(vec + vec, vec * 2.0);
+        assert_eq!(wide + wide, wide * 2.0);
+        let squares = (0..D::AXES).map(|axis| (axis * axis) as f64);
+        assert_eq!(D::dot(wide, wide), squares.sum::<f64>());
     }
 
     #[test]
