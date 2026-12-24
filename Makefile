@@ -1,6 +1,6 @@
 include config.mk
 
-.PHONY: all tools build run test fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench render golden golden-ci
+.PHONY: all tools build run test fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench materials-transfer-bench materials-accuracy materials-answers render golden golden-ci
 
 all: build
 
@@ -51,7 +51,7 @@ golden-ci:
 	done
 
 # Run every benchmark on the active Vulkan adapter, or on lavapipe with ARGS=--software.
-bench: blackhole-bench photons-bench grid-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench
+bench: blackhole-bench photons-bench grid-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench
 
 # Run the headless black hole benchmark gate.
 blackhole-bench: sweep
@@ -93,6 +93,22 @@ smoke-bench: sweep
 # Measure steps of liquids, and how still water stands with each way to find the pressure.
 liquids-bench: sweep
 	$(CARGO) run --release -p ferron-fluids --example liquids -- $(ARGS)
+
+# Time a step of sand, snow, mud, jelly and water.
+materials-bench: sweep
+	$(CARGO) run --release -p ferron-materials --example bench -- $(ARGS)
+
+# Time the ways to add particles to a grid that the materials chose from.
+materials-transfer-bench: sweep
+	$(CARGO) run --release -p ferron-materials --example transfers -- $(ARGS)
+
+# Compare kernels and transfers for the materials on the processor.
+materials-accuracy: sweep
+	$(CARGO) run --release -p ferron-materials --example transfer_accuracy
+
+# Compare the materials with formulas and experiments, at more sizes than the tests.
+materials-answers: sweep
+	$(CARGO) run --release -p ferron-materials --example known_answers -- $(ARGS)
 
 # Render a headless Kerr black hole PNG.
 render: sweep

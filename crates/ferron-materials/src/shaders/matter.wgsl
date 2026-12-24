@@ -12,6 +12,8 @@ const HALO: u32 = SIDE + 2u;
 const HALO_NODES: u32 = select(HALO * HALO, HALO * HALO * HALO, DIM == 3u);
 // Nodes beyond a wall.
 const MARGIN: u32 = 2u;
+// How far an obstacle moves a particle out of itself in one step at most, in cells.
+const WAY_OUT: f32 = 0.1;
 // Workgroups along the first axis of a dispatch, which can't have more than 65535 of them.
 const ROW: u32 = 1024u;
 
@@ -632,11 +634,32 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     let state = settle(law, space.time_step, deform(load_strain(p), change), memory, change);
 
+    // Nodes outside an obstacle still move into it, and a particle listens to them, too. So it has
+    // to meet the surface itself.
+    var out: vec3<f32>;
+    for (var i = 0u; i < around.count; i++) {
+        let solid = around.obstacles[i];
+        let next = wide(place) + velocity * space.time_step + out;
+        let surface = surface_of(solid, next);
+        if surface.w >= 0.0 {
+            continue;
+        }
+        let arm = next - solid.place;
+        let own = solid.velocity + cross(solid.spin, arm);
+        let after = own + touch(velocity - own, surface.xyz, solid.friction);
+        let impulse = (velocity - after) * law.density * word(p, VOLUME);
+        push(i, impulse, cross(arm, impulse));
+        velocity = after;
+        if solid.friction >= 0.0 {
+            out += surface.xyz * min(-surface.w, WAY_OUT * space.cell);
+        }
+    }
+
     let to = id.x * WORDS;
     for (var axis = 0u; axis < DIM; axis++) {
         let lower = space.lower[axis];
         let size = f32(space.cells[axis]) * space.cell;
-        var next = place[axis] + velocity[axis] * space.time_step;
+        var next = place[axis] + velocity[axis] * space.time_step + out[axis];
         if wraps(axis) {
             next += select(0.0, size, next < lower) - select(0.0, size, next >= lower + size);
         } else {

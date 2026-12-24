@@ -281,7 +281,7 @@ impl<D: Dim> Matter<D> {
             list: stage("list", &[0, 5, 6, 7]),
             scatter: stage("scatter", &[0, 1, 3, 4, 5, 6, 8]),
             collect: stage("collect", &[0, 5, 6, 8, 9, 10, 11]),
-            gather: stage("gather", &[0, 1, 4, 9, 11, 12]),
+            gather: stage("gather", &[0, 1, 4, 9, 10, 11, 12]),
             show: stage("show", &[0, 1, 13, 14, 15]),
         };
         let mass = (0..start.len())

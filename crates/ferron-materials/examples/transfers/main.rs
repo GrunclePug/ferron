@@ -54,8 +54,8 @@ impl Scene {
                     record[0][axis] = x as f32 * cell;
                     *base = (record[0][axis] / cell - 0.5) as u32;
                     record[1][axis] = rng.next_f32() - 0.5;
-                    for along in 0..D::AXES {
-                        record[2 + axis][along] = (rng.next_f32() - 0.5) / cell;
+                    for change in &mut record[2 + axis][..D::AXES] {
+                        *change = (rng.next_f32() - 0.5) / cell;
                     }
                 }
                 record[0][3] = 1.0;
@@ -122,6 +122,9 @@ enum Groups {
     Touched,
 }
 
+/// The shaders of one way, with the bindings they use.
+type Shaders<'a> = &'a [(&'a str, &'a [u32], Groups)];
+
 fn measure<D: Dim>(gpu: &GpuContext, count: u32, each: u32) {
     let scene = Scene::new::<D>(count, each);
     let timers = GpuTimers::new(gpu).expect("the device has timestamps");
@@ -169,7 +172,7 @@ fn measure<D: Dim>(gpu: &GpuContext, count: u32, each: u32) {
         gpu.bind_group(pipeline, &entries)
     };
     use Groups::{Full, Particles, Touched};
-    let ways: [(&str, &[(&str, &[u32], Groups)]); 8] = [
+    let ways: [(&str, Shaders); 8] = [
         (
             "atomics on the grid",
             &[

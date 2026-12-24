@@ -10,6 +10,9 @@ use crate::laws::{self, Law};
 use crate::obstacle::{Obstacle, Push, wide};
 use crate::settings::{MARGIN, MatterError, MatterSettings, Start};
 
+/// How far an obstacle moves a particle out of itself in one step at most, in cells.
+const WAY_OUT: f64 = 0.1;
+
 /// How particles give their motion to the grid and get it back.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Transfer {
@@ -513,7 +516,7 @@ impl<D: Dim> Plain<D> {
 
     /// The particle after it got its velocity from the grid. `slopes` is what deforms it.
     fn moved(
-        &self,
+        &mut self,
         grain: Grain,
         velocity: DVec3,
         extra: DVec3,
@@ -531,7 +534,8 @@ impl<D: Dim> Plain<D> {
         );
         let lower = wide::<D>(self.settings.lower).as_dvec3();
         let upper = wide::<D>(self.settings.upper()).as_dvec3();
-        let mut place = grain.place + velocity * time_step;
+        let (velocity, out) = self.meet(&grain, velocity);
+        let mut place = grain.place + velocity * time_step + out;
         for axis in 0..D::AXES {
             place[axis] = if self.settings.walls[axis].is_some() {
                 place[axis].clamp(lower[axis], upper[axis])
@@ -547,6 +551,34 @@ impl<D: Dim> Plain<D> {
             memory,
             ..grain
         }
+    }
+
+    /// What obstacles do to a particle that would move into them: its new velocity, and how far
+    /// it is moved out.
+    fn meet(&mut self, grain: &Grain, mut velocity: DVec3) -> (DVec3, DVec3) {
+        let time_step: f64 = self.settings.time_step.into();
+        let mass = self.mass(grain);
+        let mut out = DVec3::ZERO;
+        for (obstacle, push) in self.obstacles.iter().zip(&mut self.pushes) {
+            let solid = obstacle.record();
+            let next = grain.place + velocity * time_step + out;
+            let (normal, distance) = solid.surface(next);
+            if distance >= 0.0 {
+                continue;
+            }
+            let arm = next - Vec3::from_array(solid.place).as_dvec3();
+            let own = Vec3::from_array(solid.velocity).as_dvec3()
+                + Vec3::from_array(solid.spin).as_dvec3().cross(arm);
+            let after = own + touch(velocity - own, normal, solid.friction.into());
+            let impulse = (velocity - after) * mass;
+            push.0 += impulse;
+            push.1 += arm.cross(impulse);
+            velocity = after;
+            if solid.friction >= 0.0 {
+                out += normal * (-distance).min(WAY_OUT * f64::from(self.settings.cell));
+            }
+        }
+        (velocity, out)
     }
 
     /// Mass, momentum and energy of all particles.

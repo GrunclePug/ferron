@@ -5,12 +5,16 @@ use ferron_core::{Dim, Rng};
 use ferron_gpu::GpuError;
 use thiserror::Error;
 
-use crate::material::{MAX_MATERIALS, Material, MaterialError};
+use crate::material::{Law, MAX_MATERIALS, Material, MaterialError};
 use crate::obstacle::{Contact, MAX_OBSTACLES, wide};
 
 /// Nodes of the grid beyond a wall. A particle at the wall reaches one node beyond it, and one
 /// more keeps rounding harmless.
 pub(crate) const MARGIN: u32 = 2;
+
+/// How much of the step that is just stable is used. The rest is for matter that got stiffer
+/// because something squeezed it.
+const STEP_SHARE: f32 = 0.7;
 
 /// Most cells of the grid, with those beyond the walls.
 pub const MAX_CELLS: u32 = 1 << 24;
@@ -132,19 +136,23 @@ impl<D: Dim> MatterSettings<D> {
 
     /// The longest time step that works for some materials on a grid.
     ///
-    /// A pressure wave may cross at most a part of a cell in one step (Bai and Schroeder 2022),
-    /// and what is viscous may not even out over a cell in less than that.
+    /// A pressure wave may cross at most one cell in a step (Bai and Schroeder 2022). What can be
+    /// pulled, such as jelly, needs shorter steps, because a piece of it on its own swings as if
+    /// it was pressed along all axes at once. And what is viscous may not even out over a cell in
+    /// one step.
     pub fn longest_time_step(materials: &[Material], cell: f32) -> f32 {
         let longest = |material: &Material| {
-            let wave = 0.5 * cell / material.wave_speed();
-            let record = material.record();
-            if record.kind != crate::material::Record::LIQUID || record.extra[0] == 0.0 {
-                return wave;
-            }
             let axes = D::AXES as f32;
-            let even = cell * cell * material.density / (4.0 * axes * record.extra[0]);
-            // Both slow it down together.
-            1.0 / (1.0 / wave + 1.0 / even)
+            let pulls = matches!(material.law, Law::Elastic { .. } | Law::Mud { .. });
+            let swing = STEP_SHARE * cell / material.speed(if pulls { axes } else { 1.0 });
+            match material.law {
+                Law::Liquid { viscosity, .. } if viscosity > 0.0 => {
+                    let even = cell * cell * material.density / (4.0 * axes * viscosity);
+                    // Both slow it down together.
+                    1.0 / (1.0 / swing + 1.0 / even)
+                }
+                _ => swing,
+            }
         };
         materials.iter().map(longest).fold(f32::INFINITY, f32::min)
     }
@@ -191,7 +199,7 @@ impl<D: Dim> MatterSettings<D> {
                         return setting("friction", wall.record(), "a number, and not below 0");
                     }
                 }
-                None if self.cells[axis] % Self::BLOCK != 0 => {
+                None if !self.cells[axis].is_multiple_of(Self::BLOCK) => {
                     return Err(MatterError::Wrap(self.cells[axis], Self::BLOCK));
                 }
                 None => {}
