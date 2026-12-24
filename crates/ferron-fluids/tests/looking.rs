@@ -132,8 +132,9 @@ fn sums_are_right<D: Dim>(cells: D::PerAxis<u32>) {
     for i in 0..4 {
         near(total.stuff[i], mean(&|at| stuff(at)[i]));
     }
-    near(total.energy, 0.5 * mean(&square));
     for axis in 0..D::AXES {
+        let along = |at| velocity(at)[axis] * velocity(at)[axis];
+        near(total.energy[axis], 0.5 * mean(&along));
         near(total.velocity[axis], mean(&|at| velocity(at)[axis]));
         near(
             total.heat_flow[axis],

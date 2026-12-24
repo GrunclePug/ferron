@@ -29,9 +29,9 @@ use ferron_space::solar::{
 use ferron_view::image::write_rgba8_png;
 
 use crate::studio::{
-    BlackHoleView, BodySetup, FieldSetup, GravitySetup, MAX_PARTICLES, MAX_STARS, PARTICLE_RADIUS,
-    ParticleSetup, Setup, StarSetup, StudioConfig, build_elements, is_many, most_things,
-    run_studio, run_studio_headless,
+    AirSetup, BlackHoleView, BodySetup, FieldSetup, GravitySetup, MAX_PARTICLES, MAX_STARS,
+    PARTICLE_RADIUS, ParticleSetup, Setup, StarSetup, StudioConfig, build_elements, is_many,
+    most_things, run_studio, run_studio_headless,
 };
 
 #[derive(Debug, Parser)]
@@ -775,6 +775,78 @@ enum FieldCommand {
     },
 }
 
+/// Air that flows, and what it carries.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum AirScene {
+    WindTunnel,
+    VortexStreet,
+    Wing,
+    Cavity,
+    #[value(name = "wind-3d")]
+    Wind3d,
+    WingTips,
+    Waves,
+    Convection,
+    #[value(name = "smoke-2d")]
+    Smoke2d,
+    #[value(name = "fire-2d")]
+    Fire2d,
+    Rings,
+    #[value(name = "smoke-3d")]
+    Smoke3d,
+    Campfire,
+    #[value(name = "convection-3d")]
+    Convection3d,
+}
+
+impl AirScene {
+    fn slug(self) -> &'static str {
+        match self {
+            Self::WindTunnel => "wind-tunnel",
+            Self::VortexStreet => "vortex-street",
+            Self::Wing => "wing",
+            Self::Cavity => "cavity",
+            Self::Wind3d => "wind-3d",
+            Self::WingTips => "wing-tips",
+            Self::Waves => "waves",
+            Self::Convection => "convection",
+            Self::Smoke2d => "smoke-2d",
+            Self::Fire2d => "fire-2d",
+            Self::Rings => "rings",
+            Self::Smoke3d => "smoke-3d",
+            Self::Campfire => "campfire",
+            Self::Convection3d => "convection-3d",
+        }
+    }
+}
+
+#[derive(Debug, Subcommand)]
+enum AirCommand {
+    /// Open the studio on one of the scenes with air. Each has its own defaults.
+    View {
+        #[arg(long, value_enum, default_value = "wind-tunnel")]
+        scene: AirScene,
+        /// Cells along the longest side of the box. More of them show finer eddies and take longer.
+        #[arg(long, value_parser = clap::value_parser!(u32).range(32..=2048))]
+        cells: Option<u32>,
+        /// Chooses what is random at the start.
+        #[arg(long)]
+        seed: Option<u32>,
+        /// Simulated time in a second: seconds for smoke and fire, and for the others the time in
+        /// which the air gets as far as the thing in it is long.
+        #[arg(long)]
+        speed: Option<f32>,
+        /// Initial window width in pixels.
+        #[arg(long, default_value_t = 1280)]
+        width: u32,
+        /// Initial window height in pixels.
+        #[arg(long, default_value_t = 720)]
+        height: u32,
+        #[command(flatten)]
+        headless: HeadlessArgs,
+    },
+}
+
 #[derive(Debug, Subcommand)]
 enum Command {
     /// Launch the interactive windowed Kerr black hole orbit viewer.
@@ -834,6 +906,11 @@ enum Command {
     Bodies {
         #[command(subcommand)]
         command: BodyCommand,
+    },
+    /// Wind around things, smoke, fire and warm air, in 2D and 3D.
+    Air {
+        #[command(subcommand)]
+        command: AirCommand,
     },
     /// Orbits of planets and stars, colliding galaxies, and how the universe got its shape.
     Gravity {
@@ -1301,6 +1378,41 @@ fn main() -> Result<()> {
                             count,
                             seed,
                             gpu,
+                        },
+                        ..Setup::default()
+                    },
+                    width,
+                    height,
+                    force_fallback: cli.software,
+                },
+                &headless,
+            )
+        }
+        Command::Air { command } => {
+            let AirCommand::View {
+                scene,
+                cells,
+                seed,
+                speed,
+                width,
+                height,
+                headless,
+            } = command;
+            anyhow::ensure!(
+                speed.is_none_or(|speed| speed.is_finite() && speed > 0.0),
+                "--speed has to be above 0"
+            );
+            let scene = Some(scene.slug());
+            launch_studio(
+                StudioConfig {
+                    scene,
+                    setup: Setup {
+                        air: AirSetup {
+                            scene,
+                            // A whole number of the blocks that the grid is halved into.
+                            cells: cells.map(|cells| cells.next_multiple_of(32)),
+                            seed,
+                            speed,
                         },
                         ..Setup::default()
                     },
