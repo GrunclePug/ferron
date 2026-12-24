@@ -144,6 +144,57 @@ fn taken(thing: u32, place: vec3<f32>, along: vec3<f32>, length: f32) -> vec3<f3
     return depth * step / deep;
 }
 
+// Smoke and haze in front of what is found.
+struct Veil {
+    // Part of the light from behind that comes through.
+    clear: f32,
+    // Colour of the smoke, times how much it covers.
+    colour: vec3<f32>,
+    // Way to where half of the light is stopped, or FAR.
+    way: f32,
+}
+
+// Depth of smoke at which half of the light is stopped.
+const HALF: f32 = 0.6931472;
+
+// Go on through a medium for a way.
+fn veiled(veil: Veil, medium: Medium, place: vec3<f32>, along: vec3<f32>, way: f32, reach: f32, left: vec3<f32>) -> Veil {
+    let stops = medium.scatter + medium.absorb.x;
+    // Near a mass, only the last part of the way is known here.
+    if medium.scatter <= 0.0 || settings.mass.w > 0.0 {
+        return veil;
+    }
+    let depth = stops * march(medium, place, along, reach, FAR).amount;
+    let clear = veil.clear * exp(-depth);
+    var half_way = veil.way;
+    if half_way == FAR && clear < 0.5 {
+        let wanted = (HALF + log(veil.clear)) / stops;
+        half_way = way + march(medium, place, along, reach, wanted).at;
+    }
+    let colour = veil.colour + left * (veil.clear - clear) * medium.scatter / stops;
+    return Veil(clear, colour, half_way);
+}
+
+// What a denoiser should know about something behind smoke.
+fn behind(veil: Veil, seen: Found, along: vec3<f32>) -> Found {
+    if veil.clear == 1.0 {
+        return seen;
+    }
+    var found = seen;
+    found.diffuse = found.diffuse * veil.clear + veil.colour;
+    found.specular *= veil.clear;
+    // Smoke scatters to all sides, as if it were a matte surface across the ray.
+    found.normal = mix(-along, found.normal, veil.clear);
+    found.roughness = mix(1.0, found.roughness, veil.clear);
+    if veil.way < FAR {
+        // How fast the smoke moves isn't known here. In our tests it made neither the error nor the
+        // flicker of moving smoke smaller.
+        found.way = veil.way;
+        found.moved = vec3(0.0);
+    }
+    return found;
+}
+
 fn find(start: vec3<f32>, direction: vec3<f32>) -> Found {
     var place = start;
     var along = direction;
@@ -154,6 +205,7 @@ fn find(start: vec3<f32>, direction: vec3<f32>) -> Found {
     var left = vec3(1.0);
     // From directions there to directions in the picture that one sees in the mirrors.
     var image = mat3x3(vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0));
+    var veil = Veil(1.0, vec3(0.0), FAR);
     var crossed = 0u;
     // If nothing else is found, the first surface has to do.
     var first = Found(vec3(0.0), vec3(0.0), vec3(0.0), 0.0, FAR, vec3(0.0));
@@ -168,8 +220,10 @@ fn find(start: vec3<f32>, direction: vec3<f32>) -> Found {
         } else {
             hit = nearest(place, along, FAR, solids, last);
         }
+        veil = veiled(veil, medium_in(solids), place, along, way, hit.at, left);
         if hit.thing == NOTHING {
-            return Found(vec3(0.0), vec3(0.0), vec3(0.0), 0.0, FAR, vec3(0.0));
+            let nothing = Found(vec3(0.0), vec3(0.0), vec3(0.0), 0.0, FAR, vec3(0.0));
+            return behind(veil, nothing, direction);
         }
         if solids != 0u {
             left *= exp(-taken(countTrailingZeros(solids), place, along, hit.at));
@@ -187,7 +241,7 @@ fn find(start: vec3<f32>, direction: vec3<f32>) -> Found {
             found.diffuse *= left;
             found.specular *= left;
             found.moved = image * found.moved;
-            return found;
+            return behind(veil, found, direction);
         }
         if crossed == 0u {
             first = surface(hit, place, along, way);
@@ -222,7 +276,7 @@ fn find(start: vec3<f32>, direction: vec3<f32>) -> Found {
             vec3(0.0, 0.0, 1.0) - 2.0 * normal.z * normal,
         );
     }
-    return first;
+    return behind(veil, first, direction);
 }
 
 // Where a direction from the camera before was on its picture, in pixels from the upper left.

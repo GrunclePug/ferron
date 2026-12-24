@@ -51,7 +51,10 @@ const _: () = {
 ///
 /// They show the first surface that isn't smooth, as one sees it in clear mirrors and through
 /// clear glass. At each surface of glass, that follows the stronger part of the light. If 16
-/// smooth surfaces don't lead to another one, the first of them counts. Haze and gas are left out.
+/// smooth surfaces don't lead to another one, the first of them counts. Haze and smoke in front of
+/// it count as a matte surface across the ray, as much as they cover. Where they stop more than
+/// half of the light, the place is where that half is stopped, and it counts as one at rest. Near a
+/// mass they are left out.
 /// All four have the size of the film, with the first row at the top:
 ///
 /// | Texture | Format | What |
@@ -91,6 +94,8 @@ const FORMATS: [(&str, wgpu::TextureFormat); 4] = [
 ];
 /// Binding of the first texture.
 const FIRST_TEXTURE: u32 = 8;
+/// Binding of the cells of [`Matter::Gas`].
+const GAS: u32 = 7;
 /// Binding of the numbers of [`Shape::Level`](super::shape::Shape::Level).
 const LEVELS: u32 = 12;
 
@@ -197,7 +202,7 @@ impl Guides {
             let (place, turn) = old_places[index];
             *row = guide_thing(thing, place, turn);
         }
-        let (settings, scene, [tables, levels]) = tracer.at_wavelength(gpu, encoder, MIDDLE);
+        let (settings, scene, [tables, gas, levels]) = tracer.at_wavelength(gpu, encoder, MIDDLE);
         let settings = settings.with_size(size, jitter);
         gpu.record_write(encoder, &self.settings, &[settings]);
         gpu.record_write(encoder, &self.scene, &[scene]);
@@ -210,7 +215,10 @@ impl Guides {
         let buffers = [&self.settings, &self.scene, tables, &self.guide];
         let entries: Vec<_> = (0..)
             .zip(buffers.map(|buffer| buffer.as_entire_binding()))
-            .chain([(LEVELS, levels.as_entire_binding())])
+            .chain([
+                (GAS, gas.as_entire_binding()),
+                (LEVELS, levels.as_entire_binding()),
+            ])
             .chain((FIRST_TEXTURE..).zip(views.each_ref().map(wgpu::BindingResource::TextureView)))
             .map(|(binding, resource)| wgpu::BindGroupEntry { binding, resource })
             .collect();

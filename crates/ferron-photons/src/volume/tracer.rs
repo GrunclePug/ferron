@@ -1054,14 +1054,18 @@ impl Tracer {
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
         nanometres: f64,
-    ) -> (SettingsRow, SceneRows, [&wgpu::Buffer; 2]) {
+    ) -> (SettingsRow, SceneRows, [&wgpu::Buffer; 3]) {
         self.write_tables(gpu, encoder);
         self.buffers.levels.encode(gpu, encoder);
         let waves = Waves::only(nanometres);
         (
             self.settings_row(&waves),
             self.scene.rows(&waves),
-            [&self.buffers.tables, self.buffers.levels.numbers()],
+            [
+                &self.buffers.tables,
+                &self.buffers.gas,
+                self.buffers.levels.numbers(),
+            ],
         )
     }
 
