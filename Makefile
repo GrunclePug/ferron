@@ -1,6 +1,6 @@
 include config.mk
 
-.PHONY: all tools build run test fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench materials-transfer-bench materials-accuracy materials-answers render golden golden-ci
+.PHONY: all tools build run test test-app test-fluids test-rest fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench materials-transfer-bench materials-accuracy materials-answers render golden golden-ci
 
 all: build
 
@@ -17,6 +17,19 @@ run: sweep
 
 test: sweep
 	$(CARGO) test --workspace --all-targets --locked
+	$(CARGO) test -p ferron-bodies --no-default-features --features dim2,dim3 --all-targets --locked
+	$(CARGO) test -p ferron-gravity --all-targets --locked
+	$(CARGO) test --workspace --doc --locked
+
+# The same in three parts, which CI runs side by side. The first compares the reference images.
+test-app: sweep
+	$(CARGO) test -p ferron-app --all-targets --locked
+
+test-fluids: sweep
+	$(CARGO) test -p ferron-fluids --all-targets --locked
+
+test-rest: sweep
+	$(CARGO) test --workspace --exclude ferron-app --exclude ferron-fluids --all-targets --locked
 	$(CARGO) test -p ferron-bodies --no-default-features --features dim2,dim3 --all-targets --locked
 	$(CARGO) test -p ferron-gravity --all-targets --locked
 	$(CARGO) test --workspace --doc --locked
