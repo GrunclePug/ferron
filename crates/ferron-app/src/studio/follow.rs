@@ -13,7 +13,7 @@ use ferron_photons::volume::{Grids, Pacer, Tracer};
 
 use super::clear::{Budget, ClearLater, Shot, lamp_paths};
 use super::simulation::Target;
-use super::widgets::{checkbox, chip};
+use super::widgets::chip;
 
 /// A simulation gets about the other half of a frame, if there are 60 in a second.
 const BUDGET: Budget = Budget {
@@ -187,7 +187,7 @@ impl Follower {
         let Some(Bench { pacer, .. }) = self.bench.as_mut().filter(|_| !self.raw) else {
             return Ok(true);
         };
-        let clear = match self.clear.get(target.gpu, target.patient) {
+        let clear = match self.clear.get(target) {
             Ok(Some(clear)) => clear,
             Ok(None) => return Ok(true),
             Err(error) => {
@@ -225,9 +225,7 @@ impl Follower {
 
     /// The switch for ray reconstruction.
     pub fn switch(&mut self, ui: &mut egui::Ui) {
-        let mut clear = !self.raw;
-        checkbox(ui, &mut clear, "Ray reconstruction");
-        self.raw = !clear;
+        self.clear.switch(ui, &mut self.raw);
     }
 
     /// Let the user choose between this and a quick picture, for a tab that can draw both.
@@ -253,6 +251,9 @@ impl Follower {
             let [input, output] = clear.sizes().map(size);
             facts.push(("Followed", input));
             facts.push(("Made clear", output));
+            if clear.has_dlss() {
+                facts.push(("Made clear by", "NVIDIA DLSS".into()));
+            }
         }
         if let Some(Bench { film, .. }) = &self.bench {
             if facts.is_empty() {

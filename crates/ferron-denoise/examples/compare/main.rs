@@ -14,6 +14,8 @@ mod simple;
 
 use std::path::Path;
 
+#[cfg(feature = "dlss")]
+use ferron_denoise::dlss::{Colours, Dlss, Opening, Quality, RayReconstruction};
 use ferron_denoise::{Denoiser, Frame, wgpu};
 use ferron_gpu::{GpuContext, GpuError};
 use ferron_photons::volume::presets::{Preset, PresetId, pool};
@@ -65,6 +67,8 @@ impl Film {
 /// How a live picture gets clear.
 enum Cleaner {
     Network(Box<Denoiser>),
+    #[cfg(feature = "dlss")]
+    Dlss(Box<RayReconstruction>),
     Simple(Box<SimpleFilter>),
 }
 
@@ -72,6 +76,8 @@ impl Cleaner {
     fn picture(&self) -> &wgpu::Texture {
         match self {
             Self::Network(denoiser) => denoiser.picture(),
+            #[cfg(feature = "dlss")]
+            Self::Dlss(dlss) => dlss.picture(),
             Self::Simple(filter) => filter.picture(),
         }
     }
@@ -81,24 +87,21 @@ impl Cleaner {
         gpu.wait_idle()?;
         let start = now();
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        let view = |texture: &wgpu::Texture| texture.create_view(&Default::default());
+        let guides = live.guides();
+        let frame = Frame {
+            light: &view(live.light()),
+            diffuse: &view(guides.diffuse()),
+            specular: &view(guides.specular()),
+            normal: &view(guides.normal()),
+            motion: &view(guides.motion()),
+            jitter: live.jitter(),
+            exposure,
+        };
         match self {
-            Self::Network(denoiser) => {
-                let view = |texture: &wgpu::Texture| texture.create_view(&Default::default());
-                let guides = live.guides();
-                denoiser.encode(
-                    gpu,
-                    &mut encoder,
-                    &Frame {
-                        light: &view(live.light()),
-                        diffuse: &view(guides.diffuse()),
-                        specular: &view(guides.specular()),
-                        normal: &view(guides.normal()),
-                        motion: &view(guides.motion()),
-                        jitter: live.jitter(),
-                        exposure,
-                    },
-                );
-            }
+            Self::Network(denoiser) => denoiser.encode(gpu, &mut encoder, &frame),
+            #[cfg(feature = "dlss")]
+            Self::Dlss(dlss) => dlss.run(gpu, &mut encoder, &frame)?,
             Self::Simple(filter) => filter.encode(gpu, &mut encoder, live),
         }
         gpu.queue.submit(Some(encoder.finish()));
@@ -116,6 +119,8 @@ struct Shot {
 
 struct Studio {
     gpu: GpuContext,
+    #[cfg(feature = "dlss")]
+    dlss: Option<Dlss>,
     developer: Developer,
     pacer: Pacer,
 }
@@ -238,6 +243,42 @@ impl Studio {
         self.clear(film, input, pictures, Cleaner::Network(Box::new(denoiser)))
     }
 
+    /// The same with DLSS, for half and all of the pixels along each side.
+    #[cfg(feature = "dlss")]
+    fn with_dlss(&mut self, film: Film, folder: &Path) -> Result<(), Error> {
+        let Some(dlss) = self.dlss.clone() else {
+            return Ok(());
+        };
+        let right = self.right(film, folder)?;
+        print!("{:<10}", film.name());
+        for quality in [Quality::Half, Quality::All] {
+            for pictures in if film.rests {
+                &[4, 16, 64][..]
+            } else {
+                &[PICTURES]
+            } {
+                let start = now();
+                let cleaner =
+                    RayReconstruction::new(&self.gpu, &dlss, Colours::Xyz, quality, SIZE)?;
+                self.gpu.wait_idle()?;
+                let ready = since(start);
+                let [input, _] = cleaner.sizes();
+                let shot = self.clear(film, input, *pictures, Cleaner::Dlss(Box::new(cleaner)))?;
+                print!(
+                    " {:>6.1} ({:.1} + {:.1}, made in {ready:.0})",
+                    apart(&shot.picture, &right),
+                    shot.light,
+                    shot.rest
+                );
+                let state = if film.rests { "rest" } else { "dlss" };
+                let path = folder.join(format!("{}-{state}-{quality:?}.png", film.name()));
+                ferron_view::image::write_rgba8_png(&path, SIZE[0], SIZE[1], &shot.picture)?;
+            }
+        }
+        println!();
+        Ok(())
+    }
+
     /// The picture after a long time.
     fn right(&mut self, film: Film, folder: &Path) -> Result<Vec<u8>, Error> {
         let kept = folder.join(format!("{}.right", film.name()));
@@ -326,9 +367,18 @@ fn since(start: std::time::Instant) -> f64 {
 }
 
 fn main() -> Result<(), Error> {
+    #[cfg(not(feature = "dlss"))]
     let gpu = GpuContext::new_headless(false)?;
+    #[cfg(feature = "dlss")]
+    let (gpu, dlss) = {
+        let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
+        descriptor.backends = wgpu::Backends::VULKAN;
+        Opening::new(descriptor).open(None)?
+    };
     println!("{}", gpu.adapter_info.name);
     let mut studio = Studio {
+        #[cfg(feature = "dlss")]
+        dlss,
         developer: Developer::new(&gpu, SHOWN),
         pacer: Pacer::new(&gpu, 6.0),
         gpu,
@@ -352,6 +402,25 @@ fn main() -> Result<(), Error> {
     let folder = Path::new("target/denoise");
     std::fs::create_dir_all(folder)?;
 
+    #[cfg(feature = "dlss")]
+    if studio.dlss.is_some() {
+        println!("\nDLSS, moving and at rest:");
+        for &film in &films {
+            studio.with_dlss(film, folder)?;
+            if !film.waves {
+                studio.with_dlss(
+                    Film {
+                        rests: true,
+                        ..film
+                    },
+                    folder,
+                )?;
+            }
+        }
+        if std::env::var_os("ONLY_DLSS").is_some() {
+            return Ok(());
+        }
+    }
     println!("\nMoving. How far off, of 255, and milliseconds for light + the rest:");
     println!(
         "{:<10} {:>20} {:>20} {:>20} {:>9} {:>9}",

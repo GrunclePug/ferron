@@ -47,6 +47,11 @@ struct Cli {
     #[arg(long, global = true)]
     software: bool,
 
+    /// Clear pictures with ferron's own network, even where NVIDIA's DLSS is there. Only matters in
+    /// a build with DLSS.
+    #[arg(long, global = true)]
+    no_dlss: bool,
+
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -1625,6 +1630,7 @@ fn main() -> Result<()> {
             width: 1440,
             height: 860,
             force_fallback: cli.software,
+            dlss: !cli.no_dlss,
         });
     };
 
@@ -1650,6 +1656,7 @@ fn main() -> Result<()> {
                     width,
                     height,
                     force_fallback: cli.software,
+                    dlss: !cli.no_dlss,
                 },
                 &headless,
             )
@@ -1807,6 +1814,7 @@ fn main() -> Result<()> {
                     width,
                     height,
                     force_fallback: cli.software,
+                    dlss: !cli.no_dlss,
                 },
                 &headless,
             )
@@ -1846,6 +1854,7 @@ fn main() -> Result<()> {
                     width,
                     height,
                     force_fallback: cli.software,
+                    dlss: !cli.no_dlss,
                 },
                 &headless,
             )
@@ -1885,6 +1894,7 @@ fn main() -> Result<()> {
                     width,
                     height,
                     force_fallback: cli.software,
+                    dlss: !cli.no_dlss,
                 },
                 &headless,
             )
@@ -1925,6 +1935,7 @@ fn main() -> Result<()> {
                     width,
                     height,
                     force_fallback: cli.software,
+                    dlss: !cli.no_dlss,
                 },
                 &headless,
             )
@@ -1959,6 +1970,7 @@ fn main() -> Result<()> {
                     width,
                     height,
                     force_fallback: cli.software,
+                    dlss: !cli.no_dlss,
                 },
                 &headless,
             )
@@ -1997,6 +2009,7 @@ fn main() -> Result<()> {
                     width,
                     height,
                     force_fallback: cli.software,
+                    dlss: !cli.no_dlss,
                 },
                 &headless,
             )
@@ -2035,6 +2048,7 @@ fn main() -> Result<()> {
                     width,
                     height,
                     force_fallback: cli.software,
+                    dlss: !cli.no_dlss,
                 },
                 &headless,
             )
@@ -2067,6 +2081,7 @@ fn main() -> Result<()> {
                     width,
                     height,
                     force_fallback: cli.software,
+                    dlss: !cli.no_dlss,
                 },
                 &headless,
             )
@@ -2104,6 +2119,7 @@ fn main() -> Result<()> {
                     width,
                     height,
                     force_fallback: cli.software,
+                    dlss: !cli.no_dlss,
                 },
                 &headless,
             )
@@ -2136,6 +2152,7 @@ fn main() -> Result<()> {
                     width,
                     height,
                     force_fallback: cli.software,
+                    dlss: !cli.no_dlss,
                 },
                 &headless,
             )
@@ -2158,6 +2175,7 @@ fn main() -> Result<()> {
                     width,
                     height,
                     force_fallback: cli.software,
+                    dlss: !cli.no_dlss,
                 },
                 &headless,
             ),

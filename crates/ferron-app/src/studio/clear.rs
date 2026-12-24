@@ -1,14 +1,20 @@
 //! Ray reconstruction: a clear picture from the few paths of light that there is time for.
+//!
+//! On RTX cards that is the work of NVIDIA's DLSS, if the studio was built with it. Everywhere else,
+//! and if one wants to, it is that of the network in `ferron-denoise`.
 
+use std::cmp::Ordering;
 use std::thread::{self, JoinHandle};
 
-use anyhow::{Result, anyhow};
+use anyhow::{Context, Result, anyhow};
+use ferron_denoise::dlss::{Colours, Dlss, Quality, RayReconstruction};
 use ferron_denoise::{Denoiser, Frame};
 use ferron_gpu::{GpuContext, Pace};
 use ferron_photons::volume::tracer::{Clear, Developer, Look, TraceSettings, Tracer};
 use ferron_photons::volume::{Grids, LiveFilm, Pacer, scene::Eye};
 
 use super::simulation::Target;
+use super::widgets::{checkbox, chip};
 
 /// Milliseconds that a picture may take while things move.
 #[derive(Debug, Clone, Copy)]
@@ -36,8 +42,20 @@ const FIRST: u32 = 1 << 18;
 const PARTS: std::ops::RangeInclusive<u32> = 2..=8;
 const WHOLE: u32 = *PARTS.end();
 
-/// Pictures of something that rests before nothing more is gained.
+/// Pictures of something that rests before nothing more is gained. DLSS remembers more of them.
 const RESTING: u32 = 16;
+const RESTING_DLSS: u32 = 64;
+
+/// Milliseconds of a frame that light may take if DLSS leaves them.
+const MOST_LIGHT: f64 = 12.0;
+
+/// Milliseconds that DLSS takes, before that is measured.
+const DLSS_TAKES: f64 = 2.0;
+
+/// DLSS forgets all pictures if it gets a different number of pixels. So that many pictures in a
+/// row have to be too slow before there are fewer pixels, or quick enough for more.
+const TOO_SLOW: u32 = 12;
+const QUICK_ENOUGH: u32 = 60;
 
 /// After this many passes at rest, a film is as close to the right picture as a clear picture is. That
 /// goes from 250 to 1,000 in the scenes of `make denoise-compare`.
@@ -62,6 +80,9 @@ pub struct ClearLater {
     budget: Budget,
     /// What scenes can have on a grid.
     grids: Grids,
+    /// Whether to do it without DLSS, and whether there is a choice.
+    own: bool,
+    has_dlss: bool,
     view: Option<ClearView>,
     thread: Option<JoinHandle<Result<ClearView>>>,
 }
@@ -71,19 +92,33 @@ impl ClearLater {
         Self {
             budget,
             grids,
+            own: false,
+            has_dlss: false,
             view: None,
             thread: None,
         }
     }
 
-    /// The view if it is there. The first call starts to make it, and with `patient` it waits.
-    pub fn get(&mut self, gpu: &GpuContext, patient: bool) -> Result<Option<&mut ClearView>> {
+    /// The view if it is there. The first call starts to make it. If the target is patient, it
+    /// waits.
+    pub fn get(&mut self, target: &Target<'_>) -> Result<Option<&mut ClearView>> {
+        self.has_dlss = target.dlss.is_some();
+        let dlss = target.dlss.filter(|_| !self.own);
+        // There is a new choice.
+        if self
+            .view
+            .as_ref()
+            .is_some_and(|view| view.has_dlss() != dlss.is_some())
+        {
+            self.view = None;
+        }
         if self.view.is_none() {
             let thread = self.thread.take().unwrap_or_else(|| {
-                let (gpu, budget, grids) = (gpu.clone(), self.budget, self.grids);
-                thread::spawn(move || ClearView::new(&gpu, budget, grids))
+                let (gpu, dlss) = (target.gpu.clone(), dlss.cloned());
+                let (budget, grids) = (self.budget, self.grids);
+                thread::spawn(move || ClearView::new(&gpu, dlss, budget, grids))
             });
-            if !patient && !thread.is_finished() {
+            if !target.patient && !thread.is_finished() {
                 self.thread = Some(thread);
                 return Ok(None);
             }
@@ -95,7 +130,24 @@ impl ClearLater {
 
     /// The view if there is something to see in it.
     pub fn view(&self) -> Option<&ClearView> {
-        self.view.as_ref().filter(|view| view.ready)
+        self.view.as_ref().filter(|view| view.shown.is_some())
+    }
+
+    /// The switch for clear pictures, and what makes them if there is a choice.
+    pub fn switch(&mut self, ui: &mut egui::Ui, raw: &mut bool) {
+        let mut clear = !*raw;
+        checkbox(ui, &mut clear, "Ray reconstruction");
+        *raw = !clear;
+        if clear && self.has_dlss {
+            ui.horizontal(|ui| {
+                if chip(ui, "NVIDIA DLSS", !self.own) {
+                    self.own = false;
+                }
+                if chip(ui, "ferron's network", self.own) {
+                    self.own = true;
+                }
+            });
+        }
     }
 }
 
@@ -109,24 +161,46 @@ impl Drop for ClearLater {
     }
 }
 
+/// What makes pictures clear.
+enum Cleaner {
+    Network(Network),
+    Dlss(Nvidia),
+}
+
+/// Our own network. It can work with any number of pixels.
+struct Network {
+    denoiser: Denoiser,
+    /// How large pictures are, in parts of the canvas: the live ones while things move, and the
+    /// clear ones.
+    detail: u32,
+    share: u32,
+}
+
+/// DLSS always fills the whole canvas, from one of five sizes.
+struct Nvidia {
+    dlss: Dlss,
+    /// Made for the first picture, because it depends on the size.
+    made: Option<RayReconstruction>,
+    /// The one that `made` is for.
+    quality: Quality,
+    /// The one that the last pictures had time for, and how many those were.
+    fitting: (Quality, u32),
+}
+
 /// Follows one path from the eye for each pixel, and makes a clear picture of them with the help of
 /// those before.
 pub struct ClearView {
     budget: Budget,
     live: LiveFilm,
-    denoiser: Denoiser,
+    cleaner: Cleaner,
     pace: Pace,
-    /// How large pictures are, in parts of the canvas: the live ones while things move, and the
-    /// clear ones.
-    detail: u32,
-    share: u32,
     shot: Shot,
     /// Milliseconds that the picture has taken so far.
     took: f64,
     /// Pictures since something moved.
     resting: u32,
-    /// Whether there is a picture to show.
-    ready: bool,
+    /// The last picture.
+    shown: Option<wgpu::Texture>,
 }
 
 /// Parts of a canvas, as an even number of pixels.
@@ -172,16 +246,115 @@ fn next_share(share: u32, canvas: [u32; 2], fitting: f64) -> u32 {
     next
 }
 
+/// The most pixels that light has time for with DLSS, after a picture took `took` milliseconds of
+/// `light`.
+fn fitting_quality(quality: Quality, took: f64, light: f64) -> Quality {
+    let fits = |other: Quality| took * (other.part() / quality.part()).powi(2);
+    let mut best = Quality::Third;
+    for other in Quality::ALL {
+        // Not up and down all the time.
+        let most = match other.cmp(&quality) {
+            Ordering::Less => light,
+            Ordering::Equal => 1.25 * light,
+            Ordering::Greater => 0.8 * light,
+        };
+        if fits(other) <= most {
+            best = other;
+        }
+    }
+    best
+}
+
+impl Network {
+    fn new(gpu: &GpuContext) -> Result<Self> {
+        let small = [2; 2];
+        Ok(Self {
+            denoiser: Denoiser::new(gpu, small, small)?,
+            detail: 3,
+            share: *PARTS.start(),
+        })
+    }
+
+    /// Get ready for a picture if there is time to clean `fitting` pixels. Returns the pixels that
+    /// have to come in.
+    fn begin(&mut self, gpu: &GpuContext, shot: Shot, fitting: f64) -> Result<[u32; 2]> {
+        if shot.patient {
+            (self.detail, self.share) = (WHOLE / 2, WHOLE);
+        } else {
+            self.share = next_share(self.share, shot.canvas, fitting);
+        }
+        let output = part_of(shot.canvas, self.share);
+        let input = if shot.moving {
+            let wanted = part_of(shot.canvas, self.detail);
+            [0, 1].map(|i| {
+                let least = output[i].div_ceil(3).next_multiple_of(2);
+                wanted[i].clamp(least, output[i])
+            })
+        } else {
+            output
+        };
+        if self.denoiser.sizes() != [input, output] {
+            self.denoiser.resize(gpu, input, output)?;
+        }
+        Ok(input)
+    }
+}
+
+impl Nvidia {
+    fn new(dlss: Dlss) -> Self {
+        Self {
+            dlss,
+            made: None,
+            quality: Quality::Half,
+            fitting: (Quality::Half, 0),
+        }
+    }
+
+    /// The same as [`Network::begin`].
+    fn begin(&mut self, gpu: &GpuContext, shot: Shot) -> Result<[u32; 2]> {
+        let (fitting, pictures) = self.fitting;
+        let enough = if fitting < self.quality {
+            TOO_SLOW
+        } else {
+            QUICK_ENOUGH
+        };
+        let next = match shot.patient {
+            true => Quality::Half,
+            false if fitting != self.quality && pictures >= enough => fitting,
+            false => self.quality,
+        };
+        if let Some(made) = &self.made
+            && next == self.quality
+            && made.sizes()[1] == shot.canvas
+        {
+            return Ok(made.sizes()[0]);
+        }
+        // The old one needs much memory.
+        self.made = None;
+        (self.quality, self.fitting) = (next, (next, 0));
+        let made = RayReconstruction::new(gpu, &self.dlss, Colours::Xyz, next, shot.canvas)?;
+        Ok(self.made.insert(made).sizes()[0])
+    }
+
+    /// Remember that light took so many milliseconds, if there are `light`.
+    fn learn(&mut self, took: f64, light: f64) {
+        let fitting = fitting_quality(self.quality, took, light);
+        let (before, pictures) = self.fitting;
+        self.fitting = (fitting, if fitting == before { pictures + 1 } else { 1 });
+    }
+}
+
 impl ClearView {
-    pub fn new(gpu: &GpuContext, budget: Budget, grids: Grids) -> Result<Self> {
+    pub fn new(gpu: &GpuContext, dlss: Option<Dlss>, budget: Budget, grids: Grids) -> Result<Self> {
         let small = [2; 2];
         Ok(Self {
             budget,
             live: LiveFilm::with_grids(gpu, small, 64, grids)?,
-            denoiser: Denoiser::new(gpu, small, small)?,
+            cleaner: match dlss {
+                Some(dlss) => Cleaner::Dlss(Nvidia::new(dlss)),
+                None => Cleaner::Network(Network::new(gpu)?),
+            },
             pace: Pace::new(gpu, budget.network, 1, FIRST, u32::MAX),
-            detail: 3,
-            share: *PARTS.start(),
             shot: Shot {
                 canvas: small,
                 moving: false,
@@ -190,8 +363,13 @@ impl ClearView {
             },
             took: 0.0,
             resting: 0,
-            ready: false,
+            shown: None,
         })
+    }
+
+    /// Whether DLSS makes the pictures.
+    pub fn has_dlss(&self) -> bool {
+        matches!(self.cleaner, Cleaner::Dlss(_))
     }
 
     /// Whether the pictures show what this eye sees with these settings on this canvas.
@@ -206,7 +384,11 @@ impl ClearView {
 
     /// Whether more pictures of something that rests would show nothing new.
     pub fn is_done(&self) -> bool {
-        self.resting >= RESTING
+        self.resting
+            >= match self.cleaner {
+                Cleaner::Network(_) => RESTING,
+                Cleaner::Dlss(_) => RESTING_DLSS,
+            }
     }
 
     /// Whether the picture that is in the works is one of something that moves.
@@ -217,39 +399,32 @@ impl ClearView {
     /// Forget the pictures so far, after a cut to another scene.
     pub fn cut(&mut self) {
         self.live.cut();
-        self.denoiser.cut();
-        self.ready = false;
+        match &mut self.cleaner {
+            Cleaner::Network(network) => network.denoiser.cut(),
+            Cleaner::Dlss(Nvidia { made, .. }) => {
+                if let Some(made) = made {
+                    made.cut();
+                }
+            }
+        }
+        self.shown = None;
     }
 
     /// Begin a picture. The scene, the eye and the settings of the tracer may change now.
     pub fn begin(&mut self, gpu: &GpuContext, shot: Shot) -> Result<&mut Tracer> {
-        if shot.patient {
-            (self.detail, self.share) = (WHOLE / 2, WHOLE);
+        // Nothing else needs the graphics card while things rest.
+        let more = if shot.moving {
+            1.0
         } else {
-            let fitting = f64::from(self.pace.size(0));
-            // Nothing else needs the graphics card while things rest.
-            let more = if shot.moving {
-                1.0
-            } else {
-                Budget::default().network / self.budget.network
-            };
-            self.share = next_share(self.share, shot.canvas, more * fitting);
-        }
-        let output = part_of(shot.canvas, self.share);
-        let input = if shot.moving {
-            let wanted = part_of(shot.canvas, self.detail);
-            [0, 1].map(|i| {
-                let least = output[i].div_ceil(3).next_multiple_of(2);
-                wanted[i].clamp(least, output[i])
-            })
-        } else {
-            output
+            Budget::default().network / self.budget.network
+        };
+        let fitting = more * f64::from(self.pace.size(0));
+        let input = match &mut self.cleaner {
+            Cleaner::Network(network) => network.begin(gpu, shot, fitting)?,
+            Cleaner::Dlss(nvidia) => nvidia.begin(gpu, shot)?,
         };
         let paths = if shot.lamps { lamp_paths(input) } else { 64 };
         self.live.resize(gpu, input, paths)?;
-        if self.denoiser.sizes() != [input, output] {
-            self.denoiser.resize(gpu, input, output)?;
-        }
         if shot.moving {
             self.resting = 0;
         }
@@ -280,29 +455,50 @@ impl ClearView {
             }
         }
         if self.shot.moving && !self.shot.patient && self.took > 0.0 {
-            self.detail = next_detail(self.detail, self.took, self.budget.light);
+            let Budget { light, network } = self.budget;
+            match &mut self.cleaner {
+                Cleaner::Network(Network { detail, .. }) => {
+                    *detail = next_detail(*detail, self.took, light);
+                }
+                Cleaner::Dlss(nvidia) => {
+                    // It leaves more time for light than our own network.
+                    let left = network - self.pace.last().unwrap_or(DLSS_TAKES);
+                    nvidia.learn(self.took, (light + left).clamp(light, MOST_LIGHT));
+                }
+            }
         }
         self.resting += u32::from(!self.shot.moving);
 
         let guides = self.live.guides();
         let view = |texture: &wgpu::Texture| texture.create_view(&Default::default());
+        let frame = Frame {
+            light: &view(self.live.light()),
+            diffuse: &view(guides.diffuse()),
+            specular: &view(guides.specular()),
+            normal: &view(guides.normal()),
+            motion: &view(guides.motion()),
+            jitter: self.live.jitter(),
+            exposure: look.exposure,
+        };
         self.pace.start(target.encoder);
-        self.denoiser.encode(
-            gpu,
-            target.encoder,
-            &Frame {
-                light: &view(self.live.light()),
-                diffuse: &view(guides.diffuse()),
-                specular: &view(guides.specular()),
-                normal: &view(guides.normal()),
-                motion: &view(guides.motion()),
-                jitter: self.live.jitter(),
-                exposure: look.exposure,
-            },
-        );
-        let [_, output] = self.denoiser.sizes();
-        self.pace.stop(target.encoder, 0, pixels(output));
-        self.ready = true;
+        let output = pixels(self.sizes()[1]);
+        self.shown = Some(match &mut self.cleaner {
+            Cleaner::Network(Network { denoiser, .. }) => {
+                denoiser.encode(gpu, target.encoder, &frame);
+                self.pace.stop(target.encoder, 0, output);
+                denoiser.picture().clone()
+            }
+            Cleaner::Dlss(Nvidia { made, .. }) => {
+                let made = made.as_mut().context("a picture has to begin first")?;
+                made.run(gpu, target.encoder, &frame)?;
+                self.pace.stop(target.encoder, 0, output);
+                // Right away, so that nothing else counts as a part of it.
+                let next = gpu.device.create_command_encoder(&Default::default());
+                let done = std::mem::replace(target.encoder, next);
+                gpu.queue.submit(Some(done.finish()));
+                made.picture().clone()
+            }
+        });
         Ok(())
     }
 
@@ -316,8 +512,11 @@ impl ClearView {
         look: &Look,
         canvas: [u32; 2],
     ) {
+        let Some(shown) = &self.shown else {
+            return;
+        };
         let clear = Clear {
-            picture: &self.denoiser.picture().create_view(&Default::default()),
+            picture: &shown.create_view(&Default::default()),
             live: &self.live,
             film: film.filter(|film| film.passes() > 0).map(|film| {
                 let passes = film.passes() as f32;
@@ -336,7 +535,12 @@ impl ClearView {
 
     /// Pixels of the last live picture and of the clear one.
     pub fn sizes(&self) -> [[u32; 2]; 2] {
-        self.denoiser.sizes()
+        match &self.cleaner {
+            Cleaner::Network(network) => network.denoiser.sizes(),
+            Cleaner::Dlss(Nvidia { made, .. }) => {
+                made.as_ref().map_or([[1; 2]; 2], RayReconstruction::sizes)
+            }
+        }
     }
 }
 
@@ -358,6 +562,23 @@ mod tests {
             (2, 400.0, 2),
         ] {
             assert_eq!(next_detail(detail, took, 8.0), next, "{detail} {took}");
+        }
+        for (quality, took, next) in [
+            (Quality::Half, 8.0, Quality::Half),
+            (Quality::Half, 9.9, Quality::Half),
+            // Two thirds are 1.8 times as many pixels, and all of them 4 times.
+            (Quality::Half, 3.5, Quality::TwoThirds),
+            (Quality::Half, 1.5, Quality::All),
+            (Quality::Half, 11.0, Quality::Third),
+            (Quality::All, 40.0, Quality::Third),
+            (Quality::All, 11.0, Quality::TwoThirds),
+            (Quality::Third, 100.0, Quality::Third),
+        ] {
+            assert_eq!(
+                fitting_quality(quality, took, 8.0),
+                next,
+                "{quality:?} {took}"
+            );
         }
         const CANVAS: [u32; 2] = [2560, 1440];
         let whole = pixels(CANVAS);

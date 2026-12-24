@@ -1,0 +1,433 @@
+//! With NVIDIA's library.
+
+use std::sync::{Arc, Mutex};
+
+use bytemuck::{Pod, Zeroable};
+use dlss_wgpu::ray_reconstruction::{
+    DlssRayReconstruction, DlssRayReconstructionDepthMode, DlssRayReconstructionRenderParameters,
+    DlssRayReconstructionRoughnessMode, DlssRayReconstructionSpecularGuide,
+};
+use dlss_wgpu::{DlssFeatureFlags, DlssPerfQualityMode, DlssSdk, FeatureSupport};
+use ferron_gpu::{GpuContext, GpuError, plain_device};
+use uuid::Uuid;
+
+use super::{Colours, Quality};
+use crate::Frame;
+
+/// What NVIDIA's library knows this project by.
+const PROJECT: Uuid = Uuid::from_u128(0xa788ca8f_68b6_4c82_931f_9780ed73cb7b);
+
+const NVIDIA: u32 = 0x10de;
+
+const SHADER: &str = concat!(
+    include_str!("../shaders/light.wgsl"),
+    include_str!("../shaders/dlss.wgsl")
+);
+
+/// Pixels on each side of a group in `shaders/dlss.wgsl`.
+const SIDE: u32 = 8;
+
+/// `Settings` in `shaders/dlss.wgsl`.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct Settings {
+    there: [[f32; 4]; 3],
+    back: [[f32; 4]; 3],
+    surfaces: [[f32; 4]; 3],
+}
+
+const _: () = assert!(size_of::<Settings>() == 144);
+
+/// A matrix by rows.
+type Matrix = [[f32; 3]; 3];
+
+/// From linear Rec. 709 to ACEScg and back, with white that stays white (the Bradford method).
+const FROM_REC709: Matrix = [
+    [0.6130974, 0.3395231, 0.0473795],
+    [0.0701937, 0.9163539, 0.0134524],
+    [0.0206156, 0.1095698, 0.8698146],
+];
+const TO_REC709: Matrix = [
+    [1.705051, -0.6217921, -0.0832589],
+    [-0.1302564, 1.1408047, -0.0105483],
+    [-0.0240034, -0.128969, 1.1529723],
+];
+
+/// The same for X, Y and Z as parts of what they are for white light.
+const FROM_XYZ: Matrix = [
+    [1.5633145, -0.3248033, -0.2385112],
+    [-0.6322358, 1.6153316, 0.0169042],
+    [0.0111668, -0.0082844, 0.9971176],
+];
+const TO_XYZ: Matrix = [
+    [0.6953833, 0.1406653, 0.1639514],
+    [0.2722287, 0.6740818, 0.0536895],
+    [-0.0055259, 0.0040252, 1.0015007],
+];
+
+/// The columns of a matrix, times a number.
+fn columns(matrix: &Matrix, by: f32) -> [[f32; 4]; 3] {
+    [0, 1, 2].map(|i| [matrix[0][i] * by, matrix[1][i] * by, matrix[2][i] * by, 0.0])
+}
+
+/// A `wgpu` instance that has what DLSS needs, on the way to a device.
+pub struct Opening {
+    instance: wgpu::Instance,
+    support: FeatureSupport,
+}
+
+impl Opening {
+    /// Make the instance. Without a driver by NVIDIA it is an ordinary one.
+    pub fn new(descriptor: wgpu::InstanceDescriptor) -> Self {
+        let mut support = FeatureSupport::default();
+        match dlss_wgpu::create_instance(PROJECT, &descriptor, &mut support) {
+            Ok(instance) => Self { instance, support },
+            Err(error) => {
+                log::info!("no DLSS: {error}");
+                support.ray_reconstruction_supported = false;
+                Self {
+                    instance: wgpu::Instance::new(descriptor),
+                    support,
+                }
+            }
+        }
+    }
+
+    /// To make a surface with.
+    pub fn instance(&self) -> &wgpu::Instance {
+        &self.instance
+    }
+
+    /// Choose a graphics card and make a device. The second value is there if the card has DLSS.
+    ///
+    /// # Errors
+    ///
+    /// The same as for [`GpuContext::new_for_surface`].
+    pub fn open(
+        self,
+        surface: Option<&wgpu::Surface<'_>>,
+    ) -> Result<(GpuContext, Option<Dlss>), GpuError> {
+        let mut support = self.support;
+        let gpu = GpuContext::new_with_device(self.instance, surface, |adapter, descriptor| {
+            support.ray_reconstruction_supported &= adapter.get_info().vendor == NVIDIA;
+            if support.ray_reconstruction_supported {
+                let limits = Some(descriptor.required_limits.clone());
+                match dlss_wgpu::request_device(PROJECT, adapter, descriptor, &mut support, limits)
+                {
+                    Ok(made) => return Ok(made),
+                    Err(error) => log::warn!("no DLSS: {error}"),
+                }
+                support.ray_reconstruction_supported = false;
+            }
+            plain_device(adapter, descriptor)
+        })?;
+        if !support.ray_reconstruction_supported {
+            return Ok((gpu, None));
+        }
+        let dlss = match DlssSdk::new(PROJECT, gpu.device.clone()) {
+            Ok(sdk) => Some(Dlss { sdk }),
+            Err(error) => {
+                log::warn!("no DLSS: {error}");
+                // NVIDIA's library is at work by now, and nothing stops it. When the program ends,
+                // it crashes if its device is gone.
+                std::mem::forget(gpu.device.clone());
+                None
+            }
+        };
+        Ok((gpu, dlss))
+    }
+}
+
+/// NVIDIA's library at work on a device. Clones share it.
+#[derive(Clone)]
+pub struct Dlss {
+    sdk: Arc<Mutex<DlssSdk>>,
+}
+
+fn mode(quality: Quality) -> DlssPerfQualityMode {
+    match quality {
+        Quality::Third => DlssPerfQualityMode::UltraPerformance,
+        Quality::Half => DlssPerfQualityMode::Performance,
+        Quality::More => DlssPerfQualityMode::Balanced,
+        Quality::TwoThirds => DlssPerfQualityMode::Quality,
+        Quality::All => DlssPerfQualityMode::Dlaa,
+    }
+}
+
+/// Turns noisy pictures into clear ones with DLSS. It takes the same as a
+/// [`Denoiser`](crate::Denoiser).
+pub struct RayReconstruction {
+    colours: Colours,
+    dlss: DlssRayReconstruction,
+    prepare: wgpu::ComputePipeline,
+    finish: wgpu::ComputePipeline,
+    settings: wgpu::Buffer,
+    light: wgpu::Texture,
+    diffuse: wgpu::Texture,
+    specular: wgpu::Texture,
+    depth: wgpu::Texture,
+    made: wgpu::Texture,
+    picture: wgpu::Texture,
+    /// Whether the next picture has none before it.
+    fresh: bool,
+}
+
+fn failed(error: dlss_wgpu::DlssError) -> GpuError {
+    GpuError::Unsupported(format!("DLSS: {error}"))
+}
+
+impl RayReconstruction {
+    /// Prepare for pictures of `output` pixels, made of light in these colours. This submits work of
+    /// its own.
+    ///
+    /// # Errors
+    ///
+    /// If DLSS can't make pictures like that on this card.
+    pub fn new(
+        gpu: &GpuContext,
+        dlss: &Dlss,
+        colours: Colours,
+        quality: Quality,
+        output: [u32; 2],
+    ) -> Result<Self, GpuError> {
+        let dlss = DlssRayReconstruction::new(
+            output,
+            mode(quality),
+            DlssFeatureFlags::HighDynamicRange | DlssFeatureFlags::LowResolutionMotionVectors,
+            DlssRayReconstructionRoughnessMode::Packed,
+            DlssRayReconstructionDepthMode::Linear,
+            Arc::clone(&dlss.sdk),
+            &gpu.device,
+            &gpu.queue,
+        )
+        .map_err(failed)?;
+        let input = dlss.render_resolution();
+        let texture = |label, format, size: [u32; 2]| {
+            gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d {
+                    width: size[0],
+                    height: size[1],
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::STORAGE_BINDING
+                    | wgpu::TextureUsages::TEXTURE_BINDING
+                    | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+            })
+        };
+        let half = wgpu::TextureFormat::Rgba16Float;
+        let new = Self {
+            colours,
+            dlss,
+            prepare: gpu.compute_pipeline(SHADER, "prepare"),
+            finish: gpu.compute_pipeline(SHADER, "finish"),
+            settings: gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("dlss-settings"),
+                size: size_of::<Settings>() as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }),
+            light: texture("dlss-light", half, input),
+            diffuse: texture("dlss-diffuse", half, input),
+            specular: texture("dlss-specular", half, input),
+            depth: texture("dlss-depth", wgpu::TextureFormat::R32Float, input),
+            made: texture("dlss-made", half, output),
+            picture: texture("dlss-picture", half, output),
+            fresh: true,
+        };
+        // `wgpu` clears a texture when it first sees it in use. It doesn't see what DLSS does, so that
+        // would be after the first picture, which would be lost.
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        let view = |texture: &wgpu::Texture| texture.create_view(&Default::default());
+        new.pass(
+            gpu,
+            &mut encoder,
+            &new.finish,
+            &[(1, &view(&new.picture)), (5, &view(&new.made))],
+            output,
+        );
+        gpu.queue.submit([encoder.finish()]);
+        Ok(new)
+    }
+
+    /// Pixels that come in, and that go out.
+    pub fn sizes(&self) -> [[u32; 2]; 2] {
+        [
+            self.dlss.render_resolution(),
+            self.dlss.upscaled_resolution(),
+        ]
+    }
+
+    /// Forget the pictures so far, after a cut to another camera or scene.
+    pub fn cut(&mut self) {
+        self.fresh = true;
+    }
+
+    /// The clear picture, `Rgba16Float` and linear like the light.
+    pub fn picture(&self) -> &wgpu::Texture {
+        &self.picture
+    }
+
+    /// Make the next picture. DLSS needs a submission of its own, so this submits what `encoder`
+    /// has recorded so far, and leaves a new one in its place.
+    ///
+    /// # Errors
+    ///
+    /// If DLSS refuses. What was recorded is submitted then, too.
+    pub fn run(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: &Frame,
+    ) -> Result<(), GpuError> {
+        // Networks for pictures see light in red, green and blue. Those of ACEScg hold nearly all pure
+        // colours, too, which Rec. 709 would cut off.
+        let (there, back) = match self.colours {
+            Colours::Rec709 => (&FROM_REC709, &TO_REC709),
+            Colours::Xyz => (&FROM_XYZ, &TO_XYZ),
+        };
+        gpu.record_write(
+            encoder,
+            &self.settings,
+            &[Settings {
+                there: columns(there, frame.exposure),
+                back: columns(back, frame.exposure.recip()),
+                surfaces: columns(&FROM_REC709, 1.0),
+            }],
+        );
+        let view = |texture: &wgpu::Texture| texture.create_view(&Default::default());
+        let [light, diffuse, specular, depth, made, picture] = [
+            &self.light,
+            &self.diffuse,
+            &self.specular,
+            &self.depth,
+            &self.made,
+            &self.picture,
+        ]
+        .map(view);
+        let [input, output] = self.sizes();
+        self.pass(
+            gpu,
+            encoder,
+            &self.prepare,
+            &[
+                (1, frame.light),
+                (2, frame.diffuse),
+                (3, frame.specular),
+                (4, frame.motion),
+                (5, &light),
+                (6, &diffuse),
+                (7, &specular),
+                (8, &depth),
+            ],
+            input,
+        );
+        let commands = self.dlss.render(
+            DlssRayReconstructionRenderParameters {
+                diffuse_albedo: &diffuse,
+                specular_albedo: &specular,
+                normals: frame.normal,
+                roughness: None,
+                color: &light,
+                depth: &depth,
+                motion_vectors: frame.motion,
+                specular_guide: DlssRayReconstructionSpecularGuide::SpecularMotionVectors(
+                    frame.motion,
+                ),
+                transparency_overlay: None,
+                color_before_transparency: None,
+                screen_space_subsurface_scattering_guide: None,
+                depth_of_field_guide: None,
+                responsivity_mask: None,
+                alpha: None,
+                dlss_output_alpha: None,
+                dlss_output: &made,
+                reset: self.fresh,
+                // The picture lies the other way than the light was gathered.
+                jitter_offset: frame.jitter.map(|place| 0.5 - place),
+                partial_texture_size: None,
+                motion_vector_scale: None,
+            },
+            encoder,
+            &gpu.adapter,
+        );
+        let next = gpu.device.create_command_encoder(&Default::default());
+        let before = std::mem::replace(encoder, next).finish();
+        let commands = match commands {
+            Ok(commands) => commands,
+            Err(error) => {
+                gpu.queue.submit([before]);
+                return Err(failed(error));
+            }
+        };
+        gpu.queue.submit([before, commands]);
+        self.fresh = false;
+        self.pass(
+            gpu,
+            encoder,
+            &self.finish,
+            &[(1, &made), (5, &picture)],
+            output,
+        );
+        Ok(())
+    }
+
+    fn pass(
+        &self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        pipeline: &wgpu::ComputePipeline,
+        textures: &[(u32, &wgpu::TextureView)],
+        size: [u32; 2],
+    ) {
+        let mut entries = vec![wgpu::BindGroupEntry {
+            binding: 0,
+            resource: self.settings.as_entire_binding(),
+        }];
+        entries.extend(
+            textures
+                .iter()
+                .map(|&(binding, view)| wgpu::BindGroupEntry {
+                    binding,
+                    resource: wgpu::BindingResource::TextureView(view),
+                }),
+        );
+        let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("dlss"),
+            layout: &pipeline.get_bind_group_layout(0),
+            entries: &entries,
+        });
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("dlss"),
+            timestamp_writes: None,
+        });
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, &group, &[]);
+        pass.dispatch_workgroups(size[0].div_ceil(SIDE), size[1].div_ceil(SIDE), 1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn colours_come_back() {
+        for (there, back) in [(FROM_REC709, TO_REC709), (FROM_XYZ, TO_XYZ)] {
+            for i in 0..3 {
+                let white: f32 = there[i].iter().sum();
+                assert!((white - 1.0).abs() < 1e-6, "{white}");
+                for j in 0..3 {
+                    let both: f32 = (0..3).map(|k| back[i][k] * there[k][j]).sum();
+                    let right = if i == j { 1.0 } else { 0.0 };
+                    assert!((both - right).abs() < 1e-5, "{i} {j}: {both}");
+                }
+            }
+        }
+    }
+}

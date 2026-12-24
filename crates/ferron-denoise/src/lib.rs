@@ -35,6 +35,7 @@
 //! ```
 
 mod denoiser;
+pub mod dlss;
 mod network;
 mod unroll;
 
