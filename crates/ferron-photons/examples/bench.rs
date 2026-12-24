@@ -3,12 +3,12 @@
 //! `check` as an argument compares the plain way with the fast one instead, scene by scene, and
 //! names of scenes limit the run to those.
 
-use ferron_gpu::GpuContext;
-use ferron_photons::volume::Pacer;
+use ferron_gpu::{GpuContext, Pace};
 use ferron_photons::volume::presets::PresetId;
 use ferron_photons::volume::scene::{Matter, Scene};
 use ferron_photons::volume::shape::Shape;
 use ferron_photons::volume::tracer::{Joints, Method, TraceSettings, Tracer};
+use ferron_photons::volume::{Guides, Pacer};
 
 const WIDTH: u32 = 480;
 const HEIGHT: u32 = 270;
@@ -17,8 +17,7 @@ const PIXELS: usize = (WIDTH * HEIGHT) as usize;
 type Failed = Box<dyn std::error::Error>;
 type Film = Vec<[f32; 3]>;
 
-/// Gather light with some passes. Returns the milliseconds of a pass too: of the fastest quarter,
-/// because other programs use the graphics card as well.
+/// Gather light with some passes. Returns the milliseconds of a pass too.
 fn gather(
     gpu: &GpuContext,
     id: PresetId,
@@ -45,10 +44,34 @@ fn gather(
     for _ in 0..passes {
         times.push(pacer.pass(gpu, &mut tracer)?);
     }
+    Ok((tracer.read(gpu)?, fast(times)))
+}
+
+/// Mean of the fastest quarter, because other programs use the graphics card as well.
+fn fast(mut times: Vec<f64>) -> f64 {
     times.sort_by(f64::total_cmp);
     let fast = &times[..times.len().div_ceil(4)];
-    let time = fast.iter().sum::<f64>() / fast.len() as f64;
-    Ok((tracer.read(gpu)?, time))
+    fast.iter().sum::<f64>() / fast.len() as f64
+}
+
+/// Milliseconds for what a denoiser wants to know, at 1920x1080.
+fn guides(gpu: &GpuContext, id: PresetId) -> Result<f64, Failed> {
+    let preset = id.build();
+    let mut tracer = Tracer::new(gpu, 1920, 1080, 64)?;
+    tracer.set_scene(&preset.scene)?;
+    tracer.set_eye(preset.eye());
+    let mut guides = Guides::new(gpu, 1920, 1080)?;
+    let mut pace = Pace::new(gpu, 6.0, 1, 1, 1);
+    let mut times = Vec::new();
+    for _ in 0..24 {
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        pace.start(&mut encoder);
+        guides.encode(gpu, &mut encoder, &mut tracer)?;
+        pace.stop(&mut encoder, 0, 1);
+        gpu.queue.submit(Some(encoder.finish()));
+        times.push(pace.wait(gpu)?);
+    }
+    Ok(fast(times))
 }
 
 /// Mean difference of the pixels from the right film, over their brightness.
@@ -103,12 +126,13 @@ fn main() -> Result<(), Failed> {
         return check(&gpu, &scenes);
     }
     println!("{} | {WIDTH}x{HEIGHT}", gpu.adapter_info.name);
-    println!("Error after 250 ms on the GPU (milliseconds for a pass)");
+    println!("Error after 250 ms on the GPU (milliseconds for a pass), and the milliseconds that");
+    println!("`Guides` take at 1920x1080");
     print!("| scene |");
     for (name, _) in METHODS {
         print!(" {name} |");
     }
-    println!();
+    println!(" for a denoiser |");
     for id in scenes {
         let (right, _) = gather(&gpu, id, METHODS[5].1, 99, false, 1500)?;
         print!("| {} |", id.slug());
@@ -117,7 +141,7 @@ fn main() -> Result<(), Failed> {
             let (film, _) = gather(&gpu, id, method, 1, false, (250.0 / time) as u32 + 1)?;
             print!(" {:.3} ({time:.2}) |", error(&film, &right));
         }
-        println!();
+        println!(" {:.2} |", guides(&gpu, id)?);
     }
     Ok(())
 }
