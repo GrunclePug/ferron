@@ -373,8 +373,14 @@ impl<D: Space> Stage for Grid<D> {
         Ok(())
     }
 
-    fn encode(&mut self, gpu: &GpuContext, encoder: &mut wgpu::CommandEncoder, steps: u32) {
+    fn encode(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        steps: u32,
+    ) -> Result<()> {
         self.start.field.encode(gpu, encoder, steps);
+        Ok(())
     }
 
     fn listen(&mut self, gpu: &GpuContext, patient: bool) -> Result<()> {

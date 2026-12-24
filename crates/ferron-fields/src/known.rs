@@ -132,6 +132,84 @@ pub fn water_wave(gravity: f64, tension: f64, depth: f64, wave: f64) -> f64 {
     libm::sqrt(square)
 }
 
+/// How fast a group of low water waves goes, with the numbers of [`water_wave`]. In deep water that
+/// is half as fast as its crests.
+pub fn water_group(gravity: f64, tension: f64, depth: f64, wave: f64) -> f64 {
+    let deep = wave * depth;
+    // The ground doesn't matter at all if it is this deep.
+    let felt = if deep < 300.0 {
+        let cosh = libm::cosh(deep);
+        deep / (cosh * cosh)
+    } else {
+        0.0
+    };
+    let held = tension * wave * wave;
+    ((gravity + 3.0 * held) * libm::tanh(deep) + (gravity + held) * felt)
+        / (2.0 * water_wave(gravity, tension, depth, wave))
+}
+
+/// The angle between the way of a ship and the edge of its wake, in radians (Kelvin 1887, and
+/// Havelock 1908 for water that isn't deep). It is that of the waves that get furthest to the side.
+pub fn wake_angle(gravity: f64, depth: f64, speed: f64) -> f64 {
+    // All waves that stay with the ship are longer or shorter than this by some orders at most.
+    let usual = gravity / (speed * speed);
+    let side = |power: f64| {
+        let wave = usual * libm::exp10(power);
+        // Crests stay with the ship if they are as fast as it is in their direction.
+        let cosine = water_wave(gravity, 0.0, depth, wave) / wave / speed;
+        if cosine >= 1.0 {
+            return 0.0;
+        }
+        let sine = libm::sqrt(1.0 - cosine * cosine);
+        let group = water_group(gravity, 0.0, depth, wave);
+        group * sine / (speed - group * cosine)
+    };
+    let steepest = (-4000..4000)
+        .map(|i| side(f64::from(i) * 1e-3))
+        .fold(0.0, f64::max);
+    libm::atan(steepest)
+}
+
+/// How high a single wave (a solitary one) runs up a beach above still water, if it doesn't break
+/// (Synolakis 1987).
+///
+/// It is `height` high in water that is `depth` deep, and the beach rises by `slope` for each unit
+/// of length. `None` if it breaks on its way up. The theory is for low waves, and high ones get a
+/// little higher.
+pub fn run_up(depth: f64, height: f64, slope: f64) -> Option<f64> {
+    let high = height / depth;
+    if high > 0.8183 * libm::pow(slope, 10.0 / 9.0) {
+        return None;
+    }
+    // In units of the depth, and of the time that a wave takes to go as far as that. The wave is a
+    // sum of sines, of which the beach makes each higher by a factor of its own.
+    let sharp = libm::sqrt(0.75 * high);
+    let step = 0.02 * sharp;
+    let sines: Vec<[f64; 3]> = (0..1000)
+        .map(|i| {
+            let wave = (f64::from(i) + 0.5) * step;
+            let part = high * wave / (sharp * sharp) / libm::sinh(PI * wave / (2.0 * sharp));
+            let far = 2.0 * wave / slope;
+            let [real, imaginary] = [libm::j0(far), libm::j1(far)];
+            let scale = 2.0 * part * step / (real * real + imaginary * imaginary);
+            [wave, scale * real, scale * imaginary]
+        })
+        .collect();
+    let level = |time: f64| -> f64 {
+        let part = |&[wave, real, imaginary]: &[f64; 3]| {
+            let (sin, cos) = libm::sincos(wave * time);
+            real * cos + imaginary * sin
+        };
+        sines.iter().map(part).sum()
+    };
+    // The top of the wave is at the foot of the beach at 0, and needs twice as long to the
+    // waterline as it would without the beach.
+    let highest = (0..400)
+        .map(|i| level(2.0 / slope + (f64::from(i) / 100.0 - 1.0) / sharp))
+        .fold(0.0, f64::max);
+    Some(highest * depth)
+}
+
 /// How deep the water is, and how fast it flows, after a dam at 0 has broken. The ground is flat.
 ///
 /// `at` is a place, positive behind the dam, and `time` how long ago it broke. The water was
@@ -235,6 +313,55 @@ mod tests {
         assert!((double_slit(0.0, 4.0, 1.0) - 1.0).abs() < 1e-12);
         assert!(double_slit(0.125, 4.0, 1.0) < 1e-12);
         assert!(double_slit(0.25, 4.0, 1.0) > 0.8);
+    }
+
+    #[test]
+    fn groups_go_as_the_slope_of_the_formula_says() {
+        for (tension, depth, wave) in [
+            (0.0, f64::INFINITY, 0.6),
+            (0.0, 0.5, 0.6),
+            (7.28e-5, 0.01, 300.0),
+            (7.28e-5, 100.0, 300.0),
+        ] {
+            let turning = |wave| water_wave(9.81, tension, depth, wave);
+            let slope = (turning(wave * 1.0001) - turning(wave * 0.9999)) / (2e-4 * wave);
+            let group = water_group(9.81, tension, depth, wave);
+            assert!((group / slope - 1.0).abs() < 1e-6, "{group} {slope}");
+        }
+        // Half as fast as the crests, or as fast in very shallow water.
+        let crest = water_wave(9.81, 0.0, f64::INFINITY, 0.6) / 0.6;
+        let group = water_group(9.81, 0.0, f64::INFINITY, 0.6);
+        assert!((group / crest - 0.5).abs() < 1e-12);
+        let group = water_group(9.81, 0.0, 0.01, 0.6);
+        assert!((group / libm::sqrt(0.0981) - 1.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn wakes_are_as_wide_as_kelvin_said() {
+        let degrees = |depth, speed| wake_angle(9.81, depth, speed).to_degrees();
+        let deep = libm::asin(1.0 / 3.0).to_degrees();
+        for speed in [0.5, 6.0, 20.0] {
+            assert!((degrees(f64::INFINITY, speed) - deep).abs() < 1e-3);
+        }
+        // Wider where the ship is almost as fast as the fastest waves, and then like the bang of
+        // an aeroplane.
+        assert!(degrees(1.0, 0.95 * libm::sqrt(9.81)) > 30.0);
+        let fast = degrees(1.0, 2.0 * libm::sqrt(9.81));
+        assert!((fast - 30.0).abs() < 0.01, "{fast}");
+    }
+
+    #[test]
+    fn waves_climb_as_the_short_formula_says() {
+        // That is Synolakis's own, for beaches that are much longer than the wave is steep.
+        for (height, gentle) in [(0.019, 19.85), (0.01, 30.0)] {
+            let high = run_up(2.0, 2.0 * height, 1.0 / gentle).unwrap();
+            let short = 2.831 * libm::sqrt(gentle) * libm::pow(height, 1.25) * 2.0;
+            assert!((high / short - 1.0).abs() < 0.03, "{high} {short}");
+        }
+        // A wall throws a wave back at twice its height.
+        let high = run_up(1.0, 0.02, 20.0).unwrap();
+        assert!((high - 0.04).abs() < 1e-4, "{high}");
+        assert_eq!(run_up(1.0, 0.05, 0.05), None);
     }
 
     #[test]

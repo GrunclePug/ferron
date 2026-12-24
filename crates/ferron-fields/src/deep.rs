@@ -180,6 +180,8 @@ pub struct Deep {
     drops: Vec<Kick>,
     /// Whether the settings changed since the last step.
     changed: bool,
+    /// Whether waves turn at another speed than in the last step.
+    turned: bool,
     steps: u64,
     time: f64,
 }
@@ -262,6 +264,7 @@ impl Deep {
             hulls: vec![],
             drops: vec![],
             changed: false,
+            turned: false,
             settings,
             buffers,
             steps: 0,
@@ -284,6 +287,12 @@ impl Deep {
             return Err(FieldError::OtherSize);
         }
         settings.check()?;
+        // A ship that turns only changes the current.
+        let current = settings.current;
+        self.turned |= DeepSettings {
+            current,
+            ..self.settings.clone()
+        } != settings;
         self.settings = settings;
         self.changed = true;
         Ok(())
@@ -343,6 +352,9 @@ impl Deep {
         if self.changed {
             self.changed = false;
             gpu.record_write(encoder, &self.buffers.uniform, &[raw(&self.settings)]);
+        }
+        if self.turned {
+            self.turned = false;
             gpu.record_write(encoder, &self.buffers.shears, &shears(&self.settings));
         }
         let step = self.settings.time_step;

@@ -120,7 +120,7 @@ fn dam(flow: Flow, cells: u32, low: f64) -> f64 {
     println!("{flow:?}, {cells} cells, {low} behind: {lost:.1e} of the water more or less");
     assert!(lost.abs() < 1e-5);
     assert!(after.energy < before.energy);
-    let got = read(&gpu, water.values(), 0, cells as usize);
+    let got = read(&gpu, water.values(), 0, 2400);
     let off = got
         .iter()
         .zip(places)
@@ -250,7 +250,7 @@ fn ripple(cells: u32) -> f64 {
             .expect("the size is right");
         water.encode(&gpu, encoder, steps as u32);
     });
-    let got = read(&gpu, water.values(), 0, cells as usize);
+    let got = read(&gpu, water.values(), 0, 2400);
     let off = got
         .iter()
         .zip(places)
@@ -307,6 +307,68 @@ fn swells_come_in_and_leave() {
     let left = highest(&water);
     println!("a wave of 0.05 is {there:.5} high, and {left:.1e} is left of it");
     assert!((there / 0.05 - 1.0).abs() < 5e-3 && left < 1e-3 * 0.05);
+}
+
+/// How much higher a single wave runs up a beach than the formula says, as a part of that.
+fn climbs(gpu: &GpuContext, height: f64) -> f64 {
+    let (slope, toe) = (0.2, 50.0);
+    let floor = Floor::canal(2400, 0.025, |x| ((x - toe) * slope - 1.0).max(-1.0));
+    let mut settings = ShallowSettings::new(&floor, 1.0 + 2.0 * height as f32);
+    settings.shores[0][0] = Shore::Open;
+    // Its front, where it is a twentieth as high, is at the foot of the beach.
+    let sharp = libm::sqrt(0.75 * height);
+    let top = f64::from(toe) - libm::acosh(libm::sqrt(20.0)) / sharp;
+    let wave = |x: f32| {
+        let part = 1.0 / libm::cosh(sharp * (f64::from(x) - top));
+        height * part * part
+    };
+    let gravity = f64::from(settings.gravity);
+    let speed = |depth: f64| 2.0 * libm::sqrt(gravity * depth);
+    let mut water = Shallow::new(gpu, settings, floor.clone(), |_| 0.0).expect("good settings");
+    let places = || floor.places().zip(floor.heights().iter().copied());
+    let levels = places().map(|(at, ground)| ground.max(wave(at.x) as f32));
+    let flows = places().map(|(at, ground)| {
+        let still = -f64::from(ground.min(0.0));
+        let depth = if ground < 0.0 {
+            still + wave(at.x)
+        } else {
+            0.0
+        };
+        (depth * (speed(depth) - speed(still))) as f32
+    });
+    let sideways = places().map(|_| 0.0);
+    let values: Vec<f32> = levels.chain(flows).chain(sideways).collect();
+    submit(gpu, |encoder| {
+        water.encode_values(gpu, encoder, &values).expect("as many");
+    });
+    let mut highest = 0.0;
+    while water.time() < 20.0 {
+        run(gpu, &mut water, 16);
+        let values = read(gpu, water.values(), 0, 2400);
+        let wet = places()
+            .zip(&values)
+            .filter(|((_, ground), level)| **level - f64::from(*ground) > 1e-3);
+        highest = wet.map(|(_, &level)| level).fold(highest, f64::max);
+    }
+    let known = known::run_up(1.0, height, slope.into()).expect("a low wave");
+    highest / known - 1.0
+}
+
+#[test]
+fn waves_run_up_a_beach_as_synolakis_said() {
+    let gpu = lavapipe();
+    let more = [0.02, 0.1].map(|height| {
+        let more = climbs(&gpu, height);
+        println!(
+            "a wave of {height} depths climbs {:+.2} % higher",
+            100.0 * more
+        );
+        more
+    });
+    // The formula is for low waves. Others get higher, by about as much as they are high (Li and
+    // Raichlen 2001).
+    assert!(more[0].abs() < 0.04, "{more:?}");
+    assert!(more[0] < more[1] && more[1] < 0.1, "{more:?}");
 }
 
 #[test]

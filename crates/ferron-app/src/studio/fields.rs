@@ -2,6 +2,7 @@
 //!
 //! [`Fields`] does what they all need, and there is a [`Stage`] for each kind.
 
+mod canals;
 mod grid;
 mod guides;
 mod heat;
@@ -9,6 +10,7 @@ mod light;
 mod measure;
 mod radio;
 mod scenes;
+mod seas;
 mod sound;
 mod water;
 
@@ -38,9 +40,6 @@ const DEEP_HINT: &str = "Left Drag Orbit · Right Drag Use Tool · Scroll Zoom �
 const MEASURED: Color32 = Color32::from_rgb(138, 200, 255);
 const KNOWN: Color32 = Color32::from_rgb(255, 178, 92);
 
-/// Steps between two looks at the GPU while a scene runs ahead.
-const AHEAD: u32 = 256;
-
 /// How to start one of the scenes, with its defaults for what is `None`.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct FieldSetup {
@@ -68,7 +67,7 @@ struct Choices {
     pick: usize,
     /// How many times as fast as normal.
     speed: f32,
-    /// How strong weak fields look.
+    /// How strong weak fields look, or how much taller than usual water is drawn.
     bright: f32,
     /// Whether to show how strong the field is on average instead of the field.
     mean: bool,
@@ -178,7 +177,12 @@ trait Stage {
 
     fn touch(&mut self, touch: Touch, tool: Tool, now: &Choices) -> Result<()>;
 
-    fn encode(&mut self, gpu: &GpuContext, encoder: &mut wgpu::CommandEncoder, steps: u32);
+    fn encode(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        steps: u32,
+    ) -> Result<()>;
 
     fn listen(&mut self, gpu: &GpuContext, patient: bool) -> Result<()>;
 
@@ -250,7 +254,7 @@ impl Fields {
         let [least, usual, most] = preset.cells;
         Choices {
             seed: setup.seed.unwrap_or(1),
-            cells: setup.cells.unwrap_or(usual).clamp(least, most),
+            cells: preset.allowed(setup.cells.unwrap_or(usual).clamp(least, most)),
             knobs: std::array::from_fn(|i| preset.knobs.get(i).map_or(0.0, |knob| knob.start)),
             pick: 0,
             speed: setup.speed.unwrap_or(1.0),
@@ -287,10 +291,13 @@ impl Fields {
         let ahead = Self::own(self.setup, self.scene).ahead.unwrap_or(0.0);
         let mut left = (f64::from(ahead * preset.pace) / stage.step_time()).round() as u32;
         while left > 0 {
-            let steps = left.min(AHEAD);
+            let steps = left.min(preset.steps);
             let mut encoder = gpu.device.create_command_encoder(&Default::default());
-            stage.encode(gpu, &mut encoder, steps);
+            stage.encode(gpu, &mut encoder, steps)?;
+            stage.watch(gpu, &mut encoder);
             gpu.queue.submit(Some(encoder.finish()));
+            // Some scenes measure things that take time.
+            stage.listen(gpu, true)?;
             gpu.wait_idle()?;
             left -= steps;
         }
@@ -320,7 +327,7 @@ impl Fields {
         for touch in self.touches.drain(..) {
             stage.touch(touch, tool, &self.now)?;
         }
-        stage.encode(gpu, encoder, std::mem::take(&mut self.due));
+        stage.encode(gpu, encoder, std::mem::take(&mut self.due))?;
         let target = Target {
             gpu,
             encoder,
@@ -582,7 +589,7 @@ impl Simulation for Fields {
         section_label(ui, "VIEW");
         let now = &mut self.now;
         labeled_slider(ui, "Speed", &mut now.speed, 0.05..=10.0, true);
-        labeled_slider(ui, "Brightness", &mut now.bright, 0.1..=10.0, true);
+        labeled_slider(ui, preset.bright, &mut now.bright, 0.1..=10.0, true);
         if preset.sheet.is_some() {
             labeled_slider(ui, "Sheet", &mut now.sheet, 0.0..=1.0, false);
         }
@@ -590,7 +597,10 @@ impl Simulation for Fields {
             checkbox(ui, &mut now.mean, name);
         }
         let [least, _, most] = preset.cells;
-        restart |= labeled_slider(ui, "Cells", &mut now.cells, least..=most, true);
+        let before = now.cells;
+        labeled_slider(ui, "Cells", &mut now.cells, least..=most, true);
+        now.cells = preset.allowed(now.cells);
+        restart |= now.cells != before;
         if restart {
             self.restart();
         }
