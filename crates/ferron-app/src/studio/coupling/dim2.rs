@@ -209,6 +209,7 @@ mod tests {
         assert!((at(12, 12) + 0.1).abs() < 1e-3, "{}", at(12, 12));
         let across = libm::sqrtf(2.0) * 0.25 - 0.1;
         assert!((at(7, 12) - across).abs() < 1e-3, "{}", at(7, 12));
-        assert_eq!(at(0, 19), 0.45);
+        // Far away it stops at four and a half cells.
+        assert!((at(0, 19) - 0.45).abs() < 1e-6, "{}", at(0, 19));
     }
 }
