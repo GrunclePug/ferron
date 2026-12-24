@@ -9,3 +9,4 @@ pub mod palette;
 pub mod points;
 pub mod solids;
 pub mod spectrum;
+pub mod stars;
