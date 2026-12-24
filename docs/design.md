@@ -22,6 +22,7 @@ Not goals: a general game engine, engineering certification, or one framework th
 | `ferron-gpu` | GPU device, timing, buffer helpers, shader assembly, random numbers, prefix sum and sort | GPU | n/a |
 | `ferron-view` | Colour science, tone mapping, drawing points, solid shapes, things that glow, fields, volumes, water, flows, liquids, matter made of grains, smoke and fire, PNG output | both | both |
 | `ferron-grid` | Finds which particles are near each other | GPU | both |
+| `ferron-denoise` | Makes clear pictures from a few paths of light for each pixel, and larger ones | GPU | pictures |
 | `ferron-particles` | Particle life, flocking, Particle Lenia, springs | GPU | both |
 | `ferron-bodies` | Rigid and soft bodies, joints, contacts | CPU, rigid bodies also GPU | both |
 | `ferron-gravity` | Orbits, and gravity between many bodies | CPU `f64`, many bodies on the GPU | both |
@@ -42,13 +43,13 @@ Not goals: a general game engine, engineering certification, or one framework th
 base          ferron-core
 gpu           ferron-gpu
 view          ferron-view
-methods       ferron-grid
+methods       ferron-grid  ferron-denoise
 simulations   particles  bodies  gravity  fluids  materials  fields  photons  blackhole
 scenes        ferron-space  ferron-coupling
 programs      ferron-app
 ```
 
-* A crate may depend on layers above it in this list, never on its own layer or a lower one. Tests may break this rule: `ferron-photons` checks itself against `ferron-blackhole`.
+* A crate may depend on layers above it in this list, never on its own layer or a lower one. Tests may break this rule: `ferron-photons` checks itself against `ferron-blackhole`, and `ferron-denoise` is compared on pictures of `ferron-photons`.
 * A crate that also works without a GPU puts its GPU half behind a `gpu` feature. A program that only wants accurate orbits doesn't build `wgpu`.
 * Only `ferron-app` depends on a window, `egui`, `clap` or `anyhow`. Other crates return typed errors.
 * A simulation depends on `ferron-view` only if colour is part of its physics, as in `ferron-photons` and `ferron-blackhole`. The others expose their buffers, and the program draws them.
@@ -618,7 +619,7 @@ What we do differently from the papers:
 * **Fewer specks.** When a path from the eye comes to a bright spot by chance, it meets thousands of paths there at once, which the usual weights take for as many independent finds. Grittmann et al. [142] compute how much less they should count. We multiply their weight by one small number wherever the path from the eye has turned before. That is allowed, because the weights of all ways still add up to one.
 * **Shapes** are formulas, not triangles: balls, blocks and gems cut by planes, outlines turned around an axis, sheets, discs, a ball of tiles, and water with waves. A ray jumps along the waves by their slope and curvature.
 * **Glowing gas.** Paths aim at flames, too, by how bright each part of them is. The method and its limits are in [Coupling](#coupling-ferron-coupling).
-* **For denoisers.** `volume::Guides` draws what a denoiser or an upscaler wants to know besides the light of a single pass: the colours, normal, roughness and depth of the first surface that isn't smooth, seen through glass and in mirrors, and how it moved on the picture since the frame before. It is a pass of its own, so it costs nothing until a program calls it. The studio doesn't use it yet.
+* **For denoisers.** `volume::Guides` draws what a denoiser or an upscaler wants to know besides the light of a single pass: the colours, normal, roughness and depth of the first surface that isn't smooth, seen through glass and in mirrors, and how it moved on the picture since the frame before. It is a pass of its own, so it costs nothing until a program calls it. `volume::LiveFilm` makes the light that goes with them, for [ray reconstruction](#ray-reconstruction-ferron-denoise).
 * **Short pieces.** The first version blocked the graphics card for seconds and made its driver stop the program. A path could bounce back and forth forever at the joint of two pieces of the wine glass. Now every loop in a shader has a hard limit, and `volume::Pacer` cuts a pass into pieces, measures them, and keeps each one near a set time. A pass gives the same bytes however it is cut.
 
 The physics:
@@ -655,6 +656,50 @@ What it can't do or gets wrong:
 * A scene has at most 48 things, 32 of them clear, and 16 lamps. All rays try all things, which is fast for these numbers and slow for thousands. That is the place for a tree of boxes, or for ray tracing hardware.
 * Space near a mass must be clear, without haze.
 * Sapphire has no double refraction, and the stars in the background are made up.
+
+### Ray reconstruction (`ferron-denoise`)
+
+A film needs seconds to lose its noise, and a picture of something that moves has milliseconds. `Denoiser` makes a clear picture from one path of light for each pixel. For that it also gets the colours, normals, depth and motion that `volume::Guides` draws, and it remembers its last picture. It can make the picture up to three times as large on each side. It knows nothing of where the light comes from, so other programs can use it with their own.
+
+**The method** is a small neural network that predicts filters. For each pixel it says how much the pixels around it count, on five levels from fine to coarse, and how much the last picture counts, moved to where things are now. It never makes up light, it only spreads it. The network, with its weights, is the one that Intel trained for the real-time filter of Open Image Denoise 3 [176], which came out as an alpha on the day we chose it. Thomas et al. [177] describe one of that kind. We chose it for these reasons:
+
+* It is open. Its code and weights are under the Apache License 2.0.
+* It cleans, smooths edges and enlarges in one step, and it was made for one path for each pixel.
+* Intel's own version of it only runs on Intel's cards so far. Our shaders do the same with `wgpu`, so it runs on all cards that ferron runs on, and on lavapipe.
+
+What else we considered:
+
+* **DLSS Ray Reconstruction** by NVIDIA is the best known one. It only runs on their cards, comes as a closed library that has to be linked, and needs `unsafe` code. It could be an option for programs that want it, not the default. It takes the same inputs. *Candidate.*
+* **[FSR Ray Regeneration](https://gpuopen.com/manuals/fsr_sdk/)** by AMD needs DirectX 12 and a Radeon RX 9000. ferron runs on Linux with Vulkan.
+* **SVGF** [178] is the best known filter without a network. We wrote it as well, to have something to beat, and it lives in the comparison. The network comes closer to the right picture in every scene ([benchmark](benchmarks.md#ray-reconstruction)). SVGF takes 2 ms at 1280x720 and the network 5.
+
+**Speed.** The network counts in whole numbers of 8 bits, four of which the graphics card multiplies and adds at once. Our first version took 94 ms at 1920x1080, and this one takes 11. Most of that came from one thing: `wgpu` adds a counter to each loop in a shader, so that no loop can run forever, and with it the driver can't write out short loops as separate steps. `ferron-denoise` does that itself before it hands over its shaders. Making all 45 of them takes a driver 2.7 s one after the other, and 0.7 s on several threads.
+
+**What the light has to be like.** The network was trained on pictures in red, green and blue, whose noise is different in each pixel. The pictures of `volume::Tracer` aren't like that, so `volume::LiveFilm` makes others:
+
+* **Colours that are right in each picture.** All paths of a pass share four wavelengths, and a single pass is off by about 15%, in another direction each time. The network takes that for light that changes. In a live picture, X, Y and Z are first scaled so that white comes out white. Then each thing gives back a little more or less at the four wavelengths, by as little as possible, so that its colour in white light is exact. In light from lamps of 2,100 to 12,000 K that leaves an error of 0.1% to 0.3% on average, and about 2% after a second bounce, where colours multiply. A laser moves one of the four wavelengths to its own.
+* **Colours spread only at flat glass.** A path that glass spreads goes on with one wavelength, and then meets only the paths from lamps that have the same one, a quarter of them. In prisms and gems, that is the point. In water, balls and lenses it cost the pattern on the floor of a pool, so there all colours bend like yellow-green light, at 555 nm. The film still has the colours.
+* **Spots as large as a pixel.** Where a path from the eye and paths from the lamps meet within a radius, one path from a lamp lights a whole disc of pixels. Noise in such discs looks like a thing to the network, and it kept them. In a live picture, paths meet in a spot as large as a pixel, somewhere else within the radius for each pixel. On average that is the same light, but it brought the error at the glass balls from 4.6 to 2.6 of 255, and light through the diamond took a third less time.
+
+**In the studio**, light takes about 8 ms of a frame and the network 12, on any card: both sizes follow from how long the last pictures took. While things move, light is followed for a part of the pixels, and the network makes up for the rest. At rest, after 16 pictures at full size nothing more is gained. From then on, the film goes on under the clear picture and slowly takes over, at half after 512 passes, because it is the one that ends up exactly right. The network gets ready on a thread of its own while the film shows something.
+
+Results. `make test` checks all but the last on lavapipe:
+
+| Test | Result |
+| --- | --- |
+| Four pictures of a moving ball against Intel's own model in PyTorch | 0.6% off on average and 6% to 9% at most. When its input changes by a millionth, that model is off from itself by 0.5% and 6% to 10%, because its whole numbers round the other way |
+| A wall with light in one pixel of ten | off by 7% in the first picture and 3% after twelve, and the same when the size of the input changes |
+| The mean of 60 live pictures against the film, in four scenes | blocks of 16 x 16 pixels are 0.2% darker to 0.9% brighter at the median |
+| Two pictures in one submission, and a device with only the published limits | the same bytes |
+| How close pictures of moving things are to the right ones | see the [benchmark](benchmarks.md#ray-reconstruction) |
+
+What it can't do or gets wrong:
+
+* What is finer than the noise is lost: the thin lines on the floor of a pool become soft, and small bright spots of a gem appear and fade. They come back at rest.
+* Curved mirrors, lenses and waves don't tell it how the picture in them moves, only roughly. There it relies on what the last picture and this one have in common.
+* A mass bends light so much that this gets worse than the noise, and the noise there is small. The studio shows those scenes without it.
+* Inside gems, colours are blotchier than they should be while things move.
+* Light in fog keeps its discs, because looking elsewhere in fog doubled the time and gained nothing.
 
 ### The solar system in 3D (`ferron-space`)
 
@@ -807,7 +852,7 @@ Each stage is finished, tested, benchmarked and usable in the studio before the 
 7. **Light.** Photons and the solar system in 3D.
 8. **Fields.** Heat, sound, water waves, electromagnetism.
 9. **Coupling.** A boat that floats, wind on cloth, hot gas that glows. Momentum and energy are checked across each join, as well as inside each side.
-10. **Ray reconstruction.** Clean pictures from a few paths of light for each pixel, for everything that light in 3D can show: glass, water, smoke and matter. The outputs that a denoiser wants are there already, as `volume::Guides`.
+10. **Ray reconstruction.** Clean pictures from a few paths of light for each pixel. Done for light in 3D and the campfire. Next, liquids, smoke and matter get views that follow light, too.
 
 ### Foundation
 
@@ -997,3 +1042,6 @@ Each stage is finished, tested, benchmarked and usable in the studio before the 
 173. Arranz, Martínez-Muriel, Flores and García-Villalba 2022, Fluid-structure interaction of multi-body systems: methodology and applications, Journal of Fluids and Structures 110, 103519, [arXiv:2201.08411](https://arxiv.org/abs/2201.08411).
 174. Uehara, Ambroso, Ojha and Durian 2003, Low-speed impact craters in loose granular media, Physical Review Letters 90, 194301, [arXiv:cond-mat/0301549](https://arxiv.org/abs/cond-mat/0301549).
 175. Newhall and Durian 2003, Projectile-shape dependence of impact craters in loose granular media, Physical Review E 68, 060301.
+176. Áfra 2026, [Intel Open Image Denoise](https://github.com/RenderKit/oidn), version 3.0.0-alpha, branch `oidn3`, with the weights in [RenderKit/oidn-weights](https://github.com/RenderKit/oidn-weights).
+177. Thomas, Liktor, Peters, Kim, Vaidyanathan and Forbes 2022, [Temporally stable real-time joint neural denoising and supersampling](https://diglib.eg.org/handle/10.1145/3543870), Proceedings of the ACM on Computer Graphics and Interactive Techniques 5(3), 21.
+178. Schied et al. 2017, [Spatiotemporal variance-guided filtering](https://research.nvidia.com/publication/2017-07_spatiotemporal-variance-guided-filtering-real-time-reconstruction-path-traced): real-time reconstruction for path-traced global illumination, High Performance Graphics.
