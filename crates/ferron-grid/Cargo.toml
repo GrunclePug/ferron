@@ -1,6 +1,6 @@
 [package]
 name = "ferron-grid"
-description = "Finds which particles are near each other, in 2D and 3D on the GPU"
+description = "Finds which particles are near each other and the surface around them, in 2D and 3D on the GPU"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
