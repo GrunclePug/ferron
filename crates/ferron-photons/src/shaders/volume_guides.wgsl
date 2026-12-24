@@ -144,7 +144,7 @@ fn taken(thing: u32, place: vec3<f32>, along: vec3<f32>, length: f32) -> vec3<f3
     return depth * step / deep;
 }
 
-// Smoke and haze in front of what is found.
+// Smoke in front of what is found.
 struct Veil {
     // Part of the light from behind that comes through.
     clear: f32,
@@ -157,11 +157,12 @@ struct Veil {
 // Depth of smoke at which half of the light is stopped.
 const HALF: f32 = 0.6931472;
 
-// Go on through a medium for a way.
+// Go on through a medium for a way. Only gas in cells counts. As haze and clouds of drops have no
+// shape that moves, a denoiser does better without them: the bands of a rainbow stay sharper.
 fn veiled(veil: Veil, medium: Medium, place: vec3<f32>, along: vec3<f32>, way: f32, reach: f32, left: vec3<f32>) -> Veil {
     let stops = medium.scatter + medium.absorb.x;
     // Near a mass, only the last part of the way is known here.
-    if medium.scatter <= 0.0 || settings.mass.w > 0.0 {
+    if medium.gas == NOTHING || medium.scatter <= 0.0 || settings.mass.w > 0.0 {
         return veil;
     }
     let depth = stops * march(medium, place, along, reach, FAR).amount;
