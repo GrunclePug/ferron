@@ -981,6 +981,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "ferron-materials"
+version = "0.15.0"
+dependencies = [
+ "bytemuck",
+ "ferron-core",
+ "ferron-gpu",
+ "ferron-grid",
+ "libm",
+ "thiserror 2.0.21",
+ "wgpu",
+]
+
+[[package]]
 name = "ferron-particles"
 version = "0.19.0"
 dependencies = [
