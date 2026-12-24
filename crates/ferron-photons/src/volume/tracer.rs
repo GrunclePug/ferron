@@ -355,6 +355,18 @@ impl Grids {
             Self::Stains => "const LEVELS = true; const STAINED = true;\n",
         }
     }
+
+    /// `stain`, which `shaders/volume_matter.wgsl` needs. Drivers make slower shaders of it even if
+    /// nothing uses it.
+    pub(super) fn stain(self) -> &'static str {
+        match self {
+            Self::None | Self::Surfaces => {
+                "fn stain(thing: u32, place: vec3<f32>, along: vec3<f32>, length: f32) -> Light {\n\
+                 return Light(0.0);\n}\n"
+            }
+            Self::Stains => include_str!("../shaders/volume_stain.wgsl"),
+        }
+    }
 }
 
 /// The kernels that follow light, and those that prepare the marks.
@@ -377,7 +389,8 @@ impl Kernels {
         ];
         let scene = &*scene.concat();
         let sums = [scene, include_str!("../shaders/volume_sums.wgsl")].concat();
-        let shared = [scene, RANDOM, include_str!("../shaders/volume_matter.wgsl")].concat();
+        let matter = include_str!("../shaders/volume_matter.wgsl");
+        let shared = [scene, RANDOM, matter, grids.stain()].concat();
         let joined = [&shared, include_str!("../shaders/volume_marks.wgsl")].concat();
         let light = [&joined, include_str!("../shaders/volume_light.wgsl")].concat();
         let thin = [&joined, include_str!("../shaders/volume_thin.wgsl")].concat();

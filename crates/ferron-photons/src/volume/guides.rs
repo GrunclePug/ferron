@@ -272,6 +272,7 @@ fn pipeline(gpu: &GpuContext, grids: Grids) -> wgpu::ComputePipeline {
         include_str!("../shaders/volume_scene.wgsl"),
         RANDOM,
         include_str!("../shaders/volume_matter.wgsl"),
+        grids.stain(),
         include_str!("../shaders/volume_guides.wgsl"),
     ];
     gpu.compute_pipeline(&source.concat(), "guides")
