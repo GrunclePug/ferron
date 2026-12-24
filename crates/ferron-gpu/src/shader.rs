@@ -1,6 +1,10 @@
 //! Turning WGSL into pipelines, once for 2D and once for 3D.
 
 use std::borrow::Cow;
+use std::cmp::Reverse;
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
 
 use ferron_core::Dim;
 
@@ -57,6 +61,32 @@ impl GpuContext {
             })
     }
 
+    /// The same for many shaders at once, each with its source and the function to start with.
+    ///
+    /// Drivers can take a tenth of a second for a large shader, but they translate several side by
+    /// side. This uses as many threads as the processor has.
+    pub fn compute_pipelines(&self, shaders: &[(String, &str)]) -> Vec<wgpu::ComputePipeline> {
+        // The longest ones first, so that no thread is left alone with one of them at the end.
+        let mut order: Vec<usize> = (0..shaders.len()).collect();
+        order.sort_by_key(|index| Reverse(shaders[*index].0.len()));
+        let next = AtomicUsize::new(0);
+        let made: Vec<OnceLock<_>> = shaders.iter().map(|_| OnceLock::new()).collect();
+        let threads = thread::available_parallelism().map_or(1, usize::from);
+        thread::scope(|scope| {
+            for _ in 0..threads.min(shaders.len()) {
+                scope.spawn(|| {
+                    while let Some(index) = order.get(next.fetch_add(1, Ordering::Relaxed)) {
+                        let (source, entry) = &shaders[*index];
+                        made[*index].get_or_init(|| self.compute_pipeline(source, entry));
+                    }
+                });
+            }
+        });
+        made.into_iter()
+            .map(|pipeline| pipeline.into_inner().expect("the threads made all of them"))
+            .collect()
+    }
+
     /// Bind buffers to group 0 of `pipeline`, each with its binding number.
     pub fn bind_group(
         &self,
@@ -105,5 +135,34 @@ mod tests {
              const DIM: u32 = 2u;\nconst NEIGHBOURS: u32 = 9u;\n"
         );
         assert!(prelude::<D3>().contains("const NEIGHBOURS: u32 = 27u;"));
+    }
+
+    /// Each pipeline belongs to its shader, however long that is.
+    #[test]
+    fn many_shaders_keep_their_order() {
+        let gpu = GpuContext::new_headless(true).expect("lavapipe is installed");
+        let shaders: Vec<_> = (0..12)
+            .map(|number| {
+                let source = format!(
+                    "// {}\n@group(0) @binding(0) var<storage, read_write> out: array<u32>;\n\
+                     @compute @workgroup_size(1) fn write() {{ out[0] = {number}u; }}",
+                    "-".repeat(number * 7 % 12),
+                );
+                (source, "write")
+            })
+            .collect();
+        for (number, pipeline) in (0..).zip(gpu.compute_pipelines(&shaders)) {
+            let out = gpu.storage_buffer("out", 1);
+            let group = gpu.bind_group(&pipeline, &[(0, &out)]);
+            let mut encoder = gpu.device.create_command_encoder(&Default::default());
+            let mut pass = encoder.begin_compute_pass(&Default::default());
+            pass.set_pipeline(&pipeline);
+            pass.set_bind_group(0, &group, &[]);
+            pass.dispatch_workgroups(1, 1, 1);
+            drop(pass);
+            gpu.queue.submit(Some(encoder.finish()));
+            let found: Vec<u32> = crate::read_buffer(&gpu, &out, 1).expect("the device works");
+            assert_eq!(found, [number]);
+        }
     }
 }

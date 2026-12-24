@@ -23,7 +23,7 @@ pub use later::Later;
 pub use pace::Pace;
 pub use prefix_sum::PrefixSum;
 pub use radix_sort::RadixSort;
-pub use readback::{read_buffer, read_mapped, read_rgba8_texture};
+pub use readback::{read_buffer, read_float_texture, read_mapped, read_rgba8_texture};
 pub use shader::{RANDOM, prelude};
 pub use sort::CountingSort;
 pub use timers::GpuTimers;
