@@ -857,7 +857,7 @@ checksum = "b97b65636e5b9ef369943878ac74335ba1c55c1cb6adbf1e2c293c624248d693"
 
 [[package]]
 name = "ferron-app"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -887,7 +887,7 @@ dependencies = [
 
 [[package]]
 name = "ferron-blackhole"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "bytemuck",
  "ferron-gpu",
@@ -899,7 +899,7 @@ dependencies = [
 
 [[package]]
 name = "ferron-bodies"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "bytemuck",
  "ferron-gpu",
@@ -914,7 +914,7 @@ dependencies = [
 
 [[package]]
 name = "ferron-core"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "bytemuck",
  "glam 0.34.3",
@@ -922,7 +922,7 @@ dependencies = [
 
 [[package]]
 name = "ferron-fields"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "bytemuck",
  "ferron-core",
@@ -934,7 +934,7 @@ dependencies = [
 
 [[package]]
 name = "ferron-fluids"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "bytemuck",
  "ferron-core",
@@ -946,7 +946,7 @@ dependencies = [
 
 [[package]]
 name = "ferron-gpu"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "bytemuck",
  "ferron-core",
@@ -957,7 +957,7 @@ dependencies = [
 
 [[package]]
 name = "ferron-gravity"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "bytemuck",
  "ferron-core",
@@ -969,7 +969,7 @@ dependencies = [
 
 [[package]]
 name = "ferron-grid"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "bytemuck",
  "ferron-core",
@@ -981,7 +981,7 @@ dependencies = [
 
 [[package]]
 name = "ferron-particles"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "bytemuck",
  "ferron-core",
@@ -994,7 +994,7 @@ dependencies = [
 
 [[package]]
 name = "ferron-photons"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "bytemuck",
  "ferron-blackhole",
@@ -1007,7 +1007,7 @@ dependencies = [
 
 [[package]]
 name = "ferron-space"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "ferron-core",
  "ferron-gpu",
@@ -1022,7 +1022,7 @@ dependencies = [
 
 [[package]]
 name = "ferron-view"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "bytemuck",
  "ferron-core",

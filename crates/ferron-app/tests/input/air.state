@@ -11,7 +11,7 @@ Cells: 96 x 40
 Steps: 128
 camera: Flat { centre: Vec2(7.7328, 2.7736), height: 9.12 }
 paused: false
-egui: shapes=109 textures_set=7
+egui: shapes=111 textures_set=7
 frames: 18
 size: 640x400
 mode: A Wind Tunnel to Draw In [wind-tunnel]
@@ -25,7 +25,7 @@ Cells: 96 x 40
 Steps: 362
 camera: Flat { centre: Vec2(7.7328, 2.7736), height: 9.12 }
 paused: false
-egui: shapes=109 textures_set=16
+egui: shapes=111 textures_set=16
 frames: 20
 size: 640x400
 mode: A Wind Tunnel to Draw In [wind-tunnel]
@@ -39,7 +39,7 @@ Cells: 96 x 40
 Steps: 21
 camera: Flat { centre: Vec2(7.7328, 2.7736), height: 9.12 }
 paused: false
-egui: shapes=101 textures_set=16
+egui: shapes=103 textures_set=16
 frames: 26
 size: 640x400
 mode: A Wind Tunnel to Draw In [wind-tunnel]
@@ -53,7 +53,7 @@ Cells: 96 x 40
 Steps: 149
 camera: Flat { centre: Vec2(7.7328, 2.7736), height: 9.12 }
 paused: false
-egui: shapes=107 textures_set=17
+egui: shapes=109 textures_set=17
 frames: 30
 size: 640x400
 mode: A Wind Tunnel to Draw In [wind-tunnel]
@@ -67,7 +67,7 @@ Cells: 96 x 40
 Steps: 149
 camera: Flat { centre: Vec2(7.7328, 2.7736), height: 9.12 }
 paused: true
-egui: shapes=107 textures_set=19
+egui: shapes=109 textures_set=19
 frames: 34
 size: 640x400
 mode: A Wind Tunnel to Draw In [wind-tunnel]
@@ -81,4 +81,4 @@ Cells: 96 x 40
 Steps: 64
 camera: Flat { centre: Vec2(7.7328, 2.7736), height: 9.12 }
 paused: false
-egui: shapes=107 textures_set=19
+egui: shapes=109 textures_set=19
