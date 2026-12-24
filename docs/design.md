@@ -24,7 +24,7 @@ Not goals: a general game engine, engineering certification, or one framework th
 | `ferron-grid` | Finds which particles are near each other | GPU | both |
 | `ferron-particles` | Particle life, flocking, Particle Lenia, springs | GPU | both |
 | `ferron-bodies` | Rigid and soft bodies, joints, contacts | CPU, rigid bodies also GPU | both |
-| `ferron-gravity` | Orbits and N-body gravity | CPU `f64`, then GPU | both |
+| `ferron-gravity` | Orbits, and gravity between many bodies | CPU `f64`, many bodies on the GPU | both |
 | `ferron-fluids` | Liquids, smoke, fire, airflow | GPU | both |
 | `ferron-materials` | Sand, snow, mud, elastic solids | GPU | both |
 | `ferron-fields` | Heat, sound, water waves, electromagnetism | GPU | both |
@@ -260,9 +260,33 @@ Results, with the [comparison with NASA](benchmarks.md#against-nasa) and the tim
 
 TRACE [9] was 15 times faster at similar accuracy in the authors' scattering tests. *Candidate* for long runs.
 
-**Many bodies**, on the GPU, come next:
+**Many bodies**, with `ManyBodies` on the GPU in `f32`:
 
-* **Method:** direct summation on the GPU first, as the reference, then a tree. Stochastic Barnes-Hut [10] took up to 9.4 times less time at equal median error, but its worst errors were about 10 times larger. *Candidate* for pictures, not measurements.
+* **Method.** The fast multipole method, in the form that JZ-FMM [35] gave it for GPUs. Bodies are sorted along a curve that fills space, and boxes on that curve become a few planes of nodes, each up to four times as large as the ones below. Two nodes that are far apart for their size attract each other as a whole, and the rest is passed on to the plane below, down to pairs of bodies. The result goes back down as a series in all products of x, y and z, up to order 6. Its coefficients come from a short recurrence [36].
+* **Why this one.** Each pair of nodes is worked out once for both, so what one pulls on another, the other pulls back, and momentum stays the same to the last digits. A tree code, where each body looks at nodes on its own, as in NORI [37] from the same autumn, doesn't have that. Summing over each pair [38] is built too. It is the reference for the tests, and it is faster below about 20,000 bodies.
+* **Order 5 and an opening of 0.8** are the defaults. In our [benchmark](benchmarks.md#many-bodies) order 6 at 0.8 is twice as exact for a fifth more time, and a higher order at a wide opening always beat a lower one at a narrow opening for the same error.
+* **What we changed:**
+  * **Lengths without units.** Moments are divided by the size of their node, and the series by the distance between nodes. Otherwise order 6 runs out of the range of `f32` where stars crowd together.
+  * **Teams.** A group of 32 or 64 threads works on each node together and adds up in its own memory, and nodes with long lists get more groups. Each thread needs memory for a whole series otherwise, and one node in a dense cluster keeps all others waiting. On the CPU, one thread for each node is faster, so lavapipe gets that.
+  * **Room.** WebGPU can't make a buffer larger while the GPU works. If bodies crowd together so much that a list is full, that step and the ones after it do nothing, and `make_room` goes on from there with larger lists. The result is the same as if there had been enough room at once.
+* **Time.** Leapfrog with one step for all bodies, which keeps the energy from drifting. *Candidate:* shorter steps only for bodies that need them.
+* **Softening.** Bodies attract each other as balls with the density of Plummer. One body in a galaxy stands for many thousand stars, and shouldn't throw others around as if it were one.
+* **What to start from.** Everything is sampled so that it stays as it is until something disturbs it:
+  * Star clusters after Plummer, with speeds after Aarseth, Hénon and Wielen [39].
+  * Galaxies with a halo and bulge after Hernquist [40]. Their speeds come from Eddington's formula [41] in the potential of all parts together, which other programs for this do too [42, 43]. The disc turns as Freeman worked out [44], with as much random motion as Toomre's number asks for [45].
+  * A ball cut out of the universe, with the power spectrum of cold dark matter [46], moved to where the bodies are a while later as in Zel'dovich [47]. It has no dark energy.
+* **The studio** has a galaxy, two that collide and grow tails [48], one that makes a ring like the Cartwheel [49], the cosmic web, a star cluster, and a disc in 2D.
+
+| Test | Result |
+| --- | --- |
+| Forces against a sum in `f64`, order 5, in 3D | half of them off by less than 7.1e-4, 90% by less than 4.8e-3 |
+| Forces when each pair is added up | none off by more than 1e-5 |
+| Total momentum after a push between all bodies | off by 5e-9 of what all pushes add up to |
+| Two bodies in orbit, with half the step | a quarter of the error |
+| A ball at rest that falls together, when it should be 0.25 of its size | 0.253 |
+| A star cluster in balance after 200 steps | energy off by 7.8e-6 |
+
+JZ-FMM is a program for Python and CUDA, so we didn't run it here. Stochastic Barnes-Hut [10] took up to 9.4 times less time than a common tree code at equal median error, but its worst errors were about 10 times larger, and its forces change at random from one step to the next. *Candidate* for pictures, not measurements.
 
 ### Fluids (`ferron-fluids`)
 
@@ -346,3 +370,18 @@ Each stage is finished, tested, benchmarked and usable in the studio before the 
 32. Chenciner and Montgomery 2000, A remarkable periodic solution of the three-body problem in the case of equal masses, Annals of Mathematics 152, 881.
 33. Šuvakov and Dmitrašinović 2013, Three classes of Newtonian three-body planar periodic orbits, Physical Review Letters 110, 114301, [arXiv:1303.0181](https://arxiv.org/abs/1303.0181).
 34. Meeus 1998, Astronomical Algorithms, chapter 47.
+35. Stücker and Foldal 2026, JZ-FMM: GPU-native differentiable N-body simulations with the fast multipole method, [arXiv:2609.09307](https://arxiv.org/abs/2609.09307).
+36. Tausch 2003, The fast multipole method for arbitrary Green's functions, Contemporary Mathematics 329, 307.
+37. Zier et al. 2026, NORI: a GPU-accelerated code for simulating self-gravitating and self-interacting dark matter, [arXiv:2610.37768](https://arxiv.org/abs/2610.37768).
+38. Nyland, Harris and Prins 2007, Fast N-body simulation with CUDA, in GPU Gems 3.
+39. Aarseth, Hénon and Wielen 1974, A comparison of numerical methods for the study of star cluster dynamics, Astronomy and Astrophysics 37, 183.
+40. Hernquist 1990, An analytical model for spherical galaxies and bulges, The Astrophysical Journal 356, 359.
+41. Eddington 1916, The distribution of stars in globular clusters, Monthly Notices of the Royal Astronomical Society 76, 572.
+42. Yurin and Springel 2014, GalIC: an iterative method for the construction of N-body galaxy models in collisionless equilibrium, [arXiv:1402.1623](https://arxiv.org/abs/1402.1623).
+43. Miki and Umemura 2018, MAGI: many-component galaxy initializer, [arXiv:1712.08760](https://arxiv.org/abs/1712.08760).
+44. Freeman 1970, On the disks of spiral and S0 galaxies, The Astrophysical Journal 160, 811.
+45. Toomre 1964, On the gravitational stability of a disk of stars, The Astrophysical Journal 139, 1217.
+46. Bardeen, Bond, Kaiser and Szalay 1986, The statistics of peaks of Gaussian random fields, The Astrophysical Journal 304, 15.
+47. Zel'dovich 1970, Gravitational instability: an approximate theory for large density perturbations, Astronomy and Astrophysics 5, 84.
+48. Toomre and Toomre 1972, Galactic bridges and tails, The Astrophysical Journal 178, 623.
+49. Lynds and Toomre 1976, On the interpretation of ring galaxies: the binary ring system II Hz 4, The Astrophysical Journal 209, 382.

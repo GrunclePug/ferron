@@ -289,6 +289,30 @@ impl Totals {
 ///
 /// Each step is a leapfrog: half a push, a move, and the other half of the push. All bodies take
 /// the same step, so it has to be short enough for those that turn fastest.
+///
+/// ```no_run
+/// use ferron_core::{D3, Rng};
+/// use ferron_gpu::GpuContext;
+/// use ferron_gravity::{ManyBodies, ManySettings, Method, starts};
+///
+/// let gpu = GpuContext::new_headless(false)?;
+/// let cluster = starts::plummer(1_000_000, 1.0, 1.0, 1.0, &mut Rng::new(1, 0));
+/// let settings = ManySettings {
+///     gravity: 1.0,
+///     softening: 0.01,
+///     time_step: 0.01,
+///     method: Method::default(),
+/// };
+/// let mut many = ManyBodies::<D3>::new(&gpu, settings, &cluster)?;
+/// for _ in 0..100 {
+///     let mut encoder = gpu.device.create_command_encoder(&Default::default());
+///     many.encode(&gpu, &mut encoder, 1);
+///     gpu.queue.submit(Some(encoder.finish()));
+///     many.make_room(&gpu)?;
+/// }
+/// println!("energy {}", many.totals(&gpu)?.energy());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub struct ManyBodies<D: Dim> {
     settings: ManySettings,
     shared: Shared,

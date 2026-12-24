@@ -18,6 +18,7 @@ run: sweep
 test: sweep
 	$(CARGO) test --workspace --all-targets --locked
 	$(CARGO) test -p ferron-bodies --no-default-features --features dim2,dim3 --all-targets --locked
+	$(CARGO) test -p ferron-gravity --all-targets --locked
 	$(CARGO) test --workspace --doc --locked
 
 fmt:
@@ -31,6 +32,7 @@ lint: sweep
 	for dim in dim2 dim3 dim2-gpu dim3-gpu; do \
 		$(CARGO) clippy -p ferron-bodies --no-default-features --features $$dim --all-targets --locked -- -D warnings || exit 1; \
 	done
+	$(CARGO) clippy -p ferron-gravity --all-targets --locked -- -D warnings
 
 # Everything CI runs: formatting, lints, and tests (GPU tests need lavapipe).
 ci: fmt-check lint test
@@ -71,9 +73,10 @@ particles-bench: sweep
 bodies-bench: sweep
 	$(CARGO) run --release -p ferron-bodies --features dim2-gpu,dim3-gpu --example bench -- $(ARGS)
 
-# Measure how exact orbits are and how long they take.
+# Measure how exact orbits and the forces between many bodies are, and how long they take.
 gravity-bench: sweep
 	$(CARGO) run --release -p ferron-gravity --example bench
+	$(CARGO) run --release -p ferron-gravity --features gpu --example bench_many -- $(ARGS)
 
 # Render a headless Kerr black hole PNG.
 render: sweep
