@@ -46,6 +46,7 @@
 
 pub mod drops;
 mod guides;
+mod level;
 mod live;
 mod pacer;
 pub mod presets;
@@ -58,6 +59,7 @@ pub mod tracer;
 mod waves;
 
 pub use guides::Guides;
+pub use level::{Level, LevelBuffers, MOST_NODES};
 pub use live::LiveFilm;
 pub use pacer::Pacer;
 pub use tracer::Tracer;

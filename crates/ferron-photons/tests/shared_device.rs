@@ -3,9 +3,12 @@
 use ferron_gpu::{GpuContext, GpuError, block_on, read_rgba8_texture};
 use ferron_photons::gpu_sim::{PhotonPipeline, PhotonSettings, required_limits};
 use ferron_photons::scene::{PhotonScene, PhotonSceneId};
-use ferron_photons::volume::Guides;
-use ferron_photons::volume::presets::PresetId;
+use ferron_photons::volume::presets::{PresetId, matte};
+use ferron_photons::volume::scene::{Scene, Thing};
+use ferron_photons::volume::shape::Shape;
 use ferron_photons::volume::tracer::{self, Tracer};
+use ferron_photons::volume::{Guides, Level, LevelBuffers};
+use glam::Vec3;
 
 const SIZE: (u32, u32) = (96, 54);
 const PHOTONS: u32 = 4096;
@@ -146,4 +149,34 @@ fn light_in_3d_runs_on_a_device_with_only_the_published_limits() {
         Tracer::new(&host, SIZE.0, SIZE.1, PATHS).expect("the device meets the limits");
     assert!(tracer.resize(&host, SIZE.0, SIZE.1, paths).is_err());
     assert_eq!(tracer.size(), [SIZE.0, SIZE.1]);
+    let level = |nodes| Scene {
+        things: vec![Thing::new(
+            Shape::Level(Level {
+                half: Vec3::ONE,
+                nodes,
+            }),
+            matte([0.5; 3]),
+            Vec3::ZERO,
+        )],
+        ..Default::default()
+    };
+    // Below zero everywhere.
+    let numbers = own.storage_buffer("numbers", 8);
+    let numbers = LevelBuffers {
+        distances: &numbers,
+        colours: None,
+        velocities: None,
+    };
+    tracer.set_scene(&level([512; 3])).expect("can be drawn");
+    assert!(matches!(
+        tracer.set_levels(&host, &[numbers]),
+        Err(GpuError::Unsupported(_))
+    ));
+    tracer.set_scene(&level([2; 3])).expect("can be drawn");
+    let small = host.storage_buffer("numbers", 8);
+    let small = LevelBuffers {
+        distances: &small,
+        ..numbers
+    };
+    tracer.set_levels(&host, &[small]).expect("fits");
 }

@@ -80,9 +80,40 @@ fn shine(thing: u32, cosine: f32) -> Light {
     return scene.things[thing].colour;
 }
 
+// Colour of a thing at a place, from those of the nodes of its grid around it, as linear Rec. 709.
+fn paint_at(thing: u32, place: vec3<f32>) -> vec3<f32> {
+    let first = scene.things[thing].cells_y;
+    if first == 0u {
+        return vec3(1.0);
+    }
+    let grid = grid_of(thing);
+    let at = node_at(grid, thing, turned_back(scene.things[thing].turn, place - scene.things[thing].place));
+    let cell = min(vec3<u32>(at), grid.nodes - 2u);
+    let part = at - vec3<f32>(cell);
+    var sum = vec4(0.0);
+    for (var i = 0u; i < 8u; i++) {
+        let corner = vec3(i, i >> 1u, i >> 2u) & vec3(1u);
+        let share = select(1.0 - part, part, corner == vec3(1u));
+        let node = cell + corner;
+        let paint = unpack4x8unorm(levels[first + node.x + grid.nodes.x * (node.y + grid.nodes.y * node.z)]);
+        sum += share.x * share.y * share.z * paint.w * vec4(paint.xyz * paint.xyz, 1.0);
+    }
+    return select(vec3(0.5), sum.xyz / max(sum.w, 1e-6), sum.w > 0.0);
+}
+
+// A colour at the four wavelengths: even for the green part, and what red and blue add to that. This
+// is exact for each colour, as in Mallett and Yuksel (2019), and has no table to look up.
+fn painted(colour: vec3<f32>) -> Light {
+    let more = colour - colour.y;
+    return max(colour.y + more.x * settings.red + more.z * settings.blue, Light(0.0));
+}
+
 // Colour of a matte thing at a place, which can have squares in two colours.
 fn colour_at(thing: u32, place: vec3<f32>) -> Light {
     let size = scene.things[thing].squares;
+    if LEVELS && size < 0.0 {
+        return painted(paint_at(thing, place));
+    }
     if size > 0.0 {
         let local = turned_back(scene.things[thing].turn, place - scene.things[thing].place);
         // Off the grid, so that a flat side doesn't fall on the edge of a square.

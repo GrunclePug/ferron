@@ -9,6 +9,8 @@
 
 use glam::{DVec2, DVec3, Vec3, Vec4};
 
+use super::level::Level;
+
 /// Number of waves that [`Shape::Water`] adds up.
 pub const WAVES: usize = 12;
 
@@ -74,6 +76,9 @@ pub enum Shape {
     Disc(f32, f32),
     /// Ball covered in flat tiles: radius, and the number of rows from pole to pole.
     Tiled(f32, u32),
+    /// Where the numbers on a grid are below zero. They are on the GPU
+    /// ([`super::Tracer::set_levels`]), so nothing on the processor can meet this shape or be in it.
+    Level(Level),
 }
 
 /// Where a ray crosses a surface.
@@ -385,6 +390,10 @@ impl Shape {
         match self {
             Self::Ball(radius) => Self::Ball(radius * by),
             Self::Tiled(radius, rows) => Self::Tiled(radius * by, *rows),
+            Self::Level(level) => Self::Level(Level {
+                half: level.half * by,
+                ..*level
+            }),
             Self::Disc(outer, inner) => Self::Disc(outer * by, inner * by),
             Self::Sheet(half) => Self::Sheet(half.map(|half| half * by)),
             Self::Cut(planes) => Self::Cut(
@@ -460,6 +469,7 @@ impl Shape {
                 })
                 .fold(0.0, f32::max),
             Self::Cut(planes) => corners(planes).into_iter().fold(0.0, f32::max),
+            Self::Level(level) => level.half.length(),
         }
     }
 
@@ -496,7 +506,7 @@ impl Shape {
                     && point.y > -half.y
                     && point.y < half.y + swell(waves, point).0
             }
-            Self::Sheet(_) | Self::Disc(..) => false,
+            Self::Sheet(_) | Self::Disc(..) | Self::Level(_) => false,
         }
     }
 
@@ -528,6 +538,7 @@ impl Shape {
             Self::Disc(outer, inner) => cross_flat(from, along, |at| {
                 (f64::from(*inner)..=f64::from(*outer)).contains(&at.length())
             }),
+            Self::Level(_) => None,
         }
     }
 }

@@ -6,7 +6,7 @@ use glam::{Quat, Vec3};
 
 use super::scene::{Eye, MOST_THINGS, Matter, Thing};
 use super::spectrum::{Metal, SAMPLES, Spectrum, develop};
-use super::tracer::{SceneRows, SettingsRow, Tracer};
+use super::tracer::{SceneRows, SettingsRow, Tracer, first_line};
 
 /// The wavelength whose way through glass counts, in nanometres.
 const MIDDLE: f64 = 550.0;
@@ -71,6 +71,8 @@ const _: () = {
 /// can also come from [`Tracer::encode_picture`], in linear units and without exposure, and
 /// [`Tracer::next_frame`] keeps it to one pass, but then the colours of each pass are off.
 pub struct Guides {
+    /// Whether the shader knows [`Shape::Level`](super::shape::Shape::Level).
+    levels: bool,
     pipeline: wgpu::ComputePipeline,
     settings: wgpu::Buffer,
     scene: wgpu::Buffer,
@@ -89,6 +91,8 @@ const FORMATS: [(&str, wgpu::TextureFormat); 4] = [
 ];
 /// Binding of the first texture.
 const FIRST_TEXTURE: u32 = 8;
+/// Binding of the numbers of [`Shape::Level`](super::shape::Shape::Level).
+const LEVELS: u32 = 12;
 
 impl Guides {
     /// Limits that a device needs for this, besides those of the [`Tracer`].
@@ -106,15 +110,16 @@ impl Guides {
     ///
     /// If the device has lower limits than [`Guides::required_limits`].
     pub fn new(gpu: &GpuContext, width: u32, height: u32) -> Result<Self, GpuError> {
-        let size = [width.max(1), height.max(1)];
+        Self::prepare(gpu, [width, height], false)
+    }
+
+    pub(super) fn prepare(
+        gpu: &GpuContext,
+        size: [u32; 2],
+        levels: bool,
+    ) -> Result<Self, GpuError> {
+        let size = size.map(|side| side.max(1));
         let textures = textures(gpu, size)?;
-        let source = [
-            include_str!("../shaders/volume_scene.wgsl"),
-            RANDOM,
-            include_str!("../shaders/volume_matter.wgsl"),
-            include_str!("../shaders/volume_guides.wgsl"),
-        ]
-        .concat();
         let uniform = |label, size: usize| {
             gpu.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
@@ -124,7 +129,8 @@ impl Guides {
             })
         };
         Ok(Self {
-            pipeline: gpu.compute_pipeline(&source, "guides"),
+            levels,
+            pipeline: pipeline(gpu, levels),
             settings: uniform("volume-guide-settings", size_of::<SettingsRow>()),
             scene: uniform("volume-guide-scene", size_of::<SceneRows>()),
             guide: uniform("volume-guide", size_of::<GuideRow>()),
@@ -164,6 +170,10 @@ impl Guides {
             self.textures = textures(gpu, size)?;
             self.size = size;
         }
+        if self.levels != tracer.knows_levels() {
+            self.levels = tracer.knows_levels();
+            self.pipeline = pipeline(gpu, self.levels);
+        }
         let eye = tracer.eye();
         let count = tracer.things().count();
         let mut places = vec![(Vec3::ZERO, Quat::IDENTITY); count];
@@ -187,7 +197,7 @@ impl Guides {
             let (place, turn) = old_places[index];
             *row = guide_thing(thing, place, turn);
         }
-        let (settings, scene, tables) = tracer.at_wavelength(gpu, encoder, MIDDLE);
+        let (settings, scene, [tables, levels]) = tracer.at_wavelength(gpu, encoder, MIDDLE);
         let settings = settings.with_size(size, jitter);
         gpu.record_write(encoder, &self.settings, &[settings]);
         gpu.record_write(encoder, &self.scene, &[scene]);
@@ -200,6 +210,7 @@ impl Guides {
         let buffers = [&self.settings, &self.scene, tables, &self.guide];
         let entries: Vec<_> = (0..)
             .zip(buffers.map(|buffer| buffer.as_entire_binding()))
+            .chain([(LEVELS, levels.as_entire_binding())])
             .chain((FIRST_TEXTURE..).zip(views.each_ref().map(wgpu::BindingResource::TextureView)))
             .map(|(binding, resource)| wgpu::BindGroupEntry { binding, resource })
             .collect();
@@ -247,6 +258,17 @@ impl Guides {
     }
 }
 
+fn pipeline(gpu: &GpuContext, levels: bool) -> wgpu::ComputePipeline {
+    let source = [
+        first_line(levels),
+        include_str!("../shaders/volume_scene.wgsl"),
+        RANDOM,
+        include_str!("../shaders/volume_matter.wgsl"),
+        include_str!("../shaders/volume_guides.wgsl"),
+    ];
+    gpu.compute_pipeline(&source.concat(), "guides")
+}
+
 fn textures(gpu: &GpuContext, size: [u32; 2]) -> Result<[wgpu::Texture; 4], GpuError> {
     gpu.require_limits(&Guides::required_limits(size[0], size[1]))?;
     Ok(FORMATS.map(|(label, format)| {
@@ -285,7 +307,8 @@ fn guide_thing(thing: &Thing, place: Vec3, turn: Quat) -> GuideThing {
         Matter::Glass { tint, depth, .. } => {
             row.absorb = tint.map(|part| -libm::logf(part.max(1e-4)) / depth.max(1e-6));
         }
-        Matter::Cloud(_) | Matter::Gas(_) | Matter::Lamp(_) => {}
+        // The shader knows the colours of painted things.
+        Matter::Painted | Matter::Cloud(_) | Matter::Gas(_) | Matter::Lamp(_) => {}
     }
     row
 }

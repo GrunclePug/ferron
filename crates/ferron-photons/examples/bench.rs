@@ -1,14 +1,16 @@
 //! How fast light in 3D settles, for each way to join paths. `make light-bench` runs it.
 //!
 //! `check` as an argument compares the plain way with the fast one instead, scene by scene, and
-//! names of scenes limit the run to those.
+//! names of scenes limit the run to those. `levels` measures water whose surface is given by numbers
+//! on a grid.
 
 use ferron_gpu::{GpuContext, Pace};
 use ferron_photons::volume::presets::PresetId;
 use ferron_photons::volume::scene::{Matter, Scene};
-use ferron_photons::volume::shape::Shape;
+use ferron_photons::volume::shape::{Shape, Wave};
 use ferron_photons::volume::tracer::{Joints, Method, TraceSettings, Tracer};
-use ferron_photons::volume::{Guides, Pacer};
+use ferron_photons::volume::{Guides, Level, LevelBuffers, Pacer};
+use glam::Vec3;
 
 const WIDTH: u32 = 480;
 const HEIGHT: u32 = 270;
@@ -125,6 +127,9 @@ fn main() -> Result<(), Failed> {
     if has("check") {
         return check(&gpu, &scenes);
     }
+    if has("levels") {
+        return levels(&gpu);
+    }
     println!("{} | {WIDTH}x{HEIGHT}", gpu.adapter_info.name);
     println!("Error after 250 ms on the GPU (milliseconds for a pass), and the milliseconds that");
     println!("`Guides` take at 1920x1080");
@@ -142,6 +147,98 @@ fn main() -> Result<(), Failed> {
             print!(" {:.3} ({time:.2}) |", error(&film, &right));
         }
         println!(" {:.2} |", guides(&gpu, id)?);
+    }
+    Ok(())
+}
+
+/// The numbers for waves, which are heights above the middle of a block that is `half` as large.
+fn swell(level: Level, waves: &[Wave], rest: f32) -> Vec<f32> {
+    let [x, y, z] = level.nodes;
+    let last = Vec3::from_array(level.nodes.map(|nodes| (nodes - 1) as f32));
+    (0..x * y * z)
+        .map(|index| {
+            let node = [index % x, index / x % y, index / x / y].map(|node| node as f32);
+            let place = (2.0 * Vec3::from_array(node) / last - 1.0) * level.half;
+            let height = waves.iter().map(|wave| {
+                let [kx, kz] = wave.number;
+                wave.height * libm::sinf(kx * place.x + kz * place.z + wave.phase)
+            });
+            place.y - rest - height.sum::<f32>()
+        })
+        .collect()
+}
+
+/// Compare the pool, whose waves the shader works out, with the same waves on grids.
+fn levels(gpu: &GpuContext) -> Result<(), Failed> {
+    const SIZE: [u32; 2] = [960, 540];
+    const PATHS: u32 = SIZE[0] * SIZE[1] / 3;
+    let preset = PresetId::Pool.build();
+    println!(
+        "{} | {} by {} pixels",
+        gpu.adapter_info.name, SIZE[0], SIZE[1]
+    );
+    println!("| nodes | ms for a pass | ms for a pass with new numbers | brightness |");
+    for across in [None, Some(65), Some(129), Some(257)] {
+        let mut scene = preset.scene.clone();
+        let mut numbers = None;
+        for thing in &mut scene.things {
+            let (Shape::Water { half, waves }, Some(across)) = (&thing.shape, across) else {
+                continue;
+            };
+            // Room for the crests.
+            let crest = 0.5 * waves.iter().map(|wave| wave.height).sum::<f32>();
+            let tall = Vec3::new(half.x, half.y + crest, half.z);
+            let step = 2.0 * half.x / (across - 1) as f32;
+            let level = Level {
+                half: tall,
+                nodes: (tall.to_array()).map(|half| (2.0 * half / step).round() as u32 + 1),
+            };
+            let distances = swell(level, waves, half.y - crest);
+            let buffer = gpu.storage_buffer("bench-distances", distances.len() as u32);
+            gpu.queue
+                .write_buffer(&buffer, 0, bytemuck::cast_slice(&distances));
+            numbers = Some((level.nodes, buffer));
+            thing.shape = Shape::Level(level);
+            thing.place.y += crest;
+        }
+        let buffers = numbers.as_ref().map(|(_, distances)| LevelBuffers {
+            distances,
+            colours: None,
+            velocities: None,
+        });
+        let mut tracer = Tracer::new(gpu, SIZE[0], SIZE[1], PATHS)?;
+        tracer.set_scene(&scene)?;
+        tracer.set_eye(preset.eye());
+        tracer.set_settings(TraceSettings {
+            bounces: preset.bounces,
+            radius: preset.radius,
+            ..Default::default()
+        });
+        let mut times = [const { Vec::new() }; 2];
+        for (new, times) in times.iter_mut().enumerate() {
+            let mut pacer = Pacer::new(gpu, 6.0);
+            for pass in 0..40 {
+                // Both start over, because later passes have less to do.
+                tracer.restart();
+                if let Some(buffers) = buffers.filter(|_| new == 1 || pass == 0) {
+                    tracer.set_levels(gpu, &[buffers])?;
+                }
+                times.push(pacer.pass(gpu, &mut tracer)?);
+            }
+        }
+        let [same, new] = times.map(fast);
+        tracer.restart();
+        let mut pacer = Pacer::new(gpu, 6.0);
+        for _ in 0..100 {
+            pacer.pass(gpu, &mut tracer)?;
+        }
+        // The Sun glitters on the crests, and a few such pixels can be brighter than all others.
+        let mut light: Vec<f32> = tracer.read(gpu)?.iter().map(|xyz| xyz[1]).collect();
+        light.sort_by(f32::total_cmp);
+        light.truncate(light.len() - light.len() / 1000);
+        let bright = light.iter().sum::<f32>() / light.len() as f32;
+        let name = numbers.map_or("exact".to_owned(), |(nodes, _)| format!("{nodes:?}"));
+        println!("| {name} | {same:.2} | {new:.2} | {bright:.4} |");
     }
     Ok(())
 }

@@ -10,7 +10,7 @@ fn follow(pixel: vec2<u32>, first: ptr<function, u32>) -> Light {
     let at = (vec2<f32>(pixel) + within) / size * 2.0 - 1.0;
     let along = normalize(settings.ahead + at.x * settings.right - at.y * settings.up);
     var walk = Walk(
-        settings.eye, along, Light(1.0), settings.solids, NOTHING, 0.0, 1.0,
+        settings.eye, along, Light(1.0), solids_at(settings.eye, settings.solids), NOTHING, 0.0, 1.0,
         0.0, 0.0, 1.0, 1.0, 0.0, false, false, false, 0u,
     );
     var total = Light(0.0);

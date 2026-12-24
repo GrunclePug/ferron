@@ -78,6 +78,11 @@ struct Settings {
     aim_gas: u32,
     // How far from the end of a path from the eye the paths from the lamps may be that it meets.
     stray: f32,
+    // Number of things whose surface is given by numbers on a grid.
+    levels: u32,
+    // What a surface gives back for one unit of red or blue in its colour, see `painted`.
+    red: Light,
+    blue: Light,
 }
 
 struct Thing {
@@ -103,10 +108,11 @@ struct Thing {
     lean: f32,
     // For gas, 1 if there is less smoke in hot gas, because it is thin.
     roughness: f32,
-    // Size of the squares.
+    // Size of the squares, or less than 0 if the colours are on a grid.
     squares: f32,
     lamp: u32,
-    // Number of cells if this is gas on a grid, or 0.
+    // Number of cells if this is gas on a grid, or 0. For numbers on a grid, `cells_y` is the first
+    // word of the colours, and `cells_z` that of the velocities.
     cells_x: u32,
     cells_y: u32,
     cells_z: u32,
@@ -148,6 +154,9 @@ struct Scene {
 @group(0) @binding(7) var<storage, read> gas_cells: array<vec4<f32>>;
 // How much of the light of the gas comes from where, see `volume_sums.wgsl`.
 @group(0) @binding(8) var<storage, read> gas_sums: array<vec2<f32>>;
+// Surfaces that numbers on a grid describe, see `volume/level.rs`. The program puts `const LEVELS` in
+// front of this, because these take time even in scenes that have none.
+@group(0) @binding(12) var<storage, read> levels: array<u32>;
 
 const BALL = 0u;
 const CUT = 1u;
@@ -156,6 +165,7 @@ const WATER = 3u;
 const SHEET = 4u;
 const DISC = 5u;
 const TILED = 6u;
+const LEVEL = 7u;
 
 const MATTE = 0u;
 const METAL = 1u;
@@ -368,6 +378,276 @@ fn tile(direction: vec3<f32>, rows: f32) -> vec3<f32> {
     return vec3(sin(angle) * cos(turn), cos(angle), sin(angle) * sin(turn));
 }
 
+// Numbers on a grid: about the distance from a surface, below zero inside. `size` holds half the size
+// of the block and the time since the picture before, `first` the first word, and `count` the nodes
+// along each side in 10 bits each, or 0 if there are no numbers yet.
+struct Grid {
+    nodes: vec3<u32>,
+    // Words of the blocks of 8 by 8 by 8 cells: one that says whether the surface goes through a
+    // block, then a bit for each cell. The distances come after these.
+    blocks: vec3<u32>,
+    first: u32,
+    distances: u32,
+    // Nodes for each metre.
+    scale: vec3<f32>,
+}
+
+fn grid_of(thing: u32) -> Grid {
+    let packed = scene.things[thing].count;
+    let nodes = vec3(packed, packed >> 10u, packed >> 20u) & vec3(1023u);
+    let blocks = (nodes + 6u) / 8u;
+    let first = scene.things[thing].first;
+    return Grid(
+        nodes,
+        blocks,
+        first,
+        first + 17u * blocks.x * blocks.y * blocks.z,
+        0.5 * vec3<f32>(nodes - 1u) / scene.things[thing].size.xyz,
+    );
+}
+
+// The numbers at the corners of a cell: along x, then y, with the lower z in the first four.
+struct Corner {
+    low: vec4<f32>,
+    high: vec4<f32>,
+}
+
+fn corners_at(grid: Grid, cell: vec3<u32>) -> Corner {
+    let y = grid.nodes.x;
+    let z = y * grid.nodes.y;
+    let i = grid.distances + cell.x + y * cell.y + z * cell.z;
+    return Corner(
+        bitcast<vec4<f32>>(vec4(levels[i], levels[i + 1u], levels[i + y], levels[i + y + 1u])),
+        bitcast<vec4<f32>>(vec4(levels[i + z], levels[i + z + 1u], levels[i + z + y], levels[i + z + y + 1u])),
+    );
+}
+
+// The number at a place that is given in nodes.
+fn level_at(grid: Grid, place: vec3<f32>) -> f32 {
+    let cell = min(vec3<u32>(place), grid.nodes - 2u);
+    let part = place - vec3<f32>(cell);
+    let corners = corners_at(grid, cell);
+    let square = mix(corners.low, corners.high, part.z);
+    let line = mix(square.xy, square.zw, part.y);
+    return mix(line.x, line.y, part.x);
+}
+
+// Where a place in the space of a thing is on its grid, in nodes.
+fn node_at(grid: Grid, thing: u32, place: vec3<f32>) -> vec3<f32> {
+    let at = (place + scene.things[thing].size.xyz) * grid.scale;
+    return clamp(at, vec3(0.0), vec3<f32>(grid.nodes - 1u));
+}
+
+// The number between the corners of a cell along a ray: x + y t + z t² + w t³. The ray starts at
+// `a`, in parts of the cell, and has gone `b` at t = 1.
+fn along_ray(corners: Corner, a: vec3<f32>, b: vec3<f32>) -> vec4<f32> {
+    let low = corners.low;
+    let high = corners.high;
+    // The factors of x, y and z, then of xy, yz and zx, then of xyz.
+    let one = vec3(low.y, low.z, high.x) - low.x;
+    let two = vec3(low.w - low.y - low.z, high.z - low.z - high.x, high.y - low.y - high.x) + low.x;
+    let three = high.w - low.w - high.z - high.y + low.y + low.z + high.x - low.x;
+    let aa = a * a.yzx;
+    let bb = b * b.yzx;
+    return vec4(
+        low.x + dot(one, a) + dot(two, aa) + three * aa.x * a.z,
+        dot(one, b) + dot(two, a * b.yzx + b * a.yzx) + three * dot(aa, b.zxy),
+        dot(two, bb) + three * dot(bb, a.zxy),
+        three * bb.x * b.z,
+    );
+}
+
+fn cubic(k: vec4<f32>, t: f32) -> f32 {
+    return k.x + t * (k.y + t * (k.z + t * k.w));
+}
+
+// The first t from 0 to 1 where the cubic falls below zero, or 2 if there is none. Until it has been
+// above `touch` once, which `clear` says, it has to fall below `-touch`.
+fn first_below(k: vec4<f32>, touch: f32, clear: ptr<function, bool>) -> f32 {
+    // Between the places where it turns, it only rises or only falls.
+    var stops = vec2(1.0);
+    let square = k.z * k.z - 3.0 * k.w * k.y;
+    if square > 0.0 {
+        let q = -(k.z + select(-1.0, 1.0, k.z >= 0.0) * sqrt(square));
+        let turns = vec2(q / (3.0 * k.w), k.y / q);
+        // This also drops what isn't a number.
+        let within = select(vec2(1.0), turns, (turns > vec2(0.0)) & (turns < vec2(1.0)));
+        stops = vec2(min(within.x, within.y), max(within.x, within.y));
+    }
+    let ends = vec4(0.0, stops, 1.0);
+    var low = 0.0;
+    var above = k.x;
+    for (var i = 0u; i < 4u; i++) {
+        let end = ends[i];
+        let there = cubic(k, end);
+        let bound = select(-touch, 0.0, *clear);
+        if there < bound {
+            // The Illinois method.
+            var high = end;
+            var over = max(above - bound, 0.0);
+            var under = there - bound;
+            var side = 0;
+            for (var j = 0u; j < 6u && high > low; j++) {
+                let t = low + (high - low) * over / (over - under);
+                let here = cubic(k, t) - bound;
+                if here < 0.0 {
+                    high = t;
+                    under = here;
+                    over *= select(1.0, 0.5, side < 0);
+                    side = -1;
+                } else {
+                    low = t;
+                    over = here;
+                    under *= select(1.0, 0.5, side > 0);
+                    side = 1;
+                }
+            }
+            // Only one end may have come close, so ask the line between the two.
+            over = max(cubic(k, low) - bound, 0.0);
+            under = min(cubic(k, high) - bound, -1e-30);
+            return low + (high - low) * over / (over - under);
+        }
+        *clear |= there > touch;
+        low = end;
+        above = there;
+    }
+    return 2.0;
+}
+
+// The normal is 0 where it is that of the surface, not of a side of the block, because
+// `level_normal` takes long and few crossings need it.
+fn cross_level(thing: u32, start: vec3<f32>, along: vec3<f32>, inside: bool, limit: f32) -> Crossing {
+    if !LEVELS || scene.things[thing].count == 0u {
+        return MISS;
+    }
+    let grid = grid_of(thing);
+    let half = scene.things[thing].size.xyz;
+    // Rounding puts the start of a ray that leaves the surface on either side of it.
+    let touch = 0.02 / max(grid.scale.x, max(grid.scale.y, grid.scale.z));
+    var begin = Crossing(0.0, vec3(0.0));
+    var enters = false;
+    if !inside {
+        // From a little behind the start, which can be on a side of the block.
+        let side = cross_block(half, start - touch * along, along, false);
+        enters = side.at < FAR;
+        if enters {
+            begin = Crossing(max(side.at - touch, 0.0), side.normal);
+        }
+        if begin.at >= limit || !(enters || all(abs(start) <= half)) {
+            return MISS;
+        }
+    }
+    let end = cross_block(half, start + begin.at * along, along, true);
+    let end_at = begin.at + end.at;
+    if !inside && end.at < touch {
+        // It leaves the block, or cuts off an edge.
+        return MISS;
+    }
+    let stop = min(end_at, limit);
+
+    let origin = (start + half) * grid.scale;
+    let way = along * grid.scale;
+    let safe = select(way, vec3(1e-9), abs(way) < vec3(1e-9));
+    let forward = safe > vec3(0.0);
+    let last = vec3<i32>(grid.nodes) - 2;
+    // Above zero on the side of the surface where the ray is.
+    let own = select(1.0, -1.0, inside);
+    var at = begin.at;
+    let entry = clamp(origin + at * way, vec3(0.0), vec3<f32>(last + 1));
+    var clear = false;
+    var cell = min(vec3<i32>(entry), last);
+    for (var i = 0u; i < 4096u && work_left > 0; i++) {
+        let block = cell >> vec3(3u);
+        let number = u32(block.x) + grid.blocks.x * (u32(block.y) + grid.blocks.y * u32(block.z));
+        // Without a surface in the whole block, go to its end.
+        let skips = clear && levels[grid.first + number] == 0u;
+        let low = select(cell, block * 8, skips);
+        let size = select(1, 8, skips);
+        let ends = (vec3<f32>(select(low, low + size, forward)) - origin) / safe;
+        let axis = select(select(2u, 1u, ends.y <= ends.z), 0u, ends.x <= ends.y && ends.x <= ends.z);
+        let to = clamp(ends[axis], at, end_at);
+        if skips {
+            cell = clamp(vec3<i32>(floor(origin + to * way)), low, min(low + 7, last));
+        } else {
+            let within = vec3<u32>(cell & vec3(7));
+            let word = grid.blocks.x * grid.blocks.y * grid.blocks.z + 16u * number + 2u * within.z + within.y / 4u;
+            let bit = (levels[grid.first + word] >> (8u * (within.y % 4u) + within.x)) & 1u;
+            if bit == 1u || !clear {
+                let corners = corners_at(grid, vec3<u32>(cell));
+                let k = own * along_ray(corners, origin + at * way - vec3<f32>(cell), (to - at) * way);
+                if i == 0u && enters && k.x < -touch {
+                    // The side of the block cuts through the matter.
+                    return begin;
+                }
+                let part = first_below(k, touch, &clear);
+                if part <= 1.0 {
+                    return Crossing(at + part * (to - at), vec3(0.0));
+                }
+            }
+        }
+        at = to;
+        cell[axis] = select(low[axis] - 1, low[axis] + size, forward[axis]);
+        if at >= stop || cell[axis] < 0 || cell[axis] > last[axis] {
+            break;
+        }
+        // A cell is less work than a surface.
+        if (i & 7u) == 7u {
+            work_left--;
+        }
+    }
+    if inside {
+        return Crossing(end_at, end.normal);
+    }
+    return MISS;
+}
+
+// The direction in which the numbers grow fastest, from differences over two cells.
+fn level_normal(thing: u32, place: vec3<f32>, along: vec3<f32>, inside: bool) -> vec3<f32> {
+    let grid = grid_of(thing);
+    let at = node_at(grid, thing, place);
+    let last = vec3<f32>(grid.nodes - 1u);
+    var slope = vec3(0.0);
+    for (var axis = 0u; axis < 3u; axis++) {
+        var low = at;
+        var high = at;
+        low[axis] = max(at[axis] - 1.0, 0.0);
+        high[axis] = min(at[axis] + 1.0, last[axis]);
+        slope[axis] = (level_at(grid, high) - level_at(grid, low)) / (high[axis] - low[axis]);
+    }
+    slope *= grid.scale;
+    let length = length(slope);
+    let normal = select(vec3(0.0, 1.0, 0.0), slope / length, length > 0.0);
+    // A ray that just touches the surface can be on the wrong side of a blended normal.
+    let side = select(-1.0, 1.0, inside);
+    let short = 1e-3 - side * dot(normal, along);
+    if short > 0.0 {
+        return normalize(normal + side * short * along);
+    }
+    return normal;
+}
+
+// The solids that a place is in, with those that aren't given by numbers.
+fn solids_at(place: vec3<f32>, others: u32) -> u32 {
+    var solids = others;
+    if !LEVELS || settings.levels == 0u {
+        return solids;
+    }
+    for (var i = 0u; i < min(settings.things, 32u); i++) {
+        let clear = scene.things[i].matter == GLASS || scene.things[i].matter == CLOUD;
+        if scene.things[i].shape != LEVEL || scene.things[i].count == 0u || !clear {
+            continue;
+        }
+        let local = turned_back(scene.things[i].turn, place - scene.things[i].place);
+        if all(abs(local) < scene.things[i].size.xyz) {
+            let grid = grid_of(i);
+            if level_at(grid, node_at(grid, i, local)) < 0.0 {
+                solids |= 1u << i;
+            }
+        }
+    }
+    return solids;
+}
+
 // Where a ray in the space of a thing crosses it.
 fn cross_shape(index: u32, start: vec3<f32>, along: vec3<f32>, inside: bool, limit: f32) -> Crossing {
     let size = scene.things[index].size;
@@ -392,6 +672,9 @@ fn cross_shape(index: u32, start: vec3<f32>, along: vec3<f32>, inside: bool, lim
                 hit.normal = tile(hit.normal, size.y);
             }
             return hit;
+        }
+        case LEVEL: {
+            return cross_level(index, start, along, inside, limit);
         }
         default: {
             let at = -start.z / along.z;
@@ -429,7 +712,7 @@ fn nearest(start: vec3<f32>, along: vec3<f32>, limit: f32, solids: u32, last: u3
         var skipped = 0.0;
         if !inside {
             // A ray that leaves a ball, a gem or a flat thing doesn't meet it again.
-            if i == last && shape != TURNED && shape != WATER {
+            if i == last && shape != TURNED && shape != WATER && shape != LEVEL {
                 continue;
             }
             let middle = -dot(offset, along);
@@ -463,7 +746,14 @@ fn nearest(start: vec3<f32>, along: vec3<f32>, limit: f32, solids: u32, last: u3
         }
     }
     if best.thing != NOTHING {
-        best.normal = turned(scene.things[best.thing].turn, best.normal);
+        let thing = best.thing;
+        let turn = scene.things[thing].turn;
+        if LEVELS && scene.things[thing].shape == LEVEL && all(best.normal == vec3(0.0)) {
+            let place = turned_back(turn, start - scene.things[thing].place + best.at * along);
+            let inside = thing < 32u && ((solids >> (thing & 31u)) & 1u) == 1u;
+            best.normal = level_normal(thing, place, turned_back(turn, along), inside);
+        }
+        best.normal = turned(turn, best.normal);
     }
     return best;
 }
