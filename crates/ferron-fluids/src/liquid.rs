@@ -33,6 +33,8 @@
 
 mod fill;
 mod kernel;
+#[cfg(test)]
+mod reference;
 mod settings;
 mod simulation;
 mod solid;

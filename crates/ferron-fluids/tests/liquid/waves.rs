@@ -63,7 +63,13 @@ fn water_sloshes_at_the_right_pace() {
 #[test]
 #[ignore = "makes a table for docs/design.md"]
 fn table_of_sloshing() {
-    for (spacing, step) in [(0.05, 1.0), (0.025, 1.0), (0.025, 0.5), (0.0125, 1.0)] {
+    for (spacing, step) in [
+        (0.05, 1.0),
+        (0.025, 1.0),
+        (0.025, 0.5),
+        (0.025, 2.0),
+        (0.0125, 1.0),
+    ] {
         slosh(spacing, step);
     }
 }
@@ -186,6 +192,7 @@ fn a_dam_breaks_like_in_the_experiment() {
 fn table_of_dam_breaks() {
     for across in [8, 16, 32] {
         dam_break(across, DEFAULT, 1.0);
+        dam_break(across, DEFAULT, 2.0);
     }
     for rounds in [3, 10, 30] {
         dam_break(16, Pressure::PositionBased { rounds }, 1.0);

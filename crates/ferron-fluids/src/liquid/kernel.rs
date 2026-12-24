@@ -89,7 +89,7 @@ pub fn friction<D: Dim>() -> f64 {
 
 /// How much a particle counts for surface tension, for a distance as a fraction of the reach. It
 /// hardly changes for close ones, so that the liquid doesn't gain anything by clumping.
-fn hold(q: f64) -> f64 {
+pub fn hold(q: f64) -> f64 {
     let far = libm::pow(q, 5.0);
     2.0 / 35.0 - far / 5.0 + far * q * q / 7.0
 }
@@ -157,7 +157,7 @@ impl Skin {
 }
 
 /// How fast [`weight`] changes with `q`.
-fn weight_slope(q: f64) -> f64 {
+pub fn weight_slope(q: f64) -> f64 {
     if q < 0.5 {
         18.0 * q * q - 12.0 * q
     } else {
