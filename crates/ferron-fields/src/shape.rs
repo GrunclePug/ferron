@@ -187,9 +187,9 @@ mod tests {
         ] {
             assert!(shape.contains(inside.into()), "{shape:?} {inside:?}");
             assert!(!shape.contains(outside.into()), "{shape:?} {outside:?}");
-            for axis in 0..2 {
+            for (axis, place) in inside.iter().enumerate() {
                 let [from, to] = shape.reach(axis);
-                assert!((from..=to).contains(&inside[axis]), "{shape:?} {axis}");
+                assert!((from..=to).contains(place), "{shape:?} {axis}");
             }
         }
     }

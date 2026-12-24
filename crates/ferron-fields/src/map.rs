@@ -4,8 +4,8 @@ use ferron_core::Dim;
 
 use crate::Shape;
 
-/// Points for each axis of a cell that decide how much of it a shape covers.
-const SAMPLES: u32 = 4;
+/// Points for each axis of a cell that decide how much of it a shape covers, in 2D and in 3D.
+const SAMPLES: [u32; 2] = [8, 5];
 
 /// Shares of the second material in a cell go up to this.
 const WHOLE: u32 = 255;
@@ -77,6 +77,13 @@ impl<D: Dim> Map<D> {
             .then(|| D::per_axis(|axis| at[axis] as u32))
     }
 
+    /// The index of the cell that is nearest to `place`.
+    pub(crate) fn nearest(&self, place: D::Vec) -> u32 {
+        // Casts of floats stop at the ends of the range.
+        let at = D::per_axis(|axis| ((place[axis] / self.spacing) as u32).min(self.size[axis] - 1));
+        self.index(at) as u32
+    }
+
     /// The middle of a cell.
     pub fn centre(&self, at: D::PerAxis<u32>) -> D::Vec {
         D::vec(|axis| (at[axis] as f32 + 0.5) * self.spacing)
@@ -103,23 +110,30 @@ impl<D: Dim> Map<D> {
                 return;
             }
         }
-        let part = |at: D::PerAxis<u32>, parts: u32, number: u32| {
+        // Whether a point is inside, from how far into the cell it is along each axis.
+        let inside = |at: D::PerAxis<u32>, seat: &dyn Fn(u32) -> f32| {
             shape.contains(D::vec(|axis| {
-                let i = number / parts.pow(axis as u32) % parts;
-                (at[axis] as f32 + (i as f32 + 0.5) / parts as f32) * spacing
+                (at[axis] as f32 + seat(axis as u32)) * spacing
             }))
         };
         let axes = D::AXES as u32;
+        let samples = SAMPLES[D::AXES - 2];
+        let count = samples.pow(axes);
         let mut at = from;
         loop {
-            // The middle and points near the corners tell most cells apart.
-            let first = part(at, 1, 0);
-            let same = (0..2_u32.pow(axes)).all(|number| part(at, 2, number) == first);
+            // The middle and the corners tell most cells apart.
+            let first = inside(at, &|_| 0.5);
+            let same = (0..2_u32.pow(axes))
+                .all(|corner| inside(at, &|axis| (corner >> axis & 1) as f32) == first);
             let index = self.index(at);
             if !same {
-                let count = SAMPLES.pow(axes);
-                let inside = (0..count).filter(|&n| part(at, SAMPLES, n)).count() as u32;
-                self.cells[index] = mixed(self.cells[index], material, inside * WHOLE / count);
+                let covered = (0..count).filter(|point| {
+                    inside(at, &|axis| {
+                        ((point / samples.pow(axis) % samples) as f32 + 0.5) / samples as f32
+                    })
+                });
+                let share = covered.count() as u32 * WHOLE / count;
+                self.cells[index] = mixed(self.cells[index], material, share);
             } else if first {
                 self.cells[index] = u32::from(material);
             }

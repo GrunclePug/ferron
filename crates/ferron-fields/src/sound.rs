@@ -4,6 +4,7 @@ use ferron_core::Dim;
 use ferron_gpu::GpuContext;
 
 use crate::error::{check, check_positive};
+use crate::gauge::{Gate, Meter};
 use crate::lattice::{Kind, Lattice, Rules, check_edges, layers};
 use crate::source::{Beam, Ground, unit, wide};
 use crate::{Edge, FieldError, Layer, Map, Signal, Stencil, Weights};
@@ -123,10 +124,7 @@ impl<D: Dim> SoundSettings<D> {
                 part("the absorption of an edge", absorption)?;
             }
         }
-        if let Stencil::Wide { shortest } = self.stencil {
-            let ok = (2.0..=1e3).contains(&shortest);
-            check("the shortest wave", shortest, ok, "at least 2 cells")?;
-        }
+        self.stencil.check()?;
         check_positive("the time step", self.time_step)?;
         let count = self.media.len();
         let ok = (1..=256).contains(&count) && self.speeds().next().is_some();
@@ -144,8 +142,7 @@ impl<D: Dim> SoundSettings<D> {
                 longest: f64::from(longest),
             });
         }
-        let reach = Weights::fitted(self.stencil, &[], D::AXES).reach();
-        check_edges(map, &self.edges, self.layer, reach)
+        check_edges(map, &self.edges, self.layer, self.stencil.reach())
     }
 
     fn rules(&self, map: &Map<D>) -> Rules {
@@ -371,14 +368,7 @@ impl<D: Dim> Sound<D> {
     pub fn set_microphones(&mut self, gpu: &GpuContext, places: &[D::Vec], samples: u32) {
         let ears: Vec<u32> = places
             .iter()
-            .map(|place| {
-                let inside = D::vec(|axis| {
-                    let last = self.map.upper()[axis] - 0.5 * self.map.spacing();
-                    place[axis].clamp(0.0, last)
-                });
-                let cell = self.map.cell_at(inside);
-                cell.map_or(0, |cell| self.map.index(cell) as u32)
-            })
+            .map(|place| self.map.nearest(*place))
             .collect();
         self.lattice.set_ears(gpu, &ears, samples);
     }
@@ -387,6 +377,34 @@ impl<D: Dim> Sound<D> {
     /// `s`, counted from 1, is at row `(s - 1) % samples`.
     pub fn heard(&self) -> &wgpu::Buffer {
         self.lattice.heard()
+    }
+
+    /// Measure how much energy goes through some gates in each unit of time, and keep the last
+    /// `samples` steps. See [`Sound::flows`].
+    pub fn set_meters(&mut self, gpu: &GpuContext, gates: &[Gate<D>], samples: u32) {
+        let area = libm::powf(self.map.spacing(), D::AXES as f32 - 1.0);
+        let meters: Vec<Meter> = gates
+            .iter()
+            .map(|gate| gate.meter(&self.map, area))
+            .collect();
+        self.lattice.set_meters(gpu, &meters, samples);
+    }
+
+    /// What the meters say, in rows as in [`Sound::heard`].
+    pub fn flows(&self) -> &wgpu::Buffer {
+        self.lattice.flows()
+    }
+
+    /// Keep the mean square of the pressure in every cell, over about this much time. Until that
+    /// has passed it is the mean since now. Without a time, stop.
+    pub fn set_average(&mut self, gpu: &GpuContext, time: Option<f32>) {
+        let steps = time.map(|time| (time / self.settings.time_step).max(1.0));
+        self.lattice.set_average(gpu, steps);
+    }
+
+    /// The mean square of the pressure: one `f32` for each cell.
+    pub fn average(&self) -> &wgpu::Buffer {
+        self.lattice.average()
     }
 
     /// Push the air in a round patch, by `pressure` in its middle, before the next step.
@@ -447,7 +465,6 @@ impl<D: Dim> Sound<D> {
 
     /// Wait for the energy.
     pub fn energy(&self, gpu: &GpuContext) -> Result<f64, FieldError> {
-        let totals = self.lattice.read_totals(gpu)?;
-        Ok(self.energy_from(totals.map(|x| x as f32)))
+        Ok(self.energy_from(self.lattice.read_totals(gpu)?))
     }
 }

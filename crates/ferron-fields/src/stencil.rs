@@ -7,6 +7,9 @@
 
 use std::f64::consts::{PI, TAU};
 
+use crate::FieldError;
+use crate::error::check;
+
 /// Most values on each side.
 pub(crate) const MOST: usize = 4;
 
@@ -27,6 +30,24 @@ pub enum Stencil {
 impl Default for Stencil {
     fn default() -> Self {
         Self::Wide { shortest: 4.0 }
+    }
+}
+
+impl Stencil {
+    pub(crate) fn check(self) -> Result<(), FieldError> {
+        let Self::Wide { shortest } = self else {
+            return Ok(());
+        };
+        let ok = (2.0..=1e3).contains(&shortest);
+        check("the shortest wave", shortest, ok, "at least 2 cells")
+    }
+
+    /// How many values it takes on each side.
+    pub(crate) fn reach(self) -> usize {
+        match self {
+            Self::Simple => 1,
+            Self::Wide { .. } => MOST,
+        }
     }
 }
 

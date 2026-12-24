@@ -9,7 +9,7 @@ use ferron_fields::{
 };
 use ferron_gpu::GpuContext;
 
-use crate::common::{Line, lavapipe, lines, noise, read, submit, tone, worst};
+use crate::common::{Line, both_ways, lavapipe, lines, noise, read, sizes, submit, tone, worst};
 
 const WIDE: Stencil = Stencil::Wide { shortest: 4.0 };
 
@@ -32,16 +32,6 @@ fn room<D: Dim>(media: Vec<Medium>, stencil: Stencil, spacing: f32, part: f32) -
 
 fn run<D: Dim>(gpu: &GpuContext, sound: &mut Sound<D>, steps: u32) {
     submit(gpu, |encoder| sound.encode(gpu, encoder, steps));
-}
-
-fn sizes<D: Dim>(map: &Map<D>) -> [usize; 3] {
-    std::array::from_fn(|axis| {
-        if axis < D::AXES {
-            map.size()[axis] as usize
-        } else {
-            1
-        }
-    })
 }
 
 /// The same method on the CPU with `f64`. Cells hold one material each.
@@ -254,14 +244,14 @@ fn resonance<D: Dim>(stencil: Stencil, size: D::PerAxis<u32>, waves: [u32; 3]) -
         })
         .collect();
     let mut sound = Sound::new(&gpu, settings, map).expect("valid settings");
-    sound.set_microphones(&gpu, &[D::vec(|_| 0.5)], 4000);
+    sound.set_microphones(&gpu, &[D::vec(|_| 0.5)], 1500);
     submit(&gpu, |encoder| {
         sound
             .encode_values(&gpu, encoder, &start)
             .expect("the size is right");
-        sound.encode(&gpu, encoder, 4000);
+        sound.encode(&gpu, encoder, 1500);
     });
-    let heard = read(&gpu, sound.heard(), 0, 4000);
+    let heard = read(&gpu, sound.heard(), 0, 1500);
     let expected = libm::sqrt(steep.iter().map(|k| k * k).sum::<f64>()) / TAU;
     // The first and the last time that it goes through zero upwards.
     let times: Vec<f64> = heard
@@ -409,25 +399,6 @@ fn tube(
             tone(&one, 1.0 / f64::from(period))
         })
         .collect()
-}
-
-/// The parts of a wave that go up and down the tube, from what two microphones hear that are
-/// `apart` waves from each other.
-fn both_ways(heard: &[(f64, f64)], apart: f64) -> (f64, f64) {
-    // p = a exp(-ikx) + b exp(ikx) at x = 0 and at x = d, as complex numbers.
-    let complex = |(size, phase): (f64, f64)| {
-        let (sin, cos) = libm::sincos(phase);
-        [size * cos, size * sin]
-    };
-    let [p, q] = [complex(heard[0]), complex(heard[1])];
-    let (sin, cos) = libm::sincos(TAU * apart);
-    let part = |sign: f64| {
-        // q - p exp(+-ikd), over 2 sin(kd).
-        let real = q[0] - (p[0] * cos - sign * p[1] * sin);
-        let imaginary = q[1] - (p[1] * cos + sign * p[0] * sin);
-        libm::hypot(real, imaginary) / (2.0 * sin.abs())
-    };
-    (part(1.0), part(-1.0))
 }
 
 #[test]

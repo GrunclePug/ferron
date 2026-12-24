@@ -122,3 +122,25 @@ fn stretched(slope: f32, id: vec3<u32>, axis: u32, slot: u32, side: u32) -> f32 
     memory[i] = kept;
     return layer.z * slope + kept;
 }
+
+// What values in the middles of cells are on the lower face of a cell, far from walls.
+fn on_face(first: u32, id: vec3<u32>, axis: u32) -> f32 {
+    const WEIGHTS = array<f32, 4>(1225.0 / 2048.0, -245.0 / 2048.0, 49.0 / 2048.0, -5.0 / 2048.0);
+    let size = lattice.size[axis];
+    var sum = 0.0;
+    for (var j = 0u; j < 4u; j++) {
+        var above = id;
+        var below = id;
+        above[axis] = id[axis] + j;
+        below[axis] = id[axis] + size - j - 1u;
+        if wraps(axis) {
+            above[axis] %= size;
+            below[axis] %= size;
+        } else {
+            above[axis] = min(above[axis], size - 1u);
+            below[axis] = max(below[axis], size) - size;
+        }
+        sum += WEIGHTS[j] * (waves[first + index(above)] + waves[first + index(below)]);
+    }
+    return sum;
+}
