@@ -85,9 +85,17 @@ enum Pass {
     Drive,
     Feel,
     Adopt,
+    Cling,
+    Answer,
+    HoldBack,
+    Give,
+    Lend,
     Thicken,
     SetOut,
     JudgeStart,
+    HoldCourse,
+    GiveCourse,
+    ShoveCourse,
     Apply,
     Weigh,
     JudgeWay,
@@ -121,7 +129,7 @@ enum Per {
 }
 
 impl Pass {
-    const ALL: [Self; 51] = [
+    const ALL: [Self; 59] = [
         Self::Queue,
         Self::Pour,
         Self::Foresee,
@@ -149,9 +157,17 @@ impl Pass {
         Self::Drive,
         Self::Feel,
         Self::Adopt,
+        Self::Cling,
+        Self::Answer,
+        Self::HoldBack,
+        Self::Give,
+        Self::Lend,
         Self::Thicken,
         Self::SetOut,
         Self::JudgeStart,
+        Self::HoldCourse,
+        Self::GiveCourse,
+        Self::ShoveCourse,
         Self::Apply,
         Self::Weigh,
         Self::JudgeWay,
@@ -184,7 +200,7 @@ impl Pass {
             Self::Pour => ("pour", &[1, 2, 3, 4, 5, 33, 34], Particle),
             Self::Foresee => ("foresee", &[1, 27, 36, 37], Step),
             Self::Place => ("place", &[1, 25, 26, 27, 28], Sample),
-            Self::Arrange => ("arrange", &[1, 18, 19, 25, 26, 27, 29], Sample),
+            Self::Arrange => ("arrange", &[1, 18, 19, 25, 26, 27, 29, 39], Sample),
             Self::Gather => ("gather", &[1, 2, 3, 4, 5, 6, 8, 9, 10], Particle),
             Self::Look => ("look", &[0, 1, 7, 8, 11, 12, 13, 18, 19, 20], Particle),
             Self::Fit => ("fit", &[0, 1, 8, 9, 11, 13, 18, 19, 35], Particle),
@@ -194,7 +210,14 @@ impl Pass {
             Self::Brace => ("brace", &[0, 1, 8, 11, 13, 18, 26, 29, 37], Particle),
             Self::Tug => ("tug", &[0, 1, 7, 8, 14, 17, 18, 29, 30, 38], Sample),
             Self::Heave => ("heave", &[17, 25, 26, 27, 31, 37, 38], Solid),
-            Self::Shove => ("shove", &[1, 17, 18, 26, 29, 37, 39], Sample),
+            Self::Cling => ("cling", &[0, 1, 7, 8, 18, 19, 26, 29, 37, 40], Sample),
+            Self::Answer => ("answer", &[25, 26, 27, 31, 37, 40, 41], Solid),
+            Self::HoldBack => ("hold_back", &[0, 1, 7, 8, 9, 18, 19, 29, 38, 40], Sample),
+            Self::Give => ("give", &[25, 26, 27, 31, 37, 38, 41], Solid),
+            Self::Lend => ("lend", &[1, 19, 39], Sample),
+            Self::HoldCourse => ("hold_course", &[0, 1, 7, 8, 17, 18, 19, 22, 29, 38], Sample),
+            Self::GiveCourse => ("give_course", &[17, 25, 26, 27, 31, 37, 38, 41], Solid),
+            Self::Shove | Self::ShoveCourse => ("shove", &[1, 17, 18, 26, 29, 37, 39], Sample),
             Self::Carry => ("carry", &[0, 1, 8, 11, 13, 15, 17, 18, 39], Particle),
             Self::TugLast => ("tug_last", &[0, 1, 7, 8, 14, 18, 29, 30, 38], Sample),
             Self::HeaveLast => ("heave_last", &[25, 26, 27, 31, 37, 38], Solid),
@@ -214,7 +237,7 @@ impl Pass {
             Self::Thicken => ("thicken", &[0, 1, 8, 9, 11, 13, 18, 19, 21, 24], Particle),
             Self::SetOut => ("set_out", &[1, 9, 16, 21, 22, 24], Particle),
             Self::JudgeStart => ("judge_start", &[1, 16, 17], Step),
-            Self::Apply => ("apply", &[0, 1, 8, 11, 13, 17, 18, 19, 22, 23], Particle),
+            Self::Apply => ("apply", &[0, 1, 8, 11, 13, 17, 18, 22, 23, 39], Particle),
             Self::Weigh => ("weigh", &[1, 16, 17, 22, 23], Particle),
             Self::JudgeWay => ("judge_way", &[1, 16, 17], Step),
             Self::Follow => ("follow", &[1, 9, 16, 17, 21, 22, 23, 24], Particle),
@@ -247,6 +270,9 @@ impl Pass {
             | Self::CorrectRate
             | Self::JudgeRate => 0,
             Self::JudgeStart
+            | Self::HoldCourse
+            | Self::GiveCourse
+            | Self::ShoveCourse
             | Self::Apply
             | Self::Weigh
             | Self::JudgeWay
@@ -453,6 +479,7 @@ impl<D: Dim> Liquid<D> {
             include_str!("shaders/implicit.wgsl"),
             include_str!("shaders/solids.wgsl"),
             include_str!("shaders/free.wgsl"),
+            include_str!("shaders/cling.wgsl"),
             include_str!("shaders/taps.wgsl"),
         ]
         .concat();
@@ -580,6 +607,7 @@ impl<D: Dim> Liquid<D> {
     pub fn encode(&mut self, gpu: &GpuContext, encoder: &mut wgpu::CommandEncoder, steps: u32) {
         let uniform = Uniform::new(&self.settings, self.count, self.solids.samples)
             .with_relaxation(RELAXATION)
+            .with_thick(self.thick())
             .with_parking(
                 Parking::top(&self.settings),
                 Parking::new(&self.settings, self.count).rows,
@@ -600,6 +628,12 @@ impl<D: Dim> Liquid<D> {
         }
     }
 
+    /// Whether to solve for viscosity. It pushes light solids much further than the liquid itself.
+    fn thick(&self) -> bool {
+        let most = if self.solids.float { 0.005 } else { 0.05 };
+        self.settings.thicker_than(most)
+    }
+
     fn encode_step(&mut self, gpu: &GpuContext, encoder: &mut wgpu::CommandEncoder) {
         let implicit = matches!(self.settings.pressure, Pressure::PositionBased { .. });
         self.encode_taps(gpu, encoder);
@@ -613,7 +647,8 @@ impl<D: Dim> Liquid<D> {
         self.grid.encode(gpu, encoder, self.buffers.get(2, 0));
 
         let mut passes = vec![Pass::Gather, Pass::Look];
-        let explicit = !self.settings.thick();
+        let float = self.solids.float;
+        let explicit = !self.thick();
         let forces = |passes: &mut Vec<Pass>| {
             if self.settings.settling > 0.0 || self.settings.pulls() {
                 passes.push(Pass::Fit);
@@ -623,8 +658,17 @@ impl<D: Dim> Liquid<D> {
                 passes.extend([Pass::Feel, Pass::Adopt]);
                 return;
             }
-            passes.extend([Pass::Adopt, Pass::Thicken, Pass::SetOut, Pass::JudgeStart]);
+            passes.push(Pass::Adopt);
+            let give_in = [Pass::HoldBack, Pass::Give, Pass::ShoveLast, Pass::Lend];
+            if float {
+                passes.extend([Pass::Cling, Pass::Answer]);
+                passes.extend(give_in);
+            }
+            passes.extend([Pass::Thicken, Pass::SetOut, Pass::JudgeStart]);
             for _ in 0..MAX_THICK_ROUNDS {
+                if float {
+                    passes.extend([Pass::HoldCourse, Pass::GiveCourse, Pass::ShoveCourse]);
+                }
                 passes.extend([
                     Pass::Apply,
                     Pass::Weigh,
@@ -634,11 +678,17 @@ impl<D: Dim> Liquid<D> {
                     Pass::Turn,
                 ]);
             }
+            if float {
+                passes.push(Pass::Arrange);
+                passes.extend(give_in);
+            }
             passes.push(Pass::Feel);
+            if float {
+                passes.push(Pass::Arrange);
+            }
         };
         match self.settings.pressure {
             Pressure::DivergenceFree { most, .. } => {
-                let float = self.solids.float;
                 forces(&mut passes);
                 passes.push(Pass::AimRate);
                 if float {
@@ -1083,6 +1133,8 @@ fn buffers<D: Dim>(
         Some(empty("heaves", words(size_of::<Freedom>()))),
         Some(empty("thrust", walls * 4)),
         Some(empty("wall-push", walls * 4)),
+        Some(empty("clings", walls * 8)),
+        Some(empty("answers", words(size_of::<[[f32; 6]; 6]>()))),
     ];
     Buffers {
         slots,

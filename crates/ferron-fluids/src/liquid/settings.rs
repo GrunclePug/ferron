@@ -324,9 +324,15 @@ impl<D: Dim> LiquidSettings<D> {
     /// Whether viscosity is strong enough that it has to be solved for. Otherwise the steps are
     /// short enough to just add its forces.
     pub fn thick(&self) -> bool {
+        self.thicker_than(0.05)
+    }
+
+    /// Whether viscosity spreads speeds further than this in a step, as a part of the square of the
+    /// distance between particles.
+    pub(crate) fn thicker_than(&self, most: f32) -> bool {
         self.liquids.iter().any(|liquid| {
             let spread = liquid.viscosity / liquid.density * self.time_step;
-            spread > 0.05 * self.spacing * self.spacing
+            spread > most * self.spacing * self.spacing
         })
     }
 
@@ -502,7 +508,7 @@ impl Uniform {
             },
             friction: (kernel::friction::<D>() * libm::pow(spacing, -1.0 - axes)) as f32,
             softening: (kernel::SOFTENING * spacing * spacing) as f32,
-            simple: u32::from(!settings.thick()),
+            simple: 1,
             tolerance: match settings.pressure {
                 Pressure::DivergenceFree { tolerance, .. } => tolerance,
                 Pressure::PositionBased { .. } => 0.0,
@@ -526,6 +532,12 @@ impl Uniform {
             kinds,
             drain_boxes,
         }
+    }
+
+    /// Whether viscosity has to be solved for.
+    pub(crate) fn with_thick(mut self, thick: bool) -> Self {
+        self.simple = u32::from(!thick);
+        self
     }
 
     /// How far the pressure solver goes in each round.
