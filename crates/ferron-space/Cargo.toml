@@ -11,15 +11,17 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+bytemuck.workspace = true
 ferron-core.workspace = true
+ferron-gpu.workspace = true
 ferron-gravity.workspace = true
 ferron-photons.workspace = true
 libm.workspace = true
 log.workspace = true
 png.workspace = true
 thiserror.workspace = true
+wgpu.workspace = true
 zune-jpeg.workspace = true
 
 [dev-dependencies]
-ferron-gpu.workspace = true
-wgpu.workspace = true
+ferron-view.workspace = true
