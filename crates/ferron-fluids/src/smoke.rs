@@ -25,20 +25,8 @@ pub enum Transport {
     Simple,
     /// Go there and back, and take away what that changed (Selle and others 2008).
     Corrected,
-    /// The same, but carry the speed along lines, so that loops keep their circulation (Nabizadeh
-    /// and others 2022).
-    Lines,
-}
-
-/// When the pushes and the pressure change the speed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Split {
-    /// After the air has moved. Its error falls no faster than the time step.
-    After,
-    /// In the middle of the step as well, and then go on from the other side of it (Zehnder and
-    /// others 2018). It takes twice as long.
-    Reflect,
-    /// Half of it before the air moves, with the pressure of the last step, and the rest after.
+    /// The same, but the pressure and other pushes change the speed by half before the air moves
+    /// and by the rest after. For the first half, the pressure of the last step is close enough.
     Halves,
 }
 
@@ -115,7 +103,6 @@ pub struct SmokeSettings<D: Dim> {
     /// hotter. Without this, heat only makes it rise, which is right for small differences.
     pub thin: bool,
     pub transport: Transport,
-    pub split: Split,
     /// How often the pressure is improved each time.
     pub pressure_rounds: u32,
     /// In how many rounds smoke and heat move in a step. No more than half of a cell divided by
@@ -207,8 +194,7 @@ impl<D: Dim> SmokeSettings<D> {
             glow: 0.0,
             fading: 0.0,
             thin: false,
-            transport: Transport::Lines,
-            split: Split::Halves,
+            transport: Transport::Halves,
             pressure_rounds: 4,
             stuff_rounds: 2,
             simple_stuff: false,
@@ -503,22 +489,9 @@ impl<D: Dim> Smoke<D> {
         let [a, b, c] = ["smoke-a", "smoke-b", "smoke-c"].map(|label| buffer(label, faces));
         let before = buffer("smoke-before", faces);
         let ahead = buffer("smoke-ahead", faces);
-        let d = buffer(
-            "smoke-d",
-            if settings.split == Split::After {
-                1
-            } else {
-                faces
-            },
-        );
-        let held = buffer(
-            "smoke-held",
-            if settings.split == Split::Halves {
-                settings.faces()
-            } else {
-                1
-            },
-        );
+        let halves = settings.transport == Transport::Halves;
+        let pushed = buffer("smoke-pushed", if halves { faces } else { 1 });
+        let held = buffer("smoke-held", if halves { settings.faces() } else { 1 });
         let pressure = Pressure::new::<D>(gpu, settings.cells, settings.wraps(), settings.open());
 
         let thin = settings.thin;
@@ -536,19 +509,25 @@ impl<D: Dim> Smoke<D> {
         };
         let mut step = Vec::new();
         let u = &uniforms[0];
-        if settings.split == Split::Halves {
+        if halves {
             let half = &uniforms[1];
             step.push(planner.pass(
                 "drive",
                 true,
-                &[(0, half), (1, &speeds), (3, &d), (6, &gaps), (7, &stuff)],
+                &[
+                    (0, half),
+                    (1, &speeds),
+                    (3, &pushed),
+                    (6, &gaps),
+                    (7, &stuff),
+                ],
             ));
             step.push(planner.pass(
                 "press_half",
                 true,
                 &[
                     (0, u),
-                    (1, &d),
+                    (1, &pushed),
                     (6, &gaps),
                     (7, &stuff),
                     (12, &pressure.pressure),
@@ -604,29 +583,19 @@ impl<D: Dim> Smoke<D> {
                          spare: [&wgpu::Buffer; 2]| {
             let [back, on] = &trails;
             into.push(planner.pass("follow_back", false, &[(0, u), (2, carry), (5, back)]));
-            let pull = if settings.transport == Transport::Lines {
-                "pull_lines"
-            } else {
-                "pull"
-            };
             if settings.transport == Transport::Simple {
-                into.push(planner.pass(pull, true, &[(0, u), (1, from), (3, to), (5, back)]));
+                into.push(planner.pass("pull", true, &[(0, u), (1, from), (3, to), (5, back)]));
                 return;
             }
             let [there, again] = spare;
             into.push(planner.pass("follow_on", false, &[(0, u), (2, carry), (5, on)]));
-            into.push(planner.pass(pull, true, &[(0, u), (1, from), (3, there), (5, back)]));
-            into.push(planner.pass(pull, true, &[(0, u), (1, there), (3, again), (5, on)]));
+            into.push(planner.pass("pull", true, &[(0, u), (1, from), (3, there), (5, back)]));
+            into.push(planner.pass("pull", true, &[(0, u), (1, there), (3, again), (5, on)]));
             into.push(planner.pass("mend", true, &[(0, u), (1, from), (2, again)]));
-            let (pull, limits) = if settings.transport == Transport::Lines {
-                ("pull_lines_limited", there)
-            } else {
-                ("pull_limited", from)
-            };
             into.push(planner.pass(
-                pull,
+                "pull_limited",
                 true,
-                &[(0, u), (1, again), (3, to), (4, limits), (5, back)],
+                &[(0, u), (1, again), (3, to), (4, from), (5, back)],
             ));
         };
         let press = |planner: &mut Planner<'_>,
@@ -669,48 +638,27 @@ impl<D: Dim> Smoke<D> {
                 &[(0, u), (1, from), (3, to), (6, &gaps), (7, &stuff)],
             ));
         };
-        if settings.split == Split::Reflect {
-            let half = &uniforms[1];
-            transport(
-                &mut planner,
-                &mut step,
-                half,
-                &speeds,
-                &speeds,
-                &a,
-                [&b, &c],
-            );
-            drive(&mut planner, &mut step, half, &a, &b);
-            step.push(planner.pass("copy", true, &[(0, u), (1, &b), (3, &c)]));
-            press(&mut planner, &mut step, half, &c);
-            step.push(planner.pass("reflect_back", true, &[(0, u), (1, &c), (3, &b)]));
-            transport(&mut planner, &mut step, half, &b, &c, &a, [&speeds, &d]);
-            drive(&mut planner, &mut step, half, &a, &speeds);
-            press(&mut planner, &mut step, half, &speeds);
-        } else {
+        step.push(planner.pass(
+            "look_ahead",
+            true,
+            &[(0, u), (1, &speeds), (2, &before), (3, &ahead)],
+        ));
+        let from = if halves { &pushed } else { &speeds };
+        transport(&mut planner, &mut step, u, from, &ahead, &a, [&b, &c]);
+        drive(
+            &mut planner,
+            &mut step,
+            &uniforms[usize::from(halves)],
+            &a,
+            &speeds,
+        );
+        press(&mut planner, &mut step, u, &speeds);
+        if halves {
             step.push(planner.pass(
-                "look_ahead",
-                true,
-                &[(0, u), (1, &speeds), (2, &before), (3, &ahead)],
+                "add_held",
+                false,
+                &[(0, u), (12, &pressure.pressure), (13, &held)],
             ));
-            let halves = settings.split == Split::Halves;
-            let from = if halves { &d } else { &speeds };
-            transport(&mut planner, &mut step, u, from, &ahead, &a, [&b, &c]);
-            drive(
-                &mut planner,
-                &mut step,
-                &uniforms[usize::from(halves)],
-                &a,
-                &speeds,
-            );
-            press(&mut planner, &mut step, u, &speeds);
-            if halves {
-                step.push(planner.pass(
-                    "add_held",
-                    false,
-                    &[(0, u), (12, &pressure.pressure), (13, &held)],
-                ));
-            }
         }
 
         let mut settle = Vec::new();
@@ -769,7 +717,7 @@ impl<D: Dim> Smoke<D> {
     }
 
     /// Settings that decide what a step consists of can't change: `cells`, what kind the sides are,
-    /// `thin`, `transport`, `split`, `simple_stuff` and the numbers of rounds. All others can
+    /// `thin`, `transport`, `simple_stuff` and the numbers of rounds. All others can
     /// change at any time.
     ///
     /// # Errors
@@ -791,7 +739,6 @@ impl<D: Dim> Smoke<D> {
             (kinds(old) == kinds(&settings), "the kind of a side"),
             (old.thin == settings.thin, "thin"),
             (old.transport == settings.transport, "transport"),
-            (old.split == settings.split, "split"),
             (old.simple_stuff == settings.simple_stuff, "simple_stuff"),
             (
                 old.pressure_rounds == settings.pressure_rounds,

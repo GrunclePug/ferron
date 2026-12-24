@@ -231,23 +231,12 @@ fn cells_beside(at: UVec, axis: u32) -> array<UVec, 2> {
     return array(low, high);
 }
 
-// Where the air at a face came from, and how the way there differs between its sides.
-struct Origin {
-    place: Vec,
-    stretch: Vec,
-}
-
-fn origin_of(at: UVec, axis: u32) -> Origin {
+// Where the air at a face came from.
+fn origin_of(at: UVec, axis: u32) -> Vec {
     let beside = cells_beside(at, axis);
-    let low = trail_at(beside[0]);
-    let high = trail_at(beside[1]);
     var here = Vec(at) + 0.5;
     here[axis] -= 0.5;
-    var out: Origin;
-    out.place = here + 0.5 * (low + high);
-    out.stretch = high - low;
-    out.stretch[axis] += 1.0;
-    return out;
+    return here + 0.5 * (trail_at(beside[0]) + trail_at(beside[1]));
 }
 
 // Take the speed from where the air was.
@@ -256,7 +245,7 @@ fn pull(@builtin(global_invocation_id) id: vec3<u32>) {
     let at = own_part(id);
     for (var axis = 0u; axis < DIM; axis++) {
         if !no_face(at, axis) {
-            result[place_of(at) * DIM + axis] = speeds_at(origin_of(at, axis).place, axis);
+            result[place_of(at) * DIM + axis] = speeds_at(origin_of(at, axis), axis);
         }
     }
 }
@@ -269,7 +258,7 @@ fn pull_limited(@builtin(global_invocation_id) id: vec3<u32>) {
         if no_face(at, axis) {
             continue;
         }
-        let origin = origin_of(at, axis).place;
+        let origin = origin_of(at, axis);
         let here = between(origin, axis);
         var least = 1e30;
         var most = -1e30;
@@ -282,54 +271,6 @@ fn pull_limited(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 }
 
-// Take the speed along the line that the edge from cell to cell was then. The air that goes
-// around in a loop stays the same, wherever the loop is carried (Kelvin).
-fn along_line(at: UVec, axis: u32) -> f32 {
-    let origin = origin_of(at, axis);
-    var sum = 0.0;
-    for (var other = 0u; other < DIM; other++) {
-        sum += speeds_at(origin.place, other) * origin.stretch[other];
-    }
-    return sum;
-}
-
-@compute @workgroup_size(GX, GY, GZ)
-fn pull_lines(@builtin(global_invocation_id) id: vec3<u32>) {
-    let at = own_part(id);
-    for (var axis = 0u; axis < DIM; axis++) {
-        if !no_face(at, axis) {
-            result[place_of(at) * DIM + axis] = along_line(at, axis);
-        }
-    }
-}
-
-// The same, but no more or less than `limits` has at the faces around.
-@compute @workgroup_size(GX, GY, GZ)
-fn pull_lines_limited(@builtin(global_invocation_id) id: vec3<u32>) {
-    let at = own_part(id);
-    for (var axis = 0u; axis < DIM; axis++) {
-        if no_face(at, axis) {
-            continue;
-        }
-        let place = place_of(at) * DIM + axis;
-        var least = limits[place];
-        var most = least;
-        for (var other = 0u; other < DIM; other++) {
-            for (var end = 0u; end < 2u; end++) {
-                let by = 2 * i32(end) - 1;
-                var near = face_along(at, other, by);
-                if other != axis {
-                    near = along(at, other, by);
-                }
-                let value = limits[place_of(near) * DIM + axis];
-                least = min(least, value);
-                most = max(most, value);
-            }
-        }
-        result[place] = clamp(along_line(at, axis), least, most);
-    }
-}
-
 // `carry` went there and back. Take away half of what that changed.
 @compute @workgroup_size(GX, GY, GZ)
 fn mend(@builtin(global_invocation_id) id: vec3<u32>) {
@@ -338,18 +279,6 @@ fn mend(@builtin(global_invocation_id) id: vec3<u32>) {
         if !no_face(at, axis) {
             let place = place_of(at) * DIM + axis;
             carry[place] = 1.5 * speeds[place] - 0.5 * carry[place];
-        }
-    }
-}
-
-// Go on from the other side of `speeds`: `result` is what the pressure was taken from.
-@compute @workgroup_size(GX, GY, GZ)
-fn reflect_back(@builtin(global_invocation_id) id: vec3<u32>) {
-    let at = own_part(id);
-    for (var axis = 0u; axis < DIM; axis++) {
-        if !no_face(at, axis) {
-            let place = place_of(at) * DIM + axis;
-            result[place] = 2.0 * speeds[place] - result[place];
         }
     }
 }
