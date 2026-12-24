@@ -13,7 +13,7 @@ use ferron_view::fields::{Look, Scale};
 
 use super::grid::{AIR, Field, GLASS, Grid, Plan, Reads, Seen, Start, Style};
 use super::light::{micrometres, percent, retune, room, style};
-use super::measure::steady;
+use super::measure::{drift, steady};
 use super::{Choices, Fact, Mark, Stage};
 
 /// Light that goes along x into something narrow.
@@ -137,8 +137,18 @@ impl Plan<D2> for Crystal {
     fn facts(&self, _field: &Field<D2>, seen: &Seen, now: &Choices) -> Vec<Fact> {
         // Rods as far apart as this are what the crystal needs for light of 1.55 µm.
         let apart = 1.55 * now.knobs[0];
+        // The gates see what goes on less what comes back, so in the end only what gets lost
+        // between them makes a difference. Before that, they also see how the way fills up.
+        let [first, last] = [0, 1].map(|gate| seen.flows.of(gate));
+        let most = 0.03 * steady(&first);
+        let settled = drift(&first).abs() < most && drift(&last).abs() < most;
+        let leaks = if settled {
+            percent(1.0 - share(seen, 1, 0))
+        } else {
+            "settling".to_owned()
+        };
         vec![
-            Fact::new("Gets around the corner", percent(share(seen, 1, 0))),
+            Fact::new("Leaks out at the corner", leaks),
             Fact::new("Rods apart, for 1.55 µm", micrometres(apart)),
         ]
     }

@@ -58,6 +58,12 @@ pub fn steady(values: &[[f32; 2]]) -> f32 {
     value
 }
 
+/// How much that mean still changes: by how much it is higher in the second half than in the first.
+pub fn drift(values: &[[f32; 2]]) -> f32 {
+    let (first, second) = values.split_at(values.len() / 2);
+    steady(second) - steady(first)
+}
+
 /// How strong a tone is in times and values, and by how many turns it is ahead of a cosine. With a
 /// frequency of 0 it is the mean.
 pub fn tone(values: &[[f32; 2]], frequency: f64) -> [f32; 2] {
@@ -166,6 +172,9 @@ mod tests {
         assert!((strength - 0.5).abs() < 2e-3 && (phase - 0.2).abs() < 2e-3);
         assert!((steady(&values) - 0.7).abs() < 1e-3);
         assert_eq!(steady(&[]), 0.0);
+        assert!(drift(&values).abs() < 1e-3);
+        let more: Vec<_> = (0..100_u16).map(|i| [0.0, f32::from(i)]).collect();
+        assert!((drift(&more) - 50.0).abs() < 1e-3);
     }
 
     #[test]
