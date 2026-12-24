@@ -697,7 +697,7 @@ impl Lattice {
             "\n// Air that also has the stress `shear`, the change of the velocity along each axis.\n\
              fn sheared(extra: f32, u: Vec, shear: array<Vec, DIM>) -> Populations {\n    \
              var f: Populations;\n    let rho = 1.0 + extra;\n    \
-             let c = -rho / (3.0 * air.wind.w);\n",
+             let c = -rho / (3.0 * air.push.w);\n",
         );
         // Moments of still air as seen from the moving air, without the still part.
         for i in 0..self.count() {

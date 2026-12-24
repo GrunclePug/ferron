@@ -180,10 +180,19 @@ impl Plain {
                     .collect();
                 match list.len() {
                     0 => rho,
-                    1 => 0.5 * rho * self.push[list[0]],
                     2 => second[list[0]][list[1]],
                     4 | 6 => self.even_moment(&list, rho, &second),
-                    _ => 0.0,
+                    _ => {
+                        // Half of the push, times 1/3 for each axis that counts twice.
+                        let ones: Vec<usize> = (0..axes).filter(|a| powers[*a] == 1).collect();
+                        match ones[..] {
+                            [a] => {
+                                let twos = (list.len() as i32 - 1) / 2;
+                                0.5 * rho * self.push[a] * libm::pow(3.0, -f64::from(twos))
+                            }
+                            _ => 0.0,
+                        }
+                    }
                 }
             })
             .collect();

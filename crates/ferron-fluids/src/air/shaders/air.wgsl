@@ -7,19 +7,16 @@ struct Settings {
     cells: vec4<u32>,
     // Cells along each axis that hold air, and 1 in every second step.
     inner: vec4<u32>,
-    // What speeds up all of the air.
+    // What speeds up all of the air, and how much of a disturbance goes away in a step.
     push: vec4<f32>,
-    // How fast the air far away moves, and how much of a disturbance goes away in a step.
-    wind: vec4<f32>,
     // The sides of the box: the velocity there, and what kind it is. Low x, high x, low y ...
     sides: array<vec4<f32>, 6>,
     // Where the memory of the open sides starts, for each axis.
     memory: vec4<u32>,
-    // How fast that memory changes, how many cells near open sides are thicker, by how much,
-    // and the strength of the small eddies.
-    calm: vec4<f32>,
     // From cells per step to a speed, from density to a pressure, and the number of fans.
     units: vec4<f32>,
+    // How fast the memory of open sides changes, and the strength of the small eddies.
+    more: vec4<f32>,
     fans: array<Fan, 4>,
 }
 
@@ -221,7 +218,7 @@ fn remember(at: UVec, side: u32, extra: f32, u: Vec) {
     if side_kind(side) == OPEN {
         // An eddy that is carried out changes the speed without any sound. Air can't be squeezed,
         // so what spreads along the side is missing outwards, and that gets here with the air.
-        var change = air.calm.x * (speed - mean);
+        var change = air.more.x * (speed - mean);
         var part = 1u;
         for (var axis = 0u; axis < DIM; axis++) {
             if axis == side / 2u {
@@ -248,7 +245,7 @@ fn remember(at: UVec, side: u32, extra: f32, u: Vec) {
         }
         memory[next] = mean + change;
     } else {
-        memory[next] = mean + air.calm.x * (extra - mean);
+        memory[next] = mean + air.more.x * (extra - mean);
     }
 }
 
@@ -324,28 +321,23 @@ fn corner(at: UVec, start: ptr<function, Populations>, keep: bool) -> Population
     return steady(extra, speeds);
 }
 
-// A thicker layer in front of open sides lets eddies fade before they leave.
+// The last cells before an open side are thicker. What is guessed there would grow without that
+// where the air is thin.
 fn rate_at(at: UVec) -> f32 {
-    var rate = air.wind.w;
-    if air.calm.y > 0.0 {
-        var most = 0.0;
-        for (var axis = 0u; axis < DIM; axis++) {
-            if side_kind(2u * axis) == OPEN {
-                most = max(most, 1.0 - f32(at[axis]) / air.calm.y);
-            }
-            if side_kind(2u * axis + 1u) == OPEN {
-                most = max(most, 1.0 - f32(air.inner[axis] - 1u - at[axis]) / air.calm.y);
-            }
+    for (var axis = 0u; axis < DIM; axis++) {
+        let low = at[axis] == 0u && side_kind(2u * axis) == OPEN;
+        let high = at[axis] + 1u == air.inner[axis] && side_kind(2u * axis + 1u) == OPEN;
+        if low || high {
+            return 1.0 / (1.0 / air.push.w + 0.3);
         }
-        rate = 1.0 / (1.0 / rate + 3.0 * air.calm.z * most * most);
     }
-    return rate;
+    return air.push.w;
 }
 
 // The rate with the eddies that are too small for the grid, which act like more viscosity.
 fn slowed(rate: f32, rho: f32, stress: f32) -> f32 {
     let time = 1.0 / rate;
-    return 2.0 / (time + sqrt(time * time + air.calm.w * stress / rho));
+    return 2.0 / (time + sqrt(time * time + air.more.y * stress / rho));
 }
 
 fn push_at(at: UVec) -> Vec {
