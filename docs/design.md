@@ -20,7 +20,7 @@ Not goals: a general game engine, engineering certification, or one framework th
 | --- | --- | --- | --- |
 | `ferron-core` | 2D and 3D types, random numbers. No GPU code | CPU | both |
 | `ferron-gpu` | GPU device, timing, buffer helpers, shader assembly, random numbers, prefix sum and sort | GPU | n/a |
-| `ferron-view` | Colour science, tone mapping, drawing points and solid shapes, PNG output | both | both |
+| `ferron-view` | Colour science, tone mapping, drawing points, solid shapes and things that glow, PNG output | both | both |
 | `ferron-grid` | Finds which particles are near each other | GPU | both |
 | `ferron-particles` | Particle life, flocking, Particle Lenia, springs | GPU | both |
 | `ferron-bodies` | Rigid and soft bodies, joints, contacts | CPU, rigid bodies also GPU | both |
@@ -237,9 +237,32 @@ Augmented Vertex Block Descent simulated 110,000 blocks in 9.8 ms per frame on a
 
 ### Gravity (`ferron-gravity`)
 
-* **Few bodies:** IAS15 [7] with the improved step size rule of 2024 [8], which holds energy error near the limit of `f64`. General relativity's first correction to Newton is an optional extra force. TRACE [9] was 15 times faster at similar accuracy in the authors' scattering tests. *Candidate* for long runs.
-* **Many bodies:** direct summation on the GPU first, as the reference, then a tree. Stochastic Barnes-Hut [10] took up to 9.4 times less time at equal median error, but its worst errors were about 10 times larger. *Candidate* for pictures, not measurements.
-* **Tests:** Kepler orbits, the figure-eight orbit, and, with the relativistic correction on, Mercury's 43 arcseconds of extra precession per century.
+**Few bodies**, with `Orbits` on the CPU in `f64`:
+
+* **Method.** IAS15 [7] with the step size rule of 2024 [8]. Each step is a polynomial of degree 15 in time, found by going over it until it stops changing. Steps get shorter by themselves when bodies come close. `Orbits` can stop at any time without changing where the bodies go after that, run backwards, and look back at any moment within the last step.
+* **What we changed.** Both were measured here:
+  * **Steps where a force vanishes.** The rule of 2024 asks for a step of length 0 when the force on a body passes through 0, as it does in the figure eight. We take the longer of that rule and half of an older one by Aarseth [29]. For two bodies the first is always the longer one, whatever the eccentricity, so their steps stay the same.
+  * **Distances without rounding.** The distance between two bodies far from the origin loses digits. We keep each place as where the step began, plus how far the body moved since, plus what the last sum rounded away. It takes as many steps as before. The energy error of the Pythagorean problem went from 7.6e-11 to 1.0e-13, and the place of a moon that is as far from the origin as Earth from the Sun was off by 0.22 m after a century instead of 77 m.
+* **Relativity.** The first correction to Newton between all bodies, by Einstein, Infeld and Hoffmann, as NASA uses it for its planets [30]. It is optional. It holds when bodies are much slower than light and far from black holes: the error of the energy shrinks with the fourth power of the speed of light, and a test checks that.
+* **Collisions.** Bodies are points. Two of them that meet end the run with an error that says when.
+* **What to start from.** Orbits by their shape, the solar system on 1 January 2000 from JPL Horizons [31], and eight orbits of three bodies that repeat [32, 33]. We sharpened the published start values until the orbits close within 4e-14.
+* **The studio** moves the bodies only as far as each picture needs. If that takes too long, time slows down.
+
+Results, with the [comparison with NASA](benchmarks.md#against-nasa) and the times in the benchmarks:
+
+| Test | Result |
+| --- | --- |
+| Ellipses against Kepler's formula | off by 7.6e-13 for a circle after 100 turns, and by 8.8e-11 for an eccentricity of 0.99999 after 3 |
+| The figure eight after 100 rounds | energy off by 2e-15 |
+| 100,000 turns of Jupiter with the Sun and Saturn | energy off by 8.2e-14 |
+| How far Mercury's orbit turns in a century because of relativity | 42.98 arcseconds, as in the formula |
+| Mercury after a century, against NASA | 9.8 km off, and 7,375 km without relativity |
+
+TRACE [9] was 15 times faster at similar accuracy in the authors' scattering tests. *Candidate* for long runs.
+
+**Many bodies**, on the GPU, come next:
+
+* **Method:** direct summation on the GPU first, as the reference, then a tree. Stochastic Barnes-Hut [10] took up to 9.4 times less time at equal median error, but its worst errors were about 10 times larger. *Candidate* for pictures, not measurements.
 
 ### Fluids (`ferron-fluids`)
 
@@ -258,7 +281,9 @@ Finite differences on a grid, with Yee's scheme [20] for electromagnetism. Tests
 
 ### Light, relativity and space
 
-`ferron-photons`, `ferron-blackhole` and `ferron-space` keep their current methods and tests. Stage 7 takes photons and the solar system to 3D. Stage 4 lets the solar system run on real gravity instead of fixed orbits.
+`ferron-photons`, `ferron-blackhole` and `ferron-space` keep their current methods and tests. Stage 7 takes photons and the solar system to 3D.
+
+At its real scale the solar system moves by `ferron-gravity`, with relativity. The bodies start on the ellipses that NASA lists for them, and the Moon where a theory of its motion [34] puts it, because the Sun pulls it too far off any ellipse. Its month then takes 27.3 days, and its distance changes between 356,500 and 406,500 km, as it does in the sky. The exaggerated Orrery stays on fixed ellipses, since gravity makes no sense at its sizes. The companion star and the black hole that a user can add bend light, but don't pull on the planets.
 
 ## Order of work
 
@@ -315,3 +340,9 @@ Each stage is finished, tested, benchmarked and usable in the studio before the 
 26. Macklin et al. 2019, Small steps in physics simulation, Symposium on Computer Animation.
 27. Kot, Nagahashi and Szymczak 2015, Elastic moduli of simple mass spring models, The Visual Computer 31, 1339.
 28. Chen et al. 2024, Vertex Block Descent, [arXiv:2403.06321](https://arxiv.org/abs/2403.06321).
+29. Aarseth 1985, Direct methods for N-body simulations, in Multiple Time Scales, Academic Press.
+30. Newhall, Standish and Williams 1983, DE 102: a numerically integrated ephemeris of the Moon and planets spanning forty-four centuries, Astronomy and Astrophysics 125, 150.
+31. Park, Folkner, Williams and Boggs 2021, The JPL planetary and lunar ephemerides DE440 and DE441, The Astronomical Journal 161, 105. From [Horizons](https://ssd.jpl.nasa.gov/horizons/).
+32. Chenciner and Montgomery 2000, A remarkable periodic solution of the three-body problem in the case of equal masses, Annals of Mathematics 152, 881.
+33. Šuvakov and Dmitrašinović 2013, Three classes of Newtonian three-body planar periodic orbits, Physical Review Letters 110, 114301, [arXiv:1303.0181](https://arxiv.org/abs/1303.0181).
+34. Meeus 1998, Astronomical Algorithms, chapter 47.

@@ -146,6 +146,60 @@ On the GPU the number of things hardly matters up to 50,000, because a step is m
 
 `enhanced-determinism` costs nothing here. A program that only steps a solid 3D pyramid of 9,455 boxes, with Rapier 0.36.1 and one of its features at a time, took 73 ms for a step without any, 69 ms with `enhanced-determinism`, and 88 ms with `simd8`, which can't be combined with it. With `parallel` it took 21 ms, and 22 ms with `enhanced-determinism` as well.
 
+## Gravity
+
+Orbits that `ferron-gravity` follows with [IAS15](design.md#gravity-ferron-gravity) on one thread, next to leapfrog, the usual simple method, with a fixed step and no relativity.
+
+`make gravity-bench`, 23 December 2026, version 0.15.0, on a Ryzen 9 5950X. Times are the median of three runs, which differ by 3% at most.
+
+The Sun, the planets, the Moon and Pluto for 100 years. For leapfrog, the error is how far Mercury is from where the exact orbit has it. For IAS15 it is how far Mercury ends up from its start after 100 years there and 100 years back:
+
+| Method | Time (ms) | Mercury is off by (km) |
+| --- | --- | --- |
+| IAS15 | 437 | 0.000044 |
+| Leapfrog, steps of 24 h | 8 | 117,349,573 |
+| Leapfrog, steps of 6 h | 33 | 16,502,052 |
+| Leapfrog, steps of 1 h | 199 | 459,175 |
+| Leapfrog, steps of 15 min | 797 | 28,697 |
+
+A comet with an eccentricity of 0.99 for 100 turns. The error is the distance from its true place, in half long axes:
+
+| Method | Time (ms) | Off by |
+| --- | --- | --- |
+| IAS15 | 20 | 7.3e-13 |
+| Leapfrog, 10,000 steps a turn | 13 | 6.7 |
+| Leapfrog, 100,000 steps a turn | 129 | 0.18 |
+| Leapfrog, 1,000,000 steps a turn | 1,287 | 0.0018 |
+
+The Sun, Jupiter and Saturn for a long time, at about 450,000 steps a second:
+
+| Turns of Jupiter | Relative error of the energy |
+| --- | --- |
+| 10 | 4.4e-16 |
+| 100 | 1.6e-15 |
+| 1,000 | 3.8e-15 |
+| 10,000 | 1.4e-14 |
+| 100,000 | 8.2e-14 |
+
+### Against NASA
+
+The same bodies start where JPL Horizons has them on 1 January 2000 at noon. The table says how many km they are from where Horizons has them 10 and 100 years later, seen from the Sun, and for the Moon from Earth. `cargo test -p ferron-gravity --test planets -- --nocapture` prints it:
+
+| | Newton, 10 years | Newton, 100 years | With relativity, 10 years | With relativity, 100 years |
+| --- | --- | --- | --- | --- |
+| Mercury | 1,823 | 7,375 | 0.9 | 9.8 |
+| Venus | 900 | 9,147 | 0.2 | 0.8 |
+| Earth | 612 | 6,113 | 3.2 | 30 |
+| Moon | 156 | 1,590 | 197 | 1,996 |
+| Mars | 343 | 4,086 | 0.9 | 26 |
+| Jupiter | 68 | 465 | 0.6 | 34 |
+| Saturn | 19 | 220 | 4.6 | 16 |
+| Uranus | 4.0 | 200 | 3.6 | 154 |
+| Neptune | 5.5 | 1,000 | 5.2 | 960 |
+| Pluto | 5.3 | 759 | 5.2 | 739 |
+
+What is left is what we leave out and NASA counts, such as asteroids, small worlds beyond Neptune, and that Earth isn't a perfect ball and has tides. For the Moon, that matters more than relativity, so it isn't closer to its place with it.
+
 ## Counting sort against radix sort
 
 Why `ferron-grid` uses a counting sort. Both sorts were stable and gave the same buffers. The radix sort took 8 bits at a time, which was as fast as 4 bits or faster in most cases. The last column compares building and searching together: below zero, the counting sort is faster. Its time includes finding the cell of each particle, which the radix sort was given for free.

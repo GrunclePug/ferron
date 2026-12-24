@@ -1,4 +1,4 @@
-//! Scientifically accurate true-ratio Solar System model with `f64` Keplerian orbits
+//! The Solar System at its true scale, with orbits in `f64`,
 //! and KSP/KSA-style floating-origin camera-relative GPU compilation.
 //!
 //! All body radii, orbital semi-major axes, eccentricities, periods, Bond albedos,
