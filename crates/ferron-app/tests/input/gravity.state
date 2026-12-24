@@ -21,7 +21,7 @@ body: DVec3(-1473992114.9231808, -4185236710.1730075, 874210191.7129153) DVec3(5
 trails: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 5.5, azimuth: 0.0, elevation: 0.7, fov: 0.8 }
 paused: true
-egui: shapes=100 textures_set=15
+egui: shapes=102 textures_set=15
 frames: 70
 size: 640x400
 mode: The Planets since 2000 [planets]
@@ -45,7 +45,7 @@ body: DVec3(-1468584883.380155, -4187980583.717942, 872939725.0262575) DVec3(5.2
 trails: [4, 9, 6, 1, 36, 4, 4, 4, 4, 4, 4]
 camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 0.013633138, azimuth: 0.0, elevation: 0.7, fov: 0.8 }
 paused: false
-egui: shapes=97 textures_set=16
+egui: shapes=99 textures_set=16
 frames: 75
 size: 640x400
 mode: The Planets since 2000 [planets]
@@ -69,7 +69,7 @@ body: DVec3(-1467963482.507473, -4188295430.366463, 872793671.168891) DVec3(5.25
 trails: [5, 11, 6, 1, 40, 4, 4, 5, 4, 4, 4]
 camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 0.013633138, azimuth: 6.043185, elevation: 0.45999998, fov: 0.8 }
 paused: false
-egui: shapes=98 textures_set=16
+egui: shapes=100 textures_set=16
 frames: 90
 size: 640x400
 mode: The Planets since 2000 [planets]
@@ -93,7 +93,7 @@ body: DVec3(-1465122073.8225882, -4189733833.4230585, 872125692.5276878) DVec3(5
 trails: [1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1]
 camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 0.013633138, azimuth: 6.043185, elevation: 0.45999998, fov: 0.8 }
 paused: false
-egui: shapes=103 textures_set=16
+egui: shapes=105 textures_set=16
 frames: 110
 size: 640x400
 mode: The Planets since 2000 [planets]
@@ -117,7 +117,7 @@ body: DVec3(-1475738269.500017, -4184349030.0281243, 874620291.3799717) DVec3(5.
 trails: [1, 5, 3, 2, 2, 2, 1, 1, 1, 1, 1]
 camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 0.013633138, azimuth: 6.043185, elevation: 0.45999998, fov: 0.8 }
 paused: false
-egui: shapes=102 textures_set=16
+egui: shapes=104 textures_set=16
 frames: 112
 size: 640x400
 mode: The Planets since 2000 [planets]
@@ -141,7 +141,7 @@ body: DVec3(-1477623081.7824001, -4183389982.7104387, 875062861.9715412) DVec3(5
 trails: [1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1]
 camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 5.5, azimuth: 0.0, elevation: 0.7, fov: 0.8 }
 paused: false
-egui: shapes=108 textures_set=16
+egui: shapes=110 textures_set=16
 frames: 160
 size: 640x400
 mode: Three Bodies in Step [three-bodies]
@@ -157,7 +157,7 @@ body: DVec3(-0.6853608309564297, -0.24280558456435591, 0.0) DVec3(-1.25059424854
 trails: [26, 17, 56]
 camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 5.0, azimuth: 0.0, elevation: 1.5, fov: 0.8 }
 paused: false
-egui: shapes=93 textures_set=17
+egui: shapes=95 textures_set=17
 frames: 170
 size: 640x400
 mode: Asteroids on Jupiter's Orbit [trojans]
@@ -182,7 +182,7 @@ body: DVec3(-0.20801603029233476, -0.9973018763580531, 0.017919999496304163) DVe
 trails: [1, 30, 29, 22, 20, 22, 6, 6, 23, 14, 6, 16, 27, 20, 20, 26, 2, 14, 19, 24, 16, 4, 2, 15, 2, 13, 16, 19, 16, 12, 4, 8, 21, 27, 25, 17, 8, 22, 25, 25, 8, 26, 22, 17, 18, 3, 17, 9, 12, 13, 8, 17, 5, 11, 15, 7, 13, 11, 20, 22, 20, 19, 22, 27, 9, 28, 22, 8, 27, 11, 25, 12, 14, 19, 12, 16, 2, 25, 15, 24, 12, 24, 25, 23, 21, 12, 9, 25, 12, 22, 14, 26, 16, 14, 6, 12, 7, 21, 24, 12, 12, 11, 28, 22, 23, 7, 12, 16, 13, 25, 7, 15, 19, 24, 3, 5, 23, 20, 10, 7, 11, 24, 25, 16, 27, 8, 11, 17, 21, 16, 22, 9, 19, 14, 8, 21, 18, 17, 10, 21, 26, 8, 10, 27, 25, 13, 13, 11, 12, 23, 15, 11]
 camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 4.0, azimuth: 0.0, elevation: 1.5, fov: 0.8 }
 paused: false
-egui: shapes=87 textures_set=18
+egui: shapes=89 textures_set=18
 frames: 180
 size: 640x400
 mode: Asteroids on Jupiter's Orbit [trojans]
@@ -207,7 +207,7 @@ body: DVec3(-0.2618369458053629, -0.9589403955559181, -0.0427302904714407) DVec3
 trails: [1, 26, 18, 19, 20, 13, 10, 18, 27, 15, 20, 25, 21, 12, 16, 8, 15, 16, 11, 3, 16, 8, 22, 7, 23, 13, 16, 24, 27, 16, 24, 18, 16, 13, 21, 26, 26, 14, 9, 21, 13, 25, 16, 5, 11, 22, 11, 21, 22, 6, 15, 25, 14, 20, 16, 14, 6, 18, 16, 8, 23, 12, 4, 20, 24, 11, 6, 28, 27, 25, 9, 9, 16, 14, 25, 24, 6, 22, 3, 15, 17, 23, 13, 21, 17, 20, 22, 20, 22, 14, 11, 14, 26, 11, 16, 8, 19, 23, 24, 13, 21, 14, 26, 16, 5, 13, 27, 12, 10, 7, 15, 10, 15, 20, 4, 18, 15, 21, 10, 30, 17, 3, 14, 16, 21, 13, 21, 17, 24, 23, 24, 28, 10, 16, 19, 12, 5, 21, 26, 22, 7, 8, 27, 27, 2, 14, 9, 13, 4, 23, 27, 16]
 camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 4.0, azimuth: 0.0, elevation: 1.5, fov: 0.8 }
 paused: false
-egui: shapes=87 textures_set=18
+egui: shapes=89 textures_set=18
 frames: 190
 size: 640x400
 mode: Asteroids on Jupiter's Orbit [trojans]
@@ -232,7 +232,7 @@ body: DVec3(0.08053709933508557, -1.0069457122931254, -0.04051248490644041) DVec
 trails: [1, 38, 14, 20, 22, 24, 6, 16, 16, 19, 21, 26, 28, 20, 18, 21, 18, 18, 30, 11, 29, 27, 19, 20, 25, 18, 6, 25, 11, 13, 25, 21, 4, 10, 8, 9, 24, 20, 27, 6, 30, 4, 21, 17, 23, 12, 32, 28, 14, 23, 25, 25, 24, 31, 29, 24, 24, 28, 23, 19, 5, 22, 27, 15, 26, 26, 32, 9, 13, 23, 28, 16, 23, 28, 31, 20, 18, 32, 26, 24, 21, 29, 4, 28, 24, 17, 20, 31, 9, 25, 27, 5, 33, 18, 9, 24, 20, 14, 11, 15, 10, 23, 11, 3, 32, 16, 12, 28, 24, 24, 15, 27, 27, 28, 15, 26, 12, 25, 22, 26, 20, 9, 11, 28, 30, 20, 13, 31, 25, 23, 15, 31, 4, 26, 15, 11, 18, 29, 20, 24, 19, 18, 20, 28, 19, 20, 11, 25, 31, 13, 29, 21]
 camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 4.0, azimuth: 0.0, elevation: 1.5, fov: 0.8 }
 paused: false
-egui: shapes=87 textures_set=18
+egui: shapes=89 textures_set=18
 frames: 192
 size: 640x400
 mode: Asteroids on Jupiter's Orbit [trojans]
@@ -257,4 +257,4 @@ body: DVec3(-0.8816757984021004, -0.4830153302653722, -0.02364859083125937) DVec
 trails: [1, 12, 8, 4, 3, 6, 2, 12, 2, 2, 4, 4, 10, 6, 4, 2, 6, 7, 5, 3, 5, 11, 8, 6, 4, 10, 1, 11, 6, 8, 4, 6, 3, 1, 5, 4, 3, 2, 11, 2, 8, 3, 6, 7, 11, 3, 10, 4, 2, 2, 6, 4, 6, 6, 5, 7, 9, 4, 9, 3, 1, 13, 5, 6, 4, 11, 6, 2, 4, 14, 6, 6, 7, 11, 10, 6, 4, 6, 3, 10, 7, 6, 1, 10, 6, 6, 6, 10, 2, 6, 8, 2, 9, 4, 1, 10, 6, 4, 3, 4, 3, 4, 3, 1, 6, 3, 3, 11, 6, 11, 4, 11, 4, 4, 4, 11, 6, 11, 10, 3, 6, 2, 1, 9, 5, 6, 11, 6, 4, 4, 12, 6, 1, 5, 6, 2, 13, 6, 4, 4, 10, 1, 6, 5, 4, 6, 6, 5, 8, 4, 9, 3]
 camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 4.0, azimuth: 0.0, elevation: 1.5, fov: 0.8 }
 paused: false
-egui: shapes=87 textures_set=18
+egui: shapes=89 textures_set=18

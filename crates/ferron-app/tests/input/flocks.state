@@ -7,7 +7,7 @@ particles: Choices { model: Flock { grid: GridSettings { lower: Vec2(0.0, 0.0), 
 camera: Flat { centre: Vec2(0.8, 0.5), height: 1.08 }
 steps: 10
 paused: false
-egui: shapes=97 textures_set=1
+egui: shapes=99 textures_set=1
 frames: 20
 size: 640x400
 mode: Flocks [flock-2d]
@@ -17,7 +17,7 @@ particles: Choices { model: Flock { grid: GridSettings { lower: Vec2(0.0, 0.0), 
 camera: Flat { centre: Vec2(0.8, 0.5), height: 1.08 }
 steps: 33
 paused: false
-egui: shapes=87 textures_set=1
+egui: shapes=89 textures_set=1
 frames: 23
 size: 640x400
 mode: Flocks [flock-3d]
@@ -27,7 +27,7 @@ particles: Choices { model: Flock { grid: GridSettings { lower: Vec3(0.0, 0.0, 0
 camera: Orbit { target: Vec3(0.5, 0.5, 0.5), distance: 2.6, azimuth: 0.6, elevation: 0.35, fov: 0.7 }
 steps: 5
 paused: false
-egui: shapes=95 textures_set=3
+egui: shapes=97 textures_set=3
 frames: 39
 size: 640x400
 mode: Vicsek Model [vicsek-2d]
@@ -37,7 +37,7 @@ particles: Choices { model: Vicsek { grid: GridSettings { lower: Vec2(0.0, 0.0),
 camera: Flat { centre: Vec2(0.8, 0.5), height: 1.08 }
 steps: 16
 paused: false
-egui: shapes=95 textures_set=4
+egui: shapes=97 textures_set=4
 frames: 44
 size: 640x400
 mode: Vicsek Model [vicsek-3d]
@@ -47,4 +47,4 @@ particles: Choices { model: Vicsek { grid: GridSettings { lower: Vec3(0.0, 0.0, 
 camera: Orbit { target: Vec3(0.5, 0.5, 0.5), distance: 2.6, azimuth: 0.6, elevation: 0.35, fov: 0.7 }
 steps: 5
 paused: false
-egui: shapes=103 textures_set=5
+egui: shapes=105 textures_set=5

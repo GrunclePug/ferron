@@ -20,7 +20,7 @@ Not goals: a general game engine, engineering certification, or one framework th
 | --- | --- | --- | --- |
 | `ferron-core` | 2D and 3D types, random numbers. No GPU code | CPU | both |
 | `ferron-gpu` | GPU device, timing, buffer helpers, shader assembly, random numbers, prefix sum and sort | GPU | n/a |
-| `ferron-view` | Colour science, tone mapping, drawing points, solid shapes, things that glow, fields, volumes, water, flows, smoke and fire, PNG output | both | both |
+| `ferron-view` | Colour science, tone mapping, drawing points, solid shapes, things that glow, fields, volumes, water, flows, liquids, smoke and fire, PNG output | both | both |
 | `ferron-grid` | Finds which particles are near each other | GPU | both |
 | `ferron-particles` | Particle life, flocking, Particle Lenia, springs | GPU | both |
 | `ferron-bodies` | Rigid and soft bodies, joints, contacts | CPU, rigid bodies also GPU | both |
@@ -122,7 +122,7 @@ Some simulations have no real-world counterpart. Particle life, boids and Partic
 ### Repeatability
 
 * **CPU crates:** the same bytes on every machine. They use `libm` and avoid hash maps, clocks and platform maths functions. Clippy enforces this in our code. Rapier needs its `enhanced-determinism` feature for this, so `ferron-bodies` turns it on. That rules out Rapier's 8-lane SIMD, which [would not have been faster](benchmarks.md#bodies). It also leaves [a few gaps](#bodies-ferron-bodies). The promise covers processors with standard floating point, and scenes whose bodies are added and removed in the same order. Results recorded on a developer's machine are compared again on CI, which has another processor and C library.
-* **GPU crates:** the same bytes for the same adapter, driver and build. WGSL lets drivers reorder and fuse floating-point maths, so different GPUs agree only within a tolerance.
+* **GPU crates:** the same bytes for the same adapter, driver and build. WGSL lets drivers reorder and fuse floating-point maths, so different GPUs agree only within a tolerance. Even one driver can do it in two ways: with NVIDIA's (620.85.02), two shaders for liquids went back and forth between two results that were rounded differently, while other programs kept the card busy, too. With `fma`, which rounds once by definition, that is gone. To find such places, do the same step over and over on a busy card, as `a_step_is_the_same_every_time` in `ferron-fluids` does.
 
 Atomic counters hand out slots in whatever order threads arrive, and adding floats in a different order gives a different sum. Grid sorting therefore has to be stable, and lists built with atomics have to be put in order before they are summed.
 
@@ -290,8 +290,65 @@ JZ-FMM is a program for Python and CUDA, so we didn't run it here. Stochastic Ba
 
 ### Fluids (`ferron-fluids`)
 
-* **Liquids:** divergence-free SPH [11] against Implicit Position-Based Fluids [12]. The second is stable at any step size, but took 159 ms per frame for a million particles on an RTX 4090. We build both and compare them at equal error.
-* **Tests of liquids:** a dam that breaks [16].
+**Liquids** are made of particles, with `Liquid` on the GPU:
+
+* **Method.** Every particle stands for the same volume, whatever liquid it is. Divergence-free SPH [11] finds the pressures that keep them from crowding together. Each step does that twice: first so that the velocities don't make the liquid denser, and then for small shifts of the particles that make up for what is still wrong. The shifts don't change the velocities [101], so they don't stir up the liquid.
+* **What we changed:**
+  * **No suction.** Pressure is never below 0, since a liquid would rather tear than be pulled. So this isn't a system of equations but a set of conditions. Each round goes on from where the last two lead to [102], and starts over when that is the wrong way [103]. The first one starts with the pressures of the last step.
+  * **How much denser a step makes the liquid** is worked out exactly for a flow that changes evenly from place to place. That takes a correction for uneven particles [104], and the volume that a piece of the liquid has at the end of the step instead of the rate at its beginning. Without either, eddies die down much too fast.
+  * **Deep water.** The shifts alone can't hold a deep tank up. Where the liquid is too dense, the velocities have to undo some of that, a few times as fast as gravity could cause it.
+* **Viscosity**, from water to honey, acts along the line between two particles [105], so that they don't start to turn around each other. Strong viscosity is solved for with conjugate gradients [106], so it doesn't shorten the steps. Water is too thin for its particles to ever come to rest, so there is a little more viscosity that isn't physical, `settling`. It only acts on differences between neighbours that don't change evenly from place to place.
+* **Surface tension** is mostly a stress along the surface [107]. The other 30% is an energy for the neighbours that a particle misses, which keeps drops from losing particles. Between two liquids it is the difference of theirs, which is Antonow's rule. Solids have a contact angle, by Young's equation.
+* **Solids** are samples on their surface [108] that stand still, move or turn. `Liquid::loads` has the force and the torque on each of them, ready for the boats of stage 9. Particles near a wall are also stopped one by one, so that a fast drop can't get through it.
+* **Taps, drains and a hand** let liquid in and out and push it around.
+* **How long a step may be.** `LiquidSettings::good_time_step` allows 0.4 of the distance between particles at the highest speed, or half of what the fastest ripple allows [109] if that is shorter. One and a half times the first is as good for waves and splashes, and the studio uses it. Twice as much makes deep closed tanks boil.
+* **Memory.** Particles are sorted by grid cell in every step, and all passes read the same lists of neighbours, laid out in blocks of 32 particles. Positions in 16 bits relative to the cell [1] haven't been tried. *Candidate.*
+* **The picture.** `ferron-view` draws the particles as one surface: it smooths their depth on the screen [110], and bends and colours the light from behind.
+
+**Against position-based fluids.** Implicit Position-Based Fluids [12] move each particle to where the density is right, over and over, and the velocity follows from where it ends up. We built them too, as `Pressure::PositionBased`. This is a column of water, 16 particles wide, that falls apart as in an experiment from 1952 [16, 111], and a tank of 18,000 particles in 3D after a second at rest:
+
+| Pressure | Front of the dam is off by (widths) | Its height is off by (heights) | Energy | Tank sinks by (particles) | Its particles move at (m/s) |
+| --- | --- | --- | --- | --- | --- |
+| Divergence-free, up to 30 rounds | 0.208 | 0.008 | -7.9% | 0.33 | 0.03 |
+| Position-based, 3 rounds | 0.599 | 0.030 | +4.3% | 0.95 | 0.28 |
+| Position-based, 10 rounds | 0.851 | 0.062 | +24.4% | -1.35 | 0.62 |
+| Position-based, 30 rounds | 0.899 | 0.081 | +22.0% | -7.24 | 1.67 |
+| Divergence-free, steps twice as long | 0.242 | 0.010 | -7.1% | | |
+| Position-based, 3 rounds, steps twice as long | 0.186 | 0.103 | -1.9% | | |
+
+No setting of the position-based version came close in both columns of the dam, and more rounds made it worse, because the corrections turn into motion. With 3 rounds its steps are [cheaper](benchmarks.md#liquids), and it has no pressures, so it can't say how hard it pushes on a solid. Divergence-free SPH is the default. The other one is for when it only has to look like a liquid.
+
+**How accurate it is.** `cargo test -p ferron-fluids --test liquid -- --ignored --nocapture` prints the tables behind these, and the same without `--ignored` runs the checks. Steps are as long as `good_time_step` says:
+
+| Test | Result |
+| --- | --- |
+| The GPU against a plain version in `f64` on the CPU, after 3 steps | places within 6e-5 of the distance between particles |
+| Pressure at three depths of still water | off by the weight of 2 to 3 mm of water, with particles of 2 cm |
+| Weight that the floor carries | within 0.02% |
+| A dam breaks, against the experiment [16, 111], 8, 16 and 32 particles wide | height off by 0.9% of the column. The front is 0.14, 0.21 and 0.25 widths ahead, because no gate has to open first |
+| Water 0.5 m deep sloshes in a tank 1 m wide, against the formula for small waves | too fast by 0.5% with particles of 5 cm, 2.6% with 2.5 cm, and 2.8% with 1.25 cm |
+| Flow between two plates, 10, 20 and 40 particles apart | off by 2.2%, 1.1% and 2.1%, and in 3D by 4.9% and 2.0% for the first two |
+| Eddies that die down [112], 24, 48 and 96 particles wide | off by 40%, 23% and 19% when they should be half as fast, and by 31%, 20% and 12% with steps half as long |
+| Drops that wobble [113, 114], 10 and 16 particles in a radius | as fast as with 1.20 and 1.08 times the tension in 2D, and 0.96 and 0.99 times in 3D |
+| Contact angles from 45 to 135 degrees | off by 3 to 14 degrees. Flatter and steeper ones are worse: 30 becomes 58, and 150 becomes 131 |
+| Two drops collide in 3D | momentum changes by 1e-8 of what each has, turning by 0.3% |
+| A block under water, against Archimedes | lifted with 92% of the weight in 2D and 93% in 3D |
+| Forces on solids against what the liquid loses | the same within 1e-7 |
+| Two runs | the same bytes, however the steps are divided into submissions. More on that under [Repeatability](#repeatability) |
+
+**What to know about liquids:**
+
+* **Water under pressure is a very soft solid.** Its particles sit in a pattern that holds until something pulls harder than 0.2% to 0.4% of the pressure. That is far less than friction in sand, but it adds up:
+  * **Gentle slopes.** On a slope of 4.6 degrees a layer runs within 3% to 5% of the formula. On 1.1 degrees it is 8% to 20% off, and on 0.3 degrees 22% to 56%, more with smaller particles. On flatter ones it can stop.
+  * **Sloshing** settles at a pace that isn't quite right, whatever the size of the particles. In a tank 1 m wide it is 3.7% too fast when the water is 0.7 m deep, and 1.4% too slow when it is 0.2 m deep. High waves are less affected.
+  * **Oil on water** can stop before it is quite flat.
+  * A wider reach of the particles, 2.4 instead of 2 times their distance, brought deep tanks to 0.4%, but the shallow one to 3.5%, and water sank further at rest. So it stays at 2.
+* **Eddies need many particles** across, and shorter steps than splashes. Ones that are smaller than the particles are lost. A method that brings them back [115] is a *candidate*.
+* **Hundreds of thousands in real time** only work in large tanks. Smaller particles need shorter steps, and a tank twice as high only allows steps that are 1.4 times as long for the same number. In a tank of 1 m, about 100,000 keep up on an RTX 4080. The studio shows more of them in slow motion.
+* **Deep tanks need more rounds.** Pressure travels from neighbour to neighbour, so 40 particles of depth take about 45 rounds when the water is let go. With 30 it is a little softer at first. A solver that works on several scales at once is a *candidate*.
+* **There is no air.** A bubble is empty and closes at once.
+* **Liquids of very different density** push on each other through the same solver. Oil and water that were stirred up separate, but we haven't checked ratios like that of water and air. There is a newer solver for them [116]. *Candidate.*
+* **Nothing goes further than 1.2 times the distance between particles in a step.** What is faster gets slowed down, or it could jump through a wall.
 
 **Airflow**, with `Air`:
 
@@ -593,3 +650,19 @@ Each stage is finished, tested, benchmarked and usable in the studio before the 
 98. Hillaire 2015, Physically based and unified volumetric rendering in Frostbite, SIGGRAPH course.
 99. Cabral and Leedom 1993, Imaging vector fields using line integral convolution, SIGGRAPH.
 100. Hunt, Wray and Moin 1988, Eddies, streams, and convergence zones in turbulent flows, Center for Turbulence Research, Report CTR-S88.
+101. Kugelstadt, Longva, Thuerey and Bender 2021, Implicit density projection for volume conserving liquids, IEEE TVCG 27(4), 2385.
+102. Nesterov 1983, A method for solving the convex programming problem with convergence rate O(1/k²), Soviet Mathematics Doklady 27, 372.
+103. O'Donoghue and Candès 2015, Adaptive restart for accelerated gradient schemes, Foundations of Computational Mathematics 15, 715, [arXiv:1204.3982](https://arxiv.org/abs/1204.3982).
+104. Bonet and Lok 1999, Variational and momentum preservation aspects of smooth particle hydrodynamic formulations, Computer Methods in Applied Mechanics and Engineering 180, 97.
+105. Monaghan 1992, Smoothed particle hydrodynamics, Annual Review of Astronomy and Astrophysics 30, 543.
+106. Weiler, Koschier, Brand and Bender 2018, A physically consistent implicit viscosity solver for SPH fluids, Computer Graphics Forum 37(2).
+107. Lafaurie et al. 1994, Modelling merging and fragmentation in multiphase flows with SURFER, Journal of Computational Physics 113, 134.
+108. Akinci et al. 2012, Versatile rigid-fluid coupling for incompressible SPH, ACM TOG 31(4).
+109. Brackbill, Kothe and Zemach 1992, A continuum method for modeling surface tension, Journal of Computational Physics 100, 335.
+110. Truong and Yuksel 2018, A narrow-range filter for screen-space fluid rendering, Proceedings of the ACM on Computer Graphics and Interactive Techniques 1(1), 17.
+111. Landet, Mardal and Mortensen 2018, Slope limiting the velocity field in a discontinuous Galerkin divergence free two-phase flow solver, [arXiv:1803.06976](https://arxiv.org/abs/1803.06976). We read the numbers of Martin and Moyce off its figure 6.
+112. Taylor and Green 1937, Mechanism of the production of small eddies from large ones, Proceedings of the Royal Society A 158, 499.
+113. Rayleigh 1879, On the capillary phenomena of jets, Proceedings of the Royal Society 29, 71. For 2D.
+114. Lamb 1932, Hydrodynamics, article 275. For 3D.
+115. Liu et al. 2021, Turbulent details simulation for SPH fluids via vorticity refinement, Computer Graphics Forum 40(1), 54, [arXiv:2009.14535](https://arxiv.org/abs/2009.14535).
+116. Bender et al. 2026, Primal SPH solver for strongly coupled multiphase simulations with high density ratios, [Computer Graphics Forum](https://onlinelibrary.wiley.com/doi/10.1111/cgf.70559).

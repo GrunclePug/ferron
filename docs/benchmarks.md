@@ -528,6 +528,50 @@ Reflection and lines are gone from the crate since. The commit "feat: smoke, hea
 | 3D, 64 cells | 130% | 28% | 1.5% | 0.0089% |
 | 3D, 128 cells | 180% | 34% | 2.6% | 0.032% |
 
+## Liquids
+
+One step of `Liquid`: sorting, the lists of neighbours, both solves for the pressure, and viscosity. Water fills a quarter of a tank with a side of 1 m, 0.5 m high, and is let go. Steps are 1.5 times as long as `good_time_step` says, as in the studio, or 1 time with surface tension. "First" is right after the start, and "later" is when the water has come back from the other side, or after 800 steps. More particles also need more steps, so the last column says how long the card works for one second of water, without drawing it.
+
+`make liquids-bench`, 23 December 2026, version 0.15.0. Each number is the median of three runs. Other programs used the card now and then, and the times below 2 ms vary by up to 40%.
+
+NVIDIA GeForce RTX 4080, driver 620.85.02:
+
+|  |  | Particles | Time step (ms) | First steps (ms) | Later steps (ms) | Rounds for speeds and shifts, later | One second takes (s) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Water | 2D | 10,000 | 0.96 | 1.08 | 1.09 | 30 + 6 | 1.1 |
+| Water | 2D | 99,856 | 0.30 | 1.99 | 2.50 | 30 + 30 | 8.3 |
+| Water | 2D | 299,209 | 0.17 | 2.56 | 6.15 | 30 + 30 | 35 |
+| Water | 3D | 9,826 | 5.60 | 1.57 | 1.25 | 11 + 3 | 0.2 |
+| Water | 3D | 94,608 | 2.60 | 2.26 | 2.01 | 14 + 4 | 0.8 |
+| Water | 3D | 297,754 | 1.80 | 6.18 | 5.94 | 12 + 4 | 3.3 |
+| Water | 3D | 986,078 | 1.21 | 20.53 | 26.01 | 17 + 6 | 22 |
+| Honey | 3D | 94,608 | 2.60 | 3.35 | 3.03 | 6 + 2, and 4 for viscosity | 1.2 |
+| Water with surface tension | 3D | 9,826 | 3.73 | 1.38 | 1.27 | 11 + 3 | 0.3 |
+
+2D has far more particles along each side for the same number, so its steps are shorter and pressure has further to go.
+
+lavapipe (Mesa 26.3.2) on a Ryzen 9 5950X, with `ARGS=--software`. This is one run, and other programs were busy, too:
+
+|  |  | Particles | First steps (ms) | Later steps (ms) |
+| --- | --- | --- | --- | --- |
+| Water | 2D | 10,000 | 13 | 16 |
+| Water | 3D | 9,826 | 25 | 21 |
+| Honey | 3D | 9,826 | 23 | 16 |
+| Water with surface tension | 3D | 9,826 | 24 | 22 |
+
+The same command also lets 18,000 particles of water stand in a tank for a second in 3D, 0.4 m deep, with each way to find the pressure. "Sinks" is how much lower the water ends up than it was filled, in distances between particles, and "moves" is how fast the particles still are on average (RMS). On the RTX 4080, one run:
+
+| Pressure | Sinks by | Moves at (m/s) | Step (ms) |
+| --- | --- | --- | --- |
+| Divergence-free, 0.1% | 0.26 | 0.120 | 1.16 |
+| Divergence-free, 0.01%, the default | 0.33 | 0.032 | 0.98 |
+| Divergence-free, 0.001% | 0.35 | 0.030 | 1.11 |
+| Position-based, 3 rounds | 0.95 | 0.278 | 0.32 |
+| Position-based, 10 rounds | -1.35 | 0.615 | 0.54 |
+| Position-based, 30 rounds | -7.24 | 1.665 | 1.21 |
+
+The divergence-free ones stop after 30 rounds at most, and the percentages are how much denser the water may get in a step. How right both are when water moves is in the [design](design.md#fluids-ferron-fluids).
+
 ## Counting sort against radix sort
 
 Why `ferron-grid` uses a counting sort. Both sorts were stable and gave the same buffers. The radix sort took 8 bits at a time, which was as fast as 4 bits or faster in most cases. The last column compares building and searching together: below zero, the counting sort is faster. Its time includes finding the cell of each particle, which the radix sort was given for free.

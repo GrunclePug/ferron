@@ -7,7 +7,7 @@ camera: Camera { radius: 32.0, inclination: 1.6111699866353502, azimuth: 5.92318
 params: KerrParams { spin: 0.95, disk_outer: 16.0, r_escape: 1000.0 }
 settings: RenderSettings { eta_near: 0.008, eta_far: 0.075, max_steps: 2048, disk_enabled: true, disk_peak_temp_k: 5500.0, exposure: 1.8, sky_intensity: 0.35, debug_view: Beauty }
 full_res: false
-egui: shapes=72 textures_set=1
+egui: shapes=74 textures_set=1
 frames: 7
 size: 640x400
 mode: Kerr Black Hole [blackhole-3d]
@@ -17,7 +17,7 @@ camera: Camera { radius: 26.19938409849542, inclination: 1.6111699866353502, azi
 params: KerrParams { spin: 0.95, disk_outer: 16.0, r_escape: 1000.0 }
 settings: RenderSettings { eta_near: 0.008, eta_far: 0.075, max_steps: 2048, disk_enabled: true, disk_peak_temp_k: 5500.0, exposure: 1.8, sky_intensity: 0.35, debug_view: Beauty }
 full_res: false
-egui: shapes=72 textures_set=1
+egui: shapes=74 textures_set=1
 frames: 9
 size: 640x400
 mode: Kerr Black Hole [blackhole-3d]
@@ -27,7 +27,7 @@ camera: Camera { radius: 26.19938409849542, inclination: 1.6111699866353502, azi
 params: KerrParams { spin: 0.949999988079071, disk_outer: 16.0, r_escape: 1000.0 }
 settings: RenderSettings { eta_near: 0.008, eta_far: 0.075, max_steps: 2048, disk_enabled: false, disk_peak_temp_k: 5500.0, exposure: 2.16, sky_intensity: 0.35, debug_view: Beauty }
 full_res: false
-egui: shapes=65 textures_set=2
+egui: shapes=67 textures_set=2
 frames: 10
 size: 640x400
 mode: Kerr Black Hole [blackhole-3d]
@@ -37,7 +37,7 @@ camera: Camera { radius: 32.0, inclination: 1.4311699866353502, azimuth: 0.0, vf
 params: KerrParams { spin: 0.95, disk_outer: 16.0, r_escape: 1000.0 }
 settings: RenderSettings { eta_near: 0.008, eta_far: 0.075, max_steps: 2048, disk_enabled: true, disk_peak_temp_k: 5500.0, exposure: 1.5, sky_intensity: 0.35, debug_view: Beauty }
 full_res: true
-egui: shapes=72 textures_set=2
+egui: shapes=74 textures_set=2
 frames: 14
 size: 640x400
 mode: Kerr Black Hole [blackhole-3d]
@@ -47,7 +47,7 @@ camera: Camera { radius: 32.0, inclination: 1.4311699866353502, azimuth: 0.0, vf
 params: KerrParams { spin: 0.95, disk_outer: 16.0, r_escape: 1000.0 }
 settings: RenderSettings { eta_near: 0.008, eta_far: 0.075, max_steps: 2048, disk_enabled: true, disk_peak_temp_k: 5500.0, exposure: 1.5, sky_intensity: 0.35, debug_view: Beauty }
 full_res: true
-egui: shapes=72 textures_set=2
+egui: shapes=74 textures_set=2
 frames: 15
 size: 640x400
 mode: Kerr Black Hole [blackhole-3d]
@@ -67,4 +67,4 @@ camera: Camera { radius: 32.0, inclination: 1.4311699866353502, azimuth: 0.0, vf
 params: KerrParams { spin: 0.95, disk_outer: 16.0, r_escape: 1000.0 }
 settings: RenderSettings { eta_near: 0.008, eta_far: 0.075, max_steps: 2048, disk_enabled: true, disk_peak_temp_k: 5500.0, exposure: 1.5, sky_intensity: 0.35, debug_view: Beauty }
 full_res: true
-egui: shapes=72 textures_set=2
+egui: shapes=74 textures_set=2

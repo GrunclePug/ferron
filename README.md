@@ -1,8 +1,12 @@
 # ferron
 
-Modular physics engine in pure safe Rust, with an interactive studio. So far it simulates airflow, smoke and fire, rigid and soft bodies, orbits, particle life, flocks, jelly and cloth, heat, sound, water waves and electromagnetic fields in 2D and 3D, and light: a Solar System at exact `1:1` NASA scale or as an exaggerated Orrery, a verified rotating Kerr black hole, an optical sandbox, and continuous graded-index (GRIN) optics.
+Modular physics engine in pure safe Rust, with an interactive studio. So far it simulates airflow, smoke and fire, liquids, rigid and soft bodies, orbits, particle life, flocks, jelly and cloth, heat, sound, water waves and electromagnetic fields in 2D and 3D, and light: a Solar System at exact `1:1` NASA scale or as an exaggerated Orrery, a verified rotating Kerr black hole, an optical sandbox, and continuous graded-index (GRIN) optics.
 
 ![Exaggerated Orrery Solar System with 5778K Sun, all 8 planets, moons, Rayleigh skies, and Saturn rings](docs/solar-system.png)
+
+![A dam broke, and 300,000 particles of water rush around a stone block and splash up at the far wall](docs/dam-break.png)
+
+![A drop of water fell into a pool, and a jet shoots up where it went in](docs/water-drop.png)
 
 ![A wrecking ball on a chain that breaks through a brick wall in 3D](docs/wrecking-ball.png)
 
@@ -66,12 +70,12 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 
 * **ferron-core**: 2D and 3D types, and random numbers from a seed or for any step and particle.
 * **ferron-gpu**: The GPU device that the simulations share, timing, reading results back, random numbers, prefix sums, and sorting.
-* **ferron-view**: AgX tone mapping, light spectra to colours, drawing particles, solid shapes, fields, volumes, water, flows, smoke and fire, and writing images.
+* **ferron-view**: AgX tone mapping, light spectra to colours, drawing particles, solid shapes, fields, volumes, water, flows, liquids, smoke and fire, and writing images.
 * **ferron-grid**: Finds which particles are near each other in 2D and 3D, the base for the particle simulations.
 * **ferron-particles**: Particle life, where species attract, repel and chase each other, flocks, the Vicsek model, Particle Lenia, and springs for jelly, cloth and ropes.
 * **ferron-bodies**: Rigid and soft bodies, joints and contacts. Uses Rapier, and Nexus for tens of thousands of rigid bodies on the GPU. Adds free spin that keeps its energy, and the energy and momentum of a whole world.
 * **ferron-gravity**: Orbits of a few bodies to the limit of `f64`, with general relativity if you like, and gravity between millions of stars on the GPU. Has the solar system on 1 January 2000, eight orbits of three bodies that repeat, star clusters, galaxies and a young universe to start with.
-* **ferron-fluids**: Air that flows around fixed and moving things, with the forces on them, and smoke, fire and warm air on a grid.
+* **ferron-fluids**: Air that flows around fixed and moving things, with the forces on them, smoke, fire and warm air on a grid, and liquids made of particles, with pressure, viscosity from water to honey, surface tension, several liquids in one tank, and solids that feel the liquid push back.
 * **ferron-fields**: Heat, sound, water waves, and light and radio waves on grids, in 2D and 3D on the GPU.
 * **ferron-blackhole**: Backward-traced 3D rotating Kerr black hole renderer verified against an independent Boyer-Lindquist CPU `f64` oracle.
 * **ferron-photons**: Real-time forward-in-time spectral (`380..780 nm`) photon engine for optical sandboxes with many light sources, continuous GRIN eikonal fields, and curved equatorial Ingoing Kerr-Schild spacetime.
@@ -100,6 +104,7 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * **Gravity between a million stars**: Galaxies that grow spiral arms, collide and merge, and a universe that turns into a web. A step with a million stars takes 7 ms on an RTX 4080, and the force on half of them is off by less than 0.06% ([benchmarks](docs/benchmarks.md#many-bodies)). Every star pulls on every other, and what one pulls on another, the other pulls back.
 * **Airflow in 2D and 3D**: A wind tunnel with a cylinder, a car, a wing or walls that you draw, eddies behind wing tips, and dust and streaks that show where the air goes. Drag, lift and the rate at which eddies leave a cylinder [match published values](docs/design.md#fluids-ferron-fluids) to about 1%, and an RTX 4080 moves 4,600 million cells a second in 3D ([benchmarks](docs/benchmarks.md#airflow)).
 * **Smoke, fire and warm air in 2D and 3D**: Smoke that you can stir and push a ball through, a campfire that lights the logs and the floor, rings that leap through each other, and warm air that turns over. Hot air takes up more room, none of the smoke gets lost, and swirls last [much longer](docs/benchmarks.md#smoke-and-fire) than with the usual method.
+* **Liquids in 2D and 3D**: Dams, drops, waves, honey, oil on water, fountains and droplets that you can push, pull and pour into. Pressure, waves, drag and wobbling drops are checked [against formulas and an experiment](docs/design.md#fluids-ferron-fluids), with a list of what isn't right yet. A step with 95,000 particles takes 2 ms in 3D on an RTX 4080 ([benchmarks](docs/benchmarks.md#liquids)).
 * **Light, radio waves and sound as waves**: Lenses, slits, photonic crystals, antennas, radar, and rooms with echoes, in 2D and 3D. The numbers on screen stand next to [their formulas](docs/design.md#fields-ferron-fields), and a step for light with 17 million cells in 3D takes 2.4 ms on an RTX 4080 ([benchmarks](docs/benchmarks.md#fields)).
 * **Heat and water**: Coolers for chips, floods, tsunamis that run up an island, rain on a pond, and the wake of a boat that you steer. You can make waves, warm things, build walls and dig while it runs.
 * **Fast neighbour search**: Sorts a million particles into a 2D or 3D grid in 0.07 ms on an RTX 4080 ([benchmarks](docs/benchmarks.md)), in boxes with walls or wrap-around, and is checked against brute force.
@@ -129,7 +134,7 @@ sudo make install
 
 ### Unified Interactive Studio
 
-Launch the unified studio — it opens in the **Space** tab on the exaggerated **Orrery** Solar System view, with a minimal seven-tab top bar (**Space**, **Sandbox**, defaulting to **Prism**, **Particles**, **Bodies**, **Fluids**, **Gravity** and **Fields**) and presets inside each tab's controls panel:
+Launch the unified studio — it opens in the **Space** tab on the exaggerated **Orrery** Solar System view, with a minimal top bar of tabs (**Space**, **Sandbox**, defaulting to **Prism**, **Particles**, **Bodies**, **Air**, **Liquids**, **Gravity** and **Fields**) and presets inside each tab's controls panel:
 
 ```sh
 ferron
@@ -154,6 +159,9 @@ ferron gravity view --scene passing-star --seed 3
 ferron air view
 ferron air view --scene wing-tips --cells 256
 ferron air view --scene campfire
+ferron liquids view
+ferron liquids view --scene dam-3d --count 100000
+ferron liquids view --scene drop-3d --viscosity 5
 ferron gravity view --scene collision --count 1000000
 ferron gravity view --scene cosmic-web
 ferron fields view
@@ -167,7 +175,8 @@ Tabs & built-in presets:
 * **Sandbox**: `Prism` (`1`, default), `Cavity` (`2`), `Lens` (`3`), `Multi-Lab` (`5`), `Luneburg` (`6`), `Optical BH` (`7`), `Mirage` (`8`)
 * **Particles**: `Life 2D` (`L`, default), `Life 3D` (`K`), `Flock 2D` (`B`), `Flock 3D` (`F`), `Vicsek 2D` (`V`), `Vicsek 3D` (`X`), `Lenia 2D` (`U`), `Lenia 3D` (`I`), `Jelly 2D` (`J`), `Jelly 3D` (`G`), `Cloth 2D` (`T`), `Cloth 3D` (`Y`)
 * **Bodies**: `Pyramid 2D` (default), `Pile 2D`, `Bridge 2D`, `Soft 2D`, `Cradle`, `Pendulums`, `Pyramid 3D`, `Pile 3D`, `Bridge 3D`, `Soft 3D`, `Wrecking Ball`, `Ragdolls`, `Free Spin`
-* **Fluids**: `Wind Tunnel` (default), `Vortex Street`, `Wing`, `Cavity`, `Wind 3D`, `Wing Tips`, `Shear Waves`, `Convection`, `Smoke 2D`, `Fire 2D`, `Leaping Rings`, `Smoke 3D`, `Campfire`, `Convection 3D`
+* **Air**: `Wind Tunnel` (default), `Vortex Street`, `Wing`, `Cavity`, `Wind 3D`, `Wing Tips`, `Shear Waves`, `Convection`, `Smoke 2D`, `Fire 2D`, `Leaping Rings`, `Smoke 3D`, `Campfire`, `Convection 3D`
+* **Liquids**: `Dam Break 2D` (default), `Drop 2D`, `Tap`, `Honey 2D`, `Oil 2D`, `Waves 2D`, `Shake 2D`, `Wetting`, `Dam Break 3D`, `Drop 3D`, `Fountain`, `Honey 3D`, `Oil 3D`, `Waves 3D`, `Shake 3D`, `Drops`
 * **Gravity**: `Three Bodies` (default), `Pythagorean`, `Relativity`, `Planets`, `Passing Star`, `Tilted Triple`, `Trojans`, `Galaxy`, `Collision`, `Cartwheel`, `Cosmic Web`, `Star Cluster`, `Flat Collapse`
 * **Fields**: `Slits` (default), `Lens`, `Metal Film`, `Crystal`, `Disc`, `Antenna Array`, `Radar`, `Antenna`, `Horn`, `Flat`, `Whispering`, `Room`, `Cooler`, `Cooler 3D`, `Flood`, `Beach`, `Wave Group`, `Tsunami`, `Pond`, `Boat`
 
@@ -197,15 +206,15 @@ ferron --software view --width 640 --height 400 --headless out/ --frames 4
 | --- | --- |
 | `0` / `1`-`9` | Switch named mode (`0` = Kerr Black Hole 3D, `1`-`9` = forward photon presets) |
 | `H` / `Tab` | Toggle minimal floating HUD visibility |
-| `P` | Pause / resume the orbital clock (Solar System), the particles, the bodies, the air, the orbits or the fields |
-| Left click / drag | Focus clicked body or pan (Solar System), orbit (3D Black Hole), drag emitter / optical element, pan / orbit the particles, bodies, air, orbits and fields, or follow the clicked planet or star |
+| `P` | Pause / resume the orbital clock (Solar System) or the simulation |
+| Left click / drag | Focus clicked body or pan (Solar System), orbit (3D Black Hole), drag emitter / optical element, pan / orbit the other simulations, or follow the clicked planet or star |
 | `Shift` + Left drag | Rotate selected optical element |
-| Right drag | Aim active photon emitter beam angle, grab jelly, cloth and bodies, blow at the air, draw walls and move things in it, or use the tool that is chosen on the fields: make waves, warm things, draw walls, dig |
-| Scroll wheel | Seamless zoom across 6+ orders of magnitude (Solar System), adjust camera field of view, or zoom in on the particles, bodies, air, orbits and fields |
+| Right drag | Aim active photon emitter beam angle, grab jelly, cloth and bodies, blow at the air, draw walls and move things in it, stir, pull, push and pour liquids, or use the tool that is chosen on the fields: make waves, warm things, draw walls, dig |
+| Scroll wheel | Seamless zoom across 6+ orders of magnitude (Solar System), adjust camera field of view, or zoom in on the other simulations |
 | `M` | Toggle Steady accumulation vs Wavefront pulse mode |
-| `Space` | Fire synchronized photon wavefront pulse (Wavefront mode), or pause / resume the particles, bodies, air, orbits or fields |
+| `Space` | Fire synchronized photon wavefront pulse (Wavefront mode), or pause / resume the simulation |
 | `L` / `K` / `B` / `F` / `V` / `X` / `U` / `I` / `J` / `G` / `T` / `Y` | Switch to a particle preset |
-| `N` / `C` | New rules, noise or shapes for the particles, or a new start for the bodies, air, orbits, tsunami and pond / start over |
+| `N` / `C` | New rules, noise or shapes for the particles, or a new start for the simulations that have one / start over |
 | `W` | Throw a heavy ball at the bodies under the pointer |
 | `[` / `]` | Halve / double Solar System time warp, or decrease / increase Kerr spin `a` / dispersion scale |
 | `Q` / `E` | Rotate selected object or emitter angle |
@@ -370,6 +379,30 @@ Scenes with many stars run on the GPU. The panel has their number, how exact the
 | `campfire` | A fire on the floor between logs | `144` | `288` | `0.7` |
 | `convection-3d` | Air between a hot floor and a cold ceiling in 3D | `128` | `256` | `1.5` |
 
+### Configuration (Liquids)
+
+`ferron liquids view` also takes `--headless`, `--frames` and `--input` from the first table. The other flags are for the scene it opens with. What the right mouse button does, gravity, and how strong a pump or a wave machine is are in the controls panel. If a step takes too long, time slows down.
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--scene` | `dam-2d` | One of the scenes below |
+| `--count` | see below | How many particles the liquid is made of, `500` to `1000000`. More of them also need more steps |
+| `--seed` | `1` | Every number makes the liquid splash in another way |
+| `--viscosity` | that of the liquid | How thick the first liquid is, in pascal seconds: `0.001` for water, `10` for honey |
+
+| Scenes | What it shows | Count |
+| --- | --- | --- |
+| `dam-2d`, `dam-3d` | A column of water that falls apart and runs into a block | `8000`, `60000` |
+| `drop-2d`, `drop-3d` | A drop that falls into a pool | `10000`, `60000` |
+| `tap-2d` | Water that runs down shelves | `4000` |
+| `fountain-3d` | A jet in a basin | `60000` |
+| `honey-2d`, `honey-3d` | Water and honey side by side in a tank as large as a hand, 3 times slower | `6000`, `50000` |
+| `oil-2d`, `oil-3d` | Water that finds its way under oil | `12000`, `60000` |
+| `waves-2d`, `waves-3d` | A wave machine and a beach | `20000`, `60000` |
+| `shake-2d`, `shake-3d` | A tank that shakes as fast as the water in it sloshes | `8000`, `50000` |
+| `wetting-2d` | Drops of a syrup on three floors that it likes more or less, 33 times slower | `1500` |
+| `drops-3d` | Two drops of water that meet without gravity, 20 times slower | `30000` |
+
 ## Using the Crates
 
 A program that already has a `wgpu` device can run the simulations on it. Each GPU crate publishes the limits it needs, and draws into your command encoder and texture:
@@ -491,6 +524,24 @@ gpu.queue.submit(Some(encoder.finish()));
 println!("{} N for each metre", air.read_forces(&gpu)?[0].force.x);
 ```
 
+A liquid needs a tank, something to fill it with, and an encoder. All numbers are in SI units:
+
+```rust
+use ferron_core::glam::Vec3;
+use ferron_fluids::D3;
+use ferron_fluids::liquid::{Fill, Liquid, LiquidSettings, Solid, Substance};
+
+let (corner, size) = (Vec3::ZERO, Vec3::new(1.0, 0.6, 0.4));
+let settings = LiquidSettings::<D3>::new(corner, size, 0.02, vec![Substance::WATER]);
+let mut fill = Fill::default();
+fill.block(settings.spacing, corner, Vec3::new(0.3, 0.4, 0.4), 0);
+let tank = Solid::tank(corner, size, settings.spacing);
+
+let mut liquid = Liquid::new(&gpu, settings, &fill, &[tank])?;
+liquid.encode(&gpu, &mut encoder, 10);
+// Draw from `liquid.positions()`, and read `liquid.loads()` for the force on each solid.
+```
+
 ## Development
 
 ```sh
@@ -502,7 +553,7 @@ make fmt
 make fmt-check
 make ci
 make build
-make bench      # every benchmark: blackhole-bench, photons-bench, grid-bench, particles-bench, bodies-bench, gravity-bench, fields-bench, air-bench and smoke-bench
+make bench      # every benchmark: blackhole-bench, photons-bench, grid-bench, particles-bench, bodies-bench, gravity-bench, fields-bench, air-bench, smoke-bench and liquids-bench
 make render
 make golden     # rewrite the reference images and studio states after an intended change, or some with ONLY=gravity
 make clean

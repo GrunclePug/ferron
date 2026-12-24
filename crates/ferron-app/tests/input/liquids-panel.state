@@ -12,7 +12,7 @@ taps: [Tap { at: Vec3(0.17000616, 0.17000616, 0.80669606), velocity: Vec3(0.0, -
 camera: Orbit { target: Vec3(0.5, 0.32000002, 0.5), distance: 2.518452, azimuth: 0.5, elevation: 0.32, fov: 0.6 }
 steps: 41
 paused: false
-egui: shapes=83 textures_set=1
+egui: shapes=87 textures_set=1
 frames: 28
 size: 640x400
 mode: A Drop Falls into a Pool [drop-3d]
@@ -27,7 +27,7 @@ taps: []
 camera: Orbit { target: Vec3(0.5, 0.32000002, 0.5), distance: 2.518452, azimuth: 0.5, elevation: 0.32, fov: 0.6 }
 steps: 44
 paused: false
-egui: shapes=82 textures_set=1
+egui: shapes=86 textures_set=1
 frames: 35
 size: 640x400
 mode: A Drop Falls into a Pool [drop-3d]
@@ -42,7 +42,7 @@ taps: []
 camera: Orbit { target: Vec3(0.5, 0.32000002, 0.5), distance: 2.518452, azimuth: 0.5, elevation: 0.32, fov: 0.6 }
 steps: 56
 paused: false
-egui: shapes=84 textures_set=1
+egui: shapes=88 textures_set=1
 frames: 43
 size: 640x400
 mode: A Drop Falls into a Pool [drop-3d]
@@ -57,7 +57,7 @@ taps: []
 camera: Orbit { target: Vec3(0.5, 0.32000002, 0.5), distance: 2.518452, azimuth: 0.5, elevation: 0.32, fov: 0.6 }
 steps: 68
 paused: false
-egui: shapes=84 textures_set=1
+egui: shapes=88 textures_set=1
 frames: 58
 size: 640x400
 mode: A Drop Falls into a Pool [drop-3d]
@@ -72,7 +72,7 @@ taps: []
 camera: Orbit { target: Vec3(0.5, 0.32000002, 0.5), distance: 2.518452, azimuth: 0.5, elevation: 0.32, fov: 0.6 }
 steps: 89
 paused: false
-egui: shapes=83 textures_set=3
+egui: shapes=87 textures_set=3
 frames: 62
 size: 640x400
 mode: A Drop Falls into a Pool [drop-3d]
@@ -87,4 +87,4 @@ taps: []
 camera: Orbit { target: Vec3(0.5, 0.32000002, 0.5), distance: 2.518452, azimuth: 0.5, elevation: 0.32, fov: 0.6 }
 steps: 4
 paused: false
-egui: shapes=83 textures_set=3
+egui: shapes=87 textures_set=3

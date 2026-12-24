@@ -32,7 +32,7 @@ const fn scene(
 ) -> Scene {
     Scene {
         slug,
-        tab: "Fluids",
+        tab: "Liquids",
         label,
         title,
         badge,
