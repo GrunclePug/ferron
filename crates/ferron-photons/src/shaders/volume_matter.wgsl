@@ -668,6 +668,9 @@ fn stars(along: vec3<f32>) -> Light {
 // adds little light, so some of the pieces are enough, and those count more. The 64 paths that a
 // graphics card follows side by side decide together, because it waits for the slowest.
 fn weight_in_fog(medium: Medium, reach: f32, step: u32) -> f32 {
+    if medium.gas != NOTHING {
+        return 1.0;
+    }
     let chance = clamp(8.0 * (1.0 - exp(-medium.scatter * reach)), 0.1, 1.0);
     let key = vec2(settings.seed, 0x40000000u ^ random_group);
     let drawn = fraction(random_at(key, vec2(settings.pass_number, step))).x;

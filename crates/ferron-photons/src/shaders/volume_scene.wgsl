@@ -67,6 +67,9 @@ struct Settings {
     // Middle of the scene.
     middle: vec3<f32>,
     rough: u32,
+    // How far the cells of the gas are moved in this pass, in cells.
+    shift: vec3<f32>,
+    pad: u32,
 }
 
 struct Thing {
@@ -79,7 +82,7 @@ struct Thing {
     first: u32,
     count: u32,
     matter: u32,
-    // Reflected part, or the real part of the index of a metal.
+    // Reflected part, or the real part of the index of a metal. For gas, see `gas_glow`.
     colour: Light,
     // Colour of every other square, or the imaginary part of the index of a metal.
     other: Light,
@@ -94,9 +97,10 @@ struct Thing {
     // Size of the squares.
     squares: f32,
     lamp: u32,
-    pad_a: u32,
-    pad_b: u32,
-    pad_c: u32,
+    // Number of cells if this is gas on a grid, or 0.
+    cells_x: u32,
+    cells_y: u32,
+    cells_z: u32,
 }
 
 struct Lamp {
@@ -131,6 +135,8 @@ struct Scene {
 @group(0) @binding(0) var<uniform> settings: Settings;
 @group(0) @binding(1) var<uniform> scene: Scene;
 @group(0) @binding(2) var<storage, read> tables: array<vec4<f32>>;
+// Smoke and heat of each cell, the cells along x first. The caller owns this.
+@group(0) @binding(7) var<storage, read> gas_cells: array<vec4<f32>>;
 
 const BALL = 0u;
 const CUT = 1u;
@@ -146,6 +152,9 @@ const MIRROR = 2u;
 const GLASS = 3u;
 const CLOUD = 4u;
 const LAMP = 5u;
+
+// Temperature of the air around gas, in kelvin.
+const SURROUNDINGS: f32 = 293.0;
 
 struct Crossing {
     at: f32,
@@ -448,18 +457,20 @@ fn nearest(start: vec3<f32>, along: vec3<f32>, limit: f32, solids: u32, last: u3
     return best;
 }
 
-// What fills a place.
+// What fills a place. For gas, `absorb` and `scatter` are for one unit of smoke.
 struct Medium {
     index: Light,
     absorb: Light,
     scatter: f32,
     lean: f32,
+    // The thing that has cells of gas, or NOTHING.
+    gas: u32,
 }
 
 // Where solids overlap, the first one in the list counts.
 fn medium_in(solids: u32) -> Medium {
     if solids == 0u {
-        return Medium(Light(1.0), settings.fog_absorb, settings.fog_scatter, settings.fog_lean);
+        return Medium(Light(1.0), settings.fog_absorb, settings.fog_scatter, settings.fog_lean, NOTHING);
     }
     let i = countTrailingZeros(solids);
     return Medium(
@@ -467,7 +478,135 @@ fn medium_in(solids: u32) -> Medium {
         scene.things[i].absorb,
         scene.things[i].scatter,
         scene.things[i].lean,
+        select(NOTHING, i, scene.things[i].cells_x > 0u),
     );
+}
+
+// Gas on a grid.
+//
+// Each cell counts as even, so sums along a ray are exact, and are the same from both ends. The
+// cells would show as blocks, so the grid moves by a part of a cell from pass to pass, and the mean
+// over the passes is smooth.
+
+struct Cells {
+    // Which cell the ray is in, and the way to the next ones.
+    cell: vec3<i32>,
+    step: vec3<i32>,
+    // Where the ray meets the next side in each direction, and how far apart those are.
+    next: vec3<f32>,
+    apart: vec3<f32>,
+    count: vec3<i32>,
+}
+
+const MOST_CELLS: u32 = 800u;
+
+fn enter_cells(gas: u32, place: vec3<f32>, along: vec3<f32>) -> Cells {
+    let thing = scene.things[gas];
+    let count = vec3(thing.cells_x, thing.cells_y, thing.cells_z);
+    let scale = 0.5 * vec3<f32>(count) / thing.size.xyz;
+    let start = turned_back(thing.turn, place - thing.place) * scale + 0.5 * vec3<f32>(count) + settings.shift;
+    let way = turned_back(thing.turn, along) * scale;
+    let safe = select(way, vec3(1e-9), abs(way) < vec3(1e-9));
+    let cell = floor(start);
+    return Cells(
+        vec3<i32>(cell),
+        vec3<i32>(sign(safe)),
+        (cell + step(vec3(0.0), safe) - start) / safe,
+        abs(1.0 / safe),
+        vec3<i32>(count),
+    );
+}
+
+fn gas_in(cells: Cells) -> vec2<f32> {
+    let c = clamp(cells.cell, vec3(0), cells.count - 1);
+    return max(gas_cells[c.x + cells.count.x * (c.y + cells.count.y * c.z)].xy, vec2(0.0));
+}
+
+fn next_cell(cells: ptr<function, Cells>) {
+    let next = (*cells).next;
+    let axis = select(select(2u, 1u, next.y <= next.z), 0u, next.x <= next.y && next.x <= next.z);
+    (*cells).cell[axis] += (*cells).step[axis];
+    (*cells).next[axis] += (*cells).apart[axis];
+}
+
+// How far a ray gets, how much is in its way up to there, and how dense that is there. Even
+// matter has a density of 1 everywhere.
+struct March {
+    at: f32,
+    amount: f32,
+    density: f32,
+}
+
+// Go along a ray until this much was in its way.
+fn march(medium: Medium, place: vec3<f32>, along: vec3<f32>, reach: f32, wanted: f32) -> March {
+    if medium.gas == NOTHING {
+        let at = min(reach, wanted);
+        return March(at, at, 1.0);
+    }
+    var cells = enter_cells(medium.gas, place, along);
+    var sum = 0.0;
+    var at = 0.0;
+    for (var i = 0u; i < MOST_CELLS && work_left > 0; i++) {
+        let smoke = gas_in(cells).x;
+        let to = min(min(cells.next.x, cells.next.y), min(cells.next.z, reach));
+        let more = smoke * max(to - at, 0.0);
+        if sum + more >= wanted {
+            return March(min(at + (wanted - sum) / smoke, reach), wanted, smoke);
+        }
+        sum += more;
+        at = max(at, to);
+        if to >= reach {
+            break;
+        }
+        next_cell(&cells);
+        // A cell is less work than a surface.
+        if (i & 7u) == 7u {
+            work_left--;
+        }
+    }
+    return March(reach, sum, 0.0);
+}
+
+fn density_at(medium: Medium, place: vec3<f32>) -> f32 {
+    if medium.gas == NOTHING {
+        return 1.0;
+    }
+    return gas_in(enter_cells(medium.gas, place, vec3(0.0, 1.0, 0.0))).x;
+}
+
+// Light that the gas along a ray sends towards its start. A thing glows as well as it absorbs
+// (Kirchhoff), by Planck's law for its temperature: colour / (exp(other / kelvin) - 1).
+fn gas_glow(medium: Medium, place: vec3<f32>, along: vec3<f32>, reach: f32) -> Light {
+    var total = Light(0.0);
+    let thing = medium.gas;
+    if thing == NOTHING || scene.things[thing].colour.x <= 0.0 {
+        return total;
+    }
+    let whole = medium.absorb + medium.scatter;
+    let share = medium.absorb / max(whole, Light(1e-20));
+    var cells = enter_cells(thing, place, along);
+    var through = Light(1.0);
+    var at = 0.0;
+    for (var i = 0u; i < MOST_CELLS && work_left > 0; i++) {
+        let gas = gas_in(cells);
+        let to = min(min(cells.next.x, cells.next.y), min(cells.next.z, reach));
+        if gas.x > 0.0 {
+            let after = through * exp(-whole * (gas.x * max(to - at, 0.0)));
+            let kelvin = SURROUNDINGS * (1.0 + gas.y);
+            let glow = scene.things[thing].colour / (exp(min(scene.things[thing].other / kelvin, Light(80.0))) - 1.0);
+            total += (through - after) * share * glow;
+            through = after;
+        }
+        at = max(at, to);
+        if to >= reach || through.x < 1e-5 {
+            break;
+        }
+        next_cell(&cells);
+        if (i & 7u) == 7u {
+            work_left--;
+        }
+    }
+    return total;
 }
 
 struct Gap {
@@ -490,8 +629,9 @@ fn between(start: vec3<f32>, along: vec3<f32>, distance: f32, solids_at_start: u
         let hit = nearest(place, along, left, solids, last);
         let medium = medium_in(solids);
         let length = min(hit.at, left);
-        depth += medium.absorb * length;
-        scattering += medium.scatter * length;
+        let amount = march(medium, place, along, length, FAR).amount;
+        depth += medium.absorb * amount;
+        scattering += medium.scatter * amount;
         if hit.thing == NOTHING {
             let unscattered = exp(-scattering);
             return Gap(exp(-depth) * unscattered, unscattered);

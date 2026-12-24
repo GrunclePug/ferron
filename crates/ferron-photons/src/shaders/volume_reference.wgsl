@@ -39,10 +39,13 @@ fn follow(pixel: vec2<u32>, first: ptr<function, u32>) -> Light {
             walk.solids,
         );
         var reach = min(hit.at, 2.0 * settings.farthest);
-        let stop = select(FAR, -log(1.0 - random().x) / medium.scatter, medium.scatter > 0.0);
-        let in_fog = stop < reach;
-        reach = min(reach, stop);
-        walk.light *= exp(-medium.absorb * reach);
+        total += walk.light * gas_glow(medium, walk.place, walk.along, reach);
+        let wanted = select(FAR, -log(1.0 - random().x) / medium.scatter, medium.scatter > 0.0);
+        let way = march(medium, walk.place, walk.along, reach, wanted);
+        let in_fog = way.at < reach;
+        reach = way.at;
+        v.scatter *= way.density;
+        walk.light *= exp(-medium.absorb * way.amount);
         walk.place += reach * walk.along;
         walk.travelled += reach;
         if !in_fog {

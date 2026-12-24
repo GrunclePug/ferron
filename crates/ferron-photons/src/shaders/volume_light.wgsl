@@ -104,23 +104,28 @@ fn show_fog(walk: Walk, medium: Medium, reach: f32) {
     let away = nearest * tan(mix(from_angle, to_angle, random().x));
     let at = clamp(middle + away, low, high);
     let density = nearest / ((to_angle - from_angle) * (nearest * nearest + away * away));
+    let scatter = medium.scatter * density_at(medium, walk.place + at * walk.along);
+    if scatter <= 0.0 {
+        return;
+    }
+    let amount = march(medium, walk.place, walk.along, at, FAR).amount;
     var here = walk;
     here.travelled += at;
-    here.unscattered *= exp(-medium.scatter * at);
+    here.unscattered *= exp(-medium.scatter * amount);
     let v = Vertex(
         walk.place + at * walk.along,
         NOTHING,
         vec3(0.0),
         -walk.along,
         Light(0.0),
-        medium.scatter,
+        scatter,
         medium.lean,
         walk.solids,
     );
     if !(density > 0.0) {
         return;
     }
-    let light = walk.light * exp(-(medium.absorb + medium.scatter) * at) * medium.scatter / density;
+    let light = walk.light * exp(-(medium.absorb + medium.scatter) * amount) * scatter / density;
     show(v, light, with_meeting(arrive_from_lamp(here, v.scatter, v.place), here, true, 1.0));
 }
 
@@ -267,32 +272,30 @@ fn light_paths(@builtin(global_invocation_id) id: vec3<u32>) {
                 brighter.light *= weight;
                 show_fog(brighter, medium, reach);
             }
-            let stop = -log(1.0 - random().x) / medium.scatter;
-            if stop < reach {
-                walk.light *= exp(-medium.absorb * stop);
-                walk.travelled += stop;
-                walk.unscattered *= exp(-medium.scatter * stop);
-                let v = Vertex(
-                    walk.place + stop * walk.along, NOTHING, vec3(0.0), -walk.along,
-                    Light(0.0), medium.scatter, medium.lean, walk.solids,
-                );
-                let sum = with_meeting(arrive_from_lamp(walk, medium.scatter, v.place), walk, true, LATER);
-                if slot < settings.slots {
-                    leave_mark(first_slot + slot, walk, v, sum);
-                    slot++;
-                }
-                if !go_on(&walk, v, sum) {
-                    return;
-                }
-                continue;
+        }
+        let wanted = select(FAR, -log(1.0 - random().x) / medium.scatter, medium.scatter > 0.0);
+        let way = march(medium, walk.place, walk.along, reach, wanted);
+        walk.light *= exp(-medium.absorb * way.amount);
+        walk.travelled += way.at;
+        walk.unscattered *= exp(-medium.scatter * way.amount);
+        if way.at < reach {
+            let v = Vertex(
+                walk.place + way.at * walk.along, NOTHING, vec3(0.0), -walk.along,
+                Light(0.0), medium.scatter * way.density, medium.lean, walk.solids,
+            );
+            let sum = with_meeting(arrive_from_lamp(walk, v.scatter, v.place), walk, true, LATER);
+            if slot < settings.slots {
+                leave_mark(first_slot + slot, walk, v, sum);
+                slot++;
             }
+            if !go_on(&walk, v, sum) {
+                return;
+            }
+            continue;
         }
         if hit.thing == NOTHING {
             return;
         }
-        walk.light *= exp(-medium.absorb * reach);
-        walk.travelled += reach;
-        walk.unscattered *= exp(-medium.scatter * reach);
         walk.place += reach * walk.along;
         let thing = hit.thing;
         let matter = scene.things[thing].matter;

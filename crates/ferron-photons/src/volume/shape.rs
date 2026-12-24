@@ -98,6 +98,15 @@ impl Shape {
         ])
     }
 
+    /// Half the size of a [`Shape::block`], or `None` for other shapes.
+    pub fn half_block(&self) -> Option<Vec3> {
+        let Self::Cut(planes) = self else {
+            return None;
+        };
+        let half = Vec3::new(planes.first()?.w, planes.get(2)?.w, planes.get(4)?.w);
+        (*self == Self::block(half)).then_some(half)
+    }
+
     /// Standing bar with `sides` equal sides, `radius` from its axis to its edges. Three sides
     /// make a prism.
     pub fn bar(sides: u32, radius: f32, half_height: f32) -> Self {
