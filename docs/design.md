@@ -21,7 +21,7 @@ Not goals: a general game engine, engineering certification, or one framework th
 | `ferron-core` | 2D and 3D types, random numbers. No GPU code | CPU | both |
 | `ferron-gpu` | GPU device, timing, buffer helpers, shader assembly, random numbers, prefix sum and sort | GPU | n/a |
 | `ferron-view` | Colour science, tone mapping, drawing points, solid shapes, things that glow, fields, volumes, water, flows, liquids, matter made of grains, smoke and fire, PNG output | both | both |
-| `ferron-grid` | Finds which particles are near each other | GPU | both |
+| `ferron-grid` | Finds which particles are near each other, and the surface around them | GPU | both |
 | `ferron-denoise` | Makes clear pictures from a few paths of light for each pixel, and larger ones | GPU | pictures |
 | `ferron-particles` | Particle life, flocking, Particle Lenia, springs | GPU | both |
 | `ferron-bodies` | Rigid and soft bodies, joints, contacts | CPU, rigid bodies also GPU | both |
@@ -49,7 +49,7 @@ scenes        ferron-space  ferron-coupling
 programs      ferron-app
 ```
 
-* A crate may depend on layers above it in this list, never on its own layer or a lower one. Tests may break this rule: `ferron-photons` checks itself against `ferron-blackhole`, and `ferron-denoise` is compared on pictures of `ferron-photons`.
+* A crate may depend on layers above it in this list, never on its own layer or a lower one. Tests may break this rule: `ferron-photons` checks itself against `ferron-blackhole`, `ferron-denoise` is compared on pictures of `ferron-photons`, and `ferron-grid` finds surfaces around liquids of `ferron-fluids` and matter of `ferron-materials`.
 * A crate that also works without a GPU puts its GPU half behind a `gpu` feature. A program that only wants accurate orbits doesn't build `wgpu`.
 * Only `ferron-app` depends on a window, `egui`, `clap` or `anyhow`. Other crates return typed errors.
 * A simulation depends on `ferron-view` only if colour is part of its physics, as in `ferron-photons` and `ferron-blackhole`. The others expose their buffers, and the program draws them.
@@ -147,6 +147,46 @@ Particles are sorted by grid cell, so neighbours sit next to each other in memor
 * Prefix sums start with the simple two-pass version. Decoupled Fallback, a one-pass version that works without special GPU guarantees, reached 133% to 149% of the two-pass throughput [2]. *Candidate*, only if the prefix sum shows up in a profile.
 * The reference is a brute-force search over all pairs, including small wrapped boxes.
 * Tests and benchmarks include crowded cells, up to every particle in one, because particle life and flocking clump.
+
+### Surfaces from particles (`ferron-grid`)
+
+The module `surface` turns the particles of a liquid, or grains of sand, snow or jelly, into one smooth surface: the distance to it at every node of a grid, below zero inside. Light that is really followed needs that. Water bends light by its normals, so those matter most, and a denoiser takes everything that flickers for something real, so the surface has to be calm, too.
+
+* **Method.** Particles add to the nodes around them, which gives how full each node is. Blurs along one axis after the other make that smooth, 0.8 and 1.4 particle spacings wide. The edge of something that was blurred has a known form, the normal distribution, so its inverse turns how full a node is into how far away the surface is.
+* **Two widths.** The wide field is calm, but loses thin sheets. The narrow one keeps them, but shows the particles. So the wide one decides, except where the two differ by more than the noise of the particles.
+* **Bent surfaces.** A blur pulls a bent surface inwards by half the square of its width times the bend, and the straight lines between nodes do it a bit more. Both are taken back, with the bend measured on the grid.
+* **Single drops.** A particle that isn't inside of what the two fields show gets a ball with its own volume. It grows as the particle comes out, so nothing pops up.
+* **Walls and solids** count as unknown instead of empty. Particles stay half a spacing away from them, and light would show that gap as a film of air. First the narrow field finds how full the known part around a node is. Then matter goes on into the solid wherever the narrow field says that it is wet, and the wide field sees the result. So matter that isn't close to a solid isn't drawn to it, and a dry solid stays dry. In the end the matter reaches half a node distance into what it touches.
+* **Only what is close to the surface is worked out.** Bricks of 64 nodes that are full or empty, like all around them, just get the largest distance with the right sign. That saves most of the work in a tank.
+* **The same bytes in every run.** Particles add whole numbers, and a ball keeps the smallest whole number.
+* **Colours and velocities** at the nodes next to the surface are the mean of the particles within about 2 spacings, on request.
+
+**How it was chosen.** `make surface-bench` compares nine ways on liquids whose surface is known: a pool, waves, sheets of one to three layers, balls, drops and a jet. The particles are where `ferron-fluids` leaves them, and the nodes 0.5, 0.7 and 1 spacing apart ([benchmarks](benchmarks.md#surfaces-from-particles)).
+
+| Method | What spoke against it |
+| --- | --- |
+| How full a node is, cut at a level | Normals are off by more than twice as much on a pool, and by 1.6 times on a ball. Single drops are gone |
+| Distance to the mean place of the particles [179] | Sheets are 11% to 45% too thick. Normals are worse on the pool, on balls and in motion, and it takes two and a half times as long with a million particles |
+| The same with a fix for hollows [180] | Fast, but the normals flicker three to seven times as much when a liquid moves |
+| Rounds of smoothing on the grid that keep the volume [185], after either | 20 rounds are smoother on jets and small drops, but lose single ones with nodes 0.7 or more apart, and take seven times as long |
+| Anisotropic kernels [181] | The calmest on water at rest, with normals within 0.2 degrees. But the normals of waves are two to four times as wrong, a ball loses up to 15% of its volume, and it takes 30 to 100 times as long |
+| Counting particles in cells [182] | Fast to write, but made for more than one particle in each cell. Shows them, and loses sheets, drops and jets |
+
+* **Two widths** loses nothing at any node distance. With nodes 0.5 or 0.7 spacings apart it has the best normals on balls, the best on the pool apart from anisotropic kernels, and flickers least when a liquid moves. It is also the fastest with a million particles. Others are better in places: fullness on short ripples, and the smoothed ones on jets, single layers and small drops.
+* **Weighted smoothing** of a mesh [183] is made for bumps like ours, but needs a mesh and tens of rounds. Fitting the smoothest surface between two sizes of balls [184] takes hundreds. Neither fits into a picture. Nothing from 2024 to 2026 that we found promises more at this speed.
+* **Tried in a prototype and left out:** the next term for bent surfaces, lower limits for the noise, other widths, and a third, wider field. Each made something else worse, most often thin jets or a moving liquid.
+
+**How it is checked.** Every node that the slopes at the surface depend on is within 0.01 spacings of a slow version on the CPU in `f64` that takes no shortcuts, in 2D and 3D, with walls, solids that are turned, and particles that move. Shapes with a known surface have bounds for height, normals and volume. Other tests look for gaps on walls and solids, for holes in a full tank, for matter that is drawn to a dry solid, and for traces of kinds that are left out. On water around a ball, sand and jelly, as the simulations leave them, none of 12,000 places that should be wet was dry, and there was no air inside.
+
+**What it gets wrong.** Lengths are in particle spacings.
+
+* A sheet of one to three layers comes out 5% to 25% too thick.
+* Ripples 8 long are about 12% too flat. Waves 16 long are right to 0.03.
+* A jet as wide as three particles loses 3% to 5% of its volume and is bumpy, with normals off by 9 to 11 degrees. A drop with a radius of 1.5 loses 9% to 11%. With nodes 1 apart they lose 10% and 23%.
+* Water stands 0.1 higher along walls than in the open, and its surface is a bit rougher there.
+* A slit about 1 wide between two solids can show air, because hardly a row of particles fits in.
+* Matter that is spread much thinner than at rest falls apart into balls.
+* Without a wall, the surface is open where the grid ends.
 
 ### Particles (`ferron-particles`)
 
@@ -1045,3 +1085,10 @@ Each stage is finished, tested, benchmarked and usable in the studio before the 
 176. Áfra 2026, [Intel Open Image Denoise](https://github.com/RenderKit/oidn), version 3.0.0-alpha, branch `oidn3`, with the weights in [RenderKit/oidn-weights](https://github.com/RenderKit/oidn-weights).
 177. Thomas, Liktor, Peters, Kim, Vaidyanathan and Forbes 2022, [Temporally stable real-time joint neural denoising and supersampling](https://diglib.eg.org/handle/10.1145/3543870), Proceedings of the ACM on Computer Graphics and Interactive Techniques 5(3), 21.
 178. Schied et al. 2017, [Spatiotemporal variance-guided filtering](https://research.nvidia.com/publication/2017-07_spatiotemporal-variance-guided-filtering-real-time-reconstruction-path-traced): real-time reconstruction for path-traced global illumination, High Performance Graphics.
+179. Zhu and Bridson 2005, [Animating sand as a fluid](https://www.cs.ubc.ca/~rbridson/docs/zhu-siggraph05-sandfluid.pdf), ACM TOG 24(3), 965.
+180. Solenthaler, Schläfli and Pajarola 2007, A unified particle model for fluid-solid interactions, Computer Animation and Virtual Worlds 18(1), 69.
+181. Yu and Turk 2013, [Reconstructing surfaces of particle-based fluids using anisotropic kernels](https://faculty.cc.gatech.edu/~turk/my_papers/particle_surfaces_tog.pdf), ACM TOG 32(1), 5.
+182. Quispe and Paiva 2022, Counting particles: a simple and fast surface reconstruction method for particle-based fluids, SIBGRAPI. Extended in 2023: Surface reconstruction method for particle-based fluids using discrete indicator functions, Computers & Graphics 114, 26.
+183. Löschner, Böttcher, Jeske and Bender 2023, [Weighted Laplacian smoothing for surface reconstruction of particle-based fluids](https://animation.rwth-aachen.de/media/papers/83/2023-VMV-SurfaceSmoothing.pdf), Vision, Modeling, and Visualization.
+184. Bhattacharya, Gao and Bargteil 2015, A level-set method for skinning animated particle data, IEEE Transactions on Visualization and Computer Graphics 21(3), 315.
+185. Taubin 1995, A signal processing approach to fair surface design, Proceedings of SIGGRAPH, 351.
