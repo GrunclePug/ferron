@@ -6,18 +6,11 @@ use std::f64::consts::TAU;
 use std::time::Instant;
 
 use ferron_core::Rng;
-use ferron_fluids::smoke::{Border, Smoke, SmokeSettings, Split, Transport};
+use ferron_fluids::smoke::{Border, Smoke, SmokeSettings, Transport};
 use ferron_fluids::{D2, D3, Dim};
 use ferron_gpu::{GpuContext, GpuTimers};
 
-const KINDS: [(Transport, Split); 6] = [
-    (Transport::Simple, Split::After),
-    (Transport::Corrected, Split::After),
-    (Transport::Corrected, Split::Reflect),
-    (Transport::Corrected, Split::Halves),
-    (Transport::Lines, Split::After),
-    (Transport::Lines, Split::Halves),
-];
+const KINDS: [Transport; 3] = [Transport::Simple, Transport::Corrected, Transport::Halves];
 
 fn run<D: Dim>(gpu: &GpuContext, smoke: &mut Smoke<D>, steps: u32) {
     let mut left = steps;
@@ -67,14 +60,13 @@ fn swirls<D: Dim>(
     gpu: &GpuContext,
     cells: u32,
     steps_for_cell: f32,
-    (transport, split): (Transport, Split),
+    transport: Transport,
     rounds: u32,
 ) -> Smoke<D> {
     let size = 1.0 / cells as f32;
     let mut settings = SmokeSettings::<D>::new(D::per_axis(|_| cells), size, size / steps_for_cell);
     settings.sides = D::per_axis(|_| [Border::Wrap; 2]);
     settings.transport = transport;
-    settings.split = split;
     settings.pressure_rounds = rounds;
     settings.stuff_rounds = 1;
     let mut rng = Rng::new(7, 0);
@@ -143,7 +135,7 @@ fn off<D: Dim>(a: &[D::DVec], b: &[D::DVec]) -> f64 {
 
 /// Every method against a finer grid at the time `end`.
 fn compare<D: Dim>(gpu: &GpuContext, fine: u32, grids: &[u32], end: f32) {
-    let mut right = swirls::<D>(gpu, fine, 2.0, (Transport::Corrected, Split::Halves), 4);
+    let mut right = swirls::<D>(gpu, fine, 2.0, Transport::Halves, 4);
     run(gpu, &mut right, (2.0 * fine as f32 * end) as u32);
     println!("\n{}D, against {fine} cells along each axis", D::AXES);
     println!("cells  steps for a cell  method                       off  energy  ms for a step");
@@ -157,7 +149,7 @@ fn compare<D: Dim>(gpu: &GpuContext, fine: u32, grids: &[u32], end: f32) {
                 let found = coarse(gpu, &own, *n);
                 println!(
                     "{n:5}  {per:16}  {:22} {:9.4} {:7.4}  {:.3}",
-                    format!("{:?}, {:?}", kind.0, kind.1),
+                    format!("{kind:?}"),
                     off::<D>(&found, &right),
                     energy::<D>(&found),
                     time(gpu, &mut own)

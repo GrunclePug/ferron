@@ -1,7 +1,7 @@
 //! What has to stay the same: smoke, heat, the amount of air, and the result of the same run.
 
 use ferron_core::Rng;
-use ferron_fluids::smoke::{Border, Smoke, SmokeSettings, Split, Transport};
+use ferron_fluids::smoke::{Border, Smoke, SmokeSettings};
 use ferron_fluids::{D2, D3, Dim};
 use ferron_gpu::GpuContext;
 
@@ -134,8 +134,6 @@ fn the_same_start_gives_the_same_end() {
     let gpu = gpu();
     let end = |parts: [u32; 2]| {
         let mut smoke = rough::<D3>(&gpu, |settings| {
-            settings.transport = Transport::Lines;
-            settings.split = Split::Reflect;
             settings.thin = true;
             settings.gravity = D3::vec(|axis| if axis == 1 { -0.1 } else { 0.0 });
         });
