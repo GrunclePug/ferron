@@ -10,6 +10,13 @@ use crate::laws::{self, Law};
 use crate::obstacle::{Obstacle, Push, wide};
 use crate::settings::{MARGIN, MatterError, MatterSettings, Start};
 
+/// How far from an obstacle a node already feels it, in cells. The walls of the box do the same:
+/// they are on nodes, and the next node is a cell away. That one has to stay free for obstacles on
+/// nodes, too, however it is rounded. With a much smaller distance grains get into the obstacle and
+/// are pushed out in every step. That stirs water that should rest, and what floats feels up to a
+/// quarter less than the weight of the water in its place.
+const NEAR: f64 = 0.95;
+
 /// How far an obstacle moves a particle out of itself in one step at most, in cells.
 const WAY_OUT: f64 = 0.1;
 
@@ -55,6 +62,8 @@ pub struct Grain {
 #[derive(Clone, Copy, Default)]
 struct Node {
     mass: f64,
+    /// The volume at rest of the matter here.
+    room: f64,
     /// Momentum first, then velocity.
     motion: DVec3,
     /// The velocity before any force.
@@ -65,6 +74,7 @@ struct Node {
 #[derive(Clone, Copy, Default)]
 struct Centre {
     mass: f64,
+    room: f64,
     motion: DVec3,
     rate: DMat3,
     stress: DMat3,
@@ -126,10 +136,12 @@ impl<D: Dim> Plain<D> {
                 (settings.cells[axis] + 1 + 2 * MARGIN) as usize
             }
         });
-        let laws = settings
-            .materials
-            .iter()
-            .map(|material| (Law::from(&material.record()), f64::from(material.density)));
+        let laws = settings.materials.iter().map(|material| {
+            (
+                Law::from(&material.record(settings.cell)),
+                f64::from(material.density),
+            )
+        });
         Ok(Self {
             transfer,
             laws: laws.collect(),
@@ -315,6 +327,7 @@ impl<D: Dim> Plain<D> {
                 grain.rate * mass - self.stress(grain) * (time_step * spread * grain.volume);
             self.around(grain.place, 0.0, true, |i, offset, weight, _| {
                 nodes[i].mass += weight * mass;
+                nodes[i].room += weight * grain.volume;
                 nodes[i].motion += (grain.velocity * mass + along * offset) * weight;
                 nodes[i].before += (grain.velocity + grain.rate * offset) * mass * weight;
             });
@@ -327,9 +340,11 @@ impl<D: Dim> Plain<D> {
                 let mut velocity = DVec3::ZERO;
                 let mut before = DVec3::ZERO;
                 let mut rate = DMat3::ZERO;
+                let mut room = 0.0;
                 self.around(grain.place, 0.0, true, |i, offset, weight, _| {
                     velocity += nodes[i].motion * weight;
                     before += nodes[i].before * weight;
+                    room += nodes[i].room * weight;
                     rate += outer(nodes[i].motion, offset) * (weight * spread);
                 });
                 self.moved(
@@ -338,6 +353,7 @@ impl<D: Dim> Plain<D> {
                     (grain.velocity - before) * share,
                     rate,
                     rate,
+                    room,
                 )
             })
             .collect();
@@ -370,6 +386,7 @@ impl<D: Dim> Plain<D> {
                 let force = self.stress(grain) * (-time_step * grain.volume);
                 self.around(grain.place, shift, false, |i, offset, weight, slope| {
                     grid[i].mass += weight * mass;
+                    grid[i].room += weight * grain.volume;
                     grid[i].motion +=
                         (grain.velocity + grain.rate * offset) * (weight * mass) + force * slope;
                 });
@@ -384,15 +401,17 @@ impl<D: Dim> Plain<D> {
                 let mut velocity = DVec3::ZERO;
                 let mut moment = DMat3::ZERO;
                 let mut slopes = DMat3::ZERO;
+                let mut room = 0.0;
                 for (grid, shift) in grids.iter().zip(SHIFTS) {
                     self.around(grain.place, shift, false, |i, offset, weight, slope| {
                         let motion = grid[i].motion * 0.5;
                         velocity += motion * weight;
                         moment += outer(motion, offset) * weight;
                         slopes += outer(motion, slope);
+                        room += grid[i].room * 0.5 * weight;
                     });
                 }
-                self.moved(grain, velocity, DVec3::ZERO, moment * spread, slopes)
+                self.moved(grain, velocity, DVec3::ZERO, moment * spread, slopes, room)
             })
             .collect();
     }
@@ -406,6 +425,7 @@ impl<D: Dim> Plain<D> {
             self.around(grain.place, 0.5, false, |i, offset, weight, _| {
                 let centre = &mut centres[i];
                 centre.mass += weight * mass;
+                centre.room += weight * grain.volume;
                 centre.motion += (grain.velocity + grain.rate * offset) * (weight * mass);
                 centre.rate += grain.rate * (weight * mass);
                 centre.stress += stress * weight;
@@ -449,11 +469,13 @@ impl<D: Dim> Plain<D> {
             .map(|grain| {
                 let mut velocity = DVec3::ZERO;
                 let mut rate = DMat3::ZERO;
+                let mut room = 0.0;
                 self.around(grain.place, 0.5, false, |i, _, weight, _| {
                     velocity += moved[i].0 * weight;
                     rate += moved[i].1 * weight;
+                    room += centres[i].room * weight;
                 });
-                self.moved(grain, velocity, DVec3::ZERO, rate, rate)
+                self.moved(grain, velocity, DVec3::ZERO, rate, rate, room)
             })
             .collect();
     }
@@ -472,6 +494,23 @@ impl<D: Dim> Plain<D> {
         (self.index(at), offset)
     }
 
+    /// How much of what a node reaches isn't solid.
+    fn open_at(&self, place: DVec3) -> f64 {
+        let mut open = 1.0;
+        for obstacle in &self.obstacles {
+            open *= outside(obstacle.record().surface(place).1 / self.cell());
+        }
+        let lower = wide::<D>(self.settings.lower).as_dvec3();
+        let upper = wide::<D>(self.settings.upper()).as_dvec3();
+        for axis in 0..D::AXES {
+            if self.settings.walls[axis].is_some() {
+                open *= outside((place[axis] - lower[axis]) / self.cell());
+                open *= outside((upper[axis] - place[axis]) / self.cell());
+            }
+        }
+        open
+    }
+
     /// Turn momentum into velocity and let everything act on it that isn't the matter itself.
     fn move_nodes(&mut self, nodes: &mut [Node], shift: f64) {
         let time_step: f64 = self.settings.time_step.into();
@@ -479,17 +518,21 @@ impl<D: Dim> Plain<D> {
         let lower = wide::<D>(self.settings.lower).as_dvec3();
         let upper = wide::<D>(self.settings.upper()).as_dvec3();
         let tiny = 1.0e-3 * self.cell();
+        let near = NEAR * self.cell();
         let solids: Vec<_> = self.obstacles.iter().map(Obstacle::record).collect();
+        let full = self.cell().powi(D::AXES as i32);
         for (index, node) in nodes.iter_mut().enumerate() {
             if node.mass <= 0.0 {
                 continue;
             }
+            // What is solid is full.
+            node.room += (1.0 - self.open_at(self.node_place(index, shift))) * full;
             node.before /= node.mass;
             let mut velocity = node.motion / node.mass + fall;
             let place = self.node_place(index, shift);
             for (solid, push) in solids.iter().zip(&mut self.pushes) {
                 let (normal, distance) = solid.surface(place);
-                if distance >= 0.0 {
+                if distance >= near {
                     continue;
                 }
                 let arm = place - Vec3::from_array(solid.place).as_dvec3();
@@ -516,7 +559,8 @@ impl<D: Dim> Plain<D> {
         }
     }
 
-    /// The particle after it got its velocity from the grid. `slopes` is what deforms it.
+    /// The particle after it got its velocity from the grid. `slopes` is what deforms it, and
+    /// `room` the volume at rest of the matter in a cell around it.
     fn moved(
         &mut self,
         grain: Grain,
@@ -524,16 +568,22 @@ impl<D: Dim> Plain<D> {
         extra: DVec3,
         rate: DMat3,
         slopes: DMat3,
+        room: f64,
     ) -> Grain {
         let time_step: f64 = self.settings.time_step.into();
         let change = slopes * time_step;
-        let (strain, memory) = laws::settle(
-            &self.laws[grain.material].0,
+        let law = &self.laws[grain.material].0;
+        let (strain, mut memory) = laws::settle(
+            law,
             time_step,
             laws::deform(grain.strain, change),
             grain.memory,
             change,
         );
+        if law.kind == crate::material::Record::LIQUID {
+            let full = room / self.cell().powi(D::AXES as i32);
+            memory = laws::crowded(law, time_step, memory, full);
+        }
         let lower = wide::<D>(self.settings.lower).as_dvec3();
         let upper = wide::<D>(self.settings.upper()).as_dvec3();
         let (velocity, out) = self.meet(&grain, velocity);
@@ -608,6 +658,18 @@ impl<D: Dim> Plain<D> {
         }
         totals
     }
+}
+
+/// How much of what a node reaches is outside something solid whose surface is this many cells
+/// away: the integral of its weights from there on.
+fn outside(far: f64) -> f64 {
+    let x = far.clamp(-1.5, 1.5);
+    if x.abs() < 0.5 {
+        return 0.5 + x * (0.75 - x * x / 3.0);
+    }
+    let rest = 1.5 - x.abs();
+    let less = rest * rest * rest / 6.0;
+    if x > 0.0 { 1.0 - less } else { less }
 }
 
 /// The velocity along a surface that something with the velocity `v` relative to it is left with.

@@ -12,8 +12,10 @@ const ELASTIC: u32 = 0u;
 const SAND: u32 = 1u;
 const SNOW: u32 = 2u;
 const MUD: u32 = 3u;
+const LIQUID: u32 = 4u;
 
 const LOOSEST: f32 = 3.0;
+const CROWD_SLACK: f32 = 0.1;
 const FLOW_ROUNDS: u32 = 6u;
 const UNIT = mat3x3<f32>(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0);
 
@@ -236,6 +238,12 @@ fn settle(
     }
 }
 
+// The memory of a grain of a liquid at a place that is full to this part.
+fn crowded(law: Material, time_step: f32, memory: f32, full: f32) -> f32 {
+    let most = CROWD_SLACK - log(full);
+    return memory - min(law.extra.z * time_step, 1.0) * max(memory - most, 0.0);
+}
+
 fn stress(law: Material, strain: mat3x3<f32>, memory: f32, rate: mat3x3<f32>) -> mat3x3<f32> {
     // Elastic matter that broke is like sand.
     switch select(law.kind, SAND, law.kind == ELASTIC && memory > 0.0) {
@@ -258,7 +266,8 @@ fn stress(law: Material, strain: mat3x3<f32>, memory: f32, rate: mat3x3<f32>) ->
             return compose(all * harder, parts.vectors);
         }
         default {
-            let pressure = -law.lambda * min(memory, 0.0);
+            let pressure = -law.lambda * min(memory, 0.0)
+                - select(0.0, law.extra.y * trace(rate), memory < 0.0);
             let viscosity = law.extra.x * exp(memory);
             return (rate + transpose(rate)) * viscosity
                 - diagonal(vec3(pressure + 2.0 / 3.0 * viscosity * trace(rate)));

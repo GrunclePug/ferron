@@ -92,6 +92,14 @@ pub enum Law {
     },
 }
 
+/// How much of its speed the sound in a liquid loses while it crosses a cell. Without it, the
+/// pressure waves that the grid itself makes go on for ever and stir a pool that should rest.
+const SOUND_LOSS: f32 = 0.2;
+
+/// How much of what a grain of a liquid claims too much it gives back while sound crosses a cell.
+/// `laws::crowded` says what that is about.
+const CROWD_SHARE: f32 = 0.15;
+
 /// Why a material makes no sense.
 #[derive(Clone, Copy, Debug, Error, PartialEq)]
 #[error("{name} is {value}, but has to be {range}")]
@@ -190,7 +198,8 @@ impl Material {
     /// The speed that goes with a stiffness of `2 mu + axes * lambda`: that of matter which is
     /// pressed along so many axes at once.
     pub(crate) fn speed(&self, axes: f32) -> f32 {
-        let record = self.record();
+        // Neither constant depends on the cell.
+        let record = self.record(1.0);
         let hardest = match self.law {
             Law::Snow { hardest, .. } => hardest,
             _ => 1.0,
@@ -286,7 +295,8 @@ impl Material {
         }
     }
 
-    pub(crate) fn record(&self) -> Record {
+    /// `cell` is the width of a cell of the grid, which the corrections of liquids depend on.
+    pub(crate) fn record(&self, cell: f32) -> Record {
         let lame = |young: f32, ratio: f32| {
             (
                 young / (2.0 * (1.0 + ratio)),
@@ -347,7 +357,19 @@ impl Material {
             Law::Liquid {
                 stiffness,
                 viscosity,
-            } => ((0.0, stiffness), Record::LIQUID, [viscosity, 0.0, 0.0, 0.0]),
+            } => {
+                let sound = libm::sqrtf(stiffness / self.density);
+                (
+                    (0.0, stiffness),
+                    Record::LIQUID,
+                    [
+                        viscosity,
+                        SOUND_LOSS * self.density * sound * cell,
+                        CROWD_SHARE * sound / cell,
+                        0.0,
+                    ],
+                )
+            }
         };
         Record {
             kind,

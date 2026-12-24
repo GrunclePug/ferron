@@ -1,7 +1,9 @@
 //! Obstacles, walls, and the forces on them.
 
+use std::collections::BTreeMap;
+
 use ferron_core::{D2, D3, Dim};
-use ferron_materials::glam::Vec3;
+use ferron_materials::glam::{Quat, Vec3};
 use ferron_materials::{Contact, Law, Material, Matter, Obstacle, Shape};
 
 use crate::common::gpu;
@@ -67,6 +69,116 @@ fn water_presses_with_its_weight_in_2d() {
 #[test]
 fn water_presses_with_its_weight_in_3d() {
     water_at_rest::<D3>();
+}
+
+/// Every grain adds up its own volume. What goes wrong there would let the water sink, and its
+/// grains pile up at the lowest place of the wall.
+#[test]
+fn water_in_a_tilted_bucket_keeps_its_room() {
+    let gpu = gpu();
+    let cell = 0.025;
+    let mut settings = quiet::<D3>(cell, [24, 24, 24], vec![Material::WATER]);
+    settings.gravity.y = -9.81;
+    let middle = Vec3::splat(0.3);
+    let turn = Quat::from_rotation_z(0.5);
+    let shape = Shape::Cup {
+        radius: 0.23,
+        half_height: 0.23,
+        wall: 0.05,
+    };
+    let bucket = Obstacle {
+        turn,
+        ..Obstacle::resting(shape, middle, Contact::SLIPPERY)
+    };
+    let within = |at: Vec3, gap: f32| {
+        let at = turn.inverse() * (at - middle);
+        at.x.hypot(at.z) < 0.18 - gap && at.y > gap - 0.18
+    };
+    let lump = piece::<D3>([0.0; 3], [0.6, 0.32, 0.6], cell);
+    let start = filled(&lump, |at| within(at, 0.01));
+
+    // How high the middle of as much water is if it lies still: the lowest places of the bucket.
+    let mut fine = lump;
+    (fine.spacing, fine.upper.y) = (0.006, 0.42);
+    let mut heights: Vec<f32> = filled(&fine, |at| within(at, 0.0))
+        .positions
+        .iter()
+        .map(|at| at.y)
+        .collect();
+    heights.sort_by(f32::total_cmp);
+    let volume: f32 = start.volumes.iter().sum();
+    heights.truncate((volume / fine.spacing.powi(3)) as usize);
+    let still = f64::from(heights.iter().sum::<f32>()) / heights.len() as f64;
+    let lowest = f64::from(heights[0]);
+
+    let mut matter = Matter::new(&gpu, &settings, &start).expect("it makes sense");
+    matter.set_obstacles(&[bucket]).expect("it makes sense");
+    run(&gpu, &mut matter, (3.0 / settings.time_step) as u32);
+    let grains = read(&gpu, &matter);
+    let mut cells = BTreeMap::new();
+    for grain in &grains {
+        let at = (grain.place / f64::from(cell)).floor().as_ivec3();
+        *cells.entry(at.to_array()).or_insert(0) += 1;
+    }
+    let fullest = cells.into_values().max().expect("there are some");
+    let speed = libm::sqrt(mean(&grains, |g| g.velocity.length_squared()));
+    let share = (mean(&grains, |g| g.place.y) - lowest) / (still - lowest);
+    println!(
+        "{} grains: {share:.4} as high as they should be, still at {speed:.3} m/s, and {fullest} \
+         in the fullest cell",
+        start.len()
+    );
+    assert!((share - 1.0).abs() < 0.03 && speed < 0.06 && fullest < 30);
+}
+
+/// Something solid that is held under water is pushed up with the weight of the water in its place.
+fn held_under_water<D: Dim>(shape: Shape<D>, volume: f32) -> f32 {
+    let gpu = gpu();
+    let cell = 0.025;
+    let mut settings = quiet::<D>(cell, [24, 24, 24], vec![Material::WATER]);
+    settings.gravity = D::vec(|axis| if axis == 1 { -9.81 } else { 0.0 });
+    // Somewhere between the nodes.
+    let middle = Vec3::new(0.306, 0.236, 0.313);
+    let obstacle = Obstacle::resting(shape, D::vec(|axis| middle[axis]), Contact::SLIPPERY);
+    let deep = 0.45;
+    let start = filled(&piece::<D>([0.0; 3], [0.6, deep, 0.6], cell), |at| {
+        obstacle.surface(at).1 > 0.0
+    });
+    let mut matter = Matter::new(&gpu, &settings, &start).expect("it makes sense");
+    let mut grains = read(&gpu, &matter);
+    for grain in &mut grains {
+        grain.memory = -1000.0 * 9.81 * (f64::from(deep) - grain.place.y) / 1.0e5;
+    }
+    matter.write(&gpu, &grains);
+    matter.set_obstacles(&[obstacle]).expect("it makes sense");
+    run(&gpu, &mut matter, (0.5 / settings.time_step) as u32);
+    run(&gpu, &mut matter, (1.0 / settings.time_step) as u32);
+    let push = matter.read_pushes(&gpu).expect("read the pushes").obstacles[0];
+    let share = push.force.y / (1000.0 * 9.81 * volume);
+    println!(
+        "{}D {shape:?}: {share:.3} of the weight of the water, {:.3} sideways",
+        D::AXES,
+        push.force.x / push.force.y
+    );
+    share
+}
+
+#[test]
+fn what_is_under_water_is_pushed_up_as_archimedes_says() {
+    use std::f32::consts::PI;
+    let radius = 0.1;
+    for share in [
+        held_under_water::<D2>(Shape::Ball { radius }, PI * 0.01),
+        held_under_water::<D2>(
+            Shape::Block {
+                half: [0.1; 2].into(),
+            },
+            0.04,
+        ),
+        held_under_water::<D3>(Shape::Ball { radius }, PI * 0.004 / 3.0),
+    ] {
+        assert!((share - 1.0).abs() < 0.1);
+    }
 }
 
 #[test]
