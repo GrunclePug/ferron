@@ -13,7 +13,7 @@ Cells: 64 x 96
 Steps: 80
 camera: Flat { centre: Vec2(1.6954, 1.6098), height: 3.66 }
 paused: false
-egui: shapes=93 textures_set=6
+egui: shapes=95 textures_set=6
 frames: 24
 size: 640x400
 mode: Smoke around a Disc [smoke-2d]
@@ -29,7 +29,7 @@ Cells: 64 x 96
 Steps: 123
 camera: Flat { centre: Vec2(1.6954, 1.6098), height: 3.66 }
 paused: false
-egui: shapes=93 textures_set=6
+egui: shapes=95 textures_set=6
 frames: 36
 size: 640x400
 mode: Smoke around a Disc [smoke-2d]
@@ -44,4 +44,4 @@ Cells: 64 x 96
 Steps: 188
 camera: Flat { centre: Vec2(1.6954, 1.6098), height: 3.66 }
 paused: false
-egui: shapes=89 textures_set=7
+egui: shapes=91 textures_set=7

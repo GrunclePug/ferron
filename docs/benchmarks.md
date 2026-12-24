@@ -572,6 +572,182 @@ The same command also lets 18,000 particles of water stand in a tank for a secon
 
 The divergence-free ones stop after 30 rounds at most, and the percentages are how much denser the water may get in a step. How right both are when water moves is in the [design](design.md#fluids-ferron-fluids).
 
+## Materials
+
+One step of `ferron-materials`, wall time from recording ten steps until the GPU is done with them, divided by ten. Each number is the middle one of nine. A block of matter falls over on the floor of a box, with 4 grains for each cell in 2D and 8 in 3D.
+
+`make materials-bench`, 23 December 2026, before version 0.16.0.
+
+NVIDIA GeForce RTX 4080, driver 620.85.02:
+
+| Material | Grains | 2D (ms) | 3D (ms) |
+| --- | --- | --- | --- |
+| Jelly | 100,000 | 0.144 | 0.240 |
+| Jelly | 300,000 | 0.223 | 0.373 |
+| Jelly | 1,000,000 | 0.560 | 1.084 |
+| Sand | 100,000 | 0.125 | 0.238 |
+| Sand | 300,000 | 0.196 | 0.402 |
+| Sand | 1,000,000 | 0.552 | 1.186 |
+| Snow | 100,000 | 0.160 | 0.253 |
+| Snow | 300,000 | 0.221 | 0.443 |
+| Snow | 1,000,000 | 0.628 | 1.200 |
+| Mud | 100,000 | 0.181 | 0.278 |
+| Mud | 300,000 | 0.245 | 0.450 |
+| Mud | 1,000,000 | 0.593 | 1.153 |
+| Water | 100,000 | 0.171 | 0.286 |
+| Water | 300,000 | 0.244 | 0.477 |
+| Water | 1,000,000 | 0.624 | 1.304 |
+
+lavapipe (Mesa 26.3.2) on a Ryzen 9 5950X, with `ARGS=--software`:
+
+| Material | Grains | 2D (ms) | 3D (ms) |
+| --- | --- | --- | --- |
+| Jelly | 10,000 | 1.192 | 2.484 |
+| Jelly | 50,000 | 3.165 | 7.245 |
+| Sand | 10,000 | 1.351 | 2.306 |
+| Sand | 50,000 | 3.023 | 7.151 |
+| Snow | 10,000 | 1.108 | 2.349 |
+| Snow | 50,000 | 2.922 | 6.634 |
+| Mud | 10,000 | 1.201 | 2.189 |
+| Mud | 50,000 | 3.025 | 7.589 |
+| Water | 10,000 | 1.201 | 2.633 |
+| Water | 50,000 | 3.849 | 9.666 |
+
+How much simulated time a step covers depends on the size of the cells and on how fast sound is in the material. With cells of 1 cm it is 0.71 ms for the jelly here, 0.70 ms for water, 0.38 ms for sand, 0.32 ms for mud and 0.13 ms for snow. So a million grains of water in 3D run at half the speed of real time, and 300,000 can keep up.
+
+**A picture in the studio**, at 1600x900 and with the grains that each scene starts with: the time for all of its steps and for drawing it, on average over the 200 pictures after the first 30. A screen that shows 60 pictures a second leaves 16.7 ms. Each is the shortest of several runs, because other programs used the graphics card too:
+
+| Scene | 2D (ms) | Steps in 2D | 3D (ms) | Steps in 3D |
+| --- | --- | --- | --- | --- |
+| Sand column | 7.6 | 100 | 12.7 | 26 |
+| Hourglass | 13.0 | 108 | 11.5 | 32 |
+| Snowballs | 9.4 | 116 | 13.8 | 46 |
+| Ball on snow | 8.7 | 98 | 14.4 | 38 |
+| Jelly in sand | 4.0 | 52 | 8.7 | 18 |
+| Thrown mud | 7.4 | 79 | 14.7 | 38 |
+| Stretched jelly | 4.9 | 63 | 9.0 | 32 |
+| Water on sand | 5.5 | 67 | 10.6 | 24 |
+
+### Our own steps against Nexus
+
+The material point method of Nexus 0.7.0 on the same RTX 4080, with as many grains in each cell and also a block that falls over. The first number is from the start, the second from 1,500 steps later, except without coupling, where it is from 20 steps later. "Coupled" is what lets matter and solid things push each other, which ours always does. "Repeatable" makes Nexus sort its grains, so that two runs give the same result, as ours always do. This was a program of its own for the decision, which isn't in the repository:
+
+| Grains of sand |  | Ours (ms) | Nexus (ms) | Coupled (ms) | Repeatable (ms) | Both (ms) |
+| --- | --- | --- | --- | --- | --- | --- |
+| 100,000 | 2D | 0.12 | 0.21, 0.21 | 0.27, 0.24 | 0.23, 0.23 | 0.32, 0.30 |
+| 100,000 | 3D | 0.24 | 0.52, 0.54 | 0.65, 0.71 | 0.75, 0.78 | 1.02, 0.90 |
+| 300,000 | 2D | 0.20 | 0.41, 0.41 | 0.50, 0.53 | 0.49, 0.48 | 0.57, 0.57 |
+| 300,000 | 3D | 0.40 | 0.95, 0.99 | 1.30, 1.23 | 1.39, 1.41 | 1.61, 1.72 |
+| 1,000,000 | 2D | 0.55 | 1.34, 1.34 | 1.65, 1.77 | 1.46, 1.45 | 1.88, 1.92 |
+| 1,000,000 | 3D | 1.19 | 2.88, 2.91 | 3.34, 3.66 | 3.77, 3.67 | 4.89, 4.48 |
+
+### Ways to add grains to a grid
+
+The slowest part of the method, for a million grains whose cells hold the number in the heading. `make materials-transfer-bench` prints it, with 100,000 grains too, and how far apart the results are. All but the two with atomics on fixed-point numbers add the same floats in the same order, and are off by less than 0.0006 of the largest value from them:
+
+| How | 2D, 4 (ms) | 3D, 8 (ms) | 3D, 32 (ms) |
+| --- | --- | --- | --- |
+| Atomics on the grid | 0.480 | 2.115 | 2.428 |
+| Atomics in the memory of a workgroup, for each block | 0.090 | 0.299 | 0.577 |
+| Each node goes through the grains around it | 0.285 | 1.232 | 2.091 |
+| Sums for each cell first | 0.234 | 1.475 | 0.563 |
+| Turns, where each grain adds to the block's memory | 0.104 | 0.317 | 0.321 |
+| Turns, where each cell does | 0.211 | 0.775 | 0.534 |
+
+We use the turns of each grain: all first grains of the cells in a block, then all second ones, and so on. Atomics in each block are as fast until the cells get full, but round every value to fixed point. Reading back from the grid takes 0.131, 0.222 and 0.221 ms when each grain reads for itself, and 0.137, 0.253 and 0.320 ms when a block's nodes are loaded once for all of its grains, so each reads for itself.
+
+### Materials against what is known
+
+`make materials-answers` prints these tables on the GPU, and takes the names of the parts to run less.
+
+The speed of a pressure wave, by the known one:
+
+| Cells in a wave | Jelly 2D | Jelly 3D | Mud 3D |
+| --- | --- | --- | --- |
+| 16 | 0.986 | 0.985 | 0.985 |
+| 32 | 0.996 | 0.996 | 0.996 |
+| 64 | 0.999 | 0.999 | 0.999 |
+
+A bar that is held at one end, six times as long as thick, by the period and sag of a beam that can bend and shear:
+
+| Cells across | Period 2D | Sag 2D | Period 3D | Sag 3D |
+| --- | --- | --- | --- | --- |
+| 2 | 1.048 | 1.040 | 1.043 | 1.032 |
+| 4 | 1.016 | 1.002 | 1.013 | 0.996 |
+| 8 | 1.007 | 0.995 | 1.004 | 0.989 |
+
+Mud between two walls, pulled along with twice what it takes to move it. How fast it is in the middle, by the known speed, and the largest difference anywhere by the same:
+
+| Exponent | Cells across | In the middle | Largest difference |
+| --- | --- | --- | --- |
+| 1 | 8 | 0.977 | 0.106 |
+| 1 | 16 | 1.059 | 0.059 |
+| 1 | 32 | 1.047 | 0.047 |
+| 1 | 64 | 1.028 | 0.029 |
+| 0.6 | 16 | 0.986 | 0.054 |
+| 0.6 | 32 | 1.041 | 0.041 |
+| 1.5 | 32 | 1.036 | 0.036 |
+
+A layer of sand on a slope that it can't slide on, 20 cells thick, half a second after it was let go. A friction of 33° holds up to a slope of 28.6°. The drag is the force along the slope by the force into it. 2D and 3D agree in all digits:
+
+| Friction | Holds up to | Slope | Speed (m/s) | Known | Drag | Known |
+| --- | --- | --- | --- | --- | --- | --- |
+| 20° | 18.9° | 16.9° | 0.000 | 0 | 0.303 | 0.303 |
+| 20° | 18.9° | 20.9° | 0.171 | 0.181 | 0.349 | 0.342 |
+| 20° | 18.9° | 24.9° | 0.475 | 0.542 | 0.362 | 0.342 |
+| 33° | 28.6° | 26.6° | 0.041 | 0 | 0.492 | 0.500 |
+| 33° | 28.6° | 30.6° | 0.197 | 0.195 | 0.550 | 0.545 |
+| 33° | 28.6° | 34.6° | 0.518 | 0.584 | 0.568 | 0.545 |
+| 40° | 32.7° | 30.7° | 0.066 | 0 | 0.584 | 0.595 |
+| 40° | 32.7° | 34.7° | 0.223 | 0.203 | 0.645 | 0.643 |
+| 40° | 32.7° | 38.7° | 0.550 | 0.609 | 0.667 | 0.643 |
+
+Two rows should be at rest and aren't. That is the [creep](design.md#materials-ferron-materials) of this kind of law. By how many degrees a slope has to be flatter than the limit for moving sand to stop on it within 0.8 s:
+
+| Friction | 10 cells thick | 20 | 40 |
+| --- | --- | --- | --- |
+| 20° | 1° | 1° | 2° |
+| 33° | 2° | 3° | 5° |
+| 40° | 2° | 6° | more than 7° |
+
+A column of sand that is let go. Run-outs and heights are by the half width or the radius of the column at the start. The known ones are fits to experiments, by Lube et al. for [round columns](https://doi.org/10.1017/S0022112004009036) and for [channels](https://doi.org/10.1103/PhysRevE.72.041301), as later papers cite them. We couldn't check the factor of 0.88 for the height of round ones:
+
+| Height at the start | Cells | Friction | Run-out in a channel | Known | Height | Known |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0.5 | 32 | 33° | 0.55 | 0.60 | 0.50 | 0.50 |
+| 1 | 32 | 33° | 1.45 | 1.20 | 0.89 | 1.00 |
+| 1 | 64 | 33° | 1.56 | 1.20 | 0.88 | 1.00 |
+| 2 | 32 | 33° | 2.98 | 2.40 | 1.16 | 1.32 |
+| 4 | 32 | 33° | 5.54 | 4.79 | 1.50 | 1.74 |
+| 4 | 48 | 33° | 5.84 | 4.79 | 1.52 | 1.74 |
+| 8 | 32 | 33° | 9.69 | 7.60 | 1.89 | 2.30 |
+| 0.5 | 32 | 37° | 0.47 | 0.60 | 0.50 | 0.50 |
+| 1 | 32 | 37° | 1.23 | 1.20 | 0.94 | 1.00 |
+| 1 | 64 | 37° | 1.45 | 1.20 | 0.94 | 1.00 |
+| 2 | 32 | 37° | 2.81 | 2.40 | 1.22 | 1.32 |
+| 4 | 32 | 37° | 4.91 | 4.79 | 1.61 | 1.74 |
+| 4 | 48 | 37° | 5.17 | 4.79 | 1.61 | 1.74 |
+| 8 | 32 | 37° | 8.51 | 7.60 | 2.04 | 2.30 |
+
+| Height at the start | Cells | Friction | Run-out when round | Known | Height | Known |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0.5 | 16 | 33° | 0.41 | 0.62 | 0.50 | 0.50 |
+| 1 | 16 | 33° | 0.94 | 1.24 | 0.69 | 0.88 |
+| 1 | 32 | 33° | 1.16 | 1.24 | 0.70 | 0.88 |
+| 2 | 16 | 33° | 1.90 | 2.26 | 0.78 | 0.99 |
+| 4 | 16 | 33° | 3.33 | 3.20 | 0.89 | 1.11 |
+| 4 | 24 | 33° | 3.53 | 3.20 | 0.91 | 1.11 |
+| 8 | 16 | 33° | 5.12 | 4.53 | 0.93 | 1.24 |
+| 0.5 | 16 | 37° | 0.37 | 0.62 | 0.50 | 0.50 |
+| 1 | 16 | 37° | 0.86 | 1.24 | 0.73 | 0.88 |
+| 1 | 32 | 37° | 1.02 | 1.24 | 0.75 | 0.88 |
+| 2 | 16 | 37° | 1.69 | 2.26 | 0.84 | 0.99 |
+| 4 | 16 | 37° | 2.93 | 3.20 | 0.98 | 1.11 |
+| 4 | 24 | 37° | 3.20 | 3.20 | 1.00 | 1.11 |
+| 8 | 16 | 37° | 4.54 | 4.53 | 1.06 | 1.24 |
+
+The cells are for the half width or radius. Afterwards the sand fills between 98% and 104% of the room that it had.
+
 ## Counting sort against radix sort
 
 Why `ferron-grid` uses a counting sort. Both sorts were stable and gave the same buffers. The radix sort took 8 bits at a time, which was as fast as 4 bits or faster in most cases. The last column compares building and searching together: below zero, the counting sort is faster. Its time includes finding the cell of each particle, which the radix sort was given for free.

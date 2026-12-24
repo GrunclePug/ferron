@@ -43,7 +43,7 @@ const SCRIPTS: [(&str, &str, u32); 21] = [
         "materials view --scene bucket-3d --count 2000",
         88,
     ),
-    ("modes", "view", 44),
+    ("modes", "view", 48),
     ("particles", "particles view --count 2000", 39),
     ("sandbox", "photons view --scene sandbox", 21),
     ("sandbox-panel", "photons view --scene sandbox", 17),
