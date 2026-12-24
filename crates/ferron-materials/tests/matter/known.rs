@@ -4,7 +4,7 @@ use ferron_core::{D2, D3, Dim};
 use ferron_materials::{Contact, Law, Material};
 
 use crate::common::gpu;
-use crate::experiments::{channel, collapse, rubber, slide, swing, wave_speed};
+use crate::experiments::{channel, collapse, rubber, slide, swing, wave};
 
 fn sand(degrees: f32) -> Material {
     Material {
@@ -22,7 +22,7 @@ fn sand(degrees: f32) -> Material {
 fn waves<D: Dim>(cells: [u32; 2]) {
     let gpu = gpu();
     for (name, material) in [("jelly", Material::JELLY), ("mud", Material::MUD)] {
-        let [coarse, fine] = cells.map(|cells| 1.0 - wave_speed::<D>(&gpu, material, cells));
+        let [coarse, fine] = cells.map(|cells| 1.0 - wave::<D>(&gpu, material, cells, 1.0).speed);
         println!(
             "{}D {name}: slower by {:.3}% with {} cells, {:.3}% with {}",
             D::AXES,
@@ -45,6 +45,20 @@ fn pressure_waves_have_the_right_speed_in_2d() {
 #[test]
 fn pressure_waves_have_the_right_speed_in_3d() {
     waves::<D3>([16, 32]);
+}
+
+/// The error in the speed that the steps cause falls with the square of their length. Each step
+/// also takes a little out of a wave on its way through the grid, so with shorter ones less of its
+/// height is left.
+#[test]
+fn half_the_step_gives_a_quarter_of_its_error() {
+    let gpu = gpu();
+    let [whole, half, quarter] =
+        [1.0, 0.5, 0.25].map(|part| wave::<D2>(&gpu, Material::JELLY, 32, part));
+    let ratio = (whole.speed - half.speed) / (half.speed - quarter.speed);
+    println!("{whole:?}, {half:?}, {quarter:?}: 1/{ratio:.2}");
+    assert!((3.5..4.5).contains(&ratio));
+    assert!((whole.left - 1.0).abs() < 0.002 && quarter.left > 0.99);
 }
 
 #[test]

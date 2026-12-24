@@ -86,12 +86,22 @@ fn crossings(curve: &[(f64, f64)]) -> Vec<f64> {
         .collect()
 }
 
-/// A standing pressure wave with a length of 1 in a bar that fills the box. Returns its speed by
-/// the known one.
-pub fn wave_speed<D: Dim>(gpu: &GpuContext, material: Material, cells: u32) -> f64 {
+/// A standing pressure wave.
+#[derive(Debug)]
+pub struct Wave {
+    /// Its speed by the known one.
+    pub speed: f64,
+    /// How much of its height is left after two swings.
+    pub left: f64,
+}
+
+/// A standing pressure wave with a length of 1 in a bar that fills the box, with steps that are
+/// `part` as long as they may be.
+pub fn wave<D: Dim>(gpu: &GpuContext, material: Material, cells: u32, part: f32) -> Wave {
     let cell = 1.0 / cells as f32;
     let mut settings = quiet::<D>(cell, [cells, 8, 8], vec![material]);
     settings.walls = D::per_axis(|_| None);
+    settings.time_step *= part;
     let wide = 8.0 * cell;
     let start = filled(&piece::<D>([0.0; 3], [1.0, wide, wide], cell), |_| true);
     let mut matter = Matter::new(gpu, &settings, &start).expect("the settings make sense");
@@ -119,7 +129,14 @@ pub fn wave_speed<D: Dim>(gpu: &GpuContext, material: Material, cells: u32) -> f
     }
     let zeros = crossings(&curve);
     let period = 2.0 * (zeros[zeros.len() - 1] - zeros[0]) / (zeros.len() - 1) as f64;
-    1.0 / period / speed
+    let highest = curve
+        .iter()
+        .filter(|(time, _)| (time / period - 2.0).abs() < 0.2)
+        .fold(0.0, |most: f64, (_, height)| most.max(height.abs()));
+    Wave {
+        speed: 1.0 / period / speed,
+        left: highest / curve[0].1,
+    }
 }
 
 /// How a bar swings that is held at one end.

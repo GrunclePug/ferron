@@ -10,7 +10,7 @@ use ferron_materials::{Contact, Law, Material};
 #[expect(dead_code, reason = "some of it is only for the tests")]
 mod experiments;
 
-use experiments::{channel, collapse, slide, swing, wave_speed};
+use experiments::{channel, collapse, slide, swing, wave};
 
 fn sand(degrees: f32) -> Material {
     Material {
@@ -40,9 +40,9 @@ fn main() {
         for cells in [16, 32, 64] {
             println!(
                 "| {cells} | {:.4} | {:.4} | {:.4} |",
-                wave_speed::<D2>(gpu, Material::JELLY, cells),
-                wave_speed::<D3>(gpu, Material::JELLY, cells),
-                wave_speed::<D3>(gpu, Material::MUD, cells),
+                wave::<D2>(gpu, Material::JELLY, cells, 1.0).speed,
+                wave::<D3>(gpu, Material::JELLY, cells, 1.0).speed,
+                wave::<D3>(gpu, Material::MUD, cells, 1.0).speed,
             );
         }
     }
