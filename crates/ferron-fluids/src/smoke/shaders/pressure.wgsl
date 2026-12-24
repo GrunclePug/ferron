@@ -33,6 +33,8 @@ struct Numbers {
     far: f32,
     keep: f32,
     mean: f32,
+    // That product in the first round, or something huge if there is nothing left to do.
+    first: f32,
 }
 
 fn place_in(level: Level, at: UVec) -> u32 {
@@ -311,18 +313,34 @@ fn find_mean() {
     let all = whole();
     numbers.mean = select(all.x / max(all.y, 1.0), 0.0, own.wide.w == 1u);
     numbers.before = 0.0;
+    numbers.first = 0.0;
 }
+
+// More rounds than needed would only blow up what rounding has left, so nothing changes any more
+// after that point.
+const DONE = 1e30;
 
 @compute @workgroup_size(1)
 fn find_keep() {
     numbers.now = whole().x;
+    numbers.first = select(numbers.first, numbers.now, numbers.first == 0.0);
+    if !(numbers.now > 1e-13 * numbers.first) {
+        numbers.first = DONE;
+        numbers.now = 0.0;
+    }
     numbers.keep = select(0.0, numbers.now / numbers.before, numbers.before > 0.0);
 }
 
 @compute @workgroup_size(1)
 fn find_far() {
     let all = whole().x;
-    numbers.far = select(0.0, numbers.now / all, all > 0.0);
+    numbers.far = numbers.now / all;
+    // The answers are close enough to right that this is about 1.
+    if !(all > 0.0 && numbers.far < 8.0) {
+        numbers.first = DONE;
+        numbers.now = 0.0;
+        numbers.far = 0.0;
+    }
     numbers.before = numbers.now;
 }
 

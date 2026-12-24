@@ -153,3 +153,26 @@ fn the_same_start_gives_the_same_end() {
     assert!(whole == end([7, 4]), "two runs differ");
     assert!(whole == end([1, 10]), "the parts matter");
 }
+
+/// Each round finds the pressure better, until nothing is left but rounding. More of them must
+/// not blow that up again.
+#[test]
+fn more_rounds_never_hurt() {
+    let gpu = gpu();
+    for wraps in [true, false] {
+        let leaks = [2, 4, 8, 16].map(|rounds| {
+            let mut settings = SmokeSettings::<D2>::new([24; 2], 1.0, 0.4);
+            if wraps {
+                settings.sides = [[Border::Wrap; 2]; 2];
+            }
+            settings.pressure_rounds = rounds;
+            let k = std::f32::consts::TAU / 24.0;
+            let wave = |x: f32, y: f32| libm::sinf(k * x + 0.3) * libm::cosf(3.0 * k * y);
+            let start = |at: <D2 as Dim>::Vec| (D2::vec(|a| wave(at[a], at[1 - a])), [0.0; 3]);
+            let smoke = Smoke::new(&gpu, settings, 0, start).expect("the settings are fine");
+            largest(&smoke.read_leaks(&gpu).expect("the device works"))
+        });
+        println!("wraps: {wraps}, leaks {leaks:?}");
+        assert!(leaks[0] < 0.05 && leaks[1] < 1e-3 && leaks[2] < 1e-6 && leaks[3] < 1e-6);
+    }
+}

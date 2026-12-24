@@ -159,7 +159,7 @@ impl Pressure {
             parts.push(parts[parts.len() - 1].div_ceil(64));
         }
         let sums = buffer("pressure-sums", 2 * parts[1..].iter().sum::<u32>());
-        let numbers = buffer("pressure-numbers", 5);
+        let numbers = buffer("pressure-numbers", 6);
         let uniforms: Vec<_> = plan
             .iter()
             .map(|level| {

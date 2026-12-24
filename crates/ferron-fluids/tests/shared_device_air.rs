@@ -1,6 +1,8 @@
 //! Airflow on a device that another program created.
 
-use ferron_fluids::air::{Air, AirError, AirSettings, Side, Solid, Storage, required_limits};
+use ferron_fluids::air::{
+    Air, AirError, AirSettings, Form, Shape, Side, Solid, Storage, required_limits, turned,
+};
 use ferron_fluids::{D3, Dim};
 use ferron_gpu::{GpuContext, GpuError, block_on};
 
@@ -12,6 +14,16 @@ fn end_state(gpu: &GpuContext, settings: &AirSettings<D3>) -> Vec<(<D3 as Dim>::
         distance: at[0] - 0.4,
         body: 0,
     });
+    air.set_shapes(
+        gpu,
+        &mut encoder,
+        &[Shape {
+            form: Form::Ball { radius: 0.3 },
+            place: D3::vec(|_| 0.7),
+            turn: turned(0.0),
+            body: 0,
+        }],
+    );
     air.encode(&mut encoder, 10);
     gpu.queue.submit(Some(encoder.finish()));
     air.read_flow(gpu).expect("read the flow")
@@ -32,6 +44,7 @@ fn runs_on_a_device_with_only_the_published_limits() {
     };
     let mut settings = AirSettings::<D3>::new([20, 16, 12], 0.1, 0.05, 0.01);
     settings.storage = Storage::Half;
+    settings.outside_push = true;
     settings.sides[0] = [Side::Open; 2];
     let host = wrap(request(required_limits(&settings)));
     assert!(host.device.features().is_empty());
