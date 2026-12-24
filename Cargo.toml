@@ -10,6 +10,7 @@ members = [
     "crates/ferron-gravity",
     "crates/ferron-fluids",
     "crates/ferron-fields",
+    "crates/ferron-materials",
     "crates/ferron-blackhole",
     "crates/ferron-photons",
     "crates/ferron-space",
@@ -61,6 +62,7 @@ ferron-fields = { path = "crates/ferron-fields" }
 ferron-fluids = { path = "crates/ferron-fluids" }
 ferron-gravity = { path = "crates/ferron-gravity" }
 ferron-grid = { path = "crates/ferron-grid" }
+ferron-materials = { path = "crates/ferron-materials" }
 ferron-particles = { path = "crates/ferron-particles" }
 ferron-view = { path = "crates/ferron-view" }
 ferron-blackhole = { path = "crates/ferron-blackhole" }
@@ -85,6 +87,10 @@ opt-level = 2
 opt-level = 2
 
 [profile.dev.package.ferron-fluids]
+opt-level = 2
+
+# So is the plain version that matter on the GPU is checked against.
+[profile.dev.package.ferron-materials]
 opt-level = 2
 
 [profile.release]
