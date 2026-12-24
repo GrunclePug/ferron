@@ -118,7 +118,7 @@ pub fn required_limits<D: Dim>(settings: &MatterSettings<D>, count: u32) -> wgpu
     wgpu::Limits {
         max_buffer_size: base.max_buffer_size.max(most),
         max_storage_buffer_binding_size: base.max_storage_buffer_binding_size.max(most),
-        max_storage_buffers_per_shader_stage: 6,
+        max_storage_buffers_per_shader_stage: 7,
         ..base
     }
 }
@@ -235,7 +235,9 @@ impl<D: Dim> Matter<D> {
             storage,
         );
         let labels = filled("matter-labels", bytemuck::cast_slice(&labels), storage);
+        let rooms = gpu.storage_buffer("matter-rooms", nodes);
         let nodes = gpu.storage_buffer("matter-nodes", nodes * 4);
+        let room_parts = gpu.storage_buffer("matter-room-parts", parts / 4);
         let parts = gpu.storage_buffer("matter-parts", parts);
 
         let source = [
@@ -266,7 +268,9 @@ impl<D: Dim> Matter<D> {
                             12 => &states[1 - half],
                             13 => &positions,
                             14 => &velocities,
-                            _ => &labels,
+                            15 => &labels,
+                            16 => &room_parts,
+                            _ => &rooms,
                         };
                         (*binding, buffer)
                     })
@@ -279,9 +283,9 @@ impl<D: Dim> Matter<D> {
             locate: stage("locate", &[0, 1, 2]),
             mark: stage("mark", &[0, 3, 5]),
             list: stage("list", &[0, 5, 6, 7]),
-            scatter: stage("scatter", &[0, 1, 3, 4, 5, 6, 8]),
-            collect: stage("collect", &[0, 5, 6, 8, 9, 10, 11]),
-            gather: stage("gather", &[0, 1, 4, 9, 10, 11, 12]),
+            scatter: stage("scatter", &[0, 1, 3, 4, 5, 6, 8, 16]),
+            collect: stage("collect", &[0, 5, 6, 8, 9, 10, 11, 16, 17]),
+            gather: stage("gather", &[0, 1, 4, 9, 10, 11, 12, 17]),
             show: stage("show", &[0, 1, 13, 14, 15]),
         };
         let mass = (0..start.len())

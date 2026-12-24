@@ -213,6 +213,22 @@ fn flow(over: f64, solid: f64, thickness: f64, exponent: f64) -> f64 {
     rate
 }
 
+/// How much fuller than full a place may be before [`crowded`] does anything, as a logarithm.
+/// Grains are never spread quite evenly. With 0.05 a thin layer of water comes to rest 6% too high,
+/// and with 0.2 a pool loses 6% of its height in 8 s.
+const CROWD_SLACK: f64 = 0.1;
+
+/// The memory of a grain of a liquid at a place that is `full` to this part, counting all matter
+/// and everything solid there. 1 is matter at rest.
+///
+/// Every grain adds up on its own how its volume changes, and the errors add up as well. After
+/// some seconds many grains believe that they have more room than they do. Nothing pushes them
+/// apart, and a pool sinks. So a grain that claims more room than its place has gives it back.
+pub fn crowded(law: &Law, time_step: f64, memory: f64, full: f64) -> f64 {
+    let most = CROWD_SLACK - libm::log(full);
+    memory - (law.extra[2] * time_step).min(1.0) * (memory - most).max(0.0)
+}
+
 /// Rounds of Newton's method in [`flow`].
 const FLOW_ROUNDS: u32 = 6;
 
@@ -243,7 +259,11 @@ pub fn stress(law: &Law, strain: DMat3, memory: f64, rate: DMat3) -> DMat3 {
         }
         _ => {
             // A liquid can't be pulled.
-            let pressure = -law.lambda * memory.min(0.0);
+            let mut pressure = -law.lambda * memory.min(0.0);
+            if memory < 0.0 {
+                // Only for sound: the rest of the flow changes no volume.
+                pressure -= law.extra[1] * trace(rate);
+            }
             let viscosity = law.extra[0] * libm::exp(memory);
             (rate + rate.transpose()) * viscosity
                 - DMat3::from_diagonal(DVec3::splat(pressure + 2.0 / 3.0 * viscosity * trace(rate)))
@@ -264,7 +284,7 @@ mod tests {
     use crate::{Law as Kind, Material};
 
     fn law(material: Material) -> Law {
-        Law::from(&material.record())
+        Law::from(&material.record(0.01))
     }
 
     /// Shears matter that is under pressure until it slides, and returns its principal stresses,
@@ -406,6 +426,23 @@ mod tests {
         let (strain, memory) = settle(&water, 1.0e-3, DMat3::ZERO, 0.0, press);
         let tau = stress(&water, strain, memory, DMat3::ZERO);
         assert!((tau.x_axis.x / (-small * water.lambda) - 1.0).abs() < 1.0e-5);
+    }
+
+    #[test]
+    fn crowded_water_gives_back_the_room_it_claims() {
+        let water = law(Material::WATER);
+        let step = 1.0e-3;
+        // There is room, or it already presses.
+        assert_eq!(crowded(&water, step, 0.3, 0.5), 0.3);
+        assert_eq!(crowded(&water, step, -0.2, 1.1), -0.2);
+        let mut memory = 0.5;
+        for _ in 0..50 {
+            let less = crowded(&water, step, memory, 1.2);
+            assert!(less < memory);
+            memory = less;
+        }
+        // It is pressed together as much as 1.2 times too much water is, but for the slack.
+        assert!((memory - (CROWD_SLACK - libm::log(1.2))).abs() < 1.0e-3);
     }
 
     #[test]

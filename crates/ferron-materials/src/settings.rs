@@ -125,10 +125,13 @@ pub(crate) struct Record {
     pub wrap: u32,
     /// The friction of the lower and the upper walls, like `Contact::record`.
     pub walls: [[f32; 4]; 2],
+    /// Whether any of the materials is a liquid.
+    pub wet: u32,
+    pub pad: [u32; 3],
     pub materials: [crate::material::Record; MAX_MATERIALS],
 }
 
-const _: () = assert!(size_of::<Record>() == 96 + 32 * MAX_MATERIALS);
+const _: () = assert!(size_of::<Record>() == 112 + 32 * MAX_MATERIALS);
 
 impl<D: Dim> MatterSettings<D> {
     /// Cells along each side of a block of the grid. Every block has 64 of them.
@@ -243,7 +246,7 @@ impl<D: Dim> MatterSettings<D> {
     pub(crate) fn record(&self, count: u32) -> Record {
         let mut materials = [crate::material::Record::default(); MAX_MATERIALS];
         for (record, material) in materials.iter_mut().zip(&self.materials) {
-            *record = material.record();
+            *record = material.record(self.cell);
         }
         let mut walls = [[0.0; 4]; 2];
         let mut wrap = 0;
@@ -269,6 +272,12 @@ impl<D: Dim> MatterSettings<D> {
             gravity: wide::<D>(self.gravity).to_array(),
             wrap,
             walls,
+            wet: self
+                .materials
+                .iter()
+                .any(|material| matches!(material.law, Law::Liquid { .. }))
+                .into(),
+            pad: [0; 3],
             materials,
         }
     }

@@ -193,7 +193,7 @@ fn stretched_jelly_breaks_at_its_limit() {
 /// Matter that falls, splashes up and comes together again fills as much room as before.
 ///
 /// Returns the height of a flat layer with its centre of mass that high up.
-fn splash<D: Dim>(name: &str, material: Material, broken: bool) -> f64 {
+fn splash<D: Dim>(name: &str, material: Material, broken: bool, seconds: f32) -> f64 {
     let gpu = gpu();
     let cell = 0.025;
     let mut settings = quiet::<D>(cell, [16, 32, 8], vec![material]);
@@ -209,7 +209,7 @@ fn splash<D: Dim>(name: &str, material: Material, broken: bool) -> f64 {
         }
         matter.write(&gpu, &grains);
     }
-    run(&gpu, &mut matter, (2.5 / settings.time_step) as u32);
+    run(&gpu, &mut matter, (seconds / settings.time_step) as u32);
     let grains = read(&gpu, &matter);
     let height = 2.0 * mean(&grains, |g| g.place.y);
     let speed = libm::sqrt(mean(&grains, |g| g.velocity.length_squared()));
@@ -239,7 +239,7 @@ fn what_splashed_up_takes_no_more_room_than_before() {
             breaks_at: 1.5,
         },
     };
-    // Thick enough to come to rest.
+    // Thick enough to come to rest after a while.
     let water = Material {
         density: 1000.0,
         law: Law::Liquid {
@@ -247,15 +247,16 @@ fn what_splashed_up_takes_no_more_room_than_before() {
             viscosity: 1.0,
         },
     };
-    // As much of each as a layer of 0.1 m. Water gets flat, and the others stay a bit heaped up.
-    for (name, material, broken, highest) in [
-        ("water", water, false, 0.104),
-        ("slippery sand", sand, false, 0.12),
-        ("broken jelly", rubber, true, 0.13),
+    // As much of each as a layer of 0.1 m. Water gets flat once its waves are gone, and the others
+    // stay a bit heaped up.
+    for (name, material, broken, seconds, highest) in [
+        ("water", water, false, 5.0, 0.105),
+        ("slippery sand", sand, false, 2.5, 0.12),
+        ("broken jelly", rubber, true, 2.5, 0.13),
     ] {
         for height in [
-            splash::<D2>(name, material, broken),
-            splash::<D3>(name, material, broken),
+            splash::<D2>(name, material, broken, seconds),
+            splash::<D3>(name, material, broken, seconds),
         ] {
             assert!((0.097..highest).contains(&height), "{name}: {height}");
         }
