@@ -19,6 +19,14 @@ fn ease(cell: u32) -> vec2<f32> {
     return 1.0 / mix(1.0 / materials[first].xy, 1.0 / materials[second].xy, share);
 }
 
+// The same for cell `i`, which has this mark. Most cells hold one material.
+fn own_ease(i: u32, mark: u32) -> vec2<f32> {
+    if (mark >> BLENDED & 1u) != 0u {
+        return ease(cells[i]);
+    }
+    return materials[mark >> MATERIAL].xy;
+}
+
 @compute @workgroup_size(64)
 fn push(@builtin(global_invocation_id) id: vec3<u32>) {
     if any(id >= lattice.size) {
@@ -66,7 +74,7 @@ fn pull(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     let i = index(id);
     let mark = marks[i];
-    if is_solid(mark >> MATERIAL) {
+    if (mark >> SOLID & 1u) != 0u {
         waves[i] = 0.0;
         return;
     }
@@ -75,7 +83,7 @@ fn pull(@builtin(global_invocation_id) id: vec3<u32>) {
         let slope = slope_of_faces((1u + axis) * count(), i, id[axis], axis, axis);
         spread += stretched(slope, id, axis, 1u, 0u);
     }
-    let own = ease(cells[i]);
+    let own = own_ease(i, mark);
     var loss = 0.0;
     if (mark >> BESIDE & 1u) != 0u {
         loss = 0.5 * sqrt(own.x * own.y) * soft(id, i);
@@ -88,7 +96,7 @@ fn pull(@builtin(global_invocation_id) id: vec3<u32>) {
 // after, and gives the sum that the method keeps. Third the highest pressure.
 fn measure(id: vec3<u32>, i: u32) -> vec4<f32> {
     let mark = marks[i];
-    let own = ease(cells[i]);
+    let own = own_ease(i, mark);
     var motion = 0.0;
     for (var axis = 0u; axis < AXES; axis++) {
         if (mark >> axis & 1u) == 0u {
@@ -102,7 +110,7 @@ fn measure(id: vec3<u32>, i: u32) -> vec4<f32> {
             motion += speed * (speed / lightness - slope);
         }
     }
-    if is_solid(mark >> MATERIAL) {
+    if (mark >> SOLID & 1u) != 0u {
         return vec4(0.0, motion, 0.0, 0.0);
     }
     return vec4(waves[i] * waves[i] / own.y, motion, abs(waves[i]), 0.0);

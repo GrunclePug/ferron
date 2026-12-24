@@ -1,6 +1,6 @@
 include config.mk
 
-.PHONY: all tools build run test fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench particles-bench bodies-bench gravity-bench render golden golden-ci
+.PHONY: all tools build run test fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench particles-bench bodies-bench gravity-bench fields-bench render golden golden-ci
 
 all: build
 
@@ -51,7 +51,7 @@ golden-ci:
 	done
 
 # Run every benchmark on the active Vulkan adapter, or on lavapipe with ARGS=--software.
-bench: blackhole-bench photons-bench grid-bench particles-bench bodies-bench gravity-bench
+bench: blackhole-bench photons-bench grid-bench particles-bench bodies-bench gravity-bench fields-bench
 
 # Run the headless black hole benchmark gate.
 blackhole-bench: sweep
@@ -77,6 +77,10 @@ bodies-bench: sweep
 gravity-bench: sweep
 	$(CARGO) run --release -p ferron-gravity --example bench
 	$(CARGO) run --release -p ferron-gravity --features gpu --example bench_many -- $(ARGS)
+
+# Measure steps of heat, sound, light and water, and the better methods against the simple ones.
+fields-bench: sweep
+	$(CARGO) run --release -p ferron-fields --example bench -- $(ARGS)
 
 # Render a headless Kerr black hole PNG.
 render: sweep
