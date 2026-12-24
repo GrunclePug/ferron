@@ -42,6 +42,21 @@ impl PrefixSum {
         prefix_sum
     }
 
+    /// Prepare to sum one more buffer, which is much faster than starting over.
+    ///
+    /// # Panics
+    ///
+    /// Like [`PrefixSum::new`].
+    pub fn another(&self, gpu: &GpuContext, buffer: &wgpu::Buffer, len: u32) -> Self {
+        let mut other = Self {
+            levels: Vec::new(),
+            sum_blocks: self.sum_blocks.clone(),
+            number_elements: self.number_elements.clone(),
+        };
+        other.rebind(gpu, buffer, len);
+        other
+    }
+
     /// Switch to another buffer, which is much faster than starting over.
     ///
     /// # Panics

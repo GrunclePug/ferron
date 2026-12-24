@@ -217,9 +217,9 @@ fn waves(cube: &mut [[f64; 2]], cells: usize, back: bool) {
         for start in (0..cube.len()).filter(|i| i / stride % cells == 0) {
             // Cooley and Tukey 1965: put them in the order of their reversed bits, and then join
             // pairs, pairs of pairs and so on.
-            for i in 0..cells {
+            for (i, to) in line.iter_mut().enumerate() {
                 let from = i.reverse_bits() >> (usize::BITS - bits);
-                line[i] = cube[start + from * stride];
+                *to = cube[start + from * stride];
             }
             let mut half = 1;
             while half < cells {

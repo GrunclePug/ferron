@@ -6,7 +6,7 @@ use ferron_gpu::{GpuContext, PrefixSum, RadixSort, prelude};
 use wgpu::util::DeviceExt as _;
 
 use super::expansions::Series;
-use super::{Shared, Stage};
+use super::{Programs, Shared, Stage};
 
 /// Most bodies in a node of the lowest plane.
 pub const LEAF: u32 = 32;
@@ -103,13 +103,35 @@ impl Rooms {
 pub struct Tree {
     pub rooms: Rooms,
     order: u32,
+    /// How many numbers there are for each node.
+    terms: u32,
+    programs: Programs,
     sort: RadixSort,
+    sum: PrefixSum,
     /// What to run before the sort, and after it.
     before: Vec<Stage>,
     after: Vec<Work>,
     /// The first bytes of this say how it went.
     pub header: wgpu::Buffer,
 }
+
+/// The functions in the shaders that a tree uses.
+const ENTRIES: [&str; 14] = [
+    "bounds",
+    "bounds_of_all",
+    "find_keys",
+    "gather",
+    "find_levels",
+    "mark",
+    "begin_nodes",
+    "gather_leaves",
+    "gather_nodes",
+    "interact",
+    "write_list",
+    "check_list",
+    "come_near",
+    "finish",
+];
 
 enum Work {
     Stage(Stage),
@@ -134,7 +156,6 @@ impl Tree {
         let bits = if axes == 2 { 24 } else { 21 };
         let sort = RadixSort::new(gpu, count, bits * axes);
         let series = Series::new::<D>(order);
-        let terms = series.len() as u32;
         let source = [
             &prelude::<D>(),
             super::vectors::<D>(),
@@ -145,7 +166,26 @@ impl Tree {
             &series.wgsl(),
         ]
         .concat();
+        // Nothing is ever summed there. It is for making others.
+        let sum = PrefixSum::new(gpu, &gpu.storage_buffer("nothing", 1), 1);
+        let mut tree = Self {
+            rooms: Rooms(Vec::new()),
+            order,
+            terms: series.len() as u32,
+            programs: Programs::new(gpu, &source, &ENTRIES),
+            sort,
+            sum,
+            before: Vec::new(),
+            after: Vec::new(),
+            header: gpu.storage_buffer("tree", HEADER as u32),
+        };
+        tree.set_rooms(gpu, shared, rooms);
+        tree
+    }
 
+    /// Start over with other rooms.
+    pub fn set_rooms(&mut self, gpu: &GpuContext, shared: &Shared, rooms: Rooms) {
+        let (count, terms, sort) = (shared.count, self.terms, &self.sort);
         let planes = rooms.0.len();
         // Every plane has one slot more, for where its last node ends. The root comes last.
         let slots: u32 = rooms.0.iter().map(|room| room.nodes + 1).sum::<u32>() + 2;
@@ -204,7 +244,7 @@ impl Tree {
         }
 
         let stage = |entry: &str, groups: u32, buffers: &[(u32, &wgpu::Buffer)]| {
-            Stage::new(gpu, &source, entry, groups, buffers)
+            self.programs.stage(gpu, entry, groups, buffers)
         };
         let settings = &shared.settings;
         let bodies = count.div_ceil(256);
@@ -254,7 +294,7 @@ impl Tree {
                     (7, &plane.rank),
                 ],
             )));
-            after.push(Work::Sum(PrefixSum::new(
+            after.push(Work::Sum(self.sum.another(
                 gpu,
                 &plane.rank,
                 plane.room_below + 1,
@@ -298,7 +338,7 @@ impl Tree {
                 groups,
                 &stage_buffers(&common, &[(10, &moments), (11, &locals)]),
             )));
-            after.push(Work::Sum(PrefixSum::new(
+            after.push(Work::Sum(self.sum.another(
                 gpu,
                 &plane.list_starts,
                 plane.room + 1,
@@ -344,14 +384,10 @@ impl Tree {
                 ],
             ),
         )));
-        Self {
-            order,
-            sort,
-            before,
-            after,
-            header: tree,
-            rooms,
-        }
+        self.before = before;
+        self.after = after;
+        self.header = tree;
+        self.rooms = rooms;
     }
 
     /// How many planes there are below the root.
