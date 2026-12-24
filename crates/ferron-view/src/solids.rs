@@ -312,10 +312,10 @@ fn fixed(core: [f32; 3], normal: [f32; 3]) -> Vertex {
 /// A [`Mesh`] on the GPU.
 #[derive(Debug)]
 pub struct Shape {
-    vertices: wgpu::Buffer,
-    triangles: wgpu::Buffer,
+    pub(crate) vertices: wgpu::Buffer,
+    pub(crate) triangles: wgpu::Buffer,
     /// Three for each triangle.
-    indices: u32,
+    pub(crate) indices: u32,
 }
 
 impl Shape {
