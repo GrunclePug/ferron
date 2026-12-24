@@ -492,6 +492,36 @@ fn a_pool_is_flat_and_as_high_as_it_should_be() {
     check::<D3>(&gpu);
 }
 
+/// Grains that lie as unevenly as those of sand.
+#[test]
+fn a_calmer_surface_is_smoother_and_as_high() {
+    fn check<D: Dim>(gpu: &GpuContext) {
+        let (mut heap, _, marks) = pool::<D>(0.5);
+        let matter = Matter::fill::<D>([16, 8, 12], 0.45, |_| true);
+        let [liquid, sand] = [1.0, 2.0].map(|calm| {
+            heap.calm = calm;
+            let found = run(gpu, &heap, &matter, None);
+            let heights = marks.iter().map(|(place, up)| {
+                let height = found.crossing(*place, *up);
+                height.expect("there is a surface")
+            });
+            let heights: Vec<f32> = heights.collect();
+            let count = heights.len() as f32;
+            let mean = heights.iter().sum::<f32>() / count;
+            let uneven = heights
+                .iter()
+                .map(|height| (height - mean) * (height - mean));
+            (mean, (uneven.sum::<f32>() / count).sqrt())
+        });
+        println!("{}D: mean and unevenness {liquid:?} and {sand:?}", D::AXES);
+        assert!(sand.1 < 0.75 * liquid.1, "{liquid:?} {sand:?}");
+        assert!((sand.0 - liquid.0).abs() < 0.1, "{liquid:?} {sand:?}");
+    }
+    let gpu = lavapipe();
+    check::<D2>(&gpu);
+    check::<D3>(&gpu);
+}
+
 #[test]
 fn balls_are_round() {
     fn check<D: Dim>(gpu: &GpuContext) {
@@ -920,6 +950,43 @@ fn colours_and_velocities_come_from_the_matter_nearby() {
     check::<D3>(&gpu);
 }
 
+/// Light that goes through matter needs its colours everywhere in it.
+#[test]
+fn nodes_inside_have_colours_if_asked_for() {
+    fn check<D: Dim>(gpu: &GpuContext) {
+        let mut matter = Matter::fill::<D>([16, 8, 12], 0.2, |_| true);
+        for (label, place) in matter.labels.iter_mut().zip(&matter.places) {
+            *label = u32::from(place.x > 8.0);
+        }
+        let kinds = [[0.04, 0.25, 1.0], [1.0, 0.49, 0.0]];
+        let mut tank = pool::<D>(0.5).0;
+        tank.colours = Some(kinds.to_vec());
+        let shell = run(gpu, &tank, &matter, None);
+        tank.inside = true;
+        let whole = run(gpu, &tank, &matter, None);
+        assert_eq!(shell.bytes, whole.bytes);
+        for at in shell.corners() {
+            let index = shell.index(at);
+            assert_eq!(shell.colours[index], whole.colours[index]);
+        }
+        let mut deep = 0;
+        for at in whole.all() {
+            let index = whole.index(at);
+            let x = whole.place(at).x;
+            // Nothing says what it is like in between.
+            if whole.bytes[index] < 0.0 && (x - 8.0).abs() > 2.6 {
+                let right = pack_colour(kinds[usize::from(x > 8.0)]);
+                assert_eq!(whole.colours[index], right, "{}", whole.place(at));
+                deep += u32::from(whole.bytes[index] < -SPACING);
+            }
+        }
+        assert!(deep > 100, "{deep}");
+    }
+    let gpu = lavapipe();
+    check::<D2>(&gpu);
+    check::<D3>(&gpu);
+}
+
 #[test]
 fn no_place_on_the_surface_is_without_a_colour() {
     fn check<D: Dim>(gpu: &GpuContext) {
@@ -984,6 +1051,9 @@ fn wrong_settings_are_refused() {
             change(&|s| s.spacing = spacing),
             Some(E::Spacing(_))
         ));
+    }
+    for calm in [0.0, -1.0, 2.1, f32::NAN] {
+        assert!(matches!(change(&|s| s.calm = calm), Some(E::Calm(_))));
     }
     for step in [0.0, 0.3, f32::NAN, f32::INFINITY] {
         assert!(matches!(change(&|s| s.step = step), Some(E::Step { .. })));

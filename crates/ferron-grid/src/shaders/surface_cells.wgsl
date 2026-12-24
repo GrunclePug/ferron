@@ -9,7 +9,8 @@ struct Paint {
     has_own: u32,                  // 1 if particles can have a colour of their own
     colour: u32,                   // 1 if somebody wants the colours
     velocity: u32,
-    pad: vec2<u32>,
+    inside: u32,                   // 1 for all nodes in the matter, not only those at the surface
+    pad: u32,
 }
 
 // What a particle leaves on the surface.
