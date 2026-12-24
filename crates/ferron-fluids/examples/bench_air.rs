@@ -258,6 +258,7 @@ fn channel(
         storage,
         small_eddies: 0.0,
         settle_time: settle,
+        outside_push: false,
     };
     let start = |at: <D2 as Dim>::Vec| {
         let across = at[1] / 0.41;
@@ -439,6 +440,7 @@ fn blow<D: Dim>(gpu: &GpuContext, plan: Blow<D>) -> Vec<(f64, f64, f64)> {
         storage: plan.storage,
         small_eddies: 0.0,
         settle_time: plan.settle,
+        outside_push: false,
     };
     let centre = D::vec(|axis| plan.size[axis] as f32 * if axis == 0 { 0.3 } else { 0.5 });
     let square = |v: D::Vec| (0..D::AXES).map(|axis| v[axis] * v[axis]).sum::<f32>();

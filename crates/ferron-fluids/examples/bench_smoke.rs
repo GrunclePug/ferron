@@ -96,7 +96,7 @@ fn swirls<D: Dim>(
         }
         (D::vec(|axis| sum[axis] as f32), [0.0; 3])
     };
-    Smoke::new(gpu, settings, start).expect("the settings are fine")
+    Smoke::new(gpu, settings, 0, start).expect("the settings are fine")
 }
 
 /// Velocities on a grid of `cells`, each the mean of the cells in it.

@@ -13,6 +13,7 @@ use ferron_core::Dim;
 use ferron_gpu::prelude;
 
 use super::{Collision, Storage};
+use crate::solids::SOURCE;
 
 const AXIS: [&str; 3] = ["x", "y", "z"];
 
@@ -80,7 +81,12 @@ fn sum(terms: impl Iterator<Item = (i32, String)>) -> String {
 }
 
 /// The whole shader.
-pub fn source<D: Dim>(collision: Collision, storage: Storage, eddies: bool) -> String {
+pub fn source<D: Dim>(
+    collision: Collision,
+    storage: Storage,
+    eddies: bool,
+    outside_push: bool,
+) -> String {
     let lattice = Lattice { axes: D::AXES };
     let parts = &"xyz"[..D::AXES];
     let mut out = prelude::<D>();
@@ -97,6 +103,19 @@ pub fn source<D: Dim>(collision: Collision, storage: Storage, eddies: bool) -> S
     )
     .expect("a String takes everything");
     out += include_str!("shaders/air.wgsl");
+    out += SOURCE;
+    let push = if outside_push {
+        "    let place = flow_place(at) / (DIM + 1u) * DIM;\n    var push: Vec;\n    \
+         for (var axis = 0u; axis < DIM; axis++) {\n        \
+         push[axis] = pushes[place + axis] * air.units.w;\n    }\n    return push;"
+    } else {
+        "    return Vec(0.0);"
+    };
+    write!(
+        out,
+        "\n// What the caller pushes a cell with.\nfn push_outside(at: UVec) -> Vec {{\n{push}\n}}\n"
+    )
+    .expect("a String takes everything");
     out += store;
     out += &lattice.places();
     out += &lattice.load();
@@ -464,8 +483,7 @@ impl Lattice {
             "\n// Air that is `extra` denser than usual and moves with `u`, minus still air.\n\
              fn steady(extra: f32, u: Vec) -> Populations {\n    var f: Populations;\n",
         );
-        for axis in 0..self.axes {
-            let a = AXIS[axis];
+        for a in &AXIS[..self.axes] {
             // The factors of still air are 1/6, 2/3 and 1/6. `d` is the difference from those.
             writeln!(
                 out,
@@ -524,7 +542,7 @@ impl Lattice {
         for axis in order {
             let stride = 3_usize.pow(axis as u32);
             let a = AXIS[axis];
-            for i in (0..self.count()).filter(|i| i / stride % 3 == 0) {
+            for i in (0..self.count()).filter(|i| (i / stride).is_multiple_of(3)) {
                 let [low, mid, high] = [i, i + stride, i + 2 * stride];
                 // Axes after this one hold moments already, the ones before still directions.
                 let still: f64 = (0..self.axes)
@@ -704,7 +722,7 @@ impl Lattice {
             let powers = self.powers(i);
             let ones: Vec<usize> = (0..self.axes).filter(|a| powers[*a] == 1).collect();
             let twos: Vec<usize> = (0..self.axes).filter(|a| powers[*a] == 2).collect();
-            let third = 3_f64.powi(-(twos.len() as i32));
+            let third = libm::pow(3.0, -(twos.len() as f64));
             let value = match (ones.len(), twos.len()) {
                 (0, 0) => "extra".to_owned(),
                 (0, _) => {

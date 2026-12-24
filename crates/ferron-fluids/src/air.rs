@@ -15,6 +15,9 @@ use ferron_gpu::{GpuContext, GpuError, read_buffer};
 
 mod program;
 
+use crate::solids::{FORCE_WORDS, GpuShape, MOST_BODIES, NOTHING, forces, no_shape, wide};
+pub use crate::solids::{Force, Form, Motion, Shape, Solid, turned};
+
 /// What happens in the collisions. All of them have the viscosity that is set. They differ in
 /// what they do with everything that viscosity doesn't decide, and so in how well they cope with
 /// little of it.
@@ -109,36 +112,8 @@ pub struct AirSettings<D: Dim> {
     /// gone through. 0 holds them all the time, but then sound comes back from them like from a
     /// wall. The time that sound needs to cross the box is a good choice.
     pub settle_time: f32,
-}
-
-/// One cell with something solid in or near it.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Solid {
-    /// How far the surface is from the centre of the cell, less than 0 inside. It must be right
-    /// near the surface, where it decides where between two cells the surface is.
-    pub distance: f32,
-    /// The number of the body, from 0 to one less than the number of bodies.
-    pub body: u32,
-}
-
-/// How a body moves. Its surface has this velocity, and the air sticks to it.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Motion<D: Dim> {
-    pub velocity: D::Vec,
-    /// What the body turns around. Torque is measured around it too.
-    pub centre: D::Vec,
-    /// Radians in a unit of time around each axis. Only the last one matters in 2D, where it is
-    /// from x to y.
-    pub spin: [f32; 3],
-}
-
-/// What the air does to a body.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Force<D: Dim> {
-    /// In 2D this is for each unit of length across the plane.
-    pub force: D::DVec,
-    /// Around each axis. Only the last one is used in 2D.
-    pub torque: [f64; 3],
+    /// Make room for a force on the air in every cell, see [`Air::outside_push`].
+    pub outside_push: bool,
 }
 
 /// What can go wrong.
@@ -173,31 +148,7 @@ struct Uniform {
 
 const _: () = assert!(size_of::<Uniform>() == 320);
 
-/// `Motion` in `air.wgsl`.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
-struct GpuMotion {
-    velocity: [f32; 4],
-    centre: [f32; 4],
-    spin: [f32; 4],
-}
-
-/// The solid word of a cell that is far from everything.
-const NOTHING: u32 = 0x7fff;
-
-/// How many numbers `forces` has for each body: 64 bits for each part of force and torque.
-const FORCE_WORDS: usize = 12;
-
 const WORKGROUP: u32 = 64;
-
-/// Fill the axes that a vector doesn't have with zeros.
-fn wide<D: Dim>(value: impl Fn(usize) -> f32, last: f32) -> [f32; 4] {
-    let mut out = [0.0, 0.0, 0.0, last];
-    for (axis, part) in out.iter_mut().enumerate().take(D::AXES) {
-        *part = value(axis);
-    }
-    out
-}
 
 impl<D: Dim> Side<D> {
     fn number(&self) -> f32 {
@@ -249,6 +200,7 @@ impl<D: Dim> AirSettings<D> {
             storage: Storage::Full,
             small_eddies: 0.0,
             settle_time: 0.0,
+            outside_push: false,
         }
     }
 
@@ -389,7 +341,7 @@ impl<D: Dim> AirSettings<D> {
                 speed,
                 self.density * speed * speed / 3.0,
                 self.fans.len() as f32,
-                0.0,
+                1.0 / (self.density * acceleration),
             ],
             more: [
                 1.0 / (1.0 + self.settle_time / self.time_step),
@@ -412,10 +364,11 @@ pub fn required_limits<D: Dim>(settings: &AirSettings<D>) -> wgpu::Limits {
             2
         };
     let flow = settings.count() * (D::AXES as u64 + 1) * 4;
+    let used = if settings.outside_push { 8 } else { 7 };
     let most = largest.max(flow).next_multiple_of(4);
     let base = wgpu::Limits::downlevel_defaults();
     wgpu::Limits {
-        max_storage_buffers_per_shader_stage: 7,
+        max_storage_buffers_per_shader_stage: used,
         max_storage_buffer_binding_size: most.max(base.max_storage_buffer_binding_size),
         max_buffer_size: most.max(base.max_buffer_size),
         max_compute_invocations_per_workgroup: WORKGROUP,
@@ -435,26 +388,39 @@ pub struct Air<D: Dim> {
     memory: wgpu::Buffer,
     flow: wgpu::Buffer,
     forces: wgpu::Buffer,
+    pushes: Option<wgpu::Buffer>,
     pipelines: Pipelines,
     /// One for each value of the parity, which changes in every step.
     groups: [Groups; 2],
     steps: u64,
     /// How many steps `forces` has the sum of.
     summed: u32,
+    moving: Option<Moving>,
+    /// `forces` has something for the next steps already.
+    early: bool,
+}
+
+/// Shapes that move, on top of what stays.
+struct Moving {
+    still: wgpu::Buffer,
+    shapes: wgpu::Buffer,
+    count: usize,
+    pipeline: wgpu::ComputePipeline,
+    group: wgpu::BindGroup,
 }
 
 struct Pipelines {
     step: wgpu::ComputePipeline,
     look: wgpu::ComputePipeline,
     start: wgpu::ComputePipeline,
-    change: wgpu::ComputePipeline,
+    change: [wgpu::ComputePipeline; 3],
 }
 
 struct Groups {
     step: wgpu::BindGroup,
     look: wgpu::BindGroup,
     start: wgpu::BindGroup,
-    change: wgpu::BindGroup,
+    change: [wgpu::BindGroup; 3],
 }
 
 impl<D: Dim> Air<D> {
@@ -472,19 +438,21 @@ impl<D: Dim> Air<D> {
     ) -> Result<Self, AirError> {
         settings.check()?;
         gpu.require_limits(&required_limits(&settings))?;
-        if bodies > 0x7fff {
+        if bodies > MOST_BODIES {
             return Err(wrong("bodies", bodies, "at most 32767"));
         }
         let source = program::source::<D>(
             settings.collision,
             settings.storage,
             settings.small_eddies > 0.0,
+            settings.outside_push,
         );
         let pipelines = Pipelines {
             step: gpu.compute_pipeline(&source, "step"),
             look: gpu.compute_pipeline(&source, "look"),
             start: gpu.compute_pipeline(&source, "start"),
-            change: gpu.compute_pipeline(&source, "change"),
+            change: ["hand_over", "fill", "keep_shape"]
+                .map(|entry| gpu.compute_pipeline(&source, entry)),
         };
         let numbers = settings.stride() as u32 * 3_u32.pow(D::AXES as u32);
         let populations = gpu.storage_buffer(
@@ -514,6 +482,9 @@ impl<D: Dim> Air<D> {
             settings.memory().1 as u32 * 2 * D::AXES as u32,
         );
         let flow = gpu.storage_buffer("air-flow", settings.count() as u32 * (D::AXES as u32 + 1));
+        let pushes = settings
+            .outside_push
+            .then(|| gpu.storage_buffer("air-pushes", settings.count() as u32 * D::AXES as u32));
         let groups = [0, 1].map(|odd| {
             let group = |pipeline: &wgpu::ComputePipeline, used: &[u32]| {
                 let all = [
@@ -529,11 +500,33 @@ impl<D: Dim> Air<D> {
                 let buffers: Vec<_> = used.iter().map(|b| (*b, all[*b as usize])).collect();
                 gpu.bind_group(pipeline, &buffers)
             };
+            // The ones that push the air as well.
+            let pushing = |pipeline: &wgpu::ComputePipeline, used: &[u32]| {
+                let Some(pushes) = &pushes else {
+                    return group(pipeline, used);
+                };
+                let all = [
+                    &uniforms[odd],
+                    &populations,
+                    &solids,
+                    &motions,
+                    &forces,
+                    &memory,
+                    &flow,
+                ];
+                let mut buffers: Vec<_> = used.iter().map(|b| (*b, all[*b as usize])).collect();
+                buffers.push((10, pushes));
+                gpu.bind_group(pipeline, &buffers)
+            };
             Groups {
-                step: group(&pipelines.step, &[0, 1, 2, 3, 4, 5]),
-                look: group(&pipelines.look, &[0, 1, 2, 3, 4, 5, 6]),
-                start: group(&pipelines.start, &[0, 1, 2, 5, 6]),
-                change: group(&pipelines.change, &[0, 1, 2, 3, 7]),
+                step: pushing(&pipelines.step, &[0, 1, 2, 3, 4, 5]),
+                look: pushing(&pipelines.look, &[0, 1, 2, 3, 4, 5, 6]),
+                start: pushing(&pipelines.start, &[0, 1, 2, 5, 6]),
+                change: [
+                    group(&pipelines.change[0], &[0, 1, 2, 3, 4, 7]),
+                    group(&pipelines.change[1], &[0, 1, 2, 3, 4, 7]),
+                    group(&pipelines.change[2], &[0, 2, 7]),
+                ],
             }
         });
         let mut air = Self {
@@ -546,10 +539,13 @@ impl<D: Dim> Air<D> {
             memory,
             flow,
             forces,
+            pushes,
             pipelines,
             groups,
             steps: 0,
             summed: 0,
+            moving: None,
+            early: false,
         };
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         air.write_settings(gpu, &mut encoder);
@@ -592,6 +588,13 @@ impl<D: Dim> Air<D> {
         &self.forces
     }
 
+    /// The force on the air for each volume of it, `DIM` values of `f32` for each cell, the cells
+    /// along x first. A shader of the caller can write it, and it acts in every step until it
+    /// is changed. There is one if [`AirSettings::outside_push`] is on, with zeros at the start.
+    pub fn outside_push(&self) -> Option<&wgpu::Buffer> {
+        self.pushes.as_ref()
+    }
+
     /// What a force of 1 in the units of the grid is outside.
     pub fn force_unit(&self) -> f64 {
         let size = f64::from(self.settings.cell_size);
@@ -607,8 +610,8 @@ impl<D: Dim> Air<D> {
         self.force_unit() * f64::from(self.settings.cell_size)
     }
 
-    /// Everything but `cells`, `collision`, `storage`, whether there are small eddies, and which
-    /// axes wrap can change at any time.
+    /// Everything but `cells`, `collision`, `storage`, `outside_push`, whether there are small
+    /// eddies, and which axes wrap can change at any time.
     ///
     /// # Errors
     ///
@@ -626,6 +629,7 @@ impl<D: Dim> Air<D> {
             (old.cells == settings.cells, "cells"),
             (old.collision == settings.collision, "collision"),
             (old.storage == settings.storage, "storage"),
+            (old.outside_push == settings.outside_push, "outside_push"),
             (wraps(old) == wraps(&settings), "which axes wrap"),
             (
                 (old.small_eddies > 0.0) == (settings.small_eddies > 0.0),
@@ -674,14 +678,15 @@ impl<D: Dim> Air<D> {
         gpu.record_write(encoder, &self.flow, &flow);
         self.steps = 0;
         self.summed = 0;
+        self.early = false;
         encoder.clear_buffer(&self.forces, 0, None);
         encoder.clear_buffer(&self.memory, 0, None);
         self.dispatch(encoder, &self.pipelines.start, &self.groups[0].start, 1);
     }
 
-    /// Say what is solid. `solid` gives the distance to the closest surface from the centre of
-    /// every cell, and whose it is. Where something solid goes away, the air starts with its
-    /// velocity.
+    /// Say what is solid and stays where it is. `solid` gives the distance to the closest surface
+    /// from the centre of every cell, and whose it is. Where something solid goes away, the air
+    /// starts with its velocity.
     pub fn set_solids(
         &mut self,
         gpu: &GpuContext,
@@ -690,9 +695,6 @@ impl<D: Dim> Air<D> {
     ) {
         let mut words = vec![NOTHING; self.settings.stride() as usize];
         for cell in 0..self.settings.count() as usize {
-            let Solid { distance, body } = solid(self.place(cell));
-            let quarters = (distance / self.settings.cell_size / 4.0).clamp(-1.0, 1.0);
-            let distance = libm::roundf(quarters * 32767.0) as i16;
             let (mut rest, mut place, mut stride) = (cell, 0, 1);
             for axis in 0..D::AXES {
                 let cells = self.settings.cells[axis] as usize;
@@ -700,11 +702,94 @@ impl<D: Dim> Air<D> {
                 rest /= cells;
                 stride *= self.settings.stored(axis) as usize;
             }
-            words[place] = u32::from(distance as u16) | (body.min(self.bodies - 1) << 16);
+            words[place] = solid(self.place(cell)).word(self.settings.cell_size, self.bodies);
         }
-        gpu.record_write(encoder, &self.shape, &words);
-        let odd = (self.steps % 2) as usize;
-        self.dispatch(encoder, &self.pipelines.change, &self.groups[odd].change, 1);
+        let to = self
+            .moving
+            .as_ref()
+            .map_or(&self.shape, |moving| &moving.still);
+        gpu.record_write(encoder, to, &words);
+        self.move_solids(encoder, false);
+    }
+
+    /// Say where the solid things that move are now, on top of what [`Air::set_solids`] said. It
+    /// is all worked out on the GPU, so this is fast enough for every step. How fast they move is
+    /// in [`Air::set_motions`], which must come first.
+    ///
+    /// Air that a body covers gives it its momentum, and the air it leaves behind gets its
+    /// velocity and takes momentum from it. Both are part of the forces of the next
+    /// [`Air::encode`], so none is lost. Only when the number of shapes changes, they are
+    /// there without having moved, and there is no force from that.
+    pub fn set_shapes(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        shapes: &[Shape<D>],
+    ) {
+        let mut list: Vec<GpuShape> = shapes
+            .iter()
+            .map(|shape| shape.gpu(self.settings.cell_size, 0.5, self.bodies))
+            .collect();
+        if list.is_empty() {
+            list.push(no_shape());
+        }
+        let same = self
+            .moving
+            .as_ref()
+            .is_some_and(|moving| moving.count == shapes.len());
+        if !same {
+            let (still, pipeline) = match self.moving.take() {
+                Some(moving) => (moving.still, moving.pipeline),
+                None => {
+                    let still = gpu.storage_buffer("air-still", self.settings.stride() as u32);
+                    encoder.copy_buffer_to_buffer(&self.shape, 0, &still, 0, None);
+                    let source = program::source::<D>(
+                        self.settings.collision,
+                        self.settings.storage,
+                        self.settings.small_eddies > 0.0,
+                        self.settings.outside_push,
+                    );
+                    (still, gpu.compute_pipeline(&source, "place_shapes"))
+                }
+            };
+            let words = list.len() * size_of::<GpuShape>() / 4;
+            let buffer = gpu.storage_buffer("air-shapes", words as u32);
+            let group = gpu.bind_group(
+                &pipeline,
+                &[
+                    (0, &self.uniforms[0]),
+                    (7, &self.shape),
+                    (8, &still),
+                    (9, &buffer),
+                ],
+            );
+            self.moving = Some(Moving {
+                still,
+                shapes: buffer,
+                count: shapes.len(),
+                pipeline,
+                group,
+            });
+        }
+        if let Some(moving) = &self.moving {
+            gpu.record_write(encoder, &moving.shapes, &list);
+        }
+        self.move_solids(encoder, same);
+    }
+
+    /// Go from what was solid to what is now. With `count`, forces from that count.
+    fn move_solids(&mut self, encoder: &mut wgpu::CommandEncoder, count: bool) {
+        if !self.early {
+            encoder.clear_buffer(&self.forces, 0, None);
+        }
+        if let Some(moving) = &self.moving {
+            self.dispatch(encoder, &moving.pipeline, &moving.group, 1);
+        }
+        let groups = &self.groups[(self.steps % 2) as usize].change;
+        for (pipeline, group) in self.pipelines.change.iter().zip(groups) {
+            self.dispatch(encoder, pipeline, group, 1);
+        }
+        self.early = count;
     }
 
     /// Say how the bodies move, the first one first. Others are at rest.
@@ -714,19 +799,11 @@ impl<D: Dim> Air<D> {
         encoder: &mut wgpu::CommandEncoder,
         motions: &[Motion<D>],
     ) {
-        let size = self.settings.cell_size;
-        let speed = self.settings.speed();
+        let settings = &self.settings;
         let motions: Vec<_> = motions
             .iter()
             .take(self.bodies as usize)
-            .map(|motion| {
-                let [x, y, z] = motion.spin.map(|spin| spin * self.settings.time_step);
-                GpuMotion {
-                    velocity: wide::<D>(|a| motion.velocity[a] / speed, 0.0),
-                    centre: wide::<D>(|a| motion.centre[a] / size - 0.5, 0.0),
-                    spin: [x, y, z, 0.0],
-                }
-            })
+            .map(|motion| motion.gpu(settings.cell_size, settings.time_step, 0.5))
             .collect();
         gpu.record_write(encoder, &self.motions, &motions);
     }
@@ -773,7 +850,10 @@ impl<D: Dim> Air<D> {
         if steps == 0 {
             return;
         }
-        encoder.clear_buffer(&self.forces, 0, None);
+        if !self.early {
+            encoder.clear_buffer(&self.forces, 0, None);
+        }
+        self.early = false;
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("air"),
             timestamp_writes,
@@ -801,20 +881,11 @@ impl<D: Dim> Air<D> {
     /// If the device is lost.
     pub fn read_forces(&self, gpu: &GpuContext) -> Result<Vec<Force<D>>, AirError> {
         let words: Vec<u32> = read_buffer(gpu, &self.forces, self.bodies as usize * FORCE_WORDS)?;
-        let steps = f64::from(self.summed.max(1));
-        let part = |body: &[u32], i: usize| {
-            let whole = u64::from(body[2 * i]) | (u64::from(body[2 * i + 1]) << 32);
-            whole.cast_signed() as f64 / steps
-        };
-        let force = self.force_unit() / f64::from(1 << 30);
-        let torque = self.torque_unit() / f64::from(1 << 20);
-        Ok(words
-            .chunks_exact(FORCE_WORDS)
-            .map(|body| Force {
-                force: D::dvec(|axis| part(body, axis) * force),
-                torque: std::array::from_fn(|axis| part(body, axis + 3) * torque),
-            })
-            .collect())
+        let units = [
+            self.force_unit() / f64::from(1 << 30),
+            self.torque_unit() / f64::from(1 << 20),
+        ];
+        Ok(forces(&words, self.summed, units))
     }
 
     /// Wait for the GPU and read the velocity and pressure of every cell.

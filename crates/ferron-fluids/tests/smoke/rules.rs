@@ -1,7 +1,7 @@
 //! What has to stay the same: smoke, heat, the amount of air, and the result of the same run.
 
 use ferron_core::Rng;
-use ferron_fluids::smoke::{Border, Smoke, SmokeSettings};
+use ferron_fluids::smoke::{Border, Smoke, SmokeSettings, Solid};
 use ferron_fluids::{D2, D3, Dim};
 use ferron_gpu::GpuContext;
 
@@ -36,12 +36,15 @@ fn rough<D: Dim>(gpu: &GpuContext, change: impl Fn(&mut SmokeSettings<D>)) -> Sm
         };
         (D::vec(wave), [(wave(0) + wave(1)).max(0.0), 0.0, 0.0])
     };
-    let mut smoke = Smoke::new(gpu, settings, start).expect("the settings are fine");
+    let mut smoke = Smoke::new(gpu, settings, 0, start).expect("the settings are fine");
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
     smoke.set_solids(gpu, &mut encoder, |at| {
         let away = at - D::vec(|axis| [12.0, 9.0, 8.0][axis]);
         let square: f32 = (0..D::AXES).map(|axis| away[axis] * away[axis]).sum();
-        (square.sqrt() - 4.2, D::vec(|_| 0.0))
+        Solid {
+            distance: square.sqrt() - 4.2,
+            body: 0,
+        }
     });
     gpu.queue.submit(Some(encoder.finish()));
     smoke
