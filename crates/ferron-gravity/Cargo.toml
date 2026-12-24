@@ -29,3 +29,7 @@ required-features = ["gpu"]
 [[example]]
 name = "bench_many"
 required-features = ["gpu"]
+
+[[test]]
+name = "shared_device"
+required-features = ["gpu"]

@@ -4,6 +4,7 @@ mod expansions;
 mod tree;
 
 use std::marker::PhantomData;
+use std::thread;
 
 use bytemuck::{Pod, Zeroable};
 use ferron_core::Dim;
@@ -110,6 +111,63 @@ struct Shared {
     forces: wgpu::Buffer,
 }
 
+/// The shaders of a method.
+struct Programs(Vec<(&'static str, wgpu::ComputePipeline)>);
+
+impl Programs {
+    /// Compile the functions called `entries` from `source`, all at the same time.
+    fn new(gpu: &GpuContext, source: &str, entries: &[&'static str]) -> Self {
+        let module = gpu
+            .device
+            .create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("many-bodies"),
+                source: wgpu::ShaderSource::Wgsl(source.into()),
+            });
+        let compile = |entry: &'static str| {
+            let pipeline = gpu
+                .device
+                .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                    label: Some(entry),
+                    layout: None,
+                    module: &module,
+                    entry_point: Some(entry),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    cache: None,
+                });
+            (entry, pipeline)
+        };
+        Self(thread::scope(|scope| {
+            let threads: Vec<_> = entries
+                .iter()
+                .map(|entry| scope.spawn(|| compile(entry)))
+                .collect();
+            threads
+                .into_iter()
+                .map(|thread| thread.join().expect("our own shaders compile"))
+                .collect()
+        }))
+    }
+
+    fn stage(
+        &self,
+        gpu: &GpuContext,
+        entry: &str,
+        groups: u32,
+        buffers: &[(u32, &wgpu::Buffer)],
+    ) -> Stage {
+        let (_, pipeline) = self
+            .0
+            .iter()
+            .find(|(name, _)| *name == entry)
+            .expect("every function that is used is compiled");
+        Stage {
+            group: gpu.bind_group(pipeline, buffers),
+            pipeline: pipeline.clone(),
+            groups,
+        }
+    }
+}
+
 /// A shader with its buffers.
 struct Stage {
     pipeline: wgpu::ComputePipeline,
@@ -118,21 +176,6 @@ struct Stage {
 }
 
 impl Stage {
-    fn new(
-        gpu: &GpuContext,
-        source: &str,
-        entry: &str,
-        groups: u32,
-        buffers: &[(u32, &wgpu::Buffer)],
-    ) -> Self {
-        let pipeline = gpu.compute_pipeline(source, entry);
-        Self {
-            group: gpu.bind_group(&pipeline, buffers),
-            pipeline,
-            groups,
-        }
-    }
-
     fn encode(&self, pass: &mut wgpu::ComputePass<'_>) {
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.group, &[]);
@@ -183,7 +226,8 @@ impl EachPair {
             (20, &shared.velocities),
             (21, &shared.accelerations),
         ];
-        let stage = |entry, buffers: &[_]| Stage::new(gpu, &source, entry, groups, buffers);
+        let programs = Programs::new(gpu, &source, &["gather", "each_pair", "finish"]);
+        let stage = |entry, buffers: &[_]| programs.stage(gpu, entry, groups, buffers);
         Self {
             stages: [
                 stage("gather", &[&moving[..], &[(19, &shared.masses)]].concat()),
@@ -207,7 +251,7 @@ impl EachPair {
 
 enum Forces {
     EachPair(EachPair),
-    Multipoles(Tree),
+    Multipoles(Box<Tree>),
 }
 
 impl Forces {
@@ -366,7 +410,7 @@ impl<D: Dim> ManyBodies<D> {
             Method::EachPair => Forces::EachPair(EachPair::new::<D>(gpu, shared)),
             Method::Multipoles { order, .. } => {
                 let rooms = Rooms::guess::<D>(shared.count);
-                Forces::Multipoles(Tree::new::<D>(gpu, shared, order, rooms))
+                Forces::Multipoles(Box::new(Tree::new::<D>(gpu, shared, order, rooms)))
             }
         }
     }
@@ -396,7 +440,7 @@ impl<D: Dim> ManyBodies<D> {
         header: &[u32],
         tight: bool,
     ) -> Result<(), ManyError> {
-        let Forces::Multipoles(tree) = &self.forces else {
+        let Forces::Multipoles(tree) = &mut self.forces else {
             return Ok(());
         };
         let rooms = tree.rooms.for_needs(self.shared.count, header, tight);
@@ -406,7 +450,7 @@ impl<D: Dim> ManyBodies<D> {
             max_storage_buffer_binding_size: most,
             ..wgpu::Limits::default()
         })?;
-        self.forces = Forces::Multipoles(Tree::new::<D>(gpu, &self.shared, tree.order(), rooms));
+        tree.set_rooms(gpu, &self.shared, rooms);
         Ok(())
     }
 

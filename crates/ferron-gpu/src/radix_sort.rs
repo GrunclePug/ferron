@@ -18,6 +18,8 @@ const BLOCK: u32 = 4096;
 pub struct RadixSort {
     count_digits: wgpu::ComputePipeline,
     move_elements: wgpu::ComputePipeline,
+    /// Of the places, which every round uses.
+    sum: PrefixSum,
     bits: u32,
     buffers: Buffers,
 }
@@ -27,13 +29,14 @@ struct Buffers {
     keys: wgpu::Buffer,
     sorted_keys: wgpu::Buffer,
     order: wgpu::Buffer,
+    /// Where each block puts its elements with each digit.
+    places: wgpu::Buffer,
     blocks: u32,
     rounds: Vec<Round>,
 }
 
 struct Round {
     count: wgpu::BindGroup,
-    sum: PrefixSum,
     place: wgpu::BindGroup,
 }
 
@@ -51,8 +54,10 @@ impl RadixSort {
         let source = include_str!("shaders/radix_sort.wgsl");
         let count_digits = gpu.compute_pipeline(source, "count_digits");
         let move_elements = gpu.compute_pipeline(source, "move_elements");
+        let buffers = Buffers::new(gpu, [&count_digits, &move_elements], len, bits);
         Self {
-            buffers: Buffers::new(gpu, [&count_digits, &move_elements], len, bits),
+            sum: PrefixSum::new(gpu, &buffers.places, buffers.blocks << BITS),
+            buffers,
             count_digits,
             move_elements,
             bits,
@@ -68,6 +73,8 @@ impl RadixSort {
     pub fn resize(&mut self, gpu: &GpuContext, len: u32) {
         let pipelines = [&self.count_digits, &self.move_elements];
         self.buffers = Buffers::new(gpu, pipelines, len, self.bits);
+        let Buffers { places, blocks, .. } = &self.buffers;
+        self.sum.rebind(gpu, places, blocks << BITS);
     }
 
     /// The key of each element, as two `u32` with the lower half first. Fill this before the
@@ -92,7 +99,7 @@ impl RadixSort {
             pass.set_pipeline(&self.count_digits);
             pass.set_bind_group(0, &round.count, &[]);
             pass.dispatch_workgroups(self.buffers.blocks, 1, 1);
-            round.sum.encode(pass);
+            self.sum.encode(pass);
             pass.set_pipeline(&self.move_elements);
             pass.set_bind_group(0, &round.place, &[]);
             pass.dispatch_workgroups(self.buffers.blocks, 1, 1);
@@ -140,7 +147,6 @@ impl Buffers {
                 let keys_in = if round == 0 { &keys } else { last_keys };
                 Round {
                     count: gpu.bind_group(count, &[(0, keys_in), (4, &places), (5, &settings)]),
-                    sum: PrefixSum::new(gpu, &places, blocks << BITS),
                     place: gpu.bind_group(
                         place,
                         &[
@@ -159,6 +165,7 @@ impl Buffers {
             keys,
             sorted_keys,
             order,
+            places,
             blocks,
             rounds,
         }
