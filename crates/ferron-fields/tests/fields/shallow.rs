@@ -120,7 +120,7 @@ fn dam(flow: Flow, cells: u32, low: f64) -> f64 {
     println!("{flow:?}, {cells} cells, {low} behind: {lost:.1e} of the water more or less");
     assert!(lost.abs() < 1e-5);
     assert!(after.energy < before.energy);
-    let got = read(&gpu, water.values(), 0, 2400);
+    let got = read(&gpu, water.values(), 0, cells as usize);
     let off = got
         .iter()
         .zip(places)
@@ -250,7 +250,7 @@ fn ripple(cells: u32) -> f64 {
             .expect("the size is right");
         water.encode(&gpu, encoder, steps as u32);
     });
-    let got = read(&gpu, water.values(), 0, 2400);
+    let got = read(&gpu, water.values(), 0, cells as usize);
     let off = got
         .iter()
         .zip(places)
