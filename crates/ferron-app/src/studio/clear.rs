@@ -60,14 +60,17 @@ pub struct Shot {
 #[derive(Default)]
 pub struct ClearLater {
     budget: Budget,
+    /// Whether scenes can have surfaces on a grid.
+    levels: bool,
     view: Option<ClearView>,
     thread: Option<JoinHandle<Result<ClearView>>>,
 }
 
 impl ClearLater {
-    pub fn new(budget: Budget) -> Self {
+    pub fn new(budget: Budget, levels: bool) -> Self {
         Self {
             budget,
+            levels,
             view: None,
             thread: None,
         }
@@ -77,8 +80,8 @@ impl ClearLater {
     pub fn get(&mut self, gpu: &GpuContext, patient: bool) -> Result<Option<&mut ClearView>> {
         if self.view.is_none() {
             let thread = self.thread.take().unwrap_or_else(|| {
-                let (gpu, budget) = (gpu.clone(), self.budget);
-                thread::spawn(move || ClearView::new(&gpu, budget))
+                let (gpu, budget, levels) = (gpu.clone(), self.budget, self.levels);
+                thread::spawn(move || ClearView::new(&gpu, budget, levels))
             });
             if !patient && !thread.is_finished() {
                 self.thread = Some(thread);
@@ -137,7 +140,7 @@ fn pixels([width, height]: [u32; 2]) -> u32 {
 
 /// Paths from the lamps for a live picture: with fewer, patterns of light are too noisy, and more cost
 /// more time than they are worth.
-fn lamp_paths(size: [u32; 2]) -> u32 {
+pub fn lamp_paths(size: [u32; 2]) -> u32 {
     pixels(size).clamp(1 << 14, 1 << 18).next_multiple_of(64)
 }
 
@@ -170,11 +173,16 @@ fn next_share(share: u32, canvas: [u32; 2], fitting: f64) -> u32 {
 }
 
 impl ClearView {
-    pub fn new(gpu: &GpuContext, budget: Budget) -> Result<Self> {
+    pub fn new(gpu: &GpuContext, budget: Budget, levels: bool) -> Result<Self> {
         let small = [2; 2];
+        let live = if levels {
+            LiveFilm::with_levels(gpu, small, 64)?
+        } else {
+            LiveFilm::new(gpu, small, 64)?
+        };
         Ok(Self {
             budget,
-            live: LiveFilm::new(gpu, small, 64)?,
+            live,
             denoiser: Denoiser::new(gpu, small, small)?,
             pace: Pace::new(gpu, budget.network, 1, FIRST, u32::MAX),
             detail: 3,

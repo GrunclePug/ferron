@@ -125,7 +125,7 @@ fn focus_of_ball(radius: f32, glass: Glass) -> [f64; 2] {
 pub fn of_thing(thing: &Thing) -> Vec<Row> {
     let mut rows = vec![];
     match thing.matter {
-        Matter::Glass { glass, .. } => {
+        Matter::Glass { glass, .. } | Matter::Stained { glass, .. } => {
             let index = [450.0, MIDDLE, 650.0].map(|length| glass.index(length));
             rows.push((
                 "Index, blue to red",

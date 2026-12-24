@@ -5,11 +5,15 @@ use std::f32::consts::{PI, TAU};
 use ferron_core::glam::{Quat, Vec2, Vec3};
 use ferron_core::{D2, D3, Dim};
 use ferron_fluids::liquid::{Drain, Fill, LiquidSettings, Motion, PARKED, Solid, Substance, Tap};
+use ferron_grid::surface;
+use ferron_photons::volume::scene::{Haze, Matter, Toward};
+use ferron_photons::volume::spectrum::Glass;
 use ferron_view::camera::Camera;
 use ferron_view::liquid::LOOKS;
 use ferron_view::solids;
 
 use super::Choices;
+use crate::studio::lit::{self, Grid, Lit};
 use crate::studio::simulation::Scene;
 use crate::studio::view::View;
 
@@ -86,6 +90,8 @@ pub struct Stage<D: Dim> {
     pub fill: Fill<D>,
     pub solids: Vec<Solid<D>>,
     pub things: Vec<Thing>,
+    /// Size of the tank, without the room to move in.
+    pub tank: D::Vec,
     pub drive: Drive,
     /// Of each of the liquids.
     pub colours: [[f32; 3]; LOOKS],
@@ -128,6 +134,7 @@ impl<D: Dim> Stage<D> {
             fill: Fill::default(),
             solids: vec![Solid::tank(lower, size, spacing)],
             things: vec![],
+            tank: size,
             drive: Drive::Nothing,
             colours,
             haze: 0.35,
@@ -223,6 +230,59 @@ impl<D: Dim> Stage<D> {
             thing.look.radius = radius;
         }
     }
+}
+
+/// The grid for the surfaces of a tank's liquids.
+pub fn grid<D: Dim>(stage: &Stage<D>) -> Grid {
+    let settings = &stage.settings;
+    Grid::around(super::corners::<D>(settings), settings.spacing)
+}
+
+/// The solid things that a liquid can touch.
+pub fn wet<D: Dim>(stage: &Stage<D>, things: &[solids::Solid]) -> Vec<surface::Solid> {
+    let both = stage.things.iter().zip(things);
+    both.filter(|(thing, _)| thing.solid.is_some_and(|solid| solid > 0))
+        .map(|(_, look)| surface::Solid {
+            half: look.half,
+            rotation: look.rotation,
+            ..surface::Solid::ball(look.position, look.radius)
+        })
+        .collect()
+}
+
+/// What light falls on: the liquids and what is around them, where it is now. Also the kinds of
+/// particles in each of their surfaces.
+pub fn lit<D: Dim>(stage: &Stage<D>, things: &[solids::Solid]) -> (Lit, &'static [u32]) {
+    let size = super::wide::<D>(stage.tank);
+    let clear = |colour: [f32; 3], glass: Glass, deep: f32| Matter::Glass {
+        glass,
+        tint: colour,
+        depth: deep * size.y,
+        haze: Haze {
+            scatter: 0.02 / size.y,
+            toward: Toward::Ahead(0.6),
+        },
+    };
+    let matter = |colour: [f32; 3]| match colour {
+        OIL => clear([0.93, 0.7, 0.2], Glass::Silica, 0.5),
+        HONEY => clear([0.93, 0.5, 0.06], Glass::Crown, 0.3),
+        _ => clear([0.55, 0.86, 0.94], Glass::Water, 1.0),
+    };
+    let grid = grid(stage);
+    let [first, second, ..] = stage.colours;
+    let mut all = vec![];
+    // Where both are, the first in the list counts. So there is never any air between them.
+    let kinds: &[u32] = if stage.settings.liquids.len() > 1 {
+        all.push(grid.thing(matter(second)));
+        &[0b10, 0b11]
+    } else {
+        &[0b1]
+    };
+    all.push(grid.thing(matter(first)));
+    all.extend(things.iter().map(lit::solid));
+    let [lower, upper] = super::corners::<D>(&stage.settings);
+    let lit = lit::day(all, &grid, (lower + upper) / 2.0, size.max_element(), true);
+    (lit, kinds)
 }
 
 /// The edges of a tank in 3D, and its walls in 2D: the middle, half of the size and the colour of

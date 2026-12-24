@@ -337,7 +337,10 @@ impl Flows {
         };
         let shown = Shown {
             scene: &lit.scene,
-            hand_over: &|gpu, tracer| tracer.set_gas(gpu, smoke),
+            hand_over: &|gpu, tracer| {
+                tracer.set_gas(gpu, smoke);
+                Ok(())
+            },
             eye: Eye::from_view(self.view.camera.view(), fov),
             settings: lit.settings,
             look: lit.look,

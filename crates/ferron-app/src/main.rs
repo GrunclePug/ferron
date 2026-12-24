@@ -392,6 +392,10 @@ struct HeadlessArgs {
     /// Play back the keys and pointer actions in FILE (with `--headless`).
     #[arg(long, value_name = "FILE", requires = "headless")]
     input: Option<PathBuf>,
+
+    /// Hurry as in a window, and print how long frames take (with `--headless`).
+    #[arg(long, requires = "headless")]
+    times: bool,
 }
 
 #[derive(Debug, Subcommand)]
@@ -1002,6 +1006,12 @@ enum LiquidCommand {
         /// How thick the first liquid is, in pascal seconds: 0.001 for water, 10 for honey.
         #[arg(long)]
         viscosity: Option<f32>,
+        /// Draw liquids in 3D the quick way, without following light through them.
+        #[arg(long)]
+        quick: bool,
+        /// Show followed light as it comes, without ray reconstruction.
+        #[arg(long, conflicts_with = "quick")]
+        raw: bool,
         /// Initial window width in pixels.
         #[arg(long, default_value_t = 1280)]
         width: u32,
@@ -1092,6 +1102,12 @@ enum MaterialCommand {
         /// Simulated seconds in a second.
         #[arg(long)]
         speed: Option<f32>,
+        /// Draw matter in 3D the quick way, without following light through the scene.
+        #[arg(long)]
+        quick: bool,
+        /// Show followed light as it comes, without ray reconstruction.
+        #[arg(long, conflicts_with = "quick")]
+        raw: bool,
         /// Initial window width in pixels.
         #[arg(long, default_value_t = 1280)]
         width: u32,
@@ -1591,7 +1607,7 @@ fn launch_studio(cfg: StudioConfig, headless: &HeadlessArgs) -> Result<()> {
         .as_ref()
         .map(|p| std::fs::read_to_string(p).with_context(|| format!("read {}", p.display())))
         .transpose()?;
-    let out = run_studio_headless(cfg, headless.frames, input.as_deref(), dir)?;
+    let out = run_studio_headless(cfg, headless.frames, input.as_deref(), headless.times, dir)?;
     println!("Saved {}", out.png.display());
     println!("Saved {}", out.state.display());
     Ok(())
@@ -1953,6 +1969,8 @@ fn main() -> Result<()> {
                 count,
                 seed,
                 viscosity,
+                quick,
+                raw,
                 width,
                 height,
                 headless,
@@ -1971,6 +1989,8 @@ fn main() -> Result<()> {
                             count,
                             seed,
                             viscosity,
+                            quick,
+                            raw,
                         },
                         ..Setup::default()
                     },
@@ -1987,6 +2007,8 @@ fn main() -> Result<()> {
                 count,
                 seed,
                 speed,
+                quick,
+                raw,
                 width,
                 height,
                 headless,
@@ -2005,6 +2027,8 @@ fn main() -> Result<()> {
                             count,
                             seed,
                             speed,
+                            quick,
+                            raw,
                         },
                         ..Setup::default()
                     },

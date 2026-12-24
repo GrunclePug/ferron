@@ -1,0 +1,233 @@
+//! What light falls on in the scenes with materials in 3D.
+
+use std::f32::consts::TAU;
+
+use ferron_core::Dim;
+use ferron_core::glam::Vec3;
+use ferron_grid::surface;
+use ferron_materials::{Law, Obstacle, Shape};
+use ferron_photons::volume::presets::{clear, matte};
+use ferron_photons::volume::scene::{Haze, Matter, Thing};
+use ferron_photons::volume::shape::{Piece, Shape as LightShape};
+use ferron_photons::volume::spectrum::Glass;
+
+use super::scenes::Stuff;
+use super::wide;
+use crate::studio::lit::{self, Grid, Lit};
+
+/// How thick the glass of an hourglass is, as in the quick pictures.
+const PANE: f32 = 0.022;
+
+const WOOD: [f32; 3] = [0.30, 0.15, 0.07];
+
+/// Light has the colour of jelly after this many metres in it. With less, the colours are so deep
+/// that the four wavelengths of a picture in motion can't show them, and red looks orange.
+const JELLY: f32 = 0.3;
+
+/// How much smoother than a liquid the surface of all this is. Grains of sand don't lie evenly.
+pub const CALM: f32 = 2.0;
+
+/// Grains stay almost this far away from glass, in distances between them. So glass is that much
+/// thicker on the inside. Then there is no air behind it, and it hides how uneven they lie there.
+const APART: f32 = 1.4;
+
+fn jelly(stuff: &Stuff) -> bool {
+    matches!(stuff.material.law, Law::Elastic { .. })
+}
+
+/// Whether light goes through some of this and takes on its colours.
+pub fn stained(stuff: &[Stuff]) -> bool {
+    stuff.iter().any(jelly)
+}
+
+/// The surfaces of the matter in a scene, and the kinds of grains in each of them, as bits.
+fn matters(stuff: &[Stuff], grid: &Grid) -> (Vec<Thing>, Vec<u32>) {
+    let kinds = |chosen: fn(&Law) -> bool| -> u32 {
+        let bits = stuff.iter().enumerate();
+        bits.filter(|(_, stuff)| chosen(&stuff.material.law))
+            .fold(0, |bits, (kind, _)| bits | 1 << kind)
+    };
+    let jelly = kinds(|law| matches!(law, Law::Elastic { .. }));
+    let water = kinds(|law| matches!(law, Law::Liquid { .. }));
+    let opaque = kinds(|law| !matches!(law, Law::Elastic { .. } | Law::Liquid { .. }));
+    let mut things = vec![];
+    let mut all = vec![];
+    if jelly != 0 {
+        things.push(grid.thing(Matter::Stained {
+            glass: Glass::Water,
+            depth: JELLY,
+        }));
+        all.push(jelly);
+    }
+    if water != 0 {
+        // Where both are, the first in the list counts. So there is never any air between them.
+        things.push(grid.thing(Matter::Glass {
+            glass: Glass::Water,
+            tint: [0.5, 0.84, 0.93],
+            depth: 0.6,
+            haze: Haze::NONE,
+        }));
+        all.push(water | jelly);
+    }
+    if opaque != 0 {
+        things.push(grid.thing(Matter::Painted));
+        all.push(opaque);
+    }
+    (things, all)
+}
+
+/// A side of something round, with the same radius everywhere.
+fn straight(low: f32, high: f32, radius: f32, outer: bool) -> Piece {
+    Piece::Side {
+        low,
+        high,
+        square: [radius * radius, 0.0, 0.0],
+        outer,
+    }
+}
+
+fn flat(at: f32, from: f32, to: f32, up: bool) -> Piece {
+    Piece::Flat { at, from, to, up }
+}
+
+/// A thing in a scene, with matter whose grains are `spacing` apart.
+pub fn things<D: Dim>(obstacle: &Obstacle<D>, colour: [f32; 3], spacing: f32) -> Vec<Thing> {
+    let place = wide::<D>(obstacle.place);
+    let one =
+        |shape: LightShape, matter: Matter| Thing::new(shape, matter, place).turned(obstacle.turn);
+    match obstacle.shape {
+        // `lit::day` has one.
+        Shape::Ground => vec![],
+        Shape::Ball { radius } => vec![one(LightShape::Ball(radius), matte(colour))],
+        Shape::Block { half } => vec![one(LightShape::block(wide::<D>(half)), matte(colour))],
+        Shape::Capsule {
+            radius,
+            half_length: half,
+        } => {
+            let square = radius * radius - half * half;
+            // A little past the tips, so that no ray along the axis slips through.
+            let end = half + 1.001 * radius;
+            let pieces = vec![
+                Piece::Side {
+                    low: -end,
+                    high: -half,
+                    square: [square, -2.0 * half, -1.0],
+                    outer: true,
+                },
+                straight(-half, half, radius, true),
+                Piece::Side {
+                    low: half,
+                    high: end,
+                    square: [square, 2.0 * half, -1.0],
+                    outer: true,
+                },
+            ];
+            vec![one(LightShape::Turned(pieces), matte(colour))]
+        }
+        Shape::Cup {
+            radius,
+            half_height: high,
+            wall,
+        } => {
+            let inner = radius - wall - APART * spacing;
+            let floor = wall - high + APART * spacing;
+            let pieces = vec![
+                flat(-high, 0.0, radius, false),
+                straight(-high, high, radius, true),
+                flat(high, inner, radius, true),
+                straight(floor, high, inner, false),
+                flat(floor, 0.0, inner, true),
+            ];
+            vec![one(LightShape::Turned(pieces), clear(Glass::Crown))]
+        }
+        Shape::Hourglass {
+            radius,
+            neck,
+            half_height: high,
+            slope,
+            ..
+        } => {
+            // Where the cone ends and the straight side begins.
+            let bend = libm::sqrtf(radius * radius - neck * neck) / slope;
+            let [wide, waist] = [radius + PANE, neck + PANE];
+            let steep = (wide * wide - waist * waist) / (bend * bend);
+            let pieces = vec![
+                flat(-high, radius, wide, false),
+                straight(-high, -bend, wide, true),
+                Piece::Side {
+                    low: -bend,
+                    high: bend,
+                    square: [waist * waist, 0.0, steep],
+                    outer: true,
+                },
+                straight(bend, high, wide, true),
+                flat(high, radius, wide, true),
+                straight(bend, high, radius, false),
+                Piece::Side {
+                    low: -bend,
+                    high: bend,
+                    square: [neck * neck, 0.0, slope * slope],
+                    outer: false,
+                },
+                straight(-high, -bend, radius, false),
+            ];
+            let mut things = vec![one(LightShape::Turned(pieces), clear(Glass::Crown))];
+            let end = high + 0.025;
+            let mut wood = |shape: LightShape, at: Vec3| {
+                let thing = Thing::new(shape, matte(WOOD), place + obstacle.turn * at);
+                things.push(thing.turned(obstacle.turn));
+            };
+            for i in 0..3_u8 {
+                let (sin, cos) = libm::sincosf(TAU * (f32::from(i) / 3.0 + 0.08));
+                let at = Vec3::new(cos, 0.0, sin) * (radius + 0.055);
+                wood(LightShape::cylinder(0.018, end), at);
+            }
+            for side in [-1.0, 1.0] {
+                wood(
+                    LightShape::cylinder(radius + 0.09, 0.025),
+                    Vec3::Y * side * end,
+                );
+            }
+            things
+        }
+    }
+}
+
+/// The things that matter lies against, as far as they are simple enough.
+pub fn solids<D: Dim>(obstacles: &[Obstacle<D>]) -> Vec<surface::Solid> {
+    let solids = obstacles.iter().filter_map(|obstacle| {
+        let (half, radius) = match obstacle.shape {
+            Shape::Ball { radius } => (Vec3::ZERO, radius),
+            Shape::Block { half } => (wide::<D>(half), 0.0),
+            Shape::Capsule {
+                radius,
+                half_length,
+            } => (Vec3::Y * half_length, radius),
+            Shape::Ground | Shape::Cup { .. } | Shape::Hourglass { .. } => return None,
+        };
+        Some(surface::Solid {
+            half: half.to_array(),
+            rotation: obstacle.turn.to_array(),
+            ..surface::Solid::ball(wide::<D>(obstacle.place).to_array(), radius)
+        })
+    });
+    solids.collect()
+}
+
+/// Everything in a scene, and the kinds of grains in each of the surfaces.
+pub fn lit(
+    stuff: &[Stuff],
+    solids: Vec<Thing>,
+    grid: &Grid,
+    [lower, upper]: [Vec3; 2],
+) -> (Lit, Vec<u32>) {
+    let (matter, kinds) = matters(stuff, grid);
+    let clear = matter.iter().any(Thing::is_clear);
+    // Where two clear things are, the first one counts.
+    let (mut things, others): (Vec<_>, _) = solids.into_iter().partition(Thing::is_clear);
+    things.extend(matter);
+    things.extend(others);
+    let size = (upper - lower).max_element();
+    let lit = lit::day(things, grid, (lower + upper) / 2.0, size, clear);
+    (lit, kinds)
+}
