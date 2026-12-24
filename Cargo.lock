@@ -935,7 +935,12 @@ dependencies = [
 name = "ferron-fluids"
 version = "0.17.0"
 dependencies = [
+ "bytemuck",
  "ferron-core",
+ "ferron-gpu",
+ "libm",
+ "thiserror 2.0.21",
+ "wgpu",
 ]
 
 [[package]]

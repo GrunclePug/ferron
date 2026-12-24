@@ -84,6 +84,9 @@ opt-level = 2
 [profile.dev.package.ferron-fields]
 opt-level = 2
 
+[profile.dev.package.ferron-fluids]
+opt-level = 2
+
 [profile.release]
 strip = true
 lto = "thin"
