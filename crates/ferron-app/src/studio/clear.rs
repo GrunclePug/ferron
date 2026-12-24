@@ -10,9 +10,24 @@ use ferron_photons::volume::{LiveFilm, Pacer, scene::Eye};
 
 use super::simulation::Target;
 
-/// Milliseconds that following light and making a picture of it clear may take while things move.
-const LIGHT: f64 = 8.0;
-const NETWORK: f64 = 12.0;
+/// Milliseconds that a picture may take while things move.
+#[derive(Debug, Clone, Copy)]
+pub struct Budget {
+    /// To follow light.
+    pub light: f64,
+    /// To make a picture of it clear.
+    pub network: f64,
+}
+
+impl Default for Budget {
+    /// For a scene that needs the graphics card for nothing else.
+    fn default() -> Self {
+        Self {
+            light: 8.0,
+            network: 12.0,
+        }
+    }
+}
 
 /// Pixels of the first clear picture, before anything is known about the speed.
 const FIRST: u32 = 1 << 18;
@@ -44,17 +59,26 @@ pub struct Shot {
 /// A [`ClearView`] that another thread makes, because that takes a second.
 #[derive(Default)]
 pub struct ClearLater {
+    budget: Budget,
     view: Option<ClearView>,
     thread: Option<JoinHandle<Result<ClearView>>>,
 }
 
 impl ClearLater {
+    pub fn new(budget: Budget) -> Self {
+        Self {
+            budget,
+            view: None,
+            thread: None,
+        }
+    }
+
     /// The view if it is there. The first call starts to make it, and with `patient` it waits.
     pub fn get(&mut self, gpu: &GpuContext, patient: bool) -> Result<Option<&mut ClearView>> {
         if self.view.is_none() {
             let thread = self.thread.take().unwrap_or_else(|| {
-                let gpu = gpu.clone();
-                thread::spawn(move || ClearView::new(&gpu))
+                let (gpu, budget) = (gpu.clone(), self.budget);
+                thread::spawn(move || ClearView::new(&gpu, budget))
             });
             if !patient && !thread.is_finished() {
                 self.thread = Some(thread);
@@ -85,6 +109,7 @@ impl Drop for ClearLater {
 /// Follows one path from the eye for each pixel, and makes a clear picture of them with the help of
 /// those before.
 pub struct ClearView {
+    budget: Budget,
     live: LiveFilm,
     denoiser: Denoiser,
     pace: Pace,
@@ -116,23 +141,23 @@ fn lamp_paths(size: [u32; 2]) -> u32 {
     pixels(size).clamp(1 << 14, 1 << 18).next_multiple_of(64)
 }
 
-/// How many parts of the canvas the next live pictures get, after one took `took` milliseconds.
-fn next_detail(detail: u32, took: f64) -> u32 {
+/// How many parts of the canvas the next live pictures get, after one took `took` milliseconds and
+/// has `light`.
+fn next_detail(detail: u32, took: f64, light: f64) -> u32 {
     let fits = |parts: u32| took * f64::from(parts * parts) / f64::from(detail * detail);
     let mut next = detail;
     // Not up and down all the time.
-    while next < WHOLE && fits(next + 1) < 0.9 * LIGHT {
+    while next < WHOLE && fits(next + 1) < 0.9 * light {
         next += 1;
     }
-    while next > *PARTS.start() && fits(next) > 1.25 * LIGHT {
+    while next > *PARTS.start() && fits(next) > 1.25 * light {
         next -= 1;
     }
     next
 }
 
 /// How many parts of the canvas the next clear pictures get, if there is time for `fitting` pixels.
-fn next_share(share: u32, canvas: [u32; 2], fitting: u32) -> u32 {
-    let fitting = f64::from(fitting);
+fn next_share(share: u32, canvas: [u32; 2], fitting: f64) -> u32 {
     let size = |parts| f64::from(pixels(part_of(canvas, parts)));
     let mut next = share;
     while next < WHOLE && size(next + 1) < 0.85 * fitting {
@@ -145,12 +170,13 @@ fn next_share(share: u32, canvas: [u32; 2], fitting: u32) -> u32 {
 }
 
 impl ClearView {
-    pub fn new(gpu: &GpuContext) -> Result<Self> {
+    pub fn new(gpu: &GpuContext, budget: Budget) -> Result<Self> {
         let small = [2; 2];
         Ok(Self {
+            budget,
             live: LiveFilm::new(gpu, small, 64)?,
             denoiser: Denoiser::new(gpu, small, small)?,
-            pace: Pace::new(gpu, NETWORK, 1, FIRST, u32::MAX),
+            pace: Pace::new(gpu, budget.network, 1, FIRST, u32::MAX),
             detail: 3,
             share: *PARTS.start(),
             shot: Shot {
@@ -197,7 +223,14 @@ impl ClearView {
         if shot.patient {
             (self.detail, self.share) = (WHOLE / 2, WHOLE);
         } else {
-            self.share = next_share(self.share, shot.canvas, self.pace.size(0));
+            let fitting = f64::from(self.pace.size(0));
+            // Nothing else needs the graphics card while things rest.
+            let more = if shot.moving {
+                1.0
+            } else {
+                Budget::default().network / self.budget.network
+            };
+            self.share = next_share(self.share, shot.canvas, more * fitting);
         }
         let output = part_of(shot.canvas, self.share);
         let input = if shot.moving {
@@ -244,7 +277,7 @@ impl ClearView {
             }
         }
         if self.shot.moving && !self.shot.patient && self.took > 0.0 {
-            self.detail = next_detail(self.detail, self.took);
+            self.detail = next_detail(self.detail, self.took, self.budget.light);
         }
         self.resting += u32::from(!self.shot.moving);
 
@@ -321,7 +354,7 @@ mod tests {
             (4, 40.0, 2),
             (2, 400.0, 2),
         ] {
-            assert_eq!(next_detail(detail, took), next, "{detail} {took}");
+            assert_eq!(next_detail(detail, took, 8.0), next, "{detail} {took}");
         }
         const CANVAS: [u32; 2] = [2560, 1440];
         let whole = pixels(CANVAS);
@@ -334,7 +367,7 @@ mod tests {
             (8, 0, 2),
         ] {
             assert_eq!(
-                next_share(share, CANVAS, fitting),
+                next_share(share, CANVAS, f64::from(fitting)),
                 next,
                 "{share} {fitting}"
             );

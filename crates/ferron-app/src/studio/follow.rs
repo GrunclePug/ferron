@@ -11,9 +11,15 @@ use ferron_photons::volume::Pacer;
 use ferron_photons::volume::scene::{Eye, Scene};
 use ferron_photons::volume::tracer::{Developer, Look, TraceSettings, Tracer};
 
-use super::clear::{ClearLater, Shot};
+use super::clear::{Budget, ClearLater, Shot};
 use super::simulation::Target;
 use super::widgets::checkbox;
+
+/// A simulation gets about the other half of a frame, if there are 60 in a second.
+const BUDGET: Budget = Budget {
+    light: 3.5,
+    network: 5.5,
+};
 
 /// Passes of the film for each frame.
 const PASSES: u32 = 8;
@@ -44,7 +50,6 @@ pub struct Shown<'a> {
 
 /// Follows light for one scene at a time. A tab needs one of these for all of its scenes, and
 /// calls [`Follower::cut`] when it shows another one.
-#[derive(Default)]
 pub struct Follower {
     /// Whether to show light as it comes, without ray reconstruction.
     pub raw: bool,
@@ -75,11 +80,19 @@ struct Film {
     starts: u32,
 }
 
+impl Default for Follower {
+    fn default() -> Self {
+        Self::new(false)
+    }
+}
+
 impl Follower {
     pub fn new(raw: bool) -> Self {
         Self {
             raw,
-            ..Self::default()
+            clear: ClearLater::new(BUDGET),
+            seen: None,
+            bench: None,
         }
     }
 
