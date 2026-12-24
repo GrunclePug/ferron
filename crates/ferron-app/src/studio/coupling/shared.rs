@@ -51,11 +51,7 @@ fn flat(v: Vec3) -> Vector {
 
 /// Coordinates that a world with two axes doesn't have are 0.
 fn used(v: Vec3) -> Vec3 {
-    let mut v = v;
-    for axis in D::AXES..3 {
-        v[axis] = 0.0;
-    }
-    v
+    if D::AXES == 2 { v.with_z(0.0) } else { v }
 }
 
 /// A piece of a body: a box, or a ball if it has no size but a radius.
