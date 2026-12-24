@@ -5,15 +5,15 @@ show_ui: true
 show_inspector: true
 air: Choices { seed: 1, cells: 32, speed: 4.0, reynolds: 1000.0, rayleigh: 10000000.0, obstacle: Round, angle: 0.0, strength: 1.0, look: Smoke, streaks: false, dust: false, pointer: Blow }
 strokes: 0
-Time: 0.72 s
-Hottest: 183 °C
-Fastest: 1.26 m/s
+Time: 0.71 s
+Hottest: 182 °C
+Fastest: 1.24 m/s
 Cells: 21 x 32 x 21
-Steps: 37
+Steps: 12
 quick: true, raw: false
 camera: Orbit { target: Vec3(1.203688, 1.25, 0.57946426), distance: 4.6, azimuth: 0.5, elevation: 0.14, fov: 0.7 }
 paused: false
-egui: shapes=96 textures_set=8
+egui: shapes=96 textures_set=7
 frames: 14
 size: 640x400
 mode: Smoke around a Ball [smoke-3d]
@@ -21,18 +21,18 @@ show_ui: true
 show_inspector: true
 air: Choices { seed: 1, cells: 32, speed: 4.0, reynolds: 1000.0, rayleigh: 10000000.0, obstacle: Round, angle: 0.0, strength: 1.0, look: Smoke, streaks: false, dust: false, pointer: Blow }
 strokes: 0
-Time: 0.85 s
+Time: 0.83 s
 Hottest: 179 °C
-Fastest: 1.82 m/s
+Fastest: 1.72 m/s
 Cells: 21 x 32 x 21
-Steps: 44
+Steps: 14
 Followed: 320 x 200
 Made clear: 640 x 400
 Passes: 0
 quick: false, raw: false
 camera: Orbit { target: Vec3(1.203688, 1.25, 0.57946426), distance: 4.6, azimuth: 0.5, elevation: 0.14, fov: 0.7 }
 paused: false
-egui: shapes=92 textures_set=9
+egui: shapes=92 textures_set=8
 frames: 16
 size: 640x400
 mode: Smoke around a Ball [smoke-3d]
@@ -40,17 +40,17 @@ show_ui: true
 show_inspector: true
 air: Choices { seed: 1, cells: 32, speed: 4.0, reynolds: 1000.0, rayleigh: 10000000.0, obstacle: Round, angle: 0.0, strength: 1.0, look: Smoke, streaks: false, dust: false, pointer: Blow }
 strokes: 0
-Time: 0.99 s
-Hottest: 165 °C
-Fastest: 2.28 m/s
+Time: 0.95 s
+Hottest: 164 °C
+Fastest: 2.06 m/s
 Cells: 21 x 32 x 21
-Steps: 51
+Steps: 16
 Followed: 320 x 200
 Passes: 8
 quick: false, raw: true
 camera: Orbit { target: Vec3(1.203688, 1.25, 0.57946426), distance: 4.6, azimuth: 0.5, elevation: 0.14, fov: 0.7 }
 paused: false
-egui: shapes=91 textures_set=10
+egui: shapes=91 textures_set=9
 frames: 21
 size: 640x400
 mode: Smoke around a Ball [smoke-3d]
@@ -58,15 +58,15 @@ show_ui: true
 show_inspector: true
 air: Choices { seed: 1, cells: 32, speed: 4.0, reynolds: 1000.0, rayleigh: 10000000.0, obstacle: Round, angle: 0.0, strength: 1.0, look: Swirls, streaks: false, dust: false, pointer: Blow }
 strokes: 0
-Time: 1.32 s
-Hottest: 167 °C
-Fastest: 2.40 m/s
+Time: 1.31 s
+Hottest: 170 °C
+Fastest: 2.45 m/s
 Cells: 21 x 32 x 21
-Steps: 68
+Steps: 22
 quick: false, raw: false
 camera: Orbit { target: Vec3(1.203688, 1.25, 0.57946426), distance: 4.6, azimuth: 0.5, elevation: 0.14, fov: 0.7 }
 paused: false
-egui: shapes=96 textures_set=10
+egui: shapes=96 textures_set=9
 frames: 23
 size: 640x400
 mode: Smoke around a Ball [smoke-3d]
@@ -74,18 +74,18 @@ show_ui: true
 show_inspector: true
 air: Choices { seed: 1, cells: 32, speed: 4.0, reynolds: 1000.0, rayleigh: 10000000.0, obstacle: Round, angle: 0.0, strength: 1.0, look: Smoke, streaks: false, dust: false, pointer: Blow }
 strokes: 0
-Time: 1.45 s
-Hottest: 170 °C
-Fastest: 2.32 m/s
+Time: 1.42 s
+Hottest: 172 °C
+Fastest: 2.35 m/s
 Cells: 21 x 32 x 21
-Steps: 75
+Steps: 24
 Followed: 320 x 200
 Made clear: 640 x 400
 Passes: 0
 quick: false, raw: false
 camera: Orbit { target: Vec3(1.203688, 1.25, 0.57946426), distance: 4.6, azimuth: 0.5, elevation: 0.14, fov: 0.7 }
 paused: false
-egui: shapes=92 textures_set=10
+egui: shapes=92 textures_set=9
 frames: 28
 size: 640x400
 mode: Smoke around a Ball [smoke-3d]
@@ -94,18 +94,18 @@ show_inspector: true
 air: Choices { seed: 1, cells: 32, speed: 4.0, reynolds: 1000.0, rayleigh: 10000000.0, obstacle: Round, angle: 0.0, strength: 1.0, look: Smoke, streaks: false, dust: false, pointer: Blow }
 strokes: 0
 touch: [2.788, 1.911, 3.688] [-2.653, 0.477, 1.311]
-Time: 0.25 s
-Hottest: 71 °C
-Fastest: 3.94 m/s
+Time: 0.24 s
+Hottest: 67 °C
+Fastest: 4.55 m/s
 Cells: 21 x 32 x 21
-Steps: 13
+Steps: 4
 Followed: 320 x 200
 Made clear: 640 x 400
 Passes: 0
 quick: false, raw: false
 camera: Orbit { target: Vec3(1.1159297, 1.02, 0.62740684), distance: 3.6, azimuth: 0.5, elevation: 0.25, fov: 0.7 }
 paused: false
-egui: shapes=92 textures_set=10
+egui: shapes=92 textures_set=9
 frames: 30
 size: 640x400
 mode: Smoke around a Ball [smoke-3d]
@@ -113,18 +113,18 @@ show_ui: true
 show_inspector: true
 air: Choices { seed: 1, cells: 32, speed: 4.0, reynolds: 1000.0, rayleigh: 10000000.0, obstacle: Round, angle: 0.0, strength: 1.0, look: Smoke, streaks: false, dust: false, pointer: Blow }
 strokes: 0
-Time: 0.25 s
-Hottest: 86 °C
-Fastest: 3.04 m/s
+Time: 0.24 s
+Hottest: 83 °C
+Fastest: 3.90 m/s
 Cells: 21 x 32 x 21
-Steps: 13
+Steps: 4
 Followed: 640 x 400
 Made clear: 640 x 400
 Passes: 0
 quick: false, raw: false
 camera: Orbit { target: Vec3(1.1159297, 1.02, 0.62740684), distance: 3.6, azimuth: 0.5, elevation: 0.25, fov: 0.7 }
 paused: true
-egui: shapes=92 textures_set=11
+egui: shapes=92 textures_set=10
 frames: 33
 size: 640x400
 mode: Smoke around a Ball [smoke-3d]
@@ -132,12 +132,12 @@ show_ui: true
 show_inspector: true
 air: Choices { seed: 1, cells: 32, speed: 4.0, reynolds: 1000.0, rayleigh: 10000000.0, obstacle: Round, angle: 0.0, strength: 1.0, look: Smoke, streaks: false, dust: false, pointer: Blow }
 strokes: 0
-Time: 0.25 s
-Hottest: 86 °C
-Fastest: 3.04 m/s
+Time: 0.24 s
+Hottest: 83 °C
+Fastest: 3.90 m/s
 Cells: 21 x 32 x 21
-Steps: 13
+Steps: 4
 quick: true, raw: false
 camera: Orbit { target: Vec3(1.1159297, 1.02, 0.62740684), distance: 3.6, azimuth: 0.5, elevation: 0.25, fov: 0.7 }
 paused: true
-egui: shapes=96 textures_set=11
+egui: shapes=96 textures_set=10

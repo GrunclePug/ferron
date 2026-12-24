@@ -4,13 +4,13 @@ mode: A Fire Lights Up a Camp [firelight]
 show_ui: true
 show_inspector: true
 coupling: Choices { strength: 1.0, detail: 32, speed: 1.0 }
-Time: 0.06 s
+Time: 0.05 s
 Light and heat it sends: 0.0 kW
-Hottest place: 300 K
+Hottest place: 303 K
 raw: true
 held: None
 camera: Orbit { target: Vec3(0.33013424, 0.55, -0.225857), distance: 4.0, azimuth: 0.6, elevation: 0.22, fov: 0.6 }
-steps: 8
+steps: 2
 paused: false
 egui: shapes=89 textures_set=4
 frames: 11
@@ -19,13 +19,13 @@ mode: A Fire Lights Up a Camp [firelight]
 show_ui: true
 show_inspector: true
 coupling: Choices { strength: 1.0, detail: 32, speed: 1.0 }
-Time: 0.16 s
+Time: 0.17 s
 Light and heat it sends: 0.0 kW
-Hottest place: 300 K
+Hottest place: 303 K
 raw: false
 held: None
 camera: Orbit { target: Vec3(0.33013424, 0.55, -0.225857), distance: 4.0, azimuth: 0.6, elevation: 0.22, fov: 0.6 }
-steps: 21
+steps: 7
 paused: false
 egui: shapes=90 textures_set=8
 frames: 14
@@ -36,10 +36,10 @@ show_inspector: true
 coupling: Choices { strength: 1.0, detail: 32, speed: 1.0 }
 Time: 0.21 s
 Light and heat it sends: 0.0 kW
-Hottest place: 300 K
+Hottest place: 303 K
 raw: false
 held: None
 camera: Orbit { target: Vec3(0.33013424, 0.55, -0.225857), distance: 4.0, azimuth: 0.6, elevation: 0.22, fov: 0.6 }
-steps: 27
+steps: 9
 paused: false
 egui: shapes=90 textures_set=8
