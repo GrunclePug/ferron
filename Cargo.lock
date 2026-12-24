@@ -922,6 +922,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "ferron-coupling"
+version = "0.20.0"
+dependencies = [
+ "bytemuck",
+ "ferron-bodies",
+ "ferron-core",
+ "ferron-fluids",
+ "ferron-gpu",
+ "ferron-grid",
+ "ferron-materials",
+ "ferron-particles",
+ "libm",
+ "thiserror 2.0.21",
+ "wgpu",
+]
+
+[[package]]
 name = "ferron-fields"
 version = "0.21.0"
 dependencies = [
