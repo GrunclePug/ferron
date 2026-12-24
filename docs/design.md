@@ -20,13 +20,13 @@ Not goals: a general game engine, engineering certification, or one framework th
 | --- | --- | --- | --- |
 | `ferron-core` | 2D and 3D types, random numbers. No GPU code | CPU | both |
 | `ferron-gpu` | GPU device, timing, buffer helpers, shader assembly, random numbers, prefix sum and sort | GPU | n/a |
-| `ferron-view` | Colour science, tone mapping, drawing points, solid shapes, things that glow, fields, volumes, water, flows, liquids, smoke and fire, PNG output | both | both |
+| `ferron-view` | Colour science, tone mapping, drawing points, solid shapes, things that glow, fields, volumes, water, flows, liquids, matter made of grains, smoke and fire, PNG output | both | both |
 | `ferron-grid` | Finds which particles are near each other | GPU | both |
 | `ferron-particles` | Particle life, flocking, Particle Lenia, springs | GPU | both |
 | `ferron-bodies` | Rigid and soft bodies, joints, contacts | CPU, rigid bodies also GPU | both |
 | `ferron-gravity` | Orbits, and gravity between many bodies | CPU `f64`, many bodies on the GPU | both |
 | `ferron-fluids` | Liquids, smoke, fire, airflow | GPU | both |
-| `ferron-materials` | Sand, snow, mud, elastic solids | GPU | both |
+| `ferron-materials` | Sand, snow, mud, elastic solids, simple liquids | GPU | both |
 | `ferron-fields` | Heat, sound, water waves, electromagnetism | GPU | both |
 | `ferron-photons` | Light: refraction, scattering, curved space | GPU | 2D, 3D in stage 7 |
 | `ferron-blackhole` | Rotating black hole renderer | GPU | 3D |
@@ -417,7 +417,76 @@ Results. `cargo test -p ferron-fluids -- --nocapture` and `make air-bench` print
 
 ### Materials (`ferron-materials`)
 
-The moving least squares material point method [17]. Nexus includes a GPU version, which is measured before we write one. The slow part is adding particles to the grid. One small open project made its simulation 2.2 times faster on an integrated GPU by keeping a list of particles per cell instead of adding with atomics, and 3.3 times faster with a better memory layout as well [18]. *Candidate.* Tests: collapse of a sand column [19] and bending of an elastic beam.
+Matter is made of grains that carry their mass, velocity and strain, and a grid on which they push each other. In each step the grains add what they have to the grid, the grid works out the new velocities, and the grains read them back. This is the moving least squares material point method [17] with affine velocities [117] and quadratic weights.
+
+* **Our own instead of Nexus.** Nexus has this method too, for elastic solids, sand, snow and a simple fluid. We measured it before writing ours, with as many grains in each cell: a step with a million grains of sand in 3D took it 3.3 to 3.7 ms, and 4.5 to 4.9 ms in its repeatable mode, against 1.2 ms for ours, which always repeats ([benchmarks](benchmarks.md#materials)). It also submits its own work, needs `cargo-gpu`, and has no mud.
+* **A grid only where there is matter.** The box is split into blocks of 64 nodes, and only blocks near grains are computed. Grains are sorted by cell in every step.
+* **Adding without atomics.** Within a block, the first grain of every cell is added at the same time, then the second, and so on. That is the fastest way we found that repeats: 0.32 ms for a million grains in 3D, against 2.1 ms with atomics on the grid. Going through a list of the grains in each cell [18] was 1.7 times as fast as those atomics with 8 grains in a cell, and hardly faster with 32. A cell that is much fuller than the others slows its block down.
+* **What a grain remembers** is its elastic strain, and one number whose meaning depends on the material. In 2D matter can't leave the plane, but it is still pressed along the third axis.
+
+**Materials.** One scene can have up to 16, each with one of these laws:
+
+| Law | What it does |
+| --- | --- |
+| Elastic | A neo-Hookean solid. It can break when it is stretched too far, and then it is rubble with an angle of friction of 30° |
+| Sand | Slides when the shear stress reaches the friction times the pressure, as Mohr and Coulomb say, and doesn't resist being pulled apart unless it has cohesion. It remembers how far its grains came apart, so it doesn't gain volume [118, 119] |
+| Snow | Packs and gets harder when it is pressed, and crumbles when it is pulled [120]. We limit how hard it can get, because that also limits the time step |
+| Mud | Stays put up to a yield stress, and flows above it as Herschel and Bulkley describe, thinner or thicker the faster it goes [121] |
+| Liquid | Resists being pressed, and has a viscosity |
+
+**Liquids** needed three more things. Without them a bucket of water lost a quarter of its volume in 4 s, and up to 811 grains piled up in one cell:
+
+* **Volume.** Each grain adds up how its volume changes, and the errors add up as well. A grain that claims more room than there is on the grid now gives it back slowly. The [code](https://github.com/electronicarts/pbmpm) for PB-MPM [122] corrects its liquids from the grid for the same reason. What is solid counts as full.
+* **Sound** that the grid makes is damped, but only in water that is under pressure. Real sound in such a liquid is damped just as much.
+* **Walls and things** stop a liquid almost a cell before it touches them. Otherwise grains get pushed out again in every step, which stirs the water.
+
+**Solid things** are balls, blocks, capsules, cups, an hourglass and the ground. They stick to matter or slide on it with friction, and move as the program says. `read_pushes` returns the force and torque on each of them, which stage 9 needs. The sums use 64-bit integers, so they repeat.
+
+**What we compared.** `make materials-accuracy` tries other weights and transfers in `f64`:
+
+| | Wave, 16 cells long | Bar, 2 cells thick | Square that turns once |
+| --- | --- | --- | --- |
+| Quadratic weights (what we use) | period +1.5%, 77% of the energy left | sags 4.1% too far | 99.98% of the energy left |
+| ASFLIP [123] | +1.6%, 92% | 3.5% | 99.94% |
+| Compact kernels [124] | +0.5%, 91% | 23.6% | 99.98% |
+| Values at cell centres instead of grains | +2.1%, 38% | unstable | 73% |
+
+The wave had swung ten times. Compact kernels are better for waves and worse for anything thin, so we stayed with the simple method. ASFLIP is a *candidate* for jelly, because it loses less energy.
+
+**Results.** `cargo test -p ferron-materials -- --nocapture` prints most of these on lavapipe, and `make materials-answers` measures more sizes ([tables](benchmarks.md#materials-against-what-is-known)):
+
+| What happens | Compared with | Result |
+| --- | --- | --- |
+| Pressure waves in jelly and mud | the formula | 1.4% too slow with 16 cells in a wave, 0.4% with 32, 0.1% with 64 |
+| The same, with half the time step | itself | the part of the error that the steps cause falls to 1/4.2 |
+| A bar held at one end, 4 cells thick | a beam that can also shear | swings 1.6% too slowly in 2D and 1.3% in 3D, and sags within 0.5% |
+| A block that slides down | Coulomb's friction | 0.1511 g instead of 0.1507 g |
+| Mud between two walls, 32 cells apart | the formula of its law | 4% to 5% too fast in the middle. Below its yield stress it rests |
+| Sand on a slope, 2° too steep for it | the friction of its law | 0.17 to 0.22 m/s after half a second, instead of 0.18 to 0.20 |
+| A wide column of sand, as high as half its width, that collapses | experiments [19, 125] | runs out 1.45 times its half width in a channel instead of 1.2, and 0.94 to 1.16 times its radius when round instead of 1.24 |
+| Something held under water | Archimedes | 91% to 96% of the weight of the water |
+| Matter that nothing touches | its momentum before | off by 5e-7 in 2D and 1.1e-6 in 3D |
+| Jelly that spins | its energy before | 99.96% left |
+| A table that carries a block of jelly | the weight of the block | 58.79 N instead of 58.86 N |
+| A run on the GPU | the plain version in `f64` | after 60 steps, 99% of the grains within 0.0007 cells |
+| Two runs | each other | the same bytes |
+
+How far a column runs isn't a sharp test. It depends on the kind of sand [130] and on how large the column is next to its grains [131], and a simulation of single grains ran out twice as far as the experiments [129]. Ours runs further with less friction, and round columns that start out low need more than 16 cells to their radius.
+
+**Sand creeps near its limit.** Sand that rests stays at rest, but sand that moves comes to rest only on slopes a few degrees flatter than its friction allows: 1° to 2° for a friction of 20°, 2° to 5° for 33°, and 2° to more than 7° for 40°. More cells make it worse, and so nothing here converges to the right answer. It isn't a mistake in the code: `f64`, half the steps and compact kernels all give the same. A friction that doesn't depend on the speed leads to equations without a good solution [126], and there the finest details win. Friction that grows with the speed, for sand that can be compressed, cures that [127]. *Candidate*, and the first thing to do if sand has to be right.
+
+**What to know:**
+
+* **Grains are softer than real ones.** The time step has to be shorter than sound takes for a cell, so matter is as stiff as it needs to be to look and move right, and a metre of sand squashes itself by a percent or two. Numbers that depend on the stiffness, such as the speed of sound in sand or water, aren't those of the real thing.
+* **Everything sticks together.** The grid has one velocity in each place, so two lumps that touch in the air can't slide on each other, and wet sand is sand and water that move as one. Water doesn't seep into sand.
+* **Two cells is the least.** The grid doesn't notice smaller things. Sand leaves an opening that is only a few cells wide too slowly.
+* **Matter meets solid things early.** Solids and grains stop 0.35 to 0.7 cells before they touch, and liquids up to a whole cell.
+* **Liquids** keep their volume to about 5% over 8 s, and have no surface tension.
+* **Broken jelly** remembers up to 20 times its volume while it flies apart. Broken further, it forgets the rest and takes up a little more room afterwards. The same goes for sand and spray.
+* **The angle of a heap.** The friction is that of the law in three dimensions. A slope of such sand holds up to the angle whose tangent is the sine of the friction: 28.6° for 33°.
+* **Shorter steps help little.** Most of the error comes from the size of the cells, and each step takes a little out of small waves on its way through the grid.
+
+**How the studio draws it.** In 3D, grains are drawn as balls into a picture of depths, which is smoothed and then lit like one surface [128, 110]. We wrote our own smoothing. Water gets its colour from how much of it is behind a pixel. In 2D every grain is a soft dot, and what is dense enough gets an outline.
 
 ### Fields (`ferron-fields`)
 
@@ -666,3 +735,18 @@ Each stage is finished, tested, benchmarked and usable in the studio before the 
 114. Lamb 1932, Hydrodynamics, article 275. For 3D.
 115. Liu et al. 2021, Turbulent details simulation for SPH fluids via vorticity refinement, Computer Graphics Forum 40(1), 54, [arXiv:2009.14535](https://arxiv.org/abs/2009.14535).
 116. Bender et al. 2026, Primal SPH solver for strongly coupled multiphase simulations with high density ratios, [Computer Graphics Forum](https://onlinelibrary.wiley.com/doi/10.1111/cgf.70559).
+117. Jiang et al. 2015, The affine particle-in-cell method, ACM TOG 34(4), 51.
+118. Klár et al. 2016, Drucker-Prager elastoplasticity for sand animation, ACM TOG 35(4), 103.
+119. Tampubolon et al. 2017, Multi-species simulation of porous sand and water mixtures, ACM TOG 36(4), 105. Sand that keeps its volume.
+120. Stomakhin et al. 2013, A material point method for snow simulation, ACM TOG 32(4), 102.
+121. Yue et al. 2015, Continuum foam: a material point method for shear-dependent flows, ACM TOG 34(5), 160.
+122. Lewin 2024, A position based material point method, SIGGRAPH Talks. PB-MPM.
+123. Fei et al. 2021, Revisiting integration in the material point method: a scheme for easier separation and less dissipation, ACM TOG 40(4), 109. ASFLIP.
+124. Liu, Wang and Li 2025, CK-MPM: a compact-kernel material point method, ACM TOG, [arXiv:2412.10399](https://arxiv.org/abs/2412.10399).
+125. Lube et al. 2005, Collapses of two-dimensional granular columns, Physical Review E 72, 041301.
+126. Schaeffer 1987, Instability in the evolution equations describing incompressible granular flow, Journal of Differential Equations 66, 19.
+127. Barker, Schaeffer, Shearer and Gray 2017, Well-posed continuum equations for granular flow with compressibility and mu(I)-rheology, Proceedings of the Royal Society A 473, 20160846, [arXiv:1610.05135](https://arxiv.org/abs/1610.05135).
+128. Van der Laan, Green and Sainz 2009, Screen space fluid rendering with curvature flow, Symposium on Interactive 3D Graphics and Games.
+129. Staron and Hinch 2005, Study of the collapse of granular columns using two-dimensional discrete-grain simulation, Journal of Fluid Mechanics 545, 1, [arXiv:physics/0501022](https://arxiv.org/abs/physics/0501022).
+130. Balmforth and Kerswell 2005, Granular collapse in two dimensions, Journal of Fluid Mechanics 538, 399.
+131. Warnett et al. 2014, Scalings of axisymmetric granular column collapse, Granular Matter 16, 115.
