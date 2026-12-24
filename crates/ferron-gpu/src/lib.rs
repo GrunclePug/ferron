@@ -7,6 +7,7 @@
 mod context;
 mod error;
 mod later;
+mod loops;
 mod pace;
 mod prefix_sum;
 mod radix_sort;
@@ -20,6 +21,7 @@ pub use wgpu;
 pub use context::{GpuContext, LONGEST_WAIT, block_on};
 pub use error::GpuError;
 pub use later::Later;
+pub use loops::write_out_loops;
 pub use pace::Pace;
 pub use prefix_sum::PrefixSum;
 pub use radix_sort::RadixSort;
