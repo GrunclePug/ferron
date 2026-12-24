@@ -14,6 +14,14 @@ fn random() -> vec2<f32> {
     return fraction(random_at(random_key, vec2(settings.pass_number, random_count)));
 }
 
+// Move the cells of the gas for this path. Neighbours don't move them alike, so that the cells don't
+// show in a picture with few paths.
+fn move_grid() {
+    let first = fraction(random_at(random_key, vec2(0xffffffffu, 0u)));
+    let second = fraction(random_at(random_key, vec2(0xffffffffu, 1u)));
+    grid_shift = fract(settings.shift + vec3(first, second.x)) - 0.5;
+}
+
 fn largest(light: Light) -> f32 {
     return max(max(light.x, light.y), max(light.z, light.w));
 }
@@ -755,7 +763,7 @@ fn aim_at_gas(v: Vertex) -> Light {
     let count = vec3<f32>(vec3(thing.cells_x, thing.cells_y, thing.cells_z));
     let block = vec3(x, y, z);
     let corners = corners_of(gas, blocks, block);
-    let cell = corners.low + within.xyz * corners.size - settings.shift;
+    let cell = corners.low + within.xyz * corners.size - grid_shift;
     let place = thing.place + turned(thing.turn, (2.0 * cell / count - 1.0) * thing.size.xyz);
     let apart = place - v.place;
     let square = dot(apart, apart);

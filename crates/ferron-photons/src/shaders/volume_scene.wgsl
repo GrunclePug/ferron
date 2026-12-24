@@ -11,6 +11,9 @@ const MOST_STEPS: u32 = 400u;
 // along a curve or towards waves. No path may keep the graphics card busy for long.
 const MOST_WORK: i32 = 3000;
 var<private> work_left: i32 = MOST_WORK;
+// How far the cells of the gas are moved for this path, in cells. Each path sees cells with sharp
+// edges, and all of them together see gas without edges.
+var<private> grid_shift: vec3<f32>;
 
 // One number for each of the four wavelengths of this pass.
 alias Light = vec4<f32>;
@@ -67,7 +70,7 @@ struct Settings {
     // Middle of the scene.
     middle: vec3<f32>,
     rough: u32,
-    // How far the cells of the gas are moved in this pass, in cells.
+    // Where the choice of `grid_shift` starts in this pass, from 0 to 1.
     shift: vec3<f32>,
     // Where the choice between the four wavelengths starts in this pass, from 0 to 1.
     split: f32,
@@ -932,7 +935,7 @@ fn march(medium: Medium, place: vec3<f32>, along: vec3<f32>, reach: f32, wanted:
 fn cell_at(gas: u32, place: vec3<f32>) -> vec3<f32> {
     let thing = scene.things[gas];
     let count = vec3<f32>(vec3(thing.cells_x, thing.cells_y, thing.cells_z));
-    return (turned_back(thing.turn, place - thing.place) / thing.size.xyz + 1.0) * 0.5 * count + settings.shift;
+    return (turned_back(thing.turn, place - thing.place) / thing.size.xyz + 1.0) * 0.5 * count + grid_shift;
 }
 
 // To aim at glowing gas, it is cut into blocks of cells, at most 64 along each side.
@@ -966,8 +969,8 @@ struct Corners {
 
 fn corners_of(gas: u32, blocks: Blocks, block: vec3<u32>) -> Corners {
     let cells = vec3<f32>(vec3(scene.things[gas].cells_x, scene.things[gas].cells_y, scene.things[gas].cells_z));
-    let low = select(vec3<f32>(block * blocks.side), settings.shift, block == vec3(0u));
-    let high = select(vec3<f32>((block + 1u) * blocks.side), cells + settings.shift, block + 1u == blocks.count);
+    let low = select(vec3<f32>(block * blocks.side), grid_shift, block == vec3(0u));
+    let high = select(vec3<f32>((block + 1u) * blocks.side), cells + grid_shift, block + 1u == blocks.count);
     return Corners(low, high - low);
 }
 
