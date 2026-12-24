@@ -1,0 +1,248 @@
+//! What is where: a grid of cells, each filled with one or two materials.
+
+use ferron_core::Dim;
+
+use crate::Shape;
+
+/// Points for each axis of a cell that decide how much of it a shape covers.
+const SAMPLES: u32 = 4;
+
+/// Shares of the second material in a cell go up to this.
+const WHOLE: u32 = 255;
+
+/// A grid of square or cubic cells, and the material in each.
+///
+/// Materials are numbers. What they mean is up to the simulation, which has a list of them. A
+/// cell on the edge of a shape holds two of them, so that round things don't become stairs.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Map<D: Dim> {
+    size: D::PerAxis<u32>,
+    spacing: f32,
+    cells: Vec<u32>,
+}
+
+impl<D: Dim> Map<D> {
+    /// A grid of `size` cells that are `spacing` wide. All of them hold material 0. The lowest
+    /// corner is at the origin.
+    ///
+    /// # Panics
+    ///
+    /// If there are no cells, more than fit into a `u32`, or `spacing` isn't above 0.
+    pub fn new(size: D::PerAxis<u32>, spacing: f32) -> Self {
+        assert!(spacing.is_finite() && spacing > 0.0, "a cell needs a width");
+        let count = (0..D::AXES).try_fold(1_u32, |count, axis| count.checked_mul(size[axis]));
+        let count = count.expect("a grid has fewer than four billion cells");
+        assert!(count > 0, "a grid needs cells");
+        Self {
+            size,
+            spacing,
+            cells: vec![0; count as usize],
+        }
+    }
+
+    /// How many cells there are along each axis.
+    pub fn size(&self) -> D::PerAxis<u32> {
+        self.size
+    }
+
+    /// How wide a cell is.
+    pub fn spacing(&self) -> f32 {
+        self.spacing
+    }
+
+    /// The corner with the largest coordinates.
+    pub fn upper(&self) -> D::Vec {
+        D::vec(|axis| self.size[axis] as f32 * self.spacing)
+    }
+
+    /// One value for each cell, with neighbours along x next to each other, then along y, then
+    /// along z. The lowest 8 bits are a material, the next 8 another one, and the next 8 how much
+    /// of the cell the second one fills, from 0 to 255.
+    pub fn cells(&self) -> &[u32] {
+        &self.cells
+    }
+
+    /// Where the cell at `at` is in [`Map::cells`].
+    pub fn index(&self, at: D::PerAxis<u32>) -> usize {
+        (0..D::AXES).rev().fold(0, |index, axis| {
+            index * self.size[axis] as usize + at[axis] as usize
+        })
+    }
+
+    /// The cell that `place` is in, if any.
+    pub fn cell_at(&self, place: D::Vec) -> Option<D::PerAxis<u32>> {
+        let at = D::per_axis(|axis| place[axis] / self.spacing);
+        (0..D::AXES)
+            .all(|axis| (0.0..self.size[axis] as f32).contains(&at[axis]))
+            .then(|| D::per_axis(|axis| at[axis] as u32))
+    }
+
+    /// The middle of a cell.
+    pub fn centre(&self, at: D::PerAxis<u32>) -> D::Vec {
+        D::vec(|axis| (at[axis] as f32 + 0.5) * self.spacing)
+    }
+
+    /// The material that fills most of the cell with this index.
+    pub fn material(&self, index: usize) -> u8 {
+        mostly(self.cells[index])
+    }
+
+    /// Put `material` where `shape` is. Cells on its edge keep a part of what they had.
+    ///
+    /// Things that are thinner than a cell can get lost.
+    pub fn fill(&mut self, material: u8, shape: &Shape<D>) {
+        let spacing = self.spacing;
+        let mut from = D::per_axis(|_| 0_u32);
+        let mut to = self.size;
+        for axis in 0..D::AXES {
+            let [lower, upper] = shape.reach(axis).map(|end| end / spacing);
+            // Casts of floats stop at the ends of the range.
+            from[axis] = lower.floor() as u32;
+            to[axis] = (upper.ceil().max(0.0) as u32).min(self.size[axis]);
+            if from[axis] >= to[axis] {
+                return;
+            }
+        }
+        let part = |at: D::PerAxis<u32>, parts: u32, number: u32| {
+            shape.contains(D::vec(|axis| {
+                let i = number / parts.pow(axis as u32) % parts;
+                (at[axis] as f32 + (i as f32 + 0.5) / parts as f32) * spacing
+            }))
+        };
+        let axes = D::AXES as u32;
+        let mut at = from;
+        loop {
+            // The middle and points near the corners tell most cells apart.
+            let first = part(at, 1, 0);
+            let same = (0..2_u32.pow(axes)).all(|number| part(at, 2, number) == first);
+            let index = self.index(at);
+            if !same {
+                let count = SAMPLES.pow(axes);
+                let inside = (0..count).filter(|&n| part(at, SAMPLES, n)).count() as u32;
+                self.cells[index] = mixed(self.cells[index], material, inside * WHOLE / count);
+            } else if first {
+                self.cells[index] = u32::from(material);
+            }
+            // Count up through the box of cells.
+            let Some(axis) = (0..D::AXES).find(|&axis| at[axis] + 1 < to[axis]) else {
+                break;
+            };
+            for lower in 0..axis {
+                at[lower] = from[lower];
+            }
+            at[axis] += 1;
+        }
+    }
+}
+
+/// The material that fills most of a cell.
+fn mostly(cell: u32) -> u8 {
+    let second = (cell >> 16 & 0xff) * 2 > WHOLE;
+    (if second { cell >> 8 } else { cell }) as u8
+}
+
+/// `cell` after `share` of it has been replaced.
+fn mixed(cell: u32, material: u8, share: u32) -> u32 {
+    let [first, second] = [cell as u8, (cell >> 8) as u8];
+    let had = cell >> 16 & 0xff;
+    // A cell holds two materials, so of the others only the one with more of it stays.
+    let (other, before) = if had > 0 && second == material {
+        (first, had)
+    } else if had > 0 && first == material {
+        (second, WHOLE - had)
+    } else if had == 0 && first == material {
+        return cell;
+    } else {
+        (mostly(cell), 0)
+    };
+    let share = share.max(before);
+    match share {
+        0 => u32::from(other),
+        WHOLE.. => u32::from(material),
+        _ => u32::from(other) | u32::from(material) << 8 | share << 16,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ferron_core::glam::{Vec2, Vec3};
+    use ferron_core::{D2, D3};
+
+    use super::*;
+
+    /// How much of the space `material` fills.
+    fn share<D: Dim>(map: &Map<D>, material: u8) -> f32 {
+        let part = |cell: u32| {
+            let second = (cell >> 16 & 0xff) as f32 / WHOLE as f32;
+            let first = if cell as u8 == material { 1.0 } else { 0.0 };
+            let other = if (cell >> 8) as u8 == material {
+                1.0
+            } else {
+                0.0
+            };
+            first * (1.0 - second) + other * second
+        };
+        map.cells.iter().map(|&cell| part(cell)).sum::<f32>()
+            * libm::powf(map.spacing, D::AXES as f32)
+    }
+
+    #[test]
+    fn round_things_have_the_right_size() {
+        use std::f32::consts::PI;
+        let mut flat = Map::<D2>::new([64, 48], 0.25);
+        flat.fill(
+            3,
+            &Shape::Ball {
+                centre: Vec2::new(7.1, 5.3),
+                radius: 3.0,
+            },
+        );
+        let area = share(&flat, 3);
+        assert!((area / (9.0 * PI) - 1.0).abs() < 0.005, "{area}");
+
+        let mut deep = Map::<D3>::new([32, 24, 28], 0.5);
+        let ball = Shape::Ball {
+            centre: Vec3::new(8.2, 6.3, 7.4),
+            radius: 4.0,
+        };
+        deep.fill(2, &ball);
+        let volume = share(&deep, 2);
+        assert!((volume / (256.0 / 3.0 * PI) - 1.0).abs() < 0.005);
+        // Filling it again changes nothing.
+        let before = deep.clone();
+        deep.fill(2, &ball);
+        assert_eq!(deep, before);
+    }
+
+    #[test]
+    fn blocks_on_the_grid_fill_whole_cells() {
+        let mut map = Map::<D2>::new([8, 8], 1.0);
+        map.fill(
+            1,
+            &Shape::Block {
+                lower: Vec2::new(2.0, 3.0),
+                upper: Vec2::new(5.0, 20.0),
+            },
+        );
+        for y in 0..8 {
+            for x in 0..8 {
+                let inside = (2..5).contains(&x) && y >= 3;
+                assert_eq!(map.cells[map.index([x, y])], u32::from(inside));
+            }
+        }
+        assert_eq!(map.cell_at(Vec2::new(2.5, 3.5)), Some([2, 3]));
+        assert_eq!(map.cell_at(Vec2::new(-0.1, 3.5)), None);
+        assert_eq!(map.centre([2, 3]), Vec2::new(2.5, 3.5));
+    }
+
+    #[test]
+    fn a_cell_keeps_the_two_materials_with_most_in_it() {
+        assert_eq!(mixed(1, 2, 100), 1 | 2 << 8 | 100 << 16);
+        assert_eq!(mixed(1, 2, 255), 2);
+        assert_eq!(mixed(1, 1, 80), 1);
+        let some = mixed(1, 2, 200);
+        assert_eq!(mixed(some, 3, 50), 2 | 3 << 8 | 50 << 16);
+        assert_eq!(mixed(some, 2, 50), some);
+        assert_eq!([mostly(some), mostly(mixed(1, 2, 100))], [2, 1]);
+    }
+}

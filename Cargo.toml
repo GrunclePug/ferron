@@ -9,6 +9,7 @@ members = [
     "crates/ferron-bodies",
     "crates/ferron-gravity",
     "crates/ferron-fluids",
+    "crates/ferron-fields",
     "crates/ferron-blackhole",
     "crates/ferron-photons",
     "crates/ferron-space",
@@ -56,6 +57,7 @@ zune-jpeg = "0.5.15"
 ferron-bodies = { path = "crates/ferron-bodies" }
 ferron-core = { path = "crates/ferron-core" }
 ferron-gpu = { path = "crates/ferron-gpu" }
+ferron-fields = { path = "crates/ferron-fields" }
 ferron-fluids = { path = "crates/ferron-fluids" }
 ferron-gravity = { path = "crates/ferron-gravity" }
 ferron-grid = { path = "crates/ferron-grid" }
@@ -77,6 +79,9 @@ opt-level = 2
 opt-level = 2
 
 [profile.dev.package.ferron-space]
+opt-level = 2
+
+[profile.dev.package.ferron-fields]
 opt-level = 2
 
 [profile.release]
