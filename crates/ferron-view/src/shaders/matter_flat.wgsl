@@ -2,14 +2,14 @@
 // matter. This way it has smooth outlines, whatever its grains do.
 
 // How far the cloud of a grain reaches, in radii of the grain.
-const CLOUD = 2.4;
+const CLOUD = 3.2;
 
 // What a pixel gets from the grain that is nearest to it reaches this far.
 const NEAREST = 2.2;
 
-// The thickness on the outline. Grains at rest have about 1.5, and half of that where they end. A
-// lone grain has 1 in its middle.
-const OUTLINE = 0.72;
+// The thickness on the outline. Grains at rest have about 2.7, and half of that where they end.
+// Each grain adds 1 up to its own radius on top of that, so that lone ones can be seen as well.
+const OUTLINE = 1.05;
 
 struct Grain {
     @builtin(position) clip: vec4<f32>,
@@ -40,7 +40,8 @@ fn nearest(@builtin(vertex_index) vertex: u32, @builtin(instance_index) which: u
 @fragment
 fn fill_cloud(in: Grain) -> @location(0) vec4<f32> {
     let thin = max(1.0 - dot(in.at, in.at), 0.0);
-    return vec4(in.tint.rgb * in.tint.rgb, 1.0) * thin * thin;
+    let inside = 1.0 - smoothstep(0.8, 1.1, length(in.at) * CLOUD);
+    return vec4(in.tint.rgb * in.tint.rgb, 1.0) * (thin * thin + inside);
 }
 
 struct Nearest {
@@ -57,6 +58,24 @@ fn fill_nearest(in: Grain) -> Nearest {
     return Nearest(in.tint, 1.0 - away);
 }
 
+// How thick the matter on both sides of a pixel is. Matter that is sheared has cracks between its
+// grains that are narrower than a grain, and they aren't real.
+fn around(pixel: vec2<i32>, radius: f32) -> f32 {
+    const WAYS = array(vec2(1.0, 0.0), vec2(0.7, 0.7), vec2(0.0, 1.0), vec2(-0.7, 0.7));
+    var most = 0.0;
+    for (var i = 0; i < 4; i++) {
+        var sides = vec2(0.0);
+        for (var far = 1.0; far < 2.5; far += 1.0) {
+            let way = vec2<i32>(round(WAYS[i] * max(radius * far, far)));
+            let ahead = textureLoad(first, pixel + way, 0).a;
+            let behind = textureLoad(first, pixel - way, 0).a;
+            sides = max(sides, vec2(ahead, behind));
+        }
+        most = max(most, min(sides.x, sides.y));
+    }
+    return most;
+}
+
 // `first` has the clouds, `second` the nearest grain.
 @fragment
 fn compose(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
@@ -66,7 +85,11 @@ fn compose(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
     let steep = max(length(vec2(dpdx(thick), dpdy(thick))), 1e-5);
     // How many pixels inside the outline this is.
     let inside = (thick - OUTLINE) / steep;
-    let cover = clamp(inside + 0.5, 0.0, 1.0);
+    var cover = clamp(inside + 0.5, 0.0, 1.0);
+    let radius = scene.projection[1][1] * scene.size.y * 0.5 * scene.radius;
+    if thick > 0.05 && cover < 1.0 {
+        cover = max(cover, smoothstep(1.2, 1.7, around(pixel, radius) / OUTLINE));
+    }
     if cover <= 0.0 {
         discard;
     }
@@ -76,7 +99,7 @@ fn compose(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
     let own = tint.rgb * tint.rgb;
     let colour = mix(own, sum.rgb / thick, min(look.soft, 1.0));
     // One can look into clear things, so their outline shows.
-    let width = scene.projection[1][1] * scene.size.y * 0.5 * scene.radius * 1.6;
+    let width = radius * 1.6;
     let edge = 1.0 - smoothstep(width * 0.6, width, inside);
     let is_clear = f32(look.clear > 0.0);
     let filled = colour * mix(1.0, mix(0.5, 1.15, edge), is_clear);
