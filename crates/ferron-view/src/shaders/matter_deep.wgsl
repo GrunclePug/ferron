@@ -415,9 +415,12 @@ fn fill_glass(in: Lit) -> @location(0) vec4<f32> {
     }
     let grazing = 1.0 - dot(normal, towards_eye);
     let mirror = 0.05 + 0.6 * pow(grazing, 3.0);
+    // What faces down mirrors the dark floor, and the rest a bright room.
+    let up = reflect(-towards_eye, normal).y;
+    let room = in.colour * mix(0.15, 1.0, smoothstep(-0.8, 0.2, up));
     let halfway = normalize(scene.towards_light + towards_eye);
     let shine = 0.7 * pow(max(dot(normal, halfway), 0.0), 120.0);
-    return vec4(in.colour * mirror + shine, mirror);
+    return vec4(room * mirror + shine, mirror);
 }
 
 // --- The floor, as in `solids.wgsl`
