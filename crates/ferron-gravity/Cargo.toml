@@ -10,7 +10,22 @@ repository.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Many bodies on the GPU. Orbits work without it.
+gpu = ["dep:bytemuck", "dep:ferron-gpu", "dep:wgpu"]
+
 [dependencies]
+bytemuck = { workspace = true, optional = true }
 ferron-core.workspace = true
+ferron-gpu = { workspace = true, optional = true }
 libm.workspace = true
 thiserror.workspace = true
+wgpu = { workspace = true, optional = true }
+
+[[test]]
+name = "many"
+required-features = ["gpu"]
+
+[[example]]
+name = "bench_many"
+required-features = ["gpu"]

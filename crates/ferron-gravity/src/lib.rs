@@ -23,6 +23,8 @@
 mod elements;
 mod forces;
 mod known;
+#[cfg(feature = "gpu")]
+mod many;
 mod orbits;
 mod radau;
 
@@ -30,4 +32,6 @@ pub use ferron_core::{D2, D3, Dim};
 
 pub use elements::{Elements, solve_kepler};
 pub use known::{THREE_BODIES, ThreeBodies, solar_system};
+#[cfg(feature = "gpu")]
+pub use many::{MAX_BODIES, ManyBodies, ManyError, ManySettings, Method, Totals, required_limits};
 pub use orbits::{Body, Orbits, OrbitsError};
