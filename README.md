@@ -1,6 +1,6 @@
 # ferron
 
-Modular physics engine in pure safe Rust, with an interactive studio. So far it simulates airflow, smoke and fire, liquids, sand, snow and mud, rigid and soft bodies, orbits, particle life, flocks, jelly and cloth, heat, sound, water waves and electromagnetic fields in 2D and 3D, and light: glass, metal, water and haze in 3D, the solar system in 3D on real dates, a flat Solar System at exact `1:1` NASA scale or as an exaggerated Orrery, a verified rotating Kerr black hole, an optical sandbox, and continuous graded-index (GRIN) optics.
+Modular physics engine in pure safe Rust, with an interactive studio. So far it simulates airflow, smoke and fire, liquids, sand, snow and mud, rigid and soft bodies, orbits, particle life, flocks, jelly and cloth, heat, sound, water waves and electromagnetic fields in 2D and 3D, and light: glass, metal, water and haze in 3D, the solar system in 3D on real dates, a flat Solar System at exact `1:1` NASA scale or as an exaggerated Orrery, a verified rotating Kerr black hole, an optical sandbox, and continuous graded-index (GRIN) optics. They also meet: bodies float, fly and drive through sand, flags wave in the wind, and a fire lights up what is around it.
 
 ![Exaggerated Orrery Solar System with 5778K Sun, all 8 planets, moons, Rayleigh skies, and Saturn rings](docs/solar-system.png)
 
@@ -93,6 +93,7 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * **ferron-blackhole**: Backward-traced 3D rotating Kerr black hole renderer verified against an independent Boyer-Lindquist CPU `f64` oracle.
 * **ferron-photons**: Real-time forward-in-time spectral (`380..780 nm`) photon engine for optical sandboxes with many light sources, continuous GRIN eikonal fields, and curved equatorial Ingoing Kerr-Schild spacetime. In 3D, a camera sees glass, gems, metals, water, haze, smoke, drops and a mass that bends light, with paths of light from both ends.
 * **ferron-space**: The solar system at its true scale, moved by `ferron-gravity`, with planet pictures, and drawn by `ferron-photons`. In 3D, where everything is on a date from 1900 to 2099, its eclipses, and pictures from anywhere.
+* **ferron-coupling**: Bodies that liquids, air and sand push around and that push back, cloth in the wind, and hot smoke that gives off light. A program can take any one of these pairings alone.
 * **ferron-app**: The `egui` studio and headless command line for rendering, benchmarking, and physics verification.
 
 ## Features
@@ -124,6 +125,8 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * **Smoke, fire and warm air in 2D and 3D**: Smoke that you can stir and push a ball through, a campfire that lights the logs and the floor, rings that leap through each other, and warm air that turns over. Hot air takes up more room, none of the smoke gets lost, and swirls last [much longer](docs/benchmarks.md#smoke-and-fire) than with the usual method.
 * **Liquids in 2D and 3D**: Dams, drops, waves, honey, oil on water, fountains and droplets that you can push, pull and pour into. Pressure, waves, drag and wobbling drops are checked [against formulas and an experiment](docs/design.md#fluids-ferron-fluids), with a list of what isn't right yet. A step with 95,000 particles takes 2 ms in 3D on an RTX 4080 ([benchmarks](docs/benchmarks.md#liquids)).
 * **Light, radio waves and sound as waves**: Lenses, slits, photonic crystals, antennas, radar, and rooms with echoes, in 2D and 3D. The numbers on screen stand next to [their formulas](docs/design.md#fields-ferron-fields), and a step for light with 17 million cells in 3D takes 2.4 ms on an RTX 4080 ([benchmarks](docs/benchmarks.md#fields)).
+* **Things that push each other, in 2D and 3D**: A barge with a load, a buggy that drives over dunes, cards that flutter through the air and a flag in the wind, all of which you can pull at. However light a thing is for what is around it, both sides move together, and [no momentum gets lost](docs/design.md#coupling-ferron-coupling) between them.
+* **Firelight**: A campfire whose flames are the only lamp. The light that they send is the heat that they lose.
 * **Heat and water**: Coolers for chips, floods, tsunamis that run up an island, rain on a pond, and the wake of a boat that you steer. You can make waves, warm things, build walls and dig while it runs.
 * **Fast neighbour search**: Sorts a million particles into a 2D or 3D grid in 0.07 ms on an RTX 4080 ([benchmarks](docs/benchmarks.md)), in boxes with walls or wrap-around, and is checked against brute force.
 * **Same input, same result**: `clippy.toml` bans hash maps, wall-clock reads and platform float functions in every crate, which use `libm` instead.
@@ -152,7 +155,7 @@ sudo make install
 
 ### Unified Interactive Studio
 
-Launch the unified studio — it opens in the **Space** tab on the exaggerated **Orrery** Solar System view, with a minimal top bar of tabs (**Space**, **Sandbox**, defaulting to **Prism**, **Particles**, **Bodies**, **Air**, **Liquids**, **Materials**, **Gravity** and **Fields**) and presets inside each tab's controls panel:
+Launch the unified studio — it opens in the **Space** tab on the exaggerated **Orrery** Solar System view, with a minimal top bar of tabs (**Space**, **Sandbox**, defaulting to **Prism**, **Particles**, **Bodies**, **Air**, **Liquids**, **Materials**, **Gravity**, **Fields** and **Coupling**) and presets inside each tab's controls panel:
 
 ```sh
 ferron
@@ -191,6 +194,9 @@ ferron gravity view --scene cosmic-web
 ferron fields view
 ferron fields view --scene tsunami-3d --seed 4
 ferron fields view --scene lens-2d --cells 1280 --ahead 10
+ferron coupling view
+ferron coupling view --scene buggy-3d
+ferron coupling view --scene firelight --detail 160
 ```
 
 Tabs & built-in presets:
@@ -204,6 +210,7 @@ Tabs & built-in presets:
 * **Materials**, each in 2D and 3D: `Column` (`Column 3D` is the default), `Hourglass`, `Snowball`, `Roller`, `Sandpit`, `Mud`, `Stretch`, `Bucket`
 * **Gravity**: `Three Bodies` (default), `Pythagorean`, `Relativity`, `Planets`, `Passing Star`, `Tilted Triple`, `Trojans`, `Galaxy`, `Collision`, `Cartwheel`, `Cosmic Web`, `Star Cluster`, `Flat Collapse`
 * **Fields**: `Slits` (default), `Lens`, `Metal Film`, `Crystal`, `Disc`, `Antenna Array`, `Radar`, `Antenna`, `Horn`, `Flat`, `Whispering`, `Room`, `Cooler`, `Cooler 3D`, `Flood`, `Beach`, `Wave Group`, `Tsunami`, `Pond`, `Boat`
+* **Coupling**: `What Floats`, `Barge`, `Flag`, `Cards` and `Buggy`, each in 2D and 3D (`What Floats 2D` is the default), and `Firelight`
 
 ### Headless Rendering, Benchmarks & Verification
 
@@ -234,7 +241,7 @@ ferron --software view --width 640 --height 400 --headless out/ --frames 4
 | `P` | Pause / resume the orbital clock (Solar System) or the simulation |
 | Left click / drag | Focus clicked body or pan (Solar System), orbit (3D Black Hole), drag emitter / optical element, pan / orbit the other simulations, or follow the clicked planet or star |
 | `Shift` + Left drag | Rotate selected optical element |
-| Right drag | Aim active photon emitter beam angle, grab jelly, cloth and bodies, blow at the air, draw walls and move things in it, stir, pull, push and pour liquids, grab, push and cut sand, snow and mud, or use the tool that is chosen on the fields: make waves, warm things, draw walls, dig |
+| Right drag | Aim active photon emitter beam angle, grab jelly, cloth and bodies, also where they float, fly or drive, blow at the air, draw walls and move things in it, stir, pull, push and pour liquids, grab, push and cut sand, snow and mud, or use the tool that is chosen on the fields: make waves, warm things, draw walls, dig |
 | Scroll wheel | Seamless zoom across 6+ orders of magnitude (Solar System), adjust camera field of view, or zoom in on the other simulations |
 | `M` | Toggle Steady accumulation vs Wavefront pulse mode |
 | `Space` | Fire synchronized photon wavefront pulse (Wavefront mode), or pause / resume the simulation |
@@ -489,6 +496,25 @@ Scenes with many stars run on the GPU. The panel has their number, how exact the
 | `stretch` | Jelly that is pulled until it tears, with the force that takes | `20000` | `120000` |
 | `bucket` | A bucket of water with a ball in it that is poured over a heap of sand | `30000` | `200000` |
 
+### Configuration (Coupling)
+
+`ferron coupling view` also takes `--headless`, `--frames` and `--input` from the first table. The other flags are for the scene it opens with. The controls panel can change how heavy things are, the wind, the motor or the fuel. Pull at bodies and cloth with the right mouse button.
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--scene` | `barge-3d` | One of the names below, with `-2d` or `-3d` for all but the last |
+| `--detail` | see below | How fine the scene is, `12` to `500000`. What it counts depends on the scene |
+| `--speed` | see below | Simulated seconds in a second. The controls panel goes from `0.01` to `2` |
+
+| Scene | What it shows | Detail | In 2D | In 3D | Speed |
+| --- | --- | --- | --- | --- | --- |
+| `float` | Boxes and balls from much lighter to heavier than water | particles | `8000` | `50000` | `1` |
+| `barge` | A barge with boxes on it. The panel shows what they weigh and what the water carries | particles | `8000` | `50000` | `1` |
+| `flag` | A flag in the wind, with how far and how often its end swings | cells along the flag | `40` | `20` | `1` |
+| `cards` | Cards that glide, flutter and tumble through air | cells across the box | `384` | `72` | `0.2` in 2D, `0.3` in 3D |
+| `buggy` | A buggy with driven wheels that crosses dunes of sand and turns around at the end | grains | `9000` | `60000` | `1` |
+| `firelight` | A campfire that lights up a camp at night | cells up |  | `96` | `1` |
+
 ## Using the Crates
 
 A program that already has a `wgpu` device can run the simulations on it. Each GPU crate publishes the limits it needs, and draws into your command encoder and texture:
@@ -656,6 +682,40 @@ liquid.encode(&gpu, &mut encoder, 10);
 // Draw from `liquid.positions()`, and read `liquid.loads()` for the force on each solid.
 ```
 
+Two simulations that affect each other are joined by `ferron-coupling`. A block that is half as dense as water, and floats:
+
+```rust
+use ferron_coupling::dim3::Floats;
+use ferron_coupling::dim3::bodies::rapier::prelude::*;
+use ferron_fluids::liquid::{Fill, Liquid, LiquidSettings, Solid, Substance};
+
+let (corner, size, spacing) = (Vec3::ZERO, Vec3::splat(1.0), 0.02);
+let solids = [
+    Solid::open_tank(corner, size, spacing),
+    Solid::block(Vec3::new(0.3, 0.1, 0.2), spacing).at(Vec3::new(0.5, 0.6, 0.5)),
+];
+let mut fill = Fill::<D3>::default();
+fill.shape(spacing, corner, Vec3::new(1.0, 0.4, 1.0), |_| Some(0));
+let mut settings = LiquidSettings::new(corner, size, spacing, vec![Substance::WATER]);
+settings.time_step = 1.0 / 480.0;
+let mut water = Liquid::new(&gpu, settings, &fill, &solids)?;
+
+let mut world = PhysicsWorld::new();
+world.integration_parameters.dt = 1.0 / 240.0;
+let body = RigidBodyBuilder::dynamic().translation(Vector::new(0.5, 0.6, 0.5));
+let shape = ColliderBuilder::cuboid(0.15, 0.05, 0.1).density(500.0);
+let (raft, _) = world.insert(body, shape);
+let mut floats = Floats::new();
+floats.add(raft, 1); // The second of the solids.
+for _ in 0..960 {
+    floats.step(&gpu, &mut world, &mut water)?;
+}
+let (height, push) = (world.bodies[raft].translation().y, floats.loads()[0].force.y);
+println!("floats at {height} m, and the water carries {push} N");
+```
+
+`Flights` does the same for air, `Treads` for sand and other matter, and `Sails` for cloth in the wind. With `default-features = false`, features such as `dim3` and `liquids` choose which of them get built.
+
 ## Development
 
 ```sh
@@ -667,7 +727,7 @@ make fmt
 make fmt-check
 make ci
 make build
-make bench      # every benchmark: blackhole-bench, photons-bench, grid-bench, particles-bench, bodies-bench, gravity-bench, fields-bench, air-bench, smoke-bench, liquids-bench, materials-bench, light-bench and space-bench
+make bench      # every benchmark: blackhole-bench, photons-bench, grid-bench, particles-bench, bodies-bench, gravity-bench, fields-bench, air-bench, smoke-bench, liquids-bench, materials-bench, light-bench, space-bench and coupling-bench
 make render
 make golden     # rewrite the reference images and studio states after an intended change, or some with ONLY=gravity
 make clean

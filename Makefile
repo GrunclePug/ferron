@@ -46,6 +46,9 @@ lint: sweep
 		$(CARGO) clippy -p ferron-bodies --no-default-features --features $$dim --all-targets --locked -- -D warnings || exit 1; \
 	done
 	$(CARGO) clippy -p ferron-gravity --all-targets --locked -- -D warnings
+	for pair in "dim2 air" "dim3 air" "dim2 liquids" "dim3 liquids" "dim2 materials" "dim3 materials" cloth light; do \
+		$(CARGO) clippy -p ferron-coupling --no-default-features --features "$$pair" --all-targets --locked -- -D warnings || exit 1; \
+	done
 
 # Everything CI runs: formatting, lints, and tests (GPU tests need lavapipe).
 ci: fmt-check lint test

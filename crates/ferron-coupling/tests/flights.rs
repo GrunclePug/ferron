@@ -49,7 +49,7 @@ fn expected(ratio: f32, along: f32) -> f32 {
 }
 
 /// How much of that a balloon reaches. Air that sticks to it makes it slower, by more the coarser
-/// the cells are. The example `flights` shows how that goes away with finer ones.
+/// the cells are. `make coupling-bench ARGS=balloons` shows how that goes away with finer ones.
 fn check_balloon(axes: usize, ratio: f32, speeds: &[f32], along: f32) {
     let half = speeds.len() / 2;
     let time = (speeds.len() - half) as f32 * TIME_STEP;

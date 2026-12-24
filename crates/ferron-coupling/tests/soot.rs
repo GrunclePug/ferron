@@ -1,5 +1,7 @@
 //! Hot smoke loses as much heat as light takes away.
 
+#![cfg(feature = "light")]
+
 use ferron_core::glam::Vec3;
 use ferron_core::{D3, Dim};
 use ferron_coupling::Soot;
