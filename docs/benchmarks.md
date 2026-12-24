@@ -352,7 +352,7 @@ Up to about 20,000 bodies it is faster to add up each pair, and up to 40,000 if 
 
 One step of each simulation in `ferron-fields`. "Simple" and "wide" are the two [ways to take slopes](design.md#fields-ferron-fields), from one value on each side and from four. Heat takes many stages for each step, and the table has the time of one.
 
-`make fields-bench`, 23 December 2026, version 0.22.0. Each time is the median of three runs with only the desktop running. The errors were the same in all three.
+`make fields-bench`, 23 December 2026, version 0.22.0, and heat on the RTX 4080 on 24 December with version 0.25.0. Each time is the median of three runs with only the desktop running. The errors were the same in all three.
 
 NVIDIA GeForce RTX 4080, driver 620.85.02:
 
@@ -370,8 +370,8 @@ NVIDIA GeForce RTX 4080, driver 620.85.02:
 | Light, simple | 256 × 256 × 256 | 2.300 | 7.3 |
 | Light, wide | 256 × 256 × 256 | 2.243 | 7.5 |
 | Light, wide, open edges | 256 × 256 × 256 | 3.408 | 4.9 |
-| Heat, one stage | 2048 × 2048 | 0.182 | 23.1 |
-| Heat, one stage | 256 × 256 × 256 | 0.938 | 17.9 |
+| Heat, one stage | 2048 × 2048 | 0.151 | 27.8 |
+| Heat, one stage | 256 × 256 × 256 | 0.819 | 20.5 |
 | Shallow water, simple | 2048 × 2048 | 1.240 | 3.4 |
 | Shallow water, sharp | 2048 × 2048 | 2.256 | 1.9 |
 | Deep water | 2048 × 2048 | 0.932 | 4.5 |
@@ -574,35 +574,60 @@ In 2D with wind, the air goes through the box 7, 14 and 28 times until then. The
 
 ## Smoke and fire
 
-Steps of `ferron-fluids::smoke`, with 4 rounds for the pressure in each step.
+Steps of `ferron-fluids::smoke`, with 4 rounds for the pressure in each step. All tables are from `make smoke-bench`, 24 December 2026, version 0.25.0, on an NVIDIA GeForce RTX 4080, driver 620.85.02, with times from the GPU's own clock. The card gets work for 0.7 seconds before each time is taken, because it is slow after a rest.
 
-`make smoke-bench`, 23 December 2026, on an NVIDIA GeForce RTX 4080, driver 620.85.02, with times from the GPU's own clock. The time for a step, for air that only rises when it is hot, and for air that also gets thin (`ARGS=speed`), with version 0.22.0. Each number is the median of three runs with only the desktop running:
+**The time for a step** (`ARGS=speed`), for air that only rises when it is hot, and for air that also gets thin. Each number is the median of three runs with only the desktop running. For version 0.23.0 we took the times in the same way:
 
-| Cells | Usual (ms) | `thin` (ms) |
-| --- | --- | --- |
-| 256 x 256 | 0.54 | 0.58 |
-| 512 x 512 | 0.97 | 1.00 |
-| 1,024 x 1,024 | 3.09 | 2.13 |
-| 64 x 64 x 64 | 1.81 | 1.85 |
-| 128 x 128 x 128 | 11.84 | 12.86 |
-| 192 x 192 x 192 | 46.26 | 45.84 |
+| Cells | Usual (ms) | `thin` (ms) | Usual in 0.23.0 (ms) | `thin` in 0.23.0 (ms) |
+| --- | --- | --- | --- | --- |
+| 256 x 256 | 0.50 | 0.49 | 0.54 | 0.57 |
+| 512 x 512 | 0.72 | 0.75 | 0.87 | 0.88 |
+| 1,024 x 1,024 | 1.87 | 1.89 | 2.04 | 2.24 |
+| 64 x 64 x 64 | 0.94 | 1.03 | 1.83 | 1.84 |
+| 128 x 128 x 128 | 6.30 | 6.78 | 12.57 | 13.02 |
+| 192 x 192 x 192 | 25.89 | 26.32 | 44.86 | 45.08 |
 
-The usual kind took 2.3 to 3.6 ms for 1,024 x 1,024 cells, and the others stayed within 10%.
+**Moving smoke** (`ARGS=moving`). Two blobs in eddies that stay the same, one with a soft edge and one with a sharp one, for half of the time that the fastest air needs to cross the box. The table says how far they are from where that air took them, as a part of all smoke, and how long all steps took. "Steps for a cell" is for the fastest air. The way of version 0.23.0 moved smoke along all axes at once, with the slopes of Koren in two stages, and needed 2 of those rounds for each cell and axis:
 
-**Ways to move swirls** (`ARGS=swirls`). The same rough flow with a finer grid counts as right: 1,024 cells along each axis in 2D, and 240 in 3D, moved by `Halves`. The table says how far the speed is from that at the end, and "steps for a cell" how many steps the air takes to cross one. Reflection finds the pressure twice in each step and took about twice the time:
+|  | Cells | Steps for a cell | Soft edge | Sharp edge | All steps (ms) | Soft edge in 0.23.0 | Sharp edge | All steps (ms) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2D | 128 | 2 | 3.6% | 21% | 55 | 3.6% | 22% | 57 |
+| 2D | 128 | 1 | 3.6% | 21% | 26 | 3.6% | 22% | 28 |
+| 2D | 128 | 0.5 | 3.7% | 21% | 13 | 3.7% | 22% | 15 |
+| 2D | 256 | 2 | 0.88% | 17% | 122 | 1.0% | 17% | 133 |
+| 2D | 256 | 1 | 0.87% | 17% | 65 | 1.1% | 17% | 73 |
+| 2D | 256 | 0.5 | 0.91% | 17% | 34 | 1.1% | 17% | 40 |
+| 3D | 64 | 2 | 5.5% | 32% | 63 | 7.6% | 33% | 108 |
+| 3D | 64 | 1 | 4.8% | 30% | 32 | 7.7% | 33% | 61 |
+| 3D | 64 | 0.5 | 5.0% | 30% | 15 | 7.8% | 33% | 39 |
+| 3D | 128 | 2 | 0.89% | 24% | 891 | 1.7% | 26% | 1,628 |
+| 3D | 128 | 1 | 0.80% | 24% | 381 | 1.7% | 26% | 887 |
+| 3D | 128 | 0.5 | 0.85% | 24% | 232 | 1.7% | 26% | 543 |
+
+Smoke moves with the speeds in the middle of the step. In 2D it takes two rounds for each cell. With one, the soft edge was 1.5% off with 256 cells, because the order of the axes shows.
+
+**Ways to move swirls** (`ARGS=swirls`). The same rough flow with a finer grid counts as right: 1,024 cells along each axis in 2D, and 240 in 3D, moved by `Halves`. The table says how far the speed is from that at the end, and "steps for a cell" how many steps air at the typical speed takes to cross one. Some goes two or three times as fast. Reflection finds the pressure twice in each step and took about twice the time:
 
 |  | Cells | Steps for a cell | `Simple` [85] | `Corrected` [86] | Reflection [87] | Lines [88] | `Halves` |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2D | 128 | 0.5 | 30% | 29% |  |  | 3.2% |
 | 2D | 128 | 1 | 23% | 18% | 3.3% | 0.93% | 1.1% |
 | 2D | 128 | 2 | 25% | 10% | 2.4% | 1.4% | 1.2% |
+| 2D | 256 | 0.5 | 19% | 18% |  |  | 0.82% |
 | 2D | 256 | 1 | 14% | 10% | 1.6% | 0.27% | 0.3% |
 | 2D | 256 | 2 | 14% | 5.5% | 0.98% | 0.41% | 0.39% |
+| 3D | 40 | 0.5 | 57% | 56% |  |  | 49% |
 | 3D | 40 | 1 | 54% | 43% | 37% | 57% | 33% |
 | 3D | 40 | 2 | 58% | 39% | 38% | 31% | 32% |
+| 3D | 80 | 0.5 | 47% | 45% |  |  | 30% |
 | 3D | 80 | 1 | 43% | 33% | 22% | 29% | 18% |
 | 3D | 80 | 2 | 47% | 26% | 22% | 18% | 17% |
 
+A step of one cell at the typical speed is about as exact as half of one, and a longer one is not.
+
 With reflection for the finer grid, too, `Halves` stays ahead of it: 1.0% against 3.1% with 128 cells in 2D, and 16% against 20% with 80 cells in 3D, with one step for a cell. Lines made energy out of nothing in 3D with one step for a cell, 5% to 16% too much at the end, and blew up in longer runs.
+
+Smoke that goes with this flow was off by 22% instead of 24% with 80 cells in 3D and one step for a cell, compared with version 0.23.0, and by 4.7% instead of 6.5% with 256 cells in 2D.
 
 Reflection and lines are gone from the crate since. The commit "feat: smoke, heat and fire on a grid, with six ways to move the air compared" has them, with `cargo run --release -p ferron-fluids --example bench_smoke -- swirls`, against 160 cells in 3D. For this table we changed that to 240.
 
@@ -875,23 +900,23 @@ How far the pictures of `ferron-photons` in 3D are from the right one after 250 
 * **Lines** joins the two kinds of paths by lines, and **meeting** joins them where they meet.
 * **All** is the default.
 
-`make light-bench`, 23 December 2026, version 0.22.0, on an NVIDIA GeForce RTX 4080, driver 620.85.02. Each number is the median of three runs with only the desktop running:
+`make light-bench`, 24 December 2026, version 0.25.0, on an NVIDIA GeForce RTX 4080, driver 620.85.02. Each number is the median of three runs with only the desktop running:
 
 | Scene | Plain | Eye | Eye, lines | Meeting | Eye, meeting | All | For a denoiser |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `balls` | 0.074 (0.11) | 0.023 (0.33) | 0.024 (0.46) | 0.017 (0.60) | 0.019 (0.64) | 0.019 (0.64) | 0.10 |
-| `wine` | 0.041 (0.22) | 0.020 (0.74) | 0.022 (0.88) | 0.011 (1.01) | 0.016 (1.06) | 0.016 (1.06) | 0.15 |
-| `diamond` | 0.136 (0.59) | 0.161 (1.81) | 0.180 (1.98) | 0.144 (2.62) | 0.149 (2.93) | 0.149 (2.93) | 0.29 |
-| `pool` | 0.735 (1.10) | 0.711 (3.37) | 0.505 (5.07) | 0.123 (3.31) | 0.127 (4.35) | 0.153 (6.15) | 0.49 |
-| `prism` | 0.169 (0.53) | 0.052 (1.57) | 0.059 (2.13) | 0.222 (1.84) | 0.062 (2.20) | 0.067 (2.74) | 0.11 |
-| `disco` | 1.722 (0.52) | 0.125 (1.70) | 0.116 (2.36) | 0.830 (2.14) | 0.149 (2.60) | 0.137 (3.42) | 0.14 |
-| `telescope` | 0.447 (0.59) | 0.098 (1.79) | 0.077 (2.48) | 0.554 (1.80) | 0.108 (2.24) | 0.083 (2.87) | 0.12 |
-| `room` | 0.033 (0.28) | 0.017 (0.83) | 0.017 (1.05) | 0.029 (1.34) | 0.019 (1.54) | 0.019 (1.66) | 0.11 |
-| `metals` | 0.019 (0.25) | 0.023 (0.62) | 0.026 (0.86) | 0.026 (0.75) | 0.026 (0.84) | 0.028 (1.00) | 0.16 |
-| `rainbow` | 0.037 (0.39) | 0.029 (0.72) | 0.037 (1.28) | 0.032 (0.88) | 0.032 (0.91) | 0.038 (1.37) | 0.33 |
-| `ring` | 0.018 (0.44) | 0.022 (0.97) | 0.022 (0.97) | 0.022 (0.98) | 0.022 (0.97) | 0.022 (0.97) | 4.68 |
+| `balls` | 0.069 (0.07) | 0.022 (0.24) | 0.023 (0.39) | 0.017 (0.53) | 0.018 (0.55) | 0.018 (0.52) | 0.11 |
+| `wine` | 0.039 (0.15) | 0.015 (0.57) | 0.018 (0.77) | 0.009 (1.02) | 0.011 (1.06) | 0.011 (1.05) | 0.15 |
+| `diamond` | 0.131 (0.48) | 0.155 (1.64) | 0.172 (1.81) | 0.148 (2.78) | 0.160 (3.34) | 0.162 (3.43) | 0.30 |
+| `pool` | 0.709 (0.92) | 0.716 (2.71) | 0.505 (4.06) | 0.116 (2.79) | 0.129 (3.82) | 0.149 (5.12) | 0.50 |
+| `prism` | 0.166 (0.22) | 0.039 (0.73) | 0.047 (1.17) | 0.212 (1.19) | 0.052 (1.39) | 0.056 (1.81) | 0.11 |
+| `disco` | 1.499 (0.24) | 0.096 (0.89) | 0.094 (1.47) | 0.761 (1.45) | 0.125 (1.74) | 0.116 (2.41) | 0.14 |
+| `telescope` | 0.376 (0.27) | 0.072 (0.87) | 0.060 (1.46) | 0.551 (1.15) | 0.087 (1.36) | 0.068 (1.87) | 0.12 |
+| `room` | 0.028 (0.18) | 0.015 (0.61) | 0.015 (0.74) | 0.027 (1.13) | 0.018 (1.25) | 0.017 (1.40) | 0.11 |
+| `metals` | 0.015 (0.17) | 0.018 (0.46) | 0.021 (0.68) | 0.021 (0.66) | 0.022 (0.76) | 0.024 (0.91) | 0.17 |
+| `rainbow` | 0.032 (0.28) | 0.026 (0.51) | 0.034 (1.04) | 0.029 (0.67) | 0.029 (0.70) | 0.035 (1.13) | 0.34 |
+| `ring` | 0.018 (0.43) | 0.022 (0.96) | 0.022 (0.96) | 0.023 (1.04) | 0.023 (1.03) | 0.022 (0.96) | 4.55 |
 
-After the same time, ours is 1.7 to 13 times closer than the plain way where light goes through glass or from mirrors to walls, except in the diamond. There, and where a lamp or a sky shines on simple things, it is level or loses, by up to 1.5 times. It isn't the best way in every scene, but at most 1.5 times behind the best, while plain, eye, eye with lines, and meeting alone are each 4 to 15 times behind somewhere. Eye with meeting is about as good without the lines.
+After the same time, ours is 1.6 to 13 times closer than the plain way where light goes through glass or from mirrors to walls, except in the diamond. There, and where a lamp or a sky shines on simple things, it is level or loses, by up to 1.6 times. It isn't the best way in every scene, but at most 1.6 times behind the best, while plain, eye, eye with lines, and meeting alone are each 4 to 16 times behind somewhere. Eye with meeting is about as good without the lines.
 
 The last column is what `Guides` take at 1920x1080 for the colours, normals, depth and motion that a denoiser wants.
 
@@ -923,7 +948,7 @@ How long `ferron-denoise` takes to make [a noisy picture clear](design.md#ray-re
 
 Only the size of the result matters. Getting the shaders ready takes 0.7 s once.
 
-How close the pictures come to the right one while the camera goes around the scene, by a quarter of a degree from picture to picture. In `waves`, the water of the pool moves instead. Each number is the root of the mean square of the difference on the screen, of 255, after 40 pictures of 1280x720. The right picture is that of 40 seconds of light. In brackets are the milliseconds for the light and for cleaning it. The rows are from two runs of `make denoise-compare` with version 0.24.0 on the same day and card, and the times go up and down by a third from run to run:
+How close the pictures come to the right one while the camera goes around the scene, by a quarter of a degree from picture to picture. In `waves`, the water of the pool moves instead. Each number is the root of the mean square of the difference on the screen, of 255, after 40 pictures of 1280x720. The right picture is that of 40 seconds of light. In brackets are the milliseconds for the light and for cleaning it. From `make denoise-compare` with version 0.25.0 on the same day and card. The times go up and down by a third from run to run:
 
 * **Half the size** follows light for 640x360 pixels, and the network enlarges the picture.
 * **Whole** follows light for all pixels.
@@ -933,18 +958,18 @@ How close the pictures come to the right one while the camera goes around the sc
 
 | Scene | Half the size | Whole | SVGF | Raw | 32 passes |
 | --- | --- | --- | --- | --- | --- |
-| `prism` | 4.3 (5.3 + 5.4) | 4.2 (19.7 + 5.1) | 6.1 (17.5 + 2.0) | 22.3 | 7.6 |
-| `balls` | 2.6 (1.0 + 5.4) | 2.1 (2.1 + 5.1) | 4.0 (2.0 + 1.7) | 16.7 | 6.4 |
-| `wine` | 2.8 (2.0 + 5.7) | 2.4 (3.2 + 5.1) | 4.1 (3.2 + 1.7) | 14.3 | 4.5 |
-| `diamond` | 4.5 (4.3 + 5.6) | 4.1 (7.6 + 5.1) | 5.5 (9.0 + 1.8) | 83.4 | 19.6 |
-| `rainbow` | 2.2 (2.4 + 5.0) | 1.9 (8.3 + 5.1) | 4.2 (9.3 + 1.8) | 18.1 | 7.0 |
-| `pool` | 10.4 (12.9 + 6.5) | 10.1 (36.1 + 5.2) | 11.4 (43.3 + 2.0) | 77.3 | 25.5 |
-| `waves` | 11.4 (13.8 + 5.3) | 10.8 (36.3 + 5.1) | 12.8 (46.1 + 1.8) | 56.2 | 25.5 |
-| `disco` | 5.5 (6.1 + 5.2) | 4.4 (19.2 + 5.3) | 9.4 (18.2 + 1.7) | 37.6 | 11.1 |
-| `telescope` | 3.4 (5.1 + 5.3) | 3.2 (16.6 + 5.2) | 5.1 (18.0 + 2.0) | 20.6 | 12.2 |
-| `room` | 2.6 (2.7 + 5.4) | 2.0 (7.5 + 5.5) | 5.6 (7.8 + 1.7) | 18.0 | 5.1 |
-| `metals` | 3.4 (1.8 + 5.4) | 2.6 (3.8 + 5.6) | 5.5 (4.2 + 1.7) | 17.4 | 5.2 |
-| `ring` | 11.5 (1.6 + 5.1) | 8.0 (3.5 + 5.1) | 17.3 (3.8 + 1.7) | 7.4 | 3.9 |
+| `prism` | 4.2 (3.1 + 5.0) | 4.0 (10.6 + 5.1) | 6.1 (12.0 + 1.7) | 22.3 | 7.6 |
+| `balls` | 2.6 (0.7 + 5.0) | 2.1 (1.4 + 5.1) | 4.0 (1.4 + 1.7) | 12.6 | 6.4 |
+| `wine` | 2.8 (1.4 + 5.2) | 2.4 (2.1 + 5.6) | 4.1 (2.1 + 1.7) | 14.3 | 4.5 |
+| `diamond` | 4.4 (3.5 + 5.1) | 4.0 (5.8 + 5.1) | 5.4 (5.9 + 1.7) | 83.4 | 19.6 |
+| `rainbow` | 2.2 (1.7 + 5.0) | 1.9 (6.1 + 5.1) | 4.2 (6.5 + 1.7) | 18.1 | 7.0 |
+| `pool` | 9.9 (11.6 + 5.6) | 9.6 (32.6 + 5.2) | 11.0 (29.9 + 2.3) | 56.2 | 25.2 |
+| `waves` | 11.1 (10.2 + 5.2) | 10.5 (36.0 + 5.4) | 12.5 (36.9 + 2.2) | 56.1 | 25.3 |
+| `disco` | 5.4 (4.0 + 5.5) | 4.3 (14.6 + 5.5) | 9.4 (12.5 + 1.7) | 26.6 | 11.0 |
+| `telescope` | 3.2 (3.1 + 5.1) | 2.9 (10.3 + 5.2) | 5.0 (10.3 + 1.7) | 20.5 | 12.2 |
+| `room` | 2.6 (2.0 + 5.5) | 2.0 (4.7 + 5.1) | 5.6 (4.6 + 1.7) | 18.0 | 5.0 |
+| `metals` | 3.4 (1.4 + 5.4) | 2.6 (3.0 + 5.1) | 5.5 (3.0 + 1.7) | 17.4 | 5.2 |
+| `ring` | 11.5 (1.5 + 5.0) | 8.0 (3.4 + 5.2) | 17.3 (3.3 + 1.7) | 7.4 | 3.9 |
 
 One path for each pixel with the network is 1.5 to 5 times closer to the right picture than 32 paths without it, except in `ring`, where a mass bends the light. There the film alone is better, so the studio leaves the network out. Half the pixels on each side are nearly as good as all of them. SVGF loses everywhere, also because it doesn't smooth edges.
 
@@ -952,42 +977,42 @@ The same with everything at rest, on the left after some live pictures of the wh
 
 | Scene | 4 pictures | 16 | 64 | 16 passes | 32 | 64 | 128 | 256 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `prism` | 4.2 | 4.0 | 4.0 | 9.9 | 7.6 | 6.1 | 5.2 | 4.6 |
-| `balls` | 2.0 | 1.7 | 1.7 | 8.3 | 6.4 | 4.8 | 3.8 | 3.0 |
+| `prism` | 4.1 | 3.9 | 3.9 | 9.8 | 7.6 | 6.1 | 5.1 | 4.4 |
+| `balls` | 2.0 | 1.7 | 1.6 | 8.3 | 6.4 | 4.8 | 3.8 | 3.0 |
 | `wine` | 2.2 | 2.3 | 2.2 | 5.8 | 4.5 | 3.3 | 2.6 | 2.0 |
-| `diamond` | 4.9 | 3.8 | 3.6 | 29.0 | 19.6 | 13.6 | 9.7 | 6.9 |
-| `rainbow` | 1.9 | 2.1 | 1.9 | 9.0 | 7.0 | 5.3 | 3.9 | 2.9 |
-| `pool` | 10.4 | 10.1 | 9.9 | 28.8 | 25.5 | 21.1 | 18.5 | 16.0 |
-| `disco` | 4.2 | 3.7 | 3.9 | 14.3 | 11.1 | 8.6 | 6.6 | 5.2 |
-| `telescope` | 3.2 | 3.0 | 3.1 | 15.4 | 12.2 | 9.6 | 7.4 | 5.8 |
-| `room` | 1.9 | 1.8 | 2.0 | 7.1 | 5.1 | 3.6 | 2.7 | 1.9 |
+| `diamond` | 4.8 | 3.7 | 3.5 | 29.0 | 19.6 | 13.6 | 9.6 | 6.9 |
+| `rainbow` | 2.0 | 2.1 | 1.9 | 9.0 | 7.0 | 5.3 | 3.9 | 2.9 |
+| `pool` | 10.0 | 9.6 | 9.4 | 28.7 | 25.2 | 20.9 | 18.3 | 15.7 |
+| `disco` | 4.1 | 3.6 | 3.8 | 14.3 | 11.0 | 8.5 | 6.6 | 5.1 |
+| `telescope` | 2.9 | 2.8 | 2.8 | 15.3 | 12.2 | 9.5 | 7.3 | 5.7 |
+| `room` | 1.9 | 1.8 | 2.0 | 7.1 | 5.0 | 3.6 | 2.7 | 1.9 |
 | `metals` | 2.5 | 2.0 | 2.0 | 7.3 | 5.2 | 3.7 | 2.7 | 1.9 |
 | `ring` | 6.3 | 5.8 | 6.0 | 4.7 | 3.9 | 3.2 | 2.7 | 2.2 |
 
 More than 16 pictures gain nothing, while the film goes on getting better and passes them after 250 to 1,000 passes. That is why the studio stops after 16 and lets the film take over.
 
-**In the studio**, with a simulation. How long a whole frame of 1920x1080 takes in scenes that start with followed light, and drawn the quick way. All settings are the defaults, with 30,000 to 200,000 particles, or 1.3 million cells for smoke and fire. `ferron liquids view --scene dam-3d --width 1920 --height 1080 --frames 240 --headless DIR --times`, and the same for the others with `materials` or `air`, 200 frames, and `--quick`. 24 December 2026, version 0.24.0, on the same card. Each number is the median of the last half of the frames, in milliseconds. In brackets is what 95 in 100 stay below:
+**In the studio**, with a simulation. How long a whole frame of 1920x1080 takes in scenes that start with followed light, and drawn the quick way. All settings are the defaults, with 30,000 to 200,000 particles, or 1.3 million cells for smoke and fire. `ferron liquids view --scene dam-3d --width 1920 --height 1080 --frames 240 --headless DIR --times`, and the same for the others with `materials` or `air`, 200 frames, and `--quick`. 24 December 2026, version 0.25.0, on the same card, and version 0.24.0 for liquids and matter drawn the quick way, where nothing has changed since. Each number is the median of the last half of the frames, in milliseconds. In brackets is what 95 in 100 stay below:
 
 | Scene | Followed light | Quick |
 | --- | --- | --- |
 | `dam-3d` | 22 (24) | 14 (15) |
-| `drop-3d` | 20 (22) | 12 (12) |
+| `drop-3d` | 19 (21) | 12 (12) |
 | `fountain-3d` | 24 (26) | 14 (15) |
-| `honey-3d` | 37 (48) | 23 (27) |
-| `oil-3d` | 29 (33) | 14 (16) |
-| `waves-3d` | 20 (22) | 10 (11) |
-| `column-3d` | 25 (33) | 15 (17) |
-| `hourglass-3d` | 25 (29) | 14 (16) |
+| `honey-3d` | 36 (41) | 23 (27) |
+| `oil-3d` | 28 (30) | 14 (16) |
+| `waves-3d` | 19 (20) | 10 (11) |
+| `column-3d` | 25 (26) | 15 (17) |
+| `hourglass-3d` | 25 (27) | 14 (16) |
 | `snowball-3d` | 28 (31) | 17 (18) |
-| `roller-3d` | 28 (34) | 20 (21) |
-| `sandpit-3d` | 24 (29) | 12 (13) |
-| `mud-3d` | 29 (38) | 18 (20) |
-| `stretch-3d` | 21 (24) | 11 (12) |
-| `bucket-3d` | 31 (33) | 13 (15) |
-| `smoke-3d` | 42 (46) | 34 (43) |
-| `campfire` | 67 (76) | 60 (64) |
+| `roller-3d` | 28 (31) | 20 (21) |
+| `sandpit-3d` | 22 (25) | 12 (13) |
+| `mud-3d` | 29 (31) | 18 (20) |
+| `stretch-3d` | 21 (26) | 11 (12) |
+| `bucket-3d` | 30 (33) | 13 (15) |
+| `smoke-3d` | 15 (21) | 7.4 (12) |
+| `campfire` | 21 (27) | 14 (20) |
 
-A frame here stands for a sixtieth of a second, however long it takes. In a window, time slows down when the frames get too long. Nearly all of the quick way is the simulation. Followed light adds 7 to 18 ms to it: finding the surfaces, the light, and making it clear.
+A frame here stands for a sixtieth of a second, however long it takes. In a window, time slows down when the frames get too long. Nearly all of the quick way is the simulation. Some frames of smoke and fire need a step more than others. In version 0.24.0 `smoke-3d` took 42 ms and `campfire` 67, or 34 and 60 the quick way. Followed light adds 7 to 18 ms to it: finding the surfaces, the light, and making it clear.
 
 ## Space in 3D
 

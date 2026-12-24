@@ -135,6 +135,8 @@ Random numbers on the GPU come from Threefry-2x32 with 20 rounds [21]. It turns 
 
 The simple version is written first and stays as the test reference. A replacement has to be faster at the same measured error on a discrete GPU, and must not be slower on an integrated one, or it becomes an option instead of the default.
 
+wgpu counts the rounds of every loop in a shader, to stop one that never ends. A driver can't write such a loop out by itself then, and arrays that the loop indexes stay in memory. `write_out_loops` in `ferron-gpu` does it in the source, for loops of up to 8 rounds, such as those over the axes. The results are the same but for rounding. It isn't done for every shader, because it only pays off for some: a step of smoke with 128 x 128 x 128 cells went from 11.4 to 7.2 ms on an RTX 4080, a pass of light in 3D became 1.1 to 2.3 times as fast in nearly all scenes, and heat 1.1 to 1.2 times. For sand, airflow, particles, sound and shallow water it changed nothing, and liquids took 5% longer.
+
 ## Methods
 
 ### Finding neighbours (`ferron-grid`)
@@ -407,7 +409,9 @@ No setting of the position-based version came close in both columns of the dam, 
 
 **Smoke and fire**, with `Smoke`:
 
-* **Method.** A grid with the speed of the air on the faces of its cells. The pressure comes from conjugate gradients, with a cycle through coarser grids to choose the direction, and starts from the pressure of the last step. Smoke, heat, fuel and burnt air move between cells in amounts [90, 91], so none of it appears or gets lost, and it never goes beyond the values around it. Faces can be partly closed, for smooth walls and moving bodies of any shape.
+* **Method.** A grid with the speed of the air on the faces of its cells. The pressure comes from conjugate gradients, with a cycle through coarser grids to choose the direction, and starts from the pressure of the last step. Smoke, heat, fuel and burnt air move between cells in amounts, so none of it appears or gets lost, and it never goes beyond the values around it. Faces can be partly closed, for smooth walls and moving bodies of any shape.
+* **Moving smoke.** It moves along one axis after the other. What goes through a face is right to the third order in space and time, within limits that let no new highs or lows appear [90]. The amount of air in a cell is only right again after all axes, so each pass also counts the air [91]. The order of the axes turns around every time, so that most of what the order does to the result cancels [191]. Air can go a whole cell along each axis in a round. Our first way moved smoke along all axes at once and in two stages, and needed 12 passes for each cell of the way in 3D. This one needs 3 and comes closer ([comparison](benchmarks.md#smoke-and-fire)).
+* **Long steps.** In 3D in the studio, the fastest air goes about two cells in a step, and most of it less than one. In our rough flow, a step of a cell at the typical speed was as exact as half of one, and a step of two cells was not. Viscosity and spreading set a limit, too, and `longest_time_step` gives it.
 * **Hot air.** With `thin`, hot air is as thin as it is at a constant pressure, and takes up more room while it gets hotter. Fires need that: air at 1200 °C takes up five times the room. Without it, heat only makes air rise, which is right for small differences.
 * **Fire.** Fuel is a gas that burns where it is hot enough and has air. It turns into heat, smoke and burnt air. Hot smoke glows its heat away with the fourth power of the temperature. How fast depends on the smoke in it with `smoke_glow`, for [light in 3D](#coupling-ferron-coupling). The heat that is left after a step is exact, so long steps don't cool it below its surroundings.
 * **What we changed.**
@@ -458,7 +462,7 @@ Results. `cargo test -p ferron-fluids -- --nocapture` and `make air-bench` print
 **What to know about smoke:**
 
 * **Forces are only from pressure.** `Smoke` doesn't count friction on bodies, and it moves speeds instead of momentum. In our tests air and body together were off by up to 9% of what they exchanged in 2D and 15% in 3D. Use `Air` when forces matter.
-* **It isn't fast yet.** 128 x 128 x 128 cells take 12 ms on an RTX 4080. By our count, a step reads and writes about 4 kB for each cell in 3D, mostly for the pressure, so numbers of 16 bits there are the first thing to try.
+* **The pressure takes the longest.** 128 x 128 x 128 cells take 7 ms for a step on an RTX 4080, and about a third of that is for the pressure. Numbers of 16 bits there are the first thing to try next.
 * **The pressure is never quite right.** After a sudden push, 4 rounds left up to 3% too much or too little air in the worst cell in 3D and 0.2% in 2D, and 8 rounds 0.03% and less. Steps that follow each other do better, because each starts from the pressure of the last.
 
 ### Materials (`ferron-materials`)
@@ -663,7 +667,7 @@ What we do differently from the papers:
 * **Shapes** are formulas, not triangles: balls, blocks and gems cut by planes, outlines turned around an axis, sheets, discs, a ball of tiles, and water with waves. A ray jumps along the waves by their slope and curvature.
 * **Surfaces on a grid.** `Shape::Level` is a surface that a caller describes with numbers on the nodes of a grid, such as those of [`ferron-grid`](#surfaces-from-particles-ferron-grid). Rays skip blocks of 8 cells along each side that the surface doesn't touch [186]. In a cell, the numbers along a ray follow a cubic curve, whose first zero is found exactly but for rounding [187]. Surfaces that go right through nodes aren't lost. The colours can be on the same grid, for something matte (`Matter::Painted`) or for something clear that colours the light on its way (`Matter::Stained`).
 * **Normals on a grid** come from differences over two cells [188]. They are smoother than the surface itself, which has a bend at each side of a cell. Rarely, light that turns by such a normal goes to the wrong side of the surface and never gets away from there. Other renderers bend the normal by as much as it takes [189]. Ours takes the normal of the surface itself in that place. Bumpy drops of water lost up to 1% of the light before.
-* **Only what a scene needs.** Shaders are compiled for what a scene has on grids: nothing, surfaces, or stained matter as well. A graphics card takes longer with code that it never runs: colours inside of glass made light in a pool without any take 1.5 times as long.
+* **Only what a scene needs.** Shaders are compiled for what a scene has on grids: nothing, surfaces, or stained matter as well. A graphics card takes longer with code that it never runs: colours inside of glass made light in a pool without any take 1.5 times as long, before short loops were [written out](#speed).
 * **Glowing gas.** Paths aim at flames, too, by how bright each part of them is. The method and its limits are in [Coupling](#coupling-ferron-coupling).
 * **For denoisers.** `volume::Guides` draws what a denoiser or an upscaler wants to know besides the light of a single pass: the colours, normal, roughness and depth of the first surface that isn't smooth, seen through glass and in mirrors, and how it moved on the picture since the frame before. It is a pass of its own, so it costs nothing until a program calls it. `volume::LiveFilm` makes the light that goes with them, for [ray reconstruction](#ray-reconstruction-ferron-denoise).
 * **Short pieces.** The first version blocked the graphics card for seconds and made its driver stop the program. A path could bounce back and forth forever at the joint of two pieces of the wine glass. Now every loop in a shader has a hard limit, and `volume::Pacer` cuts a pass into pieces, measures them, and keeps each one near a set time. A pass gives the same bytes however it is cut.
@@ -1018,8 +1022,8 @@ Each stage is finished, tested, benchmarked and usable in the studio before the 
 87. Zehnder, Narain and Thomaszewski 2018, An advection-reflection solver for detail-preserving fluid simulation, ACM TOG 37(4), 85.
 88. Nabizadeh, Wang, Ramamoorthi and Chern 2022, Covector fluids, [ACM TOG 41(4)](https://doi.org/10.1145/3528223.3530120).
 89. Sun et al. 2025, Leapfrog flow maps for real-time fluid simulation, [ACM TOG 44(4), 94](https://doi.org/10.1145/3731180).
-90. Koren 1993, A robust upwind discretization method for advection, diffusion and source terms, in Numerical Methods for Advection-Diffusion Problems, Vieweg, 117.
-91. Shu and Osher 1988, Efficient implementation of essentially non-oscillatory shock-capturing schemes, Journal of Computational Physics 77, 439.
+90. Leonard 1991, The ULTIMATE conservative difference scheme applied to unsteady one-dimensional advection, Computer Methods in Applied Mechanics and Engineering 88, 17.
+91. Skamarock 2006, Positive-definite and monotonic limiters for unrestricted-time-step transport schemes, Monthly Weather Review 134, 2241.
 92. McGrattan et al., Fire Dynamics Simulator technical reference guide, NIST Special Publication 1018.
 93. Taylor and Green 1937, Mechanism of the production of small eddies from large ones, Proceedings of the Royal Society A 158, 499.
 94. de Vahl Davis 1983, Natural convection of air in a square cavity: a bench mark numerical solution, International Journal for Numerical Methods in Fluids 3, 249.
@@ -1119,3 +1123,4 @@ Each stage is finished, tested, benchmarked and usable in the studio before the 
 188. Levoy 1988, Display of surfaces from volume data, IEEE Computer Graphics and Applications 8(3), 29.
 189. Keller et al. 2017, [The Iray light transport simulation and rendering system](https://arxiv.org/abs/1705.01263).
 190. Mallett and Yuksel 2019, [Spectral primary decomposition for rendering with sRGB reflectance](https://diglib.eg.org/items/bbffa865-e99c-4c1f-bd33-70102dc8af78/full), Eurographics Symposium on Rendering.
+191. Strang 1968, On the construction and comparison of difference schemes, SIAM Journal on Numerical Analysis 5, 506.
