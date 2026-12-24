@@ -6,7 +6,7 @@ use ferron_view::agx::AgxPresentPass;
 use ferron_view::spectrum::{LAMBDA_MAX_NM, LAMBDA_MIN_NM, cie_1931_xyz};
 use glam::{DVec3, Vec3};
 
-use super::scene::{Eye, Haze, Lamp, Matter, Scene, SceneError, Sky, Toward};
+use super::scene::{Eye, Gas, Haze, Lamp, Matter, Scene, SceneError, Sky, Toward};
 use super::shape::{Piece, Shape};
 use super::spectrum::{Spectrum, develop, planck_parts};
 use super::{drops, rough};
@@ -71,7 +71,7 @@ pub(super) struct SettingsRow {
     split: f32,
     jitter: [f32; 2],
     jittered: u32,
-    pad: u32,
+    aim_gas: u32,
 }
 
 /// `struct Thing` in `shaders/volume_scene.wgsl`.
@@ -156,7 +156,7 @@ pub enum Method {
     /// where they stop. This is simple and never wrong on average, so it is what the others are
     /// checked against. Bright patterns behind glass take it very long.
     Plain {
-        /// Whether to aim at lamps.
+        /// Whether to aim at lamps, and at gas that glows.
         aim: bool,
     },
     /// Paths from the lamps and from the eye.
@@ -297,16 +297,15 @@ struct Kernels {
     thin_crowds: Kernel,
     eyes: Kernel,
     reference: Kernel,
+    /// Rows, slices, and all of the gas.
+    sums: [Kernel; 3],
 }
 
 impl Kernels {
     fn new(gpu: &GpuContext, buffers: &Buffers) -> Self {
-        let shared = [
-            include_str!("../shaders/volume_scene.wgsl"),
-            RANDOM,
-            include_str!("../shaders/volume_matter.wgsl"),
-        ]
-        .concat();
+        let scene = include_str!("../shaders/volume_scene.wgsl");
+        let sums = [scene, include_str!("../shaders/volume_sums.wgsl")].concat();
+        let shared = [scene, RANDOM, include_str!("../shaders/volume_matter.wgsl")].concat();
         let joined = [&shared, include_str!("../shaders/volume_marks.wgsl")].concat();
         let light = [&joined, include_str!("../shaders/volume_light.wgsl")].concat();
         let thin = [&joined, include_str!("../shaders/volume_thin.wgsl")].concat();
@@ -317,13 +316,23 @@ impl Kernels {
             let group = gpu.bind_group(&pipeline, bound);
             Kernel { pipeline, group }
         };
-        Self {
-            light: kernel(&light, "light_paths", &buffers.for_light()),
-            count_crowds: kernel(&thin, "count_crowds", &buffers.for_counting()),
-            thin_crowds: kernel(&thin, "thin_crowds", &buffers.for_thinning()),
-            eyes: kernel(&eyes, "eye_paths", &buffers.for_eyes()),
-            reference: kernel(&reference, "reference", &buffers.for_reference()),
-        }
+        // The large ones take a driver seconds to compile, so do them side by side.
+        std::thread::scope(|scope| {
+            let light = scope.spawn(|| kernel(&light, "light_paths", &buffers.for_light()));
+            let eyes = scope.spawn(|| kernel(&eyes, "eye_paths", &buffers.for_eyes()));
+            Self {
+                reference: kernel(&reference, "reference", &buffers.for_reference()),
+                count_crowds: kernel(&thin, "count_crowds", &buffers.for_counting()),
+                thin_crowds: kernel(&thin, "thin_crowds", &buffers.for_thinning()),
+                sums: [
+                    kernel(&sums, "sum_rows", &buffers.for_rows()),
+                    kernel(&sums, "sum_slices", &buffers.for_slices()),
+                    kernel(&sums, "sum_all", &buffers.for_slices()),
+                ],
+                light: light.join().expect("a shader that compiles"),
+                eyes: eyes.join().expect("a shader that compiles"),
+            }
+        })
     }
 
     /// Use other buffers.
@@ -336,6 +345,10 @@ impl Kernels {
         bind(&mut self.thin_crowds, &buffers.for_thinning());
         bind(&mut self.eyes, &buffers.for_eyes());
         bind(&mut self.reference, &buffers.for_reference());
+        let [rows, slices, all] = &mut self.sums;
+        bind(rows, &buffers.for_rows());
+        bind(slices, &buffers.for_slices());
+        bind(all, &buffers.for_slices());
     }
 }
 
@@ -346,6 +359,8 @@ struct Buffers {
     crowds: wgpu::Buffer,
     /// The cells of gas, which belong to the caller. One empty cell until there are some.
     gas: wgpu::Buffer,
+    /// Where the light of the gas comes from, and how many pairs of numbers fit.
+    gas_sums: (wgpu::Buffer, u32),
     /// Pixels that fit in the next two.
     pixels: u32,
     film: wgpu::Buffer,
@@ -374,6 +389,7 @@ impl Buffers {
             tables: gpu.storage_buffer("volume-tables", 4 * (SHAPES + MOST_ROWS) as u32),
             crowds: gpu.storage_buffer("volume-crowds", CELLS),
             gas: gpu.storage_buffer("volume-no-gas", 4),
+            gas_sums: Self::gas_sums(gpu, 1),
             pixels,
             film,
             splats,
@@ -381,6 +397,10 @@ impl Buffers {
             marks,
             sort,
         }
+    }
+
+    fn gas_sums(gpu: &GpuContext, pairs: u32) -> (wgpu::Buffer, u32) {
+        (gpu.storage_buffer("volume-gas-sums", 2 * pairs), pairs)
     }
 
     fn film(gpu: &GpuContext, pixels: u32) -> [wgpu::Buffer; 2] {
@@ -427,7 +447,20 @@ impl Buffers {
         ]
     }
 
-    fn for_eyes(&self) -> [(u32, &wgpu::Buffer); 8] {
+    fn for_rows(&self) -> [(u32, &wgpu::Buffer); 4] {
+        [
+            (0, &self.settings),
+            (1, &self.scene),
+            (3, &self.gas_sums.0),
+            (7, &self.gas),
+        ]
+    }
+
+    fn for_slices(&self) -> [(u32, &wgpu::Buffer); 3] {
+        [(0, &self.settings), (1, &self.scene), (3, &self.gas_sums.0)]
+    }
+
+    fn for_eyes(&self) -> [(u32, &wgpu::Buffer); 9] {
         [
             (0, &self.settings),
             (1, &self.scene),
@@ -437,16 +470,18 @@ impl Buffers {
             (5, self.sort.order()),
             (6, &self.film),
             (7, &self.gas),
+            (8, &self.gas_sums.0),
         ]
     }
 
-    fn for_reference(&self) -> [(u32, &wgpu::Buffer); 5] {
+    fn for_reference(&self) -> [(u32, &wgpu::Buffer); 6] {
         [
             (0, &self.settings),
             (1, &self.scene),
             (2, &self.tables),
             (3, &self.film),
             (7, &self.gas),
+            (8, &self.gas_sums.0),
         ]
     }
 }
@@ -803,6 +838,34 @@ impl Tracer {
         if self.scene.has_drops {
             gpu.record_write(encoder, &self.buffers.tables, &drops::tables(waves.lengths));
         }
+        self.sum_gas(gpu, encoder, waves);
+    }
+
+    /// Find out which parts of the gas send how much light, to aim at the brightest ones.
+    fn sum_gas(&mut self, gpu: &GpuContext, encoder: &mut wgpu::CommandEncoder, waves: &Waves) {
+        let settings = self.settings_row(waves);
+        let Some((_, gas)) = self.scene.glowing().filter(|_| settings.aim_gas > 0) else {
+            return;
+        };
+        // The same as `blocks_of` in the shader.
+        let side = gas.cells.into_iter().max().unwrap_or(1).div_ceil(64);
+        let [x, y, z] = gas.cells.map(|cells| cells.div_ceil(side));
+        let pairs = 1 + z + y * z + x * y * z;
+        if pairs > self.buffers.gas_sums.1 {
+            self.buffers.gas_sums = Buffers::gas_sums(gpu, pairs);
+            self.kernels.bind(gpu, &self.buffers);
+        }
+        gpu.record_write(encoder, &self.buffers.settings, &[settings]);
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("volume-gas-sums"),
+            timestamp_writes: None,
+        });
+        let groups = [(y * z).div_ceil(64), z.div_ceil(64), 1];
+        for (kernel, groups) in self.kernels.sums.iter().zip(groups) {
+            pass.set_pipeline(&kernel.pipeline);
+            pass.set_bind_group(0, &kernel.group, &[]);
+            pass.dispatch_workgroups(groups, 1, 1);
+        }
     }
 
     /// The outlines of the shapes, and what doesn't depend on the scene.
@@ -1000,7 +1063,11 @@ impl Tracer {
             split: split_in(self.settings.seed, self.number()),
             jitter: self.jitter.unwrap_or_default(),
             jittered: u32::from(self.jitter.is_some()),
-            pad: 0,
+            aim_gas: match self.settings.method {
+                Method::Plain { aim: false } => 0,
+                _ if bent => 0,
+                _ => scene.glowing().map_or(0, |(thing, _)| thing + 1),
+            },
         }
     }
 }
@@ -1269,6 +1336,15 @@ impl Prepared {
                 lamp.row.guided = 0.6;
             }
         }
+    }
+
+    /// The gas that glows, if there is any, and its number.
+    fn glowing(&self) -> Option<(u32, &Gas)> {
+        let mut gases = (0_u32..).zip(&self.things);
+        gases.find_map(|(place, thing)| match &thing.source.matter {
+            Matter::Gas(gas) if gas.brightness > 0.0 && gas.white < 1.0 => Some((place, gas)),
+            _ => None,
+        })
     }
 
     /// Bits of the solids that a place is in.

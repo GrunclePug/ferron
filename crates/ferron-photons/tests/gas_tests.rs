@@ -304,6 +304,75 @@ fn every_way_gives_the_same_light_with_gas() {
     assert!(off.abs() < 0.01, "{off}");
 }
 
+/// A wall in the light of a small flame. Aiming at the flame changes no light on average, whether
+/// the gas is thin or thick, and has few cells or blocks of many. It gets rid of most of the noise,
+/// but not of that from light that scatters in the flame first.
+#[test]
+fn aiming_at_a_flame_only_takes_the_noise_away() {
+    const RUNS: u32 = 4;
+    let gpu = gpu();
+    let (mut scene, _) = hearth();
+    let eye = Eye::looking(Vec3::new(1.0, 1.4, 0.5), Vec3::new(1.0, 0.9, -1.2), 0.3);
+    scene.sky = Sky::Even(0.0);
+    scene.things.remove(3);
+    let flame = |at: Vec3| {
+        let far = at.x * at.x + at.z * at.z;
+        let heat = 6.0 * (1.0 - 12.0 * far).max(0.0) * (0.2 - at.y).max(0.0);
+        [heat.min(1.0) + 0.1, heat]
+    };
+    for (count, thickness, white, least) in [
+        ([12, 18, 12], 3.0, 0.0, 10.0),
+        ([40, 130, 40], 10.0, 0.2, 2.5),
+    ] {
+        let Matter::Gas(gas) = &mut scene.things[3].matter else {
+            panic!("the gas is the last thing");
+        };
+        (gas.cells, gas.thickness, gas.white) = (count, thickness, white);
+        gas.brightness = 100.0;
+        scene.things[3].place.y = 1.4;
+        let cells = cells(&gpu, count, flame);
+        let runs = |method, passes| {
+            let films: Vec<Vec<[f32; 3]>> = (0..RUNS)
+                .map(|seed| film(&gpu, &scene, eye, Some(&cells), [16, passes, seed], method))
+                .collect();
+            let light: Vec<f64> = films.iter().map(|film| mean(film)[1]).collect();
+            let whole = light.iter().sum::<f64>() / f64::from(RUNS);
+            let square: f64 = light.iter().map(|one| (one - whole) * (one - whole)).sum();
+            // How much a pixel changes from run to run.
+            let pixels = films[0].len();
+            let noise: f64 = (0..pixels)
+                .map(|pixel| {
+                    let all = films.iter().map(|film| f64::from(film[pixel][1]));
+                    let middle = all.clone().sum::<f64>() / f64::from(RUNS);
+                    all.map(|one| (one - middle) * (one - middle)).sum::<f64>()
+                })
+                .sum();
+            (
+                whole,
+                (square / f64::from(RUNS * (RUNS - 1))).sqrt() / whole,
+                (noise / (pixels as f64 * f64::from(RUNS - 1))).sqrt() / whole,
+            )
+        };
+        let chance = Method::Plain { aim: false };
+        let (right, right_spread, right_noise) = runs(chance, 256);
+        for (name, method) in [("aimed", PLAIN), ("all ways", ALL)] {
+            let (light, spread, noise) = runs(method, 64);
+            let off = light / right - 1.0;
+            let error = libm::hypot(right_spread, spread);
+            // The noise falls with the root of the number of passes.
+            let less = 2.0 * right_noise / noise;
+            println!(
+                "{count:?} {name}: {:+.2}% light, chance explains ±{:.2}%, noise 1/{less:.1}",
+                100.0 * off,
+                100.0 * error,
+            );
+            assert!(off.abs() < 3.0 * error, "{name}: {off}");
+            assert!(error < 0.1, "{name}: too noisy to tell");
+            assert!(less > least, "{name}: {less}");
+        }
+    }
+}
+
 /// Even gas that only scatters is the same as a cloud.
 #[test]
 fn even_smoke_is_a_cloud() {

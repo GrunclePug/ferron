@@ -235,7 +235,7 @@ fn follow(pixel: vec2<u32>, first: ptr<function, u32>) -> Light {
             *first = hit.thing;
         }
         let reach = min(hit.at, 2.0 * settings.farthest);
-        total += walk.light * gas_glow(medium, walk.place, walk.along, reach);
+        total += walk.light * gas_glow(medium, walk.place, walk.along, reach, aimed_before(walk, medium));
         if medium.scatter > 0.0 {
             let weight = weight_in_fog(medium, reach, step);
             if settings.lamps > 0u && weight > 0.0 {
@@ -247,61 +247,57 @@ fn follow(pixel: vec2<u32>, first: ptr<function, u32>) -> Light {
         walk.light *= exp(-medium.absorb * way.amount);
         walk.travelled += way.at;
         walk.unscattered *= exp(-medium.scatter * way.amount);
-        if way.at < reach {
-            let v = Vertex(
-                walk.place + way.at * walk.along, NOTHING, vec3(0.0), -walk.along,
-                Light(0.0), medium.scatter * way.density, medium.lean, walk.solids,
-            );
-            let sum = arrive(walk, v.scatter, false);
-            let meeting = meeting_at(walk, true);
-            if !go_on(&walk, v, sum) {
+        let in_fog = way.at < reach;
+        var v = Vertex(
+            walk.place + way.at * walk.along, NOTHING, vec3(0.0), -walk.along,
+            Light(0.0), medium.scatter * way.density, medium.lean, walk.solids,
+        );
+        if !in_fog {
+            if hit.thing == NOTHING {
+                return total + walk.light * distant_light(walk);
+            }
+            walk.place += reach * walk.along;
+            let thing = hit.thing;
+            let matter = scene.things[thing].matter;
+            let facing = dot(hit.normal, walk.along);
+            if matter == LAMP {
+                // `weigh_hit` needs the place before.
+                let lamp = scene.things[thing].lamp;
+                let glow = glow_of(lamp, -facing);
+                if largest(glow) > 0.0 {
+                    walk.place -= walk.travelled * walk.along;
+                    total += walk.light * glow * weigh_hit(walk, lamp, -facing);
+                }
                 return total;
             }
-            walk.meeting = meeting;
-            continue;
-        }
-        if hit.thing == NOTHING {
-            return total + walk.light * distant_light(walk);
-        }
-        walk.place += reach * walk.along;
-        let thing = hit.thing;
-        let matter = scene.things[thing].matter;
-        let facing = dot(hit.normal, walk.along);
-        if matter == LAMP {
-            // `weigh_hit` needs the place before.
-            let lamp = scene.things[thing].lamp;
-            let glow = glow_of(lamp, -facing);
-            if largest(glow) > 0.0 {
-                walk.place -= walk.travelled * walk.along;
-                total += walk.light * glow * weigh_hit(walk, lamp, -facing);
+            if matter == GLASS || matter == CLOUD {
+                let after = walk.solids ^ (1u << thing);
+                if all(medium_in(after).index == medium.index) {
+                    walk.solids = after;
+                    walk.last = thing;
+                    continue;
+                }
             }
-            return total;
-        }
-        if matter == GLASS || matter == CLOUD {
-            let after = walk.solids ^ (1u << thing);
-            if all(medium_in(after).index == medium.index) {
-                walk.solids = after;
-                walk.last = thing;
+            if is_smooth(thing) {
+                if !cross_smooth(&walk, hit, true) {
+                    return total;
+                }
                 continue;
             }
+            v = Vertex(
+                walk.place, thing, select(hit.normal, -hit.normal, facing > 0.0), -walk.along,
+                colour_at(thing, walk.place), 0.0, 0.0, walk.solids,
+            );
         }
-        if is_smooth(thing) {
-            if !cross_smooth(&walk, hit, true) {
-                return total;
-            }
-            continue;
-        }
-        let v = Vertex(
-            walk.place, thing, select(hit.normal, -hit.normal, facing > 0.0), -walk.along,
-            colour_at(thing, walk.place), 0.0, 0.0, walk.solids,
-        );
         let sum = arrive(walk, lean_of(v, v.back), is_sharp(v));
-        var lamp = 0u;
-        if settings.lamps > 0u {
-            lamp = pick_lamp();
-            total += collect(v, walk.light, sum, meeting_at(walk, false), walk.bounces + 1u, lamp);
+        let meeting = meeting_at(walk, in_fog);
+        // Fog has done this for the whole piece in `collect_fog`.
+        if settings.lamps > 0u && !in_fog {
+            total += collect(v, walk.light, sum, meeting, walk.bounces + 1u, pick_lamp());
         }
-        let meeting = meeting_at(walk, false);
+        if settings.aim_gas != 0u && walk.bounces + 1u < settings.bounces {
+            total += walk.light * aim_at_gas(v);
+        }
         if !go_on(&walk, v, sum) {
             return total;
         }

@@ -617,6 +617,78 @@ fn aim_at_lamp(place: vec3<f32>, lamp: u32) -> Aim {
     );
 }
 
+// The first of these sums that is larger than a part of the last one.
+fn find_sum(first: u32, count: u32, chance: f32) -> u32 {
+    let wanted = chance * gas_sums[first + count - 1u].x;
+    var low = 0u;
+    var high = count - 1u;
+    while low < high {
+        let middle = (low + high) / 2u;
+        if gas_sums[first + middle].x > wanted {
+            high = middle;
+        } else {
+            low = middle + 1u;
+        }
+    }
+    return low;
+}
+
+// Aiming at glowing gas from a place where a path stops.
+//
+// A path that hits the gas counts all of its light along the ray, which is good from close by or
+// if the gas is large. Aiming at a place in it, chosen by how bright it is there, is good from far
+// away. Both count by the balance of their densities, piece by piece of the ray (Simon et al.
+// 2017). One is a density of directions `a` and the other one of places `p`, so it takes a length
+// `l` to compare them: `a` against `p r² l`. Any length is right on average. This one is the side
+// of a cube that would hold all the light if it were as bright as most of the gas.
+fn aim_at_gas(v: Vertex) -> Light {
+    let gas = settings.aim_gas - 1u;
+    if gas_sums[0].x <= 0.0 {
+        return Light(0.0);
+    }
+    let blocks = blocks_of(gas);
+    let chance = random();
+    let z = find_sum(1u, blocks.count.z, chance.x);
+    let y = find_sum(row_of(blocks, 0u, z), blocks.count.y, chance.y);
+    let within = vec4(random(), random());
+    let x = find_sum(block_of(blocks, vec3(0u, y, z)), blocks.count.x, within.w);
+    let thing = scene.things[gas];
+    let count = vec3<f32>(vec3(thing.cells_x, thing.cells_y, thing.cells_z));
+    let block = vec3(x, y, z);
+    let corners = corners_of(gas, blocks, block);
+    let cell = corners.low + within.xyz * corners.size - settings.shift;
+    let place = thing.place + turned(thing.turn, (2.0 * cell / count - 1.0) * thing.size.xyz);
+    let apart = place - v.place;
+    let square = dot(apart, apart);
+    let distance = sqrt(square);
+    let along = apart / distance;
+    let turn = lobe(v, along);
+    if distance <= 0.0 || largest(turn.light) <= 0.0 {
+        return Light(0.0);
+    }
+    let there = gas_in(enter_cells(gas, place, along));
+    let glow = thing.absorb * there.x * black_body(gas, there.y);
+    if largest(glow) <= 0.0 {
+        return Light(0.0);
+    }
+    let gap = between(v.place, along, distance, v.solids, v.thing);
+    if gap.unscattered <= 0.0 || medium_in(gap.solids).gas != gas {
+        return Light(0.0);
+    }
+    let cosine = select(lean_of(v, along), 1.0, v.thing == NOTHING);
+    let length = gas_sums[0].y;
+    let density = block_density(gas, blocks, block);
+    return turn.light * glow * gap.light * (cosine * length / (turn.ahead + density * square * length));
+}
+
+// How else a path could have found the gas ahead of it.
+fn aimed_before(walk: Walk, medium: Medium) -> Turned {
+    if settings.aim_gas == 0u || !walk.open || medium.gas == NOTHING || gas_sums[0].x <= 0.0 {
+        return Turned(0.0, 0.0, 0.0);
+    }
+    return Turned(walk.ahead, walk.travelled, random().x);
+}
+
 // Even point on a sheet or a disc.
 fn on_flat(thing: u32, chance: vec2<f32>) -> vec3<f32> {
     let size = scene.things[thing].size;
