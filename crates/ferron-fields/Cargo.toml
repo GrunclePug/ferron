@@ -1,0 +1,19 @@
+[package]
+name = "ferron-fields"
+description = "Heat, sound, water waves and electromagnetism on grids, in 2D and 3D on the GPU"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bytemuck.workspace = true
+ferron-core.workspace = true
+ferron-gpu.workspace = true
+libm.workspace = true
+thiserror.workspace = true
+wgpu.workspace = true
