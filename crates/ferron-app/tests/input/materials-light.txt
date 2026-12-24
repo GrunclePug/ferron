@@ -1,0 +1,29 @@
+# From light as it comes to ray reconstruction and back. The switches are near the end of the panel.
+2 cursor 480 250
+3 scroll -40
+12 dump
+13 cursor 350 92
+14 press left
+15 release left
+16 dump
+17 cursor 350 119
+18 press left
+19 release left
+19 dump
+
+# Pull at the jelly, turn the camera, then hold everything still.
+20 cursor 230 170
+21 press right
+22 cursor 230 200
+24 dump
+25 release right
+26 press left
+27 cursor 200 190
+28 release left
+28 dump
+29 key Space
+32 dump
+
+# Another start is another film, and it goes on.
+33 key KeyN
+34 key Space

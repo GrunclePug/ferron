@@ -335,7 +335,8 @@ fn cases() -> Vec<Case> {
         cases.push(Case {
             name: format!("liquid-{scene}"),
             args: format!(
-                "liquids view --scene {scene} --count {count} --width 640 --height 400 --frames {frames}"
+                "liquids view --scene {scene} --count {count} --quick --width 640 --height 400 \
+                 --frames {frames}"
             ),
             studio: true,
             script: Some("1 key KeyH\n".to_owned()),
@@ -363,7 +364,7 @@ fn cases() -> Vec<Case> {
         cases.push(Case {
             name: format!("material-{scene}"),
             args: format!(
-                "materials view --scene {scene} --count {count} --speed 4 --width 640 \
+                "materials view --scene {scene} --count {count} --speed 4 --quick --width 640 \
                  --height 400 --frames {frames}"
             ),
             studio: true,
@@ -423,8 +424,8 @@ fn cases() -> Vec<Case> {
             script: Some("1 key KeyH\n".to_owned()),
         });
     }
-    // The same with ray reconstruction: waves, a camera that turns, something at rest, and smoke
-    // and fire that move. One of them stops on the way.
+    // The same with ray reconstruction: waves, a camera that turns, something at rest, and smoke,
+    // fire, liquids and materials that move. Some of them stop on the way.
     for (name, view, frames, script) in [
         ("pool", "light view --scene pool", 12, "2 key Space\n"),
         ("metals", "light view --scene metals", 12, TURNING),
@@ -446,6 +447,20 @@ fn cases() -> Vec<Case> {
             "air view --scene campfire --cells 32 --speed 8",
             7,
             "",
+        ),
+        ("dam", "liquids view --scene dam-3d --count 8000", 16, ""),
+        ("oil", "liquids view --scene oil-3d --count 8000", 12, ""),
+        (
+            "bucket",
+            "materials view --scene bucket-3d --count 12000 --speed 4",
+            12,
+            "",
+        ),
+        (
+            "stretch",
+            "materials view --scene stretch-3d --count 10000 --speed 4",
+            12,
+            "10 key Space\n",
         ),
     ] {
         cases.push(Case {

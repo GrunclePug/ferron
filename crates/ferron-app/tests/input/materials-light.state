@@ -1,0 +1,126 @@
+frames: 12
+size: 640x400
+mode: Stretched Jelly [stretch-3d]
+show_ui: true
+show_inspector: true
+materials: Choices { count: 3000, seed: 1, gravity: 9.81, materials: [Material { density: 1000.0, law: Elastic { stiffness: 150000.0, squeeze: 0.35, breaks_at: 1.5 } }, Material { density: 1000.0, law: Elastic { stiffness: 300000.0, squeeze: 0.35, breaks_at: inf } }], pointer: Cut, speed: 1.0, by_speed: false }
+progress: Progress { time: 0.18188703, acts: 0, began: 0.0 }
+grains: 2979
+obstacle: [-0.4800, 0.7500, 0.0000] [0.7071, 0.0000, 0.0000, 0.7071]
+obstacle: [0.4800, 0.7500, 0.0000] [0.7071, 0.0000, 0.0000, 0.7071]
+quick: false, raw: false
+Followed: 320 x 200
+Made clear: 640 x 400
+Passes: 0
+camera: Orbit { target: Vec3(0.0, 0.62, 0.0), distance: 3.8, azimuth: 0.3, elevation: 0.15, fov: 0.6 }
+steps: 103
+paused: false
+egui: shapes=76 textures_set=3
+frames: 16
+size: 640x400
+mode: Stretched Jelly [stretch-3d]
+show_ui: true
+show_inspector: true
+materials: Choices { count: 3000, seed: 1, gravity: 9.81, materials: [Material { density: 1000.0, law: Elastic { stiffness: 150000.0, squeeze: 0.35, breaks_at: 1.5 } }, Material { density: 1000.0, law: Elastic { stiffness: 300000.0, squeeze: 0.35, breaks_at: inf } }], pointer: Cut, speed: 1.0, by_speed: false }
+progress: Progress { time: 0.24899098, acts: 0, began: 0.0 }
+grains: 2979
+obstacle: [-0.4800, 0.7500, 0.0000] [0.7071, 0.0000, 0.0000, 0.7071]
+obstacle: [0.4800, 0.7500, 0.0000] [0.7071, 0.0000, 0.0000, 0.7071]
+quick: false, raw: true
+Followed: 320 x 200
+Passes: 8
+camera: Orbit { target: Vec3(0.0, 0.62, 0.0), distance: 3.8, azimuth: 0.3, elevation: 0.15, fov: 0.6 }
+steps: 141
+paused: false
+egui: shapes=74 textures_set=3
+frames: 19
+size: 640x400
+mode: Stretched Jelly [stretch-3d]
+show_ui: true
+show_inspector: true
+materials: Choices { count: 3000, seed: 1, gravity: 9.81, materials: [Material { density: 1000.0, law: Elastic { stiffness: 150000.0, squeeze: 0.35, breaks_at: 1.5 } }, Material { density: 1000.0, law: Elastic { stiffness: 300000.0, squeeze: 0.35, breaks_at: inf } }], pointer: Cut, speed: 1.0, by_speed: false }
+progress: Progress { time: 0.29843602, acts: 0, began: 0.0 }
+grains: 2979
+obstacle: [-0.4800, 0.7500, 0.0000] [0.7071, 0.0000, 0.0000, 0.7071]
+obstacle: [0.4800, 0.7500, 0.0000] [0.7071, 0.0000, 0.0000, 0.7071]
+quick: false, raw: false
+Followed: 320 x 200
+Made clear: 640 x 400
+Passes: 0
+camera: Orbit { target: Vec3(0.0, 0.62, 0.0), distance: 3.8, azimuth: 0.3, elevation: 0.15, fov: 0.6 }
+steps: 169
+paused: false
+egui: shapes=74 textures_set=3
+frames: 24
+size: 640x400
+mode: Stretched Jelly [stretch-3d]
+show_ui: true
+show_inspector: true
+materials: Choices { count: 3000, seed: 1, gravity: 9.81, materials: [Material { density: 1000.0, law: Elastic { stiffness: 150000.0, squeeze: 0.35, breaks_at: 1.5 } }, Material { density: 1000.0, law: Elastic { stiffness: 300000.0, squeeze: 0.35, breaks_at: inf } }], pointer: Cut, speed: 1.0, by_speed: false }
+progress: Progress { time: 0.38319895, acts: 0, began: 0.0 }
+grains: 2979
+obstacle: [-0.4800, 0.7500, 0.0000] [0.7071, 0.0000, 0.0000, 0.7071]
+obstacle: [0.4800, 0.7500, 0.0000] [0.7071, 0.0000, 0.0000, 0.7071]
+hand: 230.0 200.0
+quick: false, raw: false
+Followed: 320 x 200
+Made clear: 640 x 400
+Passes: 0
+camera: Orbit { target: Vec3(0.0, 0.62, 0.0), distance: 3.8, azimuth: 0.3, elevation: 0.15, fov: 0.6 }
+steps: 217
+paused: false
+egui: shapes=75 textures_set=3
+frames: 28
+size: 640x400
+mode: Stretched Jelly [stretch-3d]
+show_ui: true
+show_inspector: true
+materials: Choices { count: 3000, seed: 1, gravity: 9.81, materials: [Material { density: 1000.0, law: Elastic { stiffness: 150000.0, squeeze: 0.35, breaks_at: 1.5 } }, Material { density: 1000.0, law: Elastic { stiffness: 300000.0, squeeze: 0.35, breaks_at: inf } }], pointer: Cut, speed: 1.0, by_speed: false }
+progress: Progress { time: 0.44853702, acts: 1, began: 0.41498503 }
+grains: 2979
+obstacle: [-0.4801, 0.7500, 0.0000] [0.7071, 0.0000, 0.0000, 0.7071]
+obstacle: [0.4801, 0.7500, 0.0000] [0.7071, 0.0000, 0.0000, 0.7071]
+quick: false, raw: false
+Followed: 320 x 200
+Made clear: 640 x 400
+Passes: 0
+camera: Orbit { target: Vec3(0.0, 0.62, 0.0), distance: 3.8, azimuth: 0.48000002, elevation: 0.09, fov: 0.6 }
+steps: 254
+paused: false
+egui: shapes=74 textures_set=3
+frames: 32
+size: 640x400
+mode: Stretched Jelly [stretch-3d]
+show_ui: true
+show_inspector: true
+materials: Choices { count: 3000, seed: 1, gravity: 9.81, materials: [Material { density: 1000.0, law: Elastic { stiffness: 150000.0, squeeze: 0.35, breaks_at: 1.5 } }, Material { density: 1000.0, law: Elastic { stiffness: 300000.0, squeeze: 0.35, breaks_at: inf } }], pointer: Cut, speed: 1.0, by_speed: false }
+progress: Progress { time: 0.44853702, acts: 1, began: 0.41498503 }
+grains: 2979
+obstacle: [-0.4801, 0.7500, 0.0000] [0.7071, 0.0000, 0.0000, 0.7071]
+obstacle: [0.4801, 0.7500, 0.0000] [0.7071, 0.0000, 0.0000, 0.7071]
+quick: false, raw: false
+Followed: 640 x 400
+Made clear: 640 x 400
+Passes: 0
+camera: Orbit { target: Vec3(0.0, 0.62, 0.0), distance: 3.8, azimuth: 0.48000002, elevation: 0.09, fov: 0.6 }
+steps: 254
+paused: true
+egui: shapes=74 textures_set=3
+frames: 38
+size: 640x400
+mode: Stretched Jelly [stretch-3d]
+show_ui: true
+show_inspector: true
+materials: Choices { count: 3000, seed: 2, gravity: 9.81, materials: [Material { density: 1000.0, law: Elastic { stiffness: 150000.0, squeeze: 0.35, breaks_at: 1.5 } }, Material { density: 1000.0, law: Elastic { stiffness: 300000.0, squeeze: 0.35, breaks_at: inf } }], pointer: Cut, speed: 1.0, by_speed: false }
+progress: Progress { time: 0.082996994, acts: 0, began: 0.0 }
+grains: 2984
+obstacle: [-0.4800, 0.7500, 0.0000] [0.7071, 0.0000, 0.0000, 0.7071]
+obstacle: [0.4800, 0.7500, 0.0000] [0.7071, 0.0000, 0.0000, 0.7071]
+quick: false, raw: false
+Followed: 320 x 200
+Made clear: 640 x 400
+Passes: 0
+camera: Orbit { target: Vec3(0.0, 0.62, 0.0), distance: 3.8, azimuth: 0.48000002, elevation: 0.09, fov: 0.6 }
+steps: 47
+paused: false
+egui: shapes=85 textures_set=3
