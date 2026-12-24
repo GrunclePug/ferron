@@ -335,7 +335,8 @@ impl<D: Dim> Start<D> {
         self.positions.is_empty()
     }
 
-    /// Fill the part of a piece's box that is `inside` with particles.
+    /// Fill the part of a piece's box that is `inside` with particles. None of them is outside of
+    /// the box, even if its size isn't a multiple of their spacing.
     pub fn fill(&mut self, piece: &Piece<D>, rng: &mut Rng, inside: impl Fn(D::Vec) -> bool) {
         let counts: [u32; 3] = std::array::from_fn(|axis| {
             if axis < D::AXES {
@@ -352,7 +353,10 @@ impl<D: Dim> Start<D> {
                     let at = [x, y, z];
                     let place = D::vec(|axis| {
                         let off = 0.5 + piece.jitter * (rng.next_f32() - 0.5);
-                        piece.lower[axis] + (at[axis] as f32 + off) * piece.spacing
+                        let place = piece.lower[axis] + (at[axis] as f32 + off) * piece.spacing;
+                        // The last layer can stick out.
+                        let out = (place - piece.upper[axis]).max(0.0);
+                        place.min(piece.upper[axis]) - out
                     });
                     if inside(place) {
                         self.positions.push(place);
@@ -399,5 +403,33 @@ impl<D: Dim> Start<D> {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ferron_core::D3;
+
+    use super::*;
+
+    #[test]
+    fn a_piece_keeps_its_particles_inside() {
+        for spacing in [0.09, 0.1, 0.11, 0.13, 0.17, 0.3, 0.6] {
+            let piece = Piece::<D3> {
+                material: 0,
+                lower: [-0.5, 0.0, 2.0].into(),
+                upper: [0.5, 0.4, 2.7].into(),
+                spacing,
+                velocity: [0.0; 3].into(),
+                jitter: 1.0,
+            };
+            let mut start = Start::default();
+            start.fill(&piece, &mut Rng::new(1, 0), |_| true);
+            assert!(!start.is_empty());
+            for place in &start.positions {
+                let fits = place.cmpge(piece.lower).all() && place.cmple(piece.upper).all();
+                assert!(fits, "{place} with {spacing}");
+            }
+        }
     }
 }

@@ -277,8 +277,9 @@ impl<D: Dim> Stage<D> {
         now: &Choices,
     ) -> Result<Self> {
         let plan = (preset.plan)();
-        let (start, colours, spacing) = fill(&plan, now.count, now.seed);
+        let (mut start, colours, spacing) = fill(&plan, now.count, now.seed);
         let settings = settings(&plan, now, spacing);
+        pack(&mut start, &settings);
         let mut drawn = vec![];
         let mut add = |part: Part, on| {
             let shape = solids::Shape::new(gpu, &part.mesh);
@@ -309,6 +310,14 @@ impl<D: Dim> Stage<D> {
             drawn,
             spacing,
         })
+    }
+}
+
+/// Move grains into the box that are beside it, because its cells are a hair too small for it.
+fn pack<D: Dim>(start: &mut Start<D>, settings: &MatterSettings<D>) {
+    let (lower, upper) = (settings.lower, settings.upper());
+    for place in &mut start.positions {
+        *place = D::vec(|axis| place[axis].clamp(lower[axis], upper[axis]));
     }
 }
 
@@ -880,7 +889,8 @@ mod tests {
     /// About as many grains as asked for, in a box that the materials accept.
     fn check<D: Dim>() {
         for (i, scene) in scenes::<D>().iter().enumerate() {
-            for count in [1000, 30_000] {
+            let few = (0..12).map(|i| 1000 + 370 * i);
+            for count in few.chain([30_000]) {
                 let now = World::<D>::choices(
                     MaterialSetup {
                         scene: Some(scene.slug),
@@ -890,13 +900,19 @@ mod tests {
                     i,
                 );
                 let plan = (preset::<D>(i).plan)();
-                let (start, colours, spacing) = fill(&plan, now.count, now.seed);
+                let (mut start, colours, spacing) = fill(&plan, now.count, now.seed);
                 let got = start.len() as f32 / count as f32;
                 assert_eq!(colours.len(), start.len());
                 let limit = if count > 10_000 { 0.08 } else { 0.35 };
                 assert!((got - 1.0).abs() < limit, "{} {count}: {got}", scene.slug);
                 let settings = settings(&plan, &now, spacing);
                 settings.check().expect("settings that make sense");
+                let before = start.positions.clone();
+                pack(&mut start, &settings);
+                for (old, new) in before.iter().zip(&start.positions) {
+                    let way = wide::<D>(*old).distance(wide::<D>(*new));
+                    assert!(way < 1e-3 * settings.cell, "{} {count}: {way}", scene.slug);
+                }
                 // All of it is in the box, and none of it in something solid.
                 let (lower, upper) = (settings.lower, settings.upper());
                 let things = plan.things.iter();
