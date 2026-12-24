@@ -57,8 +57,8 @@ struct Sink {
     resistance: f64,
     /// The unit of power: in the plane it is for each metre of depth.
     unit: &'static str,
-    /// The power that the user chose, for each volume of the chip.
-    power: fn(&Choices) -> f32,
+    /// The volume of the chip on the grid.
+    chip: f32,
 }
 
 /// Straight fins on a plate, for each unit of depth.
@@ -126,16 +126,11 @@ pub fn slice(gpu: &GpuContext, now: &Choices) -> Result<Box<dyn Stage>> {
     let spread = part / (taken * 2.0 * chip);
     // On top of that is what it takes to get through the chip and into the plate.
     let through = (0.5 * 0.003 / silicon + plate_thick / 3.0 / copper) / (2.0 * chip);
-    sink(gpu, map, now, spread + through, "W/m", slice_power)
-}
-
-/// The chip is 24 by 3 millimetres.
-fn slice_power(now: &Choices) -> f32 {
-    now.knobs[0] / (0.024 * 0.003)
+    sink(gpu, map, now, spread + through, "W/m")
 }
 
 /// The size of the box around a cooler, in metres.
-pub const COOLER: [f32; 3] = [0.09, 0.055, 0.076];
+pub const COOLER: [f32; 3] = [0.09, 0.056, 0.078];
 
 pub fn cooler(gpu: &GpuContext, now: &Choices) -> Result<Box<dyn Stage>> {
     let [wide, high, deep] = COOLER;
@@ -151,16 +146,17 @@ pub fn cooler(gpu: &GpuContext, now: &Choices) -> Result<Box<dyn Stage>> {
             upper: middle + Vec3::new(0.5 * x2, y + y2, 0.5 * z2),
         }
     };
-    // With 15 fins, everything is as wide as whole cells.
+    // With 15 fins, everything begins and ends at an even number of millimetres.
     let [side, thick, long] = [0.058, 0.002, 0.03];
-    map.fill(BOARD, &block(0.002, [0.08, 0.002, 0.068]));
-    map.fill(CHIP, &block(0.004, [0.016, 0.002, 0.016]));
-    map.fill(COPPER, &block(0.006, [side, 0.005, side]));
+    let [chip, plate] = [0.018, 0.006];
+    map.fill(BOARD, &block(0.002, [0.082, 0.002, 0.07]));
+    map.fill(CHIP, &block(0.004, [chip, 0.002, chip]));
+    map.fill(COPPER, &block(0.006, [side, plate, side]));
     let count = now.knobs[2] as u32;
     for i in 0..count {
         let x = middle.x + (side - thick) * (i as f32 / (count - 1) as f32 - 0.5);
         let half = 0.5 * Vec3::new(thick, 0.0, side);
-        let at = Vec3::new(x, 0.011, middle.z);
+        let at = Vec3::new(x, 0.006 + plate, middle.z);
         map.fill(
             ALUMINIUM,
             &Shape::Block {
@@ -174,8 +170,7 @@ pub fn cooler(gpu: &GpuContext, now: &Choices) -> Result<Box<dyn Stage>> {
         thick: thick.into(),
         long: long.into(),
         // The same as in the plane, but with four sides.
-        bare: f64::from(side - count as f32 * thick + 4.0 * 0.005 + side)
-            - 0.016 * 0.016 / f64::from(side),
+        bare: f64::from(side - count as f32 * thick + 4.0 * plate + side - chip * chip / side),
         conductivity: 237.0,
         transfer: now.knobs[1].into(),
     };
@@ -199,21 +194,32 @@ pub fn cooler(gpu: &GpuContext, now: &Choices) -> Result<Box<dyn Stage>> {
     // How heat spreads in the plate from a small chip is as Lee, Song, Au and Moran (1995) have it,
     // for a round chip and a round plate with the same areas.
     let root = std::f64::consts::PI.sqrt();
-    let (chip, plate) = (0.016 / root, f64::from(side) / root);
-    let sink = fins.resistance() / f64::from(side);
-    let (part, thick, copper) = (chip / plate, 0.005 / plate, 401.0);
+    let copper = 401.0;
+    let [side, chip, plate] = [side, chip, plate].map(f64::from);
+    let sink = fins.resistance() / side;
+    let (part, thick, wide) = (chip / side, plate * root / side, side / root);
     let fade = std::f64::consts::PI + 1.0 / (root * part);
-    let cooled = fade * std::f64::consts::PI * copper * plate * sink;
+    let cooled = fade * std::f64::consts::PI * copper * wide * sink;
     let tanh = libm::tanh(fade * thick);
     let shape = (tanh + cooled) / (1.0 + cooled * tanh);
-    let spread = (part * thick + (1.0 - part) * shape) / (root * copper * chip * root);
-    let known = sink + spread + 0.5 * 0.002 / (148.0 * 0.016 * 0.016);
-    self::sink(gpu, map, now, known, "W", cooler_power)
+    let spread = (part * thick + (1.0 - part) * shape) / (root * copper * chip);
+    let known = sink + spread + 0.5 * 0.002 / (148.0 * chip * chip);
+    self::sink(gpu, map, now, known, "W")
 }
 
-/// The chip is 16 by 16 by 2 millimetres.
-fn cooler_power(now: &Choices) -> f32 {
-    now.knobs[0] / (0.016 * 0.016 * 0.002)
+/// How much of the space the chip fills. A grid with wide cells doesn't get it quite right.
+fn chip_volume<D: Dim>(map: &Map<D>) -> f32 {
+    let parts = map.cells().iter().map(|cell| {
+        let kinds = [*cell, cell >> 8].map(|material| material as u8 % HIDDEN);
+        let mut second = (cell >> 16 & 0xff) as f32 / 255.0;
+        if kinds.contains(&0) {
+            // Next to air, cells are one or the other.
+            second = second.round();
+        }
+        let part = |i: usize, share: f32| if kinds[i] == CHIP { share } else { 0.0 };
+        part(0, 1.0 - second) + part(1, second)
+    });
+    parts.sum::<f32>() * libm::powf(map.spacing(), D::AXES as f32)
 }
 
 fn sink<D: super::grid::Space>(
@@ -222,11 +228,11 @@ fn sink<D: super::grid::Space>(
     now: &Choices,
     resistance: f64,
     unit: &'static str,
-    power: fn(&Choices) -> f32,
 ) -> Result<Box<dyn Stage>> {
     let flat = D::AXES == 2;
     let brush = 0.02 * map.upper()[0];
-    let mut settings = HeatSettings::new(materials(power(now), now.knobs[1]), 0.1);
+    let chip = chip_volume(&map);
+    let mut settings = HeatSettings::new(materials(now.knobs[0] / chip, now.knobs[1]), 0.1);
     settings.temperature = ROOM;
     let heat = Heat::new(gpu, settings, map)?;
     Ok(Grid::stage(
@@ -240,7 +246,7 @@ fn sink<D: super::grid::Space>(
             plan: Box::new(Sink {
                 resistance,
                 unit,
-                power,
+                chip,
             }),
             style: Style {
                 // In space things that are as cold as the room should still show.
@@ -276,7 +282,7 @@ impl<D: Dim> Plan<D> for Sink {
     fn tune(&mut self, _gpu: &GpuContext, field: &mut Field<D>, now: &Choices) -> Result<()> {
         if let Field::Heat(heat) = field {
             let mut settings = heat.settings().clone();
-            settings.substances = materials((self.power)(now), now.knobs[1]);
+            settings.substances = materials(now.knobs[0] / self.chip, now.knobs[1]);
             if settings != *heat.settings() {
                 heat.set_settings(settings)?;
             }
