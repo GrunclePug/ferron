@@ -1,0 +1,96 @@
+frames: 10
+size: 640x400
+mode: Light through Slits [slits-2d]
+show_ui: true
+show_inspector: true
+fields: Choices { seed: 1, cells: 160, knobs: [4.0, 1.0, 1.0, 0.0], pick: 2, speed: 1.0, bright: 1.0, mean: false, sheet: 0.0, tool: 0 }
+steps: 4
+time: 0.28142720460891724
+strokes: 0
+camera: Flat { centre: Vec2(16.0, 9.0), height: 16.8 }
+paused: false
+egui: shapes=106 textures_set=5
+frames: 16
+size: 640x400
+mode: Light through Slits [slits-2d]
+show_ui: true
+show_inspector: true
+fields: Choices { seed: 1, cells: 160, knobs: [5.4, 1.0, 1.0, 0.0], pick: 2, speed: 1.0, bright: 1.0, mean: false, sheet: 0.0, tool: 0 }
+steps: 4
+time: 0.28142720460891724
+strokes: 0
+camera: Flat { centre: Vec2(16.0, 9.0), height: 16.8 }
+paused: false
+egui: shapes=106 textures_set=7
+frames: 22
+size: 640x400
+mode: Light through Slits [slits-2d]
+show_ui: true
+show_inspector: true
+fields: Choices { seed: 1, cells: 160, knobs: [5.4, 1.0, 1.0, 0.0], pick: 2, speed: 1.0, bright: 1.0, mean: false, sheet: 0.0, tool: 0 }
+steps: 12
+time: 0.8442816138267517
+strokes: 3
+camera: Flat { centre: Vec2(16.0, 9.0), height: 16.8 }
+paused: false
+egui: shapes=106 textures_set=7
+frames: 51
+size: 640x400
+mode: Light through Slits [slits-2d]
+show_ui: true
+show_inspector: true
+fields: Choices { seed: 1, cells: 160, knobs: [5.4, 1.0, 1.0, 0.0], pick: 2, speed: 1.0, bright: 1.0, mean: true, sheet: 0.0, tool: 1 }
+steps: 54
+time: 3.7992672622203827
+strokes: 6
+camera: Flat { centre: Vec2(16.0, 9.0), height: 16.8 }
+paused: false
+egui: shapes=67 textures_set=9
+frames: 57
+size: 640x400
+mode: Light through Slits [slits-2d]
+show_ui: true
+show_inspector: true
+fields: Choices { seed: 1, cells: 160, knobs: [5.4, 1.0, 1.0, 0.0], pick: 2, speed: 1.0, bright: 1.0, mean: true, sheet: 0.0, tool: 1 }
+steps: 62
+time: 4.362121671438217
+strokes: 6
+camera: Flat { centre: Vec2(12.360585, 11.021995), height: 12.445745 }
+paused: false
+egui: shapes=67 textures_set=9
+frames: 60
+size: 640x400
+mode: Light through Slits [slits-2d]
+show_ui: true
+show_inspector: true
+fields: Choices { seed: 1, cells: 160, knobs: [5.4, 1.0, 1.0, 0.0], pick: 2, speed: 1.0, bright: 1.0, mean: true, sheet: 0.0, tool: 1 }
+steps: 62
+time: 4.362121671438217
+strokes: 6
+camera: Flat { centre: Vec2(12.360585, 11.021995), height: 12.445745 }
+paused: true
+egui: shapes=67 textures_set=10
+frames: 64
+size: 640x400
+mode: Light through Slits [slits-2d]
+show_ui: true
+show_inspector: true
+fields: Choices { seed: 1, cells: 160, knobs: [5.4, 1.0, 1.0, 0.0], pick: 2, speed: 1.0, bright: 1.0, mean: true, sheet: 0.0, tool: 1 }
+steps: 2
+time: 0.14071360230445862
+strokes: 0
+camera: Flat { centre: Vec2(12.360585, 11.021995), height: 12.445745 }
+paused: false
+egui: shapes=70 textures_set=10
+frames: 68
+size: 640x400
+mode: Light through Slits [slits-2d]
+show_ui: true
+show_inspector: true
+fields: Choices { seed: 1, cells: 160, knobs: [4.0, 1.0, 1.0, 0.0], pick: 0, speed: 1.0, bright: 1.0, mean: false, sheet: 0.0, tool: 0 }
+steps: 4
+time: 0.28142720460891724
+strokes: 0
+camera: Flat { centre: Vec2(16.0, 9.0), height: 16.8 }
+paused: false
+egui: shapes=70 textures_set=10

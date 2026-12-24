@@ -1,0 +1,36 @@
+# Another island.
+5 cursor 493 230
+6 press left
+7 release left
+9 dump
+
+# Throw something into the sea, and look from another side.
+10 cursor 80 200
+11 press right
+12 release right
+14 cursor 100 300
+15 press left
+16 cursor 160 280
+17 release left
+19 dump
+
+# Raise the ground in front of the island.
+20 cursor 480 300
+21 scroll -30
+35 cursor 460 224
+36 press left
+37 release left
+39 cursor 60 220
+40 press right
+44 cursor 90 230
+50 release right
+51 dump
+
+# Dig it away again.
+52 cursor 520 224
+53 press left
+54 release left
+56 cursor 60 220
+57 press right
+62 cursor 90 230
+64 release right
