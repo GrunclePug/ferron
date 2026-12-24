@@ -16,7 +16,7 @@ use crate::camera::{Camera, DEPTH, Picture, SAMPLES, Samples};
 const SHADOWS: u32 = 2048;
 
 /// Where the light comes from. Not a unit vector.
-const LIGHT: Vec3 = Vec3::new(0.45, 0.9, 0.4);
+pub(crate) const LIGHT: Vec3 = Vec3::new(0.45, 0.9, 0.4);
 
 /// A corner of a [`Mesh`]. It ends up at `core * half + round * radius` of the [`Solid`], so one
 /// mesh does for boxes and capsules of every size.
