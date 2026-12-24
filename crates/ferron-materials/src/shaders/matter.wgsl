@@ -629,7 +629,7 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
     if around.tool == CUT && law.kind == ELASTIC {
         let off = wide(place) - around.hand;
         if length(off - around.along * dot(off, around.along)) < around.reach {
-            memory = 1.0;
+            memory = max(memory, 1.0);
         }
     }
     let state = settle(law, space.time_step, deform(load_strain(p), change), memory, change);

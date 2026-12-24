@@ -13,7 +13,7 @@ const SAND: u32 = 1u;
 const SNOW: u32 = 2u;
 const MUD: u32 = 3u;
 
-const LOOSEST: f32 = 0.05;
+const LOOSEST: f32 = 3.0;
 const FLOW_ROUNDS: u32 = 6u;
 const UNIT = mat3x3<f32>(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0);
 
@@ -138,9 +138,10 @@ fn sum(v: vec3<f32>) -> f32 {
     return v.x + v.y + v.z;
 }
 
-fn settle_sand(law: Material, parts: Eigen, memory: f32) -> State {
-    let sine = law.extra.x;
-    let cohesion = law.extra.y;
+// The sine of the angle of friction of elastic matter that broke, as in `laws.rs`.
+const CRUMBS = 0.5;
+
+fn settle_sand(law: Material, sine: f32, cohesion: f32, parts: Eigen, memory: f32) -> State {
     let logs = log_strain(parts.values) + memory / 3.0;
     let all = sum(logs);
     let bulk = law.lambda + 2.0 / 3.0 * law.mu;
@@ -206,10 +207,11 @@ fn settle(
             if memory == 0.0 && most <= law.extra.x {
                 return State(strain, 0.0);
             }
-            return State(compose(min(parts.values, vec3(0.0)), parts.vectors), 1.0);
+            let crumbs = settle_sand(law, CRUMBS, 0.0, parts, max(memory - 1.0, 0.0));
+            return State(crumbs.strain, 1.0 + crumbs.memory);
         }
         case SAND {
-            return settle_sand(law, eigen(strain), memory);
+            return settle_sand(law, law.extra.x, law.extra.y, eigen(strain), memory);
         }
         case SNOW {
             let parts = eigen(strain);
@@ -235,7 +237,8 @@ fn settle(
 }
 
 fn stress(law: Material, strain: mat3x3<f32>, memory: f32, rate: mat3x3<f32>) -> mat3x3<f32> {
-    switch law.kind {
+    // Elastic matter that broke is like sand.
+    switch select(law.kind, SAND, law.kind == ELASTIC && memory > 0.0) {
         case ELASTIC {
             let volume = 0.5 * log_more(vec3(max(grown(strain), -0.999))).x;
             return strain * law.mu + diagonal(vec3(law.lambda * volume));
