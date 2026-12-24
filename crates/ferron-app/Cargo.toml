@@ -23,6 +23,7 @@ ferron-fluids.workspace = true
 ferron-fields.workspace = true
 ferron-gpu.workspace = true
 ferron-gravity = { workspace = true, features = ["gpu"] }
+ferron-materials.workspace = true
 ferron-particles.workspace = true
 ferron-view.workspace = true
 ferron-photons.workspace = true

@@ -136,15 +136,17 @@ const STEPS = 8;
 // Furthest to look, in pixels.
 const FURTHEST = 48.0;
 
-// `first` is how far away the matter is, 0 where there is none, and `second` its tint.
-fn smoothed(at: vec2<f32>, axis: vec2<f32>) -> f32 {
+// `first` is how far away the matter is, 0 where there is none, and `second` its tint. `reach` is
+// the part of the whole width that this looks at.
+fn smoothed(at: vec2<f32>, axis: vec2<f32>, reach: f32) -> f32 {
     let pixel = vec2<i32>(at);
     let far = textureLoad(first, pixel, 0).r;
     if far == 0.0 {
         return 0.0;
     }
     let material = material_of(textureLoad(second, pixel, 0));
-    let wide = min(scene.looks[material].soft * scene.radius * scale() / far, FURTHEST);
+    let all = min(scene.looks[material].soft * scene.radius * scale() / far, FURTHEST);
+    let wide = all * reach;
     if wide < 1.0 {
         return far;
     }
@@ -185,12 +187,25 @@ fn smoothed(at: vec2<f32>, axis: vec2<f32>) -> f32 {
 
 @fragment
 fn smooth_across(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
-    return vec4(smoothed(at.xy, vec2(1.0, 0.0)), 0.0, 0.0, 0.0);
+    return vec4(smoothed(at.xy, vec2(1.0, 0.0), 1.0), 0.0, 0.0, 0.0);
 }
 
 @fragment
 fn smooth_up(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
-    return vec4(smoothed(at.xy, vec2(0.0, 1.0)), 0.0, 0.0, 0.0);
+    return vec4(smoothed(at.xy, vec2(0.0, 1.0), 1.0), 0.0, 0.0, 0.0);
+}
+
+// What is between the steps of the others would show as stripes. This reaches two of them far.
+const BETWEEN = 2.0 / f32(STEPS);
+
+@fragment
+fn finish_across(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    return vec4(smoothed(at.xy, vec2(1.0, 0.0), BETWEEN), 0.0, 0.0, 0.0);
+}
+
+@fragment
+fn finish_up(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    return vec4(smoothed(at.xy, vec2(0.0, 1.0), BETWEEN), 0.0, 0.0, 0.0);
 }
 
 // --- Light
@@ -303,10 +318,12 @@ fn fill_clear(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
     let far = distance(scene.back[3].xyz, on.at);
     let bent = at.xy - sideways * 0.35 * min(deep, 3.0 * on.look.clear) * scale() / far;
     let through = textureSampleLevel(behind, between, bent / scene.size, 0.0).rgb;
-    // What is left of each colour after the way through.
+    // What is left of each colour after the way through, and the light that something milky
+    // sends back instead of letting it through.
     let passes = pow(max(on.colour, vec3(0.02)), vec3(deep / on.look.clear));
+    let back = on.look.milky * (1.0 - exp(-4.0 * deep / on.look.clear));
     let own = shade(on.colour, on.at, on.normal, 0.0, scene.radius);
-    var colour = mix(own * on.look.milky, through, passes);
+    var colour = mix(through * passes, own, back);
     // Reflections: the sky, and the light itself.
     let grazing = 1.0 - max(dot(on.normal, towards_eye), 0.0);
     let mirror = on.look.gloss * (0.03 + 0.97 * pow(grazing, 5.0));

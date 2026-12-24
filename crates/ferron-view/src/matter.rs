@@ -54,8 +54,8 @@ pub struct Look {
     pub gloss: f32,
     /// How deep one can look into it, in the units of the world. 0 if it is opaque.
     pub clear: f32,
-    /// How much of the light that clear matter stops comes back out: 0 for water, 1 for milk. It
-    /// casts a shadow from 0.3 on.
+    /// How much of the light a deep layer of clear matter sends back in its own colour instead of
+    /// letting it through: 0 for clean water, 1 for milk. It casts a shadow from 0.3 on.
     pub milky: f32,
 }
 
@@ -184,8 +184,9 @@ struct Deep {
     grains: wgpu::RenderPipeline,
     clear_grains: wgpu::RenderPipeline,
     thickness: wgpu::RenderPipeline,
-    smooth_across: wgpu::RenderPipeline,
-    smooth_up: wgpu::RenderPipeline,
+    /// Across and up.
+    smooth: [wgpu::RenderPipeline; 2],
+    finish: [wgpu::RenderPipeline; 2],
     matter: wgpu::RenderPipeline,
     clear_matter: wgpu::RenderPipeline,
     /// Far sides and near sides.
@@ -452,8 +453,8 @@ impl Deep {
                 ..Recipe::GRAINS
             }
             .build(gpu, shader),
-            smooth_across: picture("smooth_across", far),
-            smooth_up: picture("smooth_up", far),
+            smooth: ["smooth_across", "smooth_up"].map(|fill| picture(fill, far)),
+            finish: ["finish_across", "finish_up"].map(|fill| picture(fill, far)),
             matter: picture("fill_matter", light),
             clear_matter: picture("fill_clear", light),
             glass: [wgpu::Face::Front, wgpu::Face::Back].map(|hidden| {
@@ -829,7 +830,8 @@ impl Deep {
         }
     }
 
-    /// How far away the nearest grains are, smoothed twice.
+    /// How far away the nearest grains are, smoothed twice, and once more between the steps of
+    /// that.
     fn grains(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -848,11 +850,8 @@ impl Deep {
         if !soft {
             return;
         }
-        for _ in 0..2 {
-            for (pipeline, from, to) in [
-                (&self.smooth_across, &far[0], &far[1]),
-                (&self.smooth_up, &far[1], &far[0]),
-            ] {
+        for [across, up] in [&self.smooth, &self.smooth, &self.finish] {
+            for (pipeline, from, to) in [(across, &far[0], &far[1]), (up, &far[1], &far[0])] {
                 let mut pass = pass(encoder, "matter-smooth", &[(to, NOTHING)], None);
                 shot.draw_picture(&mut pass, pipeline, &[seen(from), seen(tint)]);
             }

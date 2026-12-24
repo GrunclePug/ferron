@@ -34,6 +34,7 @@ mod gravity;
 mod headless;
 mod light;
 mod liquids;
+mod materials;
 mod particles;
 mod sandbox;
 mod script;
@@ -50,6 +51,7 @@ pub use fields::FieldSetup;
 pub use gravity::GravitySetup;
 pub use headless::run_studio_headless;
 pub use liquids::{FEWEST_PARTICLES, LiquidSetup, MOST_PARTICLES};
+pub use materials::{GRAINS, MaterialSetup};
 pub use particles::{MAX_PARTICLES, PARTICLE_RADIUS, ParticleSetup};
 pub use sandbox::build_elements;
 pub use stars::{MAX_STARS, StarSetup, is_many};
@@ -77,6 +79,7 @@ fn simulations(setup: Setup, aspect: f64) -> Vec<Box<dyn Simulation>> {
     simulations.extend(bodies::worlds(setup.bodies));
     simulations.push(Box::new(Flows::new(setup.air)));
     simulations.extend(liquids::worlds(setup.liquids));
+    simulations.extend(materials::worlds(setup.materials));
     simulations.push(Box::new(Gravity::new(setup.gravity)));
     simulations.extend(stars::worlds(setup.stars));
     simulations.push(Box::new(Fields::new(setup.fields)));
@@ -92,6 +95,7 @@ pub struct Setup {
     pub photon_settings: PhotonSettings,
     pub air: AirSetup,
     pub liquids: LiquidSetup,
+    pub materials: MaterialSetup,
     pub particles: ParticleSetup,
     pub bodies: BodySetup,
     pub gravity: GravitySetup,
@@ -106,6 +110,7 @@ impl Default for Setup {
             solar: SolarSystem::new(),
             air: AirSetup::default(),
             liquids: LiquidSetup::default(),
+            materials: MaterialSetup::default(),
             photon_scene: PhotonScene::preset(PhotonSceneId::Prism),
             photon_settings: PhotonSettings::default(),
             particles: ParticleSetup::default(),

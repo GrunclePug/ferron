@@ -29,9 +29,10 @@ use ferron_space::solar::{
 use ferron_view::image::write_rgba8_png;
 
 use crate::studio::{
-    AirSetup, BlackHoleView, BodySetup, FEWEST_PARTICLES, FieldSetup, GravitySetup, LiquidSetup,
-    MAX_PARTICLES, MAX_STARS, MOST_PARTICLES, PARTICLE_RADIUS, ParticleSetup, Setup, StarSetup,
-    StudioConfig, build_elements, is_many, most_things, run_studio, run_studio_headless,
+    AirSetup, BlackHoleView, BodySetup, FEWEST_PARTICLES, FieldSetup, GRAINS, GravitySetup,
+    LiquidSetup, MAX_PARTICLES, MAX_STARS, MOST_PARTICLES, MaterialSetup, PARTICLE_RADIUS,
+    ParticleSetup, Setup, StarSetup, StudioConfig, build_elements, is_many, most_things,
+    run_studio, run_studio_headless,
 };
 
 #[derive(Debug, Parser)]
@@ -934,6 +935,96 @@ enum LiquidCommand {
     },
 }
 
+/// Sand, snow, mud, jelly or water, in 2D or in 3D.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum MaterialScene {
+    #[value(name = "column-2d")]
+    Column2d,
+    #[value(name = "column-3d")]
+    Column3d,
+    #[value(name = "hourglass-2d")]
+    Hourglass2d,
+    #[value(name = "hourglass-3d")]
+    Hourglass3d,
+    #[value(name = "snowball-2d")]
+    Snowball2d,
+    #[value(name = "snowball-3d")]
+    Snowball3d,
+    #[value(name = "roller-2d")]
+    Roller2d,
+    #[value(name = "roller-3d")]
+    Roller3d,
+    #[value(name = "sandpit-2d")]
+    Sandpit2d,
+    #[value(name = "sandpit-3d")]
+    Sandpit3d,
+    #[value(name = "mud-2d")]
+    Mud2d,
+    #[value(name = "mud-3d")]
+    Mud3d,
+    #[value(name = "stretch-2d")]
+    Stretch2d,
+    #[value(name = "stretch-3d")]
+    Stretch3d,
+    #[value(name = "bucket-2d")]
+    Bucket2d,
+    #[value(name = "bucket-3d")]
+    Bucket3d,
+}
+
+impl MaterialScene {
+    fn slug(self) -> &'static str {
+        match self {
+            Self::Column2d => "column-2d",
+            Self::Column3d => "column-3d",
+            Self::Hourglass2d => "hourglass-2d",
+            Self::Hourglass3d => "hourglass-3d",
+            Self::Snowball2d => "snowball-2d",
+            Self::Snowball3d => "snowball-3d",
+            Self::Roller2d => "roller-2d",
+            Self::Roller3d => "roller-3d",
+            Self::Sandpit2d => "sandpit-2d",
+            Self::Sandpit3d => "sandpit-3d",
+            Self::Mud2d => "mud-2d",
+            Self::Mud3d => "mud-3d",
+            Self::Stretch2d => "stretch-2d",
+            Self::Stretch3d => "stretch-3d",
+            Self::Bucket2d => "bucket-2d",
+            Self::Bucket3d => "bucket-3d",
+        }
+    }
+}
+
+#[derive(Debug, Subcommand)]
+enum MaterialCommand {
+    /// Open the studio on one of the scenes with materials. Each has its own defaults.
+    View {
+        #[arg(long, value_enum, default_value = "column-3d")]
+        scene: MaterialScene,
+        /// About how many grains there are. More of them show smaller things, and take shorter
+        /// steps.
+        #[arg(
+            long,
+            value_parser = clap::value_parser!(u32).range(i64::from(GRAINS[0])..=i64::from(GRAINS[1]))
+        )]
+        count: Option<u32>,
+        /// Chooses how irregular the grains are at the start.
+        #[arg(long)]
+        seed: Option<u32>,
+        /// Simulated seconds in a second.
+        #[arg(long)]
+        speed: Option<f32>,
+        /// Initial window width in pixels.
+        #[arg(long, default_value_t = 1280)]
+        width: u32,
+        /// Initial window height in pixels.
+        #[arg(long, default_value_t = 720)]
+        height: u32,
+        #[command(flatten)]
+        headless: HeadlessArgs,
+    },
+}
+
 #[derive(Debug, Subcommand)]
 enum Command {
     /// Launch the interactive windowed Kerr black hole orbit viewer.
@@ -1013,6 +1104,11 @@ enum Command {
     Fields {
         #[command(subcommand)]
         command: FieldCommand,
+    },
+    /// Sand, snow, mud, jelly and water, in 2D and 3D.
+    Materials {
+        #[command(subcommand)]
+        command: MaterialCommand,
     },
     /// Particles that attract, repel and follow each other, in 2D and 3D.
     Particles {
@@ -1618,6 +1714,40 @@ fn main() -> Result<()> {
                             count,
                             seed,
                             viscosity,
+                        },
+                        ..Setup::default()
+                    },
+                    width,
+                    height,
+                    force_fallback: cli.software,
+                },
+                &headless,
+            )
+        }
+        Command::Materials { command } => {
+            let MaterialCommand::View {
+                scene,
+                count,
+                seed,
+                speed,
+                width,
+                height,
+                headless,
+            } = command;
+            anyhow::ensure!(
+                speed.is_none_or(|speed| speed.is_finite() && speed > 0.0),
+                "--speed has to be above 0"
+            );
+            let scene = Some(scene.slug());
+            launch_studio(
+                StudioConfig {
+                    scene,
+                    setup: Setup {
+                        materials: MaterialSetup {
+                            scene,
+                            count,
+                            seed,
+                            speed,
                         },
                         ..Setup::default()
                     },
