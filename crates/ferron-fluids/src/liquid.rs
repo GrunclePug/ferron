@@ -46,4 +46,4 @@ pub use settings::{
     Drain, Hand, LiquidError, LiquidSettings, MAX_LIQUIDS, PARKED, Pressure, Substance, Tap,
 };
 pub use simulation::{Effort, Liquid, required_limits};
-pub use solid::{Load, MAX_SOLIDS, Motion, Solid};
+pub use solid::{Free, Load, MAX_SOLIDS, Motion, Solid};

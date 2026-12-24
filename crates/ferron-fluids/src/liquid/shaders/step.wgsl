@@ -93,7 +93,7 @@ fn look(@builtin(global_invocation_id) id: vec3<u32>) {
     slopes[i] = wide(all, give);
     // Crowded particles have more neighbours, too.
     ease /= max(density, 1.0);
-    facts[i] = Facts(density, 0.0, wet | ((found - wet) << 8u) | (u32(ease * 65535.0) << 16u), flux);
+    facts[i] = Facts(density, 0.0, wet | ((found - wet) << 8u) | (u32(ease * 65535.0) << 16u), flux, 0.0);
 }
 
 // Fit a velocity that changes evenly to those of the neighbours, with least squares.

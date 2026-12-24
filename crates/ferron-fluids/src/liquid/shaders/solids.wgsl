@@ -20,7 +20,7 @@ struct Stretch {
 // As seen from their solid, with the volume.
 @group(0) @binding(25) var<storage, read> samples: array<vec4<f32>>;
 @group(0) @binding(26) var<storage, read> owners: array<u32>;
-@group(0) @binding(27) var<storage, read> poses: array<Pose>;
+@group(0) @binding(27) var<storage, read_write> poses: array<Pose>;
 @group(0) @binding(28) var<storage, read_write> wall_places: array<f32>;
 @group(0) @binding(29) var<storage, read> wall_order: array<u32>;
 // The impulse on each sample since the last tally, in their first order.
@@ -125,12 +125,13 @@ fn stop(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     // What the velocity makes of it, and then what the correction of the places does.
     let flux = facts[i].wall_flux;
+    let density = liquid.kinds[kind_of(near[i])].density;
+    let give = squared + density * abs(facts[i].yielding);
     let v = vec_of(speed[i]);
     let growth = (dot(steep, v) - flux) * liquid.time_step;
-    let off = max(min(growth, closeness + growth), 0.0) / (liquid.time_step * squared);
+    let off = max(min(growth, closeness + growth), 0.0) / (liquid.time_step * give);
     let next = v - steep * off;
     speed[i] = wide(next, 0.0);
-    let density = liquid.kinds[kind_of(near[i])].density;
     facts[i].target_error += off * density / liquid.time_step;
 
     let shift = vec_of(push[i]);
@@ -232,5 +233,7 @@ fn tally(
         }
         loads[group.x].impulse += vec4(impulse, 0.0);
         loads[group.x].turning += vec4(turning, 0.0);
+        heaves[group.x].velocity = vec4(impulse, 0.0);
+        heaves[group.x].spin = vec4(turning, 0.0);
     }
 }

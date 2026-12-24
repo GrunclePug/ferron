@@ -199,6 +199,9 @@ pub enum LiquidError {
     /// A solid that doesn't exist.
     #[error("there is no solid number {0}")]
     Solid(usize),
+    /// [`Pressure::PositionBased`] with a solid that the liquid should move.
+    #[error("only a liquid with pressures can move solids")]
+    Free,
     /// The space, the number of particles or the device doesn't work.
     #[error(transparent)]
     Grid(#[from] GridError),

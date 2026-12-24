@@ -4,10 +4,10 @@ use std::f32::consts::PI;
 
 use bytemuck::{Pod, Zeroable};
 use ferron_core::Dim;
-use ferron_core::glam::{Quat, Vec3};
+use ferron_core::glam::{Mat3, Quat, Vec3};
 
 use super::kernel::{self, REACH};
-use super::settings::widen;
+use super::settings::{narrow, widen};
 
 /// Most solids at once.
 pub const MAX_SOLIDS: usize = 256;
@@ -30,6 +30,47 @@ pub struct Solid<D: Dim> {
     pub grip: f32,
     /// Where it is at first, and how it moves.
     pub motion: Motion<D>,
+    /// What the liquid needs to know to move it. Without this, only the program does.
+    pub free: Option<Free<D>>,
+}
+
+/// A solid that floats, sinks and gets washed away.
+///
+/// How fast it moves is found together with the pressure of the liquid, so nothing goes wrong if it
+/// is much lighter than the liquid. Solids don't notice each other, though: that is what
+/// `ferron-coupling` is for, where they are bodies of a physics engine.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Free<D: Dim> {
+    /// One divided by the mass, for each axis of the world. 0 for those it can't move along.
+    pub inverse_mass: D::Vec,
+    /// The inverse of the inertia around the centre of mass, as seen from the solid. In 2D only the
+    /// number for turning around z counts.
+    pub inverse_inertia: Mat3,
+    /// The centre of mass, as seen from the solid.
+    pub middle: D::Vec,
+    /// How much faster it gets each second because of everything but the liquid, such as gravity.
+    pub pull: D::Vec,
+    /// How much faster it turns each second because of that.
+    pub twist: Vec3,
+}
+
+impl<D: Dim> Free<D> {
+    /// Something with this mass and inertia around its origin, in this gravity. An inertia of zero
+    /// is for solids that can't turn.
+    pub fn new(mass: f32, inertia: Mat3, gravity: D::Vec) -> Self {
+        let inverse_inertia = if inertia == Mat3::ZERO {
+            inertia
+        } else {
+            inertia.inverse()
+        };
+        Self {
+            inverse_mass: D::vec(|_| 1.0 / mass),
+            inverse_inertia,
+            middle: D::vec(|_| 0.0),
+            pull: gravity,
+            twist: Vec3::ZERO,
+        }
+    }
 }
 
 /// Where a solid is and how it moves.
@@ -102,6 +143,58 @@ pub(crate) struct Pose {
     spin: [f32; 4],
 }
 
+impl Pose {
+    pub(crate) fn motion<D: Dim>(&self) -> Motion<D> {
+        let three = |v: [f32; 4]| Vec3::new(v[0], v[1], v[2]);
+        Motion {
+            place: narrow::<D>(three(self.place)),
+            turn: Quat::from_array(self.turn),
+            velocity: narrow::<D>(three(self.velocity)),
+            spin: three(self.spin),
+        }
+    }
+}
+
+/// `Freedom` in `free.wgsl`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
+pub(crate) struct Freedom {
+    inverse_mass: [f32; 4],
+    middle: [f32; 4],
+    inverse_inertia: [[f32; 4]; 3],
+    pull: [f32; 4],
+    twist: [f32; 4],
+}
+
+impl Freedom {
+    pub(crate) fn new<D: Dim>(free: Option<&Free<D>>) -> Self {
+        let Some(free) = free else {
+            return Self::default();
+        };
+        let flat = D::AXES == 2;
+        let twist = if flat {
+            Vec3::new(0.0, 0.0, free.twist.z)
+        } else {
+            free.twist
+        };
+        Self {
+            inverse_mass: widen::<D>(free.inverse_mass).extend(1.0).to_array(),
+            middle: widen::<D>(free.middle).extend(0.0).to_array(),
+            inverse_inertia: std::array::from_fn(|axis| {
+                let row = free.inverse_inertia.row(axis);
+                let row = match (flat, axis) {
+                    (false, _) => row,
+                    (true, 2) => Vec3::new(0.0, 0.0, row.z),
+                    (true, _) => Vec3::ZERO,
+                };
+                row.extend(0.0).to_array()
+            }),
+            pull: widen::<D>(free.pull).extend(0.0).to_array(),
+            twist: twist.extend(0.0).to_array(),
+        }
+    }
+}
+
 /// Numbers from `low` to `high` that are about `spacing` apart, both ends included.
 fn steps(low: f32, high: f32, spacing: f32) -> Vec<f32> {
     if high <= low {
@@ -121,6 +214,7 @@ impl<D: Dim> Solid<D> {
             contact_angle: 0.5,
             grip: 1.0,
             motion: Motion::default(),
+            free: None,
         }
     }
 
@@ -197,6 +291,12 @@ impl<D: Dim> Solid<D> {
     /// The same solid somewhere else, or moving.
     pub fn moving(mut self, motion: Motion<D>) -> Self {
         self.motion = motion;
+        self
+    }
+
+    /// The same solid, moved by the liquid.
+    pub fn floating(mut self, free: Free<D>) -> Self {
+        self.free = Some(free);
         self
     }
 

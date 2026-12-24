@@ -12,7 +12,7 @@ use super::settings::{
     LiquidError, LiquidSettings, PARKED, Pressure, Uniform, at_most, finite, most_neighbours,
     narrow, widen,
 };
-use super::solid::{Load, MAX_SOLIDS, Motion, Pose, Solid};
+use super::solid::{Free, Freedom, Load, MAX_SOLIDS, Motion, Pose, Solid};
 
 /// Most particles that taps let in during a step.
 const MAX_SPOUTS: usize = 4096;
@@ -60,16 +60,28 @@ pub struct Effort {
 enum Pass {
     Queue,
     Pour,
+    Foresee,
     Place,
     Arrange,
     Gather,
     Look,
     Fit,
     AimRate,
+    Grasp,
+    Haul,
+    Brace,
     PressRate,
+    Tug,
+    Heave,
+    Shove,
+    Carry,
     CorrectRate,
     JudgeRate,
     FinishRate,
+    TugLast,
+    HeaveLast,
+    ShoveLast,
+    CarryLast,
     Drive,
     Feel,
     Adopt,
@@ -90,6 +102,7 @@ enum Pass {
     Stop,
     Bear,
     Tally,
+    Ride,
     MoveOn,
     Leap,
     Measure,
@@ -108,19 +121,31 @@ enum Per {
 }
 
 impl Pass {
-    const ALL: [Self; 38] = [
+    const ALL: [Self; 51] = [
         Self::Queue,
         Self::Pour,
+        Self::Foresee,
         Self::Place,
         Self::Arrange,
         Self::Gather,
         Self::Look,
         Self::Fit,
         Self::AimRate,
+        Self::Grasp,
+        Self::Haul,
+        Self::Brace,
         Self::PressRate,
+        Self::Tug,
+        Self::Heave,
+        Self::Shove,
+        Self::Carry,
         Self::CorrectRate,
         Self::JudgeRate,
         Self::FinishRate,
+        Self::TugLast,
+        Self::HeaveLast,
+        Self::ShoveLast,
+        Self::CarryLast,
         Self::Drive,
         Self::Feel,
         Self::Adopt,
@@ -141,6 +166,7 @@ impl Pass {
         Self::Stop,
         Self::Bear,
         Self::Tally,
+        Self::Ride,
         Self::MoveOn,
         Self::Leap,
         Self::Measure,
@@ -156,12 +182,24 @@ impl Pass {
         match self {
             Self::Queue => ("queue", &[1, 4, 33], Particle),
             Self::Pour => ("pour", &[1, 2, 3, 4, 5, 33, 34], Particle),
+            Self::Foresee => ("foresee", &[1, 27, 36, 37], Step),
             Self::Place => ("place", &[1, 25, 26, 27, 28], Sample),
             Self::Arrange => ("arrange", &[1, 18, 19, 25, 26, 27, 29], Sample),
             Self::Gather => ("gather", &[1, 2, 3, 4, 5, 6, 8, 9, 10], Particle),
             Self::Look => ("look", &[0, 1, 7, 8, 11, 12, 13, 18, 19, 20], Particle),
             Self::Fit => ("fit", &[0, 1, 8, 9, 11, 13, 18, 19, 35], Particle),
             Self::AimRate => ("aim_rate", &[0, 1, 8, 9, 11, 13, 17, 18, 19], Particle),
+            Self::Grasp => ("grasp", &[0, 1, 7, 8, 18, 26, 29, 37, 38], Sample),
+            Self::Haul => ("haul", &[31, 37, 38], Solid),
+            Self::Brace => ("brace", &[0, 1, 8, 11, 13, 18, 26, 29, 37], Particle),
+            Self::Tug => ("tug", &[0, 1, 7, 8, 14, 17, 18, 29, 30, 38], Sample),
+            Self::Heave => ("heave", &[17, 25, 26, 27, 31, 37, 38], Solid),
+            Self::Shove => ("shove", &[1, 17, 18, 26, 29, 37, 39], Sample),
+            Self::Carry => ("carry", &[0, 1, 8, 11, 13, 15, 17, 18, 39], Particle),
+            Self::TugLast => ("tug_last", &[0, 1, 7, 8, 14, 18, 29, 30, 38], Sample),
+            Self::HeaveLast => ("heave_last", &[25, 26, 27, 31, 37, 38], Solid),
+            Self::ShoveLast => ("shove_last", &[1, 18, 26, 29, 37, 39], Sample),
+            Self::CarryLast => ("carry_last", &[0, 1, 8, 11, 13, 18, 39], Particle),
             Self::PressRate | Self::Press => {
                 ("press", &[0, 1, 8, 11, 12, 13, 14, 15, 17], Particle)
             }
@@ -186,7 +224,8 @@ impl Pass {
             Self::FinishShift => ("finish_shift", &[0, 1, 8, 10, 11, 12, 13, 14, 15], Particle),
             Self::Stop => ("stop", &[0, 1, 8, 9, 10, 11, 13, 15, 18, 19], Particle),
             Self::Bear => ("bear", &[0, 1, 7, 8, 13, 18, 29, 30], Sample),
-            Self::Tally => ("tally", &[25, 26, 27, 30, 31, 32], Solid),
+            Self::Tally => ("tally", &[25, 26, 27, 30, 31, 32, 37], Solid),
+            Self::Ride => ("ride", &[1, 27, 36, 37], Step),
             Self::MoveOn => ("move_on", &[0, 1, 2, 3, 4, 5, 8, 9, 10, 15], Particle),
             Self::Leap => ("leap", &[1, 2, 3, 4], Particle),
             Self::Measure => ("measure", &[0, 1, 8, 11, 12, 13, 18], Particle),
@@ -199,7 +238,14 @@ impl Pass {
     /// Which of the three solvers it belongs to, which keep their own counts.
     fn solver(self) -> usize {
         match self {
-            Self::AimRate | Self::PressRate | Self::CorrectRate | Self::JudgeRate => 0,
+            Self::AimRate
+            | Self::PressRate
+            | Self::Tug
+            | Self::Heave
+            | Self::Shove
+            | Self::Carry
+            | Self::CorrectRate
+            | Self::JudgeRate => 0,
             Self::JudgeStart
             | Self::Apply
             | Self::Weigh
@@ -237,6 +283,17 @@ struct Solids<D: Dim> {
     grid: Grid<D>,
     /// Whether they have to be sorted into their grid again.
     moved: bool,
+    /// Those that are somewhere else than the GPU thinks.
+    stale: Vec<bool>,
+    /// Whether the liquid moves some of them, and whether the GPU knows how.
+    float: bool,
+    told: bool,
+}
+
+impl<D: Dim> Solids<D> {
+    fn floats(&self) -> bool {
+        self.solids.iter().any(|solid| solid.free.is_some())
+    }
 }
 
 /// Lets particles of a tap out at the right moments.
@@ -341,6 +398,9 @@ impl<D: Dim> Liquid<D> {
         for solid in solids {
             at_most("samples of a solid", solid.samples.len(), 1, 1 << 24)?;
             check_motion(&solid.motion)?;
+            if let Some(free) = &solid.free {
+                check_free(free, settings.pressure)?;
+            }
             for sample in &solid.samples {
                 finite::<D>("sample", *sample)?;
             }
@@ -357,6 +417,9 @@ impl<D: Dim> Liquid<D> {
             solids: solids.to_vec(),
             samples,
             moved: true,
+            stale: vec![true; solids.len()],
+            float: solids.iter().any(|solid| solid.free.is_some()),
+            told: false,
         };
 
         let positions: Vec<D::Vec> = (0..count)
@@ -389,6 +452,7 @@ impl<D: Dim> Liquid<D> {
             include_str!("shaders/viscosity.wgsl"),
             include_str!("shaders/implicit.wgsl"),
             include_str!("shaders/solids.wgsl"),
+            include_str!("shaders/free.wgsl"),
             include_str!("shaders/taps.wgsl"),
         ]
         .concat();
@@ -456,12 +520,16 @@ impl<D: Dim> Liquid<D> {
                 most: 0,
             });
         }
+        if self.solids.float {
+            check_pressure(settings.pressure)?;
+        }
         self.flows.resize(settings.taps.len(), Flow::default());
         self.settings = settings;
         Ok(())
     }
 
-    /// The solids, where they are now.
+    /// The solids, where they are now. Those that the liquid moves are where the program last put
+    /// them: see [`Liquid::read_motions`].
     pub fn solids(&self) -> &[Solid<D>] {
         &self.solids.solids
     }
@@ -475,9 +543,35 @@ impl<D: Dim> Liquid<D> {
             .solids
             .get_mut(solid)
             .ok_or(LiquidError::Solid(solid))?;
-        if slot.motion != motion {
+        if slot.motion != motion || slot.free.is_some() {
             slot.motion = motion;
             self.solids.moved = true;
+            self.solids.stale[solid] = true;
+        }
+        Ok(())
+    }
+
+    /// Let the liquid move a solid from the next step on, or stop that.
+    ///
+    /// Fails with [`Pressure::PositionBased`], which has no pressures to push it with. A solid that
+    /// stops being free is where the program last put it.
+    pub fn set_free(&mut self, solid: usize, free: Option<Free<D>>) -> Result<(), LiquidError> {
+        if let Some(free) = &free {
+            check_free(free, self.settings.pressure)?;
+        }
+        let slot = self
+            .solids
+            .solids
+            .get_mut(solid)
+            .ok_or(LiquidError::Solid(solid))?;
+        if slot.free != free {
+            if free.is_none() {
+                self.solids.stale[solid] = true;
+                self.solids.moved = true;
+            }
+            slot.free = free;
+            self.solids.float = self.solids.floats();
+            self.solids.told = false;
         }
         Ok(())
     }
@@ -492,10 +586,16 @@ impl<D: Dim> Liquid<D> {
             );
         gpu.record_write(encoder, self.buffers.get(1, 0), &[uniform]);
         encoder.clear_buffer(self.buffers.get(32, 0), 0, None);
+        if !self.solids.told {
+            let solids = self.solids.solids.iter();
+            let freedoms: Vec<_> = solids.map(|s| Freedom::new(s.free.as_ref())).collect();
+            gpu.record_write(encoder, self.buffers.get(36, 0), &freedoms);
+            self.solids.told = true;
+        }
         for _ in 0..steps {
             self.encode_step(gpu, encoder);
         }
-        if self.solids.samples > 0 && steps > 0 {
+        if self.solids.samples > 0 && steps > 0 && !self.solids.float {
             self.run(encoder, &[Pass::Tally]);
         }
     }
@@ -538,17 +638,37 @@ impl<D: Dim> Liquid<D> {
         };
         match self.settings.pressure {
             Pressure::DivergenceFree { most, .. } => {
+                let float = self.solids.float;
                 forces(&mut passes);
                 passes.push(Pass::AimRate);
+                if float {
+                    passes.extend([Pass::Grasp, Pass::Haul, Pass::Brace]);
+                }
                 for _ in 0..most {
-                    passes.extend([Pass::PressRate, Pass::CorrectRate, Pass::JudgeRate]);
+                    passes.push(Pass::PressRate);
+                    if float {
+                        passes.extend([Pass::Tug, Pass::Heave, Pass::Shove, Pass::Carry]);
+                    }
+                    passes.extend([Pass::CorrectRate, Pass::JudgeRate]);
                 }
                 passes.push(Pass::FinishRate);
+                if float {
+                    passes.extend([
+                        Pass::TugLast,
+                        Pass::HeaveLast,
+                        Pass::ShoveLast,
+                        Pass::CarryLast,
+                    ]);
+                }
                 passes.push(Pass::AimShift);
                 for _ in 0..most {
                     passes.extend([Pass::Press, Pass::Correct, Pass::Judge]);
                 }
-                passes.extend([Pass::FinishShift, Pass::Stop, Pass::Bear, Pass::MoveOn]);
+                passes.extend([Pass::FinishShift, Pass::Stop, Pass::Bear]);
+                if float {
+                    passes.extend([Pass::Tally, Pass::Ride]);
+                }
+                passes.push(Pass::MoveOn);
             }
             Pressure::PositionBased { rounds } => {
                 for _ in 0..rounds {
@@ -566,26 +686,35 @@ impl<D: Dim> Liquid<D> {
     }
 
     fn move_solids(&mut self) {
-        for solid in &mut self.solids.solids {
-            if !solid.motion.still() {
+        for (solid, stale) in self.solids.solids.iter_mut().zip(&mut self.solids.stale) {
+            if !solid.motion.still() && solid.free.is_none() {
                 solid.motion = solid.motion.after(self.settings.time_step);
                 self.solids.moved = true;
+                *stale = true;
             }
         }
     }
 
     /// Bring the samples of solids to where they are now.
     fn encode_solids(&mut self, gpu: &GpuContext, encoder: &mut wgpu::CommandEncoder) {
-        if self.solids.samples == 0 || !self.solids.moved {
+        if self.solids.samples == 0 || !(self.solids.moved || self.solids.float) {
             return;
         }
-        let poses: Vec<Pose> = self
-            .solids
-            .solids
-            .iter()
-            .map(|solid| solid.pose(&solid.motion))
-            .collect();
-        gpu.record_write(encoder, self.buffers.get(27, 0), &poses);
+        // The GPU knows better where the others are.
+        let mut first = 0;
+        for run in self.solids.stale.chunk_by(|a, b| a == b) {
+            let next = first + run.len();
+            if run[0] {
+                let solids = self.solids.solids[first..next].iter();
+                let poses: Vec<Pose> = solids.map(|s| s.pose(&s.motion)).collect();
+                gpu.record_write_at(encoder, self.buffers.get(27, 0), first, &poses);
+            }
+            first = next;
+        }
+        self.solids.stale.fill(false);
+        if self.solids.float {
+            self.run(encoder, &[Pass::Foresee]);
+        }
         self.run(encoder, &[Pass::Place]);
         self.solids
             .grid
@@ -717,6 +846,27 @@ impl<D: Dim> Liquid<D> {
             .collect())
     }
 
+    /// Wait for the GPU and see where the solids are and how they move, also those that the liquid
+    /// moves.
+    pub fn read_motions(&self, gpu: &GpuContext) -> Result<Vec<Motion<D>>, GpuError> {
+        let mut motions: Vec<_> = self
+            .solids
+            .solids
+            .iter()
+            .map(|solid| solid.motion)
+            .collect();
+        if !self.solids.float {
+            return Ok(motions);
+        }
+        let poses: Vec<Pose> = read_buffer(gpu, self.buffers.get(27, 0), motions.len())?;
+        for (number, motion) in motions.iter_mut().enumerate() {
+            if self.solids.solids[number].free.is_some() && !self.solids.stale[number] {
+                *motion = poses[number].motion();
+            }
+        }
+        Ok(motions)
+    }
+
     /// Wait for the GPU and see how hard the last step was.
     pub fn read_effort(&self, gpu: &GpuContext) -> Result<Effort, GpuError> {
         let read = |solver: usize| -> Result<[u32; 8], GpuError> {
@@ -805,6 +955,32 @@ fn check_motion<D: Dim>(motion: &Motion<D>) -> Result<(), LiquidError> {
     }
 }
 
+fn check_pressure(pressure: Pressure) -> Result<(), LiquidError> {
+    match pressure {
+        Pressure::DivergenceFree { .. } => Ok(()),
+        Pressure::PositionBased { .. } => Err(LiquidError::Free),
+    }
+}
+
+fn check_free<D: Dim>(free: &Free<D>, pressure: Pressure) -> Result<(), LiquidError> {
+    check_pressure(pressure)?;
+    finite::<D>("inverse mass", free.inverse_mass)?;
+    finite::<D>("centre of mass", free.middle)?;
+    finite::<D>("pull", free.pull)?;
+    finite::<ferron_core::D3>("twist", free.twist)?;
+    for axis in 0..3 {
+        finite::<ferron_core::D3>("inverse inertia", free.inverse_inertia.row(axis))?;
+    }
+    match (0..D::AXES).find(|axis| free.inverse_mass[*axis] < 0.0) {
+        Some(axis) => Err(LiquidError::Setting {
+            name: "inverse mass",
+            value: free.inverse_mass[axis],
+            range: "0 or more",
+        }),
+        None => Ok(()),
+    }
+}
+
 /// Whether some particles may have to be parked.
 fn parks<D: Dim>(settings: &LiquidSettings<D>, fill: &Fill<D>) -> Result<bool, LiquidError> {
     let parks =
@@ -850,7 +1026,7 @@ fn buffers<D: Dim>(
     if stretches.is_empty() {
         stretches.push([0; 2]);
     }
-    let poses = (stretches.len() * size_of::<Pose>() / 4) as u32;
+    let words = |bytes: usize| (stretches.len() * bytes / 4) as u32;
     let empty = |label, len| gpu.storage_buffer(label, len);
     let groups = count.div_ceil(256);
     let slots = vec![
@@ -879,7 +1055,7 @@ fn buffers<D: Dim>(
             count.next_multiple_of(32) * most_neighbours::<D>(),
         )),
         Some(empty("slopes", count * 4)),
-        Some(empty("facts", count * 4)),
+        Some(empty("facts", count * 5)),
         Some(empty("pressure", count * 2)),
         Some(empty("push", count * 4)),
         Some(empty("parts", groups * 4)),
@@ -893,7 +1069,7 @@ fn buffers<D: Dim>(
         Some(empty("scale", count * 4)),
         Some(storage(gpu, "samples", bytemuck::cast_slice(&samples))),
         Some(storage(gpu, "owners", bytemuck::cast_slice(&owners))),
-        Some(empty("poses", poses)),
+        Some(empty("poses", words(size_of::<Pose>()))),
         Some(empty("wall-places", walls * axes)),
         Some(solids.grid.order().clone()),
         Some(empty("blows", walls * 4)),
@@ -902,6 +1078,11 @@ fn buffers<D: Dim>(
         Some(empty("waiting", count)),
         Some(empty("spouts", 4 + 12 * MAX_SPOUTS as u32)),
         Some(empty("around", count * 16)),
+        Some(empty("freedoms", words(size_of::<Freedom>()))),
+        // `Heave` in `free.wgsl` is as large.
+        Some(empty("heaves", words(size_of::<Freedom>()))),
+        Some(empty("thrust", walls * 4)),
+        Some(empty("wall-push", walls * 4)),
     ];
     Buffers {
         slots,
