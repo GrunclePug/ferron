@@ -1,0 +1,21 @@
+[package]
+name = "ferron-denoise"
+description = "Clear pictures in real time from a few paths of light for each pixel"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT AND Apache-2.0"
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bytemuck.workspace = true
+ferron-gpu.workspace = true
+wgpu.workspace = true
+
+[dev-dependencies]
+ferron-core.workspace = true
+ferron-photons.workspace = true
+ferron-view.workspace = true

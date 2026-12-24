@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/ferron-core",
+    "crates/ferron-denoise",
     "crates/ferron-gpu",
     "crates/ferron-view",
     "crates/ferron-grid",
@@ -19,7 +20,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.22.0"
+version = "0.23.0"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT"
@@ -59,6 +60,7 @@ zune-jpeg = "0.5.15"
 ferron-bodies = { path = "crates/ferron-bodies" }
 ferron-core = { path = "crates/ferron-core" }
 ferron-coupling = { path = "crates/ferron-coupling" }
+ferron-denoise = { path = "crates/ferron-denoise" }
 ferron-gpu = { path = "crates/ferron-gpu" }
 ferron-fields = { path = "crates/ferron-fields" }
 ferron-fluids = { path = "crates/ferron-fluids" }
