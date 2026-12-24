@@ -384,8 +384,8 @@ fn past(places: &[Place; BODIES], of: Of) -> [f64; 2] {
 }
 
 /// The next eclipse of the Sun or the Moon whose greatest moment is more than a minute after the
-/// given one, or the last one before it if `back` is set. Partial eclipses of the Sun count wherever on Earth they are,
-/// and those of the Moon count when it only touches the half shadow.
+/// given one, or the last one before it if `back` is set. Partial eclipses of the Sun count
+/// wherever on Earth they are, and those of the Moon count when it only touches the half shadow.
 ///
 /// # Errors
 ///

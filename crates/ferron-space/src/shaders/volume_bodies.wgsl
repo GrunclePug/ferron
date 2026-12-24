@@ -474,17 +474,23 @@ fn into(body: u32, ray: vec3<f32>) -> Inside {
 fn meet(body: u32, ray: vec3<f32>) -> Meeting {
     let nothing = Meeting(-1.0, vec3(0.0), body);
     let it = into(body, ray);
-    let half = 1.0 - dot(it.near, it.near);
-    if half <= 0.0 {
-        return nothing;
-    }
     let square = dot(it.ray, it.ray);
     let to_near = -dot(it.eye, it.ray);
     if to_near <= 0.0 {
         return nothing;
     }
-    let root = sqrt(half * square);
-    let along = bodies[body].place.w / (to_near + root);
+    // How far the ray goes inside, squared. Close to the ground the way there is short and exact,
+    // and from far away the closest point is.
+    let outside = bodies[body].place.w;
+    var inside = square * (1.0 - dot(it.near, it.near));
+    if outside < 0.5 {
+        inside = to_near * to_near - square * outside;
+    }
+    if inside <= 0.0 {
+        return nothing;
+    }
+    let root = sqrt(inside);
+    let along = outside / (to_near + root);
     if along <= 0.0 {
         return nothing;
     }
@@ -561,8 +567,7 @@ fn bent_light(ray: vec3<f32>, around: Around) -> vec3<f32> {
         let angle = SLOWS * sqrt(2.0 * PI * (GROUND + height) / MOLECULES_HEIGHT)
             * exp(-height / MOLECULES_HEIGHT);
         let place = around.place + around.out * (height - around.height);
-        let half_way = air_through(height, 0.0);
-        light += half_way * half_way * beyond(place, ray - around.out * angle * scale, true);
+        light += line(PAST_FIRST, PAST, height / TOP).rgb * beyond(place, ray - around.out * angle * scale, true);
     }
     return light / f32(HEIGHTS);
 }
@@ -631,7 +636,8 @@ fn look(ray: vec3<f32>) -> vec4<f32> {
                 let inside = eye > -half;
                 sky = air_along(near, it.ray / long, start, end, inside);
                 sky_along = first;
-                if !inside && !ground {
+                let tall = min((start - eye) * frame.half.z, 2.0 * TOP);
+                if !inside && closest > GROUND - 0.5 * tall {
                     // Light that passes the Earth is bent towards it.
                     let axes = &bodies[EARTH];
                     let out = (*axes).x.xyz * near.x + (*axes).y.xyz * near.y
@@ -662,10 +668,11 @@ fn look(ray: vec3<f32>) -> vec4<f32> {
             dot((*it).x.xyz, ray), dot((*it).y.xyz, ray), dot((*it).z.xyz, ray)) / scale;
         light += left * surface(hit.body, hit.unit, turned, hit.along * scale * frame.half.z);
         clear = 0.0;
-    } else if around.passes {
-        light += ring.left * bent_light(ray, around);
-    } else {
+    } else if !around.passes {
         light += left * beyond(vec3(0.0), ray, false);
+    }
+    if around.passes {
+        light += ring.left * bent_light(ray, around);
     }
     return vec4(light, clear * dot(left, vec3(0.2126, 0.7152, 0.0722)));
 }

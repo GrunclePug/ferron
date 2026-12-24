@@ -168,6 +168,8 @@ pub struct Picture {
     /// The distances and the dust that the Earth's shadow in the tables is for.
     shadow: Option<([f64; 2], Dust, f64)>,
     shadow_light: Option<([f64; 2], Shadow)>,
+    /// The dust that the table of light past the Earth is for.
+    past: Option<Dust>,
     /// Whole samples, and rows of the next one that are finished.
     samples: u32,
     row: u32,
@@ -189,6 +191,7 @@ struct News {
     dots: DotsRow,
     small: Vec<DotRow>,
     shadow: Option<Vec<[f32; 4]>>,
+    past: Option<Vec<[f32; 4]>>,
 }
 
 /// First entries in the buffer of tables, and one after the last.
@@ -197,6 +200,7 @@ struct Places {
     again: usize,
     sky: usize,
     shadow: usize,
+    past: usize,
     sun: usize,
     rings: usize,
     end: usize,
@@ -208,13 +212,15 @@ const PLACES: Places = {
     let again = air::THROUGH[0] * air::THROUGH[1];
     let sky = again + air::AGAIN[0] * air::AGAIN[1];
     let shadow = sky + air::SKY;
-    let sun = shadow + air::SHADOW;
+    let past = shadow + air::SHADOW;
+    let sun = past + air::PAST;
     let rings = sun + SUN_RINGS;
     Places {
         through: 0,
         again,
         sky,
         shadow,
+        past,
         sun,
         rings,
         end: rings + RING_ENTRIES,
@@ -278,6 +284,8 @@ fn constants() -> String {
         ("SKY", air::SKY),
         ("SHADOW_FIRST", places.shadow),
         ("SHADOW", air::SHADOW),
+        ("PAST_FIRST", places.past),
+        ("PAST", air::PAST),
         ("SUN_RINGS_FIRST", places.sun),
         ("SUN_RINGS", SUN_RINGS),
         ("RINGS_FIRST", places.rings),
@@ -332,7 +340,8 @@ fn table_rows() -> Vec<[f32; 4]> {
     rows.extend(tables.again.iter().map(|value| row(*value, 0.0)));
     // The light of the sky lands on matte ground.
     rows.extend(tables.sky.iter().map(|value| row(*value, 0.0)));
-    rows.extend([[1.0; 4]; air::SHADOW]);
+    // These two follow with the first view.
+    rows.extend([[1.0; 4]; air::SHADOW + air::PAST]);
     rows.extend(
         limb_rings::<SUN_RINGS>()
             .iter()
@@ -396,10 +405,15 @@ fn brightness() -> [f64; BODIES] {
         for (j, row) in rows.enumerate() {
             let area = libm::sin(std::f64::consts::PI * (j as f64 + 0.5) / count);
             for (i, [r, g, b, _]) in row.iter().enumerate() {
-                // From the Earth one only sees the near side of the Moon, and its middle best.
+                // What one sees best from the side is the equator, and of the Moon the near side.
+                let area = if is_bare(body) {
+                    area * area
+                } else {
+                    area * area * area
+                };
                 let area = if body == BODY_MOON {
                     let east = std::f64::consts::TAU * ((i as f64 + 0.5) / width as f64 - 0.5);
-                    area * area * libm::cos(east).max(0.0)
+                    area * libm::cos(east).max(0.0)
                 } else {
                     area
                 };
@@ -408,15 +422,19 @@ fn brightness() -> [f64; BODIES] {
                 all += area;
             }
         }
-        // A matte ball looks two thirds as bright as a matte disc. Bare ground has no darker edge.
-        let whole = match body {
-            // The air and the clouds over the sea are not in the picture of the Earth.
-            BODY_EARTH => 0.30 * 1.5,
-            _ if is_bare(body) => ALBEDO[body],
-            _ => ALBEDO[body] * 1.5,
-        };
-        whole * all / sum.max(1e-9)
+        disc_brightness(body) * all / sum.max(1e-9)
     })
+}
+
+/// How bright a body is where the Sun is overhead and one looks straight down. A matte ball looks
+/// two thirds as bright as that, and one of bare ground has no darker edge.
+fn disc_brightness(body: usize) -> f64 {
+    match body {
+        // The air and the clouds over the sea are not in the picture of the Earth.
+        BODY_EARTH => 0.30 * 1.5,
+        _ if is_bare(body) => ALBEDO[body],
+        _ => ALBEDO[body] * 1.5,
+    }
 }
 
 fn linear(value: f64) -> f64 {
@@ -432,10 +450,12 @@ impl Picture {
     /// distance of the Earth. Alpha says how much of the empty sky is left.
     pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
-    /// What a device has to offer for pictures up to a number of pixels.
-    pub fn required_limits(pixels: u64) -> wgpu::Limits {
+    /// What a device has to offer for pictures up to a size.
+    pub fn required_limits(width: u32, height: u32) -> wgpu::Limits {
         let basic = wgpu::Limits::default();
+        let pixels = u64::from(width) * u64::from(height);
         wgpu::Limits {
+            max_texture_dimension_2d: basic.max_texture_dimension_2d.max(width).max(height),
             max_storage_buffer_binding_size: basic.max_storage_buffer_binding_size.max(16 * pixels),
             max_buffer_size: basic.max_buffer_size.max(16 * pixels),
             ..basic
@@ -448,7 +468,7 @@ impl Picture {
     ///
     /// If the device offers less than [`Picture::required_limits`].
     pub fn new(gpu: &GpuContext, width: u32, height: u32) -> Result<Self, GpuError> {
-        gpu.require_limits(&Self::required_limits(u64::from(width) * u64::from(height)))?;
+        gpu.require_limits(&Self::required_limits(width, height))?;
         let device = &gpu.device;
         let source = constants() + include_str!("../shaders/volume_bodies.wgsl");
         let draw = gpu.compute_pipeline(&source, "draw");
@@ -544,6 +564,7 @@ impl Picture {
             look: Look::default(),
             shadow: None,
             shadow_light: None,
+            past: None,
             samples: 0,
             row: 0,
             half: [1.0; 2],
@@ -552,11 +573,16 @@ impl Picture {
         })
     }
 
-    /// Change the size of the picture. It starts again then.
-    pub fn resize(&mut self, gpu: &GpuContext, width: u32, height: u32) {
+    /// Change the size of the picture. It starts again then, and has to be shown its view again.
+    ///
+    /// # Errors
+    ///
+    /// If the device offers less than [`Picture::required_limits`]. The size stays the same then.
+    pub fn resize(&mut self, gpu: &GpuContext, width: u32, height: u32) -> Result<(), GpuError> {
         if self.size == [width, height] {
-            return;
+            return Ok(());
         }
+        gpu.require_limits(&Self::required_limits(width, height))?;
         self.size = [width, height];
         self.film = film(gpu, self.size);
         (self.texture, self.target) = target(gpu, self.size);
@@ -572,6 +598,7 @@ impl Picture {
         );
         self.groups.develop = group(gpu, &self.develop, &self.develop_row, &self.film);
         self.restart();
+        Ok(())
     }
 
     /// Width and height in pixels.
@@ -607,7 +634,16 @@ impl Picture {
         self.develop_as = self.glare(view, look);
         self.look = *look;
         let space = |axis: DVec3| row(axis.to_array(), 0.0);
-        let shadow = shadow.or_else(|| self.news.take().and_then(|news| news.shadow));
+        let past = (self.past != Some(look.dust)).then(|| {
+            self.past = Some(look.dust);
+            let table = air::past_table(look.dust);
+            table.iter().map(|light| row(*light, 0.0)).collect()
+        });
+        // What the graphics card didn't get yet, unless it is outdated.
+        let (old_shadow, old_past) = match self.news.take() {
+            Some(news) => (news.shadow, news.past),
+            None => (None, None),
+        };
         self.news = Some(News {
             bodies,
             dots: DotsRow {
@@ -623,7 +659,8 @@ impl Picture {
                 more: [look.stars, 0.0, 0.0, 0.0],
             },
             small,
-            shadow,
+            shadow: shadow.or(old_shadow),
+            past: past.or(old_past),
         });
         self.restart();
     }
@@ -777,6 +814,9 @@ impl Picture {
             self.small_count = news.small.len() as u32;
             if let Some(shadow) = news.shadow {
                 gpu.record_write_at(encoder, &self.tables, PLACES.shadow, &shadow);
+            }
+            if let Some(past) = news.past {
+                gpu.record_write_at(encoder, &self.tables, PLACES.past, &past);
             }
         }
         let rows = (pixels / width / GROUP * GROUP)
@@ -1077,17 +1117,4 @@ fn upload(gpu: &GpuContext) -> (wgpu::TextureView, wgpu::Sampler) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn tables_fit() {
-        assert_eq!(table_rows().len(), PLACES.end);
-        assert_eq!(ring_depths().len(), RING_ENTRIES);
-        // White stars are bluer than the Sun, and red ones redder.
-        assert!(star_colour(0.0)[2] > 1.2 && star_colour(1.8)[0] > 1.5);
-        let sun = star_colour(0.65);
-        assert!(sun.iter().all(|part| (part - 1.0).abs() < 0.03), "{sun:?}");
-        assert!(star_rows().len() > 3000);
-    }
-}
+mod tests;

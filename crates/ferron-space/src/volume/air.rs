@@ -420,6 +420,19 @@ pub fn past_the_earth(height: f64, dust: Dust) -> Rgb {
     colour
 }
 
+/// Entries of [`past_table`].
+pub(crate) const PAST: usize = 160;
+
+/// [`past_the_earth`] from the ground to [`TOP`].
+pub(crate) fn past_table(dust: Dust) -> Vec<Rgb> {
+    (0..PAST)
+        .map(|i| {
+            let height = TOP * i as f64 / (PAST - 1) as f64;
+            past_the_earth(height, dust).map(|part| part.max(0.0))
+        })
+        .collect()
+}
+
 /// The Earth's shadow at the distance of the Moon.
 pub struct Shadow {
     /// How far the table goes from the middle of the shadow, in km.
