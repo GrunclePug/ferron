@@ -5,6 +5,17 @@
 ///
 /// Colours that a screen can't show are clipped.
 pub(crate) fn from_oklch(lightness: f64, chroma: f64, hue: f64) -> [f32; 3] {
+    unclipped(lightness, chroma, hue).map(|c| c.clamp(0.0, 1.0) as f32)
+}
+
+/// Whether a screen can show a colour in OKLCH.
+pub(crate) fn fits(lightness: f64, chroma: f64, hue: f64) -> bool {
+    unclipped(lightness, chroma, hue)
+        .iter()
+        .all(|c| (0.0..=1.0).contains(c))
+}
+
+fn unclipped(lightness: f64, chroma: f64, hue: f64) -> [f64; 3] {
     let (sin, cos) = libm::sincos(hue * std::f64::consts::TAU);
     let (a, b) = (chroma * cos, chroma * sin);
     let cubed = |x: f64| x * x * x;
@@ -16,7 +27,6 @@ pub(crate) fn from_oklch(lightness: f64, chroma: f64, hue: f64) -> [f32; 3] {
         -1.268_438_004_6 * l + 2.609_757_401_1 * m - 0.341_319_396_5 * s,
         -0.004_196_086_3 * l - 0.703_418_614_7 * m + 1.707_614_701_0 * s,
     ]
-    .map(|c| c.clamp(0.0, 1.0) as f32)
 }
 
 /// `count` colours for a dark background, in linear sRGB. Their hues are evenly spaced. With more
