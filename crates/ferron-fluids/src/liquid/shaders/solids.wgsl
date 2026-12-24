@@ -60,6 +60,7 @@ fn arrange(@builtin(global_invocation_id) id: vec3<u32>) {
     wall_near[id.x] = vec4(arm + pose.place.xyz, samples[sample].w);
     let manners = pack2x16unorm(vec2(pose.place.w, pose.velocity.w));
     wall_speed[id.x] = vec4(pose.velocity.xyz + cross(pose.spin.xyz, arm), bitcast<f32>(manners));
+    wall_push[id.x] = vec4(0.0, 0.0, 0.0, bitcast<f32>(manners));
 }
 
 // Forces apart from pressure, from the velocities for which viscosity was worked out.

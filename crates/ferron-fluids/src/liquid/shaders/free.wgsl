@@ -32,7 +32,7 @@ struct Heave {
 @group(0) @binding(37) var<storage, read_write> heaves: array<Heave>;
 // The impulse on each sample in this round, in their first order. In w, the sum of `heft`.
 @group(0) @binding(38) var<storage, read_write> thrust: array<vec4<f32>>;
-// How the speed of each sample changes, in the order of their grid.
+// How the speed of each sample changes, in the order of their grid. In w the same as `wall_speed`.
 @group(0) @binding(39) var<storage, read_write> wall_push: array<vec4<f32>>;
 
 fn times(rows: array<vec4<f32>, 3>, v: vec3<f32>) -> vec3<f32> {
@@ -182,10 +182,13 @@ fn tug_last(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 }
 
-fn heaved(solid: u32, thread: u32) {
-    if heaves[solid].inverse_mass.w == 0.0 {
-        return;
-    }
+struct Sums {
+    impulse: vec3<f32>,
+    turning: vec3<f32>, // around the origin of the solid
+}
+
+// Add up `thrust` for a solid. Only thread 0 gets the sum.
+fn summed(solid: u32, thread: u32) -> Sums {
     let stretch = stretches[solid];
     var impulse = vec3(0.0);
     var turning = vec3(0.0);
@@ -201,7 +204,17 @@ fn heaved(solid: u32, thread: u32) {
             impulse += shares[i].xyz;
             turning += moments[i];
         }
-        push_solid(solid, impulse, turning);
+    }
+    return Sums(impulse, turning);
+}
+
+fn heaved(solid: u32, thread: u32) {
+    if heaves[solid].inverse_mass.w == 0.0 {
+        return;
+    }
+    let sums = summed(solid, thread);
+    if thread == 0u {
+        push_solid(solid, sums.impulse, sums.turning);
     }
 }
 
@@ -234,11 +247,13 @@ fn heave_last(
 
 fn shoved(id: u32) {
     let solid = owners[wall_order[id]];
+    // Others were sorted to this place before.
+    var change = vec3(0.0);
     if heaves[solid].inverse_mass.w > 0.0 {
         let arm = wall_near[id].xyz - heaves[solid].middle.xyz;
-        let change = heaves[solid].velocity.xyz + cross(heaves[solid].spin.xyz, arm);
-        wall_push[id] = vec4(change, 0.0);
+        change = heaves[solid].velocity.xyz + cross(heaves[solid].spin.xyz, arm);
     }
+    wall_push[id] = vec4(change, wall_push[id].w);
 }
 
 @compute @workgroup_size(256)

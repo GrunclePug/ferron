@@ -80,7 +80,10 @@ fn judge_start(@builtin(local_invocation_index) thread: u32) {
 
 @compute @workgroup_size(256)
 fn apply(@builtin(global_invocation_id) id: vec3<u32>) {
-    let i = id.x;
+    applied(id.x);
+}
+
+fn applied(i: u32) {
     if i < liquid.count && control.is_done == 0u && !is_parked(near[i]) {
         let own = near[i];
         let p = position_of(own);
@@ -104,9 +107,11 @@ fn apply(@builtin(global_invocation_id) id: vec3<u32>) {
         }
         for (var n = wet; n < list_end(wet, dry_of(counts)); n += LANES) {
             let sample = wall_near[list[n]];
+            let motion = wall_push[list[n]];
             let x = -way(p, vec_of(sample));
-            let sticky = unpack2x16unorm(bitcast<u32>(wall_speed[list[n]].w)).y;
-            force += wall_drag(x, length(x) / liquid.reach, v, kind.viscosity * sticky) * sample.w;
+            let sticky = kind.viscosity * unpack2x16unorm(bitcast<u32>(motion.w)).y;
+            let difference = v - vec_of(motion);
+            force += wall_drag(x, length(x) / liquid.reach, difference, sticky) * sample.w;
         }
         image[i] = wide(v * kind.density - force * liquid.time_step, 0.0);
     }

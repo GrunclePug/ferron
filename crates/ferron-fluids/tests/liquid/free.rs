@@ -2,7 +2,7 @@
 
 use ferron_core::glam::{Mat3, Vec3};
 use ferron_fluids::liquid::{
-    Fill, Free, Liquid, LiquidError, LiquidSettings, Motion, Pressure, Solid,
+    Fill, Free, Liquid, LiquidError, LiquidSettings, Motion, Pressure, Solid, Substance,
 };
 use ferron_fluids::{D2, D3, Dim};
 
@@ -31,7 +31,7 @@ fn mass<D: Dim>(size: D::Vec, density: f32) -> f32 {
 /// Let a block of this density float for a while, `above` where Archimedes says it should at first.
 /// Returns how much higher than that it is on average in the last part of the time, and the highest
 /// it ever was, as parts of its height.
-fn floats<D: Dim>(density: f32, above: f32, seconds: f64) -> [f64; 2] {
+fn floats<D: Dim>(liquid: Substance, density: f32, above: f32, seconds: f64) -> [f64; 2] {
     let spacing = 0.02_f32;
     let corner = D::vec(|_| 0.0);
     let size = D::vec(|axis| if axis == 1 { 0.6 } else { 0.4 });
@@ -44,7 +44,7 @@ fn floats<D: Dim>(density: f32, above: f32, seconds: f64) -> [f64; 2] {
     let rest = level - draught + 0.06;
     let middle = D::vec(|axis| if axis == 1 { rest + above } else { 0.2 });
 
-    let mut settings = LiquidSettings::<D>::new(corner, size, spacing, vec![PLAIN]);
+    let mut settings = LiquidSettings::<D>::new(corner, size, spacing, vec![liquid]);
     settings.time_step = settings.good_time_step(2.0);
     let mut fill = Fill::<D>::default();
     fill.shape(
@@ -52,7 +52,8 @@ fn floats<D: Dim>(density: f32, above: f32, seconds: f64) -> [f64; 2] {
         corner,
         D::vec(|a| if a == 1 { depth } else { 0.4 }),
         |place| {
-            let inside = (0..D::AXES).all(|a| (place[a] - middle[a]).abs() < block[a] / 2.0);
+            let inside =
+                (0..D::AXES).all(|a| (place[a] - middle[a]).abs() < (block[a] + spacing) / 2.0);
             (!inside).then_some(0)
         },
     );
@@ -85,8 +86,9 @@ fn floats<D: Dim>(density: f32, above: f32, seconds: f64) -> [f64; 2] {
     let most = heights.iter().copied().fold(f64::MIN, f64::max);
     let rest = mean(heights[30..].iter().copied());
     println!(
-        "{}D, density {density}, from {above} m: {rest:+.3} of its height above Archimedes' place, at most {most:+.3}",
-        D::AXES
+        "{}D, density {density}, viscosity {}, from {above} m: {rest:+.3} of its height above Archimedes' place, at most {most:+.3}",
+        D::AXES,
+        liquid.viscosity
     );
     [rest, most]
 }
@@ -96,11 +98,11 @@ fn floats<D: Dim>(density: f32, above: f32, seconds: f64) -> [f64; 2] {
 fn light_and_heavy_blocks_float_where_archimedes_says() {
     let found = std::thread::scope(|scope| {
         [
-            scope.spawn(|| floats::<D2>(500.0, 0.0, 1.5)),
-            scope.spawn(|| floats::<D2>(100.0, 0.0, 1.5)),
-            scope.spawn(|| floats::<D2>(10.0, 0.0, 1.5)),
-            scope.spawn(|| floats::<D3>(300.0, 0.0, 1.0)),
-            scope.spawn(|| floats::<D3>(20.0, 0.0, 1.0)),
+            scope.spawn(|| floats::<D2>(PLAIN, 500.0, 0.0, 1.5)),
+            scope.spawn(|| floats::<D2>(PLAIN, 100.0, 0.0, 1.5)),
+            scope.spawn(|| floats::<D2>(PLAIN, 10.0, 0.0, 1.5)),
+            scope.spawn(|| floats::<D3>(PLAIN, 300.0, 0.0, 1.0)),
+            scope.spawn(|| floats::<D3>(PLAIN, 20.0, 0.0, 1.0)),
         ]
         .map(|run| run.join().expect("the run ends"))
     });
@@ -115,14 +117,34 @@ fn light_and_heavy_blocks_float_where_archimedes_says() {
 fn what_falls_on_water_stays_there() {
     let found = std::thread::scope(|scope| {
         [
-            scope.spawn(|| floats::<D2>(50.0, 0.12, 1.0)),
-            scope.spawn(|| floats::<D3>(50.0, 0.12, 0.8)),
+            scope.spawn(|| floats::<D2>(PLAIN, 50.0, 0.12, 1.0)),
+            scope.spawn(|| floats::<D3>(PLAIN, 50.0, 0.12, 0.8)),
         ]
         .map(|run| run.join().expect("the run ends"))
     });
     for [rest, most] in found {
         assert!(rest.abs() < 0.15, "{rest}");
         assert!(most < 1.0, "{most}");
+    }
+}
+
+/// Lava is so thick that it hardly lets go of a light block that wants to rise. If the drag came a
+/// step late, it would be thrown out instead.
+#[test]
+fn lava_holds_a_light_block() {
+    let lava = Substance {
+        viscosity: 200.0,
+        ..PLAIN
+    };
+    let found = std::thread::scope(|scope| {
+        [
+            scope.spawn(move || floats::<D2>(lava, 50.0, -0.04, 0.3)),
+            scope.spawn(move || floats::<D3>(lava, 50.0, -0.04, 0.2)),
+        ]
+        .map(|run| run.join().expect("the run ends"))
+    });
+    for [rest, most] in found {
+        assert!(rest > -0.35 && most < 0.0, "{rest}, {most}");
     }
 }
 
