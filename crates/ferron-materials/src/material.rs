@@ -84,15 +84,12 @@ pub enum Law {
     },
     /// Water or honey, and easier to compress than the real ones.
     Liquid {
-        /// The bulk modulus, in pascals: pressure for a small change of volume, by that change.
+        /// The bulk modulus, in pascals: the pressure by the change of volume, as a logarithm.
         stiffness: f32,
         /// The viscosity, in pascal seconds.
         viscosity: f32,
     },
 }
-
-/// How strongly the pressure of a liquid grows with its density (Tait's equation).
-const TAIT: f32 = 7.0;
 
 /// Why a material makes no sense.
 #[derive(Clone, Copy, Debug, Error, PartialEq)]
@@ -186,13 +183,18 @@ impl Material {
 
     /// The speed of a pressure wave, at its fastest.
     pub fn wave_speed(&self) -> f32 {
+        self.speed(1.0)
+    }
+
+    /// The speed that goes with a stiffness of `2 mu + axes * lambda`: that of matter which is
+    /// pressed along so many axes at once.
+    pub(crate) fn speed(&self, axes: f32) -> f32 {
         let record = self.record();
-        let modulus = record.lambda + 2.0 * record.mu;
         let hardest = match self.law {
             Law::Snow { hardest, .. } => hardest,
             _ => 1.0,
         };
-        libm::sqrtf(modulus * hardest / self.density)
+        libm::sqrtf((axes * record.lambda + 2.0 * record.mu) * hardest / self.density)
     }
 
     /// Whether the numbers make sense.
@@ -344,11 +346,7 @@ impl Material {
             Law::Liquid {
                 stiffness,
                 viscosity,
-            } => (
-                (0.0, stiffness),
-                Record::LIQUID,
-                [viscosity, TAIT, 0.0, 0.0],
-            ),
+            } => ((0.0, stiffness), Record::LIQUID, [viscosity, 0.0, 0.0, 0.0]),
         };
         Record {
             kind,

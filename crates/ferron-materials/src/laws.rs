@@ -41,12 +41,13 @@ pub fn deform(strain: DMat3, change: DMat3) -> DMat3 {
         + turned * change.transpose()
 }
 
-/// The determinant of a strain plus the unit matrix, less 1.
-pub fn squared_volume(e: DMat3) -> f64 {
+/// The determinant of a matrix plus the unit matrix, less 1. For a strain that is the change of
+/// the squared volume, and for what [`deform`] gets, the change of the volume.
+pub fn grown(e: DMat3) -> f64 {
     let pairs = e.x_axis.x * e.y_axis.y + e.y_axis.y * e.z_axis.z + e.z_axis.z * e.x_axis.x
-        - e.x_axis.y * e.x_axis.y
-        - e.y_axis.z * e.y_axis.z
-        - e.x_axis.z * e.x_axis.z;
+        - e.x_axis.y * e.y_axis.x
+        - e.y_axis.z * e.z_axis.y
+        - e.x_axis.z * e.z_axis.x;
     e.x_axis.x + e.y_axis.y + e.z_axis.z + pairs + e.determinant()
 }
 
@@ -142,9 +143,8 @@ pub fn settle(
         }
         Record::MUD => mud(law, time_step, strain, memory),
         _ => {
-            let volume =
-                (1.0 + memory) * (1.0 + change.x_axis.x + change.y_axis.y + change.z_axis.z);
-            (DMat3::ZERO, volume.clamp(0.1, 1.0 + LOOSEST) - 1.0)
+            let volume = memory + libm::log1p(grown(change).max(-0.9));
+            (DMat3::ZERO, volume.clamp(-2.0, LOOSEST))
         }
     }
 }
@@ -222,7 +222,7 @@ pub fn stress(law: &Law, strain: DMat3, memory: f64, rate: DMat3) -> DMat3 {
     let trace = |m: DMat3| m.x_axis.x + m.y_axis.y + m.z_axis.z;
     match law.kind {
         Record::ELASTIC => {
-            let volume = 0.5 * libm::log1p(squared_volume(strain).max(-0.999));
+            let volume = 0.5 * libm::log1p(grown(strain).max(-0.999));
             strain * law.mu + DMat3::from_diagonal(DVec3::splat(law.lambda * volume))
         }
         Record::SAND | Record::MUD => {
@@ -242,21 +242,18 @@ pub fn stress(law: &Law, strain: DMat3, memory: f64, rate: DMat3) -> DMat3 {
             compose(all * harder, vectors)
         }
         _ => {
-            let volume = 1.0 + memory;
-            let [viscosity, power, ..] = law.extra;
-            let pressure = law.lambda / power * (libm::pow(volume, -power) - 1.0);
-            let stretch = trace(rate);
-            (rate + rate.transpose()) * viscosity * volume
-                - DMat3::from_diagonal(DVec3::splat(
-                    pressure.max(0.0) * volume + 2.0 / 3.0 * viscosity * volume * stretch,
-                ))
+            // A liquid can't be pulled.
+            let pressure = -law.lambda * memory.min(0.0);
+            let viscosity = law.extra[0] * libm::exp(memory);
+            (rate + rate.transpose()) * viscosity
+                - DMat3::from_diagonal(DVec3::splat(pressure + 2.0 / 3.0 * viscosity * trace(rate)))
         }
     }
 }
 
 /// The energy in a cubic metre of an elastic solid, in joules.
 pub fn energy(law: &Law, strain: DMat3) -> f64 {
-    let volume = 0.5 * libm::log1p(squared_volume(strain));
+    let volume = 0.5 * libm::log1p(grown(strain));
     let trace = strain.x_axis.x + strain.y_axis.y + strain.z_axis.z;
     0.5 * law.mu * trace - law.mu * volume + 0.5 * law.lambda * volume * volume
 }

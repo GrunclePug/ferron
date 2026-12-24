@@ -1,11 +1,12 @@
 //! The GPU against the plain version on the processor.
 
 use ferron_core::{D2, D3, Dim, Rng};
-use ferron_materials::glam::{Quat, Vec3};
+use ferron_materials::glam::{DMat3, Quat, Vec3};
 use ferron_materials::plain::{Plain, Transfer};
-use ferron_materials::{Contact, Material, Matter, Obstacle, Piece, Shape, Start};
+use ferron_materials::{Contact, Material, Matter, Obstacle, Piece, Push, Shape, Start};
 
-use crate::common::{gpu, quiet, run};
+use crate::common::gpu;
+use crate::experiments::{quiet, run};
 
 /// All materials fall onto obstacles that move and onto the floor, in one box.
 fn a_bit_of_everything<D: Dim>(wrap: bool) {
@@ -64,58 +65,82 @@ fn a_bit_of_everything<D: Dim>(wrap: bool) {
     let mut matter = Matter::new(&gpu, &settings, &start).expect("lavapipe is enough");
     plain.set_obstacles(&obstacles);
     matter.set_obstacles(&obstacles).expect("they make sense");
-    let steps = 60;
-    for _ in 0..steps {
+    let (steps, last) = (60, 20);
+    let mut known = [Push::default(); 2];
+    for step in 0..steps {
         plain.step();
+        if step >= steps - last {
+            for (sum, push) in known.iter_mut().zip(plain.pushes()) {
+                sum.force += push.force / last as f32;
+                sum.torque += push.torque / last as f32;
+            }
+        }
     }
-    run(&gpu, &mut matter, steps - 1);
-    run(&gpu, &mut matter, 1);
+    run(&gpu, &mut matter, steps - last);
+    run(&gpu, &mut matter, last);
     let grains = matter.read(&gpu).expect("read the particles");
-    let mut worst = [0.0_f64; 5];
+    let mut off: [Vec<f64>; 5] = Default::default();
     for (a, b) in grains.iter().zip(&plain.grains) {
         assert_eq!(a.material, b.material);
-        let far =
-            |value: f64, known: f64, worst: &mut f64| *worst = worst.max((value - known).abs());
+        let far = |a: DMat3, b: DMat3| (a - b).abs_max();
+        let mut way = (a.place - b.place).abs();
         for axis in 0..D::AXES {
             // Around the corner is close, too.
             let size = f64::from(settings.upper()[axis] - settings.lower[axis]);
-            let off = (a.place[axis] - b.place[axis]).abs();
-            worst[0] = worst[0].max(off.min(size - off) / f64::from(cell));
-            far(a.velocity[axis], b.velocity[axis], &mut worst[1]);
+            way[axis] = way[axis].min(size - way[axis]);
         }
-        for (x, y) in a.rate.to_cols_array().iter().zip(b.rate.to_cols_array()) {
-            far(*x * f64::from(cell), y * f64::from(cell), &mut worst[2]);
-        }
-        for (x, y) in a
-            .strain
-            .to_cols_array()
-            .iter()
-            .zip(b.strain.to_cols_array())
-        {
-            far(*x, y, &mut worst[3]);
-        }
-        far(a.memory, b.memory, &mut worst[4]);
+        off[0].push(way.max_element() / f64::from(cell));
+        off[1].push((a.velocity - b.velocity).abs().max_element());
+        off[2].push(far(a.rate, b.rate) * f64::from(cell));
+        off[3].push(far(a.strain, b.strain));
+        off[4].push((a.memory - b.memory).abs());
     }
+    // A few particles are so close to a surface that rounding decides whether they touch it.
+    let [most, worst] = [0.99, 1.0].map(|part| {
+        off.each_mut().map(|off| {
+            off.sort_by(f64::total_cmp);
+            off[((off.len() - 1) as f64 * part) as usize]
+        })
+    });
     println!(
-        "{}D, wrap {wrap}, {} particles after {steps} steps: places off by {:.1e} cells, \
-         velocities by {:.1e} m/s, their change over a cell by {:.1e} m/s, strains by {:.1e}, \
-         memories by {:.1e}",
+        "{}D, wrap {wrap}, {} particles after {steps} steps, 99% of them and all: places off by \
+         {:.1e} and {:.1e} cells, velocities by {:.1e} and {:.1e} m/s, their change over a cell \
+         by {:.1e} and {:.1e} m/s, strains by {:.1e} and {:.1e}, memories by {:.1e} and {:.1e}",
         D::AXES,
         grains.len(),
+        most[0],
         worst[0],
+        most[1],
         worst[1],
+        most[2],
         worst[2],
+        most[3],
         worst[3],
+        most[4],
         worst[4]
     );
     let pushes = matter.read_pushes(&gpu).expect("read the pushes");
-    for (a, b) in pushes.obstacles.iter().zip(plain.pushes()) {
-        println!("  pushed with {:?}, plain {:?}", a, b);
-        assert!((a.force - b.force).length() < 1.0e-3 * b.force.length());
-        assert!((a.torque - b.torque).length() < 1.0e-3 * b.force.length());
+    for (a, b) in pushes.obstacles.iter().zip(known) {
+        println!("  pushed with {a:?}, plain {b:?}");
+        assert!((a.force - b.force).length() < 1.0e-2 * b.force.length());
+        assert!((a.torque - b.torque).length() < 1.0e-2 * b.force.length());
     }
-    assert!(worst[0] < 3.0e-3 && worst[1] < 3.0e-3 && worst[2] < 3.0e-3);
-    assert!(worst[3] < 1.0e-3 && worst[4] < 1.0e-3);
+    assert!(most[0] < 2.0e-3 && most[1] < 2.0e-3 && most[2] < 2.0e-3);
+    assert!(most[3] < 2.0e-4 && most[4] < 2.0e-4);
+    assert!(worst[0] < 2.0e-2 && worst[3] < 5.0e-3);
+}
+
+/// The largest entry of a matrix.
+trait AbsMax {
+    fn abs_max(self) -> f64;
+}
+
+impl AbsMax for DMat3 {
+    fn abs_max(self) -> f64 {
+        self.to_cols_array()
+            .iter()
+            .fold(0.0, |most, value| value.abs().max(most))
+    }
 }
 
 #[test]

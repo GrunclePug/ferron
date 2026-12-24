@@ -57,47 +57,73 @@ fn deform(strain: mat3x3<f32>, change: mat3x3<f32>) -> mat3x3<f32> {
     return strain + change + back + change * back + turned + transpose(turned) + turned * back;
 }
 
-fn squared_volume(e: mat3x3<f32>) -> f32 {
+// The determinant of a matrix plus the unit matrix, less 1.
+fn grown(e: mat3x3<f32>) -> f32 {
     let pairs = e[0].x * e[1].y + e[1].y * e[2].z + e[2].z * e[0].x
-        - e[0].y * e[0].y - e[1].z * e[1].z - e[0].z * e[0].z;
+        - e[0].y * e[1].x - e[1].z * e[2].y - e[0].z * e[2].x;
     return trace(e) + pairs + determinant(e);
 }
 
-// Jacobi's method. In 2D nothing ever turns out of the plane, so one turn is enough.
-fn eigen(matrix: mat3x3<f32>) -> Eigen {
-    var a = matrix;
-    var vectors = UNIT;
-    for (var i = 0u; i < select(1u, 12u, DIM == 3u); i++) {
-        let p = select(0u, 1u, i % 3u == 2u);
-        let q = select(2u, 1u, i % 3u == 0u);
-        let off = a[p][q];
-        if abs(off) < 1.0e-30 {
-            continue;
-        }
-        let theta = (a[q][q] - a[p][p]) / (2.0 * off);
-        var t = 0.5 / theta;
-        if abs(theta) < 1.0e8 {
-            t = select(-1.0, 1.0, theta >= 0.0) / (abs(theta) + sqrt(theta * theta + 1.0));
-        }
-        let c = 1.0 / sqrt(t * t + 1.0);
-        let s = t * c;
-        // Columns, then rows.
-        let ap = a[p];
-        let aq = a[q];
-        a[p] = c * ap - s * aq;
-        a[q] = s * ap + c * aq;
-        for (var k = 0u; k < 3u; k++) {
-            let x = a[k][p];
-            let y = a[k][q];
-            a[k][p] = c * x - s * y;
-            a[k][q] = s * x + c * y;
-        }
-        let vp = vectors[p];
-        let vq = vectors[q];
-        vectors[p] = c * vp - s * vq;
-        vectors[q] = s * vp + c * vq;
+// The turn that makes an entry of a symmetric matrix 0, from that entry and the two on the diagonal
+// beside it: its cosine, sine and tangent.
+fn turn(first: f32, second: f32, off: f32) -> vec3<f32> {
+    if abs(off) < 1.0e-30 {
+        return vec3(1.0, 0.0, 0.0);
     }
-    return Eigen(vec3(a[0].x, a[1].y, a[2].z), vectors);
+    let theta = (second - first) / (2.0 * off);
+    var t = 0.5 / theta;
+    if abs(theta) < 1.0e8 {
+        t = select(-1.0, 1.0, theta >= 0.0) / (abs(theta) + sqrt(theta * theta + 1.0));
+    }
+    let c = 1.0 / sqrt(t * t + 1.0);
+    return vec3(c, t * c, t);
+}
+
+// Jacobi's method. Every turn is written out, because graphics cards are slow at finding an entry
+// by its number. In 2D nothing ever turns out of the plane, so one turn is enough.
+fn eigen(m: mat3x3<f32>) -> Eigen {
+    var on = vec3(m[0].x, m[1].y, m[2].z);
+    var xy = m[0].y;
+    var xz = m[0].z;
+    var yz = m[1].z;
+    var a = UNIT[0];
+    var b = UNIT[1];
+    var c = UNIT[2];
+    for (var i = 0u; i < select(1u, 4u, DIM == 3u); i++) {
+        var t = turn(on.x, on.y, xy);
+        on += vec3(-t.z * xy, t.z * xy, 0.0);
+        xy = 0.0;
+        let a1 = t.x * a - t.y * b;
+        b = t.y * a + t.x * b;
+        a = a1;
+        if DIM == 2u {
+            break;
+        }
+        let xz1 = t.x * xz - t.y * yz;
+        yz = t.y * xz + t.x * yz;
+        xz = xz1;
+
+        t = turn(on.x, on.z, xz);
+        on += vec3(-t.z * xz, 0.0, t.z * xz);
+        let xy2 = t.x * xy - t.y * yz;
+        yz = t.y * xy + t.x * yz;
+        xy = xy2;
+        xz = 0.0;
+        let a2 = t.x * a - t.y * c;
+        c = t.y * a + t.x * c;
+        a = a2;
+
+        t = turn(on.y, on.z, yz);
+        on += vec3(0.0, -t.z * yz, t.z * yz);
+        let xy3 = t.x * xy - t.y * xz;
+        xz = t.y * xy + t.x * xz;
+        xy = xy3;
+        yz = 0.0;
+        let b3 = t.x * b - t.y * c;
+        c = t.y * b + t.x * c;
+        b = b3;
+    }
+    return Eigen(on, mat3x3<f32>(a, b, c));
 }
 
 fn compose(values: vec3<f32>, v: mat3x3<f32>) -> mat3x3<f32> {
@@ -202,9 +228,8 @@ fn settle(
             return settle_mud(law, time_step, strain, memory);
         }
         default {
-            let grown = trace(change);
-            let volume = memory + grown + memory * grown;
-            return State(mat3x3<f32>(), clamp(volume, -0.9, LOOSEST));
+            let volume = memory + log_more(vec3(max(grown(change), -0.9))).x;
+            return State(mat3x3<f32>(), clamp(volume, -2.0, LOOSEST));
         }
     }
 }
@@ -212,7 +237,7 @@ fn settle(
 fn stress(law: Material, strain: mat3x3<f32>, memory: f32, rate: mat3x3<f32>) -> mat3x3<f32> {
     switch law.kind {
         case ELASTIC {
-            let volume = 0.5 * log_more(vec3(max(squared_volume(strain), -0.999))).x;
+            let volume = 0.5 * log_more(vec3(max(grown(strain), -0.999))).x;
             return strain * law.mu + diagonal(vec3(law.lambda * volume));
         }
         case SAND, MUD {
@@ -223,21 +248,17 @@ fn stress(law: Material, strain: mat3x3<f32>, memory: f32, rate: mat3x3<f32>) ->
         case SNOW {
             let parts = eigen(strain);
             let over = parts.values / (1.0 + sqrt(max(1.0 + parts.values, vec3(0.0))));
-            let grown = sum(over) + over.x * over.y + over.y * over.z + over.z * over.x
+            let more = sum(over) + over.x * over.y + over.y * over.z + over.z * over.x
                 + over.x * over.y * over.z;
             let harder = min(exp(-law.extra.z * memory), law.extra.w);
-            let all = 2.0 * law.mu * over * (over + 1.0) + law.lambda * grown * (1.0 + grown);
+            let all = 2.0 * law.mu * over * (over + 1.0) + law.lambda * more * (1.0 + more);
             return compose(all * harder, parts.vectors);
         }
         default {
-            let volume = 1.0 + memory;
-            let viscosity = law.extra.x;
-            let power = law.extra.y;
-            let pressure = law.lambda / power
-                * exp_less(-power * log_more(vec3(memory))).x;
-            return (rate + transpose(rate)) * (viscosity * volume)
-                - diagonal(vec3(max(pressure, 0.0) * volume
-                    + 2.0 / 3.0 * viscosity * volume * trace(rate)));
+            let pressure = -law.lambda * min(memory, 0.0);
+            let viscosity = law.extra.x * exp(memory);
+            return (rate + transpose(rate)) * viscosity
+                - diagonal(vec3(pressure + 2.0 / 3.0 * viscosity * trace(rate)));
         }
     }
 }

@@ -17,6 +17,3 @@ ferron-gpu.workspace = true
 libm.workspace = true
 thiserror.workspace = true
 wgpu.workspace = true
-
-[dev-dependencies]
-ferron-grid.workspace = true
