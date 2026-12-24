@@ -34,8 +34,12 @@ const SOOT: Soot = Soot {
     white: 0.25,
 };
 
-/// How bright a black body is at the temperature of a candle.
-const BRIGHTNESS: f32 = 400.0;
+/// How bright a black body is at the temperature of a candle. As in a photograph at night, the
+/// flame is far too bright, so that the camp around it can be seen.
+const BRIGHTNESS: f32 = 60_000.0;
+
+/// The temperature in kelvin of the light that looks white. Eyes get used to a fire.
+const WHITE: f32 = 2100.0;
 
 /// Passes for each picture while the fire moves.
 const PASSES: u32 = 8;
@@ -276,7 +280,7 @@ impl Stage for Camp {
         let full = [picture.width, picture.height];
         let eye = Eye::from_view(camera.view(), fov);
         let trace = TraceSettings {
-            method: Method::Plain { aim: false },
+            method: Method::Plain { aim: true },
             bounces: 6,
             ..TraceSettings::default()
         };
@@ -308,7 +312,7 @@ impl Stage for Camp {
         }
         let look = Look {
             exposure: 1.0,
-            white: Some(3200.0),
+            white: Some(WHITE),
             chosen: None,
         };
         self.developer

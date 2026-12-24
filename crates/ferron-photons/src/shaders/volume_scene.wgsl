@@ -74,7 +74,8 @@ struct Settings {
     // Where in its pixel each path from the eye goes through the picture, if they all agree.
     jitter: vec2<f32>,
     jittered: u32,
-    pad: u32,
+    // One more than the number of the thing with glowing gas that paths aim at, or 0.
+    aim_gas: u32,
 }
 
 struct Thing {
@@ -143,6 +144,8 @@ struct Scene {
 @group(0) @binding(2) var<storage, read> tables: array<vec4<f32>>;
 // Smoke and heat of each cell, the cells along x first. The caller owns this.
 @group(0) @binding(7) var<storage, read> gas_cells: array<vec4<f32>>;
+// How much of the light of the gas comes from where, see `volume_sums.wgsl`.
+@group(0) @binding(8) var<storage, read> gas_sums: array<vec2<f32>>;
 
 const BALL = 0u;
 const CUT = 1u;
@@ -511,9 +514,8 @@ const MOST_CELLS: u32 = 800u;
 fn enter_cells(gas: u32, place: vec3<f32>, along: vec3<f32>) -> Cells {
     let thing = scene.things[gas];
     let count = vec3(thing.cells_x, thing.cells_y, thing.cells_z);
-    let scale = 0.5 * vec3<f32>(count) / thing.size.xyz;
-    let start = turned_back(thing.turn, place - thing.place) * scale + 0.5 * vec3<f32>(count) + settings.shift;
-    let way = turned_back(thing.turn, along) * scale;
+    let start = cell_at(gas, place);
+    let way = turned_back(thing.turn, along) * (0.5 * vec3<f32>(count) / thing.size.xyz);
     let safe = select(way, vec3(1e-9), abs(way) < vec3(1e-9));
     let cell = floor(start);
     return Cells(
@@ -577,6 +579,68 @@ fn march(medium: Medium, place: vec3<f32>, along: vec3<f32>, reach: f32, wanted:
     return March(reach, sum, 0.0);
 }
 
+// Where a place is in the cells of the gas.
+fn cell_at(gas: u32, place: vec3<f32>) -> vec3<f32> {
+    let thing = scene.things[gas];
+    let count = vec3<f32>(vec3(thing.cells_x, thing.cells_y, thing.cells_z));
+    return (turned_back(thing.turn, place - thing.place) / thing.size.xyz + 1.0) * 0.5 * count + settings.shift;
+}
+
+// To aim at glowing gas, it is cut into blocks of cells, at most 64 along each side.
+struct Blocks {
+    count: vec3<u32>,
+    // Cells along each side of a block.
+    side: u32,
+}
+
+fn blocks_of(gas: u32) -> Blocks {
+    let cells = vec3(scene.things[gas].cells_x, scene.things[gas].cells_y, scene.things[gas].cells_z);
+    let side = (max(cells.x, max(cells.y, cells.z)) + 63u) / 64u;
+    return Blocks((cells + side - 1u) / side, side);
+}
+
+// `gas_sums` begins with everything together, then come the slices, their rows, and the blocks.
+fn row_of(blocks: Blocks, y: u32, z: u32) -> u32 {
+    return 1u + blocks.count.z + z * blocks.count.y + y;
+}
+
+fn block_of(blocks: Blocks, block: vec3<u32>) -> u32 {
+    let rows = blocks.count.y * blocks.count.z;
+    return 1u + blocks.count.z + rows + (block.z * blocks.count.y + block.y) * blocks.count.x + block.x;
+}
+
+// The corners of a block, in cells. The blocks at the edge reach as far as the gas.
+struct Corners {
+    low: vec3<f32>,
+    size: vec3<f32>,
+}
+
+fn corners_of(gas: u32, blocks: Blocks, block: vec3<u32>) -> Corners {
+    let cells = vec3<f32>(vec3(scene.things[gas].cells_x, scene.things[gas].cells_y, scene.things[gas].cells_z));
+    let low = select(vec3<f32>(block * blocks.side), settings.shift, block == vec3(0u));
+    let high = select(vec3<f32>((block + 1u) * blocks.side), cells + settings.shift, block + 1u == blocks.count);
+    return Corners(low, high - low);
+}
+
+// Volume of a cell in cubic metres.
+fn cell_volume(gas: u32) -> f32 {
+    let thing = scene.things[gas];
+    let size = 2.0 * thing.size.xyz / vec3<f32>(vec3(thing.cells_x, thing.cells_y, thing.cells_z));
+    return size.x * size.y * size.z;
+}
+
+// Density with which paths aim at a place in a block of the gas, for each cubic metre.
+fn block_density(gas: u32, blocks: Blocks, block: vec3<u32>) -> f32 {
+    let size = corners_of(gas, blocks, block).size;
+    return gas_sums[block_of(blocks, block)].y / (gas_sums[0].x * size.x * size.y * size.z * cell_volume(gas));
+}
+
+fn gas_density(gas: u32, cell: vec3<f32>) -> f32 {
+    let blocks = blocks_of(gas);
+    let block = min(vec3<u32>(max(cell, vec3(0.0))) / blocks.side, blocks.count - 1u);
+    return block_density(gas, blocks, block);
+}
+
 fn density_at(medium: Medium, place: vec3<f32>) -> f32 {
     if medium.gas == NOTHING {
         return 1.0;
@@ -584,9 +648,26 @@ fn density_at(medium: Medium, place: vec3<f32>) -> f32 {
     return gas_in(enter_cells(medium.gas, place, vec3(0.0, 1.0, 0.0))).x;
 }
 
+// Light from a black body as hot as this gas, by Planck's law: colour / (exp(other / kelvin) - 1).
+fn black_body(gas: u32, heat: f32) -> Light {
+    let kelvin = SURROUNDINGS * (1.0 + heat);
+    return scene.things[gas].colour / (exp(min(scene.things[gas].other / kelvin, Light(80.0))) - 1.0);
+}
+
+// Which other way could have found the light of the gas along a ray: aiming at it from the place
+// where the path turned last.
+struct Turned {
+    // Density of the direction, or 0 if the path couldn't aim from there.
+    ahead: f32,
+    // How far the start of the ray is from there.
+    travelled: f32,
+    // Where in each piece to ask, from 0 to 1.
+    chance: f32,
+}
+
 // Light that the gas along a ray sends towards its start. A thing glows as well as it absorbs
-// (Kirchhoff), by Planck's law for its temperature: colour / (exp(other / kelvin) - 1).
-fn gas_glow(medium: Medium, place: vec3<f32>, along: vec3<f32>, reach: f32) -> Light {
+// (Kirchhoff).
+fn gas_glow(medium: Medium, place: vec3<f32>, along: vec3<f32>, reach: f32, turned: Turned) -> Light {
     var total = Light(0.0);
     let thing = medium.gas;
     if thing == NOTHING || scene.things[thing].colour.x <= 0.0 {
@@ -595,16 +676,27 @@ fn gas_glow(medium: Medium, place: vec3<f32>, along: vec3<f32>, reach: f32) -> L
     let whole = medium.absorb + medium.scatter;
     let share = medium.absorb / max(whole, Light(1e-20));
     var cells = enter_cells(thing, place, along);
+    let start = cell_at(thing, place);
+    let way = cell_at(thing, place + along) - start;
     var through = Light(1.0);
     var at = 0.0;
     for (var i = 0u; i < MOST_CELLS && work_left > 0; i++) {
         let gas = gas_in(cells);
         let to = min(min(cells.next.x, cells.next.y), min(cells.next.z, reach));
         if gas.x > 0.0 {
-            let after = through * exp(-whole * (gas.x * max(to - at, 0.0)));
-            let kelvin = SURROUNDINGS * (1.0 + gas.y);
-            let glow = scene.things[thing].colour / (exp(min(scene.things[thing].other / kelvin, Light(80.0))) - 1.0);
-            total += (through - after) * share * glow;
+            let length = max(to - at, 0.0);
+            let depth = whole.x * gas.x * length;
+            let after = through * exp(-whole * (gas.x * length));
+            var weight = 1.0;
+            if turned.ahead > 0.0 {
+                // One place in this piece, chosen by how much of its light gets out, stands for all.
+                let part = select(-log(1.0 - turned.chance * (1.0 - exp(-depth))) / depth, turned.chance, depth < 1e-3);
+                let from_start = at + part * length;
+                let far = turned.travelled + from_start;
+                let aimed = gas_density(thing, start + from_start * way) * far * far * gas_sums[0].y;
+                weight = turned.ahead / (turned.ahead + aimed);
+            }
+            total += (through - after) * share * black_body(thing, gas.y) * weight;
             through = after;
         }
         at = max(at, to);
@@ -624,6 +716,8 @@ struct Gap {
     light: Light,
     // The part that isn't scattered, which is the same for all wavelengths.
     unscattered: f32,
+    // The solids that the other place is in.
+    solids: u32,
 }
 
 // Light that gets from one place to another in a straight line. Glass blocks it, because light
@@ -644,7 +738,7 @@ fn between(start: vec3<f32>, along: vec3<f32>, distance: f32, solids_at_start: u
         scattering += medium.scatter * amount;
         if hit.thing == NOTHING {
             let unscattered = exp(-scattering);
-            return Gap(exp(-depth) * unscattered, unscattered);
+            return Gap(exp(-depth) * unscattered, unscattered, solids);
         }
         let matter = scene.things[hit.thing].matter;
         if matter != GLASS && matter != CLOUD {
@@ -659,7 +753,7 @@ fn between(start: vec3<f32>, along: vec3<f32>, distance: f32, solids_at_start: u
         left -= hit.at;
         last = hit.thing;
     }
-    return Gap(Light(0.0), 0.0);
+    return Gap(Light(0.0), 0.0, 0u);
 }
 
 // Curved space around a mass.
