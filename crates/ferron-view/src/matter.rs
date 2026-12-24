@@ -189,7 +189,7 @@ struct Deep {
     finish: [wgpu::RenderPipeline; 2],
     matter: wgpu::RenderPipeline,
     clear_matter: wgpu::RenderPipeline,
-    /// Far sides and near sides.
+    /// The sides that face away from the camera, and the ones that face it.
     glass: [wgpu::RenderPipeline; 2],
     shadow_map: wgpu::TextureView,
     nearer: wgpu::Sampler,
@@ -457,9 +457,13 @@ impl Deep {
             finish: ["finish_across", "finish_up"].map(|fill| picture(fill, far)),
             matter: picture("fill_matter", light),
             clear_matter: picture("fill_clear", light),
-            glass: [wgpu::Face::Front, wgpu::Face::Back].map(|hidden| {
+            glass: [
+                ("inner_glass", wgpu::Face::Front),
+                ("solid", wgpu::Face::Back),
+            ]
+            .map(|(corner, hidden)| {
                 Recipe {
-                    corner: "solid",
+                    corner,
                     fill: Some("fill_glass"),
                     targets: &[(LIGHT_FORMAT, Blend::OverMultiplied)],
                     depth: Depth::Test,

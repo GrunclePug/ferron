@@ -353,8 +353,7 @@ fn corner_at(corner: Corner) -> vec3<f32> {
     return corner.position + turn(corner.rotation, own);
 }
 
-@vertex
-fn solid(corner: Corner) -> Lit {
+fn lit_corner(corner: Corner) -> Lit {
     var out: Lit;
     out.at = corner_at(corner);
     out.clip = scene.projection * scene.view * vec4(out.at, 1.0);
@@ -367,6 +366,24 @@ fn solid(corner: Corner) -> Lit {
     out.on_ball = corner.round;
     out.colour = corner.colour;
     out.stripe = select(0.0, 1.0, corner.radius > 0.0 && all(corner.half == vec3(0.0)));
+    return out;
+}
+
+@vertex
+fn solid(corner: Corner) -> Lit {
+    return lit_corner(corner);
+}
+
+// Grains that touch the inside of a glass are drawn larger than they are, and would stick out of
+// it. So the inside, whose near half faces away from the camera, is in front of everything that is
+// less than this far before it, in radii of a grain.
+const PANE: f32 = 3.0;
+
+@vertex
+fn inner_glass(corner: Corner) -> Lit {
+    var out = lit_corner(corner);
+    let far = out.clip.w;
+    out.clip.z *= far / max(far - PANE * scene.radius, 0.5 * far);
     return out;
 }
 
