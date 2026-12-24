@@ -939,6 +939,7 @@ dependencies = [
  "bytemuck",
  "ferron-core",
  "ferron-gpu",
+ "ferron-grid",
  "libm",
  "thiserror 2.0.21",
  "wgpu",
