@@ -929,6 +929,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ferron-gravity"
+version = "0.14.0"
+dependencies = [
+ "ferron-core",
+ "libm",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ferron-grid"
 version = "0.14.0"
 dependencies = [

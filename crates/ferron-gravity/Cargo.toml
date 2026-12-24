@@ -1,0 +1,16 @@
+[package]
+name = "ferron-gravity"
+description = "Orbits and N-body gravity in 2D and 3D"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ferron-core.workspace = true
+libm.workspace = true
+thiserror.workspace = true
