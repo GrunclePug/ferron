@@ -114,6 +114,7 @@ pub fn tsunami(gpu: &GpuContext, now: &Choices) -> Result<Box<dyn Stage>> {
         water: Water::Shallow(water),
         plan: Box::new(Tsunami {
             harbour: row * size[0] as usize + harbour,
+            height,
             speed: crest,
             crests: vec![],
             gone: false,
@@ -139,7 +140,9 @@ pub fn tsunami(gpu: &GpuContext, now: &Choices) -> Result<Box<dyn Stage>> {
 struct Tsunami {
     /// The cell where its water level is read.
     harbour: usize,
-    /// How fast the crest should go in the open sea.
+    /// How high the wave is in the open sea.
+    height: f32,
+    /// How fast the crest should go there.
     speed: f32,
     /// Times and places of the crest there, until it leaves.
     crests: Vec<[f32; 2]>,
@@ -217,10 +220,15 @@ impl Plan for Tsunami {
     }
 
     fn plot(&self) -> Option<Plot> {
+        // At least as high as the wave, so that ripples before it stay small.
+        let ends = [-0.5 * self.height, self.height];
+        let range = self.levels.iter().fold(ends, |[low, high], &[_, level]| {
+            [low.min(level), high.max(level)]
+        });
         Some(Plot {
             title: "WATER IN THE HARBOUR",
             curves: vec![(self.levels.clone(), MEASURED)],
-            range: None,
+            range: Some(range),
         })
     }
 }
