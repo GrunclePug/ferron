@@ -492,16 +492,19 @@ impl StudioApp {
                             }
                         }
 
-                        pill_divider(ui);
-                        ui.label(
-                            RichText::new(format!(
-                                "{:.0} fps · {:.1} ms",
-                                self.smoothed_fps, self.smoothed_ms
-                            ))
-                            .monospace()
-                            .size(10.5)
-                            .color(Color32::from_rgb(138, 150, 170)),
-                        );
+                        // A narrow window only has room for the tabs.
+                        if canvas.width as f32 / ctx.pixels_per_point() >= 900.0 {
+                            pill_divider(ui);
+                            ui.label(
+                                RichText::new(format!(
+                                    "{:.0} fps · {:.1} ms",
+                                    self.smoothed_fps, self.smoothed_ms
+                                ))
+                                .monospace()
+                                .size(10.5)
+                                .color(Color32::from_rgb(138, 150, 170)),
+                            );
+                        }
                         pill_divider(ui);
                         let toggle_lbl = if self.show_inspector {
                             "Hide"

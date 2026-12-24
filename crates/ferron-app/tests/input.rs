@@ -87,9 +87,11 @@ fn first_difference(actual: &str, expected: &str) -> Option<String> {
 fn scripts_end_in_the_recorded_state() {
     let bless = std::env::var_os("FERRON_BLESS").is_some();
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/input");
+    let only = std::env::var("FERRON_ONLY").unwrap_or_default();
     let failures: Vec<String> = thread::scope(|s| {
         let runs: Vec<_> = SCRIPTS
             .iter()
+            .filter(|(name, ..)| name.starts_with(&only))
             .map(|&(name, args, frames)| {
                 let dir = &dir;
                 s.spawn(move || {

@@ -22,7 +22,7 @@ Europa: [5.105930239594882, 1.10901585056973]
 Saturn: [-6.628077835436783, 7.496386374261946]
 Uranus: [-17.2275610658993, -9.092143957446545]
 Neptune: [-8.795163270930821, -28.500068789046225]
-egui: shapes=883 textures_set=1
+egui: shapes=881 textures_set=1
 frames: 60
 size: 640x400
 mode: Solar System [solar-system]
@@ -47,7 +47,7 @@ Europa: [5.0289598863161356, 1.5171074542955238]
 Saturn: [-6.851453764417606, 7.3037394889483425]
 Uranus: [-17.13466670499776, -9.28624274727059]
 Neptune: [-8.62672516892133, -28.550971103419837]
-egui: shapes=883 textures_set=8
+egui: shapes=881 textures_set=3
 frames: 62
 size: 640x400
 mode: Solar System [solar-system]
@@ -60,7 +60,7 @@ solar_counts: emitters=1 segments=2 circles=18
 companion: CompanionStar { enabled: false, class: BlueGiant, semi_major_au: 3.35, period_s: 28.0, phase_0: -0.58, radius_au: 0.72, power: 1.0, pos_au: [2.8, -1.84] }
 black_hole: RogueBlackHole { enabled: false, pos_au: [-3.4, 2.2], mass_au: 0.26, mass_scale: 1.0 }
 solar: time_s=0.03333333507180214 warp=1.0 view_half_height_au=8.9 paused=false
-egui: shapes=1197 textures_set=9
+egui: shapes=1195 textures_set=4
 frames: 64
 size: 640x400
 mode: Solar System [solar-system]
@@ -73,4 +73,4 @@ solar_counts: emitters=1 segments=2 circles=18
 companion: CompanionStar { enabled: false, class: BlueGiant, semi_major_au: 3.35, period_s: 28.0, phase_0: -0.58, radius_au: 0.72, power: 1.0, pos_au: [2.8, -1.84] }
 black_hole: RogueBlackHole { enabled: false, pos_au: [-3.4, 2.2], mass_au: 0.26, mass_scale: 1.0 }
 solar: time_s=0.06666667014360428 warp=1.0 view_half_height_au=8.9 paused=false
-egui: shapes=1197 textures_set=9
+egui: shapes=1195 textures_set=4

@@ -346,7 +346,7 @@ make ci
 make build
 make bench      # every benchmark: blackhole-bench, photons-bench, grid-bench, particles-bench, bodies-bench and gravity-bench
 make render
-make golden     # rewrite the reference images and studio states after an intended change
+make golden     # rewrite the reference images and studio states after an intended change, or some with ONLY=gravity
 make clean
 ```
 
