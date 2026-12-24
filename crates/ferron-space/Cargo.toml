@@ -11,8 +11,11 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+ferron-core.workspace = true
+ferron-gravity.workspace = true
 ferron-photons.workspace = true
 libm.workspace = true
+log.workspace = true
 png.workspace = true
 zune-jpeg.workspace = true
 

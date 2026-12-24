@@ -7,7 +7,12 @@
 //! 7 orders of magnitude from `40 AU` down to `4,000 km`) and an exaggerated `Orrery`
 //! cartoon scale where the Sun, all 8 planets, 3 moons, atmospheres, and Saturn's rings
 //! fit together on one screen.
+//!
+//! At `Real (1:1)` scale the bodies start on those ellipses and then follow the gravity of all
+//! others, with relativity ([`ferron_gravity::Orbits`]). In the `Orrery` they stay on them.
 
+use ferron_core::glam::DVec2;
+use ferron_gravity::{Body, D2, Elements, Orbits};
 use ferron_photons::frame::{Lens, PhotonFrame};
 use ferron_photons::scene::{
     EMITTER_DISK, EMITTER_SOLAR_FAR, GpuEmitter, MAT_ATMOSPHERE, MAT_DIFFUSE, MAT_SPLITTER,
@@ -108,26 +113,22 @@ pub const BODY_SATURN: usize = 9;
 pub const BODY_URANUS: usize = 10;
 pub const BODY_NEPTUNE: usize = 11;
 
-/// Solve Kepler's equation `E - e * sin(E) = M` to `< 1e-14` in `f64`.
-#[inline]
-pub fn solve_kepler(mean_anomaly: f64, e: f64) -> f64 {
-    let m = mean_anomaly.rem_euclid(std::f64::consts::TAU);
-    let mut ea = if e > 0.8 {
-        std::f64::consts::PI
-    } else {
-        m + e * libm::sin(m)
-    };
-    for _ in 0..8 {
-        let f = ea - e * libm::sin(ea) - m;
-        let fp = 1.0 - e * libm::cos(ea);
-        let delta = f / fp;
-        ea -= delta;
-        if delta.abs() < 1e-14 {
-            break;
-        }
-    }
-    ea
-}
+/// The constant of gravity times the mass of each body, in km^3/s^2, from the planetary ephemeris
+/// DE440 and JPL Horizons. Jupiter doesn't include its moons, and the others do.
+const PULLS: [f64; 12] = [
+    132_712_440_041.279_42,
+    22_031.868_551,
+    324_858.592,
+    398_600.435_507,
+    4_902.800_118,
+    42_828.375_816,
+    126_686_531.9,
+    5_959.915_5,
+    3_202.712_1,
+    37_940_584.841_8,
+    5_794_556.4,
+    6_836_527.100_58,
+];
 
 /// Spectral class for primary or companion stars (drives real Planck blackbody photon spectra).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -291,6 +292,8 @@ pub struct SolarSystem {
     pub pan_offset_au: [f64; 2],
     /// Cached world positions in AU for all bodies at `sim_time_s`.
     positions_au: Vec<[f64; 2]>,
+    /// How the bodies move at real scale, in km and seconds.
+    orbits: Option<Orbits<D2>>,
 }
 
 impl Default for SolarSystem {
@@ -316,6 +319,7 @@ impl SolarSystem {
             view_half_height_au: 8.9,
             pan_offset_au: [0.0, 0.0],
             positions_au: vec![[0.0, 0.0]; n],
+            orbits: None,
         };
         s.update_positions();
         s
@@ -337,6 +341,7 @@ impl SolarSystem {
             view_half_height_au: 0.000_25,
             pan_offset_au: [0.0, 0.0],
             positions_au: vec![[0.0, 0.0]; n],
+            orbits: None,
         };
         s.update_positions();
         s.stage_lunar_eclipse();
@@ -969,25 +974,11 @@ impl SolarSystem {
         }
     }
 
-    /// Recompute exact `f64` Keplerian positions for all bodies at `self.sim_time_s`.
+    /// Work out where all bodies are at `self.sim_time_s`. At time 0 they are on their ellipses.
     pub fn update_positions(&mut self) {
-        for i in 0..self.bodies.len() {
-            let b = self.bodies[i];
-            if b.semi_major_au <= 0.0 || b.period_s <= 0.0 {
-                self.positions_au[i] = [0.0, 0.0];
-                continue;
-            }
-            let m = b.mean_anomaly_0 + std::f64::consts::TAU * (self.sim_time_s / b.period_s);
-            let ea = solve_kepler(m, b.eccentricity);
-            let x_orb = b.semi_major_au * (libm::cos(ea) - b.eccentricity);
-            let y_orb =
-                b.semi_major_au * (1.0 - b.eccentricity * b.eccentricity).sqrt() * libm::sin(ea);
-            let cw = libm::cos(b.arg_periapsis);
-            let sw = libm::sin(b.arg_periapsis);
-            let rx = x_orb * cw - y_orb * sw;
-            let ry = x_orb * sw + y_orb * cw;
-            let parent_pos = b.parent.map(|p| self.positions_au[p]).unwrap_or([0.0, 0.0]);
-            self.positions_au[i] = [parent_pos[0] + rx, parent_pos[1] + ry];
+        match self.scale {
+            SolarScale::Orrery => self.follow_ellipses(),
+            SolarScale::Real1To1 => self.follow_gravity(),
         }
         if self.companion.enabled && self.companion.semi_major_au > 0.0 {
             let ang = self.companion.phase_0
@@ -1001,6 +992,153 @@ impl SolarSystem {
                 self.companion.semi_major_au * libm::sin(ang),
             ];
         }
+    }
+
+    /// Where a body starts on its ellipse around its parent.
+    fn elements(&self, idx: usize) -> Elements {
+        let b = &self.bodies[idx];
+        Elements {
+            semi_major: b.semi_major_au,
+            eccentricity: b.eccentricity,
+            periapsis: b.arg_periapsis,
+            mean_anomaly: b.mean_anomaly_0,
+            ..Elements::default()
+        }
+    }
+
+    fn follow_ellipses(&mut self) {
+        for i in 0..self.bodies.len() {
+            let b = self.bodies[i];
+            if b.semi_major_au <= 0.0 || b.period_s <= 0.0 {
+                self.positions_au[i] = [0.0, 0.0];
+                continue;
+            }
+            let turns = self.sim_time_s / b.period_s;
+            let mut elements = self.elements(i);
+            elements.mean_anomaly += std::f64::consts::TAU * turns;
+            let place = elements.body::<D2>(1.0).place;
+            let parent = b.parent.map_or([0.0, 0.0], |p| self.positions_au[p]);
+            self.positions_au[i] = [parent[0] + place.x, parent[1] + place.y];
+        }
+    }
+
+    fn follow_gravity(&mut self) {
+        // The scenes set up their bodies at time 0, so start over from there.
+        let mut orbits = match self.orbits.take() {
+            Some(orbits) if self.sim_time_s != 0.0 => orbits,
+            _ => self.start_orbits(),
+        };
+        if let Err(error) = orbits.advance_to(self.sim_time_s) {
+            // The orbits are stable, so nothing that the user can do leads to this.
+            log::warn!("the solar system stops: {error}");
+            self.time_warp = 0.0;
+        }
+        let bodies = orbits.bodies();
+        for (place, body) in self.positions_au.iter_mut().zip(&bodies) {
+            let from_sun = body.place - bodies[BODY_SUN].place;
+            *place = [from_sun.x / AU_KM, from_sun.y / AU_KM];
+        }
+        self.orbits = Some(orbits);
+    }
+
+    fn start_orbits(&self) -> Orbits<D2> {
+        let mut bodies: Vec<Body<D2>> = Vec::with_capacity(PULLS.len());
+        for i in 0..self.bodies.len() {
+            let mut body = Body::default();
+            if i != BODY_SUN {
+                let around = self.bodies[i].parent.unwrap_or(BODY_SUN);
+                let mut elements = self.elements(i);
+                elements.semi_major *= AU_KM;
+                body = elements.body(PULLS[around] + PULLS[i]);
+                if i == BODY_MOON {
+                    (body.place, body.velocity) = self.start_moon();
+                }
+                body.place += bodies[around].place;
+                body.velocity += bodies[around].velocity;
+            }
+            bodies.push(Body {
+                mass: PULLS[i],
+                ..body
+            });
+        }
+        // The ellipse of a planet is that of its centre of mass with its moons, so it moves
+        // against them.
+        for i in 0..bodies.len() {
+            if let Some(planet) = self.bodies[i].parent {
+                let share = PULLS[i] / (PULLS[i] + PULLS[planet]);
+                let push = (bodies[i].velocity - bodies[planet].velocity) * share;
+                bodies[planet].velocity -= push;
+                bodies[i].velocity -= push;
+            }
+        }
+        Orbits::new(1.0, &bodies).with_relativity(C_KM_S)
+    }
+
+    /// Where the Moon starts as seen from the Earth, in km and km/s.
+    ///
+    /// The Sun pulls so hard on it that an ellipse is off by thousands of km, and gives a month
+    /// that is too short. These are the largest terms of lunar theory (Chapront-Touze and Chapront
+    /// 1988, as given in Meeus, Astronomical Algorithms, chapter 47), in the plane of the Earth's
+    /// orbit.
+    fn start_moon(&self) -> (DVec2, DVec2) {
+        // Multiples of the angle from the Sun to the Moon, of the mean anomaly of the Earth, and
+        // of that of the Moon. Then millionths of a degree ahead, and metres further away.
+        const TERMS: [([f64; 3], f64, f64); 30] = [
+            ([0.0, 0.0, 1.0], 6_288_774.0, -20_905_355.0),
+            ([2.0, 0.0, -1.0], 1_274_027.0, -3_699_111.0),
+            ([2.0, 0.0, 0.0], 658_314.0, -2_955_968.0),
+            ([0.0, 0.0, 2.0], 213_618.0, -569_925.0),
+            ([0.0, 1.0, 0.0], -185_116.0, 48_888.0),
+            ([2.0, 0.0, -2.0], 58_793.0, 246_158.0),
+            ([2.0, -1.0, -1.0], 57_066.0, -152_138.0),
+            ([2.0, 0.0, 1.0], 53_322.0, -170_733.0),
+            ([2.0, -1.0, 0.0], 45_758.0, -204_586.0),
+            ([0.0, 1.0, -1.0], -40_923.0, -129_620.0),
+            ([1.0, 0.0, 0.0], -34_720.0, 108_743.0),
+            ([0.0, 1.0, 1.0], -30_383.0, 104_755.0),
+            ([4.0, 0.0, -1.0], 10_675.0, -34_782.0),
+            ([0.0, 0.0, 3.0], 10_034.0, -23_210.0),
+            ([4.0, 0.0, -2.0], 8_548.0, -21_636.0),
+            ([2.0, 1.0, -1.0], -7_888.0, 24_208.0),
+            ([2.0, 1.0, 0.0], -6_766.0, 30_824.0),
+            ([1.0, 0.0, -1.0], -5_163.0, -8_379.0),
+            ([1.0, 1.0, 0.0], 4_987.0, -16_675.0),
+            ([2.0, -1.0, 1.0], 4_036.0, -12_831.0),
+            ([2.0, 0.0, 2.0], 3_994.0, -10_445.0),
+            ([4.0, 0.0, 0.0], 3_861.0, -11_650.0),
+            ([2.0, 0.0, -3.0], 3_665.0, 14_403.0),
+            ([0.0, 1.0, -2.0], -2_689.0, -7_003.0),
+            ([2.0, -1.0, -2.0], 2_390.0, 10_056.0),
+            ([1.0, 0.0, 1.0], -2_348.0, 6_322.0),
+            ([2.0, -2.0, 0.0], 2_236.0, -9_884.0),
+            ([0.0, 1.0, 2.0], -2_120.0, 5_751.0),
+            ([0.0, 2.0, 0.0], -2_069.0, 0.0),
+            ([2.0, -2.0, -1.0], 2_048.0, -4_950.0),
+        ];
+        // How fast these angles grow, and the longitude of the Moon, in degrees a day.
+        const RATES: [f64; 3] = [12.190_749_12, 0.985_600_28, 13.064_992_95];
+        const LONGITUDE_RATE: f64 = 13.176_396_48;
+
+        let [earth, moon] = [BODY_EARTH, BODY_MOON].map(|i| self.elements(i));
+        let longitude = moon.periapsis + moon.mean_anomaly;
+        let to_sun = earth.periapsis + earth.mean_anomaly + std::f64::consts::PI;
+        let angles = [longitude - to_sun, earth.mean_anomaly, moon.mean_anomaly];
+        let at = |seconds: f64| {
+            let days = seconds / 86_400.0;
+            let mut ahead = 0.0;
+            let mut distance = 385_000_560.0;
+            for (multiples, sine, cosine) in TERMS {
+                let angle: f64 = (0..3)
+                    .map(|k| multiples[k] * (angles[k] + (RATES[k] * days).to_radians()))
+                    .sum();
+                ahead += sine * libm::sin(angle);
+                distance += cosine * libm::cos(angle);
+            }
+            let angle = longitude + (LONGITUDE_RATE * days + ahead / 1e6).to_radians();
+            DVec2::new(libm::cos(angle), libm::sin(angle)) * (distance / 1000.0)
+        };
+        let step = 60.0;
+        (at(0.0), (at(step) - at(-step)) / (2.0 * step))
     }
 
     /// Advance orbital clock by `dt_real_s * time_warp` seconds.
@@ -1174,7 +1312,9 @@ impl SolarSystem {
         }
     }
 
-    /// Sample points along body `idx`'s exact Keplerian ellipse (for orbit guides).
+    /// Sample points along the ellipse that a body is on, for orbit guides.
+    ///
+    /// At real scale it is the one it would stay on if only its parent pulled on it from now on.
     pub fn sample_orbit_ellipse_au(&self, idx: usize, num_pts: usize) -> Vec<[f64; 2]> {
         let Some(b) = self.bodies.get(idx) else {
             return Vec::new();
@@ -1182,14 +1322,28 @@ impl SolarSystem {
         if b.semi_major_au <= 0.0 {
             return Vec::new();
         }
+        let mut shape = self.elements(idx);
+        if let (SolarScale::Real1To1, Some(orbits)) = (self.scale, &self.orbits) {
+            let bodies = orbits.bodies();
+            let around = b.parent.unwrap_or(BODY_SUN);
+            shape = Elements::of::<D2>(
+                bodies[idx].place - bodies[around].place,
+                bodies[idx].velocity - bodies[around].velocity,
+                PULLS[idx] + PULLS[around],
+            );
+            shape.semi_major /= AU_KM;
+        }
+        if shape.eccentricity >= 1.0 {
+            return Vec::new();
+        }
         let parent_pos = b.parent.map(|p| self.body_pos_au(p)).unwrap_or([0.0, 0.0]);
-        let cw = libm::cos(b.arg_periapsis);
-        let sw = libm::sin(b.arg_periapsis);
-        let b_semi = b.semi_major_au * (1.0 - b.eccentricity * b.eccentricity).sqrt();
+        let cw = libm::cos(shape.periapsis);
+        let sw = libm::sin(shape.periapsis);
+        let b_semi = shape.semi_major * (1.0 - shape.eccentricity * shape.eccentricity).sqrt();
         let mut pts = Vec::with_capacity(num_pts + 1);
         for k in 0..=num_pts {
             let ea = std::f64::consts::TAU * (k as f64) / (num_pts as f64);
-            let xo = b.semi_major_au * (libm::cos(ea) - b.eccentricity);
+            let xo = shape.semi_major * (libm::cos(ea) - shape.eccentricity);
             let yo = b_semi * libm::sin(ea);
             pts.push([
                 parent_pos[0] + xo * cw - yo * sw,
@@ -1608,16 +1762,7 @@ mod tests {
     }
 
     #[test]
-    fn kepler_solver_and_floating_origin_eclipse_geometry() {
-        for e in [0.0, 0.0549, 0.2056] {
-            for k in 0..16 {
-                let m = std::f64::consts::TAU * (f64::from(k) / 16.0);
-                let ea = solve_kepler(m, e);
-                let resid = (ea - e * libm::sin(ea) - m).abs();
-                assert!(resid < 1e-13, "Kepler residual {resid:.2e} at e={e}");
-            }
-        }
-
+    fn floating_origin_eclipse_geometry() {
         let mut sys = SolarSystem::new_real();
         sys.stage_solar_eclipse();
         let frame = sys.frame(16.0 / 9.0);
@@ -1709,6 +1854,47 @@ mod tests {
             2,
             "expected Saturn's 2 ring segments in Orrery view"
         );
+    }
+
+    #[test]
+    fn planets_pull_on_each_other() {
+        let mut sys = SolarSystem::new_real();
+        let start: Vec<_> = (0..12).map(|i| sys.body_pos_au(i)).collect();
+        let distance = |sys: &SolarSystem, i, j| {
+            let (a, b) = (sys.body_pos_au(i), sys.body_pos_au(j));
+            libm::hypot(a[0] - b[0], a[1] - b[1])
+        };
+        let angle = |sys: &SolarSystem| {
+            let (a, b) = (sys.body_pos_au(BODY_EARTH), sys.body_pos_au(BODY_MOON));
+            libm::atan2(b[1] - a[1], b[0] - a[0])
+        };
+        let (mut near, mut far) = (f64::INFINITY, 0.0_f64);
+        let (mut last, mut turned) = (angle(&sys), 0.0);
+        for day in 1..=3650 {
+            sys.sim_time_s = f64::from(day) * 86_400.0;
+            sys.update_positions();
+            assert_eq!(sys.body_pos_au(BODY_SUN), [0.0, 0.0]);
+            let moon = distance(&sys, BODY_EARTH, BODY_MOON) * AU_KM;
+            (near, far) = (near.min(moon), far.max(moon));
+            let now = angle(&sys);
+            turned += (now - last).rem_euclid(std::f64::consts::TAU);
+            last = now;
+            let io = distance(&sys, BODY_JUPITER, BODY_IO) * AU_KM;
+            // Europa pulls on it at the same place every other turn.
+            assert!((io - 421_700.0).abs() < 10_000.0, "Io is {io} km away");
+        }
+        // The real one comes as close as 356,400 km, goes out to 406,700 km, and takes 27.3217
+        // days for a turn.
+        let month = 3650.0 * std::f64::consts::TAU / turned;
+        println!("the Moon is {near} to {far} km away and takes {month} days");
+        assert!((356_000.0..357_500.0).contains(&near), "{near}");
+        assert!((405_000.0..407_500.0).contains(&far), "{far}");
+        assert!((month - 27.3217).abs() < 0.05, "{month}");
+
+        // Going back to time 0 starts over.
+        sys.sim_time_s = 0.0;
+        sys.update_positions();
+        assert!((0..12).all(|i| sys.body_pos_au(i) == start[i]));
     }
 
     #[test]
