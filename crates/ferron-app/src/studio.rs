@@ -33,6 +33,7 @@ mod fields;
 mod gravity;
 mod headless;
 mod light;
+mod liquids;
 mod particles;
 mod sandbox;
 mod script;
@@ -48,6 +49,7 @@ pub use bodies::{BodySetup, most_things};
 pub use fields::FieldSetup;
 pub use gravity::GravitySetup;
 pub use headless::run_studio_headless;
+pub use liquids::{FEWEST_PARTICLES, LiquidSetup, MOST_PARTICLES};
 pub use particles::{MAX_PARTICLES, PARTICLE_RADIUS, ParticleSetup};
 pub use sandbox::build_elements;
 pub use stars::{MAX_STARS, StarSetup, is_many};
@@ -74,6 +76,7 @@ fn simulations(setup: Setup, aspect: f64) -> Vec<Box<dyn Simulation>> {
     simulations.extend(particles::worlds(setup.particles));
     simulations.extend(bodies::worlds(setup.bodies));
     simulations.push(Box::new(Flows::new(setup.air)));
+    simulations.extend(liquids::worlds(setup.liquids));
     simulations.push(Box::new(Gravity::new(setup.gravity)));
     simulations.extend(stars::worlds(setup.stars));
     simulations.push(Box::new(Fields::new(setup.fields)));
@@ -88,6 +91,7 @@ pub struct Setup {
     /// For the solar system and the sandbox.
     pub photon_settings: PhotonSettings,
     pub air: AirSetup,
+    pub liquids: LiquidSetup,
     pub particles: ParticleSetup,
     pub bodies: BodySetup,
     pub gravity: GravitySetup,
@@ -101,6 +105,7 @@ impl Default for Setup {
             black_hole: BlackHoleView::default(),
             solar: SolarSystem::new(),
             air: AirSetup::default(),
+            liquids: LiquidSetup::default(),
             photon_scene: PhotonScene::preset(PhotonSceneId::Prism),
             photon_settings: PhotonSettings::default(),
             particles: ParticleSetup::default(),
