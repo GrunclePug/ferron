@@ -180,14 +180,15 @@ fn correct(
     if i < liquid.count && !is_parked(near[i]) {
         let p = position_of(near[i]);
         let first = list_start(i);
-        var rate = dot(vec_of(push[i]), vec_of(slopes[i]));
+        var rate = dot(vec_of(push[i]), vec_of(slopes[i])) - push[i].w;
         for (var n = first; n < list_end(first, wet_of(facts[i].counts)); n += LANES) {
             let j = list[n];
             let x = -way(p, position_of(near[j]));
             rate -= dot(slope_of(x), vec_of(push[j])) * liquid.volume;
         }
         let error = facts[i].target_error + rate * liquid.time_step;
-        let give = slopes[i].w * liquid.time_step * liquid.time_step;
+        let yielding = slopes[i].w + max(facts[i].yielding, 0.0);
+        let give = yielding * liquid.time_step * liquid.time_step;
         let old = pressure[i];
         var next = 0.0;
         // Next to nothing to push against: a particle on its own.

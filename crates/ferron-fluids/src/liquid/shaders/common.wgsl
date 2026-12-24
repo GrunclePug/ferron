@@ -105,6 +105,7 @@ struct Facts {
     target_error: f32, // density error that the pressure has to remove
     counts: u32,       // 8 bits for the liquid neighbours, 8 for solid ones, and 16 for `ease`
     wall_flux: f32,    // density rate because solids move
+    yielding: f32,     // the same as the last number of the slopes, for solids that give way
 }
 
 // The pressure from which the solver goes on, and the one it last found.
