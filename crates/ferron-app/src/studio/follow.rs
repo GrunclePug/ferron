@@ -13,7 +13,7 @@ use ferron_photons::volume::tracer::{Developer, Look, TraceSettings, Tracer};
 
 use super::clear::{Budget, ClearLater, Shot};
 use super::simulation::Target;
-use super::widgets::checkbox;
+use super::widgets::{checkbox, chip};
 
 /// A simulation gets about the other half of a frame, if there are 60 in a second.
 const BUDGET: Budget = Budget {
@@ -219,6 +219,41 @@ impl Follower {
         let mut clear = !self.raw;
         checkbox(ui, &mut clear, "Ray reconstruction");
         self.raw = !clear;
+    }
+
+    /// Let the user choose between this and a quick picture, for a tab that can draw both.
+    pub fn choose(&mut self, ui: &mut egui::Ui, followed: &mut bool) {
+        ui.horizontal(|ui| {
+            if chip(ui, "Followed light", *followed) {
+                *followed = true;
+            }
+            if chip(ui, "Quick", !*followed) {
+                *followed = false;
+            }
+        });
+        if *followed {
+            self.switch(ui);
+        }
+    }
+
+    /// Sizes of the pictures and passes of the film, as names and values.
+    pub fn facts(&self) -> Vec<(&'static str, String)> {
+        let mut facts = vec![];
+        let size = |[width, height]: [u32; 2]| format!("{width} x {height}");
+        if let Some(clear) = self.clear.view().filter(|_| !self.raw) {
+            let [input, output] = clear.sizes().map(size);
+            facts.push(("Followed", input));
+            facts.push(("Made clear", output));
+        }
+        if let Some(Bench { film, .. }) = &self.bench {
+            if facts.is_empty() {
+                facts.push(("Followed", size(film.tracer.size())));
+            }
+            // An old one is still there, but nobody sees it.
+            let passes = if film.old { 0 } else { film.tracer.passes() };
+            facts.push(("Passes", passes.to_string()));
+        }
+        facts
     }
 }
 

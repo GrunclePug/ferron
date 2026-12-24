@@ -16,6 +16,7 @@ use ferron_view::camera::{Camera, Picture};
 use ferron_view::flow::{FlowGrid, FlowLook, FlowRenderer, FlowStyle};
 use ferron_view::smoke::{SmokeGrid, SmokeLook, SmokeRenderer, SmokeStyle, Thing};
 
+use super::light::{self, Lit};
 use super::scenes::BACKGROUND;
 use super::wind::{cells, turn};
 use super::{Brushes, Choices, Facts, Lines, Look, Obstacle, Stage, Touch, World, remember};
@@ -941,6 +942,11 @@ impl Stage for Drift<D3> {
                 },
                 &things,
             );
+    }
+
+    fn lit(&self) -> Option<(Lit, &wgpu::Buffer)> {
+        let lit = light::lit(self.plan, self.smoke.settings(), &self.shapes)?;
+        Some((lit, self.smoke.stuff()))
     }
 
     fn facts(&self, now: &Choices) -> Facts {
