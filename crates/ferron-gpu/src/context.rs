@@ -5,6 +5,7 @@ use std::pin::pin;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll, Wake, Waker};
 use std::thread::{self, Thread};
+use std::time::Duration;
 
 use bytemuck::Pod;
 use wgpu::util::DeviceExt as _;
@@ -17,6 +18,11 @@ use crate::GpuError;
 /// device creation, which parallel `cargo test` threads would otherwise perform.
 /// `Mutex::new` is `const`, so a plain `static` needs no `LazyLock`.
 static GPU_INIT_LOCK: Mutex<()> = Mutex::new(());
+
+/// How long [`GpuContext::wait_idle`] waits before it reports an error.
+///
+/// Long enough for a processor that draws in place of a graphics card on a busy computer.
+pub const LONGEST_WAIT: Duration = Duration::from_secs(600);
 
 /// Substring of the Mesa lavapipe adapter name (`llvmpipe (LLVM ...)`).
 const SOFTWARE_ADAPTER_NAME: &str = "llvmpipe";
@@ -235,10 +241,13 @@ impl GpuContext {
     }
 
     /// Block until all submitted GPU work on this device has finished.
+    ///
+    /// Gives up with [`GpuError::Wait`] after [`LONGEST_WAIT`], because a driver that lost the
+    /// graphics card doesn't always say so.
     pub fn wait_idle(&self) -> Result<(), GpuError> {
         self.device.poll(wgpu::PollType::Wait {
             submission_index: None,
-            timeout: None,
+            timeout: Some(LONGEST_WAIT),
         })?;
         Ok(())
     }
