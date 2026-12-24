@@ -247,7 +247,8 @@ fn thrown(gpu: &GpuContext) {
     }
 }
 
-/// What it costs that the air finds the speed of a ball, for 20 steps in one go.
+/// What it costs that the air finds the speed of a ball, for 20 steps in one go, and what it costs
+/// to wait for the push after each step, as Rapier has to.
 fn cost(gpu: &GpuContext) {
     use ferron_core::glam::{Mat3, Vec3};
     use ferron_fluids::air::{Form, Free, Motion, Shape};
@@ -283,19 +284,30 @@ fn cost(gpu: &GpuContext) {
             };
             air.set_shapes(gpu, &mut encoder, &[ball]);
             gpu.queue.submit(Some(encoder.finish()));
-            *ms = time(3, || {
+            *ms = time(100, || {
                 let mut encoder = gpu.device.create_command_encoder(&Default::default());
                 air.encode(&mut encoder, 20);
                 gpu.queue.submit(Some(encoder.finish()));
                 gpu.wait_idle().expect("the GPU finishes");
             }) / 20.0;
         }
-        println!("{}D {cells:>5} {:>18.3} {:>18.3}", D::AXES, ms[0], ms[1]);
+        let waiting = time(500, || {
+            let mut encoder = gpu.device.create_command_encoder(&Default::default());
+            air.encode(&mut encoder, 1);
+            gpu.queue.submit(Some(encoder.finish()));
+            air.read_forces(gpu).expect("the GPU finishes");
+        });
+        println!(
+            "{}D {cells:>5} {:>18.3} {:>18.3} {waiting:>22.3}",
+            D::AXES,
+            ms[0],
+            ms[1]
+        );
     }
     println!(
         "\nMilliseconds for a step of the air with a ball in it, an eighth of the box in radius"
     );
-    println!("  cells an axis    program moves it    air moves it");
+    println!("  cells an axis    program moves it    air moves it    and we read the push");
     check::<D2>(gpu, 256);
     check::<D2>(gpu, 1024);
     check::<D3>(gpu, 64);
@@ -303,13 +315,11 @@ fn cost(gpu: &GpuContext) {
 }
 
 /// A ball falls on dry grains in a beaker, `cells` cells wide. Returns how deep its lowest point is
-/// under the surface in the end.
-fn crater(gpu: &GpuContext, ball: [f32; 2], drop: f32, grains: [f32; 2], cells: f32) -> f32 {
+/// under the surface in the end. `grains` are their bulk density, angle of repose and friction.
+fn crater(gpu: &GpuContext, ball: [f32; 2], drop: f32, grains: [f32; 3], cells: f32) -> f32 {
     use dim3::bodies::rapier::prelude::*;
     use ferron_materials::{Contact, Law, Material, Matter, MatterSettings, Piece, Start};
-    let ([size, density], [bulk, slope]) = (ball, grains);
-    // Such sand rests on slopes up to the one whose tangent is the sine of its friction.
-    let friction = libm::asinf(libm::tanf(slope));
+    let ([size, density], [bulk, slope, friction]) = (ball, grains);
     let cell = size / cells;
     let materials = vec![Material {
         density: bulk,
@@ -380,8 +390,15 @@ fn crater(gpu: &GpuContext, ball: [f32; 2], drop: f32, grains: [f32; 2], cells: 
 
 /// Balls that fall on glass beads and on sand, as Uehara, Ambroso, Ojha and Durian dropped them.
 fn craters(gpu: &GpuContext) {
-    println!("\nHow deep a ball ends in grains, in mm, and what experiments say");
-    println!("grains   ball (cm)  density   fell (cm)   8 cells   12 cells   16 cells   measured");
+    println!(
+        "\nHow deep a ball ends in grains, in mm, and what experiments say. The friction is the one"
+    );
+    println!(
+        "that rests on the measured slope, and in the last column but one it is the slope itself"
+    );
+    println!(
+        "grains   ball (cm)  density   fell (cm)   8 cells   12 cells   16 cells   16, slope   measured"
+    );
     // Their bulk densities and angles of repose.
     let beads = [1510.0, 24.0_f32.to_radians()];
     let sand = [1590.0, 38.0_f32.to_radians()];
@@ -396,22 +413,34 @@ fn craters(gpu: &GpuContext) {
         ("sand", sand, 0.0254, 1100.0, 0.1),
         ("sand", sand, 0.0254, 1100.0, 1.0),
     ] {
-        let depths =
-            [8.0, 12.0, 16.0].map(|cells| crater(gpu, [size, density], drop, grains, cells));
+        let [bulk, slope] = grains;
+        // Such grains rest on slopes up to the one whose tangent is the sine of their friction.
+        let friction = libm::asinf(libm::tanf(slope));
+        let depths = [
+            (8.0, friction),
+            (12.0, friction),
+            (16.0, friction),
+            (16.0, slope),
+        ]
+        .map(|(cells, friction)| {
+            let grains = [bulk, slope, friction];
+            crater(gpu, [size, density], drop, grains, cells)
+        });
         // The whole way that it falls counts, so the depth is on both sides.
-        let factor = 0.14 * libm::sqrtf(density / grains[0]) / libm::tanf(grains[1])
-            * libm::powf(size, 2.0 / 3.0);
+        let factor =
+            0.14 * libm::sqrtf(density / bulk) / libm::tanf(slope) * libm::powf(size, 2.0 / 3.0);
         let mut depth = 0.0;
         for _ in 0..50 {
             depth = factor * libm::cbrtf(drop + depth);
         }
         println!(
-            "{name:<7} {:>9.2} {density:>9} {:>11.0} {:>9.1} {:>10.1} {:>10.1} {:>10.1}",
+            "{name:<7} {:>9.2} {density:>9} {:>11.0} {:>9.1} {:>10.1} {:>10.1} {:>11.1} {:>10.1}",
             100.0 * size,
             100.0 * drop,
             1000.0 * depths[0],
             1000.0 * depths[1],
             1000.0 * depths[2],
+            1000.0 * depths[3],
             1000.0 * depth,
         );
     }

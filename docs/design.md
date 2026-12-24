@@ -414,7 +414,7 @@ Results. `cargo test -p ferron-fluids -- --nocapture` and `make air-bench` print
 **What to know about smoke:**
 
 * **Forces are only from pressure.** `Smoke` doesn't count friction on bodies, and it moves speeds instead of momentum. In our tests air and body together were off by up to 9% of what they exchanged in 2D and 15% in 3D. Use `Air` when forces matter.
-* **It isn't fast yet.** 128 x 128 x 128 cells take 11 ms on an RTX 4080. By our count, a step reads and writes about 4 kB for each cell in 3D, mostly for the pressure, so numbers of 16 bits there are the first thing to try.
+* **It isn't fast yet.** 128 x 128 x 128 cells take 12 ms on an RTX 4080. By our count, a step reads and writes about 4 kB for each cell in 3D, mostly for the pressure, so numbers of 16 bits there are the first thing to try.
 * **The pressure is never quite right.** After a sudden push, 4 rounds left up to 3% too much or too little air in the worst cell in 3D and 0.2% in 2D, and 8 rounds 0.03% and less. Steps that follow each other do better, because each starts from the pressure of the last.
 
 ### Materials (`ferron-materials`)
@@ -704,6 +704,96 @@ What it can't do or gets wrong:
 * The pictures of the planets are 2,048 pixels around, 20 km for each pixel on the Earth, so the ground looks blurred from close up. The weather never changes.
 * Ganymede, Callisto, Titan and all other moons are missing.
 
+### Coupling (`ferron-coupling`)
+
+Each kind of physics runs on its own. This crate carries what one does to another back and forth, and every pairing is a cargo feature:
+
+| Feature | Type | What it joins |
+| --- | --- | --- |
+| `liquids` | `Floats` | Rapier's bodies and a liquid |
+| `air` | `Flights` | Rapier's bodies and the air |
+| `materials` | `Treads` | Rapier's bodies and sand, snow, mud and other matter |
+| `cloth` | `Sails` | Cloth made of springs, and the air |
+| `light` | `Soot` | Hot smoke, and light in 3D |
+
+The first three come once for 2D and once for 3D, and `Sails` works in both.
+
+**The problem** is always the same. Something light in something heavy, such as a balloon in air or a ball of foam in water, can't move without moving what is around it, which weighs more than the thing itself. If the two sides take turns, each reacts to where the other was, and the light one is thrown to and fro, harder with every step. Shorter steps don't help [162, 163]. So the speeds of both sides have to be found together. We do that inside the solver that knows the surroundings, with everything on the graphics card:
+
+* **Liquids.** In every round of the pressure solver, the pressure pushes the solids like the particles, and how that changes their speed counts for the density of the liquid around them, as in Gissler et al. [164]. Our solver takes steps of its own size for each particle, so those at a solid have to go in smaller ones: Gershgorin's circle theorem says how small. Thick liquids also drag on solids. Those equations are linear, so the speed of the solids can be taken out of them exactly, and the conjugate gradients never see it.
+* **Air.** What a wall sends back into the air is linear in the speed of the wall. So the push on a body is a known part, and a matrix times the speed that it is going to have. The step adds up both over the surface, and solves six equations for each body, or three in 2D.
+* **Matter.** Grains can come off a body and slide on it, so nothing is linear. Newton's method finds the speed in two rounds, from the nodes of the grid inside of each body.
+* **Cloth.** This is the immersed boundary method of Peskin [165], with the weights of Roma that reach over three cells [166]. The force isn't a spring between cloth and air. As with direct forcing [167], it is what makes both move the same way after the step. We solve for it with the mass of the cloth in it, so that cloth without any weight works too.
+
+**The bodies come second.** Rapier then takes the same step with exactly the push that the other side felt, so nothing gets lost in between. It also knows about contacts, joints and other bodies, of which the solver on the graphics card knows nothing. What these do steadily, such as a load on a raft or the string of a balloon, is taken from the last step, but only the part that was there in the step before as well. Otherwise a single bump would echo.
+
+**Cloth that resists bending.** Springs between neighbours don't care about folds. `Start::stiffened` puts hinges into a row of particles, with the energy `k/2 (a - 2b + c)^2` for three in a row. With `k` as the bending stiffness divided by the cube of the spacing, the row swings like a beam.
+
+**Fire that lights a room.** `Soot` says what a unit of smoke does to light, and gives both sides the same numbers. A volume that takes away the part `a` of light in each metre sends out `4 a s T^4`, with the constant `s` of Stefan and Boltzmann, and the smoke loses as much heat. The heat leaves for good: smoke isn't warmed by the light of other smoke. That is fine for flames, which are thin, and too much for a thick black cloud.
+
+Flames are bright, small and never where a lamp is, so paths of light used to find them by chance. Now they aim at gas that glows. A place in it is chosen by how bright the gas is there, by adding up its light along rows, slices and the whole, and this counts together with the light that a path meets by chance [168]. The sums are made again for each pass, because each has its own wavelengths and its own small shift of the cells. The picture stays the same: with small and with large blocks of cells, a wall next to a flame was as bright as without aiming within 0.5%, which is what chance explains. With light that bounces twice, the noise on a wall next to the flame went down to 1/66, and with all bounces to between 1/2 and 1/17. The rest is light that scatters in the flame itself before it leaves, and ground right below it, neither of which this can aim for.
+
+**Results.** `cargo test -p ferron-coupling -- --nocapture` prints most of these on lavapipe, and `make coupling-bench` measures the others:
+
+| What happens | Compared with | Result |
+| --- | --- | --- |
+| Blocks from 1% to 90% as dense as the liquid | where Archimedes says they float | within 6% of their height, and most within 2% |
+| A raft that carries four times its own weight | the same | 2.4% of its height too low in 2D and 1.8% in 3D, and the load stays in place |
+| Block and water that hit each other, with nothing else around | their momentum before | off by 2e-9 in 2D and 8e-9 in 3D |
+| The same with a ball that hits the block, of which the water knows nothing | the same | off by 3e-7 |
+| A balloon 1% as dense as air that starts to rise | the formula, with the air that it has to move out of the way, but without viscosity | 0.60, 0.69 and 0.80 of it in 2D with 8, 16 and 32 cells to its middle, 0.55, 0.64 and 0.73 in 3D with 6, 12 and 24 |
+| A balloon that presses against a ceiling | rest | moves with less than 3e-9 m/s |
+| Bodies that bump into each other in air | their momentum before, with that of the air | off by 0.2% |
+| A box from 0.1% to 10 times as dense as air, thrown into it | a speed that only ever falls | all changes add up to 1.00, 1.01 and 1.12 times what it loses for the light ones, 0.1%, 1% and 10% as dense as air, and to 1.7 times for the heavy ones, which the sound of the throw pushes to and fro |
+| Cloth thrown into still air, from 1% to 30 times the mass of a layer of it | the momentum of both before | off by less than 1e-7 |
+| Air in a duct with cloth across | no flow | 0.4% of what flows without the cloth |
+| A sheet that starts to move along itself | the drag by Stokes' formula | as much as if the sheet was 1.2 to 1.5 cells thicker |
+| A stiff row of particles that swings | the formula for a beam | 0.3% too fast |
+| A ball that hits sand and bounces off other bodies | their momentum before | off by 8e-5 |
+| Blocks 5% and 50% as dense as water in the water of `ferron-materials` | Archimedes | the water carries 99.8% to 100.1% of their weight, 0.3 to 7 mm too low |
+| A table with a block of jelly on it | its weight and the friction | 397.5 N instead of 392.4 N |
+| Heat that hot smoke loses | the light that it sends out | 0.3% to 1.4% less |
+
+**Flags.** The ones that everyone computes, at a Reynolds number of 200, with nothing tuned:
+
+| Flag | Cells along it | Its end swings by | Time for a swing |
+| --- | --- | --- | --- |
+| A line that hangs down along the wind, in 2D, 1.5 times as heavy as the air in a square on it | 20 | ±0.30 | 3.22 |
+| A line that hangs down along the wind, in 2D, 1.5 times as heavy as the air in a square on it | 40 | ±0.36 | 3.19 |
+| A line that hangs down along the wind, in 2D, 1.5 times as heavy as the air in a square on it | 80 | ±0.39 | 3.16 |
+| The same, published [169, 170, 171] |  | ±0.38 | 3.1 to 3.2 |
+| A square, in 3D, as heavy as the air in a cube on it | 16 | ±0.29 | 4.14 |
+| A square, in 3D, as heavy as the air in a cube on it | 24 | ±0.34 | 4.00 |
+| A square, in 3D, as heavy as the air in a cube on it | 32 | −0.36 to 0.35 | 3.90 |
+| The same, published [172, 173] |  | ±0.39 | 3.8 |
+
+Lengths are those of the flag, and the unit of time is what the wind needs for one.
+
+**Craters.** Balls that fall into dry glass beads and sand, against the law that Durian and others found for their experiments [174, 175]. How far the lowest point of the ball gets below the surface, in millimetres, for three sizes of cells:
+
+| Grains | Ball | Falls | 8 cells across it | 12 | 16 | 16, slope | The law |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Glass beads | 2.54 cm, 260 kg/m³ | 30 cm | 6.1 | 6.9 | 7.8 | 8.6 | 7.6 |
+| Glass beads | 2.54 cm, 1,100 kg/m³ | 3 cm | 6.6 | 7.3 | 7.8 | 8.8 | 7.8 |
+| Glass beads | 2.54 cm, 1,100 kg/m³ | 10 cm | 10.1 | 10.9 | 11.4 | 12.8 | 11.2 |
+| Glass beads | 2.54 cm, 1,100 kg/m³ | 30 cm | 14.5 | 15.5 | 16.0 | 18.1 | 15.8 |
+| Glass beads | 2.54 cm, 1,100 kg/m³ | 100 cm | 21.1 | 22.1 | 22.6 | 25.5 | 23.4 |
+| Glass beads | 3.82 cm, 1,200 kg/m³ | 30 cm | 20.9 | 22.6 | 22.3 | 25.2 | 21.8 |
+| Glass beads | 1.27 cm, 3,900 kg/m³ | 10 cm | 12.7 | 13.6 | 14.0 | 15.9 | 13.3 |
+| Sand | 2.54 cm, 1,100 kg/m³ | 10 cm | 1.7 | 1.9 | 2.7 | 6.4 | 6.1 |
+| Sand | 2.54 cm, 1,100 kg/m³ | 100 cm | 5.7 | 7.4 | 8.1 | 11.4 | 12.9 |
+
+Our grains need an angle of friction, and the experiments measured the slope on which the grains rest. The first three columns use the friction that makes [a slope of ours](#materials-ferron-materials) rest at that angle, and "16, slope" takes the slope itself as the friction. Glass beads fit the first way, to about 5% with 16 cells. Sand is much rougher and doesn't: its craters are 0.4 and 0.6 times as deep as they should be, and the second way is closer, within 12%. So one number for the friction isn't enough to go from a slope to a crater. The depth still grows a little with finer cells, and the shallowest craters are only one or two cells deep.
+
+**What to know:**
+
+* **Each step waits for the graphics card.** Rapier runs on the processor and needs the pushes before it can go on. Finding the speed and waiting for it add 0.15 to 0.4 ms to a step of the air, however small the scene is ([benchmarks](benchmarks.md#coupling)). Cloth and air stay on the graphics card, so many of their steps go in one piece.
+* **The solvers see shapes made of balls, boxes and capsules** in air and matter. A liquid takes any shape that has samples on its surface.
+* **Thin things need cells.** Air goes through a body thinner than about two cells, and matter doesn't notice it. Cloth is a layer of its own that air can't pass, as long as its particles are less than a cell apart.
+* **Air sticks to cloth and bodies** in a layer of about a cell, which makes balloons slower and flags thicker than they are. Finer cells help, as the tables show.
+* **Balloons and gas.** The air is always the same temperature here. Hot air that lifts a cloth balloon isn't there yet.
+* **One pairing for each body and step.** A body can be in a liquid and in matter at once if the program steps one after the other, but then the lighter one has the problem from above again.
+
 ## Order of work
 
 Each stage is finished, tested, benchmarked and usable in the studio before the next one starts. The research for a stage is checked again when it begins.
@@ -893,3 +983,17 @@ Each stage is finished, tested, benchmarked and usable in the studio before the 
 159. Mallama and Hilton 2018, Computing apparent planetary magnitudes for The Astronomical Almanac, Astronomy and Computing 25, 10. For the Moon, Allen's Astrophysical Quantities.
 160. Espenak, NASA's Goddard Space Flight Center, [eclipse.gsfc.nasa.gov](https://eclipse.gsfc.nasa.gov).
 161. Herald and Sinnott 2014, Analysis of lunar crater timings, 1842-2011, Journal of the British Astronomical Association 124, 247.
+162. Banks, Henshaw, Schwendeman and Tang 2017, A stable partitioned FSI algorithm for rigid bodies and incompressible flow, part I, Journal of Computational Physics 343, 432.
+163. Schwarz, Kempe and Fröhlich 2015, A temporal discretization scheme to compute the motion of light particles in viscous flows by an immersed boundary method, Journal of Computational Physics 281, 591.
+164. Gissler, Peer, Band, Bender and Teschner 2019, Interlinked SPH pressure solvers for strong fluid-rigid coupling, ACM TOG 38(1).
+165. Peskin 2002, The immersed boundary method, Acta Numerica 11, 479.
+166. Roma, Peskin and Berger 1999, An adaptive version of the immersed boundary method, Journal of Computational Physics 153, 509.
+167. Uhlmann 2005, An immersed boundary method with direct forcing for the simulation of particulate flows, Journal of Computational Physics 209, 448.
+168. Simon, Hanika, Zirr and Dachsbacher 2017, Line integration for rendering heterogeneous emissive volumes, Computer Graphics Forum 36(4), 101.
+169. Huang, Shin and Sung 2007, Simulation of flexible filaments in a uniform flow by the immersed boundary method, Journal of Computational Physics 226, 2206.
+170. Favier, Revell and Pinelli 2014, A lattice Boltzmann-immersed boundary method to simulate the fluid interaction with moving and slender flexible objects, Journal of Computational Physics 261, 145.
+171. Tekinalp et al. 2024, Soft, slender and active structures in fluids: embedding Cosserat rods in vortex methods, [arXiv:2401.09506](https://arxiv.org/abs/2401.09506).
+172. Huang and Sung 2010, Three-dimensional simulation of a flapping flag in a uniform flow, Journal of Fluid Mechanics 653, 301.
+173. Arranz, Martínez-Muriel, Flores and García-Villalba 2022, Fluid-structure interaction of multi-body systems: methodology and applications, Journal of Fluids and Structures 110, 103519, [arXiv:2201.08411](https://arxiv.org/abs/2201.08411).
+174. Uehara, Ambroso, Ojha and Durian 2003, Low-speed impact craters in loose granular media, Physical Review Letters 90, 194301, [arXiv:cond-mat/0301549](https://arxiv.org/abs/cond-mat/0301549).
+175. Newhall and Durian 2003, Projectile-shape dependence of impact craters in loose granular media, Physical Review E 68, 060301.
