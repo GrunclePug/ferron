@@ -1,0 +1,135 @@
+frames: 4
+size: 640x400
+mode: A Dam Breaks [dam-2d]
+show_ui: true
+show_inspector: true
+liquid: Choices { count: 1000, seed: 1, viscosity: 0.001, gravity: 9.81, tension: true, strength: 0.0, speed: 1.0, touch: Stir, reach: 0.18, dots: false }
+particles: 1088
+spacing: 0.01710263
+step: 0.0034534917
+hand: Some(Hand { at: Vec2(0.288, 0.25799996), along: Vec2(0.0, 0.0), velocity: Vec2(0.0, -0.0), radius: 0.162, grip: 25.0, pull: 0.0 })
+taps: []
+camera: Flat { centre: Vec2(0.92800003, 0.45), height: 1.2800001 }
+steps: 19
+paused: false
+egui: shapes=90 textures_set=1
+frames: 6
+size: 640x400
+mode: A Dam Breaks [dam-2d]
+show_ui: true
+show_inspector: true
+liquid: Choices { count: 1000, seed: 1, viscosity: 0.001, gravity: 9.81, tension: true, strength: 0.0, speed: 1.0, touch: Stir, reach: 0.18, dots: false }
+particles: 1088
+spacing: 0.01710263
+step: 0.0034534917
+hand: Some(Hand { at: Vec2(0.34871572, 0.27823856), along: Vec2(0.0, 0.0), velocity: Vec2(1.821472, 0.60715735), radius: 0.162, grip: 25.0, pull: 0.0 })
+taps: []
+camera: Flat { centre: Vec2(0.92800003, 0.45), height: 1.2800001 }
+steps: 28
+paused: false
+egui: shapes=90 textures_set=1
+frames: 12
+size: 640x400
+mode: A Dam Breaks [dam-2d]
+show_ui: true
+show_inspector: true
+liquid: Choices { count: 1000, seed: 1, viscosity: 0.001, gravity: 9.81, tension: true, strength: 0.0, speed: 1.0, touch: Stir, reach: 0.18, dots: false }
+particles: 1088
+spacing: 0.01710263
+step: 0.0034534917
+hand: Some(Hand { at: Vec2(0.48000002, 0.32199997), along: Vec2(0.0, 0.0), velocity: Vec2(0.0, -0.0), radius: 0.162, grip: 25.0, pull: 0.0 })
+taps: []
+camera: Flat { centre: Vec2(0.92800003, 0.45), height: 1.2800001 }
+steps: 57
+paused: false
+egui: shapes=90 textures_set=1
+frames: 14
+size: 640x400
+mode: A Dam Breaks [dam-2d]
+show_ui: true
+show_inspector: true
+liquid: Choices { count: 1000, seed: 1, viscosity: 0.001, gravity: 9.81, tension: true, strength: 0.0, speed: 1.0, touch: Stir, reach: 0.18, dots: false }
+particles: 1088
+spacing: 0.01710263
+step: 0.0034534917
+hand: None
+taps: []
+camera: Flat { centre: Vec2(0.92800003, 0.45), height: 1.2800001 }
+steps: 67
+paused: false
+egui: shapes=89 textures_set=1
+frames: 24
+size: 640x400
+mode: A Dam Breaks [dam-2d]
+show_ui: true
+show_inspector: true
+liquid: Choices { count: 1000, seed: 1, viscosity: 0.001, gravity: 9.81, tension: true, strength: 0.0, speed: 1.0, touch: Stir, reach: 0.18, dots: false }
+particles: 1088
+spacing: 0.01710263
+step: 0.0034534917
+hand: None
+taps: []
+camera: Flat { centre: Vec2(0.8045932, 0.42104518), height: 1.158192 }
+steps: 67
+paused: true
+egui: shapes=89 textures_set=2
+frames: 26
+size: 640x400
+mode: A Dam Breaks [dam-2d]
+show_ui: true
+show_inspector: true
+liquid: Choices { count: 1000, seed: 2, viscosity: 0.001, gravity: 9.81, tension: true, strength: 0.0, speed: 1.0, touch: Stir, reach: 0.18, dots: false }
+particles: 1088
+spacing: 0.01710263
+step: 0.0034534917
+hand: None
+taps: []
+camera: Flat { centre: Vec2(0.8045932, 0.42104518), height: 1.158192 }
+steps: 0
+paused: true
+egui: shapes=89 textures_set=2
+frames: 32
+size: 640x400
+mode: A Dam Breaks [dam-2d]
+show_ui: true
+show_inspector: true
+liquid: Choices { count: 1000, seed: 2, viscosity: 0.001, gravity: 9.81, tension: true, strength: 0.0, speed: 1.0, touch: Stir, reach: 0.18, dots: false }
+particles: 1088
+spacing: 0.01710263
+step: 0.0034534917
+hand: None
+taps: []
+camera: Flat { centre: Vec2(0.8045932, 0.42104518), height: 1.158192 }
+steps: 28
+paused: false
+egui: shapes=89 textures_set=2
+frames: 34
+size: 640x400
+mode: A Dam Breaks [dam-2d]
+show_ui: true
+show_inspector: true
+liquid: Choices { count: 1000, seed: 2, viscosity: 0.001, gravity: 9.81, tension: true, strength: 0.0, speed: 1.0, touch: Stir, reach: 0.18, dots: false }
+particles: 1088
+spacing: 0.01710263
+step: 0.0034534917
+hand: None
+taps: []
+camera: Flat { centre: Vec2(0.8045932, 0.42104518), height: 1.158192 }
+steps: 9
+paused: false
+egui: shapes=89 textures_set=2
+frames: 40
+size: 640x400
+mode: A Dam Breaks [dam-2d]
+show_ui: true
+show_inspector: true
+liquid: Choices { count: 1000, seed: 1, viscosity: 0.001, gravity: 9.81, tension: true, strength: 0.0, speed: 1.0, touch: Stir, reach: 0.18, dots: false }
+particles: 1088
+spacing: 0.01710263
+step: 0.0034534917
+hand: None
+taps: []
+camera: Flat { centre: Vec2(0.92800003, 0.45), height: 1.2800001 }
+steps: 28
+paused: false
+egui: shapes=89 textures_set=2
