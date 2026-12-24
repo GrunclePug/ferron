@@ -27,6 +27,7 @@ mod known;
 mod many;
 mod orbits;
 mod radau;
+pub mod starts;
 
 pub use ferron_core::{D2, D3, Dim};
 

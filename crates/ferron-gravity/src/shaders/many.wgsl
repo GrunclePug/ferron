@@ -16,7 +16,8 @@ struct Settings {
     // Two nodes are looked at more closely when their sizes together, by their distance, have at
     // least this square.
     opening_squared: f32,
-    pad: f32,
+    // 1, or 0 for only finding out what the bodies feel.
+    counts: u32,
 }
 
 @group(0) @binding(0) var<uniform> settings: Settings;
@@ -85,7 +86,7 @@ fn finish(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     accelerations[i] = force;
     if id.x == 0u {
-        tree[STEPS] += 1u;
+        tree[STEPS] += settings.counts;
     }
 }
 

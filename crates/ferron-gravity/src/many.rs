@@ -91,7 +91,7 @@ struct SettingsUniform {
     gravity: f32,
     softening_squared: f32,
     opening_squared: f32,
-    pad: f32,
+    counts: u32,
 }
 
 const _: () = assert!(size_of::<SettingsUniform>() == 32);
@@ -245,6 +245,8 @@ pub struct ManyBodies<D: Dim> {
     settings: ManySettings,
     shared: Shared,
     forces: Forces,
+    /// Steps that the caller has not been told about, from before the forces were replaced.
+    done: u32,
     dim: PhantomData<D>,
 }
 
@@ -352,6 +354,7 @@ impl<D: Dim> ManyBodies<D> {
             forces: Self::forces(gpu, &shared, settings.method),
             settings,
             shared,
+            done: 0,
             dim: PhantomData,
         };
         many.settle(gpu, true)?;
@@ -370,32 +373,41 @@ impl<D: Dim> ManyBodies<D> {
 
     /// Find out what the bodies feel where they are, with as much room as that takes.
     fn settle(&mut self, gpu: &GpuContext, tight: bool) -> Result<(), ManyError> {
-        let mut enough = false;
+        let mut enough = !tight || matches!(self.forces, Forces::EachPair(_));
         loop {
             let mut encoder = gpu.device.create_command_encoder(&Default::default());
-            self.record(gpu, &mut encoder, 0.0, 1);
+            self.record(gpu, &mut encoder, None, 1);
             gpu.queue.submit(Some(encoder.finish()));
             let header: Vec<u32> = read_buffer(gpu, self.forces.header(), HEADER)?;
-            let Forces::Multipoles(tree) = &self.forces else {
-                return Ok(());
-            };
             let failed = header[FAILED] != 0;
-            if !failed && (enough || !tight) {
+            if !failed && enough {
                 return Ok(());
             }
             // Once it is known how much room this takes, don't keep more than that.
-            enough = !failed;
-            let rooms = tree.rooms.for_needs(self.shared.count, &header, enough);
-            let most = rooms.largest_buffer::<D>(tree.order());
-            let defaults = wgpu::Limits::default();
-            gpu.require_limits(&wgpu::Limits {
-                max_buffer_size: most,
-                max_storage_buffer_binding_size: most,
-                ..defaults
-            })?;
-            self.forces =
-                Forces::Multipoles(Tree::new::<D>(gpu, &self.shared, tree.order(), rooms));
+            enough |= !failed;
+            self.replace_tree(gpu, &header, !failed)?;
         }
+    }
+
+    /// Start a new tree with as much room as the header of the old one asks for.
+    fn replace_tree(
+        &mut self,
+        gpu: &GpuContext,
+        header: &[u32],
+        tight: bool,
+    ) -> Result<(), ManyError> {
+        let Forces::Multipoles(tree) = &self.forces else {
+            return Ok(());
+        };
+        let rooms = tree.rooms.for_needs(self.shared.count, header, tight);
+        let most = rooms.largest_buffer::<D>(tree.order());
+        gpu.require_limits(&wgpu::Limits {
+            max_buffer_size: most,
+            max_storage_buffer_binding_size: most,
+            ..wgpu::Limits::default()
+        })?;
+        self.forces = Forces::Multipoles(Tree::new::<D>(gpu, &self.shared, tree.order(), rooms));
+        Ok(())
     }
 
     /// The rules in use.
@@ -422,6 +434,8 @@ impl<D: Dim> ManyBodies<D> {
             || settings.softening != self.settings.softening;
         self.settings = settings;
         if new_kind {
+            let header: Vec<u32> = read_buffer(gpu, self.forces.header(), HEADER)?;
+            self.done += header[STEPS];
             self.forces = Self::forces(gpu, &self.shared, settings.method);
         }
         if new_kind || other_forces {
@@ -440,14 +454,15 @@ impl<D: Dim> ManyBodies<D> {
     /// If the bodies crowd together in a way that there is no room for, the steps from there on
     /// do nothing. Call [`ManyBodies::make_room`] now and then to find out, and to go on.
     pub fn encode(&self, gpu: &GpuContext, encoder: &mut wgpu::CommandEncoder, steps: u32) {
-        self.record(gpu, encoder, self.settings.time_step, steps);
+        self.record(gpu, encoder, Some(self.settings.time_step), steps);
     }
 
+    /// Without a time step, the bodies stay where they are, and that doesn't count as a step.
     fn record(
         &self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
-        time_step: f32,
+        time_step: Option<f32>,
         steps: u32,
     ) {
         let (planes, opening) = match (&self.forces, self.settings.method) {
@@ -460,11 +475,11 @@ impl<D: Dim> ManyBodies<D> {
             count: self.shared.count,
             planes,
             leaf: tree::LEAF,
-            time_step,
+            time_step: time_step.unwrap_or(0.0),
             gravity: self.settings.gravity,
             softening_squared: self.settings.softening * self.settings.softening,
             opening_squared: opening * opening,
-            pad: 0.0,
+            counts: u32::from(time_step.is_some()),
         };
         gpu.record_write(encoder, &self.shared.settings, &[uniform]);
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
@@ -487,14 +502,17 @@ impl<D: Dim> ManyBodies<D> {
     /// steps have been done since the last call, or since the start.
     pub fn make_room(&mut self, gpu: &GpuContext) -> Result<u32, ManyError> {
         let header: Vec<u32> = read_buffer(gpu, self.forces.header(), HEADER)?;
-        let mut encoder = gpu.device.create_command_encoder(&Default::default());
-        let at = (STEPS * 4) as u64;
-        encoder.clear_buffer(self.forces.header(), at, Some(4));
-        gpu.queue.submit(Some(encoder.finish()));
-        if header[FAILED] != 0 {
+        if header[FAILED] == 0 {
+            let mut encoder = gpu.device.create_command_encoder(&Default::default());
+            encoder.clear_buffer(self.forces.header(), (STEPS * 4) as u64, Some(4));
+            gpu.queue.submit(Some(encoder.finish()));
+        } else {
+            // The bodies are still where they were before the step that needs more. They fit there,
+            // so only the header knows how much that is.
+            self.replace_tree(gpu, &header, false)?;
             self.settle(gpu, false)?;
         }
-        Ok(header[STEPS])
+        Ok(std::mem::take(&mut self.done) + header[STEPS])
     }
 
     /// The places, one `f32` for each axis.
