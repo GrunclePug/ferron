@@ -29,8 +29,8 @@ use ferron_space::solar::{
 use ferron_view::image::write_rgba8_png;
 
 use crate::studio::{
-    BlackHoleView, BodySetup, MAX_PARTICLES, PARTICLE_RADIUS, ParticleSetup, Setup, StudioConfig,
-    build_elements, most_things, run_studio, run_studio_headless,
+    BlackHoleView, BodySetup, GravitySetup, MAX_PARTICLES, PARTICLE_RADIUS, ParticleSetup, Setup,
+    StudioConfig, build_elements, most_things, run_studio, run_studio_headless,
 };
 
 #[derive(Debug, Parser)]
@@ -606,6 +606,56 @@ enum BodyCommand {
     },
 }
 
+/// What a few bodies do that attract each other.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum GravityScene {
+    ThreeBodies,
+    Pythagorean,
+    Relativity,
+    Planets,
+    PassingStar,
+    TiltedTriple,
+    Trojans,
+}
+
+impl GravityScene {
+    fn slug(self) -> &'static str {
+        match self {
+            Self::ThreeBodies => "three-bodies",
+            Self::Pythagorean => "pythagorean",
+            Self::Relativity => "relativity",
+            Self::Planets => "planets",
+            Self::PassingStar => "passing-star",
+            Self::TiltedTriple => "tilted-triple",
+            Self::Trojans => "trojans",
+        }
+    }
+}
+
+#[derive(Debug, Subcommand)]
+enum GravityCommand {
+    /// Open the studio on one of the scenes with orbits. Each has its own defaults.
+    View {
+        #[arg(long, value_enum, default_value = "three-bodies")]
+        scene: GravityScene,
+        /// Chooses what is random at the start, if anything is.
+        #[arg(long)]
+        seed: Option<u32>,
+        /// Simulated time in a second, in the units of the scene: days for the planets, years for
+        /// the passing star, and Jupiter's years for the trojans.
+        #[arg(long)]
+        speed: Option<f64>,
+        /// Initial window width in pixels.
+        #[arg(long, default_value_t = 1280)]
+        width: u32,
+        /// Initial window height in pixels.
+        #[arg(long, default_value_t = 720)]
+        height: u32,
+        #[command(flatten)]
+        headless: HeadlessArgs,
+    },
+}
+
 #[derive(Debug, Subcommand)]
 enum Command {
     /// Launch the interactive windowed Kerr black hole orbit viewer.
@@ -665,6 +715,11 @@ enum Command {
     Bodies {
         #[command(subcommand)]
         command: BodyCommand,
+    },
+    /// Orbits under gravity: planets, stars and the three-body problem.
+    Gravity {
+        #[command(subcommand)]
+        command: GravityCommand,
     },
     /// Particles that attract, repel and follow each other, in 2D and 3D.
     Particles {
@@ -1123,6 +1178,34 @@ fn main() -> Result<()> {
                             seed,
                             gpu,
                         },
+                        ..Setup::default()
+                    },
+                    width,
+                    height,
+                    force_fallback: cli.software,
+                },
+                &headless,
+            )
+        }
+        Command::Gravity { command } => {
+            let GravityCommand::View {
+                scene,
+                seed,
+                speed,
+                width,
+                height,
+                headless,
+            } = command;
+            anyhow::ensure!(
+                speed.is_none_or(|speed| speed.is_finite() && speed > 0.0),
+                "--speed has to be above 0"
+            );
+            let scene = Some(scene.slug());
+            launch_studio(
+                StudioConfig {
+                    scene,
+                    setup: Setup {
+                        gravity: GravitySetup { scene, seed, speed },
                         ..Setup::default()
                     },
                     width,

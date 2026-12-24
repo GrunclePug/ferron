@@ -1,0 +1,50 @@
+# Follow the Earth by clicking it while time stands still, and get close enough to see the Moon.
+30 key Space
+32 cursor 293 154
+33 press left
+34 release left
+35 dump
+36 scroll 60
+37 key Space
+70 dump
+
+# Dragging moves the camera and nothing else.
+71 cursor 150 300
+72 press left
+73 cursor 190 260
+74 release left
+75 dump
+
+# Follow Jupiter from the panel, and then start over without relativity.
+76 cursor 364 352
+77 press left
+78 release left
+90 dump
+91 cursor 350 212
+92 press left
+93 release left
+110 dump
+111 key KeyR
+112 dump
+
+# Another orbit of three bodies.
+113 cursor 380 124
+114 press left
+115 release left
+116 cursor 486 210
+117 press left
+118 release left
+160 dump
+
+# Other asteroids, with the button and with the key.
+161 cursor 509 147
+162 press left
+163 release left
+170 dump
+171 cursor 493 184
+172 press left
+173 release left
+180 dump
+181 key KeyN
+190 dump
+191 key KeyC

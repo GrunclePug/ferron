@@ -28,6 +28,9 @@ const STUDIO: &str = "--width 640 --height 400 --frames 4";
 /// Frames before the pictures of bodies: long enough for most things to land.
 const FALLING: u32 = 100;
 
+/// Frames before the pictures of orbits.
+const ORBITING: u32 = 420;
+
 struct Case {
     name: String,
     args: String,
@@ -140,6 +143,28 @@ fn cases() -> Vec<Case> {
             name: format!("bodies-{name}"),
             args: format!(
                 "bodies view --scene {scene} --width 640 --height 400 --frames {FALLING}"
+            ),
+            studio: true,
+            script: Some(format!("1 key KeyH\n{skipped}")),
+        });
+    }
+    // Long enough for the trails to show where things go.
+    let skipped: String = (1..ORBITING)
+        .map(|frame| format!("{frame} skip\n"))
+        .collect();
+    for scene in [
+        "three-bodies",
+        "pythagorean",
+        "relativity",
+        "planets",
+        "passing-star",
+        "tilted-triple",
+        "trojans",
+    ] {
+        cases.push(Case {
+            name: format!("gravity-{scene}"),
+            args: format!(
+                "gravity view --scene {scene} --width 640 --height 400 --frames {ORBITING}"
             ),
             studio: true,
             script: Some(format!("1 key KeyH\n{skipped}")),

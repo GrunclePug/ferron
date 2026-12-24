@@ -1,0 +1,76 @@
+frames: 2
+size: 640x400
+mode: Solar System [solar-system]
+show_ui: true
+show_inspector: true
+photon_settings: PhotonSettings { num_photons: 1000, substeps: 4, dt_substep: 0.08, mode: Accumulate, pulse_decay: 0.87, pulse_period_frames: 110, exposure: 1.0, seed: 42, interactive_drag: false }
+photon_accum_frames: 1
+solar_view: scale=Real1To1 focus=Inner pan_au=[0.0, 0.0] sun=Sun
+solar_counts: emitters=1 segments=0 circles=2
+companion: CompanionStar { enabled: false, class: BlueGiant, semi_major_au: 3.35, period_s: 28.0, phase_0: -0.58, radius_au: 0.72, power: 1.0, pos_au: [2.8, -1.84] }
+black_hole: RogueBlackHole { enabled: false, pos_au: [-3.4, 2.2], mass_au: 0.26, mass_scale: 1.0 }
+solar: time_s=14400.000751018524 warp=432000.0 view_half_height_au=1.95 paused=false
+Sun: [0.0, 0.0]
+Mercury: [-0.42817019216635105, 0.09363995042020001]
+Venus: [0.26398872456608063, -0.6763208547773557]
+Earth: [1.0035098001705245, -0.029688922913893096]
+Moon: [1.0058948686302576, -0.02965005764058333]
+Mars: [0.9627045897403006, 1.27703683131767]
+Jupiter: [5.109813454589908, 1.1067012828049108]
+Io: [5.110292330735098, 1.1094771255667375]
+Europa: [5.105930239594882, 1.10901585056973]
+Saturn: [-6.628077835436783, 7.496386374261946]
+Uranus: [-17.2275610658993, -9.092143957446545]
+Neptune: [-8.795163270930821, -28.500068789046225]
+egui: shapes=883 textures_set=1
+frames: 60
+size: 640x400
+mode: Solar System [solar-system]
+show_ui: true
+show_inspector: true
+photon_settings: PhotonSettings { num_photons: 1000, substeps: 4, dt_substep: 0.08, mode: Accumulate, pulse_decay: 0.87, pulse_period_frames: 110, exposure: 1.0, seed: 42, interactive_drag: false }
+photon_accum_frames: 1
+solar_view: scale=Real1To1 focus=Inner pan_au=[0.0, 0.0] sun=Sun
+solar_counts: emitters=1 segments=0 circles=2
+companion: CompanionStar { enabled: false, class: BlueGiant, semi_major_au: 3.35, period_s: 28.0, phase_0: -0.58, radius_au: 0.72, power: 1.0, pos_au: [2.8, -1.84] }
+black_hole: RogueBlackHole { enabled: false, pos_au: [-3.4, 2.2], mass_au: 0.26, mass_scale: 1.0 }
+solar: time_s=4822000.2514868975 warp=5000000.0 view_half_height_au=1.95 paused=false
+Sun: [0.0, 0.0]
+Mercury: [0.30348123786114606, 0.06283681657178172]
+Venus: [0.6729091572805147, 0.2540647255838654]
+Earth: [0.5873622928125348, 0.7956640102294232]
+Moon: [0.5897207027984085, 0.796235384004298]
+Mars: [0.32747433715193364, 1.6132997828468223]
+Jupiter: [5.0250972067413, 1.514893129421998]
+Io: [5.023730961936448, 1.5124129919870997]
+Europa: [5.0289598863161356, 1.5171074542955238]
+Saturn: [-6.851453764417606, 7.3037394889483425]
+Uranus: [-17.13466670499776, -9.28624274727059]
+Neptune: [-8.62672516892133, -28.550971103419837]
+egui: shapes=883 textures_set=8
+frames: 62
+size: 640x400
+mode: Solar System [solar-system]
+show_ui: true
+show_inspector: true
+photon_settings: PhotonSettings { num_photons: 1000, substeps: 4, dt_substep: 0.08, mode: Accumulate, pulse_decay: 0.87, pulse_period_frames: 110, exposure: 1.0, seed: 42, interactive_drag: false }
+photon_accum_frames: 1
+solar_view: scale=Orrery focus=System pan_au=[0.0, 0.0] sun=Sun
+solar_counts: emitters=1 segments=2 circles=18
+companion: CompanionStar { enabled: false, class: BlueGiant, semi_major_au: 3.35, period_s: 28.0, phase_0: -0.58, radius_au: 0.72, power: 1.0, pos_au: [2.8, -1.84] }
+black_hole: RogueBlackHole { enabled: false, pos_au: [-3.4, 2.2], mass_au: 0.26, mass_scale: 1.0 }
+solar: time_s=0.03333333507180214 warp=1.0 view_half_height_au=8.9 paused=false
+egui: shapes=1197 textures_set=9
+frames: 64
+size: 640x400
+mode: Solar System [solar-system]
+show_ui: true
+show_inspector: true
+photon_settings: PhotonSettings { num_photons: 1000, substeps: 4, dt_substep: 0.08, mode: Accumulate, pulse_decay: 0.87, pulse_period_frames: 110, exposure: 1.0, seed: 42, interactive_drag: false }
+photon_accum_frames: 1
+solar_view: scale=Orrery focus=System pan_au=[0.0, 0.0] sun=Sun
+solar_counts: emitters=1 segments=2 circles=18
+companion: CompanionStar { enabled: false, class: BlueGiant, semi_major_au: 3.35, period_s: 28.0, phase_0: -0.58, radius_au: 0.72, power: 1.0, pos_au: [2.8, -1.84] }
+black_hole: RogueBlackHole { enabled: false, pos_au: [-3.4, 2.2], mass_au: 0.26, mass_scale: 1.0 }
+solar: time_s=0.06666667014360428 warp=1.0 view_half_height_au=8.9 paused=false
+egui: shapes=1197 textures_set=9
