@@ -121,7 +121,7 @@ fn show_fog(walk: Walk, medium: Medium, reach: f32) {
         return;
     }
     let light = walk.light * exp(-(medium.absorb + medium.scatter) * at) * medium.scatter / density;
-    show(v, light, arrive_from_lamp(here, v.scatter, true, v.place));
+    show(v, light, with_meeting(arrive_from_lamp(here, v.scatter, v.place), here, true, 1.0));
 }
 
 // The lamp where the path starts, the cosine there, and the density of such paths.
@@ -131,16 +131,20 @@ var<private> start_flow: f32;
 
 // The sum for a path from a lamp. On its first piece, the other way to make it is to aim at the
 // lamp.
-fn arrive_from_lamp(walk: Walk, lean: f32, in_fog: bool, place: vec3<f32>) -> Sum {
+fn arrive_from_lamp(walk: Walk, lean: f32, place: vec3<f32>) -> Sum {
     var sum = arrive(walk, lean, false);
     if walk.bounces == 0u {
         sum.fixed = settings.aim_lamp * aim_density(from_lamp, place, walk.travelled, start_cosine)
             / (start_flow * lean * walk.unscattered);
     }
-    if walk.sharp || settings.merge_all == 1u {
-        sum.fixed += settings.merge * kernel(in_fog);
-    }
     return sum;
+}
+
+// The sum with paths from the eye that end here. `share` is 1 if those come here without a turn,
+// and `LATER` otherwise.
+fn with_meeting(sum: Sum, walk: Walk, in_fog: bool, share: f32) -> Sum {
+    let meets = walk.sharp || settings.merge_all == 1u;
+    return Sum(sum.fixed + select(0.0, share * settings.merge * kernel(in_fog), meets), sum.turning);
 }
 
 fn leave_mark(slot: u32, walk: Walk, v: Vertex, sum: Sum) {
@@ -233,7 +237,7 @@ fn light_paths(@builtin(global_invocation_id) id: vec3<u32>) {
     start_flow = flow_from(lamp, place, along, start_cosine);
     var walk = Walk(
         place, along, l.glow / start_flow, l.solids, l.thing, 0.0, 1.0,
-        1.0 / start_flow, 0.0, 1.0, 1.0, 0.0, false, false, 0u,
+        1.0 / start_flow, 0.0, 1.0, 1.0, 0.0, false, false, false, 0u,
     );
     var slot = 0u;
     for (var step = 0u; step < MOST_STEPS && work_left > 0; step++) {
@@ -272,7 +276,7 @@ fn light_paths(@builtin(global_invocation_id) id: vec3<u32>) {
                     walk.place + stop * walk.along, NOTHING, vec3(0.0), -walk.along,
                     Light(0.0), medium.scatter, medium.lean, walk.solids,
                 );
-                let sum = arrive_from_lamp(walk, medium.scatter, true, v.place);
+                let sum = with_meeting(arrive_from_lamp(walk, medium.scatter, v.place), walk, true, LATER);
                 if slot < settings.slots {
                     leave_mark(first_slot + slot, walk, v, sum);
                     slot++;
@@ -314,10 +318,11 @@ fn light_paths(@builtin(global_invocation_id) id: vec3<u32>) {
             walk.place, thing, normal, -walk.along, colour_at(thing, walk.place), 0.0, 0.0,
             walk.solids,
         );
-        let sum = arrive_from_lamp(walk, lean_of(v, v.back), false, v.place);
+        let alone = arrive_from_lamp(walk, lean_of(v, v.back), v.place);
         if settings.aim_eye > 0.0 {
-            show(v, walk.light, sum);
+            show(v, walk.light, with_meeting(alone, walk, false, 1.0));
         }
+        let sum = with_meeting(alone, walk, false, LATER);
         if slot < settings.slots {
             leave_mark(first_slot + slot, walk, v, sum);
             slot++;

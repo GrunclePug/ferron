@@ -78,9 +78,10 @@ fn join(v: Vertex, light: Light, sum: Sum, meeting: f32, pieces: u32) -> Light {
         * (cosines / square * f32(count) / f32(settings.paths) * settings.connect / (settings.connect + others));
 }
 
-fn gather(v: Vertex, light: Light, sum: Sum, pieces: u32) -> Light {
+fn gather(v: Vertex, light: Light, sum: Sum, own: f32, pieces: u32) -> Light {
     let in_fog = v.thing == NOTHING;
-    let own = settings.merge * kernel(in_fog);
+    // The marks count paths that turned before they come here, so add what this one has more.
+    let more = own - LATER * settings.merge * kernel(in_fog);
     let corner = cell_of(v.place - settings.radius);
     let r2 = settings.radius * settings.radius;
     var total = Light(0.0);
@@ -115,7 +116,7 @@ fn gather(v: Vertex, light: Light, sum: Sum, pieces: u32) -> Light {
                 continue;
             }
             let turn = lobe(v, unpack_direction(mark.back));
-            let sums = mark.fixed + turn.ahead * mark.turning + sum.fixed + turn.back * sum.turning;
+            let sums = mark.fixed + more + turn.ahead * mark.turning + sum.fixed + turn.back * sum.turning;
             total += turn.light * mark.light * (f32(stride << (mark.about >> 24u)) * own / sums);
         }
     }
@@ -124,16 +125,16 @@ fn gather(v: Vertex, light: Light, sum: Sum, pieces: u32) -> Light {
 }
 
 // Everything that a path does where it stops.
-fn collect(v: Vertex, light: Light, sum: Sum, pieces: u32, lamp: u32) -> Light {
+fn collect(v: Vertex, light: Light, sum: Sum, meeting: f32, pieces: u32, lamp: u32) -> Light {
     var total = Light(0.0);
     if settings.aim_lamp > 0.0 && pieces < settings.bounces {
         total += aim(v, light, sum, lamp);
     }
     if settings.connect > 0.0 && pieces + 1u < settings.bounces {
-        total += join(v, light, sum, settings.merge * kernel(v.thing == NOTHING), pieces);
+        total += join(v, light, sum, meeting, pieces);
     }
     if settings.merge > 0.0 && pieces < settings.bounces {
-        total += gather(v, light, sum, pieces);
+        total += gather(v, light, sum, meeting, pieces);
     }
     return total;
 }
@@ -180,7 +181,7 @@ fn collect_fog(walk: Walk, medium: Medium, reach: f32) -> Light {
         Light(0.0), medium.scatter, medium.lean, walk.solids,
     );
     let light = walk.light * exp(-(medium.absorb + medium.scatter) * at) * medium.scatter / density;
-    return collect(v, light, arrive(here, medium.scatter, false), walk.bounces + 1u, lamp);
+    return collect(v, light, arrive(here, medium.scatter, false), meeting_at(walk, true), walk.bounces + 1u, lamp);
 }
 
 // The lamp that a direction out of the scene meets, and its light.
@@ -202,7 +203,7 @@ fn follow(pixel: vec2<u32>, first: ptr<function, u32>) -> Light {
     let pixel_size = 4.0 * length(settings.right) * length(settings.up) / (size.x * size.y);
     var walk = Walk(
         settings.eye, on_plane * depth, Light(1.0), settings.solids, NOTHING, 0.0, 1.0,
-        0.0, 0.0, 1.0 / (pixel_size * depth * depth * depth), 1.0, settings.aim_eye, false, false, 0u,
+        0.0, 0.0, 1.0 / (pixel_size * depth * depth * depth), 1.0, settings.aim_eye, false, false, false, 0u,
     );
     var total = Light(0.0);
     for (var step = 0u; step < MOST_STEPS && work_left > 0; step++) {
@@ -243,10 +244,11 @@ fn follow(pixel: vec2<u32>, first: ptr<function, u32>) -> Light {
                     Light(0.0), medium.scatter, medium.lean, walk.solids,
                 );
                 let sum = arrive(walk, medium.scatter, false);
+                let meeting = meeting_at(walk, true);
                 if !go_on(&walk, v, sum) {
                     return total;
                 }
-                walk.meeting = settings.merge * kernel(true);
+                walk.meeting = meeting;
                 continue;
             }
         }
@@ -292,12 +294,13 @@ fn follow(pixel: vec2<u32>, first: ptr<function, u32>) -> Light {
         var lamp = 0u;
         if settings.lamps > 0u {
             lamp = pick_lamp();
-            total += collect(v, walk.light, sum, walk.bounces + 1u, lamp);
+            total += collect(v, walk.light, sum, meeting_at(walk, false), walk.bounces + 1u, lamp);
         }
+        let meeting = meeting_at(walk, false);
         if !go_on(&walk, v, sum) {
             return total;
         }
-        walk.meeting = settings.merge * kernel(false);
+        walk.meeting = meeting;
     }
     return total;
 }

@@ -312,6 +312,14 @@ struct Sum {
     turning: f32,
 }
 
+// How much less a meeting counts where the path from the eye has turned before. When such a path
+// comes to a bright spot by chance, it meets thousands of paths there at once. The balance
+// heuristic takes them for as many independent samples, though they stand or fall together, and
+// the picture gets bright specks. Grittmann et al. (2021) work out how much less they should count
+// from the densities along the path. This is one small number instead: any will do, because both
+// ends use the same one.
+const LATER: f32 = 1e-4;
+
 // State of a path between two places.
 struct Walk {
     place: vec3<f32>,
@@ -334,6 +342,8 @@ struct Walk {
     open: bool,
     // Whether light from there makes sharp patterns.
     sharp: bool,
+    // Whether the path has turned at a place that isn't smooth.
+    turned: bool,
     // Straight pieces so far.
     bounces: u32,
 }
@@ -399,6 +409,11 @@ fn weigh_hit(walk: Walk, lamp: u32, cosine: f32) -> f32 {
 fn kernel(in_fog: bool) -> f32 {
     let r = settings.radius;
     return select(PI * r * r, 4.0 / 3.0 * PI * r * r * r, in_fog);
+}
+
+// How much a meeting counts at the end of a path from the eye.
+fn meeting_at(walk: Walk, in_fog: bool) -> f32 {
+    return settings.merge * kernel(in_fog) * select(1.0, LATER, walk.turned);
 }
 
 // Reflect at a mirror or go through the surface of glass. Returns false if the path ends.
@@ -505,6 +520,7 @@ fn go_on(walk: ptr<function, Walk>, v: Vertex, sum: Sum) -> bool {
     (*walk).ways = settings.connect;
     (*walk).open = true;
     (*walk).sharp = is_sharp(v);
+    (*walk).turned = true;
     (*walk).bounces += 1u;
     return true;
 }
@@ -639,9 +655,10 @@ fn stars(along: vec3<f32>) -> Light {
     let place = 0.15 + 0.7 * fraction(numbers);
     let more = fraction(random_at(key + vec2(0u, 16u), vec2<u32>(cell + 512)));
     let apart = length(at - vec2<f32>(cell) - place);
-    let radius = 0.05 + 0.05 * more.x;
+    // Few are bright. Those look larger, as in a photograph.
+    let radius = 0.03 + 0.06 * pow(more.x, 10.0);
     if apart < radius {
-        let bright = pow(more.x, 12.0) * 60.0 + 0.6;
+        let bright = pow(more.x, 14.0) * 60.0 + 1.2;
         light += mix(settings.sky_high, settings.sky_high.wzyx, more.y) * bright * (1.0 - apart / radius);
     }
     return light;

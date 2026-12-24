@@ -269,9 +269,10 @@ impl Shape {
         let [outer, inner] = bowl(h);
         let foot = 0.17 * h;
         let stem = 0.02 * h;
-        // The foot falls off as a hyperboloid whose waist is the stem.
-        let waist = 0.16 * h;
-        let steep = (foot * foot - stem * stem) / (waist * waist);
+        // The foot is a thin plate that rises to the stem as a hyperboloid, whose waist is the stem.
+        let plate = 0.006 * h;
+        let waist = 0.06 * h;
+        let steep = (foot * foot - stem * stem) / ((waist - plate) * (waist - plate));
         let curve = |a: f32, b: f32| [a + b * waist * waist, -2.0 * b * waist, b];
         Self::Turned(lower(
             0.5 * h,
@@ -284,6 +285,12 @@ impl Shape {
                 },
                 Piece::Side {
                     low: 0.0,
+                    high: plate,
+                    square: [foot * foot, 0.0, 0.0],
+                    outer: true,
+                },
+                Piece::Side {
+                    low: plate,
                     high: waist,
                     square: curve(stem * stem, steep),
                     outer: true,
