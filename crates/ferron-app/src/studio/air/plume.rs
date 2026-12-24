@@ -65,6 +65,8 @@ pub struct Drift<D: Dim> {
     /// Whether the pointer holds the ball.
     held: bool,
     moved: bool,
+    /// The time that has gone by. The length of a step can change on the way.
+    time: f64,
     /// The sums at the start, and the last ones.
     first: Option<Total<D>>,
     last: Option<Total<D>>,
@@ -104,10 +106,12 @@ fn settings<D: Dim>(plan: Plan, now: &Choices, touch: Option<Touch>) -> SmokeSet
         Plan::Fire => 6.0,
         Plan::Rings => 3.6,
     };
-    // As far as smoke can go in four rounds.
-    let far = if D::AXES == 2 { 0.95 } else { 0.62 };
+    // In 3D, where a step takes long, the fastest air goes about two cells in it. Most of the air
+    // goes no farther than one then, and shorter steps are hardly more exact. In a round, smoke can
+    // go one cell, and a spare one is for a moment that is faster than expected.
+    let (far, rounds) = if D::AXES == 2 { (0.95, 2) } else { (1.9, 3) };
     let mut settings = SmokeSettings::<D>::new(cells, cell, far * cell / fast);
-    settings.stuff_rounds = 4;
+    settings.stuff_rounds = rounds;
     settings.pressure_rounds = 3;
     let up = |value: f32| D::vec(move |axis| if axis == 1 { value } else { 0.0 });
     let slip = Border::Wall {
@@ -197,6 +201,7 @@ fn settings<D: Dim>(plan: Plan, now: &Choices, touch: Option<Touch>) -> SmokeSet
             push: D::vec(|axis| wanted[axis] * wanted.length() * 2.0 / radius),
         });
     }
+    settings.time_step = settings.time_step.min(settings.longest_time_step());
     settings
 }
 
@@ -398,6 +403,7 @@ impl<D: Dim> Drift<D> {
             shapes: vec![],
             held: false,
             moved: false,
+            time: 0.0,
             first: None,
             last: None,
             history: VecDeque::new(),
@@ -566,7 +572,7 @@ impl<D: Dim> Drift<D> {
         }
         let total = self.totals.read(gpu)?;
         let settings = self.smoke.settings();
-        let time = self.smoke.steps() as f64 * f64::from(settings.time_step);
+        let time = self.time;
         let first = *self.first.get_or_insert(total);
         self.last = Some(total);
         match self.plan {
@@ -634,12 +640,13 @@ impl<D: Dim> Drift<D> {
         self.smoke.encode_flow(encoder);
         self.totals.encode(encoder);
         self.moved = steps > 0;
+        self.time += f64::from(steps) * f64::from(self.smoke.settings().time_step);
         Ok(())
     }
 
     fn sums(&self, now: &Choices) -> Facts {
         let settings = self.smoke.settings();
-        let time = self.smoke.steps() as f32 * settings.time_step;
+        let time = self.time;
         let mut facts = vec![(
             "Time",
             match self.plan {

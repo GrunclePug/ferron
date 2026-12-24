@@ -6,7 +6,7 @@
 
 use bytemuck::{Pod, Zeroable};
 use ferron_core::Dim;
-use ferron_gpu::{GpuContext, prelude};
+use ferron_gpu::{GpuContext, prelude, write_out_loops};
 
 /// `Level` in `pressure.wgsl`.
 #[repr(C)]
@@ -144,7 +144,7 @@ impl Pressure {
         wraps: D::PerAxis<bool>,
         open: bool,
     ) -> Self {
-        let source = header::<D>() + include_str!("shaders/pressure.wgsl");
+        let source = write_out_loops(&(header::<D>() + include_str!("shaders/pressure.wgsl")));
         let (plan, all) = plan::<D>(cells, wraps, open);
         let count: u32 = plan[0].stored[..3].iter().product();
         let buffer = |label: &str, len: u32| gpu.storage_buffer(label, len);

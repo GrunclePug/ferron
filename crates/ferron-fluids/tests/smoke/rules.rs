@@ -1,7 +1,7 @@
 //! What has to stay the same: smoke, heat, the amount of air, and the result of the same run.
 
 use ferron_core::Rng;
-use ferron_fluids::smoke::{Border, Smoke, SmokeSettings, Solid};
+use ferron_fluids::smoke::{Border, Smoke, SmokeError, SmokeSettings, Solid};
 use ferron_fluids::{D2, D3, Dim};
 use ferron_gpu::GpuContext;
 
@@ -107,6 +107,49 @@ fn no_smoke_is_lost_or_made() {
     }
     check::<D2>(&gpu);
     check::<D3>(&gpu);
+}
+
+/// In the longest step that is allowed, nothing overshoots. A longer one is refused.
+#[test]
+fn the_longest_step_is_fine() {
+    let gpu = gpu();
+    fn check<D: Dim>(gpu: &GpuContext, viscosity: f32, spread: f32) {
+        let mut settings = SmokeSettings::<D>::new(D::per_axis(|_| 16), 0.5, 1.0);
+        settings.viscosity = viscosity;
+        settings.spread = [spread, 0.0, 0.0];
+        settings.stuff_rounds = 2;
+        settings.time_step = settings.longest_time_step();
+        // Neighbours are as different as they can be.
+        let start = |at: D::Vec| {
+            let odd = (0..D::AXES)
+                .map(|axis| (2.0 * at[axis]) as u32)
+                .sum::<u32>()
+                % 2;
+            (D::vec(|_| 0.0), [odd as f32, 0.0, 0.0])
+        };
+        let mut smoke = Smoke::new(gpu, settings.clone(), 0, start).expect("the step is allowed");
+        run(gpu, &mut smoke, 3);
+        let stuff = smoke.read_stuff(gpu).expect("the device works");
+        assert!(
+            stuff
+                .iter()
+                .all(|cell| (-1e-6..=1.0 + 1e-6).contains(&cell[0]))
+        );
+        settings.time_step *= 1.01;
+        let error = Smoke::new(gpu, settings, 0, start).err();
+        assert!(matches!(
+            error,
+            Some(SmokeError::Setting {
+                name: "time_step",
+                ..
+            })
+        ));
+    }
+    check::<D2>(&gpu, 0.1, 0.0);
+    check::<D2>(&gpu, 0.0, 0.1);
+    check::<D3>(&gpu, 0.1, 0.1);
+    let settings = SmokeSettings::<D2>::new([16; 2], 0.5, 1.0);
+    assert!(settings.longest_time_step().is_infinite());
 }
 
 #[test]

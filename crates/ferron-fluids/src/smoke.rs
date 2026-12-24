@@ -11,7 +11,7 @@ use std::fmt;
 
 use bytemuck::{Pod, Zeroable};
 use ferron_core::Dim;
-use ferron_gpu::{GpuContext, GpuError, read_buffer};
+use ferron_gpu::{GpuContext, GpuError, read_buffer, write_out_loops};
 
 mod pressure;
 
@@ -115,11 +115,10 @@ pub struct SmokeSettings<D: Dim> {
     pub transport: Transport,
     /// How often the pressure is improved each time.
     pub pressure_rounds: u32,
-    /// In how many rounds smoke and heat move in a step. No more than half of a cell divided by
-    /// the number of axes can leave through a face in each.
+    /// In how many rounds smoke and heat move in a step. Air can go about one cell along each axis
+    /// in a round, and smoke is left behind by air that goes farther. In 2D, two rounds for each
+    /// cell are more exact and take no more time.
     pub stuff_rounds: u32,
-    /// Move smoke and heat the simple way, too, which loses some of them.
-    pub simple_stuff: bool,
     /// Make room for a force on the air in every cell, see [`Smoke::outside_push`].
     pub outside_push: bool,
 }
@@ -209,10 +208,19 @@ impl<D: Dim> SmokeSettings<D> {
             thin: false,
             transport: Transport::Halves,
             pressure_rounds: 4,
-            stuff_rounds: 2,
-            simple_stuff: false,
+            stuff_rounds: if D::AXES == 2 { 2 } else { 1 },
             outside_push: false,
         }
+    }
+
+    /// The longest `time_step` that these settings allow, or infinity. In a longer one, viscosity
+    /// and what spreads by itself would overshoot.
+    pub fn longest_time_step(&self) -> f32 {
+        let quarter = 0.25 * self.cell_size * self.cell_size;
+        let spread = self.spread.into_iter().fold(0.0, f32::max);
+        // Smoke and heat spread along one axis at a time.
+        let stuff = quarter * self.stuff_rounds as f32 / spread;
+        stuff.min(quarter / (D::AXES as f32 * self.viscosity))
     }
 
     fn wraps(&self) -> D::PerAxis<bool> {
@@ -261,24 +269,6 @@ impl<D: Dim> SmokeSettings<D> {
                 return Err(wrong(name, value, "0 or more"));
             }
         }
-        // More than this in a step would overshoot.
-        let cells = self.time_step / (self.cell_size * self.cell_size);
-        let most = 0.25 / D::AXES as f32;
-        if self.viscosity * cells > most {
-            return Err(wrong(
-                "viscosity",
-                self.viscosity,
-                "at most cell_size^2 / time_step / 4 for each axis",
-            ));
-        }
-        let spread = self.spread.into_iter().fold(0.0, f32::max);
-        if spread * cells > most * self.stuff_rounds as f32 {
-            return Err(wrong(
-                "the largest spread",
-                spread,
-                "at most stuff_rounds * cell_size^2 / time_step / 4 for each axis",
-            ));
-        }
         for (name, value) in [
             ("pressure_rounds", self.pressure_rounds),
             ("stuff_rounds", self.stuff_rounds),
@@ -286,6 +276,13 @@ impl<D: Dim> SmokeSettings<D> {
             if !(1..=100).contains(&value) {
                 return Err(wrong(name, value, "from 1 to 100"));
             }
+        }
+        if self.time_step > self.longest_time_step() {
+            return Err(wrong(
+                "time_step",
+                self.time_step,
+                "no more than `SmokeSettings::longest_time_step` says",
+            ));
         }
         if self.sources.len() > MOST_SOURCES {
             return Err(wrong(
@@ -416,6 +413,8 @@ enum Action {
     /// The faces of the coarser grids.
     JoinFaces,
     Solve,
+    /// Smoke, heat and fuel move with the air.
+    MoveStuff,
 }
 
 /// Air with smoke and heat in a box, on the GPU.
@@ -431,6 +430,8 @@ pub struct Smoke<D: Dim> {
     pipelines: Vec<wgpu::ComputePipeline>,
     /// Everything in a step, and what makes speeds from the caller fit together.
     step: Vec<Action>,
+    /// How smoke moves in even and in odd steps.
+    moves: [Vec<Action>; 2],
     settle: Vec<Action>,
     look: Vec<Action>,
     steps: u64,
@@ -445,6 +446,39 @@ pub struct Smoke<D: Dim> {
     place: Vec<Action>,
     /// How many steps `forces` has the sum of.
     summed: u32,
+}
+
+/// Moving smoke along each axis, as the first one, in the middle, and as the last one.
+const SWEEPS: [&str; 9] = [
+    "x_first", "x_middle", "x_last", "y_first", "y_middle", "y_last", "z_first", "z_middle",
+    "z_last",
+];
+
+/// The functions with those names.
+fn sweeps<D: Dim>() -> String {
+    SWEEPS[..3 * D::AXES]
+        .iter()
+        .enumerate()
+        .map(|(i, name)| {
+            let axis = i / 3;
+            let masses = if i % 3 == 0 {
+                "array(1.0, 1.0, 1.0)".to_string()
+            } else {
+                format!("masses_near(at, {axis}u)")
+            };
+            let then = if i % 3 == 2 {
+                "come_to_rest"
+            } else {
+                "keep_going"
+            };
+            format!(
+                "\n@compute @workgroup_size(GX, GY, GZ)\n\
+                 fn {name}(@builtin(global_invocation_id) id: vec3<u32>) {{\n    \
+                 let at = own_part(id);\n    if !outside(at) {{\n        \
+                 {then}(at, sweep(at, {axis}u, {masses}));\n    }}\n}}\n"
+            )
+        })
+        .collect()
 }
 
 /// Creates the parts of a step.
@@ -518,6 +552,7 @@ impl<D: Dim> Smoke<D> {
         let stuff = buffer("smoke-stuff", 4 * cells);
         let moved = buffer("smoke-moved", 4 * cells);
         let growth = buffer("smoke-growth", cells);
+        let dense = ["smoke-dense", "smoke-denser"].map(|label| buffer(label, cells));
         let flow = buffer("smoke-flow", (axes + 1) * cells);
         let trails = [
             buffer("smoke-back", axes * cells),
@@ -548,14 +583,15 @@ impl<D: Dim> Smoke<D> {
         };
         let mut planner = Planner {
             gpu,
-            source: format!(
+            source: write_out_loops(&format!(
                 "{}const THIN = {thin};\n{}{SOURCE}\n// What the caller pushes the air at a face \
                  with.\nfn push_outside(beside: array<UVec, 2>, axis: u32) -> f32 {{\n    \
                  return {push};\n}}\n\n// Where the sums for a body start.\n\
-                 fn sums_of(body: u32) -> u32 {{\n    return 12u * body;\n}}\n",
+                 fn sums_of(body: u32) -> u32 {{\n    return 12u * body;\n}}\n{}",
                 header::<D>(),
-                include_str!("smoke/shaders/smoke.wgsl")
-            ),
+                include_str!("smoke/shaders/smoke.wgsl"),
+                sweeps::<D>()
+            )),
             names: Vec::new(),
             pipelines: Vec::new(),
             cells: blocks::<D>(|axis| settings.cells[axis]),
@@ -592,26 +628,13 @@ impl<D: Dim> Smoke<D> {
             ));
         }
 
+        step.push(planner.pass(
+            "look_ahead",
+            true,
+            &[(0, u), (1, &speeds), (2, &before), (3, &ahead)],
+        ));
         // Smoke and heat first, with the air as it is.
-        if settings.simple_stuff {
-            step.push(planner.pass(
-                "follow_back",
-                false,
-                &[(0, u), (2, &speeds), (5, &trails[0])],
-            ));
-            step.push(planner.pass(
-                "move_simply",
-                false,
-                &[(0, u), (5, &trails[0]), (7, &stuff), (8, &moved)],
-            ));
-            step.push(planner.pass("keep_moved", false, &[(0, u), (7, &stuff), (8, &moved)]));
-        } else {
-            let used = [(0, u), (1, &speeds), (6, &gaps), (7, &stuff), (8, &moved)];
-            for _ in 0..settings.stuff_rounds {
-                step.push(planner.pass("move_once", false, &used));
-                step.push(planner.pass("move_again", false, &used));
-            }
-        }
+        step.push(Action::MoveStuff);
         step.push(planner.pass(
             "change_stuff",
             false,
@@ -684,11 +707,6 @@ impl<D: Dim> Smoke<D> {
                 ],
             ));
         };
-        step.push(planner.pass(
-            "look_ahead",
-            true,
-            &[(0, u), (1, &speeds), (2, &before), (3, &ahead)],
-        ));
         let from = if halves { &pushed } else { &speeds };
         transport(&mut planner, &mut step, u, from, &ahead, &a, [&b, &c]);
         drive(
@@ -720,6 +738,39 @@ impl<D: Dim> Smoke<D> {
                 ],
             ));
         }
+
+        // There and back, and the other way around in every other step, so that no axis is always the
+        // first one (Strang 1968).
+        let moves = [0, 1].map(|turn| {
+            let mut out = Vec::new();
+            let ends = [&stuff, &moved];
+            for (now, (round, place)) in (0..settings.stuff_rounds as usize)
+                .flat_map(|round| (0..D::AXES).map(move |place| (round, place)))
+                .enumerate()
+            {
+                let axis = [place, D::AXES - 1 - place][(round + turn) % 2];
+                let mut used = vec![(0, u), (1, &ahead), (6, &gaps)];
+                used.extend([(7, ends[now % 2]), (8, ends[(now + 1) % 2])]);
+                let part = if place == 0 {
+                    0
+                } else if place + 1 < D::AXES {
+                    1
+                } else {
+                    2
+                };
+                if part > 0 {
+                    used.push((19, &dense[(place + 1) % 2]));
+                }
+                if part < 2 {
+                    used.push((20, &dense[place % 2]));
+                }
+                out.push(planner.pass(SWEEPS[3 * axis + part], false, &used));
+            }
+            if !out.len().is_multiple_of(2) {
+                out.push(planner.pass("keep_moved", false, &[(0, u), (7, &stuff), (8, &moved)]));
+            }
+            out
+        });
 
         let mut place = vec![planner.pass(
             "place_shapes",
@@ -756,6 +807,7 @@ impl<D: Dim> Smoke<D> {
             pressure,
             pipelines,
             step,
+            moves,
             settle,
             look,
             steps: 0,
@@ -809,9 +861,8 @@ impl<D: Dim> Smoke<D> {
     }
 
     /// Settings that decide what a step consists of can't change: `cells`, what kind the sides are,
-    /// `thin`, `transport`, `simple_stuff`,
-    /// `outside_push` and the numbers of rounds. All others can
-    /// change at any time.
+    /// `thin`, `transport`, `outside_push` and the numbers of rounds. All others can change at any
+    /// time.
     ///
     /// # Errors
     ///
@@ -832,7 +883,6 @@ impl<D: Dim> Smoke<D> {
             (kinds(old) == kinds(&settings), "the kind of a side"),
             (old.thin == settings.thin, "thin"),
             (old.transport == settings.transport, "transport"),
-            (old.simple_stuff == settings.simple_stuff, "simple_stuff"),
             (old.outside_push == settings.outside_push, "outside_push"),
             (
                 old.pressure_rounds == settings.pressure_rounds,
@@ -1016,10 +1066,10 @@ impl<D: Dim> Smoke<D> {
             label: Some("smoke"),
             timestamp_writes,
         });
-        self.run_in(&mut pass, actions);
+        self.run_in(&mut pass, actions, self.steps);
     }
 
-    fn run_in(&self, pass: &mut wgpu::ComputePass<'_>, actions: &[Action]) {
+    fn run_in(&self, pass: &mut wgpu::ComputePass<'_>, actions: &[Action], step: u64) {
         for action in actions {
             match action {
                 Action::Pass {
@@ -1033,6 +1083,9 @@ impl<D: Dim> Smoke<D> {
                 }
                 Action::JoinFaces => self.pressure.join_faces(pass),
                 Action::Solve => self.pressure.solve(pass, self.settings.pressure_rounds),
+                Action::MoveStuff => {
+                    self.run_in(pass, &self.moves[usize::from(step % 2 == 1)], step)
+                }
             }
         }
     }
@@ -1055,8 +1108,8 @@ impl<D: Dim> Smoke<D> {
             label: Some("smoke"),
             timestamp_writes,
         });
-        for _ in 0..steps {
-            self.run_in(&mut pass, &self.step);
+        for step in 0..u64::from(steps) {
+            self.run_in(&mut pass, &self.step, self.steps + step);
         }
         self.steps += u64::from(steps);
     }

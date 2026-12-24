@@ -63,9 +63,9 @@ struct Camp {
 fn settings(now: &Choices) -> SmokeSettings<D3> {
     let cell = SIZE.y / now.detail as f32;
     let cells = D3::per_axis(|axis| libm::roundf(SIZE[axis] / cell) as u32);
-    // As far as smoke can go in four rounds.
-    let mut settings = SmokeSettings::<D3>::new(cells, cell, 0.62 * cell / FAST);
-    settings.stuff_rounds = 4;
+    // As in the campfire of the Air tab.
+    let mut settings = SmokeSettings::<D3>::new(cells, cell, 1.9 * cell / FAST);
+    settings.stuff_rounds = 3;
     settings.pressure_rounds = 3;
     settings.density = 1.2;
     let floor = Border::Wall {
