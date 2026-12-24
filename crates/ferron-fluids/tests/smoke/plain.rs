@@ -20,6 +20,7 @@ struct Plain {
     /// Smoke and heat.
     stuff: Vec<[f64; 2]>,
     pressure: Vec<f64>,
+    steps: u32,
 }
 
 impl Plain {
@@ -200,39 +201,60 @@ impl Plain {
         out
     }
 
-    /// What comes into every cell in a step, with the value at a face from Koren's rule.
-    fn incoming(&self, stuff: &[[f64; 2]]) -> Vec<[f64; 2]> {
-        let leaving = |before: f64, own: f64, after: f64| {
+    /// Smoke and heat after they have moved along one axis, and how much air is in each cell then.
+    fn sweep(
+        &self,
+        speeds: &[Place],
+        axis: usize,
+        stuff: &[[f64; 2]],
+        masses: &[f64],
+    ) -> (Vec<[f64; 2]>, Vec<f64>) {
+        // What leaves is right to the third order, within Leonard's limits.
+        let leaving = |before: f64, own: f64, after: f64, part: f64| {
             let (a, b) = (own - before, after - own);
             if a * b <= 0.0 {
                 return own;
             }
-            let slope = (2.0 * a.abs())
-                .min(2.0 * b.abs())
-                .min((a + 2.0 * b).abs() / 3.0);
-            own + 0.5 * slope * a.signum()
+            let value = own + (1.0 - part) * ((2.0 - part) * b + (1.0 + part) * a) / 6.0;
+            let most = before + a / part;
+            if b > 0.0 {
+                value.clamp(own, most.min(after))
+            } else {
+                value.clamp(most.max(after), own)
+            }
         };
-        // Through the low face of a cell.
-        let through = |at: [i64; 3], axis: usize, i: usize| {
-            let value = |by: i64| stuff[self.cell(Self::next(at, axis, by))][i];
-            let most = 0.5 / self.axes as f64;
-            let speed = (self.speeds[self.cell(at)][axis] * self.step).clamp(-most, most);
-            speed
-                * if speed > 0.0 {
-                    leaving(value(-2), value(-1), value(0))
-                } else {
-                    leaving(value(1), value(0), value(-1))
-                }
+        let flow = |at: [i64; 3]| speeds[self.cell(at)][axis] * self.step;
+        // The part of what wants to leave a cell that can.
+        let scale = |at: [i64; 3]| {
+            let out = (-flow(at)).max(0.0) + flow(Self::next(at, axis, 1)).max(0.0);
+            (0.95 * masses[self.cell(at)] / out.max(1e-9)).min(1.0)
+        };
+        // Air through the low face of a cell, and what is in it.
+        let through = |at: [i64; 3]| {
+            let to = |by: i64| Self::next(at, axis, by);
+            let (from, [before, own, after]) = if flow(at) > 0.0 {
+                (to(-1), [-2, -1, 0])
+            } else {
+                (at, [1, 0, -1])
+            };
+            let air = flow(at) * scale(from);
+            let part = air.abs() / masses[self.cell(from)];
+            let value = |by: i64, i: usize| stuff[self.cell(to(by))][i];
+            let carries =
+                [0, 1].map(|i| leaving(value(before, i), value(own, i), value(after, i), part));
+            (air, carries)
         };
         self.cells()
             .map(|at| {
-                [0, 1].map(|i| {
-                    (0..self.axes)
-                        .map(|a| through(at, a, i) - through(Self::next(at, a, 1), a, i))
-                        .sum()
-                })
+                let cell = self.cell(at);
+                let (low, comes) = through(at);
+                let (high, goes) = through(Self::next(at, axis, 1));
+                let mass = masses[cell] + low - high;
+                let sums =
+                    [0, 1].map(|i| masses[cell] * stuff[cell][i] + low * comes[i] - high * goes[i]);
+                (sums.map(|sum| sum / mass), mass)
             })
-            .collect()
+            .unzip()
     }
 
     fn step(&mut self) {
@@ -242,16 +264,6 @@ impl Plain {
             from = self.drive(&from, 0.5);
             self.press(&mut from, &self.pressure, 0.5);
         }
-        let once: Vec<[f64; 2]> = self
-            .stuff
-            .iter()
-            .zip(self.incoming(&self.stuff))
-            .map(|(own, more)| [own[0] + more[0], own[1] + more[1]])
-            .collect();
-        let again = self.incoming(&once);
-        for (i, own) in self.stuff.iter_mut().enumerate() {
-            *own = [0, 1].map(|j| 0.5 * (own[j] + once[i][j] + again[i][j]));
-        }
         let carry: Vec<Place> = self
             .speeds
             .iter()
@@ -259,6 +271,19 @@ impl Plain {
             .map(|(now, before)| [0, 1, 2].map(|a| 1.5 * now[a] - 0.5 * before[a]))
             .collect();
         self.before.clone_from(&self.speeds);
+        let mut masses = vec![1.0; self.stuff.len()];
+        for place in 0..self.axes {
+            let axis = if self.steps.is_multiple_of(2) {
+                place
+            } else {
+                self.axes - 1 - place
+            };
+            (self.stuff, masses) = self.sweep(&carry, axis, &self.stuff, &masses);
+        }
+        for (own, mass) in self.stuff.iter_mut().zip(&masses) {
+            *own = own.map(|value| value * mass);
+        }
+        self.steps += 1;
         let back = self.follow(&carry, -self.step);
         let moved = if self.halves {
             let on = self.follow(&carry, self.step);
@@ -318,6 +343,7 @@ fn the_gpu_does_the_same_as_the_cpu() {
             before: Vec::new(),
             stuff: Vec::new(),
             pressure: vec![0.0; (n as usize).pow(axes as u32)],
+            steps: 0,
         };
         for at in plain.cells() {
             let place = |axis: usize| {

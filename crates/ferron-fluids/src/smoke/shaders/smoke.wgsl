@@ -71,6 +71,10 @@ struct Gap {
 // Forces from outside, for each volume of air.
 @group(0) @binding(18) var<storage, read_write> pushes: array<f32>;
 
+// How much air is in each cell while smoke has moved along some of the axes, now and next.
+@group(0) @binding(19) var<storage, read_write> dense: array<f32>;
+@group(0) @binding(20) var<storage, read_write> denser: array<f32>;
+
 const FORCE_SCALE = 16777216.0;
 const TORQUE_SCALE = 1048576.0;
 
@@ -553,68 +557,102 @@ fn way_through(at: UVec, axis: u32) -> f32 {
     return open_part(gaps[place_of(at) * DIM + axis]);
 }
 
-// What is in the air when it leaves a cell, a little nearer to the next one if everything
-// changes evenly (Koren 1993). This never makes new highs or lows.
-fn leaving(before: vec4<f32>, own: vec4<f32>, after: vec4<f32>) -> vec4<f32> {
+// What moves through a face, as a mean of that air: `own` is in the cell that it leaves, `before` in
+// the one behind that, and `after` where it goes. `part` of the cell leaves. The value is right to the
+// third order in space and time, if it isn't outside of what the limits allow (Leonard 1991).
+fn leaving(before: vec4<f32>, own: vec4<f32>, after: vec4<f32>, part: f32) -> vec4<f32> {
     let a = own - before;
     let b = after - own;
-    let slope = min(min(2.0 * abs(a), 2.0 * abs(b)), abs(a + 2.0 * b) / 3.0);
-    return own + 0.5 * slope * sign(a) * step(vec4(0.0), a * b);
+    let slope = ((2.0 - part) * b + (1.0 + part) * a) / 3.0;
+    let value = own + 0.5 * (1.0 - part) * slope;
+    // No new highs or lows, in this cell or in the next one.
+    let most = before + a / max(part, 1e-6);
+    let bound = select(max(most, after), min(most, after), b > vec4(0.0));
+    let limited = clamp(value, min(own, bound), max(own, bound));
+    return select(own, limited, a * b > vec4(0.0));
 }
 
-fn stuff_at(second: bool, at: UVec) -> vec4<f32> {
-    if second {
-        return moved[cell_of(at)];
+// Smoke, heat, fuel and burnt air, times how much air there is.
+struct Swept {
+    sum: vec4<f32>,
+    mass: f32,
+}
+
+// Move what is in the air along one axis (Skamarock 2006). After it has moved along all axes, as
+// much air is in each cell as before, but not in between: `masses` says how much is in the cell and
+// in the ones on both sides.
+fn sweep(at: UVec, axis: u32, masses: array<f32, 3>) -> Swept {
+    // Two cells to both sides and their faces, from low to high.
+    var stuffs: array<vec4<f32>, 5>;
+    for (var i = 0u; i < 5u; i++) {
+        stuffs[i] = stuff[cell_of(along(at, axis, i32(i) - 2))];
     }
-    return stuff[cell_of(at)];
-}
-
-// How much comes into a cell in a round, from all of its faces.
-fn incoming(second: bool, at: UVec) -> vec4<f32> {
-    let own = stuff_at(second, at);
-    // More than this can't leave through one face.
-    let most = 0.5 / f32(DIM);
-    var sum = vec4(0.0);
-    var lost = 0.0;
-    for (var axis = 0u; axis < DIM; axis++) {
-        for (var end = 0u; end < 2u; end++) {
-            let by = 2 * i32(end) - 1;
-            let side = 2u * axis + end;
-            let ends = at[axis] == end * (smoke.cells[axis] - 1u) && !wraps(axis);
-            let face = select(at, face_along(at, axis, 1), end == 1u);
-            let speed = flow_through(face, axis) * f32(by) * smoke.time.x * smoke.time.z;
-            let out = clamp(speed, -most, most);
-            let open = way_through(face, axis);
-            lost += out;
-            if ends {
-                if side_kind(side) == OPEN {
-                    // Air outside is clean and has no extra heat.
-                    sum -= max(out, 0.0) * own;
-                } else if smoke.sides[side].y > 0.0 {
-                    sum.y += 2.0 * smoke.spread.y * smoke.time.z * (smoke.sides[side].z - own.y);
-                }
-                continue;
+    var flows: array<f32, 4>;
+    var ways: array<f32, 4>;
+    for (var i = 0u; i < 4u; i++) {
+        let face = face_along(at, axis, i32(i) - 1);
+        flows[i] = flow_through(face, axis) * smoke.time.x * smoke.time.z;
+        ways[i] = way_through(face, axis);
+    }
+    // No more can leave a cell than is there.
+    var parts: array<f32, 3>;
+    for (var i = 0u; i < 3u; i++) {
+        let out = max(-flows[i], 0.0) + max(flows[i + 1u], 0.0);
+        parts[i] = min(1.0, 0.95 * masses[i] / max(out, 1e-9));
+    }
+    var mass = masses[1];
+    var sum = mass * stuffs[2];
+    let spread = smoke.spread * smoke.time.z;
+    for (var end = 0u; end < 2u; end++) {
+        // To the high side if `end` is 1, and what leaves is more than 0.
+        let by = 2 * i32(end) - 1;
+        let to = u32(2 + by);
+        let beyond = u32(2 + 2 * by);
+        let behind = u32(2 - by);
+        let flow = flows[1u + end] * f32(by);
+        let edge = at[axis] == end * (smoke.cells[axis] - 1u) && !wraps(axis);
+        if flow > 0.0 {
+            let out = flow * parts[1];
+            mass -= out;
+            let before = select(stuffs[2], stuffs[behind], ways[2u - end] > 0.0);
+            let after = select(stuffs[to], stuffs[2], edge);
+            sum -= out * leaving(before, stuffs[2], after, out / masses[1]);
+        } else if flow < 0.0 {
+            // The air outside is clean and has no extra heat.
+            let air = -flow * select(parts[2u * end], 1.0, edge);
+            mass += air;
+            if !edge {
+                let before = select(stuffs[to], stuffs[beyond], ways[3u * end] > 0.0);
+                sum += air * leaving(before, stuffs[to], stuffs[2], air / masses[2u * end]);
             }
-            let next = stuff_at(second, along(at, axis, by));
-            if out > 0.0 {
-                let back = way_through(select(at, face_along(at, axis, 1), end == 0u), axis);
-                let before = select(own, stuff_at(second, along(at, axis, -by)), back > 0.0);
-                sum -= out * leaving(before, own, next);
-            } else if out < 0.0 {
-                let behind = along(at, axis, 2 * by);
-                let far = face_along(at, axis, select(-1, 2, end == 1u));
-                let there = way_through(far, axis) > 0.0 && any(behind != along(at, axis, by));
-                let before = select(next, stuff_at(second, behind), there);
-                sum -= out * leaving(before, next, own);
+        }
+        let side = 2u * axis + end;
+        if edge {
+            if side_kind(side) == WALL && smoke.sides[side].y > 0.0 {
+                sum.y += 2.0 * spread.y * (smoke.sides[side].z - stuffs[2].y);
             }
-            sum += open * smoke.spread * smoke.time.z * (next - own);
+        } else {
+            sum += ways[1u + end] * spread * (stuffs[to] - stuffs[2]);
         }
     }
-    if THIN {
-        // Air that grows leaves the cell, but what stays is as hot and as smoky as before.
-        sum += lost * own;
-    }
-    return sum;
+    return Swept(sum, mass);
+}
+
+fn masses_near(at: UVec, axis: u32) -> array<f32, 3> {
+    return array(
+        dense[cell_of(along(at, axis, -1))], dense[cell_of(at)], dense[cell_of(along(at, axis, 1))],
+    );
+}
+
+fn keep_going(at: UVec, swept: Swept) {
+    moved[cell_of(at)] = swept.sum / swept.mass;
+    denser[cell_of(at)] = swept.mass;
+}
+
+fn come_to_rest(at: UVec, swept: Swept) {
+    // Without heat that makes the air grow, nothing gets lost, even if the pressure left a little too
+    // much air here. Air that grows leaves the cell, but what stays is as hot and smoky as before.
+    moved[cell_of(at)] = swept.sum / select(1.0, swept.mass, THIN);
 }
 
 // How much hotter a cell gets in a step because heat spreads.
@@ -633,48 +671,6 @@ fn warming(at: UVec) -> f32 {
         }
     }
     return sum * smoke.spread.y;
-}
-
-// Move what is in the air. Two halves of the way with the mean of both is right to the second
-// order in time (Shu and Osher 1988).
-@compute @workgroup_size(GX, GY, GZ)
-fn move_once(@builtin(global_invocation_id) id: vec3<u32>) {
-    let at = own_part(id);
-    if !outside(at) {
-        moved[cell_of(at)] = stuff[cell_of(at)] + incoming(false, at);
-    }
-}
-
-@compute @workgroup_size(GX, GY, GZ)
-fn move_again(@builtin(global_invocation_id) id: vec3<u32>) {
-    let at = own_part(id);
-    if !outside(at) {
-        let cell = cell_of(at);
-        stuff[cell] = 0.5 * (stuff[cell] + moved[cell] + incoming(true, at));
-    }
-}
-
-// The simple way to move what is in the air: take it from where the air was.
-@compute @workgroup_size(GX, GY, GZ)
-fn move_simply(@builtin(global_invocation_id) id: vec3<u32>) {
-    let at = own_part(id);
-    if outside(at) {
-        return;
-    }
-    let place = Vec(at) + trail_at(at);
-    let low = floor(place);
-    let part = place - low;
-    var sum = vec4(0.0);
-    for (var corner = 0u; corner < (1u << DIM); corner++) {
-        var near: UVec;
-        for (var axis = 0u; axis < DIM; axis++) {
-            let cells = i32(smoke.cells[axis]);
-            let to = i32(low[axis]) + i32((corner >> axis) & 1u);
-            near[axis] = u32(select(clamp(to, 0, cells - 1), ((to % cells) + cells) % cells, wraps(axis)));
-        }
-        sum += share(part, corner) * stuff[cell_of(near)];
-    }
-    moved[cell_of(at)] = sum;
 }
 
 // Whether nothing gets into a cell or out of it, because it is inside something solid.

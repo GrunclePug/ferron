@@ -27,8 +27,13 @@ fn run<D: Dim>(gpu: &GpuContext, smoke: &mut Smoke<D>, steps: u32) {
 /// Milliseconds on the GPU for a step.
 #[expect(clippy::disallowed_methods, reason = "measuring time is the point")]
 fn time<D: Dim>(gpu: &GpuContext, smoke: &mut Smoke<D>) -> f64 {
+    // A card that had nothing to do is slow at first.
+    let start = Instant::now();
+    while start.elapsed().as_secs_f64() < 0.7 {
+        run(gpu, smoke, 20);
+    }
     let timers = GpuTimers::new(gpu);
-    let steps = 5;
+    let steps = 20;
     let mut samples: Vec<f64> = (0..9)
         .map(|_| {
             let mut encoder = gpu.device.create_command_encoder(&Default::default());
@@ -68,7 +73,7 @@ fn swirls<D: Dim>(
     settings.sides = D::per_axis(|_| [Border::Wrap; 2]);
     settings.transport = transport;
     settings.pressure_rounds = rounds;
-    settings.stuff_rounds = 1;
+    settings.stuff_rounds = libm::ceilf(2.0 / steps_for_cell) as u32;
     let mut rng = Rng::new(7, 0);
     let mut waves = Vec::new();
     while waves.len() < 20 {
@@ -94,33 +99,48 @@ fn swirls<D: Dim>(
         for (k, across, turn) in &waves {
             sum += *across * (libm::cos(TAU * D::dot(*k, place) + turn) / 10.0_f64.sqrt());
         }
-        (D::vec(|axis| sum[axis] as f32), [0.0; 3])
+        // A ball of smoke in the middle, with a soft edge.
+        let away = place - D::dvec(|_| 0.5);
+        let away = (D::dot(away, away).sqrt() / 0.4).min(1.0);
+        let smoke = 0.5 + 0.5 * libm::cos(0.5 * TAU * away);
+        (D::vec(|axis| sum[axis] as f32), [smoke as f32, 0.0, 0.0])
     };
     Smoke::new(gpu, settings, 0, start).expect("the settings are fine")
 }
 
-/// Velocities on a grid of `cells`, each the mean of the cells in it.
-fn coarse<D: Dim>(gpu: &GpuContext, smoke: &Smoke<D>, cells: u32) -> Vec<D::DVec> {
+/// Velocities and smoke on a grid of `cells`, each the mean of the cells in it.
+fn coarse<D: Dim>(gpu: &GpuContext, smoke: &Smoke<D>, cells: u32) -> [Vec<D::DVec>; 2] {
     let fine = smoke.settings().cells[0];
     let ratio = fine / cells;
     let count = cells.pow(D::AXES as u32) as usize;
-    let mut out = vec![D::dvec(|_| 0.0); count];
-    let share = 1.0 / f64::from(ratio.pow(D::AXES as u32));
-    for (cell, (u, _)) in smoke
-        .read_flow(gpu)
-        .expect("the device works")
-        .iter()
-        .enumerate()
-    {
-        let (mut rest, mut to, mut stride) = (cell as u32, 0, 1);
-        for _ in 0..D::AXES {
-            to += rest % fine / ratio * stride;
-            rest /= fine;
-            stride *= cells;
+    let mean = |values: Vec<D::DVec>| {
+        let mut out = vec![D::dvec(|_| 0.0); count];
+        let share = 1.0 / f64::from(ratio.pow(D::AXES as u32));
+        for (cell, value) in values.into_iter().enumerate() {
+            let (mut rest, mut to, mut stride) = (cell as u32, 0, 1);
+            for _ in 0..D::AXES {
+                to += rest % fine / ratio * stride;
+                rest /= fine;
+                stride *= cells;
+            }
+            out[to as usize] += value * share;
         }
-        out[to as usize] += D::dvec(|axis| f64::from(u[axis])) * share;
-    }
-    out
+        out
+    };
+    let flow = smoke.read_flow(gpu).expect("the device works");
+    let stuff = smoke.read_stuff(gpu).expect("the device works");
+    [
+        mean(
+            (flow.iter())
+                .map(|(u, _)| D::dvec(|axis| f64::from(u[axis])))
+                .collect(),
+        ),
+        mean(
+            (stuff.iter())
+                .map(|cell| D::dvec(|axis| if axis == 0 { f64::from(cell[0]) } else { 0.0 }))
+                .collect(),
+        ),
+    ]
 }
 
 fn energy<D: Dim>(speeds: &[D::DVec]) -> f64 {
@@ -138,20 +158,26 @@ fn compare<D: Dim>(gpu: &GpuContext, fine: u32, grids: &[u32], end: f32) {
     let mut right = swirls::<D>(gpu, fine, 2.0, Transport::Halves, 4);
     run(gpu, &mut right, (2.0 * fine as f32 * end) as u32);
     println!("\n{}D, against {fine} cells along each axis:\n", D::AXES);
-    println!("| Cells | Steps for a cell | Method | Off by | Energy | Milliseconds for a step |");
-    println!("|--:|--:|---|--:|--:|--:|");
+    println!(
+        "| Cells | Steps for a cell | Method | Off by | Energy | Smoke off by | Milliseconds for a step |"
+    );
+    println!("|--:|--:|---|--:|--:|--:|--:|");
     for n in grids {
-        let right = coarse(gpu, &right, *n);
-        println!("| {n} | | The finer one | | {:.4} | |", energy::<D>(&right));
-        for per in [1.0, 2.0] {
+        let [right, smoke] = coarse(gpu, &right, *n);
+        println!(
+            "| {n} | | The finer one | | {:.4} | | |",
+            energy::<D>(&right)
+        );
+        for per in [0.25, 0.5, 1.0, 2.0] {
             for kind in KINDS {
                 let mut own = swirls::<D>(gpu, *n, per, kind, 4);
                 run(gpu, &mut own, (per * *n as f32 * end) as u32);
-                let found = coarse(gpu, &own, *n);
+                let [found, own_smoke] = coarse(gpu, &own, *n);
                 println!(
-                    "| {n} | {per} | {kind:?} | {:.4} | {:.4} | {:.2} |",
+                    "| {n} | {per} | {kind:?} | {:.4} | {:.4} | {:.4} | {:.2} |",
                     off::<D>(&found, &right),
                     energy::<D>(&found),
+                    off::<D>(&own_smoke, &smoke),
                     time(gpu, &mut own)
                 );
             }
@@ -163,6 +189,108 @@ fn compare<D: Dim>(gpu: &GpuContext, fine: u32, grids: &[u32], end: f32) {
 fn swirl_tables(gpu: &GpuContext) {
     compare::<D2>(gpu, 1024, &[128, 256], 0.5);
     compare::<D3>(gpu, 240, &[40, 80], 0.25);
+}
+
+/// Eddies that stay the same: in 2D those of Taylor and Green, in 3D those of Arnold, Beltrami and
+/// Childress. The box and the highest speed along an axis are 1.
+fn eddies<D: Dim>(at: D::DVec) -> D::DVec {
+    let (sin, cos) = (
+        |axis: usize| libm::sin(TAU * at[axis]),
+        |axis: usize| libm::cos(TAU * at[axis]),
+    );
+    D::dvec(|axis| {
+        if D::AXES == 2 {
+            [sin(0) * cos(1), -cos(0) * sin(1)][axis]
+        } else {
+            0.5 * (sin((axis + 2) % 3) + cos((axis + 1) % 3))
+        }
+    })
+}
+
+/// How far smoke is from where the air took it, for blobs with a soft edge and with a sharp one.
+fn moving_table(gpu: &GpuContext) {
+    fn row<D: Dim>(gpu: &GpuContext, cells: u32, steps_for_cell: f32) {
+        let end = 0.5;
+        let size = 1.0 / cells as f32;
+        let mut settings =
+            SmokeSettings::<D>::new(D::per_axis(|_| cells), size, size / steps_for_cell);
+        settings.sides = D::per_axis(|_| [Border::Wrap; 2]);
+        settings.stuff_rounds *= libm::ceilf(1.0 / steps_for_cell) as u32;
+        let blobs = |at: D::DVec| {
+            let away = D::dvec(|axis| {
+                let away = at[axis] - 0.4;
+                away - libm::round(away)
+            });
+            let away = D::dot(away, away).sqrt() / 0.25;
+            [
+                if away < 1.0 {
+                    0.5 + 0.5 * libm::cos(0.5 * TAU * away)
+                } else {
+                    0.0
+                },
+                if away < 0.7 { 1.0 } else { 0.0 },
+            ]
+        };
+        let start = |at: D::Vec| {
+            let at = D::dvec(|axis| f64::from(at[axis]));
+            let (u, [soft, sharp]) = (eddies::<D>(at), blobs(at));
+            (
+                D::vec(|axis| u[axis] as f32),
+                [soft as f32, 0.0, sharp as f32],
+            )
+        };
+        let mut smoke = Smoke::new(gpu, settings, 0, start).expect("the settings are fine");
+        let steps = (steps_for_cell * cells as f32 * end) as u32;
+        run(gpu, &mut smoke, steps);
+        let mut sums = [[0.0; 2]; 2];
+        for (cell, found) in smoke
+            .read_stuff(gpu)
+            .expect("the device works")
+            .iter()
+            .enumerate()
+        {
+            let mut rest = cell as u32;
+            let mut at = D::dvec(|_| 0.0);
+            for axis in 0..D::AXES {
+                at[axis] = (f64::from(rest % cells) + 0.5) / f64::from(cells);
+                rest /= cells;
+            }
+            // Back to where this air was at the start (Runge and Kutta).
+            let time = -f64::from(end) / 100.0;
+            for _ in 0..100 {
+                let a = eddies::<D>(at);
+                let b = eddies::<D>(at + a * (0.5 * time));
+                let c = eddies::<D>(at + b * (0.5 * time));
+                let d = eddies::<D>(at + c * time);
+                at += (a + (b + c) * 2.0 + d) * (time / 6.0);
+            }
+            for (blob, wanted) in blobs(at).into_iter().enumerate() {
+                let away = f64::from(found[2 * blob]) - wanted;
+                sums[blob][0] += away * away;
+                sums[blob][1] += wanted * wanted;
+            }
+        }
+        let [soft, sharp] = sums.map(|[off, all]| (off / all).sqrt());
+        let each = time(gpu, &mut smoke);
+        println!(
+            "| {}D | {cells} | {steps_for_cell} | {soft:.4} | {sharp:.4} | {each:.2} | {:.0} |",
+            D::AXES,
+            each * f64::from(steps)
+        );
+    }
+    println!("\nSmoke in eddies that stay the same:\n");
+    println!(
+        "| Box | Cells | Steps for a cell | Soft edge off by | Sharp edge off by | Milliseconds for a step | For all |"
+    );
+    println!("|---|--:|--:|--:|--:|--:|--:|");
+    for steps_for_cell in [2.0, 1.0, 0.5] {
+        for cells in [128, 256] {
+            row::<D2>(gpu, cells, steps_for_cell);
+        }
+        for cells in [64, 128] {
+            row::<D3>(gpu, cells, steps_for_cell);
+        }
+    }
 }
 
 /// Milliseconds for a step with smoke that rises, as in the scenes.
@@ -274,6 +402,7 @@ fn main() {
     );
     let parts = [
         ("swirls", swirl_tables as fn(&GpuContext)),
+        ("moving", moving_table),
         ("speed", speed_table),
         ("pressure", pressure_table),
     ];
