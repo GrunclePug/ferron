@@ -237,15 +237,22 @@ fn prism() -> Preset {
                     0.035,
                     lamp(Colours::Glow(DAYLIGHT), 3.0e6, 0.25),
                 ),
+                Thing::new(
+                    Shape::cylinder(0.07, 0.2),
+                    matte([0.06, 0.06, 0.065]),
+                    source - Vec3::X * 0.205,
+                )
+                .turned(Quat::from_rotation_z(FRAC_PI_2)),
             ],
-            sky: Sky::Even(0.035),
-            air: haze(0.05, 0.3),
+            sky: Sky::Even(0.014),
+            air: haze(0.06, 0.3),
             ..Default::default()
         },
-        target: Vec3::new(0.25, 0.45, 0.75),
-        distance: 5.2,
-        angles: [-38.0, 33.0],
-        height: 38.0,
+        target: Vec3::new(0.1, 0.42, 1.0),
+        distance: 5.4,
+        angles: [196.0, 27.0],
+        height: 36.0,
+        exposure: 5.0,
         radius: 0.012,
         ..Default::default()
     }
@@ -309,20 +316,23 @@ fn wine() -> Preset {
                     Shape::wine(height, 0.68),
                     Matter::Glass {
                         glass: Glass::Water,
-                        tint: [0.62, 0.02, 0.05],
+                        tint: [0.72, 0.04, 0.09],
                         depth: 0.35,
                         haze: Haze::NONE,
                     },
                     middle,
                 ),
-                floor(8.0, matte([0.82, 0.8, 0.76])),
+                floor(30.0, matte([0.82, 0.8, 0.76])),
                 Thing::new(
                     Shape::Ball(0.12),
                     lamp(Colours::Glow(WARM), 900.0, 90.0),
-                    Vec3::new(-3.2, 3.4, -2.6),
+                    Vec3::new(-2.5, 3.9, -2.1),
                 ),
             ],
-            sky: Sky::Even(0.06),
+            sky: Sky::Day {
+                low: [0.11, 0.07, 0.045],
+                high: [0.09, 0.075, 0.06],
+            },
             ..Default::default()
         },
         target: Vec3::new(0.45, 0.75, 0.3),
@@ -359,23 +369,27 @@ fn diamond() -> Preset {
                     Vec3::new(0.0, rests, 0.0),
                 )
                 .turned(turn),
-                floor(6.0, matte([0.42, 0.42, 0.44])),
-                small(Vec3::new(-1.8, 2.6, 1.2), 1600.0),
-                small(Vec3::new(1.4, 3.0, -1.6), 1200.0),
-                Thing::new(
-                    Shape::Sheet([0.8, 0.8]),
-                    lamp(Colours::Glow(DAYLIGHT), 1.2, 90.0),
-                    Vec3::new(2.6, 2.4, 1.6),
-                )
-                .turned(facing(Vec3::new(-2.6, -2.2, -1.6))),
+                floor(12.0, matte([0.3, 0.3, 0.33])),
+                small(Vec3::new(-2.6, 2.2, 1.9), 260.0),
+                small(Vec3::new(-0.4, 3.4, 2.4), 260.0),
+                small(Vec3::new(2.3, 2.9, 1.1), 260.0),
+                small(Vec3::new(1.4, 3.0, -2.2), 260.0),
+                small(Vec3::new(-2.0, 3.3, -1.4), 260.0),
             ],
-            sky: Sky::Even(0.02),
+            sun: Some(Sun {
+                toward: Vec3::new(0.75, 1.0, -0.55),
+                colours: Colours::Glow(DAYLIGHT),
+                strength: 3.2,
+                radius: 0.2666,
+            }),
+            sky: Sky::Even(0.012),
             ..Default::default()
         },
-        target: Vec3::new(0.0, 0.33, 0.1),
+        target: Vec3::new(-0.12, 0.26, 0.12),
         distance: 3.2,
-        angles: [-28.0, 38.0],
+        angles: [-28.0, 40.0],
         height: 34.0,
+        exposure: 1.3,
         radius: 0.012,
         bounces: 28,
         ..Default::default()
@@ -384,46 +398,71 @@ fn diamond() -> Preset {
 
 fn rainbow() -> Preset {
     let height = 17.0_f32.to_radians();
+    let mut things = vec![
+        Thing::new(
+            Shape::block(Vec3::new(400.0, 60.0, 90.0)),
+            Matter::Cloud(Haze {
+                scatter: 0.004,
+                toward: Toward::Drops,
+            }),
+            Vec3::new(0.0, 50.0, -108.0),
+        ),
+        floor(4000.0, matte([0.13, 0.2, 0.05])),
+    ];
+    let hill = |x: f32, z: f32, half: f32, tall: f32| {
+        // A cap of a paraboloid.
+        let slope = half * half / tall;
+        Thing::new(
+            Shape::Turned(vec![
+                Piece::Side {
+                    low: -1.0,
+                    high: tall,
+                    square: [half * half, -slope, 0.0],
+                    outer: true,
+                },
+                Piece::Flat {
+                    at: -1.0,
+                    from: 0.0,
+                    to: libm::sqrtf(half * half + slope),
+                    up: false,
+                },
+            ]),
+            matte([0.07, 0.13, 0.04]),
+            Vec3::new(x, 0.0, z),
+        )
+    };
+    things.extend([
+        hill(-150.0, -330.0, 190.0, 34.0),
+        hill(130.0, -420.0, 260.0, 46.0),
+    ]);
+    for (x, z, tall) in [
+        (-27.0, -62.0, 7.0),
+        (-19.5, -70.0, 9.0),
+        (36.0, -84.0, 8.0),
+    ] {
+        things.push(Thing::new(
+            Shape::cylinder(0.05 * tall, 0.3 * tall),
+            matte([0.1, 0.07, 0.05]),
+            Vec3::new(x, 0.3 * tall, z),
+        ));
+        things.push(Thing::new(
+            Shape::Ball(0.36 * tall),
+            matte([0.06, 0.13, 0.03]),
+            Vec3::new(x, 0.8 * tall, z),
+        ));
+    }
     Preset {
         scene: Scene {
-            things: vec![
-                Thing::new(
-                    Shape::block(Vec3::new(90.0, 30.0, 12.0)),
-                    Matter::Cloud(Haze {
-                        scatter: 0.012,
-                        toward: Toward::Drops,
-                    }),
-                    Vec3::new(0.0, 29.9, -70.0),
-                ),
-                floor(300.0, matte([0.12, 0.2, 0.05])),
-                Thing::new(
-                    Shape::Turned(vec![
-                        Piece::Side {
-                            low: -4.0,
-                            high: 8.1,
-                            square: [900.0, 0.0, -14.0],
-                            outer: true,
-                        },
-                        Piece::Flat {
-                            at: -4.0,
-                            from: 0.0,
-                            to: 26.0,
-                            up: false,
-                        },
-                    ]),
-                    matte([0.06, 0.12, 0.04]),
-                    Vec3::new(-55.0, -1.0, -110.0),
-                ),
-            ],
+            things,
             sun: Some(Sun {
                 toward: Vec3::new(-0.25, libm::tanf(height), 1.0),
                 colours: Colours::Glow(5200.0),
-                strength: 3.0,
+                strength: 4.2,
                 radius: 0.2666,
             }),
             sky: Sky::Day {
-                low: [0.16, 0.19, 0.24],
-                high: [0.07, 0.1, 0.17],
+                low: [0.1, 0.115, 0.15],
+                high: [0.045, 0.06, 0.1],
             },
             ..Default::default()
         },
@@ -431,7 +470,8 @@ fn rainbow() -> Preset {
         distance: 42.0,
         angles: [-8.0, -14.0],
         height: 62.0,
-        white: Some(5600.0),
+        exposure: 1.5,
+        white: Some(5400.0),
         radius: 0.3,
         ..Default::default()
     }
@@ -637,14 +677,15 @@ fn telescope() -> Preset {
                 star(-0.9, Colours::Line(610.0), 2.2e6),
                 star(0.9, Colours::Line(490.0), 2.2e6),
             ],
-            sky: Sky::Even(0.02),
+            sky: Sky::Even(0.008),
             air: haze(0.07, 0.2),
             ..Default::default()
         },
-        target: Vec3::new(0.35, 0.65, 0.0),
-        distance: 5.6,
-        angles: [-14.0, 42.0],
+        target: Vec3::new(0.3, 0.6, 0.0),
+        distance: 5.4,
+        angles: [-24.0, 38.0],
         height: 34.0,
+        exposure: 3.0,
         white: None,
         radius: 0.012,
         ..Default::default()
