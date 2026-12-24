@@ -1,6 +1,6 @@
 include config.mk
 
-.PHONY: all tools build run test test-app test-fluids test-rest fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench materials-transfer-bench materials-accuracy materials-answers light-bench denoise-bench denoise-compare space-bench coupling-bench render golden golden-ci
+.PHONY: all tools build run test test-app test-fluids test-rest fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench surface-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench materials-transfer-bench materials-accuracy materials-answers light-bench denoise-bench denoise-compare space-bench coupling-bench render golden golden-ci
 
 all: build
 
@@ -81,6 +81,10 @@ photons-bench: sweep
 # Time building a grid and searching it for neighbours.
 grid-bench: sweep
 	$(CARGO) run --release -p ferron-grid --example bench -- $(ARGS)
+
+# Compare ways to turn particles into a surface: how right, how calm and how fast. ARGS=--times or --quick for a part.
+surface-bench: sweep
+	$(CARGO) run --release -p ferron-grid --example surfaces -- $(ARGS)
 
 # Measure steps of particle life in 2D and 3D.
 particles-bench: sweep

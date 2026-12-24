@@ -1008,7 +1008,9 @@ version = "0.23.0"
 dependencies = [
  "bytemuck",
  "ferron-core",
+ "ferron-fluids",
  "ferron-gpu",
+ "ferron-materials",
  "libm",
  "thiserror 2.0.21",
  "wgpu",
