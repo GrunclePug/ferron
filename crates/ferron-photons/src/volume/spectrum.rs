@@ -3,6 +3,7 @@
 use std::sync::LazyLock;
 
 use ferron_view::spectrum::{LAMBDA_MAX_NM, LAMBDA_MIN_NM, cie_1931_xyz, planck_lambda};
+
 use glam::{DMat3, DVec3};
 
 /// Number of samples in a [`Spectrum`], evenly spaced over the visible wavelengths.
@@ -12,6 +13,19 @@ pub const SAMPLES: usize = 32;
 /// samples.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Spectrum(pub [f32; SAMPLES]);
+
+/// Planck's law at a wavelength as `light / (exp(kelvin / temperature) - 1)`, for a black body with
+/// a brightness (`Y`) of one at 1800 K. Returns `light` and `kelvin`.
+pub(super) fn planck_parts(nanometres: f64) -> [f64; 2] {
+    /// `h c / k` in nanometres and kelvin.
+    const KELVIN: f64 = 1.438_776_877_503_933e7;
+    /// Of a black body at 1800 K, from `planck_lambda`.
+    static BRIGHTNESS: std::sync::LazyLock<f64> =
+        std::sync::LazyLock::new(|| xyz(|nanometres| planck_lambda(nanometres * 1e-9, 1800.0)).y);
+    let kelvin = KELVIN / nanometres;
+    let light = planck_lambda(nanometres * 1e-9, 1800.0) * libm::expm1(kelvin / 1800.0);
+    [light / *BRIGHTNESS, kelvin]
+}
 
 impl Spectrum {
     /// Sample a function of the wavelength in nanometres.

@@ -8,7 +8,7 @@ use glam::{DVec3, Vec3};
 
 use super::scene::{Eye, Haze, Lamp, Matter, Scene, SceneError, Sky, Toward};
 use super::shape::{Piece, Shape};
-use super::spectrum::{Spectrum, develop};
+use super::spectrum::{Spectrum, develop, planck_parts};
 use super::{drops, rough};
 
 /// Most rows that the shapes of a scene take: one for each plane of a [`Shape::Cut`] and each
@@ -67,6 +67,8 @@ struct SettingsRow {
     mass: [f32; 4],
     middle: Vec3,
     rough: u32,
+    shift: Vec3,
+    pad: u32,
 }
 
 /// `struct Thing` in `shaders/volume_scene.wgsl`.
@@ -90,7 +92,7 @@ struct ThingRow {
     roughness: f32,
     squares: f32,
     lamp: u32,
-    pad: [u32; 3],
+    cells: [u32; 3],
 }
 
 /// `struct Lamp` in `shaders/volume_scene.wgsl`.
@@ -133,7 +135,7 @@ struct ShowRow {
 
 // Layouts must match the WGSL structs byte for byte.
 const _: () = {
-    assert!(size_of::<SettingsRow>() == 272);
+    assert!(size_of::<SettingsRow>() == 288);
     assert!(std::mem::offset_of!(SettingsRow, seed) == 112);
     assert!(std::mem::offset_of!(SettingsRow, fog_absorb) == 176);
     assert!(std::mem::offset_of!(SettingsRow, middle) == 256);
@@ -270,6 +272,7 @@ pub struct Tracer {
     eye: Eye,
     scene: Prepared,
     tables_changed: bool,
+    gas: wgpu::Buffer,
     buffers: Buffers,
     sort: CountingSort,
     light: Kernel,
@@ -282,7 +285,49 @@ pub struct Tracer {
 
 struct Kernel {
     pipeline: wgpu::ComputePipeline,
+    /// All buffers but the cells of gas, with their places.
+    bound: Vec<(u32, wgpu::Buffer)>,
     group: wgpu::BindGroup,
+}
+
+impl Kernel {
+    fn new(
+        gpu: &GpuContext,
+        source: &str,
+        entry: &str,
+        bound: &[(u32, &wgpu::Buffer)],
+        gas: Option<&wgpu::Buffer>,
+    ) -> Self {
+        let pipeline = gpu.compute_pipeline(source, entry);
+        let bound: Vec<_> = bound
+            .iter()
+            .map(|(place, buffer)| (*place, (*buffer).clone()))
+            .collect();
+        let group = Self::group(gpu, &pipeline, &bound, gas);
+        Self {
+            pipeline,
+            bound,
+            group,
+        }
+    }
+
+    fn bind(&mut self, gpu: &GpuContext, gas: Option<&wgpu::Buffer>) {
+        self.group = Self::group(gpu, &self.pipeline, &self.bound, gas);
+    }
+
+    fn group(
+        gpu: &GpuContext,
+        pipeline: &wgpu::ComputePipeline,
+        bound: &[(u32, wgpu::Buffer)],
+        gas: Option<&wgpu::Buffer>,
+    ) -> wgpu::BindGroup {
+        let mut all: Vec<_> = bound
+            .iter()
+            .map(|(place, buffer)| (*place, buffer))
+            .collect();
+        all.extend(gas.map(|gas| (7, gas)));
+        gpu.bind_group(pipeline, &all)
+    }
 }
 
 struct Buffers {
@@ -356,15 +401,16 @@ impl Tracer {
         ]
         .concat();
         let joined = [&shared, include_str!("../shaders/volume_marks.wgsl")].concat();
+        // One empty cell, until there is gas.
+        let gas = gpu.storage_buffer("volume-no-gas", 4);
         let kernel = |source: String, entry: &str, own: &[(u32, &wgpu::Buffer)]| {
-            let pipeline = gpu.compute_pipeline(&source, entry);
             let mut bound = vec![(0, &buffers.settings)];
-            if !entry.ends_with("crowds") {
+            let follows = !entry.ends_with("crowds");
+            if follows {
                 bound.extend([(1, &buffers.scene), (2, &buffers.tables)]);
             }
             bound.extend_from_slice(own);
-            let group = gpu.bind_group(&pipeline, &bound);
-            Kernel { pipeline, group }
+            Kernel::new(gpu, &source, entry, &bound, follows.then_some(&gas))
         };
         let light = kernel(
             [&joined, include_str!("../shaders/volume_light.wgsl")].concat(),
@@ -408,6 +454,7 @@ impl Tracer {
             eye: Eye::looking(Vec3::Z, Vec3::ZERO, 1.0),
             scene: Prepared::new(&Scene::default()),
             tables_changed: true,
+            gas,
             buffers,
             sort,
             light,
@@ -434,6 +481,24 @@ impl Tracer {
         self.tables_changed = true;
         self.restart();
         Ok(())
+    }
+
+    /// Set what is in the cells of [`super::scene::Matter::Gas`]: one `vec4<f32>` for each cell, the
+    /// cells along x first. `x` is how much smoke there is, and `y` how much hotter it is than
+    /// the air around it, as a multiple of the 293 K of that air: `kelvin = 293 (1 + y)`. The
+    /// others aren't used.
+    ///
+    /// The buffer needs [`wgpu::BufferUsages::STORAGE`], and stays the caller's. After changing
+    /// what is in it, call [`Tracer::restart`]. Cells after its end count as its last one or as
+    /// empty.
+    pub fn set_gas(&mut self, gpu: &GpuContext, cells: &wgpu::Buffer) {
+        if self.gas != *cells {
+            self.gas = cells.clone();
+            for kernel in [&mut self.light, &mut self.eyes, &mut self.reference] {
+                kernel.bind(gpu, Some(cells));
+            }
+        }
+        self.restart();
     }
 
     /// Look from somewhere else. The picture starts over if this changes anything.
@@ -769,6 +834,8 @@ impl Tracer {
             mass: scene.mass,
             middle: scene.middle,
             rough: ROUGH as u32,
+            shift: shift_in(self.passes),
+            pad: 0,
         }
     }
 }
@@ -1039,6 +1106,14 @@ impl Prepared {
         let mut rows = SceneRows::zeroed();
         for (row, thing) in rows.things.iter_mut().zip(&self.things) {
             *row = thing.row;
+            if let Matter::Gas(gas) = thing.source.matter {
+                let parts = waves.lengths.map(planck_parts);
+                row.colour = parts.map(|[light, _]| gas.brightness * light as f32);
+                row.other = parts.map(|[_, kelvin]| kelvin as f32);
+                row.absorb = [gas.thickness * (1.0 - gas.white); 4];
+                row.index = [1.0; 4];
+                continue;
+            }
             row.colour = waves.of(&thing.colour);
             row.other = waves.of(&thing.other);
             row.absorb = waves.of(&thing.absorb);
@@ -1054,6 +1129,20 @@ impl Prepared {
         rows.targets[..self.targets.len()].copy_from_slice(&self.targets);
         rows
     }
+}
+
+/// How far the cells of gas are moved in a pass, evenly over the passes (Roberts' sequence, after
+/// the golden ratio in three dimensions).
+fn shift_in(pass: u32) -> Vec3 {
+    let part = |step: f64| {
+        let at = 0.5 + step * f64::from(pass);
+        (at - libm::floor(at) - 0.5) as f32
+    };
+    Vec3::new(
+        part(0.819_172_513_396_164_4),
+        part(0.671_043_606_703_789_3),
+        part(0.549_700_477_901_970_2),
+    )
 }
 
 fn scaled(spectrum: Spectrum, by: f32) -> Spectrum {
@@ -1179,6 +1268,14 @@ fn prepare_thing(thing: &super::scene::Thing, shapes: &mut Vec<[f32; 4]>) -> Pre
             row.matter = 4;
             row.scatter = haze.scatter;
             row.lean = lean(haze);
+        }
+        Matter::Gas(gas) => {
+            // Without its cells, gas is a cloud.
+            row.matter = 4;
+            row.scatter = gas.thickness * gas.white;
+            row.cells = gas.cells;
+            let half = thing.shape.half_block().unwrap_or(Vec3::ONE);
+            row.size = half.extend(0.0).to_array();
         }
         Matter::Lamp(_) => row.matter = 5,
     }

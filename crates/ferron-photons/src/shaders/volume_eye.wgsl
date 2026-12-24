@@ -53,7 +53,7 @@ fn join(v: Vertex, light: Light, sum: Sum, meeting: f32, pieces: u32) -> Light {
         there.thing = NOTHING;
         let filled = (mark.about >> 16u) & 0xffu;
         let medium = medium_in(select(1u << (filled & 31u), 0u, filled == 0xffu));
-        there.scatter = medium.scatter;
+        there.scatter = medium.scatter * density_at(medium, mark.place);
         there.lean = medium.lean;
     } else {
         there.colour = colour_at(there.thing, there.place);
@@ -145,10 +145,11 @@ fn collect_fog(walk: Walk, medium: Medium, reach: f32) -> Light {
     var at = 0.0;
     var density = 0.0;
     let chance = random();
+    // By how much light gets here, if the fog is even.
+    let even = medium.gas == NOTHING;
+    let whole = 1.0 - exp(-medium.scatter * reach);
     if scene.lamps[lamp].disc > 0.0 || chance.y < 0.3 {
-        // By how much light gets here.
-        let whole = 1.0 - exp(-medium.scatter * reach);
-        at = min(-log(1.0 - chance.x * whole) / medium.scatter, reach);
+        at = min(select(chance.x * reach, -log(1.0 - chance.x * whole) / medium.scatter, even), reach);
     } else {
         // Evenly over the angle that the lamp sees (Kulla and Fajardo 2012).
         let apart = walk.place - scene.things[scene.lamps[lamp].thing].place;
@@ -159,8 +160,7 @@ fn collect_fog(walk: Walk, medium: Medium, reach: f32) -> Light {
         at = clamp(middle + nearest * tan(mix(from_angle, to_angle, chance.x)), 0.0, reach);
     }
     // The density of both ways together.
-    let whole = 1.0 - exp(-medium.scatter * reach);
-    density = medium.scatter * exp(-medium.scatter * at) / whole;
+    density = select(1.0 / reach, medium.scatter * exp(-medium.scatter * at) / whole, even);
     if scene.lamps[lamp].disc == 0.0 {
         let apart = walk.place - scene.things[scene.lamps[lamp].thing].place;
         let middle = -dot(apart, walk.along);
@@ -173,15 +173,20 @@ fn collect_fog(walk: Walk, medium: Medium, reach: f32) -> Light {
     if !(density > 0.0) {
         return Light(0.0);
     }
+    let place = walk.place + at * walk.along;
+    let scatter = medium.scatter * density_at(medium, place);
+    if scatter <= 0.0 {
+        return Light(0.0);
+    }
+    let amount = march(medium, walk.place, walk.along, at, FAR).amount;
     var here = walk;
     here.travelled += at;
-    here.unscattered *= exp(-medium.scatter * at);
+    here.unscattered *= exp(-medium.scatter * amount);
     let v = Vertex(
-        walk.place + at * walk.along, NOTHING, vec3(0.0), -walk.along,
-        Light(0.0), medium.scatter, medium.lean, walk.solids,
+        place, NOTHING, vec3(0.0), -walk.along, Light(0.0), scatter, medium.lean, walk.solids,
     );
-    let light = walk.light * exp(-(medium.absorb + medium.scatter) * at) * medium.scatter / density;
-    return collect(v, light, arrive(here, medium.scatter, false), meeting_at(walk, true), walk.bounces + 1u, lamp);
+    let light = walk.light * exp(-(medium.absorb + medium.scatter) * amount) * scatter / density;
+    return collect(v, light, arrive(here, scatter, false), meeting_at(walk, true), walk.bounces + 1u, lamp);
 }
 
 // The lamp that a direction out of the scene meets, and its light.
@@ -229,32 +234,31 @@ fn follow(pixel: vec2<u32>, first: ptr<function, u32>) -> Light {
             *first = hit.thing;
         }
         let reach = min(hit.at, 2.0 * settings.farthest);
+        total += walk.light * gas_glow(medium, walk.place, walk.along, reach);
         if medium.scatter > 0.0 {
             let weight = weight_in_fog(medium, reach, step);
             if settings.lamps > 0u && weight > 0.0 {
                 total += weight * collect_fog(walk, medium, reach);
             }
-            let stop = -log(1.0 - random().x) / medium.scatter;
-            if stop < reach {
-                walk.light *= exp(-medium.absorb * stop);
-                walk.travelled += stop;
-                walk.unscattered *= exp(-medium.scatter * stop);
-                let v = Vertex(
-                    walk.place + stop * walk.along, NOTHING, vec3(0.0), -walk.along,
-                    Light(0.0), medium.scatter, medium.lean, walk.solids,
-                );
-                let sum = arrive(walk, medium.scatter, false);
-                let meeting = meeting_at(walk, true);
-                if !go_on(&walk, v, sum) {
-                    return total;
-                }
-                walk.meeting = meeting;
-                continue;
-            }
         }
-        walk.light *= exp(-medium.absorb * reach);
-        walk.travelled += reach;
-        walk.unscattered *= exp(-medium.scatter * reach);
+        let wanted = select(FAR, -log(1.0 - random().x) / medium.scatter, medium.scatter > 0.0);
+        let way = march(medium, walk.place, walk.along, reach, wanted);
+        walk.light *= exp(-medium.absorb * way.amount);
+        walk.travelled += way.at;
+        walk.unscattered *= exp(-medium.scatter * way.amount);
+        if way.at < reach {
+            let v = Vertex(
+                walk.place + way.at * walk.along, NOTHING, vec3(0.0), -walk.along,
+                Light(0.0), medium.scatter * way.density, medium.lean, walk.solids,
+            );
+            let sum = arrive(walk, v.scatter, false);
+            let meeting = meeting_at(walk, true);
+            if !go_on(&walk, v, sum) {
+                return total;
+            }
+            walk.meeting = meeting;
+            continue;
+        }
         if hit.thing == NOTHING {
             return total + walk.light * distant_light(walk);
         }

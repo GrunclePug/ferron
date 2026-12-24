@@ -58,8 +58,26 @@ pub enum Matter {
     },
     /// Haze without a surface, such as a cloud.
     Cloud(Haze),
+    /// Smoke and glowing gas on a grid. Only a [`Shape::block`] can be this, and only one thing in
+    /// a scene.
+    Gas(Gas),
     /// Sends light. Only balls, sheets and discs can.
     Lamp(Lamp),
+}
+
+/// Smoke that takes away and scatters light, and that glows when it is hot. What is in each cell
+/// comes from [`super::Tracer::set_gas`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Gas {
+    /// Number of cells along x, y and z. They fill the block.
+    pub cells: [u32; 3],
+    /// Part of the light that is taken away for each metre through one unit of smoke.
+    pub thickness: f32,
+    /// How much of that is scattered. The smoke absorbs the rest, and glows by as much.
+    pub white: f32,
+    /// How bright a black body at 1800 K is, about the temperature of a candle, in the units of
+    /// [`Lamp::radiance`]. Hotter and colder gas follows from Planck's law.
+    pub brightness: f32,
 }
 
 /// Fine dust or drops that scatter light.
@@ -212,6 +230,12 @@ pub enum SceneError {
     /// Glass without an inside.
     #[error("thing {0} is flat, so nothing can be inside it")]
     FlatGlass(usize),
+    /// Gas in something that isn't a block.
+    #[error("thing {0} is gas on a grid, so it must be a block")]
+    GasShape(usize),
+    /// Gas without cells, or in more than one thing.
+    #[error("one thing in a scene can be gas on a grid, with 1 to 256 cells along each side")]
+    GasCells,
     /// The outlines of all shapes together are too long.
     #[error("the shapes of a scene can have {most} rows in total, not {0}", most = super::tracer::MOST_ROWS)]
     TooManyRows(usize),
@@ -256,7 +280,10 @@ impl Thing {
 
     /// Whether light goes through it.
     pub fn is_clear(&self) -> bool {
-        matches!(self.matter, Matter::Glass { .. } | Matter::Cloud(_))
+        matches!(
+            self.matter,
+            Matter::Glass { .. } | Matter::Cloud(_) | Matter::Gas(_)
+        )
     }
 
     fn inward(&self, place: DVec3) -> DVec3 {
@@ -298,6 +325,7 @@ impl Scene {
             return Err(SceneError::TooManyClear(clear));
         }
         let mut lamps = usize::from(self.sun.is_some());
+        let mut gases = 0;
         for (index, thing) in self.things.iter().enumerate() {
             if let Matter::Lamp(_) = thing.matter {
                 lamps += 1;
@@ -306,6 +334,15 @@ impl Scene {
                     Shape::Ball(_) | Shape::Sheet(_) | Shape::Disc(..)
                 ) {
                     return Err(SceneError::LampShape(index));
+                }
+            }
+            if let Matter::Gas(gas) = thing.matter {
+                gases += 1;
+                if thing.shape.half_block().is_none() {
+                    return Err(SceneError::GasShape(index));
+                }
+                if gases > 1 || gas.cells.iter().any(|count| !(1..=256).contains(count)) {
+                    return Err(SceneError::GasCells);
                 }
             }
             if thing.is_clear() && !thing.shape.is_solid() {
@@ -321,11 +358,12 @@ impl Scene {
         Ok(())
     }
 
-    /// The first thing that a straight ray from outside of all solids meets. Clouds don't count.
+    /// The first thing that a straight ray from outside of all solids meets. Clouds and gas don't
+    /// count.
     pub fn pick(&self, from: DVec3, along: DVec3) -> Option<Met> {
         let mut best: Option<Met> = None;
         for (index, thing) in self.things.iter().enumerate() {
-            if matches!(thing.matter, Matter::Cloud(_)) {
+            if matches!(thing.matter, Matter::Cloud(_) | Matter::Gas(_)) {
                 continue;
             }
             let inside = thing.is_clear() && thing.contains(from);
