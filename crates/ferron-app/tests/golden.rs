@@ -197,6 +197,38 @@ fn cases() -> Vec<Case> {
             script: Some("1 key KeyH".to_owned()),
         });
     }
+    // How many cells along the longest side, and how much has happened before.
+    for (scene, cells, ahead) in [
+        ("slits-2d", 240, 10.0),
+        ("lens-2d", 240, 10.0),
+        ("film-2d", 480, 8.0),
+        ("crystal-2d", 320, 12.0),
+        ("disc-2d", 240, 7.0),
+        ("array-2d", 240, 6.0),
+        ("radar-2d", 320, 3.5),
+        ("antenna-3d", 48, 3.0),
+        ("horn-3d", 80, 6.0),
+        ("flat-2d", 240, 3.0),
+        ("dishes-2d", 240, 6.0),
+        ("room-3d", 60, 1.5),
+        ("cooler-2d", 160, 3.0),
+        ("cooler-3d", 45, 2.0),
+        ("flood-2d", 500, 5.0),
+        ("beach-2d", 500, 4.5),
+        ("group-2d", 512, 3.0),
+        ("tsunami-3d", 256, 8.0),
+        ("pond-3d", 256, 2.0),
+        ("boat-3d", 256, 20.0),
+    ] {
+        cases.push(Case {
+            name: format!("field-{scene}"),
+            args: format!(
+                "fields view --scene {scene} --cells {cells} --ahead {ahead:?} --width 640 --height 400 --frames 4"
+            ),
+            studio: true,
+            script: Some("1 key KeyH\n".to_owned()),
+        });
+    }
     cases
 }
 
