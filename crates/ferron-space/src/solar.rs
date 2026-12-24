@@ -115,7 +115,7 @@ pub const BODY_NEPTUNE: usize = 11;
 
 /// The constant of gravity times the mass of each body, in km^3/s^2, from the planetary ephemeris
 /// DE440 and JPL Horizons. Jupiter doesn't include its moons, and the others do.
-const PULLS: [f64; 12] = [
+pub(crate) const PULLS: [f64; 12] = [
     132_712_440_041.279_42,
     22_031.868_551,
     324_858.592,

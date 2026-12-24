@@ -1,0 +1,387 @@
+# Where the Moon, Io and Europa are, as sums of waves, fitted to positions from JPL Horizons
+# (DE441 and JUP365) at 22,000 times (13,000 for Io and Europa) from 1900 to 2100.
+#
+# The Moon is seen from the Earth, over the plane of the Earth's orbit of the date. `ahead` counts from
+# its mean longitude and `up` from that plane, in seconds of arc, and `away` in km.
+#   poly   a b c         a + b T + c T^2, with T in centuries of 36525 days since 2000-01-01 12:00 TDB
+#   turn   d s m f x     x sin(d D + s S + m M + f F) for `ahead` and `up`, cos for `away`, with the angles of
+#                        Delaunay (Sun to Moon, mean anomalies of Sun and Moon, node to Moon), times the
+#                        shrinking of the Earth's eccentricity to the power |s|
+#   drift  d s m f x     x T cos(...) for `ahead` and `up`, sin for `away`
+#   wave   w x y         x sin(w T) + y cos(w T), with w in degrees a century
+#
+# Io and Europa are seen from Jupiter, over the plane of its equator. `ahead` and `up` are in degrees.
+moon ahead poly 2.626 -0.347 -3.674
+moon ahead turn 0 0 1 0 22606.454
+moon ahead turn 2 0 -1 0 4588.601
+moon ahead turn 2 0 0 0 2369.932
+moon ahead turn 0 0 2 0 768.502
+moon ahead turn 0 1 0 0 -666.428
+moon ahead turn 0 0 0 2 -411.593
+moon ahead turn 2 0 -2 0 211.658
+moon ahead turn 2 -1 -1 0 205.437
+moon ahead turn 2 0 1 0 191.956
+moon ahead turn 2 -1 0 0 164.729
+moon ahead turn 0 1 -1 0 -147.324
+moon ahead turn 1 0 0 0 -124.995
+moon ahead turn 0 1 1 0 -109.383
+moon ahead turn 2 0 0 -2 55.180
+moon ahead turn 0 0 1 2 -45.099
+moon ahead turn 0 0 1 -2 39.532
+moon ahead turn 4 0 -1 0 38.430
+moon ahead turn 0 0 3 0 36.123
+moon ahead turn 4 0 -2 0 30.774
+moon ahead turn 2 1 -1 0 -28.401
+moon ahead turn 2 1 0 0 -24.358
+moon ahead turn 1 0 -1 0 -18.579
+moon ahead turn 1 1 0 0 17.958
+moon ahead turn 2 -1 1 0 14.530
+moon ahead turn 2 0 2 0 14.380
+moon ahead turn 4 0 0 0 13.899
+moon ahead turn 2 0 -3 0 13.194
+moon ahead turn 0 1 -2 0 -9.680
+moon ahead turn 2 0 -1 2 -9.366
+moon ahead turn 2 -1 -2 0 8.606
+moon ahead turn 1 0 1 0 -8.453
+moon ahead turn 2 -2 0 0 8.051
+moon ahead turn 0 1 2 0 -7.632
+moon ahead turn 0 2 0 0 -7.452
+moon ahead turn 2 -2 -1 0 7.373
+moon ahead turn 2 0 1 -2 -6.386
+moon ahead turn 2 0 0 2 -5.742
+moon ahead turn 4 -1 -1 0 4.374
+moon ahead turn 0 0 2 2 -3.997
+moon ahead turn 6 0 -3 0 3.590
+moon ahead turn 3 0 -1 0 -3.214
+moon ahead turn 2 1 1 0 -2.914
+moon ahead turn 4 -1 -2 0 2.732
+moon ahead turn 0 2 -1 0 -2.570
+moon ahead turn 2 2 -1 0 -2.521
+moon ahead turn 2 1 -2 0 2.490
+moon ahead turn 4 0 -1 2 -2.334
+moon ahead turn 2 -1 0 -2 2.146
+moon ahead turn 4 0 1 0 1.977
+moon ahead turn 0 0 4 0 1.934
+moon ahead turn 4 -1 0 0 1.871
+moon ahead turn 1 0 -2 0 -1.756
+moon ahead turn 2 1 0 -2 -1.436
+moon ahead turn 0 0 2 -2 -1.367
+moon ahead turn 1 1 1 0 1.263
+moon ahead turn 3 0 -2 0 -1.224
+moon ahead turn 4 0 -3 0 1.189
+moon ahead turn 2 -1 2 0 1.177
+moon ahead turn 0 2 1 0 -1.160
+moon ahead turn 1 1 -1 0 1.071
+moon ahead turn 2 0 3 0 1.059
+moon ahead turn 2 0 1 2 -0.990
+moon ahead turn 2 0 -4 0 0.948
+moon ahead turn 2 -2 -2 0 0.915
+moon ahead turn 4 1 0 0 -0.827
+moon ahead turn 3 -1 -1 0 -0.816
+moon ahead turn 2 -2 1 0 0.751
+moon ahead turn 0 1 -3 0 -0.669
+moon ahead turn 4 1 -1 0 -0.635
+moon ahead turn 1 0 0 -2 -0.586
+moon ahead turn 1 0 2 0 -0.584
+moon ahead turn 6 0 -2 0 0.571
+moon ahead turn 2 0 -2 -2 -0.561
+moon ahead turn 1 -1 0 0 -0.559
+moon ahead turn 0 1 3 0 -0.546
+moon ahead turn 2 0 -2 2 -0.536
+moon ahead turn 0 1 1 2 0.524
+moon ahead turn 2 -1 -3 0 0.478
+moon ahead turn 2 0 2 -2 -0.455
+moon ahead turn 2 -1 -1 2 -0.426
+moon ahead turn 0 0 0 4 0.420
+moon ahead turn 3 1 -1 0 0.414
+moon ahead turn 0 1 0 2 0.413
+moon ahead turn 3 0 0 0 0.404
+moon ahead turn 6 0 -1 0 0.394
+moon ahead turn 2 -1 0 2 -0.383
+moon ahead turn 2 -1 1 -2 -0.374
+moon ahead turn 1 1 -2 0 0.362
+moon ahead turn 4 1 -2 0 -0.360
+moon ahead turn 4 0 -1 -2 0.343
+moon ahead turn 2 -3 0 0 0.340
+moon ahead turn 0 0 3 2 -0.329
+moon ahead turn 0 1 -1 -2 0.302
+moon ahead turn 4 -2 -1 0 0.285
+moon ahead turn 2 -3 -1 0 0.233
+moon ahead turn 3 0 0 -2 -0.186
+moon ahead turn 4 0 2 0 -0.136
+moon ahead turn 1 0 0 2 -0.036
+moon ahead drift 0 0 1 0 -6.680
+moon ahead drift 2 0 -1 0 0.121
+moon ahead drift 2 0 0 0 0.017
+moon ahead drift 0 0 0 1 0.017
+moon ahead wave 131.8490 -6.492 10.638
+moon ahead wave -1934.1363 -3.825 6.102
+moon ahead wave 477330.7165 -0.122 -0.795
+moon ahead wave 477067.0185 -0.625 -0.422
+moon ahead wave 475264.7312 -0.151 -0.493
+moon ahead wave 479133.0038 -0.362 0.006
+moon ahead wave 890666.0718 0.211 -0.074
+moon ahead wave 890402.3738 0.157 -0.174
+moon ahead wave 479293.4597 0.686 0.916
+moon ahead wave 22518.3094 -0.121 -0.810
+moon ahead wave 32964.3479 0.240 0.582
+moon ahead wave 480893.4297 -0.624 0.149
+moon ahead wave 476247.0668 -0.343 -0.230
+moon ahead wave 2210.7659 -0.115 0.320
+moon ahead wave 964469.9676 0.198 -0.320
+moon ahead wave 9036.8615 0.300 -0.159
+moon ahead wave 1231871.6098 0.023 -0.008
+moon ahead wave 45036.9063 -0.290 0.087
+moon ahead wave 337466.0928 0.035 -0.020
+moon ahead wave 135861.5464 0.542 0.303
+moon ahead wave 1880930.9011 0.232 -0.173
+moon ahead wave 1240006.0332 -1.758 2.790
+moon ahead wave 1817067.5116 -0.174 0.509
+moon ahead wave 2222268.1250 -0.102 -0.264
+moon ahead wave 369376.8767 -0.065 0.015
+moon ahead wave 894603.9590 -0.111 -0.082
+moon ahead wave 1479602.0688 -0.197 0.171
+moon ahead wave 8131.6101 -0.195 0.160
+moon ahead wave 1411670.9236 -0.163 0.239
+moon ahead wave 305338.1849 -0.005 0.012
+moon ahead wave 822604.1767 0.440 0.384
+moon ahead wave 2735466.3038 0.330 0.129
+moon ahead wave 380371.1718 -0.175 -0.111
+moon ahead wave 2270273.5063 -2.041 0.616
+moon ahead wave 479433.4741 -0.137 -0.209
+moon ahead wave 413341.0019 0.032 -2.138
+moon ahead wave 477210.3808 -23.836 23.498
+moon ahead wave 954391.8642 0.049 -0.526
+moon up poly -0.002 0.008 0.008
+moon up turn 0 0 0 1 18461.243
+moon up turn 0 0 1 1 1010.169
+moon up turn 0 0 1 -1 999.693
+moon up turn 2 0 0 -1 623.654
+moon up turn 2 0 -1 1 199.487
+moon up turn 2 0 -1 -1 166.577
+moon up turn 2 0 0 1 117.262
+moon up turn 0 0 2 1 61.911
+moon up turn 2 0 1 -1 33.356
+moon up turn 0 0 2 -1 31.758
+moon up turn 2 -1 0 -1 29.577
+moon up turn 2 0 -2 -1 15.566
+moon up turn 2 0 1 1 15.122
+moon up turn 2 1 0 -1 -12.094
+moon up turn 2 -1 -1 1 8.871
+moon up turn 2 -1 0 1 7.960
+moon up turn 2 -1 -1 -1 7.435
+moon up turn 0 1 -1 -1 -6.732
+moon up turn 3 0 -1 1 -6.608
+moon up turn 4 0 -1 -1 6.580
+moon up turn 0 1 0 1 -6.460
+moon up turn 0 0 0 3 -6.296
+moon up turn 0 1 -1 1 -5.633
+moon up turn 1 0 0 1 -5.369
+moon up turn 0 1 1 1 -5.313
+moon up turn 0 1 1 -1 -5.077
+moon up turn 0 1 0 -1 -4.838
+moon up turn 1 0 0 -1 -4.806
+moon up turn 0 0 3 1 3.984
+moon up turn 4 0 0 -1 3.675
+moon up turn 4 0 -1 1 2.998
+moon up turn 0 0 1 -3 2.797
+moon up turn 4 0 -2 1 2.414
+moon up turn 2 0 0 -3 2.186
+moon up turn 2 0 2 -1 2.146
+moon up turn 2 -1 1 -1 1.766
+moon up turn 2 0 -2 1 -1.625
+moon up turn 0 0 3 -1 1.580
+moon up turn 2 0 2 1 1.520
+moon up turn 2 0 -3 -1 1.515
+moon up turn 2 1 -1 1 -1.318
+moon up turn 2 1 0 1 -1.264
+moon up turn 4 0 0 1 1.192
+moon up turn 2 -1 1 1 1.135
+moon up turn 2 0 -3 1 -1.104
+moon up turn 2 -2 0 -1 1.085
+moon up turn 0 0 1 3 -1.019
+moon up turn 2 1 1 -1 -0.822
+moon up turn 1 1 0 -1 0.813
+moon up turn 1 1 0 1 0.804
+moon up turn 0 1 -2 -1 -0.794
+moon up turn 2 1 -1 -1 -0.791
+moon up turn 1 0 1 1 -0.667
+moon up turn 2 -1 -2 -1 0.650
+moon up turn 0 1 2 1 -0.639
+moon up turn 4 0 -2 -1 0.634
+moon up turn 4 -1 -1 -1 0.596
+moon up turn 1 0 1 -1 -0.588
+moon up turn 4 0 1 -1 0.473
+moon up turn 1 0 -1 -1 -0.431
+moon up turn 4 -1 0 -1 0.415
+moon up turn 2 -2 0 1 0.384
+moon up turn 2 -2 -1 -1 0.357
+moon up turn 3 0 0 -1 -0.350
+moon up turn 4 -1 -1 1 0.338
+moon up turn 2 0 -1 -3 0.329
+moon up turn 2 -2 -1 1 0.315
+moon up turn 0 1 2 -1 -0.313
+moon up turn 3 0 -1 -1 -0.306
+moon up turn 0 1 -2 1 -0.301
+moon up turn 2 0 -1 3 -0.164
+moon up turn 0 0 4 1 0.150
+moon up turn 2 0 1 -3 0.064
+moon up turn 4 -1 -2 1 -0.036
+moon up drift 0 0 1 0 -0.003
+moon up drift 2 0 -1 0 0.004
+moon up drift 2 0 0 0 0.011
+moon up drift 0 0 0 1 -0.183
+moon up wave 483333.8665 -0.521 -0.294
+moon up wave 483070.1685 -0.547 0.227
+moon up wave 481267.8813 7.422 3.937
+moon up wave 485136.1538 -0.282 0.167
+moon up wave 958466.7488 -0.418 0.132
+moon up wave 409266.3415 -0.276 -0.134
+moon up wave 4078.0978 0.128 0.444
+moon up wave 81872.8810 -0.004 -0.357
+moon up wave 141864.8031 0.086 -0.019
+moon up wave 2391997.4086 0.007 -0.113
+moon up wave 57860.4609 -0.330 -1.317
+moon up wave 1862941.2752 -0.075 -0.028
+moon up wave 1886934.2100 0.047 -0.232
+moon up wave 1273873.6066 0.118 -0.220
+moon up wave 2741469.2632 0.200 -0.074
+moon up wave 479334.3620 0.176 -0.114
+moon up wave 1341804.4992 -4.272 4.768
+moon away poly 385000.543 0.013 -0.005
+moon away turn 0 0 1 0 -20905.359
+moon away turn 2 0 -1 0 -3700.508
+moon away turn 2 0 0 0 -3065.379
+moon away turn 0 0 2 0 -569.925
+moon away turn 2 0 -2 0 246.160
+moon away turn 2 -1 0 0 -204.587
+moon away turn 2 0 1 0 -170.733
+moon away turn 2 -1 -1 0 -152.138
+moon away turn 0 1 -1 0 -129.622
+moon away turn 1 0 0 0 108.749
+moon away turn 0 1 1 0 104.758
+moon away turn 0 0 1 -2 79.662
+moon away turn 0 1 0 0 48.890
+moon away turn 4 0 -1 0 -34.781
+moon away turn 2 1 0 0 30.827
+moon away turn 2 1 -1 0 24.214
+moon away turn 0 0 3 0 -23.209
+moon away turn 4 0 -2 0 -21.641
+moon away turn 1 1 0 0 -16.687
+moon away turn 2 0 -3 0 14.403
+moon away turn 2 -1 1 0 -12.832
+moon away turn 4 0 0 0 -11.650
+moon away turn 2 0 2 0 -10.445
+moon away turn 2 0 0 -2 10.321
+moon away turn 2 -1 -2 0 10.057
+moon away turn 2 -2 0 0 -9.889
+moon away turn 2 0 -1 -2 8.752
+moon away turn 1 0 -1 0 -8.382
+moon away turn 0 1 -2 0 -7.003
+moon away turn 1 0 1 0 6.322
+moon away turn 0 1 2 0 5.752
+moon away turn 2 -2 -1 0 -4.948
+moon away turn 0 0 2 -2 -4.421
+moon away turn 2 0 1 -2 4.133
+moon away turn 4 -1 -1 0 -3.959
+moon away turn 3 0 -1 0 3.260
+moon away turn 0 0 0 2 -3.150
+moon away turn 2 1 1 0 2.616
+moon away turn 2 2 -1 0 2.355
+moon away turn 0 2 -1 0 -2.119
+moon away turn 4 -1 -2 0 -1.898
+moon away turn 1 0 -2 0 -1.741
+moon away turn 6 0 -2 0 -1.707
+moon away turn 4 -1 0 0 -1.573
+moon away turn 4 0 1 0 -1.423
+moon away turn 3 0 0 0 -1.419
+moon away turn 0 2 1 0 1.165
+moon away turn 0 0 4 0 -1.117
+moon away turn 0 2 0 0 1.064
+moon away turn 1 1 1 0 -0.935
+moon away turn 1 -1 0 0 0.892
+moon away turn 1 0 2 0 0.883
+moon away turn 3 0 -2 0 0.866
+moon away turn 1 1 -1 0 0.852
+moon away turn 2 -1 2 0 -0.849
+moon away turn 1 0 0 -2 -0.801
+moon away turn 2 0 -4 0 0.778
+moon away turn 2 0 -2 2 0.772
+moon away turn 2 0 3 0 -0.669
+moon away turn 2 -1 0 -2 0.657
+moon away turn 2 -2 1 0 -0.656
+moon away turn 2 0 -1 2 0.596
+moon away turn 4 1 -1 0 0.578
+moon away turn 4 0 -3 0 -0.516
+moon away turn 2 -1 -3 0 -0.514
+moon away turn 4 0 0 -2 -0.509
+moon away turn 2 -3 0 0 -0.382
+moon away turn 2 0 -2 -2 -0.082
+moon away drift 0 0 1 0 0.045
+moon away drift 2 0 -1 0 0.071
+moon away drift 2 0 0 0 3.481
+moon away drift 0 0 0 1 0.033
+moon away wave 477330.7165 -0.704 0.293
+moon away wave 477067.0185 -0.325 0.742
+moon away wave 475264.7312 -0.459 0.131
+moon away wave 479293.5766 0.808 -0.564
+moon away wave 480893.7226 0.130 0.576
+moon away wave 409270.0197 -0.334 -0.206
+moon away wave 577061.4230 -0.234 -0.982
+moon away wave 1030267.6784 0.361 -0.419
+moon away wave 1395597.5102 0.311 -0.286
+moon away wave 1717205.0410 -1.252 0.285
+moon away wave 476247.0782 -0.194 0.301
+moon away wave 782537.8296 -0.025 0.013
+moon away wave 1399664.7357 -0.235 0.446
+moon away wave 413341.3037 -1.381 0.039
+moon away wave 890536.1297 90.200 -61.935
+io ahead poly 19.947505 7432434.202424 -0.001967
+io ahead wave 7459444.7951 0.413009 -0.230046
+io ahead wave 28429.8335 0.001525 -0.009592
+io ahead wave 7432167.0088 -0.001907 0.003521
+io ahead wave 27278.5993 0.004646 0.002814
+io ahead wave 6383.5891 -0.001367 -0.003504
+io ahead wave 3729722.4281 0.003403 -0.000884
+io ahead wave 3035.1835 -0.001997 -0.000749
+io ahead wave 14918889.6265 0.000825 -0.001331
+io up poly -0.000000 0.000000 0.000000
+io up wave 7437284.8777 -0.017531 0.031255
+io up wave 7433626.2147 -0.009370 -0.002783
+io up wave 7432366.8488 -0.001142 -0.002561
+io up wave 7434766.3801 -0.000071 0.000016
+io away poly 421769.294302 0.000000 0.000000
+io away wave 7459444.7949 -848.66 -1523.62
+io away wave 7432166.9675 12.96 7.02
+io away wave 3729722.4115 -1.79 -6.88
+io away wave 14918889.5755 -4.66 -2.88
+io away wave 5594583.5818 -1.67 -4.18
+io away wave 11189167.3222 0.70 0.73
+europa ahead poly 214.505699 3702711.805290 0.002080
+europa ahead wave 3729722.3977 1.029433 -0.267400
+europa ahead wave 27278.5667 -0.041264 -0.024668
+europa ahead wave 3702444.0247 0.017025 -0.017510
+europa ahead wave 3701291.7499 0.007793 0.018101
+europa ahead wave 3033.8691 -0.010028 -0.003375
+europa ahead wave 1864861.4015 -0.011296 0.001445
+europa ahead wave 6380.8889 0.002896 0.007737
+europa ahead wave 28425.2109 0.002763 -0.015875
+europa ahead wave 7459444.6996 0.004531 -0.002532
+europa ahead wave 5594583.5722 0.004208 -0.001690
+europa up poly -0.000008 0.000000 0.000000
+europa up wave 3703903.5903 0.401736 0.236884
+europa up wave 3702979.2066 -0.022367 0.011339
+europa up wave 25818.4951 0.003044 -0.003088
+europa up wave 7433626.2943 0.004146 0.001217
+europa up wave 3700815.1253 0.000158 0.000364
+europa away poly 671089.712596 0.000000 0.000000
+europa away wave 3729722.3980 -1581.52 -6089.07
+europa away wave 3702443.5774 -100.91 -101.53
+europa away wave 3701290.9295 104.44 -44.01
+europa away wave 1864860.9009 4.66 36.68
+europa away wave 5594583.5927 -12.86 -32.14
+europa away wave 7459444.8560 -9.17 -16.47
+europa away wave 3703440.6473 -12.17 13.87
+europa away wave 3700550.6415 3.24 -3.29
+europa away wave 3756996.8638 2.10 -6.05
+europa away wave 11189167.4219 -4.27 -4.45

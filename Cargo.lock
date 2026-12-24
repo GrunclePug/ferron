@@ -1032,6 +1032,7 @@ dependencies = [
  "libm",
  "log",
  "png",
+ "thiserror 2.0.21",
  "wgpu",
  "zune-jpeg",
 ]
