@@ -431,7 +431,7 @@ pub fn preset<D: Dim>(scene: usize) -> Preset<D> {
         // Snow is stiff when it is packed, and mud is not much softer, so they need short steps.
         2 => Preset {
             stuff: &[SNOW],
-            count: pick::<D, _>([15_000, 60_000]),
+            count: pick::<D, _>([15_000, 50_000]),
             camera: camera::<D>([-0.12, 1.75], Vec3::new(-0.35, 0.6, 0.0), 4.6, 0.75, 0.22),
             stage: (Vec3::new(0.0, 0.7, 0.0), 2.6),
             plan: snowball::<D>,
