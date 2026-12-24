@@ -10,7 +10,7 @@ solar_counts: emitters=2 segments=2 circles=18
 companion: CompanionStar { enabled: true, class: BlueGiant, semi_major_au: 3.75, period_s: 28.0, phase_0: 1.12, radius_au: 0.76, power: 1.0, pos_au: [1.6211738966583238, 3.381463469681976] }
 black_hole: RogueBlackHole { enabled: false, pos_au: [-3.4, 2.2], mass_au: 0.26, mass_scale: 1.0 }
 solar: time_s=0.01666666753590107 warp=1.0 view_half_height_au=8.9 paused=true
-egui: shapes=1293 textures_set=4
+egui: shapes=1295 textures_set=4
 frames: 9
 size: 640x400
 mode: Solar System [solar-system]
@@ -23,7 +23,7 @@ solar_counts: emitters=2 segments=2 circles=18
 companion: CompanionStar { enabled: true, class: BlueGiant, semi_major_au: 3.75, period_s: 28.0, phase_0: 1.12, radius_au: 0.76, power: 1.0, pos_au: [1.6211738966583238, 3.381463469681976] }
 black_hole: RogueBlackHole { enabled: true, pos_au: [-4.1, 1.45], mass_au: 0.36, mass_scale: 1.0 }
 solar: time_s=0.01666666753590107 warp=1.0 view_half_height_au=8.9 paused=true
-egui: shapes=1289 textures_set=6
+egui: shapes=1291 textures_set=6
 frames: 13
 size: 640x400
 mode: Solar System [solar-system]
