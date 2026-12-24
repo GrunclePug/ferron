@@ -206,4 +206,4 @@ body: DVec3(-0.022433598949622074, -0.03437539339109218, 0.0) DVec3(-0.696401058
 trails: [1, 1, 8]
 camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 5.0, azimuth: 0.0, elevation: 1.5, fov: 0.8 }
 paused: false
-egui: shapes=79 textures_set=17
+egui: shapes=89 textures_set=17
