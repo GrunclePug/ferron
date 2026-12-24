@@ -90,28 +90,44 @@ fn finish(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 }
 
-// What a body does to another: the acceleration, and the potential.
+// What a body does to another: the acceleration, and the potential. Nothing at all to one in the
+// same place, so that a body can be asked about itself.
 fn pull(from_here: Vec, mass: f32) -> vec4<f32> {
-    let squared = dot(from_here, from_here) + settings.softening_squared;
-    // Two bodies in the same place don't know where to go.
-    let near = select(0.0, inverseSqrt(squared), squared > 0.0);
+    let squared = dot(from_here, from_here);
+    let near = select(0.0, inverseSqrt(squared + settings.softening_squared), squared > 0.0);
     let potential = mass * near;
     return whole(from_here * (potential * near * near), potential);
 }
 
+// Four at once keep a graphics card far busier than one.
+fn pull_four(place: Vec, a: vec4<f32>, b: vec4<f32>, c: vec4<f32>, d: vec4<f32>) -> vec4<f32> {
+    return pull(part(a) - place, a.w) + pull(part(b) - place, b.w)
+        + pull(part(c) - place, c.w) + pull(part(d) - place, d.w);
+}
+
+// A copy of some bodies that is close to all threads (Nyland, Harris and Prins 2007).
+var<workgroup> tile: array<vec4<f32>, 256>;
+
 // The plain way: every body and every other.
 @compute @workgroup_size(256)
-fn each_pair(@builtin(global_invocation_id) id: vec3<u32>) {
-    if id.x >= settings.count {
-        return;
-    }
+fn each_pair(
+    @builtin(global_invocation_id) id: vec3<u32>,
+    @builtin(local_invocation_index) thread: u32,
+) {
     let place = part(bodies[id.x]);
     var force = vec4(0.0);
-    for (var j = 0u; j < settings.count; j++) {
-        if j != id.x {
-            let other = bodies[j];
-            force += pull(part(other) - place, other.w);
+    for (var first = 0u; first < settings.count; first += 256u) {
+        tile[thread] = vec4(0.0);
+        if first + thread < settings.count {
+            tile[thread] = bodies[first + thread];
         }
+        workgroupBarrier();
+        for (var j = 0u; j < 256u; j += 4u) {
+            force += pull_four(place, tile[j], tile[j + 1u], tile[j + 2u], tile[j + 3u]);
+        }
+        workgroupBarrier();
     }
-    forces[id.x] = force;
+    if id.x < settings.count {
+        forces[id.x] = force;
+    }
 }
