@@ -1,0 +1,39 @@
+[package]
+name = "ferron-coupling"
+description = "Joins kinds of physics that affect each other"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = ["air", "cloth", "dim2", "dim3", "liquids", "materials"]
+dim2 = ["ferron-bodies/dim2"]
+dim3 = ["ferron-bodies/dim3"]
+# Bodies that fly in the air and push it around.
+air = ["dep:ferron-core", "dep:ferron-fluids", "dep:ferron-gpu", "dep:wgpu"]
+# Cloth in the wind, in 2D and 3D.
+cloth = ["dep:bytemuck", "dep:ferron-core", "dep:ferron-fluids", "dep:ferron-gpu", "dep:ferron-particles", "dep:wgpu"]
+# Bodies that float in liquids.
+liquids = ["dep:ferron-core", "dep:ferron-fluids", "dep:ferron-gpu", "dep:wgpu"]
+# Bodies in sand, snow, mud and other matter.
+materials = ["dep:ferron-core", "dep:ferron-gpu", "dep:ferron-materials"]
+
+[dependencies]
+bytemuck = { workspace = true, optional = true }
+ferron-bodies = { workspace = true, default-features = false }
+ferron-core = { workspace = true, optional = true }
+ferron-fluids = { workspace = true, optional = true }
+ferron-gpu = { workspace = true, optional = true }
+ferron-materials = { workspace = true, optional = true }
+ferron-particles = { workspace = true, optional = true }
+libm.workspace = true
+thiserror.workspace = true
+wgpu = { workspace = true, optional = true }
+
+[dev-dependencies]
+ferron-grid.workspace = true
