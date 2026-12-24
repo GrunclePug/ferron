@@ -14,6 +14,7 @@ use ferron_view::fields::{Look, Scale};
 
 use super::grid::{AIR, Field, GLASS, Grid, METAL, Plan, Reads, Seen, Start, Style};
 use super::measure::{Wavelet, highest, huygens, normalised, peaks, steady, width};
+use super::slit::slit;
 use super::{Choices, Fact, KNOWN, MEASURED, Mark, Plot, Stage};
 
 /// The size of most scenes in the plane.
@@ -185,7 +186,10 @@ pub fn slits(gpu: &GpuContext, now: &Choices) -> Result<Box<dyn Stage>> {
     let long = f64::from(wave);
     let points: Vec<_> = slits
         .iter()
-        .flat_map(|y| Wavelet::opening((y - 0.5 * wide).into(), (y + 0.5 * wide).into(), long))
+        .flat_map(|y| {
+            let (from, to) = (y - 0.5 * wide, y + 0.5 * wide);
+            slit(from.into(), to.into(), long, THICK.into())
+        })
         .collect();
     screen.expect(|y| {
         let strength = huygens(long, &points, 14.0, y.into());
