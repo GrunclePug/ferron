@@ -22,10 +22,11 @@ use ferron_view::solids::SolidRenderer;
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
+use super::clear::ClearLater;
 use super::clock::Clock;
 use super::simulation::{Canvas, Input, Scene, Simulation, Target};
 use super::view::{Grab, Hand, View};
-use super::widgets::{card_frame, labeled_slider, section_label};
+use super::widgets::{card_frame, checkbox, labeled_slider, section_label};
 
 /// Linear sRGB colour behind everything.
 const BACKGROUND: [f32; 3] = [0.006, 0.0075, 0.011];
@@ -48,6 +49,8 @@ pub struct CouplingSetup {
     pub detail: Option<u32>,
     /// Simulated seconds in a second.
     pub speed: Option<f32>,
+    /// Show light as it comes, without ray reconstruction.
+    pub raw: bool,
 }
 
 /// Everything the user can change.
@@ -74,6 +77,9 @@ struct Brushes {
     deep_liquid: Option<LiquidRenderer<D3>>,
     flat_matter: Option<MatterRenderer<D2>>,
     deep_matter: Option<MatterRenderer<D3>>,
+    /// Makes the light of a fire clear, unless it is wanted as it comes.
+    clear: ClearLater,
+    raw: bool,
 }
 
 /// A scene while it runs.
@@ -104,6 +110,11 @@ trait Stage {
 
     /// What it has found, as names and values.
     fn facts(&self) -> Facts;
+
+    /// Whether its pictures are made of a few paths of light, so that they have grain.
+    fn has_grain(&self) -> bool {
+        false
+    }
 }
 
 /// A slider, with what it starts with and how far it goes.
@@ -391,7 +402,10 @@ impl Joins {
             steps: 0,
             held: None,
             stage: None,
-            brushes: Brushes::default(),
+            brushes: Brushes {
+                raw: setup.raw,
+                ..Brushes::default()
+            },
         }
     }
 
@@ -539,6 +553,11 @@ impl Simulation for Joins {
         let [low, high] = detail.range;
         let restart = labeled_slider(ui, detail.name, &mut now.detail, low..=high, true);
         labeled_slider(ui, "Speed", &mut now.speed, 0.01..=2.0, true);
+        if self.stage.as_ref().is_some_and(|stage| stage.has_grain()) {
+            let mut clear = !self.brushes.raw;
+            checkbox(ui, &mut clear, "Ray reconstruction");
+            self.brushes.raw = !clear;
+        }
 
         let facts = self.stage.as_ref().map(|stage| stage.facts());
         section_label(ui, "MEASURED");
@@ -584,6 +603,9 @@ impl Simulation for Joins {
         if let Some(stage) = &self.stage {
             for (name, value) in stage.facts() {
                 let _ = writeln!(out, "{name}: {value}");
+            }
+            if stage.has_grain() {
+                let _ = writeln!(out, "raw: {}", self.brushes.raw);
             }
         }
         let _ = writeln!(out, "held: {:?}", self.held);

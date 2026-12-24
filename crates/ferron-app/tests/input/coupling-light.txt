@@ -1,0 +1,8 @@
+# The camp as a film for a while, and clear again. The fire goes on.
+2 cursor 350 319
+3 press left
+4 release left
+5 dump
+9 press left
+10 release left
+11 dump

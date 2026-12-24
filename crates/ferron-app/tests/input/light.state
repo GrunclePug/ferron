@@ -3,7 +3,7 @@ size: 640x400
 mode: Glass Balls and a Gold Ring [light-balls]
 show_ui: true
 show_inspector: true
-light: Choices { seed: 0, plain: false, ways: Joints { aim_eye: true, connect: true, merge: true }, bounces: 16, exposure: 1.0, moving: false, rays: false }
+light: Choices { seed: 0, plain: false, raw: false, ways: Joints { aim_eye: true, connect: true, merge: true }, bounces: 16, exposure: 1.0, moving: false, rays: false }
 thing: Ball, crown glass (BK7) at [0, 0.5, 0] turned [0, 0, 0, 1] size 0.5000
 thing: Ball, crown glass (BK7) at [-0.6286215, 0.27999994, 0.9864358] turned [0, 0, 0, 1] size 0.2800
 thing: Turned piece, gold at [1.05, 0.12, 0.35] turned [0, 0, 0, 1] size 0.4390
@@ -14,7 +14,7 @@ time: 0
 air: Haze { scatter: 0.0, toward: Ahead(0.0) }
 Focus of the ball: 0.7326 m
 By the formula: 0.7326 m
-passes: 1
+passes: 0
 camera: Orbit { target: Vec3(0.1, 0.25, 0.3), distance: 4.2, azimuth: 0.20943952, elevation: 0.5934119, fov: 0.62831855 }
 egui: shapes=106 textures_set=3
 frames: 10
@@ -22,7 +22,7 @@ size: 640x400
 mode: Glass Balls and a Gold Ring [light-balls]
 show_ui: true
 show_inspector: true
-light: Choices { seed: 0, plain: false, ways: Joints { aim_eye: true, connect: true, merge: true }, bounces: 16, exposure: 1.0, moving: false, rays: false }
+light: Choices { seed: 0, plain: false, raw: false, ways: Joints { aim_eye: true, connect: true, merge: true }, bounces: 16, exposure: 1.0, moving: false, rays: false }
 thing: Ball, crown glass (BK7) at [0, 0.5, 0] turned [0, 0, 0, 1] size 0.5000
 thing: Ball, diamond at [-0.6286215, 0.27999994, 0.9864358] turned [0, 0, 0, 1] size 0.2800
 thing: Turned piece, gold at [1.05, 0.12, 0.35] turned [0, 0, 0, 1] size 0.4390
@@ -33,7 +33,7 @@ time: 0
 air: Haze { scatter: 0.0, toward: Ahead(0.0) }
 Focus of the ball: 0.7326 m
 By the formula: 0.7326 m
-passes: 1
+passes: 0
 camera: Orbit { target: Vec3(0.1, 0.25, 0.3), distance: 4.2, azimuth: 0.20943952, elevation: 0.5934119, fov: 0.62831855 }
 egui: shapes=106 textures_set=5
 frames: 20
@@ -41,7 +41,7 @@ size: 640x400
 mode: Glass Balls and a Gold Ring [light-balls]
 show_ui: true
 show_inspector: true
-light: Choices { seed: 0, plain: false, ways: Joints { aim_eye: true, connect: true, merge: true }, bounces: 16, exposure: 1.0, moving: false, rays: false }
+light: Choices { seed: 0, plain: false, raw: false, ways: Joints { aim_eye: true, connect: true, merge: true }, bounces: 16, exposure: 1.0, moving: false, rays: false }
 thing: Ball, crown glass (BK7) at [0, 0.5, 0] turned [0, 0, 0, 1] size 0.5000
 thing: Ball, diamond at [-0.6286215, 0.36399993, 0.9864358] turned [0.044936586, 0.24092865, -0.021877395, 0.96925515] size 0.2940
 thing: Turned piece, gold at [1.05, 0.12, 0.35] turned [0, 0, 0, 1] size 0.4390
@@ -52,7 +52,7 @@ time: 0
 air: Haze { scatter: 0.0, toward: Ahead(0.0) }
 Focus of the ball: 0.7326 m
 By the formula: 0.7326 m
-passes: 1
+passes: 0
 camera: Orbit { target: Vec3(0.1, 0.25, 0.3), distance: 4.2, azimuth: 0.20943952, elevation: 0.5934119, fov: 0.62831855 }
 egui: shapes=106 textures_set=5
 frames: 22
@@ -60,7 +60,7 @@ size: 640x400
 mode: Glass Balls and a Gold Ring [light-balls]
 show_ui: true
 show_inspector: true
-light: Choices { seed: 0, plain: false, ways: Joints { aim_eye: true, connect: true, merge: true }, bounces: 16, exposure: 1.0, moving: false, rays: false }
+light: Choices { seed: 0, plain: false, raw: false, ways: Joints { aim_eye: true, connect: true, merge: true }, bounces: 16, exposure: 1.0, moving: false, rays: false }
 thing: Ball, crown glass (BK7) at [0, 0.5, 0] turned [0, 0, 0, 1] size 0.5000
 thing: Turned piece, gold at [1.05, 0.12, 0.35] turned [0, 0, 0, 1] size 0.4390
 thing: Sheet, matte at [0, 0, 0] turned [-0.70710677, 0, 0, 0.70710677] size 7.0711
@@ -70,7 +70,7 @@ time: 0
 air: Haze { scatter: 0.0, toward: Ahead(0.0) }
 Focus of the ball: 0.7326 m
 By the formula: 0.7326 m
-passes: 1
+passes: 0
 camera: Orbit { target: Vec3(0.1, 0.25, 0.3), distance: 4.2, azimuth: 0.20943952, elevation: 0.5934119, fov: 0.62831855 }
 egui: shapes=113 textures_set=5
 frames: 26
@@ -78,7 +78,7 @@ size: 640x400
 mode: Glass Balls and a Gold Ring [light-balls]
 show_ui: true
 show_inspector: true
-light: Choices { seed: 0, plain: false, ways: Joints { aim_eye: true, connect: true, merge: true }, bounces: 16, exposure: 1.0, moving: false, rays: false }
+light: Choices { seed: 0, plain: false, raw: false, ways: Joints { aim_eye: true, connect: true, merge: true }, bounces: 16, exposure: 1.0, moving: false, rays: false }
 thing: Ball, crown glass (BK7) at [0, 0.5, 0] turned [0, 0, 0, 1] size 0.5000
 thing: Turned piece, gold at [1.05, 0.12, 0.35] turned [0, 0, 0, 1] size 0.4390
 thing: Sheet, matte at [0, 0, 0] turned [-0.70710677, 0, 0, 0.70710677] size 7.0711
@@ -88,7 +88,7 @@ time: 0
 air: Haze { scatter: 0.0, toward: Ahead(0.0) }
 Focus of the ball: 0.7326 m
 By the formula: 0.7326 m
-passes: 1
+passes: 0
 camera: Orbit { target: Vec3(0.1, 0.25, 0.3), distance: 4.2, azimuth: 0.20943952, elevation: 0.5934119, fov: 0.62831855 }
 egui: shapes=106 textures_set=6
 frames: 36
@@ -96,7 +96,7 @@ size: 640x400
 mode: Glass Balls and a Gold Ring [light-balls]
 show_ui: true
 show_inspector: true
-light: Choices { seed: 0, plain: false, ways: Joints { aim_eye: true, connect: true, merge: true }, bounces: 16, exposure: 1.15, moving: false, rays: false }
+light: Choices { seed: 0, plain: false, raw: false, ways: Joints { aim_eye: true, connect: true, merge: true }, bounces: 16, exposure: 1.15, moving: false, rays: false }
 thing: Ball, crown glass (BK7) at [0, 0.5, 0] turned [0, 0, 0, 1] size 0.5000
 thing: Turned piece, gold at [1.05, 0.12, 0.35] turned [0, 0, 0, 1] size 0.4390
 thing: Sheet, matte at [0, 0, 0] turned [-0.70710677, 0, 0, 0.70710677] size 7.0711
@@ -106,7 +106,7 @@ time: 0
 air: Haze { scatter: 0.0, toward: Ahead(0.0) }
 Focus of the ball: 0.7326 m
 By the formula: 0.7326 m
-passes: 1
+passes: 0
 camera: Orbit { target: Vec3(0.1, 0.25, 0.3), distance: 3.1114364, azimuth: 0.32943952, elevation: 0.6534119, fov: 0.62831855 }
 egui: shapes=106 textures_set=6
 frames: 41
@@ -114,7 +114,7 @@ size: 640x400
 mode: Glass Balls and a Gold Ring [light-balls]
 show_ui: true
 show_inspector: true
-light: Choices { seed: 0, plain: false, ways: Joints { aim_eye: true, connect: true, merge: true }, bounces: 16, exposure: 1.0, moving: false, rays: false }
+light: Choices { seed: 0, plain: false, raw: false, ways: Joints { aim_eye: true, connect: true, merge: true }, bounces: 16, exposure: 1.0, moving: false, rays: false }
 thing: Ball, crown glass (BK7) at [0, 0.5, 0] turned [0, 0, 0, 1] size 0.5000
 thing: Ball, crown glass (BK7) at [-1, 0.28, 0.35] turned [0, 0, 0, 1] size 0.2800
 thing: Turned piece, gold at [1.05, 0.12, 0.35] turned [0, 0, 0, 1] size 0.4390
@@ -126,7 +126,7 @@ time: 0
 air: Haze { scatter: 0.0, toward: Ahead(0.0) }
 Focus of the ball: 0.7326 m
 By the formula: 0.7326 m
-passes: 1
+passes: 0
 camera: Orbit { target: Vec3(0.1, 0.25, 0.3), distance: 4.2, azimuth: 0.20943952, elevation: 0.5934119, fov: 0.62831855 }
 egui: shapes=104 textures_set=7
 frames: 80
@@ -134,7 +134,7 @@ size: 640x400
 mode: Sunlight on the Floor of a Pool [light-pool]
 show_ui: true
 show_inspector: true
-light: Choices { seed: 0, plain: false, ways: Joints { aim_eye: true, connect: true, merge: true }, bounces: 16, exposure: 1.0, moving: false, rays: false }
+light: Choices { seed: 0, plain: false, raw: false, ways: Joints { aim_eye: true, connect: true, merge: true }, bounces: 16, exposure: 1.0, moving: false, rays: false }
 thing: Basin, water at [0, -0.75, 0] turned [0, 0, 0, 1] size 3.8339
 thing: Sheet, matte at [0, -1.47, 0] turned [-0.70710677, 0, 0, 0.70710677] size 3.6770
 thing: Ball, matte at [0.9, -1.17, 0.5] turned [0, 0, 0, 1] size 0.3000
@@ -152,6 +152,6 @@ air: Haze { scatter: 0.0, toward: Ahead(0.0) }
 The Sun from straight up: 29.69°
 The same in the water: 21.79°
 No way out beyond: 48.56°
-passes: 1
+passes: 0
 camera: Orbit { target: Vec3(0.0, -0.75, 0.0), distance: 6.4, azimuth: 0.41887903, elevation: 0.83775806, fov: 0.7330383 }
 egui: shapes=113 textures_set=8

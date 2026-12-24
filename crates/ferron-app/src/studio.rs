@@ -28,6 +28,7 @@ use winit::window::{Window, WindowId};
 mod air;
 mod black_hole;
 mod bodies;
+mod clear;
 mod clock;
 mod coupling;
 mod fields;

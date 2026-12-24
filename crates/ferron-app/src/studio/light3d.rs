@@ -21,6 +21,7 @@ use ferron_view::camera::Camera;
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
+use super::clear::{ClearLater, Shot};
 use super::simulation::{Canvas, Input, Scene, Simulation, Target};
 use super::view::View;
 use super::widgets::{
@@ -35,6 +36,9 @@ const PIECE: f64 = 6.0;
 
 /// After the last change, the picture stays small and quick for this long.
 const HURRY: Duration = Duration::from_millis(250);
+
+/// Milliseconds of each frame for the light of a clear picture.
+const FRAME: f64 = 12.0;
 
 /// The film is this many times smaller than the canvas while things move. It adapts to how fast
 /// the graphics card is.
@@ -79,6 +83,8 @@ pub struct LightSetup {
     pub seed: Option<u32>,
     /// Follow paths from the eye only.
     pub plain: bool,
+    /// Show light as it comes, without ray reconstruction.
+    pub raw: bool,
     /// Most straight pieces from a lamp to the eye.
     pub bounces: Option<u32>,
 }
@@ -88,6 +94,7 @@ pub struct LightSetup {
 struct Choices {
     seed: u32,
     plain: bool,
+    raw: bool,
     ways: Joints,
     bounces: u32,
     exposure: f32,
@@ -95,6 +102,16 @@ struct Choices {
     moving: bool,
     /// Whether to draw where beams go.
     rays: bool,
+}
+
+/// How far clear pictures have come.
+enum Progress {
+    /// They aren't wanted or not ready yet, so the film is all there is.
+    None,
+    /// There are more to come.
+    Working,
+    /// Nothing moves, and more of them would show nothing new.
+    Done,
 }
 
 /// What the pointer holds.
@@ -115,6 +132,12 @@ enum Hold {
 /// What lives on the graphics card.
 struct Bench {
     tracer: Tracer,
+    /// The change to the world that the tracer has seen.
+    seen: Option<u32>,
+    /// Clear pictures from few paths, the change that they have seen, and whether to show them.
+    clear: ClearLater,
+    clear_seen: Option<u32>,
+    clear_shown: bool,
     pacer: Pacer,
     developer: Developer,
     /// How many times the film is smaller than the canvas while things move.
@@ -142,8 +165,10 @@ pub struct Light3d {
     click: Option<(f64, f64)>,
     /// How long things have been moving, in seconds.
     time: f32,
-    /// Whether the world changed since the tracer saw it.
-    changed: bool,
+    /// Counts the changes to the world.
+    changes: u32,
+    /// Whether the picture before was of something else.
+    cut: bool,
     /// When something last changed.
     moved: Option<Instant>,
     /// Why the scene can't be drawn.
@@ -167,7 +192,8 @@ impl Light3d {
             hold: None,
             click: None,
             time: 0.0,
-            changed: true,
+            changes: 0,
+            cut: false,
             moved: None,
             problem: None,
             bench: None,
@@ -181,6 +207,7 @@ impl Light3d {
         Choices {
             seed: setup.seed.unwrap_or(0),
             plain: setup.plain,
+            raw: setup.raw,
             ways: Joints {
                 aim_eye: true,
                 connect: true,
@@ -304,7 +331,7 @@ impl Light3d {
 
     /// The world isn't what it was.
     fn change(&mut self) {
-        self.changed = true;
+        self.changes = self.changes.wrapping_add(1);
     }
 
     fn delete(&mut self) {
@@ -370,12 +397,14 @@ impl Light3d {
     /// Follow some light, for one frame.
     fn trace(&mut self, target: &mut Target<'_>, canvas: &Canvas) -> Result<()> {
         let gpu = target.gpu;
-        let (eye, settings) = (self.eye(), self.settings());
-        let full = [canvas.width, canvas.height];
         if self.bench.is_none() {
-            let paths = lamp_paths(full);
+            let full = [canvas.width, canvas.height];
             self.bench = Some(Bench {
-                tracer: Tracer::new(gpu, full[0], full[1], paths)?,
+                tracer: Tracer::new(gpu, full[0], full[1], lamp_paths(full))?,
+                seen: None,
+                clear: ClearLater::default(),
+                clear_seen: None,
+                clear_shown: false,
                 pacer: Pacer::new(gpu, PIECE),
                 developer: Developer::new(gpu, target.format),
                 coarse: 3,
@@ -385,6 +414,91 @@ impl Light3d {
                 last_pass: Duration::ZERO,
             });
         }
+        let progress = self.reconstruct(target, canvas)?;
+        if let Some(bench) = &mut self.bench {
+            bench.clear_shown = !matches!(progress, Progress::None);
+        }
+        match progress {
+            Progress::None => self.expose(target, canvas, true),
+            Progress::Working => Ok(()),
+            Progress::Done => self.expose(target, canvas, false),
+        }
+    }
+
+    /// Whether light is shown as it comes. Around a mass, nobody knows where in the picture before
+    /// a place was, and there isn't much noise either.
+    fn is_raw(&self) -> bool {
+        self.now.raw || self.world.scene.mass.is_some()
+    }
+
+    /// Whether something changed a short time ago.
+    fn in_hurry(moved: Option<Instant>, canvas: &Canvas) -> bool {
+        moved.is_some_and(|moved| canvas.now.duration_since(moved) < HURRY)
+    }
+
+    /// Show a tracer the world as it is now.
+    fn set(world: &Preset, tracer: &mut Tracer, problem: &mut Option<String>) {
+        *problem = tracer.set_scene(&world.scene).err().map(|e| e.to_string());
+    }
+
+    /// Follow a few paths and make a clear picture of them.
+    fn reconstruct(&mut self, target: &mut Target<'_>, canvas: &Canvas) -> Result<Progress> {
+        let gpu = target.gpu;
+        let (eye, settings, look) = (self.eye(), self.settings(), self.look());
+        let size = [canvas.width, canvas.height];
+        let raw = self.is_raw();
+        let Some(bench) = self.bench.as_mut().filter(|_| !raw) else {
+            return Ok(Progress::None);
+        };
+        let clear = match bench.clear.get(gpu, target.patient) {
+            Ok(Some(clear)) => clear,
+            Ok(None) => return Ok(Progress::None),
+            Err(error) => {
+                self.problem = Some(format!("No ray reconstruction: {error}"));
+                self.now.raw = true;
+                return Ok(Progress::None);
+            }
+        };
+        let changed = bench.clear_seen != Some(self.changes) || !clear.shows(size, eye, settings);
+        if changed {
+            self.moved = Some(canvas.now);
+        } else if clear.is_done() {
+            return Ok(Progress::Done);
+        }
+        // A quick picture is finished first, so that there is something to see while things move.
+        if clear.is_whole() || (changed && !clear.moves()) {
+            if std::mem::take(&mut self.cut) {
+                clear.cut();
+            }
+            let shot = Shot {
+                canvas: size,
+                moving: if target.patient {
+                    changed
+                } else {
+                    Self::in_hurry(self.moved, canvas)
+                },
+                patient: target.patient,
+                lamps: !self.now.plain,
+            };
+            let tracer = clear.begin(gpu, shot)?;
+            if bench.clear_seen != Some(self.changes) {
+                Self::set(&self.world, tracer, &mut self.problem);
+                bench.clear_seen = Some(self.changes);
+                bench.pacer.slow_down();
+            }
+            tracer.set_eye(eye);
+            tracer.set_settings(settings);
+        }
+        clear.go_on(target, &mut bench.pacer, &look, FRAME)?;
+        Ok(Progress::Working)
+    }
+
+    /// Add to the film, which becomes exactly right with time. If it is `alone`, it is small while
+    /// things move, so that there is something to see.
+    fn expose(&mut self, target: &mut Target<'_>, canvas: &Canvas, alone: bool) -> Result<()> {
+        let gpu = target.gpu;
+        let (eye, settings) = (self.eye(), self.settings());
+        let full = [canvas.width, canvas.height];
         let Some(bench) = &mut self.bench else {
             return Ok(());
         };
@@ -392,15 +506,13 @@ impl Light3d {
 
         // A new scene, eye or method starts the film over. A small film goes on to the end of
         // its pass first, so that there is something to see even if that takes a few frames.
-        let changed =
-            self.changed || !tracer.shows(eye, settings) || (!bench.small && tracer.size() != full);
-        if changed {
+        let changed = bench.seen != Some(self.changes)
+            || !tracer.shows(eye, settings)
+            || (!bench.small && tracer.size() != full);
+        if changed && alone {
             self.moved = Some(canvas.now);
         }
-        let hurry = !target.patient
-            && self
-                .moved
-                .is_some_and(|moved| canvas.now.duration_since(moved) < HURRY);
+        let hurry = alone && !target.patient && Self::in_hurry(self.moved, canvas);
         if tracer.is_whole() || (changed && !bench.small) {
             let size = if hurry {
                 full.map(|side| side.div_ceil(bench.coarse).max(1))
@@ -408,11 +520,9 @@ impl Light3d {
                 full
             };
             tracer.resize(gpu, size[0], size[1], lamp_paths(size))?;
-            if std::mem::take(&mut self.changed) {
-                match tracer.set_scene(&self.world.scene) {
-                    Ok(()) => self.problem = None,
-                    Err(error) => self.problem = Some(error.to_string()),
-                }
+            if bench.seen != Some(self.changes) {
+                Self::set(&self.world, tracer, &mut self.problem);
+                bench.seen = Some(self.changes);
                 bench.pacer.slow_down();
             }
             tracer.set_eye(eye);
@@ -445,20 +555,38 @@ impl Light3d {
         Ok(())
     }
 
-    fn show(&mut self, target: Target<'_>, canvas: &Canvas) {
-        let look = Look {
+    fn look(&self) -> Look {
+        Look {
             exposure: self.now.exposure,
             white: self.world.white,
             chosen: self.chosen,
+        }
+    }
+
+    fn show(&mut self, mut target: Target<'_>, canvas: &Canvas) {
+        let look = self.look();
+        let size = [canvas.width, canvas.height];
+        let (eye, settings) = (self.eye(), self.settings());
+        let Some(bench) = &mut self.bench else {
+            return;
         };
-        if let Some(bench) = &mut self.bench {
+        if let Some(clear) = bench.clear.view().filter(|_| bench.clear_shown) {
+            // The film may still be one of another place.
+            let same = clear.is_done()
+                && bench.seen == bench.clear_seen
+                && !bench.small
+                && bench.tracer.size() == size
+                && bench.tracer.shows(eye, settings);
+            let film = same.then_some(&bench.tracer);
+            clear.show(&mut target, &mut bench.developer, film, &look, size);
+        } else {
             bench.developer.encode(
                 target.gpu,
                 target.encoder,
                 &bench.tracer,
                 &look,
                 target.view,
-                [canvas.width, canvas.height],
+                size,
             );
         }
     }
@@ -485,6 +613,11 @@ impl Light3d {
             });
         }
         labeled_slider(ui, "Bounces", &mut self.now.bounces, 1..=64, true);
+        if self.world.scene.mass.is_none() {
+            let mut clear = !self.now.raw;
+            checkbox(ui, &mut clear, "Ray reconstruction");
+            self.now.raw = !clear;
+        }
     }
 
     fn show_facts(&self, ui: &mut egui::Ui, canvas: &Canvas) {
@@ -494,6 +627,11 @@ impl Light3d {
             let pointer = canvas.cursor.map(|at| self.toward(canvas, at));
             let mut rows = facts::of_scene(self.id(), &self.world, &self.eye(), pointer);
             if let Some(bench) = &self.bench {
+                if let Some(clear) = bench.clear.view().filter(|_| bench.clear_shown) {
+                    let [input, output] = clear.sizes().map(|[w, h]| format!("{w} x {h}"));
+                    rows.push(("Followed", input));
+                    rows.push(("Made clear", output));
+                }
                 rows.push(("Passes", bench.tracer.passes().to_string()));
                 if !bench.last_pass.is_zero() {
                     let time = format!("{:.0} ms", bench.last_pass.as_secs_f64() * 1e3);
@@ -553,6 +691,7 @@ impl Simulation for Light3d {
         self.click = None;
         self.time = 0.0;
         self.problem = None;
+        self.cut = true;
         self.change();
     }
 
@@ -785,52 +924,86 @@ mod tests {
         }
     }
 
+    const SIZE: [u32; 2] = [160, 100];
+
+    /// A window in which light in 3D is drawn.
+    struct Window {
+        gpu: GpuContext,
+        texture: wgpu::Texture,
+        light: Light3d,
+        now: Instant,
+    }
+
+    impl Window {
+        fn new(raw: bool) -> Self {
+            let gpu = GpuContext::new_headless(true).expect("lavapipe is installed");
+            let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("window"),
+                size: wgpu::Extent3d {
+                    width: SIZE[0],
+                    height: SIZE[1],
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8UnormSrgb,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+            });
+            Self {
+                gpu,
+                texture,
+                light: Light3d::new(LightSetup {
+                    raw,
+                    ..LightSetup::default()
+                }),
+                now: crate::studio::wall_now(),
+            }
+        }
+
+        fn draw(&mut self) -> &Bench {
+            self.now += Duration::from_millis(20);
+            let canvas = Canvas {
+                width: SIZE[0],
+                height: SIZE[1],
+                cursor: None,
+                shift: false,
+                now: self.now,
+            };
+            let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
+            let target = Target {
+                gpu: &self.gpu,
+                encoder: &mut encoder,
+                view: &self.texture.create_view(&Default::default()),
+                format: self.texture.format(),
+                patient: false,
+            };
+            self.light.draw(target, &canvas).expect("draws a frame");
+            self.gpu.queue.submit(Some(encoder.finish()));
+            self.gpu.wait_idle().expect("the work ends");
+            self.light.bench.as_ref().expect("made by the first frame")
+        }
+
+        /// Move something, so that the picture has to start over.
+        fn change(&mut self) {
+            self.light.now.bounces = 40 - self.light.now.bounces;
+        }
+
+        /// Whether there is anything bright in it.
+        fn shows_something(&self) -> bool {
+            read_rgba8_texture(&self.gpu, &self.texture, SIZE[0], SIZE[1])
+                .expect("reads it")
+                .chunks(4)
+                .any(|pixel| pixel[0] > 100)
+        }
+    }
+
     /// In a window, a picture that moves is small, and one that rests is as large as the canvas.
     /// Each frame does a piece of the work.
     #[test]
     fn a_window_shows_something_at_once() {
-        const SIZE: [u32; 2] = [160, 100];
-        let gpu = GpuContext::new_headless(true).expect("lavapipe is installed");
-        let format = wgpu::TextureFormat::Rgba8UnormSrgb;
-        let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("window"),
-            size: wgpu::Extent3d {
-                width: SIZE[0],
-                height: SIZE[1],
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
-        let view = texture.create_view(&Default::default());
-        let mut light = Light3d::new(LightSetup::default());
-        let mut canvas = Canvas {
-            width: SIZE[0],
-            height: SIZE[1],
-            cursor: None,
-            shift: false,
-            now: crate::studio::wall_now(),
-        };
-        let mut frame = |light: &mut Light3d| {
-            canvas.now += Duration::from_millis(20);
-            let mut encoder = gpu.device.create_command_encoder(&Default::default());
-            let target = Target {
-                gpu: &gpu,
-                encoder: &mut encoder,
-                view: &view,
-                format,
-                patient: false,
-            };
-            light.draw(target, &canvas).expect("draws a frame");
-            gpu.queue.submit(Some(encoder.finish()));
-            gpu.wait_idle().expect("the work ends");
-            let bench = light.bench.as_ref().expect("made by the first frame");
-            (bench.small, bench.tracer.size(), bench.tracer.passes())
-        };
+        let mut window = Window::new(true);
         // At first, and for as long as something moves. The small film has whole passes even so,
         // but how many frames one takes depends on how busy the computer is.
         let mut shown = false;
@@ -838,19 +1011,59 @@ mod tests {
             if shown && i >= 10 {
                 break;
             }
-            light.now.bounces = 40 - light.now.bounces;
-            let (small, size, _) = frame(&mut light);
-            assert!(small && size[0] < SIZE[0], "{size:?}");
-            let picture = read_rgba8_texture(&gpu, &texture, SIZE[0], SIZE[1]).expect("reads it");
-            shown |= picture.chunks(4).any(|pixel| pixel[0] > 100);
+            window.change();
+            let bench = window.draw();
+            let size = bench.tracer.size();
+            assert!(bench.small && size[0] < SIZE[0], "{size:?}");
+            shown |= window.shows_something();
         }
         assert!(shown);
-        let frames = (0..2000)
-            .map(|_| frame(&mut light))
-            .take_while(|(small, _, passes)| *small || *passes == 0)
-            .count();
+        let mut frames = 0;
+        while frames < 2000 {
+            let bench = window.draw();
+            if !bench.small && bench.tracer.passes() > 0 {
+                break;
+            }
+            frames += 1;
+        }
         println!("{frames} frames until the first whole pass at rest");
-        let (small, size, passes) = frame(&mut light);
-        assert!(!small && size == SIZE && passes > 0);
+        let bench = window.draw();
+        assert!(!bench.small && bench.tracer.size() == SIZE && bench.tracer.passes() > 0);
+        assert!(bench.clear.view().is_none(), "nobody asked for it");
+    }
+
+    /// The same with ray reconstruction. Until another thread has made it, there is the film.
+    #[test]
+    fn a_window_gets_clear() {
+        let mut window = Window::new(false);
+        let mut waited = 0;
+        while window.draw().clear.view().is_none() {
+            waited += 1;
+            assert!(waited < 5000, "it never gets ready");
+            window.change();
+        }
+        println!("{waited} frames until the first clear picture");
+        assert!(window.shows_something());
+        for _ in 0..30 {
+            window.change();
+            let bench = window.draw();
+            assert!(bench.clear_shown, "it stays while things move");
+            assert_eq!(bench.tracer.passes(), 0, "the film waits");
+        }
+        assert!(window.shows_something());
+        // At rest, the clear pictures come to an end, and the film goes on under them.
+        let mut frames = 0;
+        while window.draw().tracer.passes() < 2 {
+            frames += 1;
+            assert!(frames < 5000, "the film never goes on");
+        }
+        println!("{frames} frames until the film goes on");
+        let bench = window.light.bench.as_ref().expect("there is one");
+        let clear = bench.clear.view().expect("there is one");
+        assert!(bench.clear_shown && clear.is_done() && bench.tracer.size() == SIZE);
+        // Without it, the film is there at once.
+        window.light.now.raw = true;
+        assert!(!window.draw().clear_shown);
+        assert!(window.shows_something());
     }
 }

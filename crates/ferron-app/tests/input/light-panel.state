@@ -1,0 +1,102 @@
+frames: 25
+size: 640x400
+mode: Metals from Polished to Dull [light-metals]
+show_ui: true
+show_inspector: true
+light: Choices { seed: 0, plain: false, raw: true, ways: Joints { aim_eye: true, connect: true, merge: true }, bounces: 16, exposure: 1.0, moving: false, rays: false }
+thing: Sheet, matte at [0, 0, 0] turned [-0.70710677, 0, 0, 0.70710677] size 9.8995
+thing: Sheet, lamp at [-1, 3.2, 1.6] turned [0.808183, 0.26939434, -0, 0.523705] size 1.6763
+thing: Ball, lamp at [2.6, 2.4, 0.4] turned [0, 0, 0, 1] size 0.0900
+thing: Ball, gold at [-1.36, 0.28, -0.75] turned [0, 0, 0, 1] size 0.2800
+thing: Ball, gold at [-0.68, 0.28, -0.75] turned [0, 0, 0, 1] size 0.2800
+thing: Ball, gold at [0, 0.28, -0.75] turned [0, 0, 0, 1] size 0.2800
+thing: Ball, gold at [0.68, 0.28, -0.75] turned [0, 0, 0, 1] size 0.2800
+thing: Ball, gold at [1.36, 0.28, -0.75] turned [0, 0, 0, 1] size 0.2800
+thing: Ball, copper at [-1.36, 0.28, 0] turned [0, 0, 0, 1] size 0.2800
+thing: Ball, copper at [-0.68, 0.28, 0] turned [0, 0, 0, 1] size 0.2800
+thing: Ball, copper at [0, 0.28, 0] turned [0, 0, 0, 1] size 0.2800
+thing: Ball, copper at [0.68, 0.28, 0] turned [0, 0, 0, 1] size 0.2800
+thing: Ball, copper at [1.36, 0.28, 0] turned [0, 0, 0, 1] size 0.2800
+thing: Ball, aluminium at [-1.36, 0.28, 0.75] turned [0, 0, 0, 1] size 0.2800
+thing: Ball, aluminium at [-0.68, 0.28, 0.75] turned [0, 0, 0, 1] size 0.2800
+thing: Ball, aluminium at [0, 0.28, 0.75] turned [0, 0, 0, 1] size 0.2800
+thing: Ball, aluminium at [0.68, 0.28, 0.75] turned [0, 0, 0, 1] size 0.2800
+thing: Ball, aluminium at [1.36, 0.28, 0.75] turned [0, 0, 0, 1] size 0.2800
+chosen: None
+time: 0
+air: Haze { scatter: 0.0, toward: Ahead(0.0) }
+Silver, blue to red: 98% 98% 99%
+Aluminium: 92% 91% 91%
+Gold: 41% 82% 96%
+Copper: 54% 65% 94%
+passes: 8
+camera: Orbit { target: Vec3(0.0, 0.2, 0.0), distance: 5.4, azimuth: 6.0388393, elevation: 0.55850536, fov: 0.55850536 }
+egui: shapes=86 textures_set=3
+frames: 29
+size: 640x400
+mode: Metals from Polished to Dull [light-metals]
+show_ui: true
+show_inspector: true
+light: Choices { seed: 0, plain: false, raw: false, ways: Joints { aim_eye: true, connect: true, merge: true }, bounces: 16, exposure: 1.0, moving: false, rays: false }
+thing: Sheet, matte at [0, 0, 0] turned [-0.70710677, 0, 0, 0.70710677] size 9.8995
+thing: Sheet, lamp at [-1, 3.2, 1.6] turned [0.808183, 0.26939434, -0, 0.523705] size 1.6763
+thing: Ball, lamp at [2.6, 2.4, 0.4] turned [0, 0, 0, 1] size 0.0900
+thing: Ball, gold at [-1.36, 0.28, -0.75] turned [0, 0, 0, 1] size 0.2800
+thing: Ball, gold at [-0.68, 0.28, -0.75] turned [0, 0, 0, 1] size 0.2800
+thing: Ball, gold at [0, 0.28, -0.75] turned [0, 0, 0, 1] size 0.2800
+thing: Ball, gold at [0.68, 0.28, -0.75] turned [0, 0, 0, 1] size 0.2800
+thing: Ball, gold at [1.36, 0.28, -0.75] turned [0, 0, 0, 1] size 0.2800
+thing: Ball, copper at [-1.36, 0.28, 0] turned [0, 0, 0, 1] size 0.2800
+thing: Ball, copper at [-0.68, 0.28, 0] turned [0, 0, 0, 1] size 0.2800
+thing: Ball, copper at [0, 0.28, 0] turned [0, 0, 0, 1] size 0.2800
+thing: Ball, copper at [0.68, 0.28, 0] turned [0, 0, 0, 1] size 0.2800
+thing: Ball, copper at [1.36, 0.28, 0] turned [0, 0, 0, 1] size 0.2800
+thing: Ball, aluminium at [-1.36, 0.28, 0.75] turned [0, 0, 0, 1] size 0.2800
+thing: Ball, aluminium at [-0.68, 0.28, 0.75] turned [0, 0, 0, 1] size 0.2800
+thing: Ball, aluminium at [0, 0.28, 0.75] turned [0, 0, 0, 1] size 0.2800
+thing: Ball, aluminium at [0.68, 0.28, 0.75] turned [0, 0, 0, 1] size 0.2800
+thing: Ball, aluminium at [1.36, 0.28, 0.75] turned [0, 0, 0, 1] size 0.2800
+chosen: None
+time: 0
+air: Haze { scatter: 0.0, toward: Ahead(0.0) }
+Silver, blue to red: 98% 98% 99%
+Aluminium: 92% 91% 91%
+Gold: 41% 82% 96%
+Copper: 54% 65% 94%
+passes: 12
+camera: Orbit { target: Vec3(0.0, 0.2, 0.0), distance: 5.4, azimuth: 6.0388393, elevation: 0.55850536, fov: 0.55850536 }
+egui: shapes=87 textures_set=3
+frames: 30
+size: 640x400
+mode: Metals from Polished to Dull [light-metals]
+show_ui: true
+show_inspector: true
+light: Choices { seed: 0, plain: false, raw: false, ways: Joints { aim_eye: true, connect: true, merge: true }, bounces: 16, exposure: 1.0, moving: false, rays: false }
+thing: Sheet, matte at [0, 0, 0] turned [-0.70710677, 0, 0, 0.70710677] size 9.8995
+thing: Sheet, lamp at [-1, 3.2, 1.6] turned [0.808183, 0.26939434, -0, 0.523705] size 1.6763
+thing: Ball, lamp at [2.6, 2.4, 0.4] turned [0, 0, 0, 1] size 0.0900
+thing: Ball, gold at [-1.36, 0.28, -0.75] turned [0, 0, 0, 1] size 0.2800
+thing: Ball, gold at [-0.68, 0.28, -0.75] turned [0, 0, 0, 1] size 0.2800
+thing: Ball, gold at [0, 0.28, -0.75] turned [0, 0, 0, 1] size 0.2800
+thing: Ball, gold at [0.68, 0.28, -0.75] turned [0, 0, 0, 1] size 0.2800
+thing: Ball, gold at [1.36, 0.28, -0.75] turned [0, 0, 0, 1] size 0.2800
+thing: Ball, copper at [-1.36, 0.28, 0] turned [0, 0, 0, 1] size 0.2800
+thing: Ball, copper at [-0.68, 0.28, 0] turned [0, 0, 0, 1] size 0.2800
+thing: Ball, copper at [0, 0.28, 0] turned [0, 0, 0, 1] size 0.2800
+thing: Ball, copper at [0.68, 0.28, 0] turned [0, 0, 0, 1] size 0.2800
+thing: Ball, copper at [1.36, 0.28, 0] turned [0, 0, 0, 1] size 0.2800
+thing: Ball, aluminium at [-1.36, 0.28, 0.75] turned [0, 0, 0, 1] size 0.2800
+thing: Ball, aluminium at [-0.68, 0.28, 0.75] turned [0, 0, 0, 1] size 0.2800
+thing: Ball, aluminium at [0, 0.28, 0.75] turned [0, 0, 0, 1] size 0.2800
+thing: Ball, aluminium at [0.68, 0.28, 0.75] turned [0, 0, 0, 1] size 0.2800
+thing: Ball, aluminium at [1.36, 0.28, 0.75] turned [0, 0, 0, 1] size 0.2800
+chosen: None
+time: 0
+air: Haze { scatter: 0.0, toward: Ahead(0.0) }
+Silver, blue to red: 98% 98% 99%
+Aluminium: 92% 91% 91%
+Gold: 41% 82% 96%
+Copper: 54% 65% 94%
+passes: 13
+camera: Orbit { target: Vec3(0.0, 0.2, 0.0), distance: 5.4, azimuth: 6.0388393, elevation: 0.55850536, fov: 0.55850536 }
+egui: shapes=87 textures_set=3

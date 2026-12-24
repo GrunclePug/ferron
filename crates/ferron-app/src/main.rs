@@ -906,6 +906,9 @@ enum CouplingCommand {
         /// Simulated seconds in a second.
         #[arg(long)]
         speed: Option<f32>,
+        /// For the fire: show light as it comes, without ray reconstruction.
+        #[arg(long)]
+        raw: bool,
         /// Initial window width in pixels.
         #[arg(long, default_value_t = 1280)]
         width: u32,
@@ -1141,6 +1144,9 @@ enum LightCommand {
         /// against.
         #[arg(long)]
         plain: bool,
+        /// Show light as it comes, without ray reconstruction.
+        #[arg(long)]
+        raw: bool,
         /// Most straight pieces from a lamp to the eye. Each scene has its own default.
         #[arg(long, value_parser = clap::value_parser!(u32).range(1..=250))]
         bounces: Option<u32>,
@@ -1902,6 +1908,7 @@ fn main() -> Result<()> {
                 scene,
                 detail,
                 speed,
+                raw,
                 width,
                 height,
                 headless,
@@ -1919,6 +1926,7 @@ fn main() -> Result<()> {
                             scene,
                             detail,
                             speed,
+                            raw,
                         },
                         ..Setup::default()
                     },
@@ -2002,6 +2010,7 @@ fn main() -> Result<()> {
                 scene,
                 seed,
                 plain,
+                raw,
                 bounces,
                 width,
                 height,
@@ -2016,6 +2025,7 @@ fn main() -> Result<()> {
                             scene,
                             seed,
                             plain,
+                            raw,
                             bounces,
                         },
                         ..Setup::default()
