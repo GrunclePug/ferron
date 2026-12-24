@@ -509,7 +509,7 @@ pub static PRESETS: [Preset; 20] = [
                 .live(),
             Knob::new("Fins", [2.0, 20.0], 15.0).whole(),
         ],
-        cells: [90, 90, 180],
+        cells: [45, 90, 180],
         ..HEAT
     },
     Preset {
