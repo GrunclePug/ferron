@@ -3,6 +3,7 @@
 use ferron_gpu::{GpuContext, GpuError, block_on, read_rgba8_texture};
 use ferron_photons::gpu_sim::{PhotonPipeline, PhotonSettings, required_limits};
 use ferron_photons::scene::{PhotonScene, PhotonSceneId};
+use ferron_photons::volume::Guides;
 use ferron_photons::volume::presets::PresetId;
 use ferron_photons::volume::tracer::{self, Tracer};
 
@@ -120,6 +121,10 @@ fn light_in_3d_runs_on_a_device_with_only_the_published_limits() {
                 }
             }
         }
+        let mut guides = Guides::new(gpu, SIZE.0, SIZE.1).expect("the device meets the limits");
+        guides
+            .encode(gpu, &mut encoder, &mut tracer)
+            .expect("the size is the same");
         gpu.queue.submit(Some(encoder.finish()));
         tracer.read(gpu).expect("reads the film")
     };

@@ -6,7 +6,8 @@
 
 fn follow(pixel: vec2<u32>, first: ptr<function, u32>) -> Light {
     let size = vec2(f32(settings.width), f32(settings.height));
-    let at = (vec2<f32>(pixel) + random()) / size * 2.0 - 1.0;
+    let within = select(random(), settings.jitter, settings.jittered != 0u);
+    let at = (vec2<f32>(pixel) + within) / size * 2.0 - 1.0;
     let along = normalize(settings.ahead + at.x * settings.right - at.y * settings.up);
     var walk = Walk(
         settings.eye, along, Light(1.0), settings.solids, NOTHING, 0.0, 1.0,

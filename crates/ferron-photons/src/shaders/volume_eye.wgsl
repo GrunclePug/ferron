@@ -202,7 +202,8 @@ fn distant_light(walk: Walk) -> Light {
 
 fn follow(pixel: vec2<u32>, first: ptr<function, u32>) -> Light {
     let size = vec2(f32(settings.width), f32(settings.height));
-    let at = (vec2<f32>(pixel) + random()) / size * 2.0 - 1.0;
+    let within = select(random(), settings.jitter, settings.jittered != 0u);
+    let at = (vec2<f32>(pixel) + within) / size * 2.0 - 1.0;
     let on_plane = settings.ahead + at.x * settings.right - at.y * settings.up;
     let depth = 1.0 / length(on_plane);
     let pixel_size = 4.0 * length(settings.right) * length(settings.up) / (size.x * size.y);

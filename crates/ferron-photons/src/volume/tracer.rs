@@ -29,7 +29,7 @@ const GUIDED: f32 = 0.35;
 /// `struct Settings` in `shaders/volume_scene.wgsl`.
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
-struct SettingsRow {
+pub(super) struct SettingsRow {
     eye: Vec3,
     solids: u32,
     ahead: Vec3,
@@ -69,6 +69,9 @@ struct SettingsRow {
     rough: u32,
     shift: Vec3,
     split: f32,
+    jitter: [f32; 2],
+    jittered: u32,
+    pad: u32,
 }
 
 /// `struct Thing` in `shaders/volume_scene.wgsl`.
@@ -115,7 +118,7 @@ struct LampRow {
 /// `struct Scene` in `shaders/volume_scene.wgsl`.
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
-struct SceneRows {
+pub(super) struct SceneRows {
     things: [ThingRow; super::scene::MOST_THINGS],
     lamps: [LampRow; super::scene::MOST_LAMPS],
     targets: [u32; super::scene::MOST_THINGS],
@@ -135,7 +138,7 @@ struct ShowRow {
 
 // Layouts must match the WGSL structs byte for byte.
 const _: () = {
-    assert!(size_of::<SettingsRow>() == 288);
+    assert!(size_of::<SettingsRow>() == 304);
     assert!(std::mem::offset_of!(SettingsRow, seed) == 112);
     assert!(std::mem::offset_of!(SettingsRow, fog_absorb) == 176);
     assert!(std::mem::offset_of!(SettingsRow, middle) == 256);
@@ -267,6 +270,9 @@ pub struct Tracer {
     height: u32,
     paths: u32,
     passes: u32,
+    /// Passes of the pictures before, see [`Tracer::next_frame`].
+    earlier: u32,
+    jitter: Option<[f32; 2]>,
     next: Step,
     settings: TraceSettings,
     eye: Eye,
@@ -487,6 +493,8 @@ impl Tracer {
             height,
             paths,
             passes: 0,
+            earlier: 0,
+            jitter: None,
             next: Step::Start,
             settings: TraceSettings::default(),
             eye: Eye::looking(Vec3::Z, Vec3::ZERO, 1.0),
@@ -596,7 +604,31 @@ impl Tracer {
     /// Start the picture over.
     pub fn restart(&mut self) {
         self.passes = 0;
+        self.earlier = 0;
         self.next = Step::Start;
+    }
+
+    /// Start the next picture of a film that moves: forget the light, but go on with other random
+    /// numbers and wavelengths. After one more pass, the picture holds the light of that pass
+    /// only, as a denoiser wants it (see [`super::Guides`]).
+    ///
+    /// Call this after changing the scene, the eye or the settings, because those start over from
+    /// the first random numbers. `frame` counts the pictures.
+    pub fn next_frame(&mut self, frame: u32) {
+        self.restart();
+        self.earlier = frame;
+    }
+
+    /// Let all paths from the eye go through the same place in their pixel, from `[0, 0]` at its
+    /// upper left to `[1, 1]`, instead of a random one each. Upscalers want to know that place.
+    /// The picture starts over if this changes anything.
+    ///
+    /// Light that arrives from the lamps still lands anywhere in a pixel.
+    pub fn set_jitter(&mut self, jitter: Option<[f32; 2]>) {
+        if self.jitter != jitter {
+            self.jitter = jitter;
+            self.restart();
+        }
     }
 
     /// Whole passes in the picture so far.
@@ -661,7 +693,7 @@ impl Tracer {
     ) -> Slice {
         // A dispatch can't have more groups than this. Each one follows 64 paths.
         const MOST_GROUPS: u32 = 65_535;
-        let waves = Waves::of_pass(self.passes);
+        let waves = Waves::of_pass(self.number());
         let mut settings = self.settings_row(&waves);
         let plain = matches!(self.settings.method, Method::Plain { .. });
         if self.next == Step::Start {
@@ -745,6 +777,11 @@ impl Tracer {
         }
     }
 
+    /// Number of this pass, with those of the pictures before.
+    fn number(&self) -> u32 {
+        self.earlier.wrapping_add(self.passes)
+    }
+
     fn start_pass(&mut self, gpu: &GpuContext, encoder: &mut wgpu::CommandEncoder, waves: &Waves) {
         if self.passes == 0 {
             let pixels = u64::from(self.width) * u64::from(self.height);
@@ -762,6 +799,14 @@ impl Tracer {
         }
         encoder.clear_buffer(&self.buffers.crowds, 0, None);
         gpu.record_write(encoder, &self.buffers.scene, &[self.scene.rows(waves)]);
+        self.write_tables(gpu, encoder);
+        if self.scene.has_drops {
+            gpu.record_write(encoder, &self.buffers.tables, &drops::tables(waves.lengths));
+        }
+    }
+
+    /// The outlines of the shapes, and what doesn't depend on the scene.
+    fn write_tables(&mut self, gpu: &GpuContext, encoder: &mut wgpu::CommandEncoder) {
         if self.tables_changed {
             if !self.scene.shapes.is_empty() {
                 gpu.record_write_at(encoder, &self.buffers.tables, SHAPES, &self.scene.shapes);
@@ -769,9 +814,36 @@ impl Tracer {
             gpu.record_write_at(encoder, &self.buffers.tables, ROUGH, &rough::REFLECTED);
             self.tables_changed = false;
         }
-        if self.scene.has_drops {
-            gpu.record_write(encoder, &self.buffers.tables, &drops::tables(waves.lengths));
-        }
+    }
+
+    /// Settings and things for one wavelength in nanometres, and the table that belongs to them.
+    pub(super) fn at_wavelength(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        nanometres: f64,
+    ) -> (SettingsRow, SceneRows, &wgpu::Buffer) {
+        self.write_tables(gpu, encoder);
+        let waves = Waves {
+            lengths: [nanometres; 4],
+            to_xyz: [DVec3::ZERO; 4],
+        };
+        (
+            self.settings_row(&waves),
+            self.scene.rows(&waves),
+            &self.buffers.tables,
+        )
+    }
+
+    /// The camera.
+    pub(super) fn eye(&self) -> Eye {
+        self.eye
+    }
+
+    /// The things of the scene in the order of the shader, with their numbers in the scene.
+    pub(super) fn things(&self) -> impl Iterator<Item = (usize, &super::scene::Thing)> {
+        let things = self.scene.things.iter().map(|thing| &thing.source);
+        self.scene.order.iter().copied().zip(things)
     }
 
     /// Record the picture so far into a texture with linear Rec. 709 colours, in the format
@@ -890,7 +962,7 @@ impl Tracer {
             right,
             height: self.height,
             up,
-            pass_number: self.passes,
+            pass_number: self.number(),
             to_x: waves.to_xyz.map(|xyz| xyz.x as f32),
             to_y: waves.to_xyz.map(|xyz| xyz.y as f32),
             to_z: waves.to_xyz.map(|xyz| xyz.z as f32),
@@ -924,8 +996,11 @@ impl Tracer {
             mass: scene.mass,
             middle: scene.middle,
             rough: ROUGH as u32,
-            shift: shift_in(self.passes),
-            split: split_in(self.settings.seed, self.passes),
+            shift: shift_in(self.number()),
+            split: split_in(self.settings.seed, self.number()),
+            jitter: self.jitter.unwrap_or_default(),
+            jittered: u32::from(self.jitter.is_some()),
+            pad: 0,
         }
     }
 }

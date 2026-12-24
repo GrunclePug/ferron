@@ -71,6 +71,10 @@ struct Settings {
     shift: vec3<f32>,
     // Where the choice between the four wavelengths starts in this pass, from 0 to 1.
     split: f32,
+    // Where in its pixel each path from the eye goes through the picture, if they all agree.
+    jitter: vec2<f32>,
+    jittered: u32,
+    pad: u32,
 }
 
 struct Thing {
