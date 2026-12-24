@@ -34,6 +34,8 @@ struct Lattice {
 const CLEAR: u32 = 3u; // Bit 3 + a: there is no wall along axis a in reach.
 const MIXED: u32 = 6u; // Bit 6 + a: more than one material touches that face.
 const BESIDE: u32 = 9u; // One of its faces is a wall.
+const BLENDED: u32 = 10u; // It holds two materials.
+const SOLID: u32 = 11u; // It is a wall.
 const MATERIAL: u32 = 16u;
 
 fn wraps(axis: u32) -> bool {

@@ -11,7 +11,8 @@ fn touch(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     let i = index(id);
     let own = cells[i];
-    var mark = mostly(own) << MATERIAL;
+    var mark = mostly(own) << MATERIAL | u32(own >> 8u != 0u) << BLENDED
+        | u32(is_solid(mostly(own))) << SOLID;
     for (var part = 0u; part < 3u; part++) {
         let around = AROUND[part];
         if around.x == 3u && around.y == 3u {
