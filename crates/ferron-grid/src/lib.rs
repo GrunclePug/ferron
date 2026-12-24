@@ -1,4 +1,5 @@
-//! Finds which particles are near each other, in 2D and 3D on the GPU.
+//! Finds which particles are near each other, in 2D and 3D on the GPU. The module [`surface`]
+//! finds the surface around all of them.
 //!
 //! A [`Grid`] divides a box into cells at least as wide as the distance over which particles
 //! affect each other, and sorts the particles by cell. Everything near a particle is then in its
@@ -46,6 +47,7 @@
 
 mod grid;
 mod layout;
+pub mod surface;
 
 pub use ferron_core::{D2, D3, Dim};
 
