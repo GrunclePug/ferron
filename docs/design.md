@@ -718,7 +718,7 @@ Each stage is finished, tested, benchmarked and usable in the studio before the 
 
 ### Foundation
 
-1. **Reference images.** `make test` renders every existing scene on lavapipe and compares it with a stored image. At most 1% of pixels may differ by more than 24 of 255 in any channel, and the average difference must stay under 1, because CI has another Mesa version. `make golden` rewrites the images.
+1. **Reference images.** `make test` renders every existing scene on lavapipe and compares it with a stored image. At most 1% of pixels may differ by more than 24 of 255 in any channel, and the average difference must stay under 1, because CI has another Mesa version. A picture made of random paths of light may have other grain there, and matches when the averages of its blocks of 20 pixels do. `make golden` rewrites the images.
 2. **Split the crates.**
    * The old `ferron-core` becomes `ferron-gpu` and `ferron-view`. Library crates get typed errors, `GpuContext::from_wgpu`, published limits, and settings recorded in the encoder.
    * The solar system and planet images move to `ferron-space`. Today `PhotonScene` and `SolarSystem` depend on each other, and the pipeline asks which scene it is drawing. Afterwards the pipeline takes a plain description of a frame, and every place that asked becomes a field: the kind of physics with its spin, strength and dispersion, the view, emitters, surfaces, black hole, brightness, step size and splat spacing. The photon budget follows from these.
