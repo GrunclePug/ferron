@@ -145,3 +145,49 @@ fn forces_on_solids_match_the_liquid() {
         assert!(off < 2e-3, "axis {axis}: {off}");
     }
 }
+
+/// Throw a drop at walls. It would go five times as far in a step as particles are apart.
+/// Returns how far the furthest one got into the walls, in distances between particles.
+fn thrown<D: Dim>(velocity: [f32; 3]) -> f64 {
+    let spacing = 0.02;
+    let corner = D::vec(|_| 0.0);
+    let size = D::vec(|_| 0.4);
+    let mut settings = LiquidSettings::<D>::new(corner, size, spacing, vec![PLAIN]);
+    settings.time_step = settings.good_time_step(1.0);
+    let mut fill = Fill::<D>::default();
+    fill.ball(spacing, size * 0.5, 0.08, 0);
+    fill.moving(0, D::vec(|axis| velocity[axis]));
+    let mut run = Run::new(settings, &fill, &[Solid::tank(corner, size, spacing)]);
+    let mut furthest = f64::MIN;
+    for _ in 0..30 {
+        run.step(3);
+        for p in run.state() {
+            for x in &p.position[..D::AXES] {
+                furthest = furthest.max(-x).max(x - 0.4);
+            }
+        }
+    }
+    let furthest = furthest / f64::from(spacing);
+    println!(
+        "{}D, thrown with {velocity:?}: {furthest:.2} particles into the wall",
+        D::AXES
+    );
+    furthest
+}
+
+#[test]
+fn nothing_gets_through_a_wall() {
+    // At a wall, along an edge and into a corner.
+    for velocity in [
+        [12.0, 0.0, 0.0],
+        [0.0, 12.0, 0.0],
+        [8.0, -9.0, 0.5],
+        [3.0, 9.0, 1.0],
+        [9.0, 8.0, 7.0],
+        [-9.0, 2.0, 9.0],
+    ] {
+        for furthest in [thrown::<D2>(velocity), thrown::<D3>(velocity)] {
+            assert!(furthest < 0.5, "{furthest}");
+        }
+    }
+}

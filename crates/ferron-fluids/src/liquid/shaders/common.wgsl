@@ -71,6 +71,9 @@ struct Control {
 
 const PARKED: u32 = 255u;
 
+// How far a particle can move in a step, in distances between particles.
+const FURTHEST: f32 = 1.2;
+
 @group(0) @binding(0) var<uniform> grid: GridParams;
 @group(0) @binding(1) var<uniform> liquid: Settings;
 

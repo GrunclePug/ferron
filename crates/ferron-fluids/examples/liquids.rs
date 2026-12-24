@@ -56,7 +56,7 @@ fn dam<D: Dim>(gpu: &GpuContext, count: u32, water: Substance, name: &str) {
     let size = D::vec(|_| 1.0);
     let mut settings = LiquidSettings::<D>::new(corner, size, spacing, vec![water]);
     if water.tension == 0.0 {
-        settings.time_step *= 2.0;
+        settings.time_step *= 1.5;
     }
     let time_step = settings.time_step;
     let mut fill = Fill::<D>::default();

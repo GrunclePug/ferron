@@ -293,8 +293,10 @@ impl<D: Dim> LiquidSettings<D> {
     }
 
     /// Seconds in which nothing at `speed` moves further than 0.4 of the distance between
-    /// particles, and in which surface tension doesn't tear at them. Twice the first of these is
-    /// as good for waves and splashes, but eddies die sooner.
+    /// particles, and in which surface tension doesn't tear at them. One and a half times the
+    /// first of these is as good for waves and splashes, but eddies die sooner. Twice that is too
+    /// much for deep, closed tanks, which start to boil. Whatever would go further than 1.2 of the
+    /// distance in a step is slowed down, or it could jump through a wall.
     pub fn good_time_step(&self, speed: f32) -> f32 {
         let mut step = 0.4 * self.spacing / speed.max(1e-6);
         for liquid in &self.liquids {
