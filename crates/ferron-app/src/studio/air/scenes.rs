@@ -138,7 +138,7 @@ fn deep(target: Vec3, distance: f32, azimuth: f32, elevation: f32) -> View {
 /// no lines show those, so the camera is close enough not to see the upper ones.
 pub fn view(scene: usize, quick: bool) -> View {
     if SCENES[scene].slug == "smoke-3d" && !quick {
-        return deep(Vec3::new(0.8, 1.12, 0.8), 3.7, 0.5, 0.25);
+        return deep(Vec3::new(0.8, 1.02, 0.8), 3.6, 0.5, 0.25);
     }
     (PRESETS[scene].view)()
 }
