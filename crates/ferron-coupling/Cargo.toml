@@ -11,13 +11,15 @@ repository.workspace = true
 workspace = true
 
 [features]
-default = ["air", "cloth", "dim2", "dim3", "liquids", "materials"]
+default = ["air", "cloth", "dim2", "dim3", "light", "liquids", "materials"]
 dim2 = ["ferron-bodies/dim2"]
 dim3 = ["ferron-bodies/dim3"]
 # Bodies that fly in the air and push it around.
 air = ["dep:ferron-core", "dep:ferron-fluids", "dep:ferron-gpu", "dep:wgpu"]
 # Cloth in the wind, in 2D and 3D.
 cloth = ["dep:bytemuck", "dep:ferron-core", "dep:ferron-fluids", "dep:ferron-gpu", "dep:ferron-particles", "dep:wgpu"]
+# Hot smoke that gives off light, in 3D.
+light = ["dep:ferron-core", "dep:ferron-fluids", "dep:ferron-photons"]
 # Bodies that float in liquids.
 liquids = ["dep:ferron-core", "dep:ferron-fluids", "dep:ferron-gpu", "dep:wgpu"]
 # Bodies in sand, snow, mud and other matter.
@@ -31,6 +33,7 @@ ferron-fluids = { workspace = true, optional = true }
 ferron-gpu = { workspace = true, optional = true }
 ferron-materials = { workspace = true, optional = true }
 ferron-particles = { workspace = true, optional = true }
+ferron-photons = { workspace = true, optional = true }
 libm.workspace = true
 thiserror.workspace = true
 wgpu = { workspace = true, optional = true }

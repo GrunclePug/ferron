@@ -78,6 +78,9 @@ pub struct Gas {
     /// How bright a black body at 1800 K is, about the temperature of a candle, in the units of
     /// [`Lamp::radiance`]. Hotter and colder gas follows from Planck's law.
     pub brightness: f32,
+    /// The cells say how much smoke there is for each kilogram of air instead of each cubic metre,
+    /// where 1 is the same for the usual air. Hot air is thin, so there is less smoke in it.
+    pub by_mass: bool,
 }
 
 /// Fine dust or drops that scatter light.

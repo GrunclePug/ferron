@@ -98,6 +98,7 @@ struct Thing {
     // Part scattered for each metre inside.
     scatter: f32,
     lean: f32,
+    // For gas, 1 if there is less smoke in hot gas, because it is thin.
     roughness: f32,
     // Size of the squares.
     squares: f32,
@@ -501,6 +502,8 @@ struct Cells {
     next: vec3<f32>,
     apart: vec3<f32>,
     count: vec3<i32>,
+    // 1 if there is less smoke in hot gas, because it is thin, with less smoke in the same room.
+    thin: f32,
 }
 
 const MOST_CELLS: u32 = 800u;
@@ -519,12 +522,14 @@ fn enter_cells(gas: u32, place: vec3<f32>, along: vec3<f32>) -> Cells {
         (cell + step(vec3(0.0), safe) - start) / safe,
         abs(1.0 / safe),
         vec3<i32>(count),
+        thing.roughness,
     );
 }
 
 fn gas_in(cells: Cells) -> vec2<f32> {
     let c = clamp(cells.cell, vec3(0), cells.count - 1);
-    return max(gas_cells[c.x + cells.count.x * (c.y + cells.count.y * c.z)].xy, vec2(0.0));
+    let gas = max(gas_cells[c.x + cells.count.x * (c.y + cells.count.y * c.z)].xy, vec2(0.0));
+    return vec2(gas.x / (1.0 + cells.thin * gas.y), gas.y);
 }
 
 fn next_cell(cells: ptr<function, Cells>) {

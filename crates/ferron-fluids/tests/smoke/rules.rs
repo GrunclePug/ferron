@@ -176,3 +176,51 @@ fn more_rounds_never_hurt() {
         assert!(leaks[0] < 0.05 && leaks[1] < 1e-3 && leaks[2] < 1e-6 && leaks[3] < 1e-6);
     }
 }
+
+/// How warm something is after a time, as a multiple of the usual temperature, if it cools by
+/// `rate * (warm^4 - 1)`: many small steps of Runge and Kutta.
+fn cooled(mut warm: f64, rate: f64, time: f64) -> f64 {
+    const STEPS: u32 = 200_000;
+    let step = time / f64::from(STEPS);
+    let slope = |warm: f64| -rate * (warm * warm * warm * warm - 1.0);
+    for _ in 0..STEPS {
+        let a = slope(warm);
+        let b = slope(warm + 0.5 * step * a);
+        let c = slope(warm + 0.5 * step * b);
+        let d = slope(warm + step * c);
+        warm += step / 6.0 * (a + 2.0 * b + 2.0 * c + d);
+    }
+    warm
+}
+
+/// However hot it is. A single step is only off by about the part of the usual temperature that
+/// comes back from the usual air meanwhile.
+#[test]
+fn hot_smoke_cools_with_the_fourth_power() {
+    let gpu = gpu();
+    for (smoky, heat, rate, steps) in [
+        (0.0_f32, 6.0_f32, 0.02_f32, 10),
+        (0.0, 0.01, 0.05, 40),
+        (0.5, 5.0, 0.2, 1),
+        (0.5, 5.0, 0.2, 50),
+        (2.0, 0.3, 0.05, 10),
+    ] {
+        let time = 0.5;
+        let mut settings = SmokeSettings::<D2>::new([4, 4], 1.0, time / steps as f32);
+        // Some of it from the air itself, and the rest from the smoke.
+        settings.smoke_glow = if smoky > 0.0 {
+            0.75 * rate / smoky
+        } else {
+            1.0
+        };
+        settings.glow = if smoky > 0.0 { 0.25 * rate } else { rate };
+        let still = |_| (D2::vec(|_| 0.0), [smoky, heat, 0.0]);
+        let mut smoke = Smoke::new(&gpu, settings, 0, still).expect("the settings are fine");
+        run(&gpu, &mut smoke, steps);
+        let after = smoke.read_stuff(&gpu).expect("the device works")[5][1];
+        let exact = cooled(1.0 + f64::from(heat), rate.into(), time.into()) - 1.0;
+        let off = f64::from(after) / exact - 1.0;
+        println!("{heat} with {steps} steps: {after:.5}, exactly {exact:.5}, off by {off:.1e}");
+        assert!(off.abs() < f64::from(rate) * f64::from(time) / f64::from(steps) + 1e-3);
+    }
+}
