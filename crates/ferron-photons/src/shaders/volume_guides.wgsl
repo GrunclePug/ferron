@@ -220,5 +220,6 @@ fn guides(@builtin(global_invocation_id) id: vec3<u32>) {
     textureStore(diffuse_out, pixel, vec4(found.diffuse, 1.0));
     textureStore(specular_out, pixel, vec4(found.specular, 1.0));
     textureStore(normal_out, pixel, vec4(found.normal, found.roughness));
-    textureStore(motion_out, pixel, vec4(motion, depth, 1.0));
+    let deeper = select(0.0, seen.z - depth, seen.z > 0.0 && depth < FAR);
+    textureStore(motion_out, pixel, vec4(motion, depth, deeper));
 }

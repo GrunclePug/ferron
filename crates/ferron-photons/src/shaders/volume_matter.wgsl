@@ -748,9 +748,10 @@ fn stars(along: vec3<f32>) -> Light {
 
 // How much to count what the fog along a straight piece of a path adds, or 0 to skip it. Thin fog
 // adds little light, so some of the pieces are enough, and those count more. The 64 paths that a
-// graphics card follows side by side decide together, because it waits for the slowest.
+// graphics card follows side by side decide together, because it waits for the slowest. If a picture has
+// a single pass, that would show, so there none are skipped.
 fn weight_in_fog(medium: Medium, reach: f32, step: u32) -> f32 {
-    if medium.gas != NOTHING {
+    if medium.gas != NOTHING || settings.jittered != 0u {
         return 1.0;
     }
     let chance = clamp(8.0 * (1.0 - exp(-medium.scatter * reach)), 0.1, 1.0);

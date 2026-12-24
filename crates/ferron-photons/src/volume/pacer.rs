@@ -49,6 +49,11 @@ impl Pacer {
         slice
     }
 
+    /// Wait for the piece that was just submitted, and return how long it took.
+    pub(super) fn wait(&mut self, gpu: &GpuContext) -> Result<f64, GpuError> {
+        self.pace.wait(gpu)
+    }
+
     /// Follow light for one whole pass, and wait for each piece. Returns the time that they took
     /// together, in milliseconds.
     ///

@@ -3,12 +3,13 @@
 use bytemuck::{Pod, Zeroable};
 use ferron_gpu::{CountingSort, GpuContext, GpuError, RANDOM};
 use ferron_view::agx::AgxPresentPass;
-use ferron_view::spectrum::{LAMBDA_MAX_NM, LAMBDA_MIN_NM, cie_1931_xyz};
 use glam::{DVec3, Vec3};
 
+use super::live::LiveFilm;
 use super::scene::{Eye, Gas, Haze, Lamp, Matter, Scene, SceneError, Sky, Toward};
 use super::shape::{Piece, Shape};
-use super::spectrum::{Spectrum, develop, planck_parts};
+use super::spectrum::{Spectrum, develop};
+use super::waves::{Balance, Waves};
 use super::{drops, rough};
 
 /// Most rows that the shapes of a scene take: one for each plane of a [`Shape::Cut`] and each
@@ -25,6 +26,11 @@ const SHAPES: usize = ROUGH + rough::ROWS * rough::ROWS;
 pub const SMOOTH: f32 = 0.06;
 /// Metal below this roughness makes patterns that are sharp enough to aim at it.
 const GUIDED: f32 = 0.35;
+
+/// Radius of the spot in which paths meet if a picture has a single pass, in pixels, and at least as
+/// a part of the radius that the settings say.
+const SPOT: f32 = 0.5;
+const SMALLEST_SPOT: f32 = 0.1;
 
 /// `struct Settings` in `shaders/volume_scene.wgsl`.
 #[repr(C)]
@@ -72,6 +78,21 @@ pub(super) struct SettingsRow {
     jitter: [f32; 2],
     jittered: u32,
     aim_gas: u32,
+    stray: f32,
+    pad: [u32; 3],
+}
+
+impl SettingsRow {
+    /// The same for a film with more or fewer pixels.
+    pub(super) fn with_size(self, [width, height]: [u32; 2], jitter: Option<[f32; 2]>) -> Self {
+        Self {
+            width,
+            height,
+            jitter: jitter.unwrap_or_default(),
+            jittered: u32::from(jitter.is_some()),
+            ..self
+        }
+    }
 }
 
 /// `struct Thing` in `shaders/volume_scene.wgsl`.
@@ -133,12 +154,17 @@ struct ShowRow {
     passes: f32,
     paths: f32,
     chosen: u32,
-    pad: [u32; 3],
+    /// Part of the film in a clear picture.
+    share: f32,
+    pad: [u32; 2],
+    /// X, Y and Z of white light.
+    white: Vec3,
+    pad_white: u32,
 }
 
 // Layouts must match the WGSL structs byte for byte.
 const _: () = {
-    assert!(size_of::<SettingsRow>() == 304);
+    assert!(size_of::<SettingsRow>() == 320);
     assert!(std::mem::offset_of!(SettingsRow, seed) == 112);
     assert!(std::mem::offset_of!(SettingsRow, fog_absorb) == 176);
     assert!(std::mem::offset_of!(SettingsRow, middle) == 256);
@@ -146,7 +172,8 @@ const _: () = {
     assert!(std::mem::offset_of!(ThingRow, colour) == 64);
     assert!(size_of::<LampRow>() == 64);
     assert!(size_of::<SceneRows>() == 48 * 160 + 16 * 64 + 48 * 4);
-    assert!(size_of::<ShowRow>() == 80);
+    assert!(size_of::<ShowRow>() == 96);
+    assert!(std::mem::offset_of!(ShowRow, white) == 80);
 };
 
 /// How paths of light are made.
@@ -222,6 +249,15 @@ pub struct Look {
     pub chosen: Option<usize>,
 }
 
+impl Look {
+    /// The light that looks white.
+    pub fn white(&self) -> Spectrum {
+        self.white.map_or(Spectrum([1.0; 32]), |kelvin| {
+            Spectrum::glow(f64::from(kelvin))
+        })
+    }
+}
+
 impl Default for Look {
     fn default() -> Self {
         Self {
@@ -273,6 +309,8 @@ pub struct Tracer {
     /// Passes of the pictures before, see [`Tracer::next_frame`].
     earlier: u32,
     jitter: Option<[f32; 2]>,
+    /// Makes each pass show the right colours in the light that is white in this.
+    balance: Option<Balance>,
     next: Step,
     settings: TraceSettings,
     eye: Eye,
@@ -530,6 +568,7 @@ impl Tracer {
             passes: 0,
             earlier: 0,
             jitter: None,
+            balance: None,
             next: Step::Start,
             settings: TraceSettings::default(),
             eye: Eye::looking(Vec3::Z, Vec3::ZERO, 1.0),
@@ -654,6 +693,25 @@ impl Tracer {
         self.earlier = frame;
     }
 
+    /// Make each pass show the right colours in light that is this white, or only all of them
+    /// together. The picture starts over.
+    pub(super) fn set_white(&mut self, white: Option<Spectrum>) {
+        self.balance = white.map(Balance::new);
+        self.restart();
+    }
+
+    /// The wavelengths of this pass.
+    fn waves(&self) -> Waves {
+        let number = self.number();
+        match &self.balance {
+            None => Waves::of_pass(number),
+            Some(balance) => {
+                let lamps = self.scene.lamps.iter().map(|lamp| &lamp.glow);
+                Waves::balanced(number, balance, lamps)
+            }
+        }
+    }
+
     /// Let all paths from the eye go through the same place in their pixel, from `[0, 0]` at its
     /// upper left to `[1, 1]`, instead of a random one each. Upscalers want to know that place.
     /// The picture starts over if this changes anything.
@@ -664,6 +722,16 @@ impl Tracer {
             self.jitter = jitter;
             self.restart();
         }
+    }
+
+    pub(super) fn jitter(&self) -> Option<[f32; 2]> {
+        self.jitter
+    }
+
+    /// The film, and the light that came from the lamps to each pixel: X, Y and Z in two words
+    /// each, the lower one first, with 16 bits behind the point.
+    pub(super) fn films(&self) -> [&wgpu::Buffer; 2] {
+        [&self.buffers.film, &self.buffers.splats]
     }
 
     /// Whole passes in the picture so far.
@@ -728,7 +796,7 @@ impl Tracer {
     ) -> Slice {
         // A dispatch can't have more groups than this. Each one follows 64 paths.
         const MOST_GROUPS: u32 = 65_535;
-        let waves = Waves::of_pass(self.number());
+        let waves = self.waves();
         let mut settings = self.settings_row(&waves);
         let plain = matches!(self.settings.method, Method::Plain { .. });
         if self.next == Step::Start {
@@ -887,10 +955,7 @@ impl Tracer {
         nanometres: f64,
     ) -> (SettingsRow, SceneRows, &wgpu::Buffer) {
         self.write_tables(gpu, encoder);
-        let waves = Waves {
-            lengths: [nanometres; 4],
-            to_xyz: [DVec3::ZERO; 4],
-        };
+        let waves = Waves::only(nanometres);
         (
             self.settings_row(&waves),
             self.scene.rows(&waves),
@@ -909,6 +974,27 @@ impl Tracer {
         self.scene.order.iter().copied().zip(things)
     }
 
+    fn show_row(&self, look: &Look) -> ShowRow {
+        let white = look.white().xyz();
+        let to_rgb = develop(white).transpose();
+        let row = |row: DVec3| row.as_vec3().extend(0.0).to_array();
+        let chosen = look
+            .chosen
+            .and_then(|chosen| self.scene.order.iter().position(|index| *index == chosen))
+            .map_or(0, |place| place as u32 + 1);
+        ShowRow {
+            to_rgb: [row(to_rgb.x_axis), row(to_rgb.y_axis), row(to_rgb.z_axis)],
+            size: [self.width as f32, self.height as f32],
+            passes: self.passes as f32,
+            paths: self.paths as f32,
+            chosen,
+            share: 0.0,
+            pad: [0; 2],
+            white: white.as_vec3(),
+            pad_white: 0,
+        }
+    }
+
     /// Record the picture so far into a texture with linear Rec. 709 colours, in the format
     /// `Rgba16Float` ([`Developer`] makes one and shows it). [`Look::exposure`] isn't applied yet.
     pub fn encode_picture(
@@ -918,43 +1004,8 @@ impl Tracer {
         target: &wgpu::TextureView,
         look: &Look,
     ) {
-        let white = look.white.map_or(Spectrum([1.0; 32]), |kelvin| {
-            Spectrum::glow(f64::from(kelvin))
-        });
-        let to_rgb = develop(white.xyz()).transpose();
-        let row = |row: DVec3| row.as_vec3().extend(0.0).to_array();
-        let chosen = look
-            .chosen
-            .and_then(|chosen| self.scene.order.iter().position(|index| *index == chosen))
-            .map_or(0, |place| place as u32 + 1);
-        gpu.record_write(
-            encoder,
-            &self.show.settings,
-            &[ShowRow {
-                to_rgb: [row(to_rgb.x_axis), row(to_rgb.y_axis), row(to_rgb.z_axis)],
-                size: [self.width as f32, self.height as f32],
-                passes: self.passes as f32,
-                paths: self.paths as f32,
-                chosen,
-                pad: [0; 3],
-            }],
-        );
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("volume-show"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: target,
-                resolve_target: None,
-                depth_slice: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            ..Default::default()
-        });
-        pass.set_pipeline(&self.show.pipeline);
-        pass.set_bind_group(0, &self.show.group, &[]);
-        pass.draw(0..3, 0..1);
+        gpu.record_write(encoder, &self.show.settings, &[self.show_row(look)]);
+        draw_show(encoder, &self.show.pipeline, &self.show.group, target);
     }
 
     /// Wait for the film and read it: mean X, Y and Z of each pixel, row by row from the top.
@@ -1017,6 +1068,7 @@ impl Tracer {
             ),
         };
         let solids = scene.solids_at(self.eye.place.as_dvec3());
+        let [radius, stray] = self.spot();
         SettingsRow {
             eye: self.eye.place,
             solids,
@@ -1037,7 +1089,7 @@ impl Tracer {
             slots: SLOTS,
             cells: CELLS,
             farthest: scene.farthest.max(scene.middle.distance(self.eye.place)),
-            radius: self.radius_in(self.passes),
+            radius,
             aim_lamp,
             aim_eye,
             connect,
@@ -1054,8 +1106,8 @@ impl Tracer {
                 Sky::Stars(_) => 2,
             },
             drops: 0,
-            sky_low: waves.of(&scene.sky_low),
-            sky_high: waves.of(&scene.sky_high),
+            sky_low: waves.light(&scene.sky_low),
+            sky_high: waves.light(&scene.sky_high),
             mass: scene.mass,
             middle: scene.middle,
             rough: ROUGH as u32,
@@ -1068,7 +1120,28 @@ impl Tracer {
                 _ if bent => 0,
                 _ => scene.glowing().map_or(0, |(thing, _)| thing + 1),
             },
+            stray,
+            pad: [0; 3],
         }
+    }
+
+    /// The radius of the spot in which paths meet in the next pass, and how far from the end of a
+    /// path from the eye it may be.
+    ///
+    /// In a film, the spot is where the path ends and has the whole radius. A path from a lamp then
+    /// lights a disc of many pixels, and over many passes the discs add up to a smooth picture. In
+    /// a single pass, a program that takes noise away would think that the discs belong to the
+    /// scene. There, the spot is as large as a pixel, and somewhere else within the radius for each.
+    fn spot(&self) -> [f32; 2] {
+        let whole = self.radius_in(self.passes);
+        if self.balance.is_none() {
+            return [whole, 0.0];
+        }
+        let [_, up] = self.eye.edges(1.0);
+        let far = self.scene.middle.distance(self.eye.place);
+        let pixel = 2.0 * far * up.length() / self.height as f32;
+        let spot = (SPOT * pixel).clamp(SMALLEST_SPOT * whole, whole);
+        [spot, whole]
     }
 }
 
@@ -1094,75 +1167,6 @@ fn lean(haze: Haze) -> f32 {
         Toward::Drops => 2.0,
     }
 }
-
-/// The four wavelengths of a pass.
-///
-/// All paths of a pass share them (hero wavelengths, Wilkie et al. 2014), so paths from lamps
-/// and from the eye can always be joined. A path keeps all four until glass spreads them, and
-/// then goes on with one. The passes fill the spectrum evenly, by the sequence of van der Corput,
-/// so colours settle much faster than with random wavelengths.
-struct Waves {
-    lengths: [f64; 4],
-    to_xyz: [DVec3; 4],
-}
-
-impl Waves {
-    fn of_pass(pass: u32) -> Self {
-        // Within the first quarter, then the same place in the other three.
-        let offset = f64::from(pass.reverse_bits()) / 4_294_967_296.0;
-        let offset = (offset + 0.62).fract();
-        let sums = &*SUMS;
-        let lengths = std::array::from_fn(|i| {
-            let wanted = (i as f64 + offset) / 4.0;
-            let next = sums
-                .partition_point(|(sum, _)| *sum <= wanted)
-                .clamp(1, sums.len() - 1);
-            let (from, to) = (sums[next - 1], sums[next]);
-            from.1 + (to.1 - from.1) * (wanted - from.0) / (to.0 - from.0)
-        });
-        let to_xyz = lengths.map(|length| {
-            let place = (length - LAMBDA_MIN_NM).max(0.0) as usize;
-            let next = (place + 1).min(sums.len() - 1).max(1);
-            let density = sums[next].0 - sums[next - 1].0;
-            DVec3::from_array(cie_1931_xyz(length)) / (4.0 * density * *BRIGHTNESS)
-        });
-        Self { lengths, to_xyz }
-    }
-
-    fn of(&self, spectrum: &Spectrum) -> [f32; 4] {
-        self.lengths.map(|length| spectrum.at(length) as f32)
-    }
-}
-
-/// Sum of the sensitivity of the eye over the wavelengths, so that light with equal strength
-/// everywhere gets a brightness of one.
-static BRIGHTNESS: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| {
-    let steps = (LAMBDA_MAX_NM - LAMBDA_MIN_NM) as usize;
-    (0..steps)
-        .map(|step| cie_1931_xyz(LAMBDA_MIN_NM + step as f64 + 0.5)[1])
-        .sum()
-});
-
-/// Part of the paths up to each nanometre. Wavelengths that the eye sees well come more often.
-static SUMS: std::sync::LazyLock<Vec<(f64, f64)>> = std::sync::LazyLock::new(|| {
-    let steps = (LAMBDA_MAX_NM - LAMBDA_MIN_NM) as usize;
-    let weights: Vec<f64> = (0..steps)
-        .map(|step| {
-            cie_1931_xyz(LAMBDA_MIN_NM + step as f64 + 0.5)
-                .iter()
-                .sum::<f64>()
-                + 0.05
-        })
-        .collect();
-    let total: f64 = weights.iter().sum();
-    let mut sum = 0.0;
-    let mut sums = vec![(0.0, LAMBDA_MIN_NM)];
-    for (step, weight) in weights.iter().enumerate() {
-        sum += weight / total;
-        sums.push((sum, LAMBDA_MIN_NM + step as f64 + 1.0));
-    }
-    sums
-});
 
 /// A scene in the order of the shader, with its spectra.
 struct Prepared {
@@ -1362,24 +1366,30 @@ impl Prepared {
         for (row, thing) in rows.things.iter_mut().zip(&self.things) {
             *row = thing.row;
             if let Matter::Gas(gas) = thing.source.matter {
-                let parts = waves.lengths.map(planck_parts);
+                let parts = waves.glow();
                 row.colour = parts.map(|[light, _]| gas.brightness * light as f32);
                 row.other = parts.map(|[_, kelvin]| kelvin as f32);
                 row.absorb = [gas.thickness * (1.0 - gas.white); 4];
                 row.index = [1.0; 4];
                 continue;
             }
-            row.colour = waves.of(&thing.colour);
-            row.other = waves.of(&thing.other);
-            row.absorb = waves.of(&thing.absorb);
+            [row.colour, row.other] = if matches!(thing.source.matter, Matter::Metal { .. }) {
+                waves.metal([&thing.colour, &thing.other])
+            } else {
+                [&thing.colour, &thing.other].map(|part| waves.part(part))
+            };
+            row.absorb = waves.absorbed(&thing.absorb);
             row.index = match thing.glass {
-                Some(glass) => waves.lengths.map(|length| glass.index(length) as f32),
+                Some(glass) => {
+                    let flat = matches!(thing.source.shape, Shape::Cut(_));
+                    waves.bent(|length| glass.index(length), flat)
+                }
                 None => [1.0; 4],
             };
         }
         for (row, lamp) in rows.lamps.iter_mut().zip(&self.lamps) {
             *row = lamp.row;
-            row.glow = waves.of(&lamp.glow);
+            row.glow = waves.light(&lamp.glow);
         }
         rows.targets[..self.targets.len()].copy_from_slice(&self.targets);
         rows
@@ -1538,44 +1548,76 @@ fn prepare_thing(thing: &super::scene::Thing, shapes: &mut Vec<[f32; 4]>) -> Pre
     prepared
 }
 
+/// Fills the target with `entry` of `shaders/volume_show.wgsl`.
+fn show_pipeline(gpu: &GpuContext, entry: &str) -> wgpu::RenderPipeline {
+    let source = include_str!("../shaders/volume_show.wgsl");
+    let shader = gpu
+        .device
+        .create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("volume_show.wgsl"),
+            source: wgpu::ShaderSource::Wgsl(source.into()),
+        });
+    gpu.device
+        .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("volume-show"),
+            layout: None,
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("corner"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some(entry),
+                compilation_options: Default::default(),
+                targets: &[Some(FILM_FORMAT.into())],
+            }),
+            multiview_mask: None,
+            cache: None,
+        })
+}
+
+fn draw_show(
+    encoder: &mut wgpu::CommandEncoder,
+    pipeline: &wgpu::RenderPipeline,
+    group: &wgpu::BindGroup,
+    target: &wgpu::TextureView,
+) {
+    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("volume-show"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: target,
+            resolve_target: None,
+            depth_slice: None,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                store: wgpu::StoreOp::Store,
+            },
+        })],
+        ..Default::default()
+    });
+    pass.set_pipeline(pipeline);
+    pass.set_bind_group(0, group, &[]);
+    pass.draw(0..3, 0..1);
+}
+
+fn show_settings(gpu: &GpuContext) -> wgpu::Buffer {
+    gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("volume-show-settings"),
+        size: size_of::<ShowRow>() as u64,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
 impl Show {
     fn new(gpu: &GpuContext, buffers: &Buffers) -> Self {
-        let source = include_str!("../shaders/volume_show.wgsl");
-        let shader = gpu
-            .device
-            .create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("volume_show.wgsl"),
-                source: wgpu::ShaderSource::Wgsl(source.into()),
-            });
-        let pipeline = gpu
-            .device
-            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("volume-show"),
-                layout: None,
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("corner"),
-                    compilation_options: Default::default(),
-                    buffers: &[],
-                },
-                primitive: Default::default(),
-                depth_stencil: None,
-                multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some("picture"),
-                    compilation_options: Default::default(),
-                    targets: &[Some(FILM_FORMAT.into())],
-                }),
-                multiview_mask: None,
-                cache: None,
-            });
-        let settings = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("volume-show-settings"),
-            size: size_of::<ShowRow>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let pipeline = show_pipeline(gpu, "picture");
+        let settings = show_settings(gpu);
         let group = Self::group(gpu, &pipeline, &settings, buffers);
         Self {
             pipeline,
@@ -1624,6 +1666,19 @@ pub struct Developer {
     tones: AgxPresentPass,
     size: [u32; 2],
     picture: Option<(wgpu::TextureView, wgpu::BindGroup)>,
+    /// To show clear pictures, once there are any.
+    clear: Option<(wgpu::RenderPipeline, wgpu::Buffer)>,
+}
+
+/// A picture that a denoiser made.
+#[derive(Clone, Copy)]
+pub struct Clear<'a> {
+    /// The picture, with colours like those of [`LiveFilm::light`]. It may have any size.
+    pub picture: &'a wgpu::TextureView,
+    /// The pictures that it comes from.
+    pub live: &'a LiveFilm,
+    /// A film of the same view, and how much of it is mixed in, from 0 to 1.
+    pub film: Option<(&'a Tracer, f32)>,
 }
 
 impl Developer {
@@ -1633,6 +1688,7 @@ impl Developer {
             tones: AgxPresentPass::new(gpu, format),
             size: [0; 2],
             picture: None,
+            clear: None,
         }
     }
 
@@ -1647,60 +1703,87 @@ impl Developer {
         target: &wgpu::TextureView,
         size: [u32; 2],
     ) {
+        let (view, group) = self.picture(gpu, size);
+        if tracer.is_whole() && tracer.passes() > 0 {
+            tracer.encode_picture(gpu, encoder, &view, look);
+        }
+        self.tones
+            .encode(gpu, encoder, &group, target, look.exposure, None);
+    }
+
+    /// Record a clear picture into `target`, which is `size` pixels large.
+    pub fn encode_clear(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        clear: &Clear<'_>,
+        look: &Look,
+        target: &wgpu::TextureView,
+        size: [u32; 2],
+    ) {
+        let (view, group) = self.picture(gpu, size);
+        let (pipeline, settings) = self
+            .clear
+            .get_or_insert_with(|| (show_pipeline(gpu, "clear_picture"), show_settings(gpu)));
+        let (tracer, share) = clear.film.unwrap_or((clear.live.film(), 0.0));
+        let row = ShowRow {
+            share,
+            ..tracer.show_row(look)
+        };
+        gpu.record_write(encoder, settings, &[row]);
+        let light = clear.live.light().create_view(&Default::default());
+        let [film, splats] = tracer.films().map(wgpu::Buffer::as_entire_binding);
+        let entries: Vec<_> = (0..)
+            .zip([
+                settings.as_entire_binding(),
+                film,
+                splats,
+                wgpu::BindingResource::TextureView(clear.picture),
+                wgpu::BindingResource::TextureView(&light),
+            ])
+            .map(|(binding, resource)| wgpu::BindGroupEntry { binding, resource })
+            .collect();
+        let shown = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("volume-clear"),
+            layout: &pipeline.get_bind_group_layout(0),
+            entries: &entries,
+        });
+        draw_show(encoder, pipeline, &shown, &view);
+        self.tones
+            .encode(gpu, encoder, &group, target, look.exposure, None);
+    }
+
+    /// The picture before the tones of the screen.
+    fn picture(
+        &mut self,
+        gpu: &GpuContext,
+        size: [u32; 2],
+    ) -> (wgpu::TextureView, wgpu::BindGroup) {
         if self.size != size {
             self.picture = None;
             self.size = size;
         }
-        let (view, group) = self.picture.get_or_insert_with(|| {
-            let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("volume-picture"),
-                size: wgpu::Extent3d {
-                    width: size[0].max(1),
-                    height: size[1].max(1),
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: FILM_FORMAT,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                    | wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            });
-            let view = texture.create_view(&Default::default());
-            let group = self.tones.create_bind_group(gpu, &view);
-            (view, group)
-        });
-        if tracer.is_whole() && tracer.passes() > 0 {
-            tracer.encode_picture(gpu, encoder, view, look);
-        }
-        self.tones
-            .encode(gpu, encoder, group, target, look.exposure, None);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Light that is equally strong everywhere is white with a brightness of one, and a few
-    /// passes are enough to see that.
-    #[test]
-    fn the_wavelengths_of_a_few_passes_cover_the_spectrum() {
-        let even = Spectrum([1.0; 32]);
-        for passes in [1_u32, 4, 16, 64] {
-            let mut sum = DVec3::ZERO;
-            for pass in 0..passes {
-                let waves = Waves::of_pass(pass);
-                sum += waves.to_xyz.iter().sum::<DVec3>() / f64::from(passes);
-                for pair in waves.lengths.windows(2) {
-                    assert!(pair[0] < pair[1]);
-                }
-            }
-            let off = (sum - even.xyz()).abs().max_element();
-            println!("{passes} passes: X, Y, Z off by {off:.4}");
-            let most = 0.35 / f64::from(passes);
-            assert!(off < most.max(2e-3), "{passes} passes: {sum}");
-        }
+        self.picture
+            .get_or_insert_with(|| {
+                let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some("volume-picture"),
+                    size: wgpu::Extent3d {
+                        width: size[0].max(1),
+                        height: size[1].max(1),
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: FILM_FORMAT,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                        | wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                });
+                let view = texture.create_view(&Default::default());
+                let group = self.tones.create_bind_group(gpu, &view);
+                (view, group)
+            })
+            .clone()
     }
 }

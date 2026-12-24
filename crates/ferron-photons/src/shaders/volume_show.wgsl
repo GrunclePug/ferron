@@ -10,14 +10,22 @@ struct Show {
     passes: f32,
     paths: f32,
     chosen: u32,
+    // Part of the film in a clear picture.
+    share: f32,
     pad_a: u32,
     pad_b: u32,
+    // X, Y and Z of white light.
+    white: vec3<f32>,
     pad_c: u32,
 }
 
 @group(0) @binding(0) var<uniform> show: Show;
 @group(0) @binding(1) var<storage, read> film: array<vec4<f32>>;
 @group(0) @binding(2) var<storage, read> splats: array<u32>;
+// A picture from a denoiser, as parts of white.
+@group(0) @binding(3) var clear: texture_2d<f32>;
+// The noisy one that it comes from, with one more than the number of the first thing in w.
+@group(0) @binding(4) var light: texture_2d<f32>;
 
 struct Corner {
     @builtin(position) place: vec4<f32>,
@@ -36,14 +44,21 @@ fn pixel_at(at: vec2<i32>) -> u32 {
     return u32(inside.y * size.x + inside.x);
 }
 
-fn colour_of(at: vec2<i32>) -> vec3<f32> {
+fn film_at(at: vec2<i32>) -> vec3<f32> {
     let pixel = pixel_at(at);
     var xyz = film[pixel].xyz;
     for (var i = 0u; i < 3u; i++) {
         let slot = 6u * pixel + 2u * i;
         xyz[i] += (f32(splats[slot + 1u]) * 65536.0 + f32(splats[slot]) / 65536.0);
     }
-    xyz /= max(show.passes, 1.0);
+    return xyz / max(show.passes, 1.0);
+}
+
+fn colour_of(at: vec2<i32>) -> vec3<f32> {
+    return on_screen(film_at(at));
+}
+
+fn on_screen(xyz: vec3<f32>) -> vec3<f32> {
     let colour = vec3(dot(show.to_red.xyz, xyz), dot(show.to_green.xyz, xyz), dot(show.to_blue.xyz, xyz));
     // Pure colours of the spectrum are outside of what a screen can show. Mix in grey of the
     // same brightness until none is negative.
@@ -77,6 +92,42 @@ fn picture(in: Corner) -> @location(0) vec4<f32> {
         for (var y = -1; y <= 1; y++) {
             for (var x = -1; x <= 1; x++) {
                 inside += i32(u32(film[pixel_at(here + vec2(x, y))].w) == show.chosen);
+            }
+        }
+        if inside > 0 && inside < 9 {
+            colour = mix(colour, vec3(1.0, 0.55, 0.1), 0.85);
+        }
+    }
+    return vec4(colour, 1.0);
+}
+
+fn clear_at(at: vec2<i32>) -> vec3<f32> {
+    return textureLoad(clear, clamp(at, vec2(0), vec2<i32>(textureDimensions(clear)) - 1), 0).rgb;
+}
+
+// A clear picture of any size, mixed with the film.
+@fragment
+fn clear_picture(in: Corner) -> @location(0) vec4<f32> {
+    let at = in.at * vec2<f32>(textureDimensions(clear)) - 0.5;
+    let base = vec2<i32>(floor(at));
+    let part = at - floor(at);
+    var xyz = show.white * mix(
+        mix(clear_at(base), clear_at(base + vec2(1, 0)), part.x),
+        mix(clear_at(base + vec2(0, 1)), clear_at(base + vec2(1, 1)), part.x),
+        part.y,
+    );
+    if show.share > 0.0 {
+        xyz = mix(xyz, film_at(vec2<i32>(in.at * show.size)), show.share);
+    }
+    var colour = on_screen(xyz);
+    if show.chosen > 0u {
+        let size = vec2<i32>(textureDimensions(light));
+        let here = vec2<i32>(in.at * vec2<f32>(size));
+        var inside = 0;
+        for (var y = -1; y <= 1; y++) {
+            for (var x = -1; x <= 1; x++) {
+                let there = clamp(here + vec2(x, y), vec2(0), size - 1);
+                inside += i32(u32(textureLoad(light, there, 0).w) == show.chosen);
             }
         }
         if inside > 0 && inside < 9 {
