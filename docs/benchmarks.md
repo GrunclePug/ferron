@@ -318,6 +318,7 @@ How the better methods compare with the simple ones, on the RTX 4080:
 A wave that goes 12 times its length, in a square 128 waves wide or a cube 32 waves wide. The error is how far it is from where it should be, as a part of the way, for the worse of two directions:
 
 |  | Slopes | Cells in a wave | Million cells | Steps | Off by | Time (ms) |
+| --- | --- | --- | --- | --- | --- | --- |
 | 2D | simple | 8 | 1.0 | 170 | 1.78% | 5 |
 | 2D | simple | 12 | 2.4 | 255 | 0.78% | 14 |
 | 2D | simple | 16 | 4.2 | 339 | 0.44% | 76 |
@@ -364,6 +365,168 @@ Water that sways in a bowl, after two turns. The error is how much of the water 
 | sharp | 64 × 64 | 697 | 6.45% | 11.8 |
 | sharp | 128 × 128 | 1,393 | 1.68% | 24.9 |
 | sharp | 256 × 256 | 2,786 | 0.63% | 68.0 |
+
+## Airflow
+
+Steps of `ferron-fluids::air`, and how close its results are to exact or published ones. The [design](design.md#fluids-ferron-fluids) says what the kinds of collisions are, and has the sources with their numbers. Lengths are in cells.
+
+`make air-bench`, 23 December 2026, version 0.15.0, on an NVIDIA GeForce RTX 4080, driver 620.85.02. `ARGS=waves`, for example, only measures one part. Times come from the GPU's own clock.
+
+Millions of cells that take a step in a second, in a box of 2,048 x 2,048 cells in 2D and 192 x 192 x 192 in 3D (`ARGS=speed`). Each number is the median of three runs. Other programs used the card now and then:
+
+| Collisions | 2D, 32 bits | 3D, 32 bits | 2D, 16 bits | 3D, 16 bits |
+| --- | --- | --- | --- | --- |
+| `OneRate` | 7,523 | 2,535 | 13,736 | 4,769 |
+| `TwoRates` | 7,115 | 2,513 | 13,889 | 1,749 |
+| `CentralMoments` | 7,478 | 2,497 | 13,757 | 4,771 |
+| `Regularized` | 7,599 | 2,477 | 13,748 | 5,009 |
+| `Cumulants` | 7,485 | 2,369 | 13,752 | 4,720 |
+| `Sharp` | 7,390 | 2,506 | 6,620 | 4,621 |
+
+Memory is the limit, so half the bits give nearly twice the speed. In 2D, `Sharp` is the same as `Cumulants`. With 16 bits, some runs of both only reached 5,400 to 6,600, and others 13,600 to 14,600. We haven't found out why. Two of the three runs of `Sharp` in the table were slow ones. `TwoRates` in 3D with 16 bits was as slow in every run.
+
+What bodies and pushes cost, in a box of 192 x 192 x 192 cells with 16 bits (`ARGS=bodies`):
+
+| What | Time (ms) |
+| --- | --- |
+| A step | 1.50 |
+| Finding out where 1 block is now | 0.89 |
+| The same for 8 blocks | 1.25 |
+| The same for 64 blocks | 4.37 |
+| A step with a push for every cell | 1.60 |
+
+**Eddies that fade** until half of their speed is left (`ARGS=waves`). The table says how far the velocity is from the exact one. The viscosity is 0.002 in 2D and 0.02 in 3D, and wind moves 0.1 cells in a step along each axis:
+
+| Collisions | Bits |  | Wind | 16 cells | 32 cells | 64 cells |
+| --- | --- | --- | --- | --- | --- | --- |
+| `OneRate` | 32 | 2D | no | 0.049% | 0.037% | 0.16% |
+| `TwoRates` | 32 | 2D | no | 4.9% | 0.26% | 0.032% |
+| `CentralMoments` | 32 | 2D | no | 0.097% | 0.0041% | 0.00072% |
+| `Regularized` | 32 | 2D | no | 0.097% | 0.0056% | 0.00095% |
+| `Cumulants` | 32 | 2D | no | 0.093% | 0.0056% | 0.00095% |
+| `Cumulants` | 16 | 2D | no | 0.097% | 0.23% | 0.1% |
+| `OneRate` | 32 | 2D | yes | 74% | 37% | 7.6% |
+| `TwoRates` | 32 | 2D | yes | 140% | 84% | blew up |
+| `CentralMoments` | 32 | 2D | yes | 73% | 38% | 19% |
+| `Regularized` | 32 | 2D | yes | 73% | 38% | 19% |
+| `Cumulants` | 32 | 2D | yes | 73% | 38% | 19% |
+| `Cumulants` | 16 | 2D | yes | 72% | 38% | 19% |
+| `OneRate` | 32 | 3D | no | 0.95% | 0.22% | 0.022% |
+| `TwoRates` | 32 | 3D | no | 0.4% | 0.1% | 0.032% |
+| `CentralMoments` | 32 | 3D | no | 0.76% | 0.18% | 0.045% |
+| `Regularized` | 32 | 3D | no | 0.76% | 0.18% | 0.045% |
+| `Cumulants` | 32 | 3D | no | 0.76% | 0.18% | 0.045% |
+| `Sharp` | 32 | 3D | no | 0.15% | 0.016% | 0.0028% |
+| `Cumulants` | 16 | 3D | no | 0.76% | 0.18% | 0.046% |
+| `OneRate` | 32 | 3D | yes | 0.92% | 0.33% | 2.2% |
+| `TwoRates` | 32 | 3D | yes | 17% | 8.3% | 4.1% |
+| `CentralMoments` | 32 | 3D | yes | 0.73% | 0.18% | 0.046% |
+| `Regularized` | 32 | 3D | yes | 0.73% | 0.18% | 0.046% |
+| `Cumulants` | 32 | 3D | yes | 0.73% | 0.18% | 0.046% |
+| `Sharp` | 32 | 3D | yes | 0.23% | 0.24% | 0.15% |
+| `Cumulants` | 16 | 3D | yes | 0.73% | 0.33% | 0.61% |
+
+In 2D with wind, the air goes through the box 7, 14 and 28 times until then. The eddies come 1.2%, 0.3% and 0.08% slower, which is what a calculation for small waves says, too, and that adds up on the way. In 3D the waves run along the axes, where they don't lag. `Sharp` needs a third direction, so it is not in the rows for 2D.
+
+**Eddies that break up** (Taylor and Green, Reynolds number 1,600, `ARGS=breakup`). The largest difference of the energy from a run with 256 cells along each axis, as a part of the energy at the start, and when it falls fastest and how fast:
+
+| Collisions | Bits | Cells | Off by | Fastest at | Loss there |
+| --- | --- | --- | --- | --- | --- |
+| `Sharp` | 16 | 256 | compared with | 8.75 | 0.0127 |
+| `OneRate` | 32 | 128 | 0.6% | 8.75 | 0.0126 |
+| `Cumulants` | 32 | 128 | 1.1% | 8.75 | 0.0119 |
+| `Sharp` | 32 | 128 | 0.32% | 8.75 | 0.0127 |
+| `Sharp` | 16 | 128 | 0.33% | 8.75 | 0.0127 |
+| `OneRate` | 32 | 64 | 3.2% | 8.25 | 0.0111 |
+| `TwoRates` | 32 | 64 | blew up |  |  |
+| `CentralMoments` | 32 | 64 | 14% | 8.25 | 0.0129 |
+| `Regularized` | 32 | 64 | 5.9% | 8.25 | 0.0123 |
+| `Cumulants` | 32 | 64 | 6% | 8.25 | 0.0123 |
+| `Sharp` | 32 | 64 | 3% | 8.25 | 0.0124 |
+| `Cumulants`, `small_eddies` 0.1 | 32 | 64 | 9.4% | 8.25 | 0.0118 |
+
+**A cylinder in a channel** (Schäfer and Turek, `ARGS=channel`). The lift at a Reynolds number of 100 goes up and down by this much, and the frequency is for a unit of time:
+
+| Reynolds number | Cells across | Bits | Drag | Lift | Frequency |
+| --- | --- | --- | --- | --- | --- |
+| 20 | published |  | 5.5795 | 0.0106 |  |
+| 20 | 10 | 32 | 5.7808 | 0.0134 |  |
+| 20 | 20 | 32 | 5.6641 | 0.0112 |  |
+| 20 | 40 | 32 | 5.6395 | 0.0107 |  |
+| 100 | published |  | 3.1884 | 1.0033 | 3.0189 |
+| 100 | 10 | 32 | 3.4615 | 0.8361 | 2.9465 |
+| 100 | 20 | 32 | 3.2242 | 0.9222 | 3.0138 |
+| 100 | 20 | 16 | 3.2242 | 0.9255 | 3.0138 |
+| 100 | 40 | 16 | 3.2137 | 1.0060 | 3.0186 |
+
+**Open wind** at a Reynolds number of 100 (`ARGS=wind`). The box is 40 diameters long and 30 wide for the cylinder, and 16 and 10 for the ball. Published are a frequency of 0.164 for the cylinder, and a drag of 1.092 for the ball:
+
+| In the wind | Collisions | Cells across | Drag | Lift up and down | Frequency |
+| --- | --- | --- | --- | --- | --- |
+| Cylinder | `Cumulants` | 20 | 1.371 | 0.326 | 0.1672 |
+| Ball | `Cumulants` | 10 | 1.199 |  |  |
+| Ball | `Sharp` | 10 | 1.165 |  |  |
+| Ball | `Cumulants` | 16 | 1.135 |  |  |
+| Ball | `Sharp` | 16 | 1.125 |  |  |
+
+**What comes back from open sides,** as a part of what was there (`ARGS=sides`). The wind blows in at the low side, or the side is open, and the high side is open. An eddy that leaves with the wind disturbs the flow while it goes through, and a little afterwards:
+
+| Low side | `settle_time` in steps | Sound | Eddy, half out | Eddy, gone |
+| --- | --- | --- | --- | --- |
+| `Open` | 0 | 65% | 11% | 2.6% |
+| `Open` | 100 | 6.9% | 19% | 0.8% |
+| `Open` | 1,000 | 2.5% | 21% | 1.1% |
+| `Wind` | 0 | 65% | 11% | 2.5% |
+| `Wind` | 100 | 8.1% | 19% | 0.8% |
+| `Wind` | 1,000 | 3.9% | 21% | 1.2% |
+
+**A box with a moving lid** (Ghia, Ghia and Shin, `ARGS=cavity`). The largest error of the speed across the middle, as a part of the speed of the lid:
+
+| Reynolds number | 64 cells | 128 cells | 256 cells |
+| --- | --- | --- | --- |
+| 100 | 0.53% | 0.48% | 0.48% |
+| 1,000 | 2.9% | 1.2% | 0.55% |
+
+## Smoke and fire
+
+Steps of `ferron-fluids::smoke`, with 4 rounds for the pressure in each step.
+
+`make smoke-bench`, 23 December 2026, version 0.15.0, on an NVIDIA GeForce RTX 4080, driver 620.85.02, with times from the GPU's own clock. The time for a step, for air that only rises when it is hot, and for air that also gets thin (`ARGS=speed`). Each number is the median of three runs. Other programs used the card now and then:
+
+| Cells | Usual (ms) | `thin` (ms) |
+| --- | --- | --- |
+| 256 x 256 | 0.51 | 0.53 |
+| 512 x 512 | 0.78 | 0.84 |
+| 1,024 x 1,024 | 1.98 | 2.09 |
+| 64 x 64 x 64 | 1.61 | 1.66 |
+| 128 x 128 x 128 | 11.18 | 12.22 |
+| 192 x 192 x 192 | 42.93 | 45.83 |
+
+**Ways to move swirls** (`ARGS=swirls`). The same rough flow with a finer grid counts as right: 1,024 cells along each axis in 2D, and 240 in 3D, moved by `Halves`. The table says how far the speed is from that at the end, and "steps for a cell" how many steps the air takes to cross one. Reflection finds the pressure twice in each step and took about twice the time:
+
+|  | Cells | Steps for a cell | `Simple` [85] | `Corrected` [86] | Reflection [87] | Lines [88] | `Halves` |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 2D | 128 | 1 | 23% | 18% | 3.3% | 0.93% | 1.1% |
+| 2D | 128 | 2 | 25% | 10% | 2.4% | 1.4% | 1.2% |
+| 2D | 256 | 1 | 14% | 10% | 1.6% | 0.27% | 0.3% |
+| 2D | 256 | 2 | 14% | 5.5% | 0.98% | 0.41% | 0.39% |
+| 3D | 40 | 1 | 54% | 43% | 37% | 57% | 33% |
+| 3D | 40 | 2 | 58% | 39% | 38% | 31% | 32% |
+| 3D | 80 | 1 | 43% | 33% | 22% | 29% | 18% |
+| 3D | 80 | 2 | 47% | 26% | 22% | 18% | 17% |
+
+With reflection for the finer grid, too, `Halves` stays ahead of it: 1.0% against 3.1% with 128 cells in 2D, and 16% against 20% with 80 cells in 3D, with one step for a cell. Lines made energy out of nothing in 3D with one step for a cell, 5% to 16% too much at the end, and blew up in longer runs.
+
+Reflection and lines are gone from the crate since. The commit "feat: smoke, heat and fire on a grid, with six ways to move the air compared" has them, with `cargo run --release -p ferron-fluids --example bench_smoke -- swirls`, against 160 cells in 3D. For this table we changed that to 240.
+
+**Finding the pressure** (`ARGS=pressure`). After a push that gives a speed of 1, how much air is missing or too much in the worst cell, for a different number of rounds:
+
+| Box | 1 round | 2 rounds | 4 rounds | 8 rounds |
+| --- | --- | --- | --- | --- |
+| 2D, 128 cells | 18% | 4.6% | 0.13% | 0.00044% |
+| 2D, 512 cells | 11% | 8.6% | 0.16% | 0.0023% |
+| 3D, 64 cells | 130% | 28% | 1.5% | 0.0089% |
+| 3D, 128 cells | 180% | 34% | 2.6% | 0.032% |
 
 ## Counting sort against radix sort
 

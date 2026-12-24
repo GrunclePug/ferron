@@ -20,7 +20,7 @@ Not goals: a general game engine, engineering certification, or one framework th
 | --- | --- | --- | --- |
 | `ferron-core` | 2D and 3D types, random numbers. No GPU code | CPU | both |
 | `ferron-gpu` | GPU device, timing, buffer helpers, shader assembly, random numbers, prefix sum and sort | GPU | n/a |
-| `ferron-view` | Colour science, tone mapping, drawing points, solid shapes, things that glow, fields, volumes and water, PNG output | both | both |
+| `ferron-view` | Colour science, tone mapping, drawing points, solid shapes, things that glow, fields, volumes, water, flows, smoke and fire, PNG output | both | both |
 | `ferron-grid` | Finds which particles are near each other | GPU | both |
 | `ferron-particles` | Particle life, flocking, Particle Lenia, springs | GPU | both |
 | `ferron-bodies` | Rigid and soft bodies, joints, contacts | CPU, rigid bodies also GPU | both |
@@ -291,9 +291,72 @@ JZ-FMM is a program for Python and CUDA, so we didn't run it here. Stochastic Ba
 ### Fluids (`ferron-fluids`)
 
 * **Liquids:** divergence-free SPH [11] against Implicit Position-Based Fluids [12]. The second is stable at any step size, but took 159 ms per frame for a million particles on an RTX 4090. We build both and compare them at equal error.
-* **Airflow:** lattice Boltzmann with in-place streaming [13] and 16-bit storage [14]. Both cut memory use, which is what limits its size.
-* **Smoke and fire:** a grid solver, chosen when the stage starts.
-* **Tests:** Taylor-Green vortex, lid-driven cavity [15], dam break [16], and the shedding rate of eddies behind a cylinder.
+* **Tests of liquids:** a dam that breaks [16].
+
+**Airflow**, with `Air`:
+
+* **Method.** Lattice Boltzmann, with 9 directions in 2D and 27 in 3D. Air moves within one buffer (Esoteric Pull [13]), so a cell takes 36 bytes in 2D and 108 in 3D, or half of that with 16-bit numbers [14]. Collisions are made of cumulants [74], and in 3D have the rates that let waves fade right to the fourth order [75] (`Sharp`, the default).
+* **Why.** We built six kinds of collisions and [compared them](benchmarks.md#airflow). Nearly all of them take the same time, because memory is the limit. For eddies in 3D that break up, `Sharp` was the closest, with half of the error of plain cumulants or less. For eddies in 3D that fade, its error is 5 to 16 times smaller than that of cumulants. That is lost when a fast wind carries them along, where it is up to 3 times larger with 64 cells. One rate for everything, the simplest kind, comes close to `Sharp` in some rows of the tables, but its error is 50 to 170 times that of cumulants in others. Two rates blew up in thin air.
+* **Walls and bodies.** Walls are where they are, not at the edge of a cell [77], for balls, blocks, capsules and anything that gives a distance. The force on each body is a sum in whole numbers, so it doesn't depend on the order. Bodies can move, and the caller can put them somewhere else in every step without going through the CPU.
+* **What we changed.**
+  * **Curved walls in place.** The usual formula for a wall that isn't half-way between two cells needs numbers from the cell behind, which are gone when air moves within one buffer. We work out what comes back one step earlier, while they are still there.
+  * **Rounding that is right on average.** With 16 bits, slow air changes by less than the closest two numbers are apart, and then not at all. We round up as often as the rest is large, decided by the bits of the number itself, so runs stay repeatable. For eddies in 3D that fade in still air, the error is then the same as with 32 bits. Where the air is thinner or a wind carries them along, up to 0.6% come on top.
+  * **Bodies keep the momentum.** Forces count relative to the moving wall [78], and air that a body covers or uncovers hands its momentum over [79]. In our tests 0.03% of the momentum of the air got lost in 2D, 0.06% with 16 bits, and 0.01% in 3D.
+* **Open sides.** Sound has to leave, or it goes back and forth forever. What comes in at an open side is made up from what goes out, as if there was more air of the same kind (a characteristic condition, as in [80]). It has a memory, so that the mean pressure or wind still settles at what was asked for. 2.5% of a sound comes back, instead of 65% from a side with a fixed pressure. Eddies that leave are harder: the flow is off by up to 20% of their speed while one is half out, and by 1% once it is gone.
+
+**Smoke and fire**, with `Smoke`:
+
+* **Method.** A grid with the speed of the air on the faces of its cells. The pressure comes from conjugate gradients, with a cycle through coarser grids to choose the direction, and starts from the pressure of the last step. Smoke, heat, fuel and burnt air move between cells in amounts [90, 91], so none of it appears or gets lost, and it never goes beyond the values around it. Faces can be partly closed, for smooth walls and moving bodies of any shape.
+* **Hot air.** With `thin`, hot air is as thin as it is at a constant pressure, and takes up more room while it gets hotter. Fires need that: air at 1200 °C takes up five times the room. Without it, heat only makes air rise, which is right for small differences.
+* **Fire.** Fuel is a gas that burns where it is hot enough and has air. It turns into heat, smoke and burnt air. Hot smoke glows its heat away with the fourth power of the temperature.
+* **What we changed.**
+  * **Moving swirls (`Halves`).** The usual way to move the speed of the air is to look where it came from [85], and to go there and back to find and remove the error [86]. The pressure that comes after that takes energy out of all swirls. We let the pushes and the pressure do half of their work before the air moves and half after it, with the pressure of the last step for the first half. It takes as long as [86], and its error with 256 cells in 2D was 0.003 instead of 0.10. In 3D, with 80 cells, it was 0.18 instead of 0.33. A reflection in the middle of the step [87] was worse and took twice the time. Moving lines instead of speeds [88] was as good in 2D, but in 3D it made energy with long steps and blew up in long runs ([comparison](benchmarks.md#smoke-and-fire)). Swirls lose 0.4% of their energy while they go once around a box with 64 cells, and 44% the usual way.
+  * **Open sides cost something.** Air outside is at rest, so its pressure falls by half the square of its speed on the way in (Bernoulli). With a pressure of 0 instead, as is common, wind through a box is free, and a fire feeds a storm that never ends. Fire Dynamics Simulator also treats incoming air this way [92].
+  * **Heat in air that grows.** Air that gets hotter leaves its cell with its share of the heat, and what stays is as hot as before. Moving heat in amounts there, as in air that keeps its size, made cells at the edge of a fire hotter than any flame.
+* **Not real:** fire in the studio has its fuel, heat and soot chosen by eye. Real flames are thinner than our cells, so where and how fast fuel burns here follows from the grid. The temperatures and speeds that come out, 1300 to 1400 °C and 7 to 10 m/s, are what we aimed for, not a result.
+* **Drag.** In 2D large eddies never break up, and they would fill the box. `drag` slows all of the air, which is also what two panes of glass do to the air between them. The flat fire uses it.
+
+Flow maps, which follow the air over many steps, keep swirls longer still, by their authors' tests [89]. They need more grids to remember where the air came from, and we haven't measured them. *Candidate* for pictures.
+
+`Totals` adds up speed, energy, smoke and heat on the GPU, and `Dust` moves grains with the air to show where it goes. Both read any buffer with a flow in it, from either kind of air.
+
+**Pictures.** Smoke takes light away, scatters it and gives it off, in steps of half a cell along each ray that count exactly for what is even in them [98]. Light that is scattered many times is guessed by a cheap series [97]. Flames have the colour and brightness of soot at their temperature. In flat flows, streaks smeared along the flow show where it goes [99], and in 3D the places that turn more than they shear show the eddies [100].
+
+Results. `cargo test -p ferron-fluids -- --nocapture` and `make air-bench` print them, and the [benchmarks](benchmarks.md#airflow) have full tables:
+
+| Test | Compared with | Off by |
+| --- | --- | --- |
+| Eddies that fade in 2D and 3D, 64 cells | the exact solution [93] | 0.001% and 0.003% |
+| Speed in a box with a moving lid, Reynolds number 1000 | published values [15] | 0.6% of the speed of the lid with 256 cells |
+| A cylinder in a channel, Reynolds number 20 | drag 5.580 [81] | 1.1% with 40 cells across |
+| The same at 100, where eddies leave it in turn | drag 3.188, lift 1.003, frequency 0.3019 [81] | 0.8%, 0.3% and 0.01% |
+| A cylinder in open wind at 100 | frequency 0.164 [82] | 2% with 20 cells across |
+| A ball in open wind at 100 | drag 1.092, a formula fitted to experiments [83] | 3% with 16 cells across |
+| Eddies that break up, Reynolds number 1600 | a run with 256 cells, which loses energy fastest at a time of 8.75. It is close to 9 in [84] | 0.3% of the energy with 128 cells |
+| A cylinder that turns inside another | speed and torque, exact | 1.4% and 0.2% |
+| The same body in the wind, and moving through still air | each other | drag within 0.4% |
+| **Smoke:** eddies carried around the box, 64 and 128 cells | the exact solution | 1.4% and 0.4% |
+| A vortex ring | the formula for its speed [96] | 2.3% |
+| Air between a warm and a cold wall, Rayleigh numbers 10,000 and 100,000 | heat carried, 2.243 and 4.519 [94] | 1.1% and 2.6% |
+| Waves between two winds (in the studio) | how fast they grow [95] | 4% |
+| A ball and a disc that float, and that start to move | the weight of the air they replace, and half or all of it as extra mass | 0.8% and 5% |
+| Fuel that burns in a pipe | the heat it has, and the room it takes up | 0.2% and 0.8% with 128 cells |
+| Wind through a pipe that dies down | the exact solution | 0.1% |
+| Smoke in a rough flow | how much there was | nothing |
+
+**What to know about air:**
+
+* **Sound isn't real.** It is only `cell_size / time_step / sqrt(3)` fast. The air must stay much slower than that: 0.05 to 0.1 cells in a step is a good choice, and the error falls with the square of it.
+* **Waves lag behind the wind** when they run diagonally to the grid: by 0.08% of its speed with 64 cells for a wave, 0.3% with 32 and 1.2% with 16. That adds up over long ways. It comes from the grid and not from the collisions, and shorter steps don't help [76]. A calculation of our own for small waves gives the same numbers. The authors of [76] remove it with three more differences between neighbouring cells. *Candidate*.
+* **Thin air in a coarse grid** stays stable, but what is smaller than a cell isn't there. A car at a Reynolds number of 20,000 in the studio is a good picture and not a measurement. `small_eddies` adds the usual model for them, and made our own test worse.
+* **2D is not a slice of 3D.** Flat eddies merge and grow instead of breaking up, so a square or a car in 2D feels other forces than one in a real wind tunnel.
+* **Bodies need cells.** With 10 cells across, a cylinder has 4% to 9% too much drag.
+
+**What to know about smoke:**
+
+* **Forces are only from pressure.** `Smoke` doesn't count friction on bodies, and it moves speeds instead of momentum. In our tests air and body together were off by up to 9% of what they exchanged in 2D and 15% in 3D. Use `Air` when forces matter.
+* **It isn't fast yet.** 128 x 128 x 128 cells take 11 ms on an RTX 4080. By our count, a step reads and writes about 4 kB for each cell in 3D, mostly for the pressure, so numbers of 16 bits there are the first thing to try.
+* **The pressure is never quite right.** After a sudden push, 4 rounds left up to 3% too much or too little air in the worst cell in 3D and 0.2% in 2D, and 8 rounds 0.03% and less. Steps that follow each other do better, because each starts from the pressure of the last.
 
 ### Materials (`ferron-materials`)
 
@@ -503,3 +566,30 @@ Each stage is finished, tested, benchmarked and usable in the studio before the 
 71. Harper and Brown 1922, Mathematical equations for heat conduction in the fins of air-cooled engines, NACA report 158.
 72. Lee, Song, Au and Moran 1995, Constriction/spreading resistance model for electronics packaging, ASME/JSME Thermal Engineering Conference 4, 199.
 73. Rayleigh 1897, On the passage of waves through apertures in plane screens, and allied problems, Philosophical Magazine 43, 259. Kashyap and Hamid 1971, Diffraction characteristics of a slit in a thick conducting screen, IEEE Transactions on Antennas and Propagation 19, 499, solve the same problem in another way.
+74. Geier, Schönherr, Pasquali and Krafczyk 2015, The cumulant lattice Boltzmann equation in three dimensions, Computers & Mathematics with Applications 70, 507.
+75. Geier, Pasquali and Schönherr 2017, Parametrization of the cumulant lattice Boltzmann method for fourth order accurate diffusion, part II, [Journal of Computational Physics](https://doi.org/10.1016/j.jcp.2017.07.004).
+76. Geier and Pasquali 2018, Fourth order Galilean invariance for the lattice Boltzmann method, [Computers & Fluids](https://doi.org/10.1016/j.compfluid.2018.01.015).
+77. Bouzidi, Firdaouss and Lallemand 2001, Momentum transfer of a Boltzmann-lattice fluid with boundaries, Physics of Fluids 13, 3452.
+78. Wen et al. 2014, Galilean invariant fluid-solid interfacial dynamics in lattice Boltzmann simulations, Journal of Computational Physics 266, 161, [arXiv:1303.0625](https://arxiv.org/abs/1303.0625).
+79. Aidun, Lu and Ding 1998, Direct analysis of particulate suspensions with inertia using the discrete Boltzmann equation, Journal of Fluid Mechanics 373, 287.
+80. Klass, Gabbana and Bartel 2023, Characteristic boundary condition for thermal lattice Boltzmann methods, [arXiv:2307.16766](https://arxiv.org/abs/2307.16766).
+81. Schäfer and Turek 1996, Benchmark computations of laminar flow around a cylinder, Notes on Numerical Fluid Mechanics 52, 547. The digits are from the later reference values of FeatFlow.
+82. Williamson 1989, Oblique and parallel modes of vortex shedding in the wake of a circular cylinder at low Reynolds numbers, Journal of Fluid Mechanics 206, 579.
+83. Schiller and Naumann 1933, Über die grundlegenden Berechnungen bei der Schwerkraftaufbereitung, Zeitschrift des Vereines Deutscher Ingenieure 77, 318.
+84. van Rees, Leonard, Pullin and Koumoutsakos 2011, A comparison of vortex and pseudo-spectral methods for the simulation of periodic vortical flows at high Reynolds numbers, Journal of Computational Physics 230, 2794.
+85. Stam 1999, Stable fluids, SIGGRAPH.
+86. Selle, Fedkiw, Kim, Liu and Rossignac 2008, An unconditionally stable MacCormack method, Journal of Scientific Computing 35, 350.
+87. Zehnder, Narain and Thomaszewski 2018, An advection-reflection solver for detail-preserving fluid simulation, ACM TOG 37(4), 85.
+88. Nabizadeh, Wang, Ramamoorthi and Chern 2022, Covector fluids, [ACM TOG 41(4)](https://doi.org/10.1145/3528223.3530120).
+89. Sun et al. 2025, Leapfrog flow maps for real-time fluid simulation, [ACM TOG 44(4), 94](https://doi.org/10.1145/3731180).
+90. Koren 1993, A robust upwind discretization method for advection, diffusion and source terms, in Numerical Methods for Advection-Diffusion Problems, Vieweg, 117.
+91. Shu and Osher 1988, Efficient implementation of essentially non-oscillatory shock-capturing schemes, Journal of Computational Physics 77, 439.
+92. McGrattan et al., Fire Dynamics Simulator technical reference guide, NIST Special Publication 1018.
+93. Taylor and Green 1937, Mechanism of the production of small eddies from large ones, Proceedings of the Royal Society A 158, 499.
+94. de Vahl Davis 1983, Natural convection of air in a square cavity: a bench mark numerical solution, International Journal for Numerical Methods in Fluids 3, 249.
+95. Michalke 1964, On the inviscid instability of the hyperbolic-tangent velocity profile, Journal of Fluid Mechanics 19, 543.
+96. Saffman 1970, The velocity of viscous vortex rings, Studies in Applied Mathematics 49, 371.
+97. Wrenninge, Kulla and Lundqvist 2013, Oz: the great and volumetric, SIGGRAPH Talks.
+98. Hillaire 2015, Physically based and unified volumetric rendering in Frostbite, SIGGRAPH course.
+99. Cabral and Leedom 1993, Imaging vector fields using line integral convolution, SIGGRAPH.
+100. Hunt, Wray and Moin 1988, Eddies, streams, and convergence zones in turbulent flows, Center for Turbulence Research, Report CTR-S88.
