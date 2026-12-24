@@ -307,8 +307,12 @@ fn guide_thing(thing: &Thing, place: Vec3, turn: Quat) -> GuideThing {
         Matter::Glass { tint, depth, .. } => {
             row.absorb = tint.map(|part| -libm::logf(part.max(1e-4)) / depth.max(1e-6));
         }
-        // The shader knows the colours of painted things.
-        Matter::Painted | Matter::Cloud(_) | Matter::Gas(_) | Matter::Lamp(_) => {}
+        // The shader knows the colours on grids.
+        Matter::Painted
+        | Matter::Stained { .. }
+        | Matter::Cloud(_)
+        | Matter::Gas(_)
+        | Matter::Lamp(_) => {}
     }
     row
 }

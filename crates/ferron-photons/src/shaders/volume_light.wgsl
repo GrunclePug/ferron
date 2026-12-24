@@ -277,7 +277,7 @@ fn light_paths(@builtin(global_invocation_id) id: vec3<u32>) {
         }
         let wanted = select(FAR, -log(1.0 - random().x) / medium.scatter, medium.scatter > 0.0);
         let way = march(medium, walk.place, walk.along, reach, wanted);
-        walk.light *= exp(-medium.absorb * way.amount);
+        walk.light *= exp(-absorbed(medium, walk.place, walk.along, way));
         walk.travelled += way.at;
         walk.unscattered *= exp(-medium.scatter * way.amount);
         if way.at < reach {

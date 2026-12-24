@@ -60,6 +60,15 @@ pub enum Matter {
         /// Fine dust inside that makes beams visible.
         haze: Haze,
     },
+    /// Glass with colours from [`super::LevelBuffers::colours`], at all nodes inside. Only a
+    /// [`Shape::Level`] can be this.
+    Stained {
+        /// Which one.
+        glass: Glass,
+        /// White light has the colours after this many metres. Red, green and blue fade each by
+        /// itself, as if there were no other colours in the light.
+        depth: f32,
+    },
     /// Haze without a surface, such as a cloud.
     Cloud(Haze),
     /// Smoke and glowing gas on a grid. Only a [`Shape::block`] can be this, and only one thing in
@@ -295,7 +304,7 @@ impl Thing {
     pub fn is_clear(&self) -> bool {
         matches!(
             self.matter,
-            Matter::Glass { .. } | Matter::Cloud(_) | Matter::Gas(_)
+            Matter::Glass { .. } | Matter::Stained { .. } | Matter::Cloud(_) | Matter::Gas(_)
         )
     }
 
@@ -362,7 +371,7 @@ impl Scene {
                 if !(level.nodes.iter()).all(|nodes| (2..=MOST_NODES).contains(nodes)) {
                     return Err(SceneError::LevelNodes(index));
                 }
-            } else if thing.matter == Matter::Painted {
+            } else if matches!(thing.matter, Matter::Painted | Matter::Stained { .. }) {
                 return Err(SceneError::PaintedShape(index));
             }
             if thing.is_clear() && !thing.shape.is_solid() {

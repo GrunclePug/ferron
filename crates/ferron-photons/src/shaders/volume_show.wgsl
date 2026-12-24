@@ -105,6 +105,20 @@ fn clear_at(at: vec2<i32>) -> vec3<f32> {
     return textureLoad(clear, clamp(at, vec2(0), vec2<i32>(textureDimensions(clear)) - 1), 0).rgb;
 }
 
+// A pixel of the film for a clear picture. A path that comes to the disc of the Sun by chance makes
+// its pixel white for thousands of passes. So a pixel can't be far brighter than all others around it
+// and the clear picture, which knows of glints that are there in every pass.
+fn calm_film_at(at: vec2<i32>, clear: f32) -> vec3<f32> {
+    let xyz = film_at(at);
+    var others = clear;
+    for (var i = 0; i < 9; i++) {
+        if i != 4 {
+            others = max(others, film_at(at + vec2(i % 3, i / 3) - 1).y);
+        }
+    }
+    return xyz * min(4.0 * others / max(xyz.y, 1e-20), 1.0);
+}
+
 // A clear picture of any size, mixed with the film.
 @fragment
 fn clear_picture(in: Corner) -> @location(0) vec4<f32> {
@@ -117,7 +131,7 @@ fn clear_picture(in: Corner) -> @location(0) vec4<f32> {
         part.y,
     );
     if show.share > 0.0 {
-        xyz = mix(xyz, film_at(vec2<i32>(in.at * show.size)), show.share);
+        xyz = mix(xyz, calm_film_at(vec2<i32>(in.at * show.size), xyz.y), show.share);
     }
     var colour = on_screen(xyz);
     if show.chosen > 0u {

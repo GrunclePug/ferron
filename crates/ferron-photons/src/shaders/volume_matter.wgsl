@@ -80,6 +80,11 @@ fn shine(thing: u32, cosine: f32) -> Light {
     return scene.things[thing].colour;
 }
 
+// Places on a way through glass with colours on a grid where a path looks at them.
+const STAINS: u32 = 4u;
+// The least that is left of light after the way that its colours are for.
+const DARKEST: f32 = 0.002;
+
 // Colour of a thing at a place, from those of the nodes of its grid around it, as linear Rec. 709.
 fn paint_at(thing: u32, place: vec3<f32>) -> vec3<f32> {
     let first = scene.things[thing].cells_y;
@@ -108,19 +113,97 @@ fn painted(colour: vec3<f32>) -> Light {
     return max(colour.y + more.x * settings.red + more.z * settings.blue, Light(0.0));
 }
 
+// Part that glass with colours on a grid absorbs over a way of `length`, as a depth.
+fn stain(thing: u32, place: vec3<f32>, along: vec3<f32>, length: f32) -> Light {
+    // Places that change from path to path, one in each of a few equal pieces of the way. So edges
+    // between colours don't show as bands.
+    let step = length / f32(STAINS);
+    let shift = random().x;
+    var depth = vec3(0.0);
+    for (var i = 0u; i < STAINS; i++) {
+        let colour = paint_at(thing, place + (f32(i) + shift) * step * along);
+        depth -= log(max(colour, vec3(DARKEST)));
+    }
+    // The wavelengths of a pass together show the right colour only for what is left at the end.
+    let left = painted(exp(-depth * step / -scene.things[thing].squares));
+    return -log(max(left, Light(1e-6)));
+}
+
+// Depth of what a medium absorbs over a way that `march` found.
+fn absorbed(medium: Medium, place: vec3<f32>, along: vec3<f32>, way: March) -> Light {
+    if LEVELS && medium.stained != NOTHING {
+        return stain(medium.stained, place, along, way.at);
+    }
+    return medium.absorb * way.amount;
+}
+
+struct Gap {
+    // What gets through, for each wavelength.
+    light: Light,
+    // The part that isn't scattered, which is the same for all wavelengths.
+    unscattered: f32,
+    // The solids that the other place is in.
+    solids: u32,
+}
+
+// Light that gets from one place to another in a straight line. Glass blocks it, because light
+// that enters glass turns.
+fn between(start: vec3<f32>, along: vec3<f32>, distance: f32, solids_at_start: u32, last_thing: u32) -> Gap {
+    var place = start;
+    var left = distance * 0.99999;
+    var solids = solids_at_start;
+    var last = last_thing;
+    var depth = Light(0.0);
+    var scattering = 0.0;
+    for (var i = 0u; i < 16u && work_left > 0; i++) {
+        let hit = nearest(place, along, left, solids, last);
+        let medium = medium_in(solids);
+        let length = min(hit.at, left);
+        let way = march(medium, place, along, length, FAR);
+        depth += absorbed(medium, place, along, way);
+        scattering += medium.scatter * way.amount;
+        if hit.thing == NOTHING {
+            let unscattered = exp(-scattering);
+            return Gap(exp(-depth) * unscattered, unscattered, solids);
+        }
+        let matter = scene.things[hit.thing].matter;
+        if matter != GLASS && matter != CLOUD {
+            break;
+        }
+        let after = solids ^ (1u << hit.thing);
+        if any(medium_in(after).index != medium.index) {
+            break;
+        }
+        solids = after;
+        place += hit.at * along;
+        left -= hit.at;
+        last = hit.thing;
+    }
+    return Gap(Light(0.0), 0.0, 0u);
+}
+
+// Whether a place on a thing is in one of its squares with the other colour.
+fn in_other_square(thing: u32, place: vec3<f32>) -> bool {
+    let size = scene.things[thing].squares;
+    var local = turned_back(scene.things[thing].turn, place - scene.things[thing].place);
+    let shape = scene.things[thing].shape;
+    if shape == SHEET || shape == DISC {
+        // Rounding puts places on either side of something flat, which is the edge of a square.
+        local.z = 0.0;
+    }
+    // Off the grid, so that a flat side doesn't fall on the edge of a square.
+    let square = vec3<i32>(floor(local / size + vec3(0.0, 0.001, 0.0)));
+    return ((square.x + square.y + square.z) & 1) != 0;
+}
+
 // Colour of a matte thing at a place, which can have squares in two colours.
 fn colour_at(thing: u32, place: vec3<f32>) -> Light {
     let size = scene.things[thing].squares;
     if LEVELS && size < 0.0 {
         return painted(paint_at(thing, place));
     }
-    if size > 0.0 {
-        let local = turned_back(scene.things[thing].turn, place - scene.things[thing].place);
-        // Off the grid, so that a flat side doesn't fall on the edge of a square.
-        let square = vec3<i32>(floor(local / size + vec3(0.0, 0.001, 0.0)));
-        if ((square.x + square.y + square.z) & 1) != 0 {
-            return scene.things[thing].other;
-        }
+    if size > 0.0 && in_other_square(thing, place) {
+        return scene.things[thing].other;
     }
     return scene.things[thing].colour;
 }
@@ -460,17 +543,18 @@ fn split_for(pixel: vec2<u32>) -> f32 {
 // `eye` says that the path comes from the eye.
 fn cross_smooth(walk: ptr<function, Walk>, hit: Hit, eye: bool) -> bool {
     let along = (*walk).along;
-    let facing = dot(hit.normal, along);
-    let cosine = min(abs(facing), 1.0);
-    let normal = select(hit.normal, -hit.normal, facing > 0.0);
-    let sum = arrive(*walk, cosine, true);
+    let glass = scene.things[hit.thing].matter == GLASS;
     var after = (*walk).solids;
-    (*walk).along = reflect(along, normal);
-    if scene.things[hit.thing].matter == GLASS {
+    var ratio = Light(0.0);
+    if glass {
         after ^= 1u << hit.thing;
-        let front = medium_in((*walk).solids).index;
-        let behind = medium_in(after).index;
-        let ratio = front / behind;
+        ratio = medium_in((*walk).solids).index / medium_in(after).index;
+    }
+    let normal = turning_normal(hit, (*walk).place, along, ratio.x);
+    let cosine = clamp(-dot(normal, along), 0.0, 1.0);
+    let sum = arrive(*walk, cosine, true);
+    (*walk).along = reflect(along, normal);
+    if glass {
         let reflected = fresnel(cosine, ratio);
         let whole = dot((*walk).light, Light(1.0));
         if whole <= 0.0 {
@@ -736,11 +820,12 @@ fn on_flat(thing: u32, chance: vec2<f32>) -> vec3<f32> {
 fn sky(along: vec3<f32>) -> Light {
     switch settings.sky_kind {
         case 1u: {
-            // From the horizon to straight up. Below the horizon it is dark.
-            if along.y < 0.0 {
+            // From the horizon to straight up. Below the horizon it is dark, but not right below
+            // it, or there would be a black line where a large floor ends.
+            if along.y < -0.002 {
                 return Light(0.0);
             }
-            return mix(settings.sky_low, settings.sky_high, sqrt(along.y));
+            return mix(settings.sky_low, settings.sky_high, sqrt(max(along.y, 0.0)));
         }
         case 2u: {
             return stars(along);

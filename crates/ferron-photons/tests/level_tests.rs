@@ -2,7 +2,9 @@
 
 use ferron_gpu::{GpuContext, read_float_texture};
 use ferron_photons::volume::presets::{clear, facing, matte};
-use ferron_photons::volume::scene::{Colours, Eye, Lamp, Matter, Scene, SceneError, Sky, Thing};
+use ferron_photons::volume::scene::{
+    Colours, Eye, Haze, Lamp, Matter, Scene, SceneError, Sky, Thing,
+};
 use ferron_photons::volume::shape::Shape;
 use ferron_photons::volume::spectrum::Glass;
 use ferron_photons::volume::tracer::{Joints, Look, Method, TraceSettings, Tracer};
@@ -341,6 +343,208 @@ fn nothing_is_lost_or_made() {
     }
 }
 
+/// The same for drops of a few cells, where the smooth normals often disagree with the surface. Light
+/// must not get stuck in them.
+#[test]
+fn small_bumpy_drops_lose_nothing() {
+    let gpu = gpu();
+    let level = Level {
+        half: Vec3::splat(0.5),
+        nodes: [13; 3],
+    };
+    let sky = Scene {
+        sky: Sky::Even(1.0),
+        ..Default::default()
+    };
+    let settings = TraceSettings {
+        bounces: 64,
+        ..PLAIN
+    };
+    let eye = Eye::looking(3.0 * Vec3::Z, Vec3::ZERO, 0.25);
+    let one = mean(&trace(&gpu, &sky, &[], eye, settings, [8, 24]))[1];
+    for radius in [0.15, 0.22, 0.3] {
+        let drop = |place: Vec3| place.length() - radius + 0.4 * wild(3.0 * place);
+        let distances = buffer(&gpu, &nodes(level, drop));
+        let scene = Scene {
+            things: vec![Thing::new(
+                Shape::Level(level),
+                clear(Glass::Water),
+                Vec3::ZERO,
+            )],
+            ..sky.clone()
+        };
+        let film = trace(&gpu, &scene, &[only(&distances)], eye, settings, [40, 48]);
+        let seen = mean(&film)[1] / one;
+        let darkest = parts(&film, 20).into_iter().fold(f64::INFINITY, f64::min) / one;
+        println!("radius {radius}: {seen:.4} of the light, {darkest:.4} in the darkest part");
+        assert!((seen - 1.0).abs() < 0.005, "radius {radius}: {seen}");
+        assert!(darkest > 0.9, "radius {radius}: {darkest}");
+    }
+}
+
+/// Glass with one colour on all nodes looks like glass that has it as a tint, and layers of two
+/// colours take away what both do. Each picture of a film has nearly the same colours by itself.
+#[test]
+fn stained_glass_has_the_colours_of_its_nodes() {
+    let gpu = gpu();
+    let level = Level {
+        half: vec3(0.5, 0.5, 0.3),
+        nodes: [5, 6, 49],
+    };
+    let deep = 0.25;
+    let distances = buffer(&gpu, &nodes(level, |place| place.z.abs() - deep));
+    let eye = Eye::looking(vec3(0.0, 0.0, 9.0), Vec3::ZERO, 0.05);
+    let film = |matter, colour: &dyn Fn(Vec3) -> [f32; 3]| {
+        let colours = nodes(level, |place| packed(colour(place), 200));
+        let colours = buffer(&gpu, &colours);
+        let numbers = LevelBuffers {
+            colours: Some(&colours),
+            ..only(&distances)
+        };
+        let scene = Scene {
+            things: vec![Thing::new(Shape::Level(level), matter, Vec3::ZERO)],
+            sky: Sky::Even(1.0),
+            ..Default::default()
+        };
+        let film = trace(&gpu, &scene, &[numbers], eye, PLAIN, [8, 64]);
+        Vec3::from_array(mean(&film).map(|part| part as f32))
+    };
+    let glass = Glass::Water;
+    let tinted = |tint, depth| Matter::Glass {
+        glass,
+        tint,
+        depth,
+        haze: Haze::NONE,
+    };
+    let [red, blue] = [[0.7, 0.2, 0.15], [0.2, 0.4, 0.8]];
+    let mut pacer = Pacer::new(&gpu, 100.0);
+    let mut live = LiveFilm::with_levels(&gpu, [16, 16], 16).expect("fits the limits");
+    // Half of the depth that the colours are for, the same, and three times as much. Then a tint
+    // that is known for each wavelength becomes a bit darker than one of red, green and blue.
+    for (depth, bound) in [
+        (4.0 * deep, 0.02),
+        (2.0 * deep, 0.02),
+        (2.0 * deep / 3.0, 0.03),
+    ] {
+        let stained = film(Matter::Stained { glass, depth }, &|_| red);
+        let wanted = film(tinted(red, depth), &|_| red);
+        println!("{depth}: {stained:.3} instead of {wanted:.3}");
+        assert!((stained - wanted).abs().max_element() < bound);
+        let colours = buffer(&gpu, &nodes(level, |_| packed(red, 200)));
+        let numbers = LevelBuffers {
+            colours: Some(&colours),
+            ..only(&distances)
+        };
+        let scene = Scene {
+            things: vec![Thing::new(
+                Shape::Level(level),
+                Matter::Stained { glass, depth },
+                Vec3::ZERO,
+            )],
+            sky: Sky::Even(1.0),
+            ..Default::default()
+        };
+        let tracer = live.tracer();
+        tracer.set_scene(&scene).expect("can be drawn");
+        tracer.set_levels(&gpu, &[numbers]).expect("fits");
+        tracer.set_eye(eye);
+        for _ in 0..4 {
+            live.picture(&gpu, &mut pacer, &Look::default())
+                .expect("follows light");
+            let light = read_float_texture(&gpu, live.light()).expect("reads it");
+            let light = light.iter().map(|xyz| Vec3::from_slice(&xyz[..3]));
+            let single = light.sum::<Vec3>() / 256.0;
+            println!("  {single:.3}");
+            // The four wavelengths of a picture can't show a red as deep as the last one.
+            let bound = if depth < deep { 0.07 } else { 0.035 };
+            assert!((single - stained).abs().max_element() < bound);
+        }
+    }
+    let depth = 2.0 * deep;
+    let layers = |place: Vec3| if place.z < 0.0 { red } else { blue };
+    let both = [0, 1, 2].map(|i| (red[i] * blue[i]).sqrt());
+    let stained = film(Matter::Stained { glass, depth }, &layers);
+    let wanted = film(tinted(both, depth), &layers);
+    println!("both: {stained:.3} instead of {wanted:.3}");
+    assert!((stained - wanted).abs().max_element() < 0.02);
+}
+
+/// Squares are where they should be on something flat that is far from the middle of the scene, where
+/// numbers are rounded more.
+#[test]
+fn flat_things_have_clean_squares() {
+    let gpu = gpu();
+    let squares = Matter::Matte {
+        colour: [0.9; 3],
+        squares: Some((0.5, [0.0; 3])),
+    };
+    let turn = facing(Vec3::Y);
+    let place = vec3(300.2, -3.1, 200.7);
+    let film = |shape, place| {
+        let scene = Scene {
+            things: vec![Thing::new(shape, squares, place).turned(turn)],
+            sky: Sky::Even(1.0),
+            ..Default::default()
+        };
+        let eye = Eye::looking(vec3(290.0, 0.0, 200.0), vec3(292.0, -3.1, 200.0), 0.5);
+        parts(&trace(&gpu, &scene, &[], eye, PLAIN, [64, 32]), 32)
+    };
+    let thick = Shape::block(vec3(20.0, 20.0, 0.1));
+    let wanted = film(thick, place - 0.1 * Vec3::Y);
+    for shape in [Shape::Sheet([20.0; 2]), Shape::Disc(20.0, 0.0)] {
+        let seen = film(shape, place);
+        let off = seen.iter().zip(&wanted).map(|(a, b)| (a - b).abs());
+        let off = off.sum::<f64>() / seen.len() as f64;
+        println!("{off:.4} apart");
+        assert!(off < 0.02, "{off}");
+    }
+}
+
+/// A crossing isn't lost where a surface goes through nodes, and so along the edge of cells: layers of
+/// tinted glass look the same there as a bit to the side.
+#[test]
+fn surfaces_on_nodes_are_found() {
+    let gpu = gpu();
+    let level = Level {
+        half: Vec3::splat(0.5),
+        nodes: [5, 6, 161],
+    };
+    let eye = Eye::looking(vec3(0.0, 0.0, 9.0), Vec3::ZERO, 0.05);
+    let glass = Matter::Glass {
+        glass: Glass::Water,
+        tint: [0.1; 3],
+        depth: 0.6,
+        haze: Haze::NONE,
+    };
+    // Where the layers begin and end. All of these are on nodes, and on edges of blocks of cells.
+    for faces in [
+        &[[0.05, 0.35], [-0.35, -0.05]][..],
+        &[[0.05, 0.35]],
+        &[[-0.35, -0.05]],
+        &[[-0.3, 0.3]],
+    ] {
+        let [on, beside] = [0.0, 0.001].map(|shift: f32| {
+            let distance = |place: Vec3| {
+                let layers = faces.iter().map(|[low, high]| {
+                    let middle = 0.5 * (low + high) + shift;
+                    (place.z - middle).abs() - 0.5 * (high - low)
+                });
+                layers.fold(1.0, f32::min)
+            };
+            let distances = buffer(&gpu, &nodes(level, distance));
+            let scene = Scene {
+                things: vec![Thing::new(Shape::Level(level), glass, Vec3::ZERO)],
+                sky: Sky::Even(1.0),
+                ..Default::default()
+            };
+            let film = trace(&gpu, &scene, &[only(&distances)], eye, PLAIN, [16, 16]);
+            mean(&film)[1]
+        });
+        println!("{faces:?}: {on:.4} on nodes and {beside:.4} beside them");
+        assert!((on / beside - 1.0).abs() < 0.01, "{faces:?}");
+    }
+}
+
 /// Water with a wild surface and sand in a basin, with the eye and a lamp in the water: all ways to
 /// join paths give the light that the plain way gives. The sand comes first in the list, so the
 /// tracer has to sort things and find the right numbers for each.
@@ -602,6 +806,14 @@ fn levels_without_numbers_are_empty() {
     );
     assert_eq!(
         wrong(Shape::Ball(1.0), Matter::Painted),
+        Err(SceneError::PaintedShape(0))
+    );
+    let stained = Matter::Stained {
+        glass: Glass::Water,
+        depth: 1.0,
+    };
+    assert_eq!(
+        wrong(Shape::Ball(1.0), stained),
         Err(SceneError::PaintedShape(0))
     );
 }
