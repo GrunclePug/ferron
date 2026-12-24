@@ -131,7 +131,7 @@ fn stain(thing: u32, place: vec3<f32>, along: vec3<f32>, length: f32) -> Light {
 
 // Depth of what a medium absorbs over a way that `march` found.
 fn absorbed(medium: Medium, place: vec3<f32>, along: vec3<f32>, way: March) -> Light {
-    if LEVELS && medium.stained != NOTHING {
+    if STAINED && medium.stained != NOTHING {
         return stain(medium.stained, place, along, way.at);
     }
     return medium.absorb * way.amount;

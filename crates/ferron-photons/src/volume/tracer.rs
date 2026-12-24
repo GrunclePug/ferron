@@ -333,20 +333,33 @@ struct Kernel {
     group: wgpu::BindGroup,
 }
 
-/// The first line of the shaders that contain `shaders/volume_scene.wgsl`: whether they know
-/// [`Shape::Level`].
-pub(super) fn first_line(levels: bool) -> &'static str {
-    if levels {
-        "const LEVELS = true;\n"
-    } else {
-        "const LEVELS = false;\n"
+/// What the shaders of a [`Tracer`] know about numbers on grids. All scenes take longer with more of
+/// it, even those that don't need it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Grids {
+    /// Nothing.
+    #[default]
+    None,
+    /// [`Shape::Level`].
+    Surfaces,
+    /// That and [`Matter::Stained`].
+    Stains,
+}
+
+impl Grids {
+    /// The first line of the shaders that contain `shaders/volume_scene.wgsl`.
+    pub(super) fn first_line(self) -> &'static str {
+        match self {
+            Self::None => "const LEVELS = false; const STAINED = false;\n",
+            Self::Surfaces => "const LEVELS = true; const STAINED = false;\n",
+            Self::Stains => "const LEVELS = true; const STAINED = true;\n",
+        }
     }
 }
 
 /// The kernels that follow light, and those that prepare the marks.
 struct Kernels {
-    /// Whether they know [`Shape::Level`].
-    levels: bool,
+    grids: Grids,
     light: Kernel,
     count_crowds: Kernel,
     thin_crowds: Kernel,
@@ -357,9 +370,9 @@ struct Kernels {
 }
 
 impl Kernels {
-    fn new(gpu: &GpuContext, buffers: &Buffers, levels: bool) -> Self {
+    fn new(gpu: &GpuContext, buffers: &Buffers, grids: Grids) -> Self {
         let scene = [
-            first_line(levels),
+            grids.first_line(),
             include_str!("../shaders/volume_scene.wgsl"),
         ];
         let scene = &*scene.concat();
@@ -380,7 +393,7 @@ impl Kernels {
             let light = scope.spawn(|| kernel(&light, "light_paths", &buffers.for_light()));
             let eyes = scope.spawn(|| kernel(&eyes, "eye_paths", &buffers.for_eyes()));
             Self {
-                levels,
+                grids,
                 reference: kernel(&reference, "reference", &buffers.for_reference()),
                 count_crowds: kernel(&thin, "count_crowds", &buffers.for_counting()),
                 thin_crowds: kernel(&thin, "thin_crowds", &buffers.for_thinning()),
@@ -582,36 +595,27 @@ impl Tracer {
     ///
     /// If the device has lower limits than [`required_limits`].
     pub fn new(gpu: &GpuContext, width: u32, height: u32, paths: u32) -> Result<Self, GpuError> {
-        Self::prepare(gpu, [width, height], paths, false)
+        Self::with_grids(gpu, [width, height], paths, Grids::None)
     }
 
-    /// The same for scenes with a [`Shape::Level`]. The first call to [`Tracer::set_levels`] turns
-    /// any tracer into one of these, but then the shaders have to be compiled again, which can take
-    /// a second or more. Scenes without such a shape take longer with it.
+    /// The same for scenes with something on a grid. The first call to [`Tracer::set_levels`] in a
+    /// scene that needs more than this gives it more, but then the shaders have to be compiled
+    /// again, which can take a second or more.
     ///
     /// # Errors
     ///
     /// The same as for [`Tracer::new`].
-    pub fn with_levels(
-        gpu: &GpuContext,
-        width: u32,
-        height: u32,
-        paths: u32,
-    ) -> Result<Self, GpuError> {
-        Self::prepare(gpu, [width, height], paths, true)
-    }
-
-    pub(super) fn prepare(
+    pub fn with_grids(
         gpu: &GpuContext,
         [width, height]: [u32; 2],
         paths: u32,
-        levels: bool,
+        grids: Grids,
     ) -> Result<Self, GpuError> {
         gpu.require_limits(&required_limits(width, height, paths))?;
         let (width, height) = (width.max(1), height.max(1));
         let paths = paths.max(1);
         let buffers = Buffers::new(gpu, width * height, paths);
-        let kernels = Kernels::new(gpu, &buffers, levels);
+        let kernels = Kernels::new(gpu, &buffers, grids);
         let show = Show::new(gpu, &buffers);
         Ok(Self {
             width,
@@ -728,8 +732,16 @@ impl Tracer {
             row.cells = [0, place.colours, place.velocities];
             row.size[3] = buffers.velocities.map_or(0.0, |(_, seconds)| seconds);
         }
-        if !self.kernels.levels && !both.is_empty() {
-            self.kernels = Kernels::new(gpu, &self.buffers, true);
+        let stained = |thing: &PreparedThing| matches!(thing.source.matter, Matter::Stained { .. });
+        let needed = if both.is_empty() {
+            Grids::None
+        } else if self.scene.things.iter().any(stained) {
+            Grids::Stains
+        } else {
+            Grids::Surfaces
+        };
+        if self.kernels.grids < needed {
+            self.kernels = Kernels::new(gpu, &self.buffers, needed);
         } else if old != *self.buffers.levels.numbers() {
             self.kernels.bind(gpu, &self.buffers);
         }
@@ -1069,9 +1081,9 @@ impl Tracer {
         )
     }
 
-    /// Whether its shaders know [`Shape::Level`].
-    pub(super) fn knows_levels(&self) -> bool {
-        self.kernels.levels
+    /// What its shaders know.
+    pub(super) fn grids(&self) -> Grids {
+        self.kernels.grids
     }
 
     /// The camera.

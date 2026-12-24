@@ -7,9 +7,9 @@
 
 use anyhow::{Context, Result};
 use ferron_gpu::GpuContext;
-use ferron_photons::volume::Pacer;
 use ferron_photons::volume::scene::{Eye, Scene};
-use ferron_photons::volume::tracer::{Developer, Look, Method, TraceSettings, Tracer};
+use ferron_photons::volume::tracer::{Developer, Look, Method, TraceSettings};
+use ferron_photons::volume::{Grids, Pacer, Tracer};
 
 use super::clear::{Budget, ClearLater, Shot, lamp_paths};
 use super::simulation::Target;
@@ -53,8 +53,8 @@ pub struct Shown<'a> {
 pub struct Follower {
     /// Whether to show light as it comes, without ray reconstruction.
     pub raw: bool,
-    /// Whether scenes can have surfaces on a grid.
-    levels: bool,
+    /// What scenes can have on a grid.
+    pub grids: Grids,
     clear: ClearLater,
     /// The scene that the clear pictures are of. None after a cut.
     seen: Option<Scene>,
@@ -90,19 +90,15 @@ impl Default for Follower {
 
 impl Follower {
     pub fn new(raw: bool) -> Self {
-        Self::prepare(raw, false)
+        Self::with_grids(raw, Grids::None)
     }
 
-    /// For scenes that can have a [`ferron_photons::volume::shape::Shape::Level`].
-    pub fn with_levels(raw: bool) -> Self {
-        Self::prepare(raw, true)
-    }
-
-    fn prepare(raw: bool, levels: bool) -> Self {
+    /// For scenes with something on a grid.
+    pub fn with_grids(raw: bool, grids: Grids) -> Self {
         Self {
             raw,
-            levels,
-            clear: ClearLater::new(BUDGET, levels),
+            grids,
+            clear: ClearLater::new(BUDGET, grids),
             seen: None,
             bench: None,
         }
@@ -135,11 +131,7 @@ impl Follower {
         gpu.queue.submit(Some(before.finish()));
 
         if self.bench.is_none() {
-            let tracer = if self.levels {
-                Tracer::with_levels(gpu, 1, 1, 64)?
-            } else {
-                Tracer::new(gpu, 1, 1, 64)?
-            };
+            let tracer = Tracer::with_grids(gpu, [1; 2], 64, self.grids)?;
             self.bench = Some(Bench {
                 pacer: Pacer::new(gpu, PIECE),
                 developer: Developer::new(gpu, target.format),

@@ -62,4 +62,4 @@ pub use guides::Guides;
 pub use level::{Level, LevelBuffers, MOST_NODES};
 pub use live::LiveFilm;
 pub use pacer::Pacer;
-pub use tracer::Tracer;
+pub use tracer::{Grids, Tracer};

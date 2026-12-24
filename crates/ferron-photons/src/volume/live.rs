@@ -6,7 +6,7 @@ use glam::Vec3;
 
 use super::scene::Eye;
 use super::spectrum::Spectrum;
-use super::tracer::{FILM_FORMAT, Look, TraceSettings, Tracer};
+use super::tracer::{FILM_FORMAT, Grids, Look, TraceSettings, Tracer};
 use super::{Guides, Pacer};
 
 /// `struct Settings` in `shaders/volume_live.wgsl`.
@@ -55,31 +55,26 @@ impl LiveFilm {
     ///
     /// If the device has lower limits than [`LiveFilm::required_limits`].
     pub fn new(gpu: &GpuContext, size: [u32; 2], paths: u32) -> Result<Self, GpuError> {
-        Self::prepare(gpu, size, paths, false)
+        Self::with_grids(gpu, size, paths, Grids::None)
     }
 
-    /// The same for scenes with a [`Shape::Level`](super::shape::Shape::Level), see
-    /// [`Tracer::with_levels`].
+    /// The same for scenes with something on a grid, see [`Tracer::with_grids`].
     ///
     /// # Errors
     ///
     /// The same as for [`LiveFilm::new`].
-    pub fn with_levels(gpu: &GpuContext, size: [u32; 2], paths: u32) -> Result<Self, GpuError> {
-        Self::prepare(gpu, size, paths, true)
-    }
-
-    fn prepare(
+    pub fn with_grids(
         gpu: &GpuContext,
         size: [u32; 2],
         paths: u32,
-        levels: bool,
+        grids: Grids,
     ) -> Result<Self, GpuError> {
         gpu.require_limits(&Self::required_limits(size, paths))?;
-        let tracer = Tracer::prepare(gpu, size, paths, levels)?;
+        let tracer = Tracer::with_grids(gpu, size, paths, grids)?;
         let size = tracer.size();
         Ok(Self {
             tracer,
-            guides: Guides::prepare(gpu, size, levels)?,
+            guides: Guides::prepare(gpu, size, grids)?,
             white: None,
             pipeline: gpu.compute_pipeline(include_str!("../shaders/volume_live.wgsl"), "live"),
             settings: gpu.device.create_buffer(&wgpu::BufferDescriptor {

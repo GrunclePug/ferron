@@ -516,13 +516,6 @@ fn first_below(k: vec4<f32>, touch: f32, clear: ptr<function, bool>) -> f32 {
     return 2.0;
 }
 
-// Whether a cell without a surface is on the other side of it. Where the surface goes through nodes,
-// the numbers only just come to zero at the end of the cell before, and rounding hides that.
-fn is_beyond(grid: Grid, cell: vec3<i32>, own: f32) -> bool {
-    let corners = corners_at(grid, vec3<u32>(cell));
-    return any(own * corners.low < vec4(0.0)) || any(own * corners.high < vec4(0.0));
-}
-
 // The normal is 0 where it is that of the surface, not of a side of the block, because
 // `level_normal` takes long and few crossings need it.
 fn cross_level(thing: u32, start: vec3<f32>, along: vec3<f32>, inside: bool, limit: f32) -> Crossing {
@@ -577,20 +570,21 @@ fn cross_level(thing: u32, start: vec3<f32>, along: vec3<f32>, inside: bool, lim
         let ends = (vec3<f32>(select(low, low + size, forward)) - origin) / safe;
         let axis = select(select(2u, 1u, ends.y <= ends.z), 0u, ends.x <= ends.y && ends.x <= ends.z);
         let to = clamp(ends[axis], at, end_at);
-        if skips {
-            if close && is_beyond(grid, cell, own) {
-                return Crossing(at, vec3(0.0));
-            }
-            close = false;
-            cell = clamp(vec3<i32>(floor(origin + to * way)), low, min(low + 7, last));
-        } else {
+        let passed = close;
+        close = false;
+        if !skips {
             let within = vec3<u32>(cell & vec3(7));
             let word = grid.blocks.x * grid.blocks.y * grid.blocks.z + 16u * number + 2u * within.z + within.y / 4u;
-            let bit = (levels[grid.first + word] >> (8u * (within.y % 4u) + within.x)) & 1u;
-            let passed = close;
-            close = bit == 1u;
-            if close || !clear {
-                let corners = corners_at(grid, vec3<u32>(cell));
+            close = ((levels[grid.first + word] >> (8u * (within.y % 4u) + within.x)) & 1u) == 1u;
+        }
+        if close || passed || !clear {
+            let corners = corners_at(grid, vec3<u32>(cell));
+            // Where the surface goes through nodes, the numbers only just come to zero at the end of
+            // a cell, and rounding hides that. Then this one is on the other side.
+            if passed && !close && (any(own * corners.low < vec4(0.0)) || any(own * corners.high < vec4(0.0))) {
+                return Crossing(at, vec3(0.0));
+            }
+            if !skips {
                 let k = own * along_ray(corners, origin + at * way - vec3<f32>(cell), (to - at) * way);
                 if i == 0u && enters && k.x < -touch {
                     // The side of the block cuts through the matter.
@@ -600,9 +594,10 @@ fn cross_level(thing: u32, start: vec3<f32>, along: vec3<f32>, inside: bool, lim
                 if part <= 1.0 {
                     return Crossing(at + part * (to - at), vec3(0.0));
                 }
-            } else if passed && is_beyond(grid, cell, own) {
-                return Crossing(at, vec3(0.0));
             }
+        }
+        if skips {
+            cell = clamp(vec3<i32>(floor(origin + to * way)), low, min(low + 7, last));
         }
         at = to;
         cell[axis] = select(low[axis] - 1, low[axis] + size, forward[axis]);
@@ -841,7 +836,7 @@ fn medium_in(solids: u32) -> Medium {
         scene.things[i].scatter,
         scene.things[i].lean,
         select(NOTHING, i, scene.things[i].cells_x > 0u),
-        select(NOTHING, i, scene.things[i].squares < 0.0),
+        select(NOTHING, i, STAINED && scene.things[i].squares < 0.0),
     );
 }
 
