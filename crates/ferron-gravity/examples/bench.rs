@@ -4,7 +4,7 @@
 use std::f64::consts::TAU;
 use std::time::Instant;
 
-use ferron_gravity::{Body, D2, D3, Dim, Elements, Orbits};
+use ferron_gravity::{Body, D2, D3, Dim, Elements, Orbits, solar_system};
 
 /// Follow bodies with a fixed step, moving and accelerating them in turn. It is the usual way to
 /// follow planets, and its energy error doesn't grow with time.
@@ -42,31 +42,8 @@ fn length<D: Dim>(v: D::DVec) -> f64 {
     D::dot(v, v).sqrt()
 }
 
-/// The Sun and the planets with the Moon, in km and s, with the constant of gravity as part of
-/// the masses.
 fn planets() -> Vec<Body<D3>> {
-    let mut all: Vec<Body<D3>> = Vec::new();
-    let mut first = false;
-    for line in include_str!("../tests/planets.txt").lines() {
-        let number = |text: &str| text.parse::<f64>().expect("a number");
-        if line.starts_with('#') {
-            continue;
-        } else if !line.starts_with(' ') {
-            let (_, pull) = line.split_once(' ').expect("a name and a number");
-            all.push(Body {
-                mass: number(pull),
-                ..Body::default()
-            });
-            first = true;
-        } else if first {
-            let row: Vec<f64> = line.split_whitespace().map(number).collect();
-            let body = all.last_mut().expect("a name comes first");
-            body.place = D3::dvec(|axis| row[1 + axis]);
-            body.velocity = D3::dvec(|axis| row[4 + axis]);
-            first = false;
-        }
-    }
-    all
+    solar_system().into_iter().map(|(_, body)| body).collect()
 }
 
 fn century() {
