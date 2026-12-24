@@ -253,7 +253,10 @@ fn scenes_match_reference_images() {
     let golden_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
     let out_dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("golden");
 
-    let cases = cases();
+    let mut cases = cases();
+    if let Ok(only) = std::env::var("FERRON_ONLY") {
+        cases.retain(|case| case.name.starts_with(&only));
+    }
     let next = AtomicUsize::new(0);
     let run = || {
         let mut results = Vec::new();

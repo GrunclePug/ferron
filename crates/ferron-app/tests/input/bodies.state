@@ -10,7 +10,7 @@ state: 55d4e42fd42b0f6b
 camera: Orbit { target: Vec3(0.0, 1.9, 0.0), distance: 12.0, azimuth: 0.6, elevation: 0.28, fov: 0.7 }
 steps: 45
 paused: false
-egui: shapes=96 textures_set=15
+egui: shapes=94 textures_set=8
 frames: 110
 size: 640x400
 mode: Pyramid [pyramid-3d]
@@ -24,7 +24,7 @@ hand: [-2.022, 4.023, 0.867]
 camera: Orbit { target: Vec3(0.0, 1.9, 0.0), distance: 12.0, azimuth: 0.6, elevation: 0.28, fov: 0.7 }
 steps: 110
 paused: false
-egui: shapes=97 textures_set=24
+egui: shapes=95 textures_set=17
 frames: 130
 size: 640x400
 mode: Pyramid [pyramid-3d]
@@ -37,7 +37,7 @@ state: 47ddeb6f6a560119
 camera: Orbit { target: Vec3(0.0, 1.9, 0.0), distance: 12.0, azimuth: 0.6, elevation: 0.28, fov: 0.7 }
 steps: 130
 paused: false
-egui: shapes=96 textures_set=24
+egui: shapes=94 textures_set=17
 frames: 140
 size: 640x400
 mode: Pyramid [pyramid-3d]
@@ -50,7 +50,7 @@ state: 47ddeb6f6a560119
 camera: Orbit { target: Vec3(0.0, 1.9, 0.0), distance: 12.0, azimuth: 0.36, elevation: 0.16, fov: 0.7 }
 steps: 130
 paused: true
-egui: shapes=96 textures_set=25
+egui: shapes=94 textures_set=18
 frames: 150
 size: 640x400
 mode: Pyramid [pyramid-3d]
@@ -63,7 +63,7 @@ state: dcb16f6f479e8c81
 camera: Orbit { target: Vec3(0.0, 1.9, 0.0), distance: 12.0, azimuth: 0.36, elevation: 0.16, fov: 0.7 }
 steps: 9
 paused: false
-egui: shapes=96 textures_set=25
+egui: shapes=94 textures_set=18
 frames: 200
 size: 640x400
 mode: Bridge [bridge-2d]
@@ -76,7 +76,7 @@ state: 89b1005b91bbaed8
 camera: Flat { centre: Vec2(0.0, 2.0), height: 15.0 }
 steps: 47
 paused: false
-egui: shapes=96 textures_set=26
+egui: shapes=94 textures_set=19
 frames: 240
 size: 640x400
 mode: Bridge [bridge-2d]
@@ -90,7 +90,7 @@ hand: [-3.000, 5.000, 0.000]
 camera: Flat { centre: Vec2(0.0, 2.0), height: 15.0 }
 steps: 87
 paused: false
-egui: shapes=97 textures_set=26
+egui: shapes=95 textures_set=19
 frames: 290
 size: 640x400
 mode: Newton's Cradle [cradle-2d]
@@ -103,7 +103,7 @@ state: 095bae777acee3cb
 camera: Flat { centre: Vec2(0.0, 3.4), height: 9.0 }
 steps: 1216
 paused: false
-egui: shapes=96 textures_set=28
+egui: shapes=94 textures_set=21
 frames: 292
 size: 640x400
 mode: Newton's Cradle [cradle-2d]
@@ -116,7 +116,7 @@ state: aaa6a34b95907897
 camera: Flat { centre: Vec2(0.0, 3.4), height: 9.0 }
 steps: 64
 paused: false
-egui: shapes=96 textures_set=28
+egui: shapes=94 textures_set=21
 frames: 300
 size: 640x400
 mode: Newton's Cradle [cradle-2d]
@@ -129,4 +129,4 @@ state: 1c99e22a024613f6
 camera: Flat { centre: Vec2(0.0, 3.4), height: 9.0 }
 steps: 256
 paused: false
-egui: shapes=96 textures_set=28
+egui: shapes=94 textures_set=21

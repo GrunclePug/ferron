@@ -36,9 +36,9 @@ lint: sweep
 ci: fmt-check lint test
 
 # Rewrite the reference images (with this machine's lavapipe) and the recorded Studio states in
-# crates/ferron-app/tests.
+# crates/ferron-app/tests. With ONLY=gravity, just the ones whose name starts with that.
 golden: sweep
-	FERRON_BLESS=1 $(CARGO) test --locked -p ferron-app --test golden --test input
+	FERRON_BLESS=1 $(if $(ONLY),FERRON_ONLY=$(ONLY)) $(CARGO) test --locked -p ferron-app --test golden --test input
 
 # Copy the images a CI run rendered over the reference images.
 golden-ci:
