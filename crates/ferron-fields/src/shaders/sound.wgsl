@@ -107,3 +107,12 @@ fn measure(id: vec3<u32>, i: u32) -> vec4<f32> {
     }
     return vec4(waves[i] * waves[i] / own.y, motion, abs(waves[i]), 0.0);
 }
+
+// The power that goes through the lower face of a cell across an axis.
+fn flow(id: vec3<u32>, i: u32, axis: u32) -> f32 {
+    return on_face(0u, id, axis) * waves[(1u + axis) * count() + i];
+}
+
+fn brightness(i: u32) -> f32 {
+    return waves[i] * waves[i];
+}

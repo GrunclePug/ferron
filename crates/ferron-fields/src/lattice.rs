@@ -7,6 +7,7 @@ use ferron_gpu::{GpuContext, read_buffer};
 use wgpu::util::DeviceExt as _;
 
 use crate::error::check;
+use crate::gauge::Meter;
 use crate::{FieldError, Map, Signal, Weights};
 
 /// What happens at one end of an axis.
@@ -72,7 +73,8 @@ struct Poke {
 
 /// Shader names for a kind of wave, and which buffers its functions use.
 pub(crate) struct Kind {
-    /// WGSL after `slopes.wgsl`, with the functions `push`, `pull` and `measure`.
+    /// WGSL after `slopes.wgsl`, with the functions `push`, `pull`, `measure`, `flow` and
+    /// `brightness`.
     pub shader: &'static str,
     /// Constants for it, and for `survey.wgsl`.
     pub names: String,
@@ -303,7 +305,17 @@ pub(crate) struct Lattice {
     poke: Stage,
     sources: Sources,
     listen: Stage,
-    source: String,
+    /// What measures the flow through gates before and after the second half of a step.
+    gauges: Option<[Stage; 2]>,
+    /// What takes means over time.
+    blend: Option<Stage>,
+    shaders: Shaders,
+}
+
+/// WGSL that is needed again when something is added.
+struct Shaders {
+    sources: String,
+    gauge: String,
 }
 
 #[derive(Default)]
@@ -327,6 +339,8 @@ struct Buffers {
     clock: wgpu::Buffer,
     ears: wgpu::Buffer,
     heard: wgpu::Buffer,
+    flows: wgpu::Buffer,
+    average: wgpu::Buffer,
     poke: wgpu::Buffer,
 }
 
@@ -423,6 +437,8 @@ impl Lattice {
             clock: gpu.storage_buffer("clock", 2),
             ears: gpu.storage_buffer("ears", 1),
             heard: gpu.storage_buffer("heard", 1),
+            flows: gpu.storage_buffer("flows", 1),
+            average: gpu.storage_buffer("average", 1),
             poke: uniform_buffer(gpu, "poke", bytemuck::bytes_of(&Poke::zeroed())),
         };
         let names = format!(
@@ -480,7 +496,12 @@ impl Lattice {
                 ],
                 [1; 3],
             ),
-            source: sources,
+            gauges: None,
+            blend: None,
+            shaders: Shaders {
+                sources,
+                gauge: [&source, include_str!("shaders/gauge.wgsl")].concat(),
+            },
             size,
             parts: kind.parts,
             uniform,
@@ -576,7 +597,11 @@ impl Lattice {
                 .collect();
             Some(Stage::new(
                 gpu,
-                &format!("{}const STAGE: u32 = {}u;", self.source, number - 1),
+                &format!(
+                    "{}const STAGE: u32 = {}u;",
+                    self.shaders.sources,
+                    number - 1
+                ),
                 "emit",
                 &[
                     (1, &self.buffers.waves),
@@ -617,6 +642,66 @@ impl Lattice {
 
     pub(crate) fn heard(&self) -> &wgpu::Buffer {
         &self.buffers.heard
+    }
+
+    /// Write down what goes through some gates in every step, and keep the last `samples`.
+    pub(crate) fn set_meters(&mut self, gpu: &GpuContext, meters: &[Meter], samples: u32) {
+        self.gauges = None;
+        let many = meters.len() as u32;
+        self.buffers.flows = gpu.storage_buffer("flows", many.max(1) * samples.max(1));
+        if meters.is_empty() {
+            return;
+        }
+        let raw = filled(gpu, "meters", bytemuck::cast_slice(meters));
+        self.gauges = Some([0, 1].map(|half| {
+            Stage::new(
+                gpu,
+                &format!("{}const HALF: u32 = {half}u;", self.shaders.gauge),
+                "gauge",
+                &[
+                    (0, &self.buffers.uniform),
+                    (1, &self.buffers.waves),
+                    (14, &self.buffers.clock),
+                    (17, &raw),
+                    (18, &self.buffers.flows),
+                ],
+                [many, 1, 1],
+            )
+        }));
+    }
+
+    pub(crate) fn flows(&self) -> &wgpu::Buffer {
+        &self.buffers.flows
+    }
+
+    /// Keep the mean of the square of the waves over this many steps, from now on.
+    pub(crate) fn set_average(&mut self, gpu: &GpuContext, steps: Option<f32>) {
+        self.blend = None;
+        let Some(steps) = steps else {
+            self.buffers.average = gpu.storage_buffer("average", 1);
+            return;
+        };
+        self.buffers.average = gpu.storage_buffer("average", self.count());
+        // The clock in the shader has as many bits.
+        let start = self.steps as u32;
+        let span = filled(gpu, "span", bytemuck::cast_slice(&[start, steps.to_bits()]));
+        self.blend = Some(Stage::new(
+            gpu,
+            &format!("{}const HALF: u32 = 1u;", self.shaders.gauge),
+            "blend",
+            &[
+                (0, &self.buffers.uniform),
+                (1, &self.buffers.waves),
+                (14, &self.buffers.clock),
+                (19, &self.buffers.average),
+                (20, &span),
+            ],
+            [self.size[0].div_ceil(64), self.size[1], self.size[2]],
+        ));
+    }
+
+    pub(crate) fn average(&self) -> &wgpu::Buffer {
+        &self.buffers.average
     }
 
     /// Record what changed, and `steps` steps.
@@ -661,13 +746,19 @@ impl Lattice {
             encoder.clear_buffer(&self.buffers.clock, 0, Some(4));
             let mut pass = compute_pass(encoder, "waves");
             for _ in 0..some {
-                for (half, source) in self.halves.iter().zip(&self.sources.stages) {
-                    half.encode(&mut pass);
-                    if let Some(source) = source {
+                for half in 0..2 {
+                    self.halves[half].encode(&mut pass);
+                    if let Some(source) = &self.sources.stages[half] {
                         source.encode(&mut pass);
+                    }
+                    if let Some(gauges) = &self.gauges {
+                        gauges[half].encode(&mut pass);
                     }
                 }
                 self.listen.encode(&mut pass);
+                if let Some(blend) = &self.blend {
+                    blend.encode(&mut pass);
+                }
             }
             drop(pass);
             self.steps += u64::from(some);
@@ -685,12 +776,12 @@ impl Lattice {
     }
 
     /// Add up, and wait for the result.
-    pub(crate) fn read_totals(&self, gpu: &GpuContext) -> Result<[f64; 4], FieldError> {
+    pub(crate) fn read_totals(&self, gpu: &GpuContext) -> Result<[f32; 4], FieldError> {
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         self.encode_totals(&mut encoder);
         gpu.queue.submit(Some(encoder.finish()));
         let total: Vec<f32> = read_buffer(gpu, self.total(), 4)?;
-        Ok(std::array::from_fn(|i| f64::from(total[i])))
+        Ok(std::array::from_fn(|i| total[i]))
     }
 
     /// Record replacing all values, part after part.
