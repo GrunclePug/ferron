@@ -338,6 +338,37 @@ fn cases() -> Vec<Case> {
             script: Some("1 key KeyH\n".to_string()),
         });
     }
+    // Scene, detail, frames, and how fast.
+    for (scene, detail, frames, speed) in [
+        ("float-2d", 1500, 40, "1"),
+        ("float-3d", 5000, 30, "1"),
+        ("barge-2d", 1500, 40, "1"),
+        ("barge-3d", 5000, 30, "1"),
+        ("flag-2d", 24, 24, "4"),
+        ("flag-3d", 12, 14, "4"),
+        ("cards-2d", 160, 25, "0.4"),
+        ("cards-3d", 40, 20, "0.8"),
+        ("buggy-2d", 2500, 30, "1"),
+        ("buggy-3d", 6000, 25, "1"),
+    ] {
+        cases.push(Case {
+            name: format!("coupling-{scene}"),
+            args: format!(
+                "coupling view --scene {scene} --detail {detail} --speed {speed} --width 640 \
+                 --height 400 --frames {frames}"
+            ),
+            studio: true,
+            script: Some("1 key KeyH\n".to_owned()),
+        });
+    }
+    cases.push(Case {
+        name: "coupling-firelight".to_owned(),
+        args: "coupling view --scene firelight --detail 32 --speed 6 --width 320 --height 200 \
+               --frames 8"
+            .to_owned(),
+        studio: true,
+        script: Some("1 key KeyH\n".to_owned()),
+    });
     for scene in [
         "prism",
         "balls",

@@ -39,4 +39,9 @@ thiserror.workspace = true
 wgpu = { workspace = true, optional = true }
 
 [dev-dependencies]
+ferron-gpu.workspace = true
 ferron-grid.workspace = true
+
+[[example]]
+name = "bench"
+required-features = ["air", "cloth", "dim2", "dim3", "liquids", "materials"]

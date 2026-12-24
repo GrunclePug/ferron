@@ -303,11 +303,13 @@ fn cost(gpu: &GpuContext) {
 }
 
 /// A ball falls on dry grains in a beaker, `cells` cells wide. Returns how deep its lowest point is
-/// under the surface in the end, and the milliseconds for a step.
-fn crater(gpu: &GpuContext, ball: [f32; 2], drop: f32, grains: [f32; 2], cells: f32) -> [f32; 2] {
+/// under the surface in the end.
+fn crater(gpu: &GpuContext, ball: [f32; 2], drop: f32, grains: [f32; 2], cells: f32) -> f32 {
     use dim3::bodies::rapier::prelude::*;
     use ferron_materials::{Contact, Law, Material, Matter, MatterSettings, Piece, Start};
-    let ([size, density], [bulk, friction]) = (ball, grains);
+    let ([size, density], [bulk, slope]) = (ball, grains);
+    // Such sand rests on slopes up to the one whose tangent is the sine of its friction.
+    let friction = libm::asinf(libm::tanf(slope));
     let cell = size / cells;
     let materials = vec![Material {
         density: bulk,
@@ -330,7 +332,7 @@ fn crater(gpu: &GpuContext, ball: [f32; 2], drop: f32, grains: [f32; 2], cells: 
         cells: count,
         walls: [Some(
             [Contact::Slide {
-                friction: libm::tanf(friction),
+                friction: libm::tanf(slope),
             }; 2],
         ); 3],
         gravity: [0.0, -9.81, 0.0].into(),
@@ -368,28 +370,18 @@ fn crater(gpu: &GpuContext, ball: [f32; 2], drop: f32, grains: [f32; 2], cells: 
     let (ball, _) = world.insert(start, shape);
     let mut treads = dim3::Treads::new();
     treads.add(&world, ball).expect("a ball is fine");
-    let ms = time_of(|| {
-        for _ in 0..250 {
-            treads
-                .step(gpu, &mut world, &mut sand)
-                .expect("the step works");
-        }
-    }) / 250.0;
-    [above - world.bodies[ball].translation().y, ms]
-}
-
-/// Milliseconds for something.
-#[expect(clippy::disallowed_methods, reason = "measuring time is the point")]
-fn time_of(run: impl FnOnce()) -> f32 {
-    let start = Instant::now();
-    run();
-    start.elapsed().as_secs_f32() * 1000.0
+    for _ in 0..250 {
+        treads
+            .step(gpu, &mut world, &mut sand)
+            .expect("the step works");
+    }
+    above - world.bodies[ball].translation().y
 }
 
 /// Balls that fall on glass beads and on sand, as Uehara, Ambroso, Ojha and Durian dropped them.
 fn craters(gpu: &GpuContext) {
     println!("\nHow deep a ball ends in grains, in mm, and what experiments say");
-    println!("grains   ball (cm)  density   fell (cm)   8 cells   12 cells   measured   ms a step");
+    println!("grains   ball (cm)  density   fell (cm)   8 cells   12 cells   16 cells   measured");
     // Their bulk densities and angles of repose.
     let beads = [1510.0, 24.0_f32.to_radians()];
     let sand = [1590.0, 38.0_f32.to_radians()];
@@ -404,7 +396,8 @@ fn craters(gpu: &GpuContext) {
         ("sand", sand, 0.0254, 1100.0, 0.1),
         ("sand", sand, 0.0254, 1100.0, 1.0),
     ] {
-        let results = [8.0, 12.0].map(|cells| crater(gpu, [size, density], drop, grains, cells));
+        let depths =
+            [8.0, 12.0, 16.0].map(|cells| crater(gpu, [size, density], drop, grains, cells));
         // The whole way that it falls counts, so the depth is on both sides.
         let factor = 0.14 * libm::sqrtf(density / grains[0]) / libm::tanf(grains[1])
             * libm::powf(size, 2.0 / 3.0);
@@ -413,13 +406,13 @@ fn craters(gpu: &GpuContext) {
             depth = factor * libm::cbrtf(drop + depth);
         }
         println!(
-            "{name:<7} {:>9.2} {density:>9} {:>11.0} {:>9.1} {:>10.1} {:>10.1} {:>11.2}",
+            "{name:<7} {:>9.2} {density:>9} {:>11.0} {:>9.1} {:>10.1} {:>10.1} {:>10.1}",
             100.0 * size,
             100.0 * drop,
-            1000.0 * results[0][0],
-            1000.0 * results[1][0],
+            1000.0 * depths[0],
+            1000.0 * depths[1],
+            1000.0 * depths[2],
             1000.0 * depth,
-            results[1][1]
         );
     }
 }

@@ -391,10 +391,12 @@ impl Drawn for D2 {
                 _pad: 0.0,
             }
         };
+        // The picture only knows how far away each cell is, so a thinner line would have gaps.
+        let thick = 0.012_f32.max(0.6 * cell);
         let mut solids: Vec<Solid> = flag
             .places
             .windows(2)
-            .map(|ends| piece(ends, 0.012))
+            .map(|ends| piece(ends, thick))
             .collect();
         solids.push(piece(&flag.places[..1], 0.03));
         let around = dim2::distances(cells, cell, &solids);

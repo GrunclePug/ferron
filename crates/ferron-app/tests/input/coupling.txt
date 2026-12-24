@@ -1,0 +1,37 @@
+# Catch the falling ball with the right button, hold it up while the others drop, and let go.
+3 cursor 170 142
+4 press right
+5 dump
+8 cursor 200 105
+26 dump
+27 release right
+34 dump
+
+# Everything four times as heavy, while it goes on.
+35 cursor 569 237
+36 press left
+37 cursor 612 237
+38 release left
+46 dump
+
+# Paused: the camera still moves.
+47 key Space
+48 cursor 60 330
+49 press left
+50 cursor 90 300
+51 release left
+52 scroll 2
+54 dump
+55 key Space
+
+# The flag, without any wind, and from the start again.
+56 cursor 427 149
+57 press left
+58 release left
+62 dump
+63 cursor 569 237
+64 press left
+65 cursor 480 237
+66 release left
+67 key KeyC
+70 dump

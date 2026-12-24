@@ -21,7 +21,7 @@ It lasts: 2 min 27 s
 NASA, at 11:03:00: 45.09 N 24.26 E
 NASA, smaller Moon: 2 min 23 s
 samples: 1
-egui: shapes=96 textures_set=4
+egui: shapes=98 textures_set=4
 frames: 30
 size: 640x400
 mode: The Moon's Shadow, 1999 [space3d-shadow]
@@ -45,7 +45,7 @@ It lasts: 2 min 27 s
 NASA, at 11:03:00: 45.09 N 24.26 E
 NASA, smaller Moon: 2 min 23 s
 samples: 1
-egui: shapes=96 textures_set=12
+egui: shapes=98 textures_set=12
 frames: 46
 size: 640x400
 mode: The Moon's Shadow, 1999 [space3d-shadow]
@@ -71,7 +71,7 @@ It lasts: 2 min 27 s
 NASA, at 11:03:00: 45.09 N 24.26 E
 NASA, smaller Moon: 2 min 23 s
 samples: 1
-egui: shapes=113 textures_set=13
+egui: shapes=115 textures_set=13
 frames: 51
 size: 640x400
 mode: The Moon's Shadow, 1999 [space3d-shadow]
@@ -91,7 +91,7 @@ The Sun is up by: 0.0°
 Greatest: 12:49:24 UT
 There: 70.26 S 134.33 E
 samples: 1
-egui: shapes=113 textures_set=15
+egui: shapes=115 textures_set=15
 frames: 57
 size: 640x400
 mode: The Moon's Shadow, 1999 [space3d-shadow]
@@ -113,7 +113,7 @@ The Sun is up by: 0.0°
 Greatest: 12:49:24 UT
 There: 70.26 S 134.33 E
 samples: 1
-egui: shapes=113 textures_set=15
+egui: shapes=115 textures_set=15
 frames: 62
 size: 640x400
 mode: The Moon's Shadow, 1999 [space3d-shadow]
@@ -133,7 +133,7 @@ Magnitude: -20.4
 Greatest: 12:49:24 UT
 There: 70.26 S 134.33 E
 samples: 1
-egui: shapes=103 textures_set=15
+egui: shapes=105 textures_set=15
 frames: 73
 size: 640x400
 mode: The Moon's Shadow, 1999 [space3d-shadow]
@@ -153,7 +153,7 @@ Magnitude: -20.4
 Greatest: 12:49:24 UT
 There: 70.26 S 134.33 E
 samples: 1
-egui: shapes=110 textures_set=18
+egui: shapes=112 textures_set=18
 frames: 167
 size: 640x400
 mode: The Moon's Shadow, 1999 [space3d-shadow]
@@ -175,7 +175,7 @@ There: 70.26 S 134.33 E
 Io's round: 42.51 h
 NASA, Io's round: 42.46 h
 samples: 1
-egui: shapes=110 textures_set=20
+egui: shapes=112 textures_set=20
 frames: 262
 size: 640x400
 mode: The Moon's Shadow, 1999 [space3d-shadow]
@@ -197,7 +197,7 @@ There: 70.26 S 134.33 E
 Io's round: 42.51 h
 NASA, Io's round: 42.46 h
 samples: 1
-egui: shapes=112 textures_set=21
+egui: shapes=114 textures_set=21
 frames: 266
 size: 640x400
 mode: The Moon's Shadow, 1999 [space3d-shadow]
@@ -219,4 +219,4 @@ There: 70.26 S 134.33 E
 Io's round: 42.51 h
 NASA, Io's round: 42.46 h
 samples: 1
-egui: shapes=112 textures_set=21
+egui: shapes=114 textures_set=21

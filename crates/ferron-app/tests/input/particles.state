@@ -7,7 +7,7 @@ particles: Choices { model: ParticleLife { grid: GridSettings { lower: Vec2(0.0,
 camera: Flat { centre: Vec2(0.60802513, 0.446), height: 0.8000837 }
 steps: 11
 paused: false
-egui: shapes=137 textures_set=1
+egui: shapes=139 textures_set=1
 frames: 13
 size: 640x400
 mode: Particle Life [life-2d]
@@ -17,7 +17,7 @@ particles: Choices { model: ParticleLife { grid: GridSettings { lower: Vec2(0.0,
 camera: Flat { centre: Vec2(0.60802513, 0.446), height: 0.8000837 }
 steps: 21
 paused: false
-egui: shapes=137 textures_set=3
+egui: shapes=139 textures_set=3
 frames: 18
 size: 640x400
 mode: Particle Life [life-2d]
@@ -27,7 +27,7 @@ particles: Choices { model: ParticleLife { grid: GridSettings { lower: Vec2(0.0,
 camera: Flat { centre: Vec2(0.60802513, 0.446), height: 0.8000837 }
 steps: 3
 paused: false
-egui: shapes=152 textures_set=4
+egui: shapes=154 textures_set=4
 frames: 22
 size: 640x400
 mode: Particle Life [life-2d]
@@ -37,7 +37,7 @@ particles: Choices { model: ParticleLife { grid: GridSettings { lower: Vec2(0.0,
 camera: Flat { centre: Vec2(0.60802513, 0.446), height: 0.8000837 }
 steps: 3
 paused: true
-egui: shapes=152 textures_set=4
+egui: shapes=154 textures_set=4
 frames: 29
 size: 640x400
 mode: Particle Life [life-3d]
@@ -47,7 +47,7 @@ particles: Choices { model: ParticleLife { grid: GridSettings { lower: Vec3(0.0,
 camera: Orbit { target: Vec3(0.5, 0.5, 0.5), distance: 3.175647, azimuth: 0.24000001, elevation: 0.53, fov: 0.7 }
 steps: 11
 paused: false
-egui: shapes=145 textures_set=5
+egui: shapes=147 textures_set=5
 frames: 32
 size: 640x400
 mode: Particle Life [life-3d]
@@ -57,7 +57,7 @@ particles: Choices { model: ParticleLife { grid: GridSettings { lower: Vec3(0.0,
 camera: Orbit { target: Vec3(0.5, 0.5, 0.5), distance: 3.175647, azimuth: 0.24000001, elevation: 0.53, fov: 0.7 }
 steps: 16
 paused: false
-egui: shapes=145 textures_set=5
+egui: shapes=147 textures_set=5
 frames: 34
 size: 640x400
 mode: Particle Life [life-3d]
@@ -67,7 +67,7 @@ particles: Choices { model: ParticleLife { grid: GridSettings { lower: Vec3(0.0,
 camera: Orbit { target: Vec3(0.5, 0.5, 0.5), distance: 3.175647, azimuth: 0.24000001, elevation: 0.53, fov: 0.7 }
 steps: 3
 paused: false
-egui: shapes=145 textures_set=5
+egui: shapes=147 textures_set=5
 frames: 36
 size: 640x400
 mode: Particle Life [life-2d]
@@ -77,7 +77,7 @@ particles: Choices { model: ParticleLife { grid: GridSettings { lower: Vec2(0.0,
 camera: Flat { centre: Vec2(0.60802513, 0.446), height: 0.8000837 }
 steps: 3
 paused: true
-egui: shapes=152 textures_set=5
+egui: shapes=154 textures_set=5
 frames: 39
 size: 640x400
 mode: Particle Life [life-2d]
@@ -87,4 +87,4 @@ particles: Choices { model: ParticleLife { grid: GridSettings { lower: Vec2(0.0,
 camera: Flat { centre: Vec2(0.8, 0.5), height: 1.08 }
 steps: 5
 paused: false
-egui: shapes=137 textures_set=5
+egui: shapes=139 textures_set=5
