@@ -178,8 +178,8 @@ fn one_wave<D: Dim>(gpu: &GpuContext, stencil: Stencil, many: u32, each: u32) {
         };
         let mut start: Vec<f32> = wave(None, 0.0).map(|[cos, _]| cos as f32).collect();
         let before = -0.5 * f64::from(settings.time_step) * turns;
-        for axis in 0..D::AXES {
-            let part = f64::from(waves[axis]) / turns;
+        for (axis, many) in waves.iter().enumerate().take(D::AXES) {
+            let part = f64::from(*many) / turns;
             start.extend(wave(Some(axis), before).map(|[cos, _]| (part * cos) as f32));
         }
         let mut sound = Sound::new(gpu, settings, map).expect("good settings");
