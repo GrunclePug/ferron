@@ -1,4 +1,4 @@
-//! How fast light in 3D settles, for each way to join paths. `make volume-bench` runs it.
+//! How fast light in 3D settles, for each way to join paths. `make light-bench` runs it.
 //!
 //! `check` as an argument compares the plain way with the fast one instead, scene by scene, and
 //! names of scenes limit the run to those.

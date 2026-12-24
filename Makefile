@@ -1,6 +1,6 @@
 include config.mk
 
-.PHONY: all tools build run test test-app test-fluids test-rest fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench materials-transfer-bench materials-accuracy materials-answers render golden golden-ci
+.PHONY: all tools build run test test-app test-fluids test-rest fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench materials-transfer-bench materials-accuracy materials-answers light-bench space-bench render golden golden-ci
 
 all: build
 
@@ -64,7 +64,7 @@ golden-ci:
 	done
 
 # Run every benchmark on the active Vulkan adapter, or on lavapipe with ARGS=--software.
-bench: blackhole-bench photons-bench grid-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench
+bench: blackhole-bench photons-bench grid-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench light-bench space-bench
 
 # Run the headless black hole benchmark gate.
 blackhole-bench: sweep
@@ -122,6 +122,14 @@ materials-accuracy: sweep
 # Compare the materials with formulas and experiments, at more sizes than the tests.
 materials-answers: sweep
 	$(CARGO) run --release -p ferron-materials --example known_answers -- $(ARGS)
+
+# Measure how fast light in 3D settles, for each way to join paths.
+light-bench: sweep
+	$(CARGO) run --release -p ferron-photons --example bench -- $(ARGS)
+
+# Measure pictures of the solar system in 3D, and how fast one gets to a date.
+space-bench: sweep
+	$(CARGO) run --release -p ferron-space --example bench -- $(ARGS)
 
 # Render a headless Kerr black hole PNG.
 render: sweep
