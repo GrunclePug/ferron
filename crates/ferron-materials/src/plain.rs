@@ -10,11 +10,15 @@ use crate::laws::{self, Law};
 use crate::obstacle::{Obstacle, Push, wide};
 use crate::settings::{MARGIN, MatterError, MatterSettings, Start};
 
-/// How far from an obstacle a node already feels it, in cells. The walls of the box do the same:
-/// they are on nodes, and the next node is a cell away. That one has to stay free for obstacles on
-/// nodes, too, however it is rounded. With a much smaller distance grains get into the obstacle and
-/// are pushed out in every step. That stirs water that should rest, and what floats feels up to a
-/// quarter less than the weight of the water in its place.
+/// How far from an obstacle a node with a liquid already feels it, in cells.
+///
+/// The walls of the box do the same: they are on nodes, and the next node is a cell away. That one
+/// has to stay free for obstacles on nodes, too, however it is rounded. If only the nodes inside an
+/// obstacle felt it, water would get into it and be pushed out in every step. That stirs water that
+/// should rest, and what is under water feels up to a quarter less than its buoyancy.
+///
+/// Solids and grains bear shear, which calms them. They only feel an obstacle at nodes inside it:
+/// something that falls into sand would otherwise land almost a cell too high.
 const NEAR: f64 = 0.95;
 
 /// How far an obstacle moves a particle out of itself in one step at most, in cells.
@@ -62,8 +66,10 @@ pub struct Grain {
 #[derive(Clone, Copy, Default)]
 struct Node {
     mass: f64,
-    /// The volume at rest of the matter here.
+    /// The volume at rest of the matter here, and later of what is solid as well.
     room: f64,
+    /// The part of the matter that is liquid.
+    wet: f64,
     /// Momentum first, then velocity.
     motion: DVec3,
     /// The velocity before any force.
@@ -75,6 +81,7 @@ struct Node {
 struct Centre {
     mass: f64,
     room: f64,
+    wet: f64,
     motion: DVec3,
     rate: DMat3,
     stress: DMat3,
@@ -317,6 +324,15 @@ impl<D: Dim> Plain<D> {
         self.laws[grain.material].1 * grain.volume
     }
 
+    /// The volume at rest of a particle that is liquid.
+    fn wet(&self, grain: &Grain) -> f64 {
+        if self.laws[grain.material].0.kind == crate::material::Record::LIQUID {
+            grain.volume
+        } else {
+            0.0
+        }
+    }
+
     fn empty<T: Clone + Default>(&self) -> Vec<T> {
         vec![T::default(); self.size.iter().product()]
     }
@@ -333,6 +349,7 @@ impl<D: Dim> Plain<D> {
             self.around(grain.place, 0.0, true, |i, offset, weight, _| {
                 nodes[i].mass += weight * mass;
                 nodes[i].room += weight * grain.volume;
+                nodes[i].wet += weight * self.wet(grain);
                 nodes[i].motion += (grain.velocity * mass + along * offset) * weight;
                 nodes[i].before += (grain.velocity + grain.rate * offset) * mass * weight;
             });
@@ -392,6 +409,7 @@ impl<D: Dim> Plain<D> {
                 self.around(grain.place, shift, false, |i, offset, weight, slope| {
                     grid[i].mass += weight * mass;
                     grid[i].room += weight * grain.volume;
+                    grid[i].wet += weight * self.wet(grain);
                     grid[i].motion +=
                         (grain.velocity + grain.rate * offset) * (weight * mass) + force * slope;
                 });
@@ -431,6 +449,7 @@ impl<D: Dim> Plain<D> {
                 let centre = &mut centres[i];
                 centre.mass += weight * mass;
                 centre.room += weight * grain.volume;
+                centre.wet += weight * self.wet(grain);
                 centre.motion += (grain.velocity + grain.rate * offset) * (weight * mass);
                 centre.rate += grain.rate * (weight * mass);
                 centre.stress += stress * weight;
@@ -448,6 +467,8 @@ impl<D: Dim> Plain<D> {
                 // The slope of linear weights in the middle of a cell.
                 let slope = offset * (4.0 * part / (self.cell() * self.cell()));
                 nodes[node].mass += centre.mass * part;
+                nodes[node].room += centre.room * part;
+                nodes[node].wet += centre.wet * part;
                 nodes[node].motion += (centre.motion + centre.rate * offset) * part
                     - centre.stress * slope * time_step;
             }
@@ -523,13 +544,18 @@ impl<D: Dim> Plain<D> {
         let lower = wide::<D>(self.settings.lower).as_dvec3();
         let upper = wide::<D>(self.settings.upper()).as_dvec3();
         let tiny = 1.0e-3 * self.cell();
-        let near = NEAR * self.cell();
         let solids: Vec<_> = self.obstacles.iter().map(Obstacle::record).collect();
         let full = self.cell_volume();
         for (index, node) in nodes.iter_mut().enumerate() {
             if node.mass <= 0.0 {
                 continue;
             }
+            node.wet /= node.room;
+            let near = if node.wet > 0.5 {
+                NEAR * self.cell()
+            } else {
+                0.0
+            };
             // What is solid is full.
             node.room += (1.0 - self.open_at(self.node_place(index, shift))) * full;
             node.before /= node.mass;

@@ -12,7 +12,7 @@ const HALO: u32 = SIDE + 2u;
 const HALO_NODES: u32 = select(HALO * HALO, HALO * HALO * HALO, DIM == 3u);
 // Nodes beyond a wall.
 const MARGIN: u32 = 2u;
-// How far from an obstacle a node already feels it, in cells. The walls of the box do the same.
+// How far from an obstacle a node with a liquid already feels it, in cells.
 const NEAR: f32 = 0.95;
 // How far an obstacle moves a particle out of itself in one step at most, in cells.
 const WAY_OUT: f32 = 0.1;
@@ -98,9 +98,11 @@ const WORDS: u32 = MEMORY + 3u;
 @group(0) @binding(13) var<storage, read_write> positions: array<f32>;
 @group(0) @binding(14) var<storage, read_write> velocities: array<f32>;
 @group(0) @binding(15) var<storage, read_write> labels: array<u32>;
-// The volume at rest of the matter at each node, first in the parts. Only liquids need it.
-@group(0) @binding(16) var<storage, read_write> room_parts: array<f32>;
-@group(0) @binding(17) var<storage, read_write> rooms: array<f32>;
+// The volume at rest of all matter around each node, and of the liquids in it. Then for each node
+// how much room matter and solid things take up around it, and which part of the matter is liquid.
+// Only there if any of the materials is a liquid.
+@group(0) @binding(16) var<storage, read_write> room_parts: array<vec2<f32>>;
+@group(0) @binding(17) var<storage, read_write> rooms: array<vec2<f32>>;
 
 // The grid
 
@@ -321,7 +323,7 @@ fn list(
 // each thread adds one particle of its cell, and within a round no two write to the same node.
 
 var<workgroup> halo: array<vec4<f32>, HALO_NODES>;
-var<workgroup> halo_room: array<f32, HALO_NODES>;
+var<workgroup> halo_room: array<vec2<f32>, HALO_NODES>;
 var<workgroup> most: atomic<u32>;
 
 @compute @workgroup_size(64)
@@ -346,7 +348,7 @@ fn scatter(
         // Momentum and mass at the base node, and how the momentum changes along each axis.
         var value: vec4<f32>;
         var along: array<vec3<f32>, 3>;
-        var room = 0.0;
+        var room: vec2<f32>;
         if mine {
             let p = order[first + i];
             let law = material_of(p);
@@ -369,7 +371,7 @@ fn scatter(
                 motion -= along[axis] * f[axis];
             }
             value = vec4(motion, mass);
-            room = volume;
+            room = vec2(volume, select(0.0, volume, law.kind == LIQUID));
         }
         for (var k = 0u; k < NEIGHBOURS; k++) {
             if mine {
@@ -423,7 +425,7 @@ fn collect(
     let coord = block_place(block);
     let local = local_place(thread, SIDE);
     var sum: vec4<f32>;
-    var room = 0.0;
+    var room: vec2<f32>;
     for (var k = 0u; k < (1u << DIM); k++) {
         // Blocks further back only reach the first two nodes of this one.
         var at = local;
@@ -443,15 +445,19 @@ fn collect(
             }
         }
     }
-    if sum.w > 0.0 {
-        sum = vec4(move_node(coord * SIDE + local, sum.xyz / sum.w, sum.w), sum.w);
-    }
-    nodes[block * 64u + thread] = sum;
+    let node = coord * SIDE + local;
     if space.wet == 1u {
         // What is solid is full.
-        rooms[block * 64u + thread] = room
-            + (1.0 - open_at(coord * SIDE + local)) * pow(space.cell, f32(DIM));
+        let solid = (1.0 - open_at(node)) * pow(space.cell, f32(DIM));
+        rooms[block * 64u + thread] = vec2(
+            room.x + solid,
+            select(0.0, room.y / room.x, room.x > 0.0),
+        );
     }
+    if sum.w > 0.0 {
+        sum = vec4(move_node(node, sum.xyz / sum.w, sum.w), sum.w);
+    }
+    nodes[block * 64u + thread] = sum;
 }
 
 fn node_place(node: UVec) -> vec3<f32> {
@@ -491,6 +497,13 @@ fn open_at(node: UVec) -> f32 {
     return open;
 }
 
+// Whether a node feels an obstacle whose surface is there. `plain.rs` says why liquids do from
+// further away.
+fn feels(node: u32, surface: vec4<f32>) -> bool {
+    let wet = space.wet == 1u && rooms[node].y > 0.5;
+    return surface.w < select(0.0, NEAR * space.cell, wet);
+}
+
 // The new velocity of a node.
 fn move_node(node: UVec, start: vec3<f32>, mass: f32) -> vec3<f32> {
     var velocity = start + space.gravity * space.time_step;
@@ -509,7 +522,7 @@ fn move_node(node: UVec, start: vec3<f32>, mass: f32) -> vec3<f32> {
     for (var i = 0u; i < around.count; i++) {
         let solid = around.obstacles[i];
         let surface = surface_of(solid, place);
-        if surface.w >= NEAR * space.cell {
+        if !feels(node_at(node), surface) {
             continue;
         }
         let arm = place - solid.place;
@@ -682,7 +695,7 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
         let node = node_at(wrapped(base + IVec(offset)));
         let value = weight * nodes[node].xyz;
         if space.wet == 1u {
-            room += weight * rooms[node];
+            room += weight * rooms[node].x;
         }
         velocity += value;
         for (var axis = 0u; axis < DIM; axis++) {

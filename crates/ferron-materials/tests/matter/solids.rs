@@ -218,6 +218,61 @@ fn an_obstacle_feels_the_weight_and_the_torque() {
     assert!((torque.z / (-0.2 * weight) - 1.0).abs() < 0.03);
 }
 
+/// How far above the surface of a bed of sand a block is that the sand bears, in cells. The grains
+/// are this part of a cell apart, which also decides where between the nodes the surface is.
+fn lies_on_sand<D: Dim>(apart: f32) -> f32 {
+    let gpu = gpu();
+    let cell = 0.025;
+    let mut settings = quiet::<D>(cell, [20, 14, 12], vec![Material::SAND]);
+    settings.gravity = D::vec(|axis| if axis == 1 { -9.81 } else { 0.0 });
+    let mut lump = piece::<D>([0.0; 3], [0.5, 0.21, 0.3], cell);
+    lump.spacing = apart * cell;
+    let bed = filled(&lump, |_| true);
+    let mut matter = Matter::new(&gpu, &settings, &bed).expect("it makes sense");
+    run(&gpu, &mut matter, (0.2 / settings.time_step) as u32);
+    let surface = 2.0 * mean(&read(&gpu, &matter), |g| g.place.y) as f32;
+
+    // A block as heavy as water comes down slowly until the sand bears its weight.
+    let half = [0.1, 0.05, 0.1];
+    let mut block = Obstacle::<D>::resting(
+        Shape::Block {
+            half: D::vec(|axis| half[axis]),
+        },
+        D::vec(|axis| [0.25, surface + half[1] + 1.3 * cell, 0.15][axis]),
+        Contact::Slide { friction: 0.5 },
+    );
+    block.velocity = D::vec(|axis| if axis == 1 { -0.05 } else { 0.0 });
+    matter.set_obstacles(&[block]).expect("it makes sense");
+    let volume: f32 = half[..D::AXES].iter().map(|half| 2.0 * half).product();
+    loop {
+        run(&gpu, &mut matter, (0.01 / settings.time_step) as u32);
+        let above = (matter.obstacles()[0].place[1] - half[1] - surface) / cell;
+        let push = matter.read_pushes(&gpu).expect("read the pushes").obstacles[0];
+        if push.force.y > 1000.0 * 9.81 * volume || above < -2.0 {
+            println!(
+                "{}D: borne {above:.2} cells above a bed that is {:.2} cells high",
+                D::AXES,
+                surface / cell
+            );
+            return above;
+        }
+    }
+}
+
+#[test]
+fn a_block_lies_on_sand_and_not_above_it() {
+    // Sand bears it once it covers the last node that grains reach. If nodes felt it from as far
+    // away as in water, these would all be above 1.2.
+    for above in [
+        lies_on_sand::<D2>(0.5),
+        lies_on_sand::<D2>(0.49),
+        lies_on_sand::<D2>(0.48),
+        lies_on_sand::<D3>(0.5),
+    ] {
+        assert!((0.0..0.75).contains(&above), "{above}");
+    }
+}
+
 #[test]
 fn a_moving_wall_pushes_matter_along() {
     let gpu = gpu();
