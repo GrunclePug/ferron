@@ -25,7 +25,8 @@ pub const NAMES: [&str; BODIES] = [
 ];
 
 /// Radius at the equator and at the poles in km, where the surface is, or for the giants where the
-/// pressure is 1 bar. The Earth is that of the global positioning system (WGS 84).
+/// pressure is 1 bar. The Earth is that of the global positioning system (WGS 84). Io and Europa
+/// are longer towards Jupiter than across, by 10 and 2 km, which this leaves out.
 pub const RADII: [[f64; 2]; BODIES] = [
     [695_700.0, 695_700.0],
     [2_440.53, 2_438.26],
@@ -34,8 +35,8 @@ pub const RADII: [[f64; 2]; BODIES] = [
     [1_737.4, 1_737.4],
     [3_396.19, 3_376.20],
     [71_492.0, 66_854.0],
-    [1_824.4, 1_815.7],
-    [1_561.45, 1_559.5],
+    [1_829.4, 1_815.7],
+    [1_562.6, 1_559.5],
     [60_268.0, 54_364.0],
     [25_559.0, 24_973.0],
     [24_764.0, 24_341.0],

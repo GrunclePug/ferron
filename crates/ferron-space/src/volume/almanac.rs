@@ -153,15 +153,30 @@ impl Almanac {
 
     /// Where the bodies are, in the order of the `solar::BODY_*` constants.
     pub fn places(&self) -> [Place; BODIES] {
+        self.places_before(0.0)
+    }
+
+    /// Where the bodies were some seconds before, up to a few hours. That's what one sees of them
+    /// from far away.
+    pub fn places_before(&self, seconds: f64) -> [Place; BODIES] {
         let bodies = self.orbits.bodies();
         let mut places = [Place::default(); BODIES];
+        let sun = bodies[0].place;
         for (index, body) in ORDER.into_iter().zip(&bodies) {
+            // A bend towards the Sun is all that matters in that time.
+            let away = sun - body.place;
+            let square = away.length_squared();
+            let pull = if square > 0.0 {
+                away * (PULLS[BODY_SUN] / (square * libm::sqrt(square)))
+            } else {
+                DVec3::ZERO
+            };
             places[index] = Place {
-                at: body.place,
-                velocity: body.velocity,
+                at: body.place - body.velocity * seconds + 0.5 * seconds * seconds * pull,
+                velocity: body.velocity - pull * seconds,
             };
         }
-        let [moon, io, europa] = moons(self.moment);
+        let [moon, io, europa] = moons(self.moment - seconds);
         // The Earth and the Moon go around the middle of their masses, and gravity knows well
         // where that is.
         let share = PULLS[BODY_MOON] / (PULLS[BODY_EARTH] + PULLS[BODY_MOON]);
@@ -313,6 +328,20 @@ mod tests {
                 assert!(off < most, "{} is {off} km off in {years}", NAMES[*body]);
             }
             println!("{line} km off");
+        }
+    }
+
+    /// Four hours, as from Neptune.
+    #[test]
+    fn it_knows_where_things_were_before() {
+        let mut almanac = Almanac::new();
+        almanac.go_to(Moment(5.0e8)).expect("no collision");
+        let before = almanac.places_before(14_400.0);
+        almanac.go_to(Moment(5.0e8 - 14_400.0)).expect("ok");
+        for (body, (a, b)) in before.iter().zip(almanac.places()).enumerate() {
+            let off = a.at.distance(b.at);
+            // The Earth and the Moon bend each other's way too, but the middle of them doesn't.
+            assert!(off < 20.0, "{} {off}", NAMES[body]);
         }
     }
 

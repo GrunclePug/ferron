@@ -1025,10 +1025,12 @@ dependencies = [
 name = "ferron-space"
 version = "0.20.0"
 dependencies = [
+ "bytemuck",
  "ferron-core",
  "ferron-gpu",
  "ferron-gravity",
  "ferron-photons",
+ "ferron-view",
  "libm",
  "log",
  "png",
