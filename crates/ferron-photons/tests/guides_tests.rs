@@ -350,11 +350,11 @@ fn smoke_covers_what_is_behind_it() {
             .encode(&gpu, &mut encoder, &mut tracer)
             .expect("fits the limits");
         gpu.queue.submit(Some(encoder.finish()));
-        let read = |texture| read_float_texture(&gpu, texture).expect("reads it")[middle];
+        let read = |texture| read_float_texture(&gpu, texture).expect("reads it");
         (
-            read(guides.diffuse()),
+            read(guides.diffuse())[middle],
             read(guides.normal()),
-            read(guides.motion())[2],
+            read(guides.motion())[middle][2],
         )
     };
     let clear = |optical: f32| libm::expf(-optical);
@@ -392,13 +392,24 @@ fn smoke_covers_what_is_behind_it() {
     ];
     for (name, fog, matter, optical, white, place) in cases {
         let things = [Some(wall.clone()), matter.map(block)];
-        let (diffuse, normal, depth) = look(fog, things.into_iter().flatten().collect());
+        let (diffuse, normals, depth) = look(fog, things.into_iter().flatten().collect());
+        let normal = normals[middle];
         println!("{name}: {diffuse:.4?}, {normal:.4?}, {depth} m");
         for (found, behind) in diffuse.into_iter().zip([0.6, 0.3, 0.0]) {
             let wanted = behind * clear(optical) + white * (1.0 - clear(optical));
             assert!((found - wanted).abs() < 3e-3, "{name}: {found}, {wanted}");
         }
         assert!((normal[2] - 1.0).abs() < 1e-3, "{name}");
+        // On walls that one sees at an angle, too.
+        let lengths = normals
+            .iter()
+            .map(|[x, y, z, _]| Vec3::new(*x, *y, *z).length());
+        assert!(
+            lengths
+                .into_iter()
+                .all(|length| (length - 1.0).abs() < 2e-3),
+            "{name}"
+        );
         assert!((depth - place.unwrap_or(4.9)).abs() < 5e-3, "{name}");
     }
 }

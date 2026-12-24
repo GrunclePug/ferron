@@ -68,7 +68,7 @@ golden-ci:
 	done
 
 # Run every benchmark on the active Vulkan adapter, or on lavapipe with ARGS=--software.
-bench: blackhole-bench photons-bench grid-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench light-bench denoise-bench space-bench coupling-bench
+bench: blackhole-bench photons-bench grid-bench surface-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench light-bench denoise-bench space-bench coupling-bench
 
 # Run the headless black hole benchmark gate.
 blackhole-bench: sweep

@@ -184,7 +184,9 @@ fn behind(veil: Veil, seen: Found, along: vec3<f32>) -> Found {
     found.diffuse = found.diffuse * veil.clear + veil.colour;
     found.specular *= veil.clear;
     // Smoke scatters to all sides, as if it were a matte surface across the ray.
-    found.normal = mix(-along, found.normal, veil.clear);
+    // Filters expect a length of 1. Only in mirrors can the two be opposites.
+    let normal = mix(-along, found.normal, veil.clear);
+    found.normal = normal / max(length(normal), 1e-6);
     found.roughness = mix(1.0, found.roughness, veil.clear);
     if veil.way < FAR {
         // How fast the smoke moves isn't known here. In our tests it made neither the error nor the
