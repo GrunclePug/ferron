@@ -648,7 +648,8 @@ fn sky(along: vec3<f32>) -> Light {
     }
 }
 
-// Stars at random places, and a faint band like the Milky Way. This is a backdrop, not a map.
+// Stars at random places, and a faint band like the Milky Way. This is a backdrop, not a map. It
+// belongs to the scene, so it is the same for every seed.
 fn stars(along: vec3<f32>) -> Light {
     let band = dot(along, normalize(vec3(0.35, 0.8, 0.45)));
     var light = settings.sky_low * exp(-band * band * 18.0);
@@ -659,7 +660,7 @@ fn stars(along: vec3<f32>) -> Light {
     let face = axis * 2u + u32(along[axis] > 0.0);
     let at = vec2(along[(axis + 1u) % 3u], along[(axis + 2u) % 3u]) / a[axis] * size;
     let cell = vec2<i32>(floor(at));
-    let key = vec2(settings.seed, 0x57415253u + face);
+    let key = vec2(0u, 0x57415253u + face);
     let numbers = random_at(key, vec2<u32>(cell + 512));
     let place = 0.15 + 0.7 * fraction(numbers);
     let more = fraction(random_at(key + vec2(0u, 16u), vec2<u32>(cell + 512)));

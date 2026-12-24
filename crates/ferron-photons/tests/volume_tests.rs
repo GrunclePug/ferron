@@ -768,6 +768,42 @@ fn the_same_seed_gives_the_same_picture() {
     }
 }
 
+/// Another seed is other noise in the same picture. The stars are part of the scene, so they stay.
+#[test]
+fn another_seed_does_not_move_the_stars() {
+    let gpu = gpu();
+    let night = Scene {
+        sky: Sky::Stars(0.05),
+        ..Default::default()
+    };
+    let eye = Eye::looking(Vec3::Z, Vec3::ZERO, 0.15);
+    let film = |seed, passes| {
+        let settings = TraceSettings { seed, ..plain() };
+        trace(&gpu, &night, eye, [64, 64], settings, passes)
+    };
+    // One bright star can make half of the noise, so this takes several pairs.
+    let apart = |passes| {
+        let square: f64 = (0..6)
+            .map(|pair| {
+                let (one, other) = (film(2 * pair + 1, passes), film(2 * pair + 2, passes));
+                let light = mean(&one) * one.len() as f64;
+                one.iter()
+                    .zip(&other)
+                    .map(|(a, b)| f64::from(a[1] - b[1]) * f64::from(a[1] - b[1]))
+                    .sum::<f64>()
+                    * one.len() as f64
+                    / (light * light)
+            })
+            .sum();
+        (square / 6.0).sqrt()
+    };
+    // Noise goes away with the root of the passes. Other stars would not.
+    let (few, many) = (apart(16), apart(256));
+    let slope = libm::log2(many / few) / 4.0;
+    println!("two seeds differ by {few:.2} after 16 passes, {many:.2} after 256, slope {slope:.3}");
+    assert!((slope + 0.5).abs() < 0.12, "{slope}");
+}
+
 /// A pass can be cut into pieces of any size, so that a slow graphics card isn't kept busy.
 #[test]
 fn the_size_of_the_pieces_does_not_change_the_picture() {
