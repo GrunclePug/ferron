@@ -1,11 +1,14 @@
 //! Matter on the GPU.
 
+use std::mem::offset_of;
+
 use bytemuck::{Pod, Zeroable};
 use ferron_core::Dim;
 use ferron_core::glam::{DMat3, DVec3, Vec3};
 use ferron_gpu::{CountingSort, GpuContext, PrefixSum, prelude, read_buffer};
 use wgpu::util::DeviceExt as _;
 
+use crate::body::{Body, Frees, MOVERS, Moved, Mover};
 use crate::obstacle::{MAX_OBSTACLES, Obstacle, Push, wide};
 use crate::plain::Grain;
 use crate::settings::{MatterError, MatterSettings, Start};
@@ -67,7 +70,7 @@ struct Around {
     hand: [f32; 3],
     strength: f32,
     along: [f32; 3],
-    pad: u32,
+    first: u32,
     velocity: [f32; 3],
     pad_too: u32,
     obstacles: [crate::obstacle::Record; MAX_OBSTACLES],
@@ -123,6 +126,16 @@ pub fn required_limits<D: Dim>(settings: &MatterSettings<D>, count: u32) -> wgpu
     }
 }
 
+fn check_obstacles<D: Dim>(obstacles: &[Obstacle<D>]) -> Result<(), MatterError> {
+    if obstacles.len() > MAX_OBSTACLES {
+        return Err(MatterError::Obstacles(obstacles.len()));
+    }
+    match obstacles.iter().position(|obstacle| !obstacle.check()) {
+        Some(bad) => Err(MatterError::Obstacle(bad)),
+        None => Ok(()),
+    }
+}
+
 /// The most blocks that can have particles.
 fn full_blocks<D: Dim>(settings: &MatterSettings<D>, count: u32) -> u64 {
     (settings.grid_len() / 64).min(count.into())
@@ -134,6 +147,42 @@ struct Stage {
     groups: [wgpu::BindGroup; 2],
 }
 
+/// How often the speeds of bodies are improved in each step.
+const ROUNDS: usize = 2;
+
+/// How many whole numbers of 64 bits there are for bodies: what each got, what waits for it, and
+/// what the nodes do to it.
+const BODY_SUMS: usize = MAX_OBSTACLES * (2 * NUMBERS + 42);
+
+/// What it takes to move bodies.
+struct FreeStages {
+    ride: Stage,
+    weigh: Stage,
+    answer: Stage,
+    answer_last: Stage,
+    slide: Stage,
+}
+
+/// Bodies that matter moves.
+struct Bodies<D: Dim> {
+    bodies: Vec<Body<D>>,
+    frees: wgpu::Buffer,
+    movers: wgpu::Buffer,
+    stages: FreeStages,
+    /// Whether they changed since the last step.
+    fresh: bool,
+}
+
+/// What the stages work on, in the order of their bindings, without the ones that [`Matter`] has.
+struct Grid {
+    marks: wgpu::Buffer,
+    lists: wgpu::Buffer,
+    parts: wgpu::Buffer,
+    nodes: wgpu::Buffer,
+    room_parts: wgpu::Buffer,
+    rooms: wgpu::Buffer,
+}
+
 struct Stages {
     locate: Stage,
     mark: Stage,
@@ -142,6 +191,93 @@ struct Stages {
     collect: Stage,
     gather: Stage,
     show: Stage,
+}
+
+/// Everything that the stages can use.
+struct Buffers<'a> {
+    space: &'a wgpu::Buffer,
+    states: &'a [wgpu::Buffer; 2],
+    sort: &'a CountingSort,
+    grid: &'a Grid,
+    groups: &'a wgpu::Buffer,
+    pushes: &'a wgpu::Buffer,
+    around: &'a wgpu::Buffer,
+    shown: [&'a wgpu::Buffer; 3],
+    /// `movers` and `frees`.
+    bodies: Option<[&'a wgpu::Buffer; 2]>,
+}
+
+impl Buffers<'_> {
+    fn source<D: Dim>(&self) -> String {
+        [
+            prelude::<D>().as_str(),
+            format!("const MOST: u32 = {MAX_OBSTACLES}u;\n").as_str(),
+            include_str!("shaders/laws.wgsl"),
+            include_str!("shaders/matter.wgsl"),
+            match self.bodies {
+                Some(_) => include_str!("shaders/free.wgsl"),
+                None => include_str!("shaders/bound.wgsl"),
+            },
+        ]
+        .concat()
+    }
+
+    fn stage(&self, gpu: &GpuContext, source: &str, entry: &str, used: &[u32]) -> Stage {
+        let pipeline = gpu.compute_pipeline(source, entry);
+        let groups = [0, 1].map(|half| {
+            let bind = |binding: &u32| {
+                let buffer = match binding {
+                    0 => self.space,
+                    1 => &self.states[half],
+                    2 => self.sort.keys(),
+                    3 => self.sort.starts(),
+                    4 => self.sort.order(),
+                    5 => &self.grid.marks,
+                    6 => &self.grid.lists,
+                    7 => self.groups,
+                    8 => &self.grid.parts,
+                    9 => &self.grid.nodes,
+                    10 => self.pushes,
+                    11 => self.around,
+                    12 => &self.states[1 - half],
+                    13..=15 => self.shown[*binding as usize - 13],
+                    16 => &self.grid.room_parts,
+                    17 => &self.grid.rooms,
+                    _ => self.bodies?[*binding as usize - 18],
+                };
+                Some((*binding, buffer))
+            };
+            let entries: Vec<_> = used.iter().filter_map(bind).collect();
+            gpu.bind_group(&pipeline, &entries)
+        });
+        Stage { pipeline, groups }
+    }
+
+    fn stages<D: Dim>(&self, gpu: &GpuContext) -> Stages {
+        let source = self.source::<D>();
+        let stage = |entry: &str, used: &[u32]| self.stage(gpu, &source, entry, used);
+        Stages {
+            locate: stage("locate", &[0, 1, 2]),
+            mark: stage("mark", &[0, 3, 5]),
+            list: stage("list", &[0, 5, 6, 7]),
+            scatter: stage("scatter", &[0, 1, 3, 4, 5, 6, 8, 16]),
+            collect: stage("collect", &[0, 5, 6, 8, 9, 10, 11, 16, 17, 18]),
+            gather: stage("gather", &[0, 1, 4, 9, 10, 11, 12, 17, 18]),
+            show: stage("show", &[0, 1, 13, 14, 15]),
+        }
+    }
+
+    fn free_stages<D: Dim>(&self, gpu: &GpuContext) -> FreeStages {
+        let source = self.source::<D>();
+        let stage = |entry: &str, used: &[u32]| self.stage(gpu, &source, entry, used);
+        FreeStages {
+            ride: stage("ride", &[0, 11, 18, 19]),
+            weigh: stage("weigh", &[0, 5, 6, 9, 10, 11, 17, 18, 19]),
+            answer: stage("answer", &[10, 11, 18, 19]),
+            answer_last: stage("answer_last", &[10, 11, 18, 19]),
+            slide: stage("slide", &[0, 5, 6, 9, 10, 11, 17, 18]),
+        }
+    }
 }
 
 /// Sand, snow, mud, jelly and water in a box on the GPU.
@@ -165,7 +301,9 @@ pub struct Matter<D: Dim> {
     labels: wgpu::Buffer,
     sort: CountingSort,
     marks: PrefixSum,
+    grid: Grid,
     stages: Stages,
+    bodies: Option<Bodies<D>>,
     /// Whether the settings changed since the last step.
     stale: bool,
 }
@@ -240,62 +378,34 @@ impl<D: Dim> Matter<D> {
         let room_parts = gpu.storage_buffer("matter-room-parts", parts / 2);
         let parts = gpu.storage_buffer("matter-parts", parts);
 
-        let source = [
-            &prelude::<D>(),
-            include_str!("shaders/laws.wgsl"),
-            include_str!("shaders/matter.wgsl"),
-        ]
-        .concat();
-        let stage = |entry: &str, used: &[u32]| {
-            let pipeline = gpu.compute_pipeline(&source, entry);
-            let groups = [0, 1].map(|half| {
-                let entries: Vec<_> = used
-                    .iter()
-                    .map(|binding| {
-                        let buffer = match binding {
-                            0 => &space,
-                            1 => &states[half],
-                            2 => sort.keys(),
-                            3 => sort.starts(),
-                            4 => sort.order(),
-                            5 => &marks,
-                            6 => &lists,
-                            7 => &groups,
-                            8 => &parts,
-                            9 => &nodes,
-                            10 => &pushes,
-                            11 => &around,
-                            12 => &states[1 - half],
-                            13 => &positions,
-                            14 => &velocities,
-                            15 => &labels,
-                            16 => &room_parts,
-                            _ => &rooms,
-                        };
-                        (*binding, buffer)
-                    })
-                    .collect();
-                gpu.bind_group(&pipeline, &entries)
-            });
-            Stage { pipeline, groups }
-        };
-        let stages = Stages {
-            locate: stage("locate", &[0, 1, 2]),
-            mark: stage("mark", &[0, 3, 5]),
-            list: stage("list", &[0, 5, 6, 7]),
-            scatter: stage("scatter", &[0, 1, 3, 4, 5, 6, 8, 16]),
-            collect: stage("collect", &[0, 5, 6, 8, 9, 10, 11, 16, 17]),
-            gather: stage("gather", &[0, 1, 4, 9, 10, 11, 12, 17]),
-            show: stage("show", &[0, 1, 13, 14, 15]),
-        };
         let mass = (0..start.len())
             .map(|i| {
                 let material = &settings.materials[start.materials[i] as usize];
                 f64::from(material.density) * f64::from(start.volumes[i])
             })
             .sum();
+        let grid = Grid {
+            marks,
+            lists,
+            parts,
+            nodes,
+            room_parts,
+            rooms,
+        };
+        let buffers = Buffers {
+            space: &space,
+            states: &states,
+            sort: &sort,
+            grid: &grid,
+            groups: &groups,
+            pushes: &pushes,
+            around: &around,
+            shown: [&positions, &velocities, &labels],
+            bodies: None,
+        };
+        let stages = buffers.stages::<D>(gpu);
         let matter = Self {
-            marks: PrefixSum::new(gpu, &marks, 2 * blocks + 1),
+            marks: PrefixSum::new(gpu, &grid.marks, 2 * blocks + 1),
             settings: settings.clone(),
             count,
             mass,
@@ -312,7 +422,9 @@ impl<D: Dim> Matter<D> {
             velocities,
             labels,
             sort,
+            grid,
             stages,
+            bodies: None,
             stale: false,
         };
         let grains: Vec<_> = (0..start.len())
@@ -357,7 +469,8 @@ impl<D: Dim> Matter<D> {
         Ok(())
     }
 
-    /// The obstacles, where they are now.
+    /// The obstacles, where they are now. Those of bodies that matter moves are where the program
+    /// has put them last.
     pub fn obstacles(&self) -> &[Obstacle<D>] {
         &self.obstacles
     }
@@ -366,14 +479,78 @@ impl<D: Dim> Matter<D> {
     ///
     /// Fails if there are too many or one makes no sense, and changes nothing then.
     pub fn set_obstacles(&mut self, obstacles: &[Obstacle<D>]) -> Result<(), MatterError> {
-        if obstacles.len() > MAX_OBSTACLES {
-            return Err(MatterError::Obstacles(obstacles.len()));
+        check_obstacles(obstacles)?;
+        self.obstacles = obstacles.to_vec();
+        if let Some(free) = &mut self.bodies {
+            free.bodies.clear();
+            free.fresh = true;
         }
-        if let Some(bad) = obstacles.iter().position(|obstacle| !obstacle.check()) {
-            return Err(MatterError::Obstacle(bad));
+        Ok(())
+    }
+
+    /// Change the obstacles from the next step on, and let matter move some of them.
+    ///
+    /// Matter finds the speed of a body together with its own step. What little is left over, a
+    /// body gets in the next step, also if this was called in between. So bodies should keep their
+    /// numbers. [`Matter::read_bodies`] says where they are. If a physics engine moves them, too,
+    /// give it the push from there, and then call this with where they are after its step.
+    ///
+    /// Fails if there are too many obstacles or bodies, or one makes no sense, and changes nothing
+    /// then.
+    pub fn set_bodies(
+        &mut self,
+        gpu: &GpuContext,
+        obstacles: &[Obstacle<D>],
+        bodies: &[Body<D>],
+    ) -> Result<(), MatterError> {
+        check_obstacles(obstacles)?;
+        if bodies.len() > MAX_OBSTACLES {
+            return Err(MatterError::Obstacles(bodies.len()));
+        }
+        if let Some(bad) = bodies.iter().position(|body| !body.check(obstacles)) {
+            return Err(MatterError::Body(bad));
         }
         self.obstacles = obstacles.to_vec();
+        match &mut self.bodies {
+            Some(free) => {
+                free.bodies = bodies.to_vec();
+                free.fresh = true;
+            }
+            None => self.connect_bodies(gpu, bodies),
+        }
         Ok(())
+    }
+
+    /// Set up the stages again, with those for bodies.
+    fn connect_bodies(&mut self, gpu: &GpuContext, bodies: &[Body<D>]) {
+        let frees = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("matter-frees"),
+            size: size_of::<Frees>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let movers = gpu.storage_buffer("matter-movers", MOVERS as u32 / 4);
+        let pushes = (PUSHED * NUMBERS + BODY_SUMS) * 2;
+        self.pushes = gpu.storage_buffer("matter-pushes", pushes as u32);
+        let buffers = Buffers {
+            space: &self.space,
+            states: &self.states,
+            sort: &self.sort,
+            grid: &self.grid,
+            groups: &self.groups,
+            pushes: &self.pushes,
+            around: &self.around,
+            shown: [&self.positions, &self.velocities, &self.labels],
+            bodies: Some([&movers, &frees]),
+        };
+        self.stages = buffers.stages::<D>(gpu);
+        self.bodies = Some(Bodies {
+            bodies: bodies.to_vec(),
+            stages: buffers.free_stages::<D>(gpu),
+            frees,
+            movers,
+            fresh: true,
+        });
     }
 
     /// Put a hand into the matter, or take it out.
@@ -390,20 +567,44 @@ impl<D: Dim> Matter<D> {
             gpu.record_write(encoder, &self.space, &[self.settings.record(self.count)]);
             self.stale = false;
         }
-        encoder.clear_buffer(&self.pushes, 0, None);
         let time_step = f64::from(self.settings.time_step);
         // A push of all the matter at once, at the speed of a cell in each step, fits a thousand
         // times. Powers of two don't round anything.
         let most = self.mass * f64::from(self.settings.cell) / time_step;
         let scale = libm::exp2(libm::floor(50.0 - libm::log2(most)));
+        // What waits for bodies stays, unless it was counted in another way.
+        let kept = scale == self.pushed.1;
+        let ended = (PUSHED + MAX_OBSTACLES) * NUMBERS * 2 * size_of::<u32>();
+        let ended = (kept && self.bodies.is_some()).then_some(ended as u64);
+        encoder.clear_buffer(&self.pushes, 0, ended);
         self.pushed = (time_step * f64::from(steps), scale);
 
-        let moves = self.obstacles.iter().any(Obstacle::moves);
+        let lean_scale = self.lean_scale();
+        let fresh = self.bodies.as_mut().is_some_and(|free| {
+            let mut frees = Frees {
+                count: free.bodies.len() as u32,
+                scale: lean_scale,
+                ..Default::default()
+            };
+            for (record, body) in frees.bodies.iter_mut().zip(&free.bodies) {
+                *record = body.record(self.settings.time_step);
+            }
+            gpu.record_write(encoder, &free.frees, &[frees]);
+            std::mem::take(&mut free.fresh)
+        });
+        let moves = self
+            .hand
+            .is_some_and(|hand| wide::<D>(hand.velocity) != Vec3::ZERO)
+            || (0..self.obstacles.len())
+                .any(|i| self.obstacles[i].moves() && self.holder(i).is_none());
         let blocks = self.settings.grid_len() as u32 / 64;
         for step in 0..steps {
-            if step == 0 || moves {
-                let around = self.around(f64::from(step) * time_step, scale as f32);
-                gpu.record_write(encoder, &self.around, &[around]);
+            if step == 0 || moves || (fresh && step == 1) {
+                let mut around = self.around(f64::from(step) * time_step, scale as f32);
+                around.first = u32::from(fresh && step == 0);
+                let used = around.count as usize * size_of::<crate::obstacle::Record>();
+                let used = offset_of!(Around, obstacles) + used;
+                gpu.record_write(encoder, &self.around, &bytemuck::bytes_of(&around)[..used]);
             }
             let half = self.half;
             let begin = |encoder: &mut wgpu::CommandEncoder| {
@@ -419,6 +620,10 @@ impl<D: Dim> Matter<D> {
                 pass.set_bind_group(0, &stage.groups[half], &[]);
             };
             let mut pass = begin(encoder);
+            if let Some(free) = &self.bodies {
+                bind(&mut pass, &free.stages.ride);
+                pass.dispatch_workgroups(1, 1, 1);
+            }
             bind(&mut pass, &self.stages.locate);
             pass.dispatch_workgroups(self.count.div_ceil(THREADS), 1, 1);
             drop(pass);
@@ -433,6 +638,23 @@ impl<D: Dim> Matter<D> {
             pass.dispatch_workgroups_indirect(&self.groups, 12);
             bind(&mut pass, &self.stages.collect);
             pass.dispatch_workgroups_indirect(&self.groups, 0);
+            if let Some(free) = &self.bodies {
+                let count = free.bodies.len() as u32;
+                for round in 0..ROUNDS {
+                    bind(&mut pass, &free.stages.weigh);
+                    pass.dispatch_workgroups_indirect(&self.groups, 0);
+                    let last = round + 1 == ROUNDS;
+                    let answer = if last {
+                        &free.stages.answer_last
+                    } else {
+                        &free.stages.answer
+                    };
+                    bind(&mut pass, answer);
+                    pass.dispatch_workgroups(count, 1, 1);
+                }
+                bind(&mut pass, &free.stages.slide);
+                pass.dispatch_workgroups_indirect(&self.groups, 0);
+            }
             bind(&mut pass, &self.stages.gather);
             pass.dispatch_workgroups(self.count.div_ceil(THREADS), 1, 1);
             drop(pass);
@@ -446,9 +668,29 @@ impl<D: Dim> Matter<D> {
         pass.set_bind_group(0, &self.stages.show.groups[self.half], &[]);
         pass.dispatch_workgroups(self.count.div_ceil(THREADS), 1, 1);
         drop(pass);
-        for obstacle in &mut self.obstacles {
-            *obstacle = obstacle.after(f64::from(steps) * time_step);
+        for i in 0..self.obstacles.len() {
+            if self.holder(i).is_none() {
+                self.obstacles[i] = self.obstacles[i].after(f64::from(steps) * time_step);
+            }
         }
+    }
+
+    /// The body that an obstacle belongs to.
+    fn holder(&self, obstacle: usize) -> Option<usize> {
+        let bodies = &self.bodies.as_ref()?.bodies;
+        bodies
+            .iter()
+            .position(|body| body.parts.contains(&obstacle))
+    }
+
+    /// How many whole numbers a kilogram is, or one that is a metre away from what it turns about.
+    fn lean_scale(&self) -> f32 {
+        let sides = (0..D::AXES).map(|axis| {
+            let side = f64::from(self.settings.cells[axis]) * f64::from(self.settings.cell);
+            side * side
+        });
+        let most = self.mass * sides.sum::<f64>().max(1.0);
+        libm::exp2(libm::floor(60.0 - libm::log2(most))) as f32
     }
 
     fn around(&self, time: f64, scale: f32) -> Around {
@@ -457,8 +699,15 @@ impl<D: Dim> Matter<D> {
             scale,
             ..Default::default()
         };
-        for (record, obstacle) in around.obstacles.iter_mut().zip(&self.obstacles) {
-            *record = obstacle.after(time).record();
+        for (i, obstacle) in self.obstacles.iter().enumerate() {
+            let holder = self.holder(i);
+            let now = match holder {
+                Some(_) => *obstacle,
+                None => obstacle.after(time),
+            };
+            around.obstacles[i] = now.record();
+            // The first axis has room for the number of its body.
+            around.obstacles[i].axes[0][3] = holder.map_or(0.0, |body| body as f32 + 1.0);
         }
         if let Some(hand) = self.hand {
             (around.tool, around.strength) = match hand.tool {
@@ -501,16 +750,7 @@ impl<D: Dim> Matter<D> {
     /// the steps of the last [`Matter::encode`].
     pub fn read_pushes(&self, gpu: &GpuContext) -> Result<Pushes<D>, MatterError> {
         let words: Vec<u32> = read_buffer(gpu, &self.pushes, PUSHED * NUMBERS * 2)?;
-        let (time, scale) = self.pushed;
-        let value = |i: usize| {
-            let whole = (u64::from(words[2 * i + 1]) << 32 | u64::from(words[2 * i])) as i64;
-            if time > 0.0 {
-                (whole as f64 / scale / time) as f32
-            } else {
-                0.0
-            }
-        };
-        let vector = |first: usize| Vec3::new(value(first), value(first + 1), value(first + 2));
+        let vector = |first: usize| self.mean_push(&words, first);
         Ok(Pushes {
             obstacles: (0..self.obstacles.len())
                 .map(|i| Push {
@@ -522,6 +762,54 @@ impl<D: Dim> Matter<D> {
                 [0, 1].map(|side| vector((MAX_OBSTACLES + 2 * axis + side) * NUMBERS))
             }),
         })
+    }
+
+    /// Three of the sums in `pushes`, on average over the steps.
+    fn mean_push(&self, words: &[u32], first: usize) -> Vec3 {
+        let (time, scale) = self.pushed;
+        Vec3::from_array(std::array::from_fn(|axis| {
+            let i = 2 * (first + axis);
+            let whole = (u64::from(words[i + 1]) << 32 | u64::from(words[i])).cast_signed();
+            if time > 0.0 {
+                (whole as f64 / scale / time) as f32
+            } else {
+                0.0
+            }
+        }))
+    }
+
+    /// Wait for the GPU and read where the bodies are, and what matter did to them on average over
+    /// the steps of the last [`Matter::encode`].
+    pub fn read_bodies(&self, gpu: &GpuContext) -> Result<Vec<Moved<D>>, MatterError> {
+        let Some(free) = &self.bodies else {
+            return Ok(vec![]);
+        };
+        let count = free.bodies.len();
+        if free.fresh || count == 0 {
+            let still = |body: &Body<D>| Moved {
+                centre: body.centre,
+                velocity: body.velocity,
+                spin: body.spin,
+                turned: Vec3::ZERO,
+                push: Push::default(),
+            };
+            return Ok(free.bodies.iter().map(still).collect());
+        }
+        let movers: Vec<Mover> = read_buffer(gpu, &free.movers, count)?;
+        let sums = (PUSHED + MAX_OBSTACLES) * NUMBERS * 2;
+        let words: Vec<u32> = read_buffer(gpu, &self.pushes, sums)?;
+        let push = |body: usize| {
+            let first = (PUSHED + body) * NUMBERS;
+            Push {
+                force: self.mean_push(&words, first),
+                torque: self.mean_push(&words, first + 3),
+            }
+        };
+        let movers = movers.iter().enumerate();
+        let time_step = self.settings.time_step;
+        Ok(movers
+            .map(|(i, mover)| mover.moved(push(i), time_step))
+            .collect())
     }
 
     /// Wait for the GPU and read the whole state of all particles, in the order of the

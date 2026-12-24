@@ -103,6 +103,9 @@ pub enum MatterError {
     /// An obstacle has a size that isn't above 0, or something that isn't a number.
     #[error("obstacle {0} makes no sense")]
     Obstacle(usize),
+    /// A body has no obstacles, or something that isn't a number.
+    #[error("body {0} makes no sense")]
+    Body(usize),
     /// The device can't do it.
     #[error(transparent)]
     Gpu(#[from] GpuError),
