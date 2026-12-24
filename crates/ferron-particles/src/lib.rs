@@ -64,5 +64,5 @@ pub use lenia::Lenia;
 pub use life::{Attraction, MAX_SPECIES, ParticleLife};
 pub use particles::{ParticleError, Particles, Rules, required_limits};
 pub use springs::{Pull, Springs};
-pub use start::{Bond, Start};
+pub use start::{Bond, Hinge, Start};
 pub use vicsek::{Noise, Vicsek};

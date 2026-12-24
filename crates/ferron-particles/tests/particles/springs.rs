@@ -5,7 +5,7 @@ use std::f64::consts::{PI, SQRT_2, TAU};
 use ferron_core::Rng;
 use ferron_core::glam::{Vec2, Vec3};
 use ferron_particles::{
-    Bond, D2, D3, Dim, GridSettings, ParticleError, Particles, Pull, Springs, Start,
+    Bond, D2, D3, Dim, GridSettings, Hinge, ParticleError, Particles, Pull, Springs, Start,
 };
 
 use crate::common::{
@@ -41,7 +41,7 @@ fn mass<D: Dim>(start: &Start<D>, i: usize) -> f64 {
 ///
 /// # Panics
 ///
-/// If a bond comes so close to breaking that rounding decides on which step it does. Everything
+/// If a bond or hinge comes so close to breaking that rounding decides on which step it does. Everything
 /// after that depends on it, so there would be nothing to compare.
 fn reference<D: Dim>(rules: &Springs<D>, start: &Start<D>, steps: u32) -> State<D> {
     let half = f64::from(rules.time_step) / 2.0;
@@ -59,6 +59,13 @@ fn reference<D: Dim>(rules: &Springs<D>, start: &Start<D>, steps: u32) -> State<
     };
     let mut now = state(start);
     let mut broken = vec![false; start.bonds.len()];
+    let mut parted = vec![false; start.hinges.len()];
+    let too_long = |distance: f64, rest: f32| {
+        let longest = f64::from(rest) * (1.0 + f64::from(rules.stretch));
+        let far = distance / longest - 1.0;
+        assert!(far.abs() > 1e-5, "too close to call: choose another start");
+        far > 0.0
+    };
     for _ in 0..steps {
         now.iter_mut().for_each(half_drift);
         let mut forces = vec![D::per_axis(|_| 0.0); now.len()];
@@ -78,16 +85,10 @@ fn reference<D: Dim>(rules: &Springs<D>, start: &Start<D>, steps: u32) -> State<
         for (bond, broken) in start.bonds.iter().zip(&mut broken) {
             let [i, j] = bond.ends.map(|end| end as usize);
             let distance = length::<D>(&offset(&rules.grid, &now[i].0, &now[j].0));
-            let rest = f64::from(bond.length);
-            let longest = rest * (1.0 + f64::from(rules.stretch));
-            assert!(
-                *broken || (distance / longest - 1.0).abs() > 1e-5,
-                "too close to call: choose another start"
-            );
-            *broken |= distance > longest;
+            *broken = *broken || too_long(distance, bond.length);
             if !*broken {
                 let stiffness = f64::from(bond.stiffness) * f64::from(rules.stiffness);
-                push(i, j, stiffness, rest);
+                push(i, j, stiffness, f64::from(bond.length));
             }
         }
         let radius = f64::from(rules.grid.radius);
@@ -95,6 +96,21 @@ fn reference<D: Dim>(rules: &Springs<D>, start: &Start<D>, steps: u32) -> State<
             for j in 0..i {
                 if length::<D>(&offset(&rules.grid, &now[i].0, &now[j].0)) < radius {
                     push(i, j, f64::from(rules.contact), radius);
+                }
+            }
+        }
+        for (hinge, parted) in start.hinges.iter().zip(&mut parted) {
+            let [a, b, c] = hinge.row.map(|end| end as usize);
+            let parts = [a, c].map(|end| offset(&rules.grid, &now[b].0, &now[end].0));
+            let longer = length::<D>(&parts[0]).max(length::<D>(&parts[1]));
+            *parted = *parted || too_long(longer, hinge.length);
+            if !*parted {
+                let stiffness = f64::from(hinge.stiffness) * f64::from(rules.stiffness);
+                for axis in 0..D::AXES {
+                    let force = stiffness * (parts[0][axis] + parts[1][axis]);
+                    forces[a][axis] -= force;
+                    forces[b][axis] += 2.0 * force;
+                    forces[c][axis] -= force;
                 }
             }
         }
@@ -139,6 +155,12 @@ fn energy<D: Dim>(rules: &Springs<D>, start: &Start<D>, now: &State<D>) -> f64 {
         let long = apart(bond.ends[0] as usize, bond.ends[1] as usize) - f64::from(bond.length);
         sum += f64::from(bond.stiffness) * f64::from(rules.stiffness) * long * long / 2.0;
     }
+    for hinge in &start.hinges {
+        let [a, b, c] = hinge.row.map(|end| end as usize);
+        let parts = [a, c].map(|end| offset(&rules.grid, &now[b].0, &now[end].0));
+        let bent = length::<D>(&D::per_axis(|axis| parts[0][axis] + parts[1][axis]));
+        sum += f64::from(hinge.stiffness) * f64::from(rules.stiffness) * bent * bent / 2.0;
+    }
     sum
 }
 
@@ -150,18 +172,38 @@ fn momentum<D: Dim>(start: &Start<D>, now: &State<D>) -> D::PerAxis<f64> {
     })
 }
 
-/// Two blocks that touch in the middle of a box of 12, with a spacing of 1.
+/// Two blocks that touch in the middle of a box of 12, with a spacing of 1, and stiff rows along
+/// the first axis.
 fn blocks<D: Dim>(grid: &GridSettings<D>) -> Start<D> {
-    Start::packed(grid, 1.0, |p| {
+    let start = Start::packed(grid, 1.0, |p| {
         let inside = (0..D::AXES).all(|axis| p[axis] > 3.0 && p[axis] < 9.0);
         inside.then_some(u32::from(p[0] > 6.0))
     })
-    .tied(grid, 1.1, 300.0)
+    .tied(grid, 1.1, 300.0);
+    let spacing = if D::AXES == 2 { 1.0 } else { SQRT_2 };
+    let next = |i: u32| {
+        let same = |j: &usize| {
+            let there = |j: usize, axis: usize| f64::from(start.positions[j][axis]);
+            start.species[*j] == start.species[i as usize]
+                && (0..D::AXES).all(|axis| {
+                    let way = there(*j, axis) - there(i as usize, axis);
+                    (way - if axis == 0 { spacing } else { 0.0 }).abs() < 1e-3
+                })
+        };
+        (0..start.positions.len()).find(same).map(|j| j as u32)
+    };
+    let rows: Vec<_> = (0..start.positions.len() as u32)
+        .filter_map(|a| next(a).and_then(|b| next(b).map(|c| [a, b, c])))
+        .collect();
+    assert!(rows.len() > 5);
+    rows.iter().fold(start, |start, row| {
+        start.stiffened(row, spacing as f32, 40.0)
+    })
 }
 
 fn matches_the_reference<D: Dim>() {
     let gpu = lavapipe();
-    let mut rng = Rng::new(7, 0);
+    let mut rng = Rng::new(4, 0);
     for wrap in [false, true] {
         let mut rules = Springs {
             stiffness: 1.4,
@@ -249,6 +291,7 @@ fn a_pair_swings_as_calculated() {
                 length: 1.0,
                 stiffness,
             }],
+            hinges: vec![],
         };
         let rate = libm::sqrt(f64::from(stiffness) / reduced);
         let mut slips = Vec::new();
@@ -425,6 +468,79 @@ fn energy_and_momentum_stay_in_3d() {
     conserves::<D3>();
 }
 
+/// A stiff row that is held at both ends swings like a beam: with the squared rate
+/// `B / m (2 / d)^4 sin^4(pi / 2 n)`, for a bending stiffness `B`, a mass `m` for each unit of
+/// length, and `n` parts of the length `d`. For many parts that is what textbooks say.
+#[test]
+fn a_stiff_row_swings_like_a_beam() {
+    let gpu = lavapipe();
+    let (parts, spacing) = (16_u32, 0.25);
+    let (bending, mass) = (3.0, 0.5);
+    let places = || (0..=parts).map(|i| f64::from(i) * spacing + 1.0);
+    let shape = |at: f64| libm::sin(PI * (at - 1.0) / spacing / f64::from(parts));
+    let mut start = Start::<D3> {
+        positions: places()
+            .map(|x| Vec3::new(3.0, x as f32, 3.0 + 0.1 * shape(x) as f32))
+            .collect(),
+        velocities: vec![Vec3::ZERO; parts as usize + 1],
+        species: vec![0; parts as usize + 1],
+        masses: vec![mass * spacing as f32; parts as usize + 1],
+        ..Start::default()
+    };
+    start.masses[0] = f32::INFINITY;
+    start.masses[parts as usize] = f32::INFINITY;
+    let row: Vec<_> = (0..=parts).collect();
+    let start = start.stiffened(&row, spacing as f32, bending);
+    let beam =
+        libm::pow(PI / spacing / f64::from(parts), 2.0) * libm::sqrt(f64::from(bending / mass));
+    let fold = 2.0 / spacing * libm::sin(PI / 2.0 / f64::from(parts));
+    let rate = fold * fold * libm::sqrt(f64::from(bending / mass));
+    println!("{rate:.4} for these parts, {beam:.4} for a beam");
+    assert!((rate / beam - 1.0).abs() < 0.01);
+    let mut rules = plain::<D3>(Vec3::splat(6.0), 0.1, 1.0);
+    rules.time_step = 0.5 * rules.longest_time_step(&start);
+    let steps = (2.25 * TAU / rate / f64::from(rules.time_step)) as u32;
+    let got = run(&gpu, &rules, &start, steps, steps);
+    let step = f64::from(rules.time_step);
+    let faster = 2.0 / step * libm::asin(rate * step / 2.0);
+    let left = 0.1 * libm::cos(faster * step * f64::from(steps));
+    for (at, (place, _)) in places().zip(&got) {
+        let expected = left * shape(at);
+        assert!(
+            (place[2] - 3.0 - expected).abs() < 1e-4,
+            "{place:?}, not {expected}"
+        );
+        assert!((place[1] - at).abs() < 1e-5);
+    }
+}
+
+#[test]
+fn hinges_break_when_stretched_too_far() {
+    let gpu = lavapipe();
+    let rules = Springs {
+        stretch: 0.5,
+        ..plain::<D2>(Vec2::splat(20.0), 0.2, 0.01)
+    };
+    for (apart, breaks) in [(1.45, false), (1.55, true)] {
+        let start = Start::<D2> {
+            positions: vec![
+                [8.0, 8.0].into(),
+                [9.0, 8.0].into(),
+                [9.0, 8.0 + apart].into(),
+            ],
+            velocities: vec![[0.5, 0.0].into(); 3],
+            species: vec![0; 3],
+            ..Start::default()
+        };
+        for row in [[0, 1, 2], [2, 1, 0]] {
+            let start = start.clone().stiffened(&row, 1.0, 0.1);
+            let got = run(&gpu, &rules, &start, 100, 10);
+            let still = got.iter().all(|(_, v)| v[0] == 0.5 && v[1] == 0.0);
+            assert_eq!(still, breaks, "{apart}: {got:?}");
+        }
+    }
+}
+
 #[test]
 fn bonds_break_when_stretched_too_far() {
     let gpu = lavapipe();
@@ -565,10 +681,10 @@ fn packing_is_as_tight_as_it_gets() {
 }
 
 #[test]
-fn joining_keeps_masses_and_bonds() {
+fn joining_keeps_masses_bonds_and_hinges() {
     let grid = plain::<D2>(Vec2::splat(9.0), 1.0, 0.1).grid;
     let block = || Start::packed(&grid, 1.0, |p| (p.x < 2.0).then_some(0)).tied(&grid, 1.1, 5.0);
-    let mut heavy = block();
+    let mut heavy = block().stiffened(&[0, 1, 3], 1.0, 2.0);
     let (count, bonds) = (heavy.positions.len(), heavy.bonds.len());
     heavy.masses = vec![3.0; count];
     let both = block().with(heavy);
@@ -577,6 +693,14 @@ fn joining_keeps_masses_and_bonds() {
     for (first, second) in both.bonds[..bonds].iter().zip(&both.bonds[bonds..]) {
         assert_eq!(first.ends.map(|end| end + count as u32), second.ends);
     }
+    let row = [0, 1, 3].map(|end| end + count as u32);
+    let (length, stiffness) = (1.0, 2.0);
+    let hinge = Hinge {
+        row,
+        length,
+        stiffness,
+    };
+    assert_eq!(both.hinges, [hinge]);
 }
 
 #[test]
@@ -639,5 +763,20 @@ fn impossible_settings_are_refused() {
         |s| s.bonds[3].stiffness = -1.0,
     ] {
         assert!(matches!(refused(change), Some(ParticleError::Bond(3, _))));
+    }
+    for (row, length, stiffness) in [
+        ([1, 2, 9999], 1.0, 1.0),
+        ([1, 2, 1], 1.0, 1.0),
+        ([1, 2, 3], 0.0, 1.0),
+        ([1, 2, 3], 1.0, f32::NAN),
+    ] {
+        let mut start = start.clone();
+        start.hinges = vec![Hinge {
+            row,
+            length,
+            stiffness,
+        }];
+        let refused = Particles::new(&gpu, good.clone(), &start).err();
+        assert!(matches!(refused, Some(ParticleError::Hinge(0, _))));
     }
 }
