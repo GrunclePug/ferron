@@ -1,0 +1,31 @@
+# Stir the water with the right button. The hand follows the pointer, but not faster than the
+# liquid can.
+2 cursor 120 260
+3 press right
+4 dump
+5 cursor 180 240
+6 dump
+12 dump
+13 release right
+14 dump
+
+# Paused: no more steps, while the left button moves the camera and the wheel zooms.
+15 key Space
+16 cursor 200 200
+17 press left
+18 cursor 230 190
+19 release left
+20 scroll 1
+24 dump
+
+# Another seed starts it over, and it runs again.
+25 key KeyN
+26 dump
+27 key Space
+32 dump
+33 key KeyC
+34 dump
+
+# Reset brings the seed and the camera back.
+35 key KeyR
+40 dump

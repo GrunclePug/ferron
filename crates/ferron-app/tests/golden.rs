@@ -256,6 +256,35 @@ fn cases() -> Vec<Case> {
             script: Some("1 key KeyH\n".to_owned()),
         });
     }
+    // Before a splash depends on how a driver rounds. The panels are hidden, and every frame is
+    // drawn, because the liquid only moves when it is.
+    for (scene, count, frames) in [
+        ("dam-2d", 3000, 20),
+        ("drop-2d", 3000, 14),
+        ("tap-2d", 1500, 30),
+        ("honey-2d", 2000, 40),
+        ("oil-2d", 3000, 28),
+        ("waves-2d", 3000, 60),
+        ("shake-2d", 2500, 60),
+        ("wetting-2d", 800, 60),
+        ("dam-3d", 8000, 25),
+        ("drop-3d", 8000, 25),
+        ("fountain-3d", 15000, 50),
+        ("honey-3d", 8000, 30),
+        ("oil-3d", 8000, 40),
+        ("waves-3d", 8000, 50),
+        ("shake-3d", 8000, 50),
+        ("drops-3d", 6000, 50),
+    ] {
+        cases.push(Case {
+            name: format!("liquid-{scene}"),
+            args: format!(
+                "liquids view --scene {scene} --count {count} --width 640 --height 400 --frames {frames}"
+            ),
+            studio: true,
+            script: Some("1 key KeyH\n".to_owned()),
+        });
+    }
     cases
 }
 
