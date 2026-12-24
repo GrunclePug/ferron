@@ -17,6 +17,7 @@ ferron-photons.workspace = true
 libm.workspace = true
 log.workspace = true
 png.workspace = true
+thiserror.workspace = true
 zune-jpeg.workspace = true
 
 [dev-dependencies]
