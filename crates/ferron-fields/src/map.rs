@@ -1,10 +1,13 @@
 //! What is where: a grid of cells, each filled with one or two materials.
 
+use std::collections::BTreeMap;
+
 use ferron_core::Dim;
 
 use crate::Shape;
 
-/// Points for each axis of a cell that decide how much of it a shape covers, in 2D and in 3D.
+/// Points for each axis of a cell that decide how much of it a shape covers, in 2D and in 3D. There
+/// is a bit for each of them in a `u128`.
 const SAMPLES: [u32; 2] = [8, 5];
 
 /// Shares of the second material in a cell go up to this.
@@ -19,6 +22,9 @@ pub struct Map<D: Dim> {
     size: D::PerAxis<u32>,
     spacing: f32,
     cells: Vec<u32>,
+    /// At which points of each cell with two materials the second one is, so that things that
+    /// touch each other inside of a cell leave no gap there.
+    edges: BTreeMap<usize, u128>,
 }
 
 impl<D: Dim> Map<D> {
@@ -37,6 +43,7 @@ impl<D: Dim> Map<D> {
             size,
             spacing,
             cells: vec![0; count as usize],
+            edges: BTreeMap::new(),
         }
     }
 
@@ -94,7 +101,8 @@ impl<D: Dim> Map<D> {
         mostly(self.cells[index])
     }
 
-    /// Put `material` where `shape` is. Cells on its edge keep a part of what they had.
+    /// Put `material` where `shape` is. Cells on its edge keep a part of what they had: of all other
+    /// materials that with most left.
     ///
     /// Things that are thinner than a cell can get lost.
     pub fn fill(&mut self, material: u8, shape: &Shape<D>) {
@@ -132,10 +140,18 @@ impl<D: Dim> Map<D> {
                         ((point / samples.pow(axis) % samples) as f32 + 0.5) / samples as f32
                     })
                 });
-                let share = covered.count() as u32 * WHOLE / count;
-                self.cells[index] = mixed(self.cells[index], material, share);
+                let covered = covered.fold(0, |points, point| points | 1 << point);
+                let there = self.edges.get(&index).copied().unwrap_or(0);
+                let (cell, second) = mixed((self.cells[index], there), material, covered, count);
+                self.cells[index] = cell;
+                if second == 0 {
+                    self.edges.remove(&index);
+                } else {
+                    self.edges.insert(index, second);
+                }
             } else if first {
                 self.cells[index] = u32::from(material);
+                self.edges.remove(&index);
             }
             // Count up through the box of cells.
             let Some(axis) = (0..D::AXES).find(|&axis| at[axis] + 1 < to[axis]) else {
@@ -155,25 +171,26 @@ fn mostly(cell: u32) -> u8 {
     (if second { cell >> 8 } else { cell }) as u8
 }
 
-/// `cell` after `share` of it has been replaced.
-fn mixed(cell: u32, material: u8, share: u32) -> u32 {
-    let [first, second] = [cell as u8, (cell >> 8) as u8];
-    let had = cell >> 16 & 0xff;
-    // A cell holds two materials, so of the others only the one with more of it stays.
-    let (other, before) = if had > 0 && second == material {
-        (first, had)
-    } else if had > 0 && first == material {
-        (second, WHOLE - had)
-    } else if had == 0 && first == material {
-        return cell;
-    } else {
-        (mostly(cell), 0)
+/// A cell with the points where its second material is, after `material` has come to the points in
+/// `covered`. `count` is how many points there are.
+fn mixed((cell, there): (u32, u128), material: u8, covered: u128, count: u32) -> (u32, u128) {
+    let all = (1_u128 << count) - 1;
+    let olds = [(cell as u8, all & !there), ((cell >> 8) as u8, there)];
+    let own = olds.iter().filter(|(old, _)| *old == material);
+    let points = own.fold(covered, |points, (_, there)| points | there);
+    let others = olds.iter().filter(|(old, _)| *old != material);
+    let left = |there: u128| (there & !points).count_ones();
+    let Some((other, _)) = others.max_by_key(|(_, there)| left(*there)) else {
+        return (u32::from(material), 0);
     };
-    let share = share.max(before);
-    match share {
-        0 => u32::from(other),
-        WHOLE.. => u32::from(material),
-        _ => u32::from(other) | u32::from(material) << 8 | share << 16,
+    match points.count_ones() * WHOLE / count {
+        // Too little to show in the numbers.
+        0 => (u32::from(*other), 0),
+        WHOLE => (u32::from(material), 0),
+        share => (
+            u32::from(*other) | u32::from(material) << 8 | share << 16,
+            points,
+        ),
     }
 }
 
@@ -251,12 +268,45 @@ mod tests {
 
     #[test]
     fn a_cell_keeps_the_two_materials_with_most_in_it() {
-        assert_eq!(mixed(1, 2, 100), 1 | 2 << 8 | 100 << 16);
-        assert_eq!(mixed(1, 2, 255), 2);
-        assert_eq!(mixed(1, 1, 80), 1);
-        let some = mixed(1, 2, 200);
-        assert_eq!(mixed(some, 3, 50), 2 | 3 << 8 | 50 << 16);
-        assert_eq!(mixed(some, 2, 50), some);
-        assert_eq!([mostly(some), mostly(mixed(1, 2, 100))], [2, 1]);
+        // Ten points, of which the first `n` are covered.
+        let first = |n: u32| (1_u128 << n) - 1;
+        let some = mixed((1, 0), 2, first(4), 10);
+        assert_eq!(some, (1 | 2 << 8 | 102 << 16, first(4)));
+        assert_eq!(mixed((1, 0), 2, first(10), 10), (2, 0));
+        assert_eq!(mixed((1, 0), 1, first(3), 10), (1, 0));
+        assert_eq!(mixed(some, 2, first(3), 10), some);
+        assert_eq!(mixed(some, 1, first(10), 10), (1, 0));
+        // It covers more of the first one, and then all of it.
+        let last = |n: u32| first(10) & !first(10 - n);
+        assert_eq!(mixed(some, 3, last(4), 10).0, 2 | 3 << 8 | 102 << 16);
+        assert_eq!(mixed(some, 3, last(6), 10).0, 2 | 3 << 8 | 153 << 16);
+        // It covers the second one.
+        assert_eq!(mixed(some, 3, first(4), 10).0, 1 | 3 << 8 | 102 << 16);
+        assert_eq!(
+            [mostly(some.0), mostly(mixed(some, 2, first(6), 10).0)],
+            [1, 2]
+        );
+    }
+
+    #[test]
+    fn things_that_touch_leave_no_gap() {
+        let mut map = Map::<D2>::new([4, 4], 1.0);
+        for (material, [low, high]) in [(1, [0.6, 1.5]), (2, [1.5, 2.7])] {
+            let block = Shape::Block {
+                lower: Vec2::new(-1.0, low),
+                upper: Vec2::new(5.0, high),
+            };
+            map.fill(material, &block);
+        }
+        let cell = map.cells[map.index([1, 1])];
+        assert_eq!(cell, 1 | 2 << 8 | 127 << 16);
+        // Another block in the place of the first one has the same edges.
+        let block = Shape::Block {
+            lower: Vec2::new(-1.0, 0.6),
+            upper: Vec2::new(5.0, 1.5),
+        };
+        map.fill(3, &block);
+        assert_eq!(map.cells[map.index([1, 1])] & 0xff, 2);
+        assert_eq!(map.cells[map.index([1, 0])] & 0xffff, 3 << 8);
     }
 }
