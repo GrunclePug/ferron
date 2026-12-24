@@ -176,6 +176,11 @@ impl<D: Dim> Plain<D> {
         self.settings.cell.into()
     }
 
+    /// How much room a cell has. In 2D, for one metre of depth.
+    fn cell_volume(&self) -> f64 {
+        (0..D::AXES).map(|_| self.cell()).product()
+    }
+
     /// The number of the node at some coordinates, which may be around the corner.
     fn index(&self, at: [i64; 3]) -> usize {
         let mut index = 0;
@@ -520,7 +525,7 @@ impl<D: Dim> Plain<D> {
         let tiny = 1.0e-3 * self.cell();
         let near = NEAR * self.cell();
         let solids: Vec<_> = self.obstacles.iter().map(Obstacle::record).collect();
-        let full = self.cell().powi(D::AXES as i32);
+        let full = self.cell_volume();
         for (index, node) in nodes.iter_mut().enumerate() {
             if node.mass <= 0.0 {
                 continue;
@@ -581,7 +586,7 @@ impl<D: Dim> Plain<D> {
             change,
         );
         if law.kind == crate::material::Record::LIQUID {
-            let full = room / self.cell().powi(D::AXES as i32);
+            let full = room / self.cell_volume();
             memory = laws::crowded(law, time_step, memory, full);
         }
         let lower = wide::<D>(self.settings.lower).as_dvec3();
