@@ -101,8 +101,12 @@ pub fn of_view(
         let lit = 50.0 * (1.0 + libm::cos(view.phase_of(subject)));
         rows.push(("Lit", format!("{lit:.1} %")));
     }
-    let shaded = eclipse.is_some_and(|eclipse| eclipse.of == Of::Moon);
-    if !(shaded && subject == BODY_MOON) {
+    // The formulas for the brightness know nothing of a shadow or of what is in front.
+    let darkened = eclipse.is_some_and(|eclipse| match eclipse.of {
+        Of::Moon => subject == BODY_MOON,
+        Of::Sun => subject == BODY_SUN && matches!(stand, Stand::Ground { .. }),
+    });
+    if !darkened {
         rows.push(("Magnitude", format!("{:.1}", view.magnitude_of(subject))));
     }
 
