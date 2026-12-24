@@ -868,6 +868,7 @@ dependencies = [
  "ferron-blackhole",
  "ferron-bodies",
  "ferron-core",
+ "ferron-fields",
  "ferron-gpu",
  "ferron-gravity",
  "ferron-particles",
