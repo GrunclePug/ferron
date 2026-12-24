@@ -105,11 +105,9 @@ pub struct AirSettings<D: Dim> {
     /// like more viscosity. About 0.1 to 0.17 for rough air, but it also acts where the air is
     /// smooth.
     pub small_eddies: f32,
-    /// How many cells in front of an open side are thicker, so that eddies fade before they
-    /// leave.
-    pub calm_cells: f32,
-    /// How long wind and open sides take to get their speed or pressure back after a sound. For
-    /// shorter times they send sound back like a wall. 0 holds them all the time.
+    /// How long wind and open sides take to get their speed or pressure back after a sound has
+    /// gone through. 0 holds them all the time, but then sound comes back from them like from a
+    /// wall. The time that sound needs to cross the box is a good choice.
     pub settle_time: f32,
 }
 
@@ -165,16 +163,15 @@ struct Uniform {
     cells: [u32; 4],
     inner: [u32; 4],
     push: [f32; 4],
-    wind: [f32; 4],
     sides: [[f32; 4]; 6],
     memory: [u32; 4],
-    calm: [f32; 4],
     units: [f32; 4],
+    more: [f32; 4],
     /// Centre and radius, then push.
     fans: [[[f32; 4]; 2]; MOST_FANS],
 }
 
-const _: () = assert!(size_of::<Uniform>() == 336);
+const _: () = assert!(size_of::<Uniform>() == 320);
 
 /// `Motion` in `air.wgsl`.
 #[repr(C)]
@@ -237,6 +234,24 @@ fn wrong(name: &'static str, value: impl fmt::Display, range: &'static str) -> A
 }
 
 impl<D: Dim> AirSettings<D> {
+    /// Air with a density of 1 in a box that wraps around, with nothing that pushes it.
+    pub fn new(cells: D::PerAxis<u32>, cell_size: f32, time_step: f32, viscosity: f32) -> Self {
+        Self {
+            cells,
+            cell_size,
+            time_step,
+            viscosity,
+            density: 1.0,
+            push: D::vec(|_| 0.0),
+            sides: D::per_axis(|_| [Side::Wrap; 2]),
+            fans: Vec::new(),
+            collision: Collision::Sharp,
+            storage: Storage::Full,
+            small_eddies: 0.0,
+            settle_time: 0.0,
+        }
+    }
+
     /// The speed of a cell in a step.
     fn speed(&self) -> f32 {
         self.cell_size / self.time_step
@@ -294,7 +309,6 @@ impl<D: Dim> AirSettings<D> {
         }
         for (name, value) in [
             ("small_eddies", self.small_eddies),
-            ("calm_cells", self.calm_cells),
             ("settle_time", self.settle_time),
         ] {
             if !(value.is_finite() && value >= 0.0) {
@@ -368,29 +382,25 @@ impl<D: Dim> AirSettings<D> {
         Uniform {
             cells,
             inner,
-            push: wide::<D>(|a| self.push[a] / acceleration, 0.0),
-            wind: [0.0, 0.0, 0.0, self.rate()],
+            push: wide::<D>(|a| self.push[a] / acceleration, self.rate()),
             sides,
             memory: self.memory().0,
-            calm: [
-                1.0 / (1.0 + self.settle_time / self.time_step),
-                self.calm_cells,
-                CALM_VISCOSITY,
-                18.0 * std::f32::consts::SQRT_2 * self.small_eddies * self.small_eddies,
-            ],
             units: [
                 speed,
                 self.density * speed * speed / 3.0,
                 self.fans.len() as f32,
                 0.0,
             ],
+            more: [
+                1.0 / (1.0 + self.settle_time / self.time_step),
+                18.0 * std::f32::consts::SQRT_2 * self.small_eddies * self.small_eddies,
+                0.0,
+                0.0,
+            ],
             fans,
         }
     }
 }
-
-/// How thick the air gets in front of an open side, in cells squared for each step.
-const CALM_VISCOSITY: f32 = 0.1;
 
 /// The limits a device needs for a box with these settings.
 pub fn required_limits<D: Dim>(settings: &AirSettings<D>) -> wgpu::Limits {

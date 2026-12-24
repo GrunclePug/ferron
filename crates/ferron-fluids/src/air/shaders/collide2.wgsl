@@ -19,8 +19,9 @@
     // Changing the sign would do the same, but then rounding would add to the speed.
     k10 += rho * push.x;
     k01 += rho * push.y;
-    k21 = 0.0;
-    k12 = 0.0;
+    // The third moments get their share of the push, or air at rest would creep along walls.
+    k21 = k01 / 3.0;
+    k12 = k10 / 3.0;
 //# central
     k22 = extra / 9.0;
 //# regularized

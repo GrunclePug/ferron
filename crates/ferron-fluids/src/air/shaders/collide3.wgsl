@@ -39,16 +39,17 @@
     k010 += rho * push.y;
     k001 += rho * push.z;
 //# blunt
-    k210 = 0.0;
-    k201 = 0.0;
-    k120 = 0.0;
-    k021 = 0.0;
-    k102 = 0.0;
-    k012 = 0.0;
+    // The third moments get their share of the push, or air at rest would creep along walls.
+    k210 = k010 / 3.0;
+    k012 = k010 / 3.0;
+    k201 = k001 / 3.0;
+    k021 = k001 / 3.0;
+    k120 = k100 / 3.0;
+    k102 = k100 / 3.0;
     k111 = 0.0;
-    k221 = 0.0;
-    k212 = 0.0;
-    k122 = 0.0;
+    k221 = k001 / 9.0;
+    k212 = k010 / 9.0;
+    k122 = k100 / 9.0;
 //# central
     k220 = extra / 9.0;
     k202 = extra / 9.0;
@@ -90,13 +91,15 @@
         k211 -= thick * odd.b / 3.0 * shear.z;
         k121 -= thick * odd.b / 3.0 * shear.y;
         k112 -= thick * odd.b / 3.0 * shear.x;
-        let first = pair(k120, k102, odd.w3, odd.w4, rho);
+        // The third moments have a share of the push, which changes its sign as well.
+        let part = rho * push / 6.0;
+        let first = pair(k120 + part.x, k102 + part.x, odd.w3, odd.w4, rho);
         k120 = first.x;
         k102 = first.y;
-        let second = pair(k210, k012, odd.w3, odd.w4, rho);
+        let second = pair(k210 + part.y, k012 + part.y, odd.w3, odd.w4, rho);
         k210 = second.x;
         k012 = second.y;
-        let third = pair(k201, k021, odd.w3, odd.w4, rho);
+        let third = pair(k201 + part.z, k021 + part.z, odd.w3, odd.w4, rho);
         k201 = third.x;
         k021 = third.y;
         k111 *= 1.0 - limited(odd.w5, k111, rho);
@@ -113,5 +116,14 @@
             - (16.0 * k110 * k101 * k011
             + 4.0 * (k101 * k101 * sy + k011 * k011 * sx + k110 * k110 * sz)
             + 2.0 * sx * sy * sz) / (rho * rho) - 1.0 / 27.0;
+        k120 += part.x;
+        k102 += part.x;
+        k210 += part.y;
+        k012 += part.y;
+        k201 += part.z;
+        k021 += part.z;
+        k122 += part.x / 3.0;
+        k212 += part.y / 3.0;
+        k221 += part.z / 3.0;
     }
 //# end

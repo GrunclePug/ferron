@@ -2,4 +2,7 @@
 
 mod common;
 mod plain;
+mod rules;
+mod walls;
 mod waves;
+mod wind;
