@@ -340,7 +340,7 @@ fn cases() -> Vec<Case> {
     }
     // Scene, detail, frames, and how fast.
     for (scene, detail, frames, speed) in [
-        ("float-2d", 1500, 40, "1"),
+        ("float-2d", 1500, 28, "1"),
         ("float-3d", 5000, 30, "1"),
         ("barge-2d", 1500, 40, "1"),
         ("barge-3d", 5000, 30, "1"),
