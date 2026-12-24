@@ -31,6 +31,9 @@ const FALLING: u32 = 100;
 /// Frames before the pictures of orbits.
 const ORBITING: u32 = 420;
 
+/// Frames before the pictures of very many stars.
+const CROWDED: u32 = 60;
+
 struct Case {
     name: String,
     args: String,
@@ -168,6 +171,30 @@ fn cases() -> Vec<Case> {
             ),
             studio: true,
             script: Some(format!("1 key KeyH\n{skipped}")),
+        });
+    }
+    // Only as long as it takes for something to happen, because later on the smallest difference
+    // between two drivers grows.
+    for (scene, speed) in [
+        ("galaxy", 180),
+        ("collision", 240),
+        ("cartwheel", 180),
+        ("cosmic-web", 4000),
+        ("cluster", 0),
+        ("flat-collapse", 0),
+    ] {
+        let speed = match speed {
+            0 => String::new(),
+            speed => format!(" --speed {speed}"),
+        };
+        cases.push(Case {
+            name: format!("gravity-{scene}"),
+            args: format!(
+                "gravity view --scene {scene}{speed} --count 6000 --width 640 --height 400 \
+                 --frames {CROWDED}"
+            ),
+            studio: true,
+            script: Some("1 key KeyH".to_owned()),
         });
     }
     cases

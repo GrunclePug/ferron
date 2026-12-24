@@ -29,8 +29,9 @@ use ferron_space::solar::{
 use ferron_view::image::write_rgba8_png;
 
 use crate::studio::{
-    BlackHoleView, BodySetup, GravitySetup, MAX_PARTICLES, PARTICLE_RADIUS, ParticleSetup, Setup,
-    StudioConfig, build_elements, most_things, run_studio, run_studio_headless,
+    BlackHoleView, BodySetup, GravitySetup, MAX_PARTICLES, MAX_STARS, PARTICLE_RADIUS,
+    ParticleSetup, Setup, StarSetup, StudioConfig, build_elements, is_many, most_things,
+    run_studio, run_studio_headless,
 };
 
 #[derive(Debug, Parser)]
@@ -606,7 +607,7 @@ enum BodyCommand {
     },
 }
 
-/// What a few bodies do that attract each other.
+/// What bodies do that attract each other.
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum GravityScene {
     ThreeBodies,
@@ -616,6 +617,12 @@ enum GravityScene {
     PassingStar,
     TiltedTriple,
     Trojans,
+    Galaxy,
+    Collision,
+    Cartwheel,
+    CosmicWeb,
+    Cluster,
+    FlatCollapse,
 }
 
 impl GravityScene {
@@ -628,21 +635,32 @@ impl GravityScene {
             Self::PassingStar => "passing-star",
             Self::TiltedTriple => "tilted-triple",
             Self::Trojans => "trojans",
+            Self::Galaxy => "galaxy",
+            Self::Collision => "collision",
+            Self::Cartwheel => "cartwheel",
+            Self::CosmicWeb => "cosmic-web",
+            Self::Cluster => "cluster",
+            Self::FlatCollapse => "flat-collapse",
         }
     }
 }
 
 #[derive(Debug, Subcommand)]
 enum GravityCommand {
-    /// Open the studio on one of the scenes with orbits. Each has its own defaults.
+    /// Open the studio on one of the scenes with orbits or very many stars. Each has its own
+    /// defaults.
     View {
         #[arg(long, value_enum, default_value = "three-bodies")]
         scene: GravityScene,
+        /// How many stars there are, from the galaxy on.
+        #[arg(long, value_parser = clap::value_parser!(u32).range(1..=i64::from(MAX_STARS)))]
+        count: Option<u32>,
         /// Chooses what is random at the start, if anything is.
         #[arg(long)]
         seed: Option<u32>,
         /// Simulated time in a second, in the units of the scene: days for the planets, years for
-        /// the passing star, and Jupiter's years for the trojans.
+        /// the passing star, Jupiter's years for the trojans, and millions of years for most
+        /// scenes with many stars.
         #[arg(long)]
         speed: Option<f64>,
         /// Initial window width in pixels.
@@ -716,7 +734,7 @@ enum Command {
         #[command(subcommand)]
         command: BodyCommand,
     },
-    /// Orbits under gravity: planets, stars and the three-body problem.
+    /// Orbits of planets and stars, colliding galaxies, and how the universe got its shape.
     Gravity {
         #[command(subcommand)]
         command: GravityCommand,
@@ -1190,6 +1208,7 @@ fn main() -> Result<()> {
         Command::Gravity { command } => {
             let GravityCommand::View {
                 scene,
+                count,
                 seed,
                 speed,
                 width,
@@ -1200,12 +1219,22 @@ fn main() -> Result<()> {
                 speed.is_none_or(|speed| speed.is_finite() && speed > 0.0),
                 "--speed has to be above 0"
             );
+            anyhow::ensure!(
+                count.is_none() || is_many(scene.slug()),
+                "--count is for scenes with very many stars"
+            );
             let scene = Some(scene.slug());
             launch_studio(
                 StudioConfig {
                     scene,
                     setup: Setup {
                         gravity: GravitySetup { scene, seed, speed },
+                        stars: StarSetup {
+                            scene,
+                            count,
+                            seed,
+                            speed: speed.map(|speed| speed as f32),
+                        },
                         ..Setup::default()
                     },
                     width,

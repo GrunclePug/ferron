@@ -1,0 +1,96 @@
+frames: 15
+size: 640x400
+mode: A Galaxy Grows Its Arms [galaxy]
+show_ui: true
+show_inspector: true
+stars: Choices { count: 1500, seed: 1, knob: 1.2, speed: 60.0, exposure: 0.0, dark: false, order: 5, opening: 0.8 }
+Million years: 14
+Stars: 1500
+Steps: 27
+camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 25.474289, azimuth: 0.26, elevation: 0.65999997, fov: 0.7 }
+paused: false
+egui: shapes=86 textures_set=7
+frames: 20
+size: 640x400
+mode: A Galaxy Grows Its Arms [galaxy]
+show_ui: true
+show_inspector: true
+stars: Choices { count: 1500, seed: 1, knob: 1.2, speed: 60.0, exposure: 0.0, dark: false, order: 5, opening: 0.8 }
+Million years: 15
+Stars: 1500
+Steps: 29
+camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 25.474289, azimuth: 0.26, elevation: 0.65999997, fov: 0.7 }
+paused: true
+egui: shapes=86 textures_set=8
+frames: 24
+size: 640x400
+mode: A Galaxy Grows Its Arms [galaxy]
+show_ui: true
+show_inspector: true
+stars: Choices { count: 3500, seed: 1, knob: 1.2, speed: 60.0, exposure: 0.0, dark: false, order: 5, opening: 0.8 }
+Million years: 0
+Stars: 3500
+Steps: 0
+camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 25.474289, azimuth: 0.26, elevation: 0.65999997, fov: 0.7 }
+paused: true
+egui: shapes=86 textures_set=9
+frames: 35
+size: 640x400
+mode: A Galaxy Grows Its Arms [galaxy]
+show_ui: true
+show_inspector: true
+stars: Choices { count: 3500, seed: 3, knob: 1.2, speed: 60.0, exposure: 0.0, dark: false, order: 5, opening: 0.8 }
+Million years: 2
+Stars: 3500
+Steps: 4
+camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 25.474289, azimuth: 0.26, elevation: 0.65999997, fov: 0.7 }
+paused: false
+egui: shapes=86 textures_set=9
+frames: 38
+size: 640x400
+mode: A Galaxy Grows Its Arms [galaxy]
+show_ui: true
+show_inspector: true
+stars: Choices { count: 3500, seed: 3, knob: 1.2, speed: 60.0, exposure: 0.0, dark: false, order: 5, opening: 0.8 }
+Million years: 2
+Stars: 3500
+Steps: 3
+camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 25.474289, azimuth: 0.26, elevation: 0.65999997, fov: 0.7 }
+paused: false
+egui: shapes=86 textures_set=9
+frames: 45
+size: 640x400
+mode: Two Galaxies Collide [collision]
+show_ui: true
+show_inspector: true
+stars: Choices { count: 100000, seed: 1, knob: 12.0, speed: 90.0, exposure: 0.0, dark: false, order: 5, opening: 0.8 }
+Million years: 4
+Stars: 100000
+Steps: 9
+camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 130.0, azimuth: 0.5, elevation: 0.8, fov: 0.7 }
+paused: false
+egui: shapes=86 textures_set=10
+frames: 54
+size: 640x400
+mode: A Flat World Falls Together [flat-collapse]
+show_ui: true
+show_inspector: true
+stars: Choices { count: 100000, seed: 1, knob: 0.5, speed: 0.15, exposure: 0.0, dark: false, order: 5, opening: 0.8 }
+Time: 0.01
+Stars: 100000
+Steps: 12
+camera: Flat { centre: Vec2(-0.26, -0.26), height: 2.6 }
+paused: false
+egui: shapes=86 textures_set=11
+frames: 60
+size: 640x400
+mode: A Flat World Falls Together [flat-collapse]
+show_ui: true
+show_inspector: true
+stars: Choices { count: 100000, seed: 1, knob: 0.5, speed: 0.15, exposure: 0.0, dark: false, order: 5, opening: 0.8 }
+Time: 0.01
+Stars: 100000
+Steps: 12
+camera: Flat { centre: Vec2(0.0, 0.0), height: 2.6 }
+paused: false
+egui: shapes=86 textures_set=11
