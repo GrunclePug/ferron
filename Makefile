@@ -21,15 +21,16 @@ test: sweep
 	$(CARGO) test -p ferron-gravity --all-targets --locked
 	$(CARGO) test --workspace --doc --locked
 
-# The same in three parts, which CI runs side by side. The first compares the reference images.
+# The same in three parts, which CI runs side by side. The first compares the reference images. They
+# go on after a failure, so that one run shows everything that is wrong.
 test-app: sweep
-	$(CARGO) test -p ferron-app --all-targets --locked
+	$(CARGO) test -p ferron-app --all-targets --locked --no-fail-fast
 
 test-fluids: sweep
-	$(CARGO) test -p ferron-fluids --all-targets --locked
+	$(CARGO) test -p ferron-fluids --all-targets --locked --no-fail-fast
 
 test-rest: sweep
-	$(CARGO) test --workspace --exclude ferron-app --exclude ferron-fluids --all-targets --locked
+	$(CARGO) test --workspace --exclude ferron-app --exclude ferron-fluids --all-targets --locked --no-fail-fast
 	$(CARGO) test -p ferron-bodies --no-default-features --features dim2,dim3 --all-targets --locked
 	$(CARGO) test -p ferron-gravity --all-targets --locked
 	$(CARGO) test --workspace --doc --locked
