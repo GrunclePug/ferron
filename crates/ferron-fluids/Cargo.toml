@@ -11,4 +11,9 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+bytemuck.workspace = true
 ferron-core.workspace = true
+ferron-gpu.workspace = true
+libm.workspace = true
+thiserror.workspace = true
+wgpu.workspace = true

@@ -26,6 +26,8 @@ pub trait Dim: sealed::Sealed + Copy + Debug + PartialEq + Send + Sync + 'static
     type Vec: Pod
         + Debug
         + PartialEq
+        + Send
+        + Sync
         + Index<usize, Output = f32>
         + IndexMut<usize>
         + Add<Output = Self::Vec>
