@@ -4,6 +4,9 @@ var<private> random_key: vec2<u32>;
 // One for each group of 64 paths.
 var<private> random_group: u32;
 var<private> random_count: u32;
+// Chooses the wavelength that goes on where glass spreads light. Neighbours and passes take
+// turns, so that glass gets its colour sooner than with a random choice.
+var<private> split: f32;
 
 // Two new random numbers in [0, 1).
 fn random() -> vec2<f32> {
@@ -416,6 +419,12 @@ fn meeting_at(walk: Walk, in_fog: bool) -> f32 {
     return settings.merge * kernel(in_fog) * select(1.0, LATER, walk.turned);
 }
 
+// The start of the choice between wavelengths for a pixel. Each block of 2 by 2 has all four.
+fn split_for(pixel: vec2<u32>) -> f32 {
+    let one = 2u * ((pixel.x ^ pixel.y) & 1u) + (pixel.y & 1u);
+    return fract(settings.split + 0.25 * f32(one));
+}
+
 // Reflect at a mirror or go through the surface of glass. Returns false if the path ends.
 // `eye` says that the path comes from the eye.
 fn cross_smooth(walk: ptr<function, Walk>, hit: Hit, eye: bool) -> bool {
@@ -445,7 +454,7 @@ fn cross_smooth(walk: ptr<function, Walk>, hit: Hit, eye: bool) -> bool {
             let through = (*walk).light * (1.0 - reflected);
             var bend = ratio.x;
             if any(ratio != Light(ratio.x)) {
-                var left = chance.y * dot(through, Light(1.0));
+                var left = split * dot(through, Light(1.0));
                 var one = 3u;
                 for (var i = 0u; i < 3u; i++) {
                     if left < through[i] {

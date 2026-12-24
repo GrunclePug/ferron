@@ -1,0 +1,833 @@
+//! Light in 3D: lamps, glass and mirrors to move around, seen by a camera.
+
+mod edit;
+mod facts;
+
+use std::f32::consts::TAU;
+use std::fmt::Write as _;
+use std::time::{Duration, Instant};
+
+use anyhow::Result;
+use egui::{Color32, Painter, RichText, Stroke};
+use ferron_core::glam::{DVec3, Quat, Vec2, Vec3};
+use ferron_photons::volume::presets::{Preset, PresetId};
+use ferron_photons::volume::scene::{Eye, Met, Sky};
+use ferron_photons::volume::shape::Shape;
+use ferron_photons::volume::tracer::{Developer, Joints, Look, Method, TraceSettings, Tracer};
+use ferron_photons::volume::{Pacer, presets};
+use ferron_view::camera::Camera;
+use winit::event::MouseButton;
+use winit::keyboard::KeyCode;
+
+use super::simulation::{Canvas, Input, Scene, Simulation, Target};
+use super::view::View;
+use super::widgets::{card_frame, checkbox, chip, labeled_slider, section_label};
+
+const HINT: &str = "Drag Move or Orbit · Shift+Drag Turn · Shift+Scroll Raise · [ ] Size · Del Delete · Scroll Zoom · H Hide UI";
+
+/// A piece of work for the graphics card may take this many milliseconds, so that the desktop
+/// stays smooth.
+const PIECE: f64 = 6.0;
+
+/// After the last change, the picture stays small and quick for this long.
+const HURRY: Duration = Duration::from_millis(250);
+
+/// The film is this many times smaller than the canvas while things move. It adapts to how fast
+/// the graphics card is.
+const COARSE: std::ops::RangeInclusive<u32> = 2..=8;
+
+/// After this many passes nothing changes that could be seen, so the graphics card rests.
+const ENOUGH: u32 = 20_000;
+
+/// A scene in the Sandbox tab.
+const fn scene(slug: &'static str, label: &'static str, title: &'static str) -> Scene {
+    Scene {
+        slug,
+        tab: "Sandbox",
+        label,
+        title,
+        badge: "LIGHT IN 3D",
+        keys: &[],
+    }
+}
+
+/// In the order of [`PresetId::ALL`].
+static SCENES: [Scene; PresetId::ALL.len()] = [
+    scene("light-prism", "Prism 3D", "A Prism in Haze"),
+    scene("light-balls", "Glass Balls", "Glass Balls and a Gold Ring"),
+    scene("light-wine", "Wine", "Light through a Glass of Wine"),
+    scene("light-diamond", "Diamond", "The Fire of a Diamond"),
+    scene("light-rainbow", "Rainbow", "A Rainbow in a Cloud of Drops"),
+    scene("light-pool", "Pool", "Sunlight on the Floor of a Pool"),
+    scene("light-disco", "Disco Ball", "A Ball of Mirrors"),
+    scene("light-telescope", "Telescope", "A Telescope of Two Lenses"),
+    scene("light-ring", "Einstein Ring", "Light around a Mass"),
+    scene("light-room", "Room", "One Lamp in a Closed Room"),
+    scene("light-metals", "Metals", "Metals from Polished to Dull"),
+];
+
+/// How to start one of the scenes, with its defaults for what is `None`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct LightSetup {
+    /// The scene this is for. All others start with their defaults.
+    pub scene: Option<&'static str>,
+    /// Start of the random numbers.
+    pub seed: Option<u32>,
+    /// Follow paths from the eye only.
+    pub plain: bool,
+    /// Most straight pieces from a lamp to the eye.
+    pub bounces: Option<u32>,
+}
+
+/// What the user can change apart from the things in the scene.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Choices {
+    seed: u32,
+    plain: bool,
+    ways: Joints,
+    bounces: u32,
+    exposure: f32,
+    /// Whether waves move and the ball of mirrors turns.
+    moving: bool,
+    /// Whether to draw where beams go.
+    rays: bool,
+}
+
+/// What the pointer holds.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Hold {
+    /// A thing, on a plane through a point. The thing is off from the point under the pointer.
+    Move {
+        thing: usize,
+        off: Vec3,
+        point: Vec3,
+        normal: Vec3,
+    },
+    Turn {
+        thing: usize,
+    },
+}
+
+/// What lives on the graphics card.
+struct Bench {
+    tracer: Tracer,
+    pacer: Pacer,
+    developer: Developer,
+    /// How many times the film is smaller than the canvas while things move.
+    coarse: u32,
+    /// Frames that the pass has taken so far.
+    frames: u32,
+    /// Whether the film is a small one.
+    small: bool,
+    /// When the pass started, and how long the last one took, in the time of the wall clock.
+    started: Instant,
+    last_pass: Duration,
+}
+
+/// The scenes, with a camera.
+pub struct Light3d {
+    setup: LightSetup,
+    scene: usize,
+    /// The scene as it is now.
+    world: Preset,
+    now: Choices,
+    view: View,
+    chosen: Option<usize>,
+    hold: Option<Hold>,
+    /// Where a button went down, as long as the pointer stays there.
+    click: Option<(f64, f64)>,
+    /// How long things have been moving, in seconds.
+    time: f32,
+    /// Whether the world changed since the tracer saw it.
+    changed: bool,
+    /// When something last changed.
+    moved: Option<Instant>,
+    /// Why the scene can't be drawn.
+    problem: Option<String>,
+    /// Created by the first draw.
+    bench: Option<Bench>,
+}
+
+impl Light3d {
+    pub fn new(setup: LightSetup) -> Self {
+        let own = SCENES.iter().position(|s| Some(s.slug) == setup.scene);
+        let scene = own.unwrap_or(0);
+        let world = PresetId::ALL[scene].build();
+        Self {
+            setup,
+            scene,
+            now: Self::choices(setup, scene, &world),
+            view: view_of(&world),
+            world,
+            chosen: None,
+            hold: None,
+            click: None,
+            time: 0.0,
+            changed: true,
+            moved: None,
+            problem: None,
+            bench: None,
+        }
+    }
+
+    /// What a scene starts with.
+    fn choices(setup: LightSetup, scene: usize, world: &Preset) -> Choices {
+        let own = setup.scene == Some(SCENES[scene].slug);
+        let setup = if own { setup } else { LightSetup::default() };
+        Choices {
+            seed: setup.seed.unwrap_or(0),
+            plain: setup.plain,
+            ways: Joints {
+                aim_eye: true,
+                connect: true,
+                merge: true,
+            },
+            bounces: setup.bounces.unwrap_or(world.bounces),
+            exposure: world.exposure,
+            moving: false,
+            rays: false,
+        }
+    }
+
+    fn id(&self) -> PresetId {
+        PresetId::ALL[self.scene]
+    }
+
+    fn eye(&self) -> Eye {
+        let Camera::Orbit { fov, .. } = self.view.camera else {
+            return self.world.eye();
+        };
+        Eye::from_view(self.view.camera.view(), fov)
+    }
+
+    fn settings(&self) -> TraceSettings {
+        TraceSettings {
+            method: if self.now.plain {
+                Method::Plain { aim: true }
+            } else {
+                Method::Joined(self.now.ways)
+            },
+            bounces: self.now.bounces,
+            seed: self.now.seed,
+            radius: self.world.radius,
+        }
+    }
+
+    /// The direction from the eye through a place on the canvas.
+    fn toward(&self, canvas: &Canvas, (x, y): (f64, f64)) -> DVec3 {
+        let at = Vec2::new(
+            (2.0 * x / f64::from(canvas.width) - 1.0) as f32,
+            (1.0 - 2.0 * y / f64::from(canvas.height)) as f32,
+        );
+        self.eye().direction(at, canvas.aspect() as f32)
+    }
+
+    /// The thing under a place on the canvas, and the point where it is.
+    fn under(&self, canvas: &Canvas, at: (f64, f64)) -> Option<(Met, Vec3)> {
+        let from = self.eye().place.as_dvec3();
+        let along = self.toward(canvas, at);
+        let met = self.world.scene.pick(from, along)?;
+        Some((met, (from + met.at * along).as_vec3()))
+    }
+
+    /// Take hold of what is under the pointer. Returns whether there is something to move.
+    fn grab(&mut self, canvas: &Canvas) -> bool {
+        let Some((met, point)) = canvas.cursor.and_then(|at| self.under(canvas, at)) else {
+            return false;
+        };
+        let thing = &self.world.scene.things[met.thing];
+        if edit::is_ground(thing) {
+            return false;
+        }
+        self.chosen = Some(met.thing);
+        self.hold = Some(if canvas.shift {
+            Hold::Turn { thing: met.thing }
+        } else {
+            // Over the floor, unless the eye looks along it.
+            let ahead = self.eye().ahead;
+            let normal = if ahead.y.abs() > 0.2 { Vec3::Y } else { ahead };
+            Hold::Move {
+                thing: met.thing,
+                off: thing.place - point,
+                point,
+                normal,
+            }
+        });
+        true
+    }
+
+    /// Move or turn what the pointer holds.
+    fn drag(&mut self, hold: Hold, (x, y): (f64, f64), canvas: &Canvas) {
+        match hold {
+            Hold::Move {
+                thing,
+                off,
+                point,
+                normal,
+            } => {
+                let from = self.eye().place;
+                let along = self.toward(canvas, (x, y)).as_vec3();
+                let slope = along.dot(normal);
+                let at = (point - from).dot(normal) / slope;
+                // Up to where the plane is far away.
+                let far = 4.0 * point.distance(from);
+                if slope != 0.0 && at > 0.0 && at < far {
+                    self.world.scene.things[thing].place = from + along * at + off;
+                    self.change();
+                }
+            }
+            Hold::Turn { thing } => {
+                let Some((from_x, from_y)) = canvas.cursor else {
+                    return;
+                };
+                let eye = self.eye();
+                let right = eye.ahead.cross(eye.up).normalize();
+                let turn = Quat::from_rotation_y((x - from_x) as f32 * 0.01)
+                    * Quat::from_axis_angle(right, (y - from_y) as f32 * 0.01);
+                self.turn(thing, turn);
+            }
+        }
+    }
+
+    fn turn(&mut self, thing: usize, turn: Quat) {
+        let thing = &mut self.world.scene.things[thing];
+        if matches!(thing.shape, Shape::Water { .. }) {
+            return;
+        }
+        thing.turn = (turn * thing.turn).normalize();
+        self.change();
+    }
+
+    /// The world isn't what it was.
+    fn change(&mut self) {
+        self.changed = true;
+    }
+
+    fn delete(&mut self) {
+        if let Some(chosen) = self.chosen.take() {
+            self.world.scene.things.remove(chosen);
+            self.hold = None;
+            self.change();
+        }
+    }
+
+    fn resize(&mut self, by: f32) {
+        if let Some(chosen) = self.chosen {
+            let thing = &mut self.world.scene.things[chosen];
+            if !matches!(thing.shape, Shape::Water { .. }) {
+                thing.shape = thing.shape.scaled(by);
+                self.change();
+            }
+        }
+    }
+
+    /// Let waves and mirrors move.
+    fn animate(&mut self, dt: f32) {
+        let water = (self.id() == PresetId::Pool).then(|| {
+            presets::pool(self.time + dt)
+                .scene
+                .things
+                .into_iter()
+                .find_map(|thing| match thing.shape {
+                    Shape::Water { waves, .. } => Some(waves),
+                    _ => None,
+                })
+        });
+        for thing in &mut self.world.scene.things {
+            match &mut thing.shape {
+                Shape::Water { waves, .. } => {
+                    if let Some(Some(next)) = water {
+                        *waves = next;
+                    }
+                }
+                Shape::Tiled(..) => {
+                    thing.turn = (Quat::from_rotation_y(0.25 * dt) * thing.turn).normalize();
+                }
+                _ => {}
+            }
+        }
+        self.time += dt;
+        self.change();
+    }
+
+    /// Whether something in the scene can move by itself.
+    fn can_move(&self) -> Option<&'static str> {
+        self.world
+            .scene
+            .things
+            .iter()
+            .find_map(|thing| match thing.shape {
+                Shape::Water { .. } => Some("Waves"),
+                Shape::Tiled(..) => Some("Turn"),
+                _ => None,
+            })
+    }
+
+    /// Follow some light, for one frame.
+    fn trace(&mut self, target: &mut Target<'_>, canvas: &Canvas) -> Result<()> {
+        let gpu = target.gpu;
+        let (eye, settings) = (self.eye(), self.settings());
+        let full = [canvas.width, canvas.height];
+        if self.bench.is_none() {
+            let paths = lamp_paths(full);
+            self.bench = Some(Bench {
+                tracer: Tracer::new(gpu, full[0], full[1], paths)?,
+                pacer: Pacer::new(gpu, PIECE),
+                developer: Developer::new(gpu, target.format),
+                coarse: 3,
+                frames: 0,
+                small: false,
+                started: canvas.now,
+                last_pass: Duration::ZERO,
+            });
+        }
+        let Some(bench) = &mut self.bench else {
+            return Ok(());
+        };
+        let tracer = &mut bench.tracer;
+
+        // A new scene, eye or method starts the film over. A small film goes on to the end of
+        // its pass first, so that there is something to see even if that takes a few frames.
+        let changed =
+            self.changed || !tracer.shows(eye, settings) || (!bench.small && tracer.size() != full);
+        if changed {
+            self.moved = Some(canvas.now);
+        }
+        let hurry = !target.patient
+            && self
+                .moved
+                .is_some_and(|moved| canvas.now.duration_since(moved) < HURRY);
+        if tracer.is_whole() || (changed && !bench.small) {
+            let size = if hurry {
+                full.map(|side| side.div_ceil(bench.coarse).max(1))
+            } else {
+                full
+            };
+            tracer.resize(gpu, size[0], size[1], lamp_paths(size))?;
+            if std::mem::take(&mut self.changed) {
+                match tracer.set_scene(&self.world.scene) {
+                    Ok(()) => self.problem = None,
+                    Err(error) => self.problem = Some(error.to_string()),
+                }
+                bench.pacer.slow_down();
+            }
+            tracer.set_eye(eye);
+            tracer.set_settings(settings);
+            bench.small = hurry;
+            bench.frames = 0;
+            bench.started = canvas.now;
+        }
+        if tracer.passes() >= ENOUGH {
+            return Ok(());
+        }
+        if target.patient {
+            // Always the same number of passes, however fast the graphics card is.
+            bench.pacer.pass(gpu, tracer)?;
+            return Ok(());
+        }
+        bench.frames += 1;
+        if bench.pacer.encode(gpu, target.encoder, tracer).whole {
+            bench.last_pass = canvas.now.duration_since(bench.started);
+            if bench.small {
+                // About two frames for each picture while things move.
+                let step = match bench.frames {
+                    0 | 1 => bench.coarse - 1,
+                    2 | 3 => bench.coarse,
+                    _ => bench.coarse + 1,
+                };
+                bench.coarse = step.clamp(*COARSE.start(), *COARSE.end());
+            }
+        }
+        Ok(())
+    }
+
+    fn show(&mut self, target: Target<'_>, canvas: &Canvas) {
+        let look = Look {
+            exposure: self.now.exposure,
+            white: self.world.white,
+            chosen: self.chosen,
+        };
+        if let Some(bench) = &mut self.bench {
+            bench.developer.encode(
+                target.gpu,
+                target.encoder,
+                &bench.tracer,
+                &look,
+                target.view,
+                [canvas.width, canvas.height],
+            );
+        }
+    }
+
+    /// How the light is followed.
+    fn method(&mut self, ui: &mut egui::Ui) {
+        section_label(ui, "HOW LIGHT IS FOLLOWED");
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = egui::Vec2::splat(2.5);
+            ui.spacing_mut().button_padding = egui::Vec2::new(5.0, 2.2);
+            if chip(ui, "From eye and lamps", !self.now.plain) {
+                self.now.plain = false;
+            }
+            if chip(ui, "From the eye only", self.now.plain) {
+                self.now.plain = true;
+            }
+        });
+        if !self.now.plain {
+            let ways = &mut self.now.ways;
+            ui.horizontal(|ui| {
+                checkbox(ui, &mut ways.aim_eye, "Aim at eye");
+                checkbox(ui, &mut ways.connect, "Lines");
+                checkbox(ui, &mut ways.merge, "Meetings");
+            });
+        }
+        labeled_slider(ui, "Bounces", &mut self.now.bounces, 1..=64, true);
+    }
+
+    fn show_facts(&self, ui: &mut egui::Ui, canvas: &Canvas) {
+        section_label(ui, "KNOWN AND MEASURED");
+        card_frame().show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 2.5;
+            let pointer = canvas.cursor.map(|at| self.toward(canvas, at));
+            let mut rows = facts::of_scene(self.id(), &self.world, &self.eye(), pointer);
+            if let Some(bench) = &self.bench {
+                rows.push(("Passes", bench.tracer.passes().to_string()));
+                if !bench.last_pass.is_zero() {
+                    let time = format!("{:.0} ms", bench.last_pass.as_secs_f64() * 1e3);
+                    rows.push(("Time for a pass", time));
+                }
+            }
+            edit::rows(ui, &rows);
+        });
+    }
+}
+
+/// Paths from the lamps for a film.
+fn lamp_paths([width, height]: [u32; 2]) -> u32 {
+    ((width * height / 4).clamp(1 << 13, 1 << 18)).next_multiple_of(64)
+}
+
+/// A camera for a scene.
+fn view_of(world: &Preset) -> View {
+    let [azimuth, elevation] = world.angles.map(f32::to_radians);
+    let camera = Camera::Orbit {
+        target: world.target,
+        distance: world.distance,
+        azimuth: azimuth.rem_euclid(TAU),
+        elevation,
+        fov: world.height.to_radians(),
+    };
+    let view = View::new(camera, 0.1 * world.distance..=4.0 * world.distance);
+    // Under a floor there is nothing to see.
+    if elevation > 0.05 {
+        view.above_floor()
+    } else {
+        view
+    }
+}
+
+impl Simulation for Light3d {
+    fn scenes(&self) -> &'static [Scene] {
+        &SCENES
+    }
+
+    fn open(&mut self, scene: usize, fresh: bool, canvas: &Canvas) {
+        self.view.release();
+        self.hold = None;
+        self.click = None;
+        if fresh || scene != self.scene {
+            self.scene = scene;
+            self.reset(canvas);
+        }
+    }
+
+    fn reset(&mut self, _canvas: &Canvas) {
+        self.world = self.id().build();
+        self.now = Self::choices(self.setup, self.scene, &self.world);
+        self.view = view_of(&self.world);
+        self.chosen = None;
+        self.hold = None;
+        self.click = None;
+        self.time = 0.0;
+        self.problem = None;
+        self.change();
+    }
+
+    fn input(&mut self, input: Input, canvas: &Canvas) {
+        match input {
+            Input::Button {
+                button: MouseButton::Left,
+                pressed: true,
+            } => {
+                self.click = canvas.cursor;
+                if self.grab(canvas) {
+                    return;
+                }
+            }
+            Input::Button {
+                button: MouseButton::Left,
+                pressed: false,
+            } => {
+                self.hold = None;
+                if let Some(at) = self.click.take() {
+                    self.chosen = self.under(canvas, at).map(|(met, _)| met.thing);
+                }
+            }
+            Input::Cursor(x, y) => {
+                if let Some((from_x, from_y)) = self.click {
+                    if libm::hypot(x - from_x, y - from_y) <= 3.0 {
+                        return;
+                    }
+                    self.click = None;
+                }
+                if let Some(hold) = self.hold {
+                    self.drag(hold, (x, y), canvas);
+                    return;
+                }
+            }
+            Input::Scroll(lines) if canvas.shift => {
+                if let Some(chosen) = self.chosen {
+                    let step = 0.004 * self.world.distance;
+                    self.world.scene.things[chosen].place.y += step * lines;
+                    self.change();
+                }
+                return;
+            }
+            Input::Key(KeyCode::KeyQ | KeyCode::KeyE) => {
+                if let Some(chosen) = self.chosen {
+                    let angle = if input == Input::Key(KeyCode::KeyQ) {
+                        5.0_f32
+                    } else {
+                        -5.0
+                    };
+                    self.turn(chosen, Quat::from_rotation_y(angle.to_radians()));
+                }
+            }
+            Input::Key(KeyCode::Delete | KeyCode::Backspace) => self.delete(),
+            Input::Key(KeyCode::BracketRight) => self.resize(1.05),
+            Input::Key(KeyCode::BracketLeft) => self.resize(1.0 / 1.05),
+            Input::Key(KeyCode::Equal | KeyCode::NumpadAdd) => self.now.exposure *= 1.15,
+            Input::Key(KeyCode::Minus | KeyCode::NumpadSubtract) => self.now.exposure /= 1.15,
+            Input::Key(KeyCode::Space | KeyCode::KeyP) if self.can_move().is_some() => {
+                self.now.moving = !self.now.moving;
+            }
+            _ => {}
+        }
+        self.view.input(input, canvas);
+    }
+
+    fn step(&mut self, dt: f32, _canvas: &Canvas) {
+        if self.now.moving && self.can_move().is_some() {
+            self.animate(dt);
+        }
+    }
+
+    /// Where the beams go, in the colours of the rainbow.
+    fn paint(&self, painter: &Painter, canvas: &Canvas) {
+        if !self.now.rays {
+            return;
+        }
+        for (points, [r, g, b]) in facts::beams(&self.world.scene, self.chosen) {
+            let colour = Color32::from_rgba_unmultiplied(r, g, b, 150);
+            for ends in points.windows(2) {
+                let [from, to] = [ends[0], ends[1]].map(|p| self.view.on_canvas(canvas, p));
+                if let (Some(from), Some(to)) = (from, to) {
+                    painter.line_segment([from, to], Stroke::new(1.0, colour));
+                }
+            }
+        }
+    }
+
+    fn controls(&mut self, ui: &mut egui::Ui, canvas: &Canvas) {
+        let mut changed = false;
+        if let Some(chosen) = self.chosen {
+            section_label(ui, "CHOSEN THING");
+            let mut delete = false;
+            card_frame().show(ui, |ui| {
+                let thing = &mut self.world.scene.things[chosen];
+                (changed, delete) = edit::thing(ui, thing, self.now.exposure);
+            });
+            if delete {
+                self.delete();
+            }
+        }
+        section_label(ui, "ADD");
+        let Camera::Orbit { target, .. } = self.view.camera else {
+            return;
+        };
+        let (distance, exposure) = (self.world.distance, self.now.exposure);
+        if let Some(thing) = edit::add(ui, &self.world.scene, target, distance, exposure) {
+            self.world.scene.things.push(thing);
+            match self.world.scene.check() {
+                Ok(()) => {
+                    self.chosen = Some(self.world.scene.things.len() - 1);
+                    changed = true;
+                }
+                Err(error) => {
+                    self.world.scene.things.pop();
+                    self.problem = Some(error.to_string());
+                }
+            }
+        }
+
+        section_label(ui, "LIGHT AND AIR");
+        let world = &mut self.world.scene;
+        if let Some(sun) = &mut world.sun {
+            let mut height = libm::asinf(sun.toward.normalize().y).to_degrees();
+            if labeled_slider(ui, "Height of the Sun", &mut height, 1.0..=89.0, false) {
+                let flat = Vec3::new(sun.toward.x, 0.0, sun.toward.z).normalize_or(Vec3::Z);
+                let (sin, cos) = libm::sincosf(height.to_radians());
+                sun.toward = flat * cos + Vec3::Y * sin;
+                changed = true;
+            }
+        }
+        if let Sky::Even(light) = &mut world.sky {
+            changed |= labeled_slider(ui, "Light from the sky", light, 0.0..=1.0, true);
+        }
+        if world.mass.is_none() {
+            changed |= labeled_slider(ui, "Haze", &mut world.air.scatter, 0.0..=0.5, true);
+        }
+        if let Some(mass) = &mut world.mass {
+            changed |= labeled_slider(ui, "Mass", &mut mass.radius, 0.005..=0.3, true);
+        }
+        labeled_slider(ui, "Exposure", &mut self.now.exposure, 0.05..=50.0, true);
+        let moving = self.can_move();
+        ui.horizontal(|ui| {
+            checkbox(ui, &mut self.now.rays, "Draw beams");
+            if let Some(name) = moving {
+                checkbox(ui, &mut self.now.moving, name);
+            }
+        });
+        self.method(ui);
+        if let Some(problem) = &self.problem {
+            ui.label(RichText::new(problem).size(10.5));
+        }
+        if changed {
+            self.change();
+        }
+        self.show_facts(ui, canvas);
+    }
+
+    fn hint(&self) -> &'static str {
+        HINT
+    }
+
+    fn draw(&mut self, mut target: Target<'_>, canvas: &Canvas) -> Result<()> {
+        self.trace(&mut target, canvas)?;
+        self.show(target, canvas);
+        Ok(())
+    }
+
+    fn redraw(&mut self, target: Target<'_>, canvas: &Canvas) -> Result<()> {
+        self.show(target, canvas);
+        Ok(())
+    }
+
+    fn dump(&self, out: &mut String) {
+        // Writing to a String cannot fail.
+        let _ = writeln!(out, "light: {:?}", self.now);
+        for thing in &self.world.scene.things {
+            let _ = writeln!(
+                out,
+                "thing: {} at {} turned {} size {:.4}",
+                edit::name(thing),
+                thing.place,
+                thing.turn,
+                thing.shape.reach()
+            );
+        }
+        let _ = writeln!(out, "chosen: {:?}", self.chosen);
+        let _ = writeln!(out, "time: {}", self.time);
+        let _ = writeln!(out, "air: {:?}", self.world.scene.air);
+        for (name, value) in facts::of_scene(self.id(), &self.world, &self.eye(), None) {
+            let _ = writeln!(out, "{name}: {value}");
+        }
+        let passes = self.bench.as_ref().map_or(0, |b| b.tracer.passes());
+        let _ = writeln!(out, "passes: {passes}");
+        let _ = writeln!(out, "camera: {:?}", self.view.camera);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ferron_gpu::{GpuContext, read_rgba8_texture};
+
+    use super::*;
+
+    #[test]
+    fn the_names_belong_to_the_scenes() {
+        for (scene, id) in SCENES.iter().zip(PresetId::ALL) {
+            assert_eq!(scene.slug.strip_prefix("light-"), Some(id.slug()));
+            // The camera of the studio starts where the scene says.
+            let world = id.build();
+            let mut light = Light3d::new(LightSetup::default());
+            light.view = view_of(&world);
+            let (own, preset) = (light.eye(), world.eye());
+            assert!(own.place.distance(preset.place) < 1e-3 * world.distance);
+            assert!(own.ahead.distance(preset.ahead) < 1e-4);
+        }
+    }
+
+    /// In a window, a picture that moves is small, and one that rests is as large as the canvas.
+    /// Each frame does a piece of the work.
+    #[test]
+    fn a_window_shows_something_at_once() {
+        const SIZE: [u32; 2] = [160, 100];
+        let gpu = GpuContext::new_headless(true).expect("lavapipe is installed");
+        let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+        let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("window"),
+            size: wgpu::Extent3d {
+                width: SIZE[0],
+                height: SIZE[1],
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&Default::default());
+        let mut light = Light3d::new(LightSetup::default());
+        let mut canvas = Canvas {
+            width: SIZE[0],
+            height: SIZE[1],
+            cursor: None,
+            shift: false,
+            now: crate::studio::wall_now(),
+        };
+        let mut frame = |light: &mut Light3d| {
+            canvas.now += Duration::from_millis(20);
+            let mut encoder = gpu.device.create_command_encoder(&Default::default());
+            let target = Target {
+                gpu: &gpu,
+                encoder: &mut encoder,
+                view: &view,
+                format,
+                patient: false,
+            };
+            light.draw(target, &canvas).expect("draws a frame");
+            gpu.queue.submit(Some(encoder.finish()));
+            gpu.wait_idle().expect("the work ends");
+            let bench = light.bench.as_ref().expect("made by the first frame");
+            (bench.small, bench.tracer.size(), bench.tracer.passes())
+        };
+        // At first, and for as long as something moves.
+        for _ in 0..10 {
+            light.now.bounces = 40 - light.now.bounces;
+            let (small, size, _) = frame(&mut light);
+            assert!(small && size[0] < SIZE[0], "{size:?}");
+        }
+        // The small film has whole passes even so.
+        let picture = read_rgba8_texture(&gpu, &texture, SIZE[0], SIZE[1]).expect("reads it");
+        assert!(picture.chunks(4).any(|pixel| pixel[0] > 100));
+        let frames = (0..200)
+            .map(|_| frame(&mut light))
+            .take_while(|(small, _, passes)| *small || *passes == 0)
+            .count();
+        println!("{frames} frames until the first whole pass at rest");
+        let (small, size, passes) = frame(&mut light);
+        assert!(!small && size == SIZE && passes > 0);
+    }
+}

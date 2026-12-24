@@ -68,7 +68,7 @@ struct SettingsRow {
     middle: Vec3,
     rough: u32,
     shift: Vec3,
-    pad: u32,
+    split: f32,
 }
 
 /// `struct Thing` in `shaders/volume_scene.wgsl`.
@@ -580,6 +580,11 @@ impl Tracer {
         }
     }
 
+    /// Whether these are the eye and the settings of the picture so far.
+    pub fn shows(&self, eye: Eye, settings: TraceSettings) -> bool {
+        self.eye == eye && self.settings == settings
+    }
+
     /// Change how light is followed. The picture starts over if this changes anything.
     pub fn set_settings(&mut self, settings: TraceSettings) {
         if self.settings != settings {
@@ -920,9 +925,23 @@ impl Tracer {
             middle: scene.middle,
             rough: ROUGH as u32,
             shift: shift_in(self.passes),
-            pad: 0,
+            split: split_in(self.settings.seed, self.passes),
         }
     }
+}
+
+/// Where the choice between the four wavelengths starts in a pass. The passes fill the numbers
+/// from 0 to 1 evenly. In base 3 they do so together with the wavelengths, which are in base 2.
+fn split_in(seed: u32, pass: u32) -> f32 {
+    let (mut left, mut part, mut sum) = (pass, 1.0 / 3.0, 0.0);
+    while left > 0 {
+        sum += f64::from(left % 3) * part;
+        left /= 3;
+        part /= 3.0;
+    }
+    // Another start for each seed, by the golden ratio.
+    let start = f64::from(seed.wrapping_mul(2_654_435_769)) / 4_294_967_296.0;
+    (sum + start).fract() as f32
 }
 
 /// How the shader is told where haze sends light: up to 1 is the number of the formula, 2 is the

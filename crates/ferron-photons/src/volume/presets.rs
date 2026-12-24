@@ -244,7 +244,7 @@ fn prism() -> Preset {
                 )
                 .turned(Quat::from_rotation_z(FRAC_PI_2)),
             ],
-            sky: Sky::Even(0.014),
+            sky: Sky::Even(0.016),
             air: haze(0.06, 0.3),
             ..Default::default()
         },
@@ -252,7 +252,7 @@ fn prism() -> Preset {
         distance: 5.4,
         angles: [196.0, 27.0],
         height: 36.0,
-        exposure: 5.0,
+        exposure: 7.0,
         radius: 0.012,
         ..Default::default()
     }
@@ -678,7 +678,7 @@ fn telescope() -> Preset {
                 star(-0.9, Colours::Line(610.0), 2.2e6),
                 star(0.9, Colours::Line(490.0), 2.2e6),
             ],
-            sky: Sky::Even(0.008),
+            sky: Sky::Even(0.016),
             air: haze(0.07, 0.2),
             ..Default::default()
         },
