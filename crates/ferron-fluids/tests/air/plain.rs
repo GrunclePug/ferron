@@ -35,7 +35,7 @@ fn solve(mut a: Vec<Vec<f64>>, mut b: Vec<f64>) -> Vec<f64> {
     for i in 0..n {
         let best = (i..n)
             .max_by(|p, q| a[*p][i].abs().total_cmp(&a[*q][i].abs()))
-            .unwrap();
+            .expect("there is a row left");
         a.swap(i, best);
         b.swap(i, best);
         for row in i + 1..n {
@@ -343,8 +343,8 @@ fn difference<D: Dim>(cells: D::PerAxis<u32>, collision: Collision, storage: Sto
                 speeds[cell + to * stride - at * stride]
             };
             let apart = f64::from(u8::from(there[0]) + u8::from(there[1]));
-            for b in 0..axes {
-                out[a][b] = (f64::from(other(1)[b]) - f64::from(other(0)[b])) / apart;
+            for (b, out) in out[a].iter_mut().enumerate().take(axes) {
+                *out = (f64::from(other(1)[b]) - f64::from(other(0)[b])) / apart;
             }
             stride *= n;
         }
@@ -367,9 +367,9 @@ fn difference<D: Dim>(cells: D::PerAxis<u32>, collision: Collision, storage: Sto
             let mut moments = vec![0.0; n];
             for p in 0..n {
                 let (power, _) = way(axes, p);
-                for i in 0..n {
+                for (i, out) in matrix[p].iter_mut().enumerate() {
                     let (way, _) = way(axes, i);
-                    matrix[p][i] = (0..axes).fold(1.0, |all, a| {
+                    *out = (0..axes).fold(1.0, |all, a| {
                         (0..=power[a]).fold(all, |all, _| all * (way[a] as f64 - u[a]))
                     });
                 }

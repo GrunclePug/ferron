@@ -5,7 +5,7 @@
 use std::f64::consts::TAU;
 use std::time::Instant;
 
-use ferron_fluids::air::{Air, AirSettings, Collision, Side, Solid, Storage};
+use ferron_fluids::air::{Air, AirSettings, Collision, Form, Shape, Side, Solid, Storage, turned};
 use ferron_fluids::{D2, D3, Dim};
 use ferron_gpu::{GpuContext, GpuTimers};
 
@@ -130,39 +130,56 @@ fn wave_tables(gpu: &GpuContext) {
     }
 }
 
-/// Millions of cells that take a step in a second.
+/// Milliseconds on the GPU for what `record` puts between the timestamps.
+fn median(
+    gpu: &GpuContext,
+    mut record: impl FnMut(&mut wgpu::CommandEncoder, Option<wgpu::ComputePassTimestampWrites<'_>>),
+) -> f64 {
+    let timers = GpuTimers::new(gpu).expect("the GPU has timers");
+    let mut samples: Vec<f64> = (0..9)
+        .map(|_| {
+            let mut encoder = gpu.device.create_command_encoder(&Default::default());
+            record(&mut encoder, Some(timers.compute_writes(0)));
+            timers.resolve(&mut encoder, 2);
+            gpu.queue.submit(Some(encoder.finish()));
+            gpu.wait_idle().expect("the GPU finishes");
+            timers.read_pass_ms(gpu, 1).expect("the GPU has timers")[0]
+        })
+        .collect();
+    samples.sort_by(f64::total_cmp);
+    samples[4]
+}
+
+/// Milliseconds from sending what `record` records until it is done.
 #[expect(clippy::disallowed_methods, reason = "measuring time is the point")]
+fn whole(gpu: &GpuContext, mut record: impl FnMut(&mut wgpu::CommandEncoder)) -> f64 {
+    let mut samples: Vec<f64> = (0..15)
+        .map(|_| {
+            let mut encoder = gpu.device.create_command_encoder(&Default::default());
+            record(&mut encoder);
+            let commands = encoder.finish();
+            let start = Instant::now();
+            gpu.queue.submit(Some(commands));
+            gpu.wait_idle().expect("the GPU finishes");
+            start.elapsed().as_secs_f64() * 1000.0
+        })
+        .collect();
+    samples.sort_by(f64::total_cmp);
+    samples[7]
+}
+
+/// Millions of cells that take a step in a second.
 fn speed<D: Dim>(gpu: &GpuContext, cells: u32, collision: Collision, storage: Storage) -> f64 {
     let mut settings = endless::<D>(D::per_axis(|_| cells), 0.01);
     settings.collision = collision;
     settings.storage = storage;
     let mut air = Air::new(gpu, settings, 0, |_| (D::vec(|_| 0.01), 0.0)).expect("it fits");
-    let timers = GpuTimers::new(gpu);
     let steps = 50;
-    let mut samples: Vec<f64> = (0..9)
-        .map(|_| {
-            let mut encoder = gpu.device.create_command_encoder(&Default::default());
-            air.encode_timed(
-                &mut encoder,
-                steps,
-                timers.as_ref().map(|t| t.compute_writes(0)),
-            );
-            if let Some(timers) = &timers {
-                timers.resolve(&mut encoder, 2);
-            }
-            let commands = encoder.finish();
-            let start = Instant::now();
-            gpu.queue.submit(Some(commands));
-            gpu.wait_idle().expect("the GPU finishes");
-            let whole = start.elapsed().as_secs_f64() * 1000.0;
-            timers.as_ref().map_or(whole, |timers| {
-                timers.read_pass_ms(gpu, 1).expect("the GPU has timers")[0]
-            })
-        })
-        .collect();
-    samples.sort_by(f64::total_cmp);
+    let ms = median(gpu, |encoder, writes| {
+        air.encode_timed(encoder, steps, writes)
+    });
     let count = (0..D::AXES).map(|_| f64::from(cells)).product::<f64>();
-    count * f64::from(steps) / samples[4] / 1000.0
+    count * f64::from(steps) / ms / 1000.0
 }
 
 fn speed_table(gpu: &GpuContext) {
@@ -530,26 +547,218 @@ fn cavity(
             let place = row[0] * f64::from(cells) - 0.5;
             let low = (place as u32).min(cells - 2);
             let part = place - f64::from(low);
-            let off = at(low) * (1.0 - part) + at(low + 1) * part - row[column];
-            if std::env::var("LOOK").is_ok() {
-                println!("{} {off:+.4}", row[0]);
-            }
-            off.abs()
+            (at(low) * (1.0 - part) + at(low + 1) * part - row[column]).abs()
         })
         .fold(0.0, f64::max)
 }
 
-fn experiment(gpu: &GpuContext) {
+fn breakup_table(gpu: &GpuContext) {
+    println!("\nEddies that break up (Taylor and Green, Reynolds number 1600). The largest");
     println!(
-        "256: {:.4}",
-        cavity(gpu, 256, 1000.0, 0.1, Collision::Cumulants, Storage::Full)
+        "difference of the energy from a run with 256 cells, as a part of the start, and when"
     );
-    println!(
-        "256: {:.4}",
-        cavity(gpu, 256, 100.0, 0.1, Collision::Cumulants, Storage::Full)
-    );
+    println!("the energy falls fastest and how fast:\n");
+    println!("| Collisions | Storage | Cells | Off by | At | Loss |");
+    println!("|---|---|--:|--:|--:|--:|");
+    let mut right: Vec<f64> = Vec::new();
+    let mut row = |cells: u32, kind: Collision, storage: Storage, eddies: f32| {
+        let energy = rough(gpu, cells, kind, storage, eddies);
+        let loss: Vec<f64> = energy
+            .windows(2)
+            .map(|pair| 2.0 * (pair[0] - pair[1]))
+            .collect();
+        let (at, most) =
+            loss.iter().enumerate().fold(
+                (0, 0.0),
+                |a, (i, loss)| if *loss > a.1 { (i, *loss) } else { a },
+            );
+        if right.is_empty() {
+            right.clone_from(&energy);
+        }
+        let off = energy
+            .iter()
+            .zip(&right)
+            .map(|(a, b)| (a - b).abs() / energy[0])
+            .fold(0.0, |a: f64, b| if b.is_nan() { b } else { a.max(b) });
+        let name = if eddies > 0.0 {
+            format!("{kind:?}, small eddies {eddies}")
+        } else {
+            format!("{kind:?}")
+        };
+        println!(
+            "| {name} | {storage:?} | {cells} | {off:.4} | {:.2} | {most:.4} |",
+            0.5 * at as f64 + 0.25
+        );
+    };
+    row(256, Collision::Sharp, Storage::Half, 0.0);
+    for kind in [Collision::OneRate, Collision::Cumulants, Collision::Sharp] {
+        row(128, kind, Storage::Full, 0.0);
+    }
+    row(128, Collision::Sharp, Storage::Half, 0.0);
+    for kind in KINDS {
+        row(64, kind, Storage::Full, 0.0);
+    }
+    row(64, Collision::Cumulants, Storage::Full, 0.1);
 }
-// end experiment
+
+fn channel_tables(gpu: &GpuContext) {
+    println!("\nA cylinder in a channel (Schäfer and Turek 1996). The wind takes up to 0.05 cells");
+    println!("in a step.\n\nReynolds number 20, published: drag 5.5795, lift 0.0106.\n");
+    println!("| Cells across | Drag | Lift |");
+    println!("|--:|--:|--:|");
+    for n in [10, 20, 40] {
+        let series = channel(
+            gpu,
+            n,
+            Collision::Cumulants,
+            Storage::Full,
+            0.3,
+            0.05,
+            30.0,
+            0.0,
+        );
+        let (_, drag, lift) = series[series.len() - 1];
+        println!("| {n} | {drag:.4} | {lift:.4} |");
+    }
+    println!(
+        "\nReynolds number 100, published: drag 3.1884, lift 1.0033 up and down, 3.0189 times"
+    );
+    println!("in a unit of time.\n");
+    println!("| Cells across | Storage | Drag | Lift up and down | Times |");
+    println!("|--:|---|--:|--:|--:|");
+    for (n, storage) in [
+        (10, Storage::Full),
+        (20, Storage::Full),
+        (20, Storage::Half),
+        (40, Storage::Half),
+    ] {
+        let series = channel(gpu, n, Collision::Cumulants, storage, 1.5, 0.05, 12.0, 0.0);
+        let [drag, _, _, lift, often] = shedding(&series, 8.0);
+        println!("| {n} | {storage:?} | {drag:.4} | {lift:.4} | {often:.4} |");
+    }
+}
+
+fn wind_table(gpu: &GpuContext) {
+    println!("\nOpen wind, Reynolds number 100. The box is 40 diameters long and 30 wide for the");
+    println!("cylinder, 16 and 10 for the ball.\n");
+    println!("| Body | Collisions | Cells across | Drag | Lift up and down | Strouhal number |");
+    println!("|---|---|--:|--:|--:|--:|");
+    let plan = Blow::<D2> {
+        cells: 20,
+        size: [40, 30, 1],
+        reynolds: 100.0,
+        lattice: 0.05,
+        collision: Collision::Cumulants,
+        storage: Storage::Half,
+        round: Side::Slip,
+        settle: 20.0,
+        times: [120.0, 60.0],
+    };
+    let [drag, _, _, lift, often] = shedding(&blow(gpu, plan), 0.0);
+    println!("| Cylinder | Cumulants | 20 | {drag:.3} | {lift:.3} | {often:.4} |");
+    for cells in [10, 16] {
+        for collision in [Collision::Cumulants, Collision::Sharp] {
+            let plan = Blow::<D3> {
+                cells,
+                size: [16, 10, 10],
+                reynolds: 100.0,
+                lattice: 0.08,
+                collision,
+                storage: Storage::Half,
+                round: Side::Slip,
+                settle: 10.0,
+                times: [30.0, 5.0],
+            };
+            let [drag, ..] = shedding(&blow(gpu, plan), 0.0);
+            println!("| Ball | {collision:?} | {cells} | {drag:.3} | | |");
+        }
+    }
+}
+
+fn side_table(gpu: &GpuContext) {
+    println!("\nWhat comes back from the sides of a box, as a part of what was there:\n");
+    println!("| Low x | Settle time | Sound | Eddy, half out | Eddy, gone |");
+    println!("|---|--:|--:|--:|--:|");
+    for inlet in [false, true] {
+        for settle in [0.0, 100.0, 1000.0] {
+            let sound = echo(gpu, true, inlet, settle, 260)[0];
+            let half = echo(gpu, false, inlet, settle, 1300)[0];
+            let gone = echo(gpu, false, inlet, settle, 2600)[0];
+            let name = if inlet { "Wind" } else { "Open" };
+            println!("| {name} | {settle} | {sound:.3} | {half:.3} | {gone:.3} |");
+        }
+    }
+}
+
+fn cavity_table(gpu: &GpuContext) {
+    println!(
+        "\nA box with a lid that moves. The largest error of the speed across the middle, as a"
+    );
+    println!("part of the speed of the lid (Ghia, Ghia and Shin 1982):\n");
+    println!("| Reynolds number | 64 cells | 128 cells | 256 cells |");
+    println!("|--:|--:|--:|--:|");
+    for reynolds in [100.0, 1000.0] {
+        print!("| {reynolds} ");
+        for cells in [64, 128, 256] {
+            let off = cavity(
+                gpu,
+                cells,
+                reynolds,
+                0.1,
+                Collision::Cumulants,
+                Storage::Full,
+            );
+            print!("| {off:.4} ");
+        }
+        println!("|");
+    }
+}
+
+/// Milliseconds on the GPU for steps with a push for every cell, and for moving a few shapes.
+fn body_table(gpu: &GpuContext) {
+    println!("\n192 x 192 x 192 cells, half storage, milliseconds:\n");
+    println!("| What | Time |");
+    println!("|---|--:|");
+    let mut settings = endless::<D3>([192; 3], 0.01);
+    settings.storage = Storage::Half;
+    for outside in [false, true] {
+        settings.outside_push = outside;
+        let mut air =
+            Air::new(gpu, settings.clone(), 8, |_| (D3::vec(|_| 0.01), 0.0)).expect("it fits");
+        let ms = median(gpu, |encoder, writes| air.encode_timed(encoder, 20, writes)) / 20.0;
+        let name = if outside {
+            "A step with a push for every cell"
+        } else {
+            "A step"
+        };
+        println!("| {name} | {ms:.2} |");
+        if outside {
+            continue;
+        }
+        for count in [1, 8, 64] {
+            let mut shift = 0.0;
+            let ms = whole(gpu, |encoder| {
+                shift += 0.3;
+                let shapes: Vec<_> = (0..count)
+                    .map(|i| Shape {
+                        form: Form::Block {
+                            half: D3::vec(|axis| [12.0, 5.0, 8.0][axis]),
+                            round: 1.0,
+                        },
+                        place: D3::vec(|axis| {
+                            shift + 24.0 + 48.0 * [i % 4, i / 4 % 4, i / 16][axis] as f32
+                        }),
+                        turn: turned(0.1 * shift),
+                        body: i % 8,
+                    })
+                    .collect();
+                air.set_shapes(gpu, encoder, &shapes);
+            });
+            println!("| Moving {count} blocks | {ms:.2} |");
+        }
+    }
+}
+
 fn main() {
     let words: Vec<String> = std::env::args().skip(1).collect();
     let has = |name: &str| words.iter().any(|word| word == name);
@@ -558,11 +767,16 @@ fn main() {
         "{} ({})",
         gpu.adapter_info.name, gpu.adapter_info.driver_info
     );
-    let parts: [(&str, fn(&GpuContext)); 2] = [("waves", wave_tables), ("speed", speed_table)];
-    if has("exp") {
-        experiment(&gpu);
-        return;
-    }
+    let parts = [
+        ("waves", wave_tables as fn(&GpuContext)),
+        ("speed", speed_table),
+        ("breakup", breakup_table),
+        ("channel", channel_tables),
+        ("wind", wind_table),
+        ("sides", side_table),
+        ("cavity", cavity_table),
+        ("bodies", body_table),
+    ];
     let all = !parts.iter().any(|(name, _)| has(name));
     for (name, part) in parts {
         if all || has(name) {
