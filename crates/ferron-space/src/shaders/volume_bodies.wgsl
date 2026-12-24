@@ -498,22 +498,19 @@ fn meet(body: u32, ray: vec3<f32>) -> Meeting {
 }
 
 // The Sun's corona by its distance from the middle in radii of the Sun: the light of its
-// electrons and of dust, as in Allen's Astrophysical Quantities. The streams are made up.
-fn corona(across: vec3<f32>, away: f32) -> vec3<f32> {
+// electrons and of dust, as in Allen's Astrophysical Quantities. The streams are made up. They go
+// by the angle around the disc from the Sun's north, in whole waves, so that they close.
+fn corona(around: f32, away: f32) -> vec3<f32> {
     if frame.count.z == 0u || away < 1.0 {
         return vec3(0.0);
     }
     let r = 1.0 / away;
     let electrons = 1.425 * pow(r, 7.0) + 2.565 * pow(r, 17.0);
     let dust = 0.0532 * pow(r, 2.5);
-    let north = across.z / max(length(across), 1e-6);
-    let around = atan2(across.y, across.x);
-    let around_pole = acos(clamp(north, -1.0, 1.0));
-    var streams = 0.55 + 0.45 * (1.0 - north * north);
-    let side = select(-1.0, 1.0, dot(across.xy, vec2(0.8, 0.6)) > 0.0);
-    streams += 0.35 * sin(7.0 * around_pole * side + 1.3 * side)
-        * sin(4.0 * around_pole + 0.7) * smoothstep(1.0, 1.8, away);
-    streams += 0.10 * sin(31.0 * around_pole * side + 2.0 * side) * smoothstep(1.0, 1.3, away);
+    let east = sin(around);
+    var streams = 0.55 + 0.45 * east * east;
+    streams += 0.35 * sin(7.0 * around + 1.3) * sin(4.0 * around + 0.7) * smoothstep(1.0, 1.8, away);
+    streams += 0.10 * sin(31.0 * around + 2.0) * smoothstep(1.0, 1.3, away);
     let inner = electrons * mix(1.0, max(streams, 0.1), 0.8);
     return vec3(1.0, 0.97, 0.94) * ((inner + dust) * 1e-6 * SUN_LIGHT);
 }
@@ -538,8 +535,9 @@ fn beyond(start: vec3<f32>, ray: vec3<f32>, with_disc: bool) -> vec3<f32> {
     if (*it).count.y == 0u {
         return vec3(0.0);
     }
-    let across = vec3(dot((*it).x.xyz, near), dot((*it).y.xyz, near), dot((*it).z.xyz, near));
-    return corona(across, radius);
+    let east = cross((*it).z.xyz, away);
+    let north = cross(away, east) / length(away);
+    return corona(atan2(dot(near, east), dot(near, north)), radius);
 }
 
 // A ray that goes through the Earth's air and out again.
