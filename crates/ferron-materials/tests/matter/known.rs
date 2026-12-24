@@ -84,6 +84,11 @@ fn slopes<D: Dim>() {
             holds + 3.0
         );
         assert!(below.speed.abs() < 2.0e-3, "a gentle slope slides");
+        if D::AXES == 2 {
+            // Finer layers creep until the slope is gentler. `docs/design.md` says why.
+            let fine = slide::<D>(&gpu, sand(friction), Contact::Stick, holds - 4.0, 20, 0.3);
+            assert!(fine.speed.abs() < 2.0e-3, "{fine:?}");
+        }
         assert!(above.speed > 0.05, "a steep slope holds");
         assert!((above.drag / sine - 1.0).abs() < 0.06);
     }
