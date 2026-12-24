@@ -14,7 +14,7 @@ use ferron_fluids::{D2, D3};
 use ferron_gpu::{GpuContext, read_buffer};
 use ferron_view::camera::{Camera, Picture};
 use ferron_view::flow::{FlowGrid, FlowLook, FlowRenderer, FlowStyle};
-use ferron_view::smoke::{Thing, VolumeGrid, VolumeLook, VolumeRenderer, VolumeStyle};
+use ferron_view::smoke::{SmokeGrid, SmokeLook, SmokeRenderer, SmokeStyle, Thing};
 
 use super::scenes::{BACKGROUND, distance_to_line};
 use super::{
@@ -648,9 +648,16 @@ impl Stage for Deep {
     fn read(&mut self, gpu: &GpuContext) -> Result<()> {
         if std::mem::take(&mut self.moved) {
             let time = self.air.steps() as f64 * f64::from(self.step_time());
+            // What it holds against the wind, or how large a wing is seen from above.
+            let area = match self.known.now.obstacle {
+                Obstacle::Round => std::f64::consts::FRAC_PI_4,
+                Obstacle::Wing => 2.2,
+                Obstacle::Plate => 1.0,
+                _ => 0.81,
+            };
             for force in self.air.read_forces(gpu)? {
-                self.forces
-                    .push(time, 2.0 * force.force.x, 2.0 * force.force.y);
+                let [drag, lift] = [force.force.x, force.force.y].map(|f| 2.0 * f / area);
+                self.forces.push(time, drag, lift);
             }
         }
         Ok(())
@@ -718,19 +725,19 @@ impl Stage for Deep {
             .collect();
         brushes
             .deep
-            .get_or_insert_with(|| VolumeRenderer::new(target.gpu, format))
+            .get_or_insert_with(|| SmokeRenderer::new(target.gpu, format))
             .encode(
                 target.gpu,
                 target.encoder,
                 picture,
                 camera,
-                VolumeGrid {
+                SmokeGrid {
                     cells: settings.cells,
                     cell_size: settings.cell_size,
                     values: self.air.flow(),
                 },
-                &VolumeStyle {
-                    look: VolumeLook::Eddies {
+                &SmokeStyle {
+                    look: SmokeLook::Eddies {
                         weakest: 1.1,
                         fastest: 1.5,
                         thickness: 14.0,
@@ -754,15 +761,8 @@ impl Stage for Deep {
             ("Reynolds number", format!("{:.0}", now.reynolds)),
         ];
         if let Some([drag, lift]) = self.forces.means() {
-            // What it holds against the wind.
-            let area = match now.obstacle {
-                Obstacle::Round => std::f64::consts::FRAC_PI_4,
-                Obstacle::Wing => 2.2,
-                Obstacle::Plate => 1.0,
-                _ => 0.81,
-            };
-            facts.push(("Drag, mean", format!("{:.2}", drag / area)));
-            facts.push(("Lift, mean", format!("{:.2}", lift / area)));
+            facts.push(("Drag, mean", format!("{drag:.2}")));
+            facts.push(("Lift, mean", format!("{lift:.2}")));
         }
         if now.obstacle == Obstacle::Round && now.reynolds <= 1000.0 {
             // Schiller and Naumann (1933), for a ball far from everything.

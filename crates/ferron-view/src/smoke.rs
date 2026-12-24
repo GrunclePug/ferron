@@ -21,7 +21,7 @@ const PARTS: u64 = 8;
 
 /// What to show.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum VolumeLook {
+pub enum SmokeLook {
     /// Smoke and fuel in linear sRGB colours of their own. A smoke of 1 lets 1/e of the light
     /// through after a length of `1 / thickness`. It glows by its heat, `flame` times as bright as
     /// something black does; 0 for none.
@@ -49,12 +49,12 @@ pub enum VolumeLook {
 
 /// The grid to show. Its lowest corner is at zero, and its cells come along x first.
 #[derive(Clone, Copy, Debug)]
-pub struct VolumeGrid<'a> {
+pub struct SmokeGrid<'a> {
     /// How many cells there are along each axis.
     pub cells: [u32; 3],
     /// Their size in the world.
     pub cell_size: f32,
-    /// Four `f32` for each cell. The [`VolumeLook`] says what they are.
+    /// Four `f32` for each cell. The [`SmokeLook`] says what they are.
     pub values: &'a wgpu::Buffer,
 }
 
@@ -83,9 +83,9 @@ const _: () = assert!(size_of::<Thing>() == 64);
 
 /// What the world around the box looks like. All colours are linear sRGB.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct VolumeStyle {
+pub struct SmokeStyle {
     /// What to show.
-    pub look: VolumeLook,
+    pub look: SmokeLook,
     /// The colour behind everything.
     pub background: [f32; 3],
     /// The way to the sun, of any length, and how bright white things are that face it.
@@ -136,7 +136,7 @@ struct Shown {
 }
 
 /// Draws smoke, fire and flows in a box. It covers all of the picture.
-pub struct VolumeRenderer {
+pub struct SmokeRenderer {
     fill: wgpu::ComputePipeline,
     gather: wgpu::ComputePipeline,
     shine: wgpu::ComputePipeline,
@@ -153,14 +153,14 @@ pub struct VolumeRenderer {
     light: Option<wgpu::Texture>,
 }
 
-impl VolumeRenderer {
+impl SmokeRenderer {
     /// Prepare to draw to textures of `format`.
     pub fn new(gpu: &GpuContext, format: wgpu::TextureFormat) -> Self {
         let source = include_str!("shaders/smoke.wgsl");
         let shader = gpu
             .device
             .create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("volume.wgsl"),
+                label: Some("smoke.wgsl"),
                 source: wgpu::ShaderSource::Wgsl(source.into()),
             });
         let buffer = |label, size: u64, usage| {
@@ -178,20 +178,20 @@ impl VolumeRenderer {
             shine: gpu.compute_pipeline(source, "shine"),
             see: pipeline(gpu, &shader, "corner", "see", LIGHT.into()),
             uniform: buffer(
-                "volume-uniform",
+                "smoke-uniform",
                 size_of::<Uniform>() as u64,
                 wgpu::BufferUsages::UNIFORM,
             ),
-            colours: buffer("volume-colours", size_of::<Map>() as u64, storage),
+            colours: buffer("smoke-colours", size_of::<Map>() as u64, storage),
             holds: None,
             maps: [
                 glowing(f64::from(KELVIN[1]), USUAL_FIRE),
                 around_light(),
                 rising(),
             ],
-            glows: buffer("volume-glows", PARTS * PARTS * PARTS * 32, storage),
+            glows: buffer("smoke-glows", PARTS * PARTS * PARTS * 32, storage),
             sampler: gpu.device.create_sampler(&wgpu::SamplerDescriptor {
-                label: Some("volume"),
+                label: Some("smoke"),
                 mag_filter: wgpu::FilterMode::Linear,
                 min_filter: wgpu::FilterMode::Linear,
                 ..Default::default()
@@ -210,8 +210,8 @@ impl VolumeRenderer {
         encoder: &mut wgpu::CommandEncoder,
         target: Picture<'_>,
         camera: &Camera,
-        grid: VolumeGrid<'_>,
-        style: &VolumeStyle,
+        grid: SmokeGrid<'_>,
+        style: &SmokeStyle,
         things: &[Thing],
     ) {
         let Picture {
@@ -223,19 +223,19 @@ impl VolumeRenderer {
         let [x, y, z] = grid.cells;
         let look;
         (look, uniform.range, uniform.thickness) = match style.look {
-            VolumeLook::Smoke { thickness, .. } => (0, [0.0, 1.0], thickness),
-            VolumeLook::Heat {
+            SmokeLook::Smoke { thickness, .. } => (0, [0.0, 1.0], thickness),
+            SmokeLook::Heat {
                 cold,
                 hot,
                 thickness,
             } => (1, [cold, hot], thickness),
-            VolumeLook::Eddies {
+            SmokeLook::Eddies {
                 weakest,
                 fastest,
                 thickness,
             } => (2, [weakest, fastest], thickness),
         };
-        if let VolumeLook::Smoke { colours, flame, .. } = style.look {
+        if let SmokeLook::Smoke { colours, flame, .. } = style.look {
             uniform.colours = colours.map(four);
             uniform.flame = flame;
         }
@@ -259,7 +259,7 @@ impl VolumeRenderer {
         let things = gpu
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("volume-things"),
+                label: Some("smoke-things"),
                 contents: bytemuck::cast_slice(if things.is_empty() { &none } else { things }),
                 usage: wgpu::BufferUsages::STORAGE,
             });
@@ -275,9 +275,9 @@ impl VolumeRenderer {
             };
             self.shown = Some(Shown {
                 cells: grid.cells,
-                medium: texture("volume-medium", grid.cells),
-                tint: texture("volume-tint", grid.cells),
-                light: texture("volume-light", halved(grid.cells)),
+                medium: texture("smoke-medium", grid.cells),
+                tint: texture("smoke-tint", grid.cells),
+                light: texture("smoke-light", halved(grid.cells)),
             });
         }
         let Some(shown) = &self.shown else {
@@ -345,7 +345,7 @@ impl VolumeRenderer {
             ],
         );
         let light = fitting(&mut self.light, gpu, width, height);
-        draw_whole(encoder, &self.see, &see, &light, "volume");
+        draw_whole(encoder, &self.see, &see, &light, "smoke");
         let light = self.present.create_bind_group(gpu, &light);
         self.present
             .encode(gpu, encoder, &light, view, style.exposure, None);
@@ -391,11 +391,7 @@ mod tests {
 
     /// Look along -z at a box of 16 cells along each axis and a size of 4, whose middle is in the
     /// middle of the picture.
-    fn draw(
-        style: &VolumeStyle,
-        things: &[Thing],
-        cell: impl Fn(Vec3) -> [f32; 4],
-    ) -> Vec<[u8; 4]> {
+    fn draw(style: &SmokeStyle, things: &[Thing], cell: impl Fn(Vec3) -> [f32; 4]) -> Vec<[u8; 4]> {
         let gpu = GpuContext::new_headless(true).expect("lavapipe is installed");
         let values: Vec<f32> = (0..CELLS * CELLS * CELLS)
             .flat_map(|i| {
@@ -405,7 +401,7 @@ mod tests {
             .collect();
         let values = storage(&gpu, &values);
         picture(&gpu, |encoder, to, format| {
-            VolumeRenderer::new(&gpu, format).encode(
+            SmokeRenderer::new(&gpu, format).encode(
                 &gpu,
                 encoder,
                 to,
@@ -416,7 +412,7 @@ mod tests {
                     elevation: 0.0,
                     fov: 0.5,
                 },
-                VolumeGrid {
+                SmokeGrid {
                     cells: [CELLS; 3],
                     cell_size: 0.25,
                     values: &values,
@@ -427,9 +423,9 @@ mod tests {
         })
     }
 
-    fn style(thickness: f32, flame: f32) -> VolumeStyle {
-        VolumeStyle {
-            look: VolumeLook::Smoke {
+    fn style(thickness: f32, flame: f32) -> SmokeStyle {
+        SmokeStyle {
+            look: SmokeLook::Smoke {
                 colours: [[1.0; 3], [1.0, 0.1, 0.1]],
                 thickness,
                 flame,
@@ -467,7 +463,7 @@ mod tests {
     fn thick_smoke_takes_light_away_by_beers_law() {
         // Black smoke in front of something bright: a sky, seen through a box 4 deep.
         let mut look = style(0.25, 0.0);
-        look.look = VolumeLook::Smoke {
+        look.look = SmokeLook::Smoke {
             colours: [[0.0; 3]; 2],
             thickness: 0.25,
             flame: 0.0,
@@ -543,7 +539,7 @@ mod tests {
         let mut look = style(0.0, 0.0);
         look.background = [0.0; 3];
         look.sky = [1.0; 3];
-        look.look = VolumeLook::Eddies {
+        look.look = SmokeLook::Eddies {
             weakest: 0.5,
             fastest: 2.0,
             thickness: 4.0,
