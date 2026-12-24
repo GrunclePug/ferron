@@ -24,6 +24,14 @@ impl Clock {
         }
     }
 
+    /// Start over with another limit, but stay paused if it is.
+    pub fn restart(&mut self, limit: u32) {
+        *self = Self {
+            paused: self.paused,
+            ..Self::new(limit)
+        };
+    }
+
     /// Let `dt` seconds pass. Returns how many steps of `step` simulated seconds are due when
     /// `speed` of those go by in each second.
     pub fn pass(&mut self, dt: f32, speed: f32, step: f32) -> u32 {

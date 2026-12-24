@@ -120,6 +120,11 @@ impl Galaxy {
         ball(&self.halo) + ball(&self.bulge) + disc
     }
 
+    /// The speed that a body needs at a distance from the middle to get away for good.
+    pub fn escape_speed(&self, distance: f64) -> f64 {
+        (2.0 * self.depth(distance)).sqrt()
+    }
+
     /// Make the bodies. Those of each part have the same mass.
     pub fn bodies(&self, rng: &mut Rng) -> GalaxyBodies {
         let mut bodies = GalaxyBodies {
@@ -141,7 +146,7 @@ impl Galaxy {
         (0..part.count)
             .map(|_| {
                 let far = part.far(rng);
-                let speed = speeds.pick(far, random(rng)) * (2.0 * self.depth(far)).sqrt();
+                let speed = speeds.pick(far, random(rng)) * self.escape_speed(far);
                 Body {
                     mass: part.mass / part.count as f64,
                     place: direction::<D3>(rng) * far,

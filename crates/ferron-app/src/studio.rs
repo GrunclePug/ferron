@@ -36,6 +36,7 @@ mod sandbox;
 mod script;
 mod simulation;
 mod space;
+mod stars;
 mod view;
 mod widgets;
 
@@ -45,6 +46,7 @@ pub use gravity::GravitySetup;
 pub use headless::run_studio_headless;
 pub use particles::{MAX_PARTICLES, PARTICLE_RADIUS, ParticleSetup};
 pub use sandbox::build_elements;
+pub use stars::{MAX_STARS, StarSetup, is_many};
 
 use black_hole::BlackHole;
 use gravity::Gravity;
@@ -66,6 +68,7 @@ fn simulations(setup: Setup, aspect: f64) -> Vec<Box<dyn Simulation>> {
     simulations.extend(particles::worlds(setup.particles));
     simulations.extend(bodies::worlds(setup.bodies));
     simulations.push(Box::new(Gravity::new(setup.gravity)));
+    simulations.extend(stars::worlds(setup.stars));
     simulations
 }
 
@@ -79,6 +82,7 @@ pub struct Setup {
     pub particles: ParticleSetup,
     pub bodies: BodySetup,
     pub gravity: GravitySetup,
+    pub stars: StarSetup,
 }
 
 impl Default for Setup {
@@ -91,6 +95,7 @@ impl Default for Setup {
             particles: ParticleSetup::default(),
             bodies: BodySetup::default(),
             gravity: GravitySetup::default(),
+            stars: StarSetup::default(),
         }
     }
 }

@@ -1,0 +1,43 @@
+# Look at a galaxy from another side while it turns, and stop it.
+10 cursor 150 300
+11 press left
+12 cursor 190 260
+13 release left
+14 scroll 5
+15 dump
+16 key Space
+20 dump
+
+# Fewer stars, from the slider. They start over, and still stand still.
+21 cursor 520 257
+22 press left
+23 release left
+24 dump
+
+# Other stars, with the key and with the button, and then the same ones from the start.
+25 key Space
+26 key KeyN
+30 cursor 493 230
+31 press left
+32 release left
+35 dump
+36 key KeyC
+38 dump
+
+# Two galaxies.
+39 cursor 389 170
+40 press left
+41 release left
+45 dump
+
+# A flat world, which moves instead of turning.
+46 cursor 379 193
+47 press left
+48 release left
+50 cursor 150 300
+51 press left
+52 cursor 190 260
+53 release left
+54 dump
+55 key KeyR
+60 dump
