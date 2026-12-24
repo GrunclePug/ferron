@@ -74,7 +74,7 @@ lint: sweep
 	for pair in "dim2 air" "dim3 air" "dim2 liquids" "dim3 liquids" "dim2 materials" "dim3 materials" cloth light; do \
 		$(CARGO) clippy -p ferron-coupling --no-default-features --features "$$pair" --all-targets --locked -- -D warnings || exit 1; \
 	done
-	$(if $(DLSS),$(CARGO) clippy -p ferron-denoise -p ferron-app --features ferron-denoise/dlss,ferron-app/dlss --all-targets --locked -- -D warnings)
+	$(if $(DLSS),$(CARGO) clippy -p ferron-denoise -p ferron-app --features "ferron-denoise/dlss ferron-app/dlss" --all-targets --locked -- -D warnings)
 
 # Everything CI runs: formatting, lints, and tests (GPU tests need lavapipe).
 ci: fmt-check lint test
