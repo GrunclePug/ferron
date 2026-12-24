@@ -70,8 +70,11 @@ debug = "line-tables-only"
 debug = false
 opt-level = 2
 
-# Nothing but arithmetic: its tests take ten times as long without this.
+# Orbits are nothing but arithmetic: tests of these take ten times as long without this.
 [profile.dev.package.ferron-gravity]
+opt-level = 2
+
+[profile.dev.package.ferron-space]
 opt-level = 2
 
 [profile.release]

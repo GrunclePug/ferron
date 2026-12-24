@@ -979,9 +979,12 @@ dependencies = [
 name = "ferron-space"
 version = "0.14.0"
 dependencies = [
+ "ferron-core",
  "ferron-gpu",
+ "ferron-gravity",
  "ferron-photons",
  "libm",
+ "log",
  "png",
  "wgpu",
  "zune-jpeg",
