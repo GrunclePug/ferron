@@ -1,5 +1,6 @@
 // Solid things. What includes this has `motions` and `forces`, says in `goes_around` how many
-// cells there are along an axis that wraps, or 0, and has `FORCE_SCALE` and `TORQUE_SCALE`.
+// cells there are along an axis that wraps, or 0, and in `sums_of` where the sums for a body start
+// in `forces`, and has `FORCE_SCALE` and `TORQUE_SCALE`.
 
 // How a body moves: velocity, a point that turns with it, and its spin, in cells and steps.
 struct Motion {
@@ -77,9 +78,10 @@ fn add_force(body: u32, place: Vec, force: Vec) {
         all[axis] = force[axis];
     }
     let turn = cross(way_between(motions[body].centre, place), all);
+    let sums = sums_of(body);
     for (var axis = 0u; axis < 3u; axis++) {
-        add(12u * body + 2u * axis, i32(round(all[axis] * FORCE_SCALE)));
-        add(12u * body + 2u * axis + 6u, i32(round(turn[axis] * TORQUE_SCALE)));
+        add(sums + 2u * axis, i32(round(all[axis] * FORCE_SCALE)));
+        add(sums + 2u * axis + 6u, i32(round(turn[axis] * TORQUE_SCALE)));
     }
 }
 

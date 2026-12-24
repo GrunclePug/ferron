@@ -8,7 +8,7 @@ use ferron_gpu::{GpuContext, read_buffer};
 use crate::common::{endless, gpu, run};
 
 /// Mass and momentum of all of the air, in units where a cell of still air has a mass of 1.
-fn totals<D: Dim>(gpu: &GpuContext, air: &Air<D>) -> (f64, D::DVec) {
+pub fn totals<D: Dim>(gpu: &GpuContext, air: &Air<D>) -> (f64, D::DVec) {
     let flow = air.read_flow(gpu).expect("the device works");
     // None of these boxes has sides, so there is nothing between the rows.
     let solids: Vec<u32> = read_buffer(gpu, air.solids(), flow.len()).expect("the device works");
@@ -24,7 +24,7 @@ fn totals<D: Dim>(gpu: &GpuContext, air: &Air<D>) -> (f64, D::DVec) {
     (all, sum)
 }
 
-fn long<D: Dim>(vector: D::DVec) -> f64 {
+pub fn long<D: Dim>(vector: D::DVec) -> f64 {
     D::dot(vector, vector).sqrt()
 }
 
@@ -47,7 +47,7 @@ fn step<D: Dim>(gpu: &GpuContext, air: &mut Air<D>, shape: Shape<D>, velocity: D
     air.read_forces(gpu).expect("the device works")[0]
 }
 
-fn block<D: Dim>() -> Shape<D> {
+pub fn block<D: Dim>() -> Shape<D> {
     Shape {
         form: Form::Block {
             half: D::vec(|axis| [4.2, 3.1, 3.4][axis]),
