@@ -7,7 +7,13 @@ on:
 
 jobs:
   ci:
+    name: ${{ matrix.part }}
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        # Together the same as `make ci`.
+        part: [fmt-check lint, test-app, test-fluids, test-rest]
     steps:
       - uses: actions/checkout@v4
 
@@ -24,20 +30,21 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-directories: ~/.cache/rust-gpu
+          key: ${{ matrix.part }}
 
       - name: Install the shader compiler for Nexus
         run: make tools
 
       # GPU tests and the headless Studio check select the llvmpipe adapter
       # explicitly and fail if it is missing.
-      - name: make ci
-        run: make ci
+      - name: make ${{ matrix.part }}
+        run: make ${{ matrix.part }}
         env:
           RUST_LOG: info
 
       # `make golden-ci RUN=<id>` copies these over the reference images.
       - name: Upload rendered images
-        if: always()
+        if: always() && matrix.part == 'test-app'
         uses: actions/upload-artifact@v4
         with:
           name: golden
