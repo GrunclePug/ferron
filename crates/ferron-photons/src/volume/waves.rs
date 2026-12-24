@@ -305,17 +305,26 @@ impl Waves {
 
     /// Planck's law at the wavelengths: see [`planck_parts`].
     pub(super) fn glow(&self) -> [[f64; 2]; 4] {
-        // Of a fire, so that this is about right for all of it.
-        const KELVIN: f64 = 1800.0;
+        // Of the hot and of the cool parts of a fire, so that this is about right for all of it.
+        const HOT: f64 = 2400.0;
+        const COOL: f64 = 1400.0;
         let parts = self.lengths.map(planck_parts);
         if self.balance.is_none() {
             return parts;
         }
-        let fire = Spectrum::glow(KELVIN);
-        let [found, plain] = [self.light(&fire), self.of(&fire)];
+        // How much brighter than by Planck's law each wavelength has to be at both.
+        let [hot, cool] = [HOT, COOL].map(|kelvin| {
+            let fire = Spectrum::glow(kelvin);
+            let [found, plain] = [self.light(&fire), self.of(&fire)];
+            let more = |i: usize| f64::from(found[i] / plain[i].max(1e-12)).max(1e-3);
+            std::array::from_fn::<f64, 4, _>(|i| libm::log(more(i)))
+        });
         std::array::from_fn(|i| {
             let [light, kelvin] = parts[i];
-            [light * f64::from(found[i] / plain[i].max(1e-12)), kelvin]
+            // At these temperatures, light goes as exp(-kelvin / temperature).
+            let steeper = (hot[i] - cool[i]) / (COOL.recip() - HOT.recip());
+            let brighter = libm::exp(hot[i] + steeper / HOT);
+            [light * brighter, kelvin + steeper]
         })
     }
 }
@@ -488,5 +497,30 @@ mod tests {
         }
         println!("lamps, metals and glass are off by at most {worst:.3?}");
         assert!(worst[0] < 0.01 && worst[1] < 0.1 && worst[2] < 0.1);
+    }
+
+    /// Flames don't flicker, because each pass shows about the right colours for hot and for cool gas.
+    #[test]
+    fn balanced_flames_have_their_colours() {
+        // As a camera sees fire by its own light.
+        let white = Spectrum::glow(2100.0);
+        let balance = Balance::new(white);
+        let to_rgb = develop(white.xyz());
+        for kelvin in [1100.0, 1300.0, 1500.0, 1700.0, 1900.0, 2100.0, 2400.0] {
+            let seen = |waves: &Waves| {
+                let parts = waves.glow().into_iter().zip(waves.to_xyz);
+                let light = parts.map(|([light, own], xyz)| light * libm::exp(-own / kelvin) * xyz);
+                to_rgb * light.sum::<DVec3>()
+            };
+            let exact = (0..256).map(|pass| seen(&Waves::of_pass(pass)));
+            let exact = exact.sum::<DVec3>() / 256.0;
+            let squares = (0..64).map(|pass| {
+                let waves = Waves::balanced(pass, &balance, std::iter::empty());
+                (seen(&waves) - exact).length_squared()
+            });
+            let off = (squares.sum::<f64>() / 64.0).sqrt() / exact.max_element();
+            println!("{kelvin} K: off by {off:.3}");
+            assert!(off < 0.065, "{kelvin} K: {off}");
+        }
     }
 }
