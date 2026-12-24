@@ -46,10 +46,14 @@ struct UiStats {
 /// Uses a headless GPU context (lavapipe when `cfg.force_fallback` is set) at
 /// `cfg.width` x `cfg.height` physical pixels and a pixels-per-point of 1. `input` is an
 /// optional script of keys and pointer actions, described in [`script`](super::script).
+///
+/// If it is `timed`, the studio hurries as it does in a window, so that no two runs are the same, and
+/// prints how long its frames take.
 pub fn run_studio_headless(
     cfg: StudioConfig,
     frames: u32,
     input: Option<&str>,
+    timed: bool,
     out_dir: &Path,
 ) -> Result<HeadlessOutput> {
     if frames == 0 {
@@ -77,6 +81,8 @@ pub fn run_studio_headless(
     // same simulation; every later reading is base + n * FRAME_DT.
     let start = super::wall_now();
     let mut app = StudioApp::new(cfg, start)?;
+    app.patient = !timed;
+    let mut times = vec![];
     let gfx = StudioGfx::new(gpu, egui::Context::default(), None, (width, height), FORMAT);
 
     let target = gfx.gpu.device.create_texture(&wgpu::TextureDescriptor {
@@ -114,6 +120,7 @@ pub fn run_studio_headless(
             let shift = app.modifiers.shift_key();
             raw_input.events.extend(egui_event(input, pointer, shift));
         }
+        let before = super::wall_now();
         let output = app
             .run_frame(raw_input, now, |_| {
                 (!script.skips(frame)).then(|| (view.clone(), ()))
@@ -127,9 +134,20 @@ pub fn run_studio_headless(
         {
             bail!("allocate {width}x{height} headless studio: {err}");
         }
+        if let Some(gfx) = app.gfx.as_ref().filter(|_| timed) {
+            gfx.gpu
+                .device
+                .poll(wgpu::PollType::wait_indefinitely())
+                .context("wait for the graphics card")?;
+            times.push(super::wall_now().duration_since(before));
+        }
         if frame == frames || script.dumps(frame) {
             dump.push_str(&state_dump(&app, frame, &stats));
         }
+    }
+
+    if timed {
+        print_times(&mut times);
     }
 
     let Some(gfx) = &app.gfx else {
@@ -144,6 +162,17 @@ pub fn run_studio_headless(
         .with_context(|| format!("write {}", png.display()))?;
     write_atomic(&state, dump.as_bytes()).with_context(|| format!("write {}", state.display()))?;
     Ok(HeadlessOutput { png, state })
+}
+
+/// Print how long the last half of the frames took. The first ones set everything up.
+fn print_times(times: &mut [Duration]) {
+    let first = times.len() / 2;
+    let times = &mut times[first..];
+    times.sort_unstable();
+    let at = |part: usize| times[(times.len() * part / 100).min(times.len() - 1)];
+    let [half, most] = [50, 95].map(|part| at(part).as_secs_f64() * 1e3);
+    let count = times.len();
+    println!("{count} frames: median {half:.1} ms, 95 in 100 below {most:.1} ms");
 }
 
 /// Egui input for one headless frame: full-target screen rect, no events yet.

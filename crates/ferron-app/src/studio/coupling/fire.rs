@@ -262,7 +262,10 @@ impl Stage for Camp {
         };
         let shown = Shown {
             scene: &self.scene,
-            hand_over: &|gpu, tracer| tracer.set_gas(gpu, self.smoke.stuff()),
+            hand_over: &|gpu, tracer| {
+                tracer.set_gas(gpu, self.smoke.stuff());
+                Ok(())
+            },
             eye: Eye::from_view(camera.view(), fov),
             settings: TraceSettings {
                 method: Method::Plain { aim: true },

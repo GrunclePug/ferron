@@ -38,6 +38,7 @@ mod headless;
 mod light;
 mod light3d;
 mod liquids;
+mod lit;
 mod materials;
 mod particles;
 mod sandbox;
@@ -278,6 +279,8 @@ struct StudioApp {
     error: Option<anyhow::Error>,
     /// Set by the quit key; the window closes after the current event.
     quit: bool,
+    /// Whether every run has to do the same, however long it takes.
+    patient: bool,
 }
 
 impl StudioApp {
@@ -324,6 +327,7 @@ impl StudioApp {
             status_toast: None,
             error: None,
             quit: false,
+            patient: false,
         };
         app.remember(open.tab);
         Ok(app)
@@ -433,7 +437,7 @@ impl StudioApp {
                 encoder: &mut enc,
                 view: &view,
                 format: gfx.format,
-                patient: gfx.win.is_none(),
+                patient: self.patient,
             },
             &canvas,
         )?;
@@ -746,7 +750,7 @@ impl StudioApp {
                 encoder: &mut enc,
                 view,
                 format: gfx.format,
-                patient: gfx.win.is_none(),
+                patient: self.patient,
             },
             &canvas,
         )?;

@@ -10,6 +10,7 @@ use egui::{Color32, Painter, RichText, Stroke};
 use ferron_core::glam::{DVec2, Quat, Vec3};
 use ferron_core::{D2, D3, Dim, Rng};
 use ferron_fluids::liquid::{Hand, Liquid, LiquidSettings, Motion, Tap};
+use ferron_grid::surface::Particles;
 use ferron_view::camera::{Camera, Picture};
 use ferron_view::liquid::{LiquidBuffers, LiquidRenderer, LiquidStyle};
 use ferron_view::points::{COLOURS, ColourBy, PointBuffers, PointRenderer, PointShape, PointStyle};
@@ -18,6 +19,7 @@ use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
 use super::clock::Clock;
+use super::lit::{Light, Matters};
 use super::simulation::{Canvas, Input, Scene, Simulation, Target};
 use super::view::{Grab, View};
 use super::widgets::{checkbox, chip, labeled_slider, section_label};
@@ -64,6 +66,10 @@ pub struct LiquidSetup {
     pub seed: Option<u32>,
     /// Viscosity of the first liquid, in pascal seconds.
     pub viscosity: Option<f32>,
+    /// Draw liquids in 3D the quick way, without following light through them.
+    pub quick: bool,
+    /// Show followed light as it comes, without ray reconstruction.
+    pub raw: bool,
 }
 
 /// What the hand does.
@@ -133,6 +139,9 @@ struct World<D: Scenes> {
     refill: bool,
     /// Created by the first draw.
     gpu: Option<Drawn<D>>,
+    /// Draw liquids in 3D the quick way.
+    quick: bool,
+    light: Light,
 }
 
 /// The liquids for the list of simulations.
@@ -179,7 +188,14 @@ impl<D: Scenes> World<D> {
             time: 0.0,
             refill: false,
             gpu: None,
+            quick: setup.quick,
+            light: Light::new(setup.raw),
         }
+    }
+
+    /// Whether the picture is made of light that is followed.
+    fn follows(&self) -> bool {
+        D::AXES == 3 && !self.quick && !self.now.dots
     }
 
     fn choices(setup: LiquidSetup, scene: usize) -> Choices {
@@ -230,6 +246,7 @@ impl<D: Scenes> World<D> {
 
     fn restart(&mut self) {
         self.stage = Self::build(self.preset(), &self.now);
+        self.light.cut();
         self.refill = true;
         self.steps = 0;
         self.time = 0.0;
@@ -330,14 +347,9 @@ impl<D: Scenes> World<D> {
     }
 
     /// Bring the simulation up to date and draw it.
-    fn render(&mut self, target: Target<'_>, canvas: &Canvas) -> Result<()> {
-        let Target {
-            gpu,
-            encoder,
-            view,
-            format,
-            ..
-        } = target;
+    fn render(&mut self, mut target: Target<'_>, canvas: &Canvas) -> Result<()> {
+        let (gpu, format) = (target.gpu, target.format);
+        let encoder = &mut *target.encoder;
         let settings = self.settings(canvas);
         let time_step = f64::from(settings.time_step);
         if self.refill || self.gpu.is_none() {
@@ -373,15 +385,22 @@ impl<D: Scenes> World<D> {
             self.due -= steps;
         }
 
-        let picture = Picture {
-            view,
-            width: canvas.width,
-            height: canvas.height,
-        };
         let ahead = if self.clock.paused {
             0.0
         } else {
             self.clock.owed
+        };
+        if self.follows() {
+            let result = self.follow(&mut target, canvas, &drawn.liquid, ahead);
+            self.gpu = Some(drawn);
+            return result;
+        }
+        self.light.cut();
+        let encoder = target.encoder;
+        let picture = Picture {
+            view: target.view,
+            width: canvas.width,
+            height: canvas.height,
         };
         let [lower, upper] = corners::<D>(&self.stage.settings);
         let spacing = self.stage.settings.spacing;
@@ -442,6 +461,43 @@ impl<D: Scenes> World<D> {
         }
         self.gpu = Some(drawn);
         Ok(())
+    }
+
+    /// Follow light through the liquid, and draw that.
+    fn follow(
+        &mut self,
+        target: &mut Target<'_>,
+        canvas: &Canvas,
+        liquid: &Liquid<D>,
+        ahead: f32,
+    ) -> Result<()> {
+        let solids = things(&self.stage, liquid, ahead);
+        let (lit, kinds) = scenes::lit(&self.stage, &solids);
+        let tank = liquid.solids()[0].motion.after(ahead);
+        let lower = wide::<D>(tank.place);
+        let matters = Matters {
+            grid: scenes::grid(&self.stage),
+            spacing: self.stage.settings.spacing,
+            walls: [lower, lower + wide::<D>(self.stage.tank)],
+            solids: &scenes::wet(&self.stage, &solids),
+            particles: Particles {
+                positions: liquid.positions(),
+                velocities: liquid.velocities(),
+                labels: liquid.labels(),
+                colours: None,
+                count: liquid.count(),
+            },
+            calm: 1.0,
+            ahead,
+            kind_bits: 0xff,
+            kinds,
+            colours: None,
+            stained: false,
+        };
+        let time = self.time + f64::from(ahead);
+        let camera = &self.view.camera;
+        self.light
+            .draw(target, canvas, camera, &lit, &matters, time)
     }
 
     /// Whether there is no time for all the steps that it takes to keep up.
@@ -588,6 +644,16 @@ impl<D: Scenes> Simulation for World<D> {
         section_label(ui, "VIEW");
         labeled_slider(ui, "Speed", &mut now.speed, 0.01..=2.0, true);
         checkbox(ui, &mut now.dots, "Show particles");
+        if D::AXES == 3 {
+            section_label(ui, "LIGHT");
+            let mut followed = self.follows();
+            let before = followed;
+            self.light.follower.choose(ui, &mut followed);
+            if followed != before {
+                self.quick = !followed;
+                self.now.dots &= !followed;
+            }
+        }
         if late {
             let text = "The liquid needs more steps than there is time for, so it goes slower.";
             ui.label(RichText::new(text).size(10.5));
@@ -622,6 +688,15 @@ impl<D: Scenes> Simulation for World<D> {
             let _ = writeln!(out, "step: {}", settings.time_step);
             let _ = writeln!(out, "hand: {:?}", settings.hand);
             let _ = writeln!(out, "taps: {:?}", settings.taps);
+        }
+        if D::AXES == 3 {
+            let raw = self.light.follower.raw;
+            let _ = writeln!(out, "quick: {}, raw: {raw}", self.quick);
+            if self.follows() {
+                for (name, value) in self.light.follower.facts() {
+                    let _ = writeln!(out, "{name}: {value}");
+                }
+            }
         }
         let _ = writeln!(out, "camera: {:?}", self.view.camera);
         let _ = writeln!(out, "steps: {}", self.steps);

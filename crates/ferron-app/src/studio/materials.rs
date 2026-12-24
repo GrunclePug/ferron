@@ -1,5 +1,6 @@
 //! Sand, snow, mud, jelly and water, in 2D and in 3D.
 
+mod light;
 mod parts;
 mod scenes;
 
@@ -10,6 +11,7 @@ use egui::{Color32, Painter, RichText, Stroke};
 use ferron_core::glam::{DVec2, Quat, Vec3};
 use ferron_core::{D2, D3, Dim, Rng};
 use ferron_gpu::GpuContext;
+use ferron_grid::surface::Particles;
 use ferron_materials::{
     Contact, Hand, Law, Material, Matter, MatterSettings, Obstacle, Piece, Shape, Start, Tool,
 };
@@ -20,6 +22,7 @@ use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
 use super::clock::Clock;
+use super::lit::{Grid, Light, Matters};
 use super::simulation::{Canvas, Input, Scene, Simulation, Target};
 use super::view::{Grab, View};
 use super::widgets::{checkbox, chip, labeled_slider, section_label};
@@ -76,6 +79,10 @@ pub struct MaterialSetup {
     pub seed: Option<u32>,
     /// Simulated seconds in a second.
     pub speed: Option<f32>,
+    /// Draw matter in 3D the quick way, without following light through the scene.
+    pub quick: bool,
+    /// Show followed light as it comes, without ray reconstruction.
+    pub raw: bool,
 }
 
 /// What the pointer does.
@@ -145,6 +152,9 @@ struct World<D: Dim> {
     /// Created by the first draw.
     stage: Option<Stage<D>>,
     renderer: Option<MatterRenderer<D>>,
+    /// Draw matter in 3D the quick way.
+    quick: bool,
+    light: Light,
 }
 
 /// The scenes in 2D and in 3D, for the list of simulations.
@@ -354,6 +364,8 @@ impl<D: Dim> World<D> {
             looked: 0,
             stage: None,
             renderer: None,
+            quick: setup.quick,
+            light: Light::new(setup.raw),
         };
         world.restart();
         world
@@ -379,8 +391,14 @@ impl<D: Dim> World<D> {
         }
     }
 
+    /// Whether the picture is made of light that is followed.
+    fn follows(&self) -> bool {
+        D::AXES == 3 && !self.quick && !self.now.by_speed
+    }
+
     fn restart(&mut self) {
         self.stage = None;
+        self.light.cut();
         self.due = 0;
         self.steps = 0;
         self.clock.owed = 0.0;
@@ -533,10 +551,65 @@ impl<D: Dim> World<D> {
         Ok(())
     }
 
-    /// Draw the scene as it is.
-    fn show(&mut self, target: &mut Target<'_>, canvas: &Canvas) {
+    /// Follow light through the scene as it is, and draw that.
+    fn follow(&mut self, target: &mut Target<'_>, canvas: &Canvas) -> Result<()> {
         let Some(stage) = &self.stage else {
-            return;
+            return Ok(());
+        };
+        let preset = preset::<D>(self.scene);
+        let settings = stage.matter.settings();
+        let room = [settings.lower, settings.upper()].map(wide::<D>);
+        let grid = Grid::around(room, stage.spacing);
+        let things = stage.things.iter().map(|thing| &thing.obstacle);
+        let mut obstacles: Vec<_> = things.copied().collect();
+        for (obstacle, now) in obstacles.iter_mut().zip(stage.matter.obstacles()) {
+            *obstacle = *now;
+        }
+        let colours = stage.things.iter().map(|thing| thing.colour);
+        let mut colours: Vec<_> = colours.collect();
+        if let Some((at, _)) = self.pusher {
+            let shape = pusher_shape(&preset);
+            obstacles.push(Obstacle::resting(shape, vec::<D>(at), Contact::Stick));
+            colours.push(PUSHER_COLOUR);
+        }
+        let solids = obstacles.iter().zip(&colours);
+        let solids =
+            solids.flat_map(|(obstacle, colour)| light::things(obstacle, *colour, stage.spacing));
+        let (lit, kinds) = light::lit(preset.stuff, solids.collect(), &grid, room);
+        let colours: Vec<_> = preset.stuff.iter().map(|stuff| stuff.look.colour).collect();
+        let matters = Matters {
+            grid,
+            spacing: stage.spacing,
+            walls: room,
+            solids: &light::solids(&obstacles),
+            particles: Particles {
+                positions: stage.matter.positions(),
+                velocities: stage.matter.velocities(),
+                labels: stage.matter.labels(),
+                colours: Some(&stage.colours),
+                count: stage.matter.count(),
+            },
+            calm: light::CALM,
+            ahead: 0.0,
+            kind_bits: 0xf,
+            kinds: &kinds,
+            colours: Some(&colours),
+            stained: light::stained(preset.stuff),
+        };
+        let time = f64::from(self.progress.time);
+        let camera = &self.view.camera;
+        self.light
+            .draw(target, canvas, camera, &lit, &matters, time)
+    }
+
+    /// Draw the scene as it is.
+    fn show(&mut self, target: &mut Target<'_>, canvas: &Canvas) -> Result<()> {
+        if self.follows() {
+            return self.follow(target, canvas);
+        }
+        self.light.cut();
+        let Some(stage) = &self.stage else {
+            return Ok(());
         };
         let preset = preset::<D>(self.scene);
         let place = |on: Result<usize, Vec3>| -> Option<(Vec3, Quat)> {
@@ -604,6 +677,7 @@ impl<D: Dim> World<D> {
                     glass: &batches(true),
                 },
             );
+        Ok(())
     }
 
     fn facts(&self) -> Vec<(&'static str, String)> {
@@ -625,6 +699,9 @@ impl<D: Dim> World<D> {
                 .force
                 .map_or("-".to_string(), |force| format!("{:.0}", force.length()));
             facts.push((name, format!("{force} {unit}")));
+        }
+        if self.follows() {
+            facts.extend(self.light.follower.facts());
         }
         facts
     }
@@ -832,6 +909,16 @@ impl<D: Dim> Simulation for World<D> {
         section_label(ui, "VIEW");
         labeled_slider(ui, "Speed", &mut self.now.speed, 0.05..=2.0, true);
         checkbox(ui, &mut self.now.by_speed, "Colour by speed");
+        if D::AXES == 3 {
+            section_label(ui, "LIGHT");
+            let before = self.follows();
+            let mut followed = before;
+            self.light.follower.choose(ui, &mut followed);
+            if followed != before {
+                self.quick = !followed;
+                self.now.by_speed &= !followed;
+            }
+        }
 
         section_label(ui, "SIMULATION");
         for (name, value) in self.facts() {
@@ -855,13 +942,11 @@ impl<D: Dim> Simulation for World<D> {
 
     fn draw(&mut self, mut target: Target<'_>, canvas: &Canvas) -> Result<()> {
         self.advance(&mut target, canvas)?;
-        self.show(&mut target, canvas);
-        Ok(())
+        self.show(&mut target, canvas)
     }
 
     fn redraw(&mut self, mut target: Target<'_>, canvas: &Canvas) -> Result<()> {
-        self.show(&mut target, canvas);
-        Ok(())
+        self.show(&mut target, canvas)
     }
 
     fn dump(&self, out: &mut String) {
@@ -877,6 +962,10 @@ impl<D: Dim> Simulation for World<D> {
         }
         if let Some(Grab { at, .. }) = self.hand {
             let _ = writeln!(out, "hand: {:.1} {:.1}", at.x, at.y);
+        }
+        if D::AXES == 3 {
+            let raw = self.light.follower.raw;
+            let _ = writeln!(out, "quick: {}, raw: {raw}", self.quick);
         }
         let _ = writeln!(out, "camera: {:?}", self.view.camera);
         let _ = writeln!(out, "steps: {}", self.steps);

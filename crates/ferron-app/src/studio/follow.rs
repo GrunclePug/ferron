@@ -9,9 +9,9 @@ use anyhow::{Context, Result};
 use ferron_gpu::GpuContext;
 use ferron_photons::volume::Pacer;
 use ferron_photons::volume::scene::{Eye, Scene};
-use ferron_photons::volume::tracer::{Developer, Look, TraceSettings, Tracer};
+use ferron_photons::volume::tracer::{Developer, Look, Method, TraceSettings, Tracer};
 
-use super::clear::{Budget, ClearLater, Shot};
+use super::clear::{Budget, ClearLater, Shot, lamp_paths};
 use super::simulation::Target;
 use super::widgets::{checkbox, chip};
 
@@ -40,7 +40,7 @@ pub struct Shown<'a> {
     pub scene: &'a Scene,
     /// Gives a tracer the buffers that it reads, such as the cells of a gas. Called for each picture
     /// that starts, after the scene is set.
-    pub hand_over: &'a dyn Fn(&GpuContext, &mut Tracer),
+    pub hand_over: &'a dyn Fn(&GpuContext, &mut Tracer) -> Result<()>,
     pub eye: Eye,
     pub settings: TraceSettings,
     pub look: Look,
@@ -53,6 +53,8 @@ pub struct Shown<'a> {
 pub struct Follower {
     /// Whether to show light as it comes, without ray reconstruction.
     pub raw: bool,
+    /// Whether scenes can have surfaces on a grid.
+    levels: bool,
     clear: ClearLater,
     /// The scene that the clear pictures are of. None after a cut.
     seen: Option<Scene>,
@@ -88,9 +90,19 @@ impl Default for Follower {
 
 impl Follower {
     pub fn new(raw: bool) -> Self {
+        Self::prepare(raw, false)
+    }
+
+    /// For scenes that can have a [`ferron_photons::volume::shape::Shape::Level`].
+    pub fn with_levels(raw: bool) -> Self {
+        Self::prepare(raw, true)
+    }
+
+    fn prepare(raw: bool, levels: bool) -> Self {
         Self {
             raw,
-            clear: ClearLater::new(BUDGET),
+            levels,
+            clear: ClearLater::new(BUDGET, levels),
             seen: None,
             bench: None,
         }
@@ -123,11 +135,16 @@ impl Follower {
         gpu.queue.submit(Some(before.finish()));
 
         if self.bench.is_none() {
+            let tracer = if self.levels {
+                Tracer::with_levels(gpu, 1, 1, 64)?
+            } else {
+                Tracer::new(gpu, 1, 1, 64)?
+            };
             self.bench = Some(Bench {
                 pacer: Pacer::new(gpu, PIECE),
                 developer: Developer::new(gpu, target.format),
                 film: Film {
-                    tracer: Tracer::new(gpu, 1, 1, 64)?,
+                    tracer,
                     seen: None,
                     coarse: COARSE[0],
                     old: true,
@@ -200,14 +217,14 @@ impl Follower {
             canvas,
             moving,
             patient: target.patient,
-            lamps: false,
+            lamps: has_lamps(shown.settings),
         };
         let tracer = clear.begin(target.gpu, shot)?;
         if other {
             tracer.set_scene(shown.scene).context("build the scene")?;
             self.seen = Some(shown.scene.clone());
         }
-        (shown.hand_over)(target.gpu, tracer);
+        (shown.hand_over)(target.gpu, tracer)?;
         tracer.set_eye(shown.eye);
         tracer.set_settings(shown.settings);
         clear.go_on(target, pacer, &shown.look, f64::INFINITY)?;
@@ -257,6 +274,11 @@ impl Follower {
     }
 }
 
+/// Whether paths start at the lamps as well.
+fn has_lamps(settings: TraceSettings) -> bool {
+    matches!(settings.method, Method::Joined(_))
+}
+
 impl Film {
     /// Follow some light. With `hurry`, the film is small while things move.
     fn expose(
@@ -273,12 +295,17 @@ impl Film {
         let coarse = if old && hurry { self.coarse } else { 1 };
         let [width, height] = canvas.map(|side| side.div_ceil(coarse));
         if old || tracer.size() != [width, height] {
-            tracer.resize(target.gpu, width, height, 64)?;
+            let paths = if has_lamps(shown.settings) {
+                lamp_paths([width, height])
+            } else {
+                64
+            };
+            tracer.resize(target.gpu, width, height, paths)?;
             if self.seen.as_ref() != Some(shown.scene) {
                 tracer.set_scene(shown.scene).context("build the scene")?;
                 self.seen = Some(shown.scene.clone());
             }
-            (shown.hand_over)(target.gpu, tracer);
+            (shown.hand_over)(target.gpu, tracer)?;
             tracer.set_eye(shown.eye);
             tracer.set_settings(shown.settings);
             self.starts += 1;
