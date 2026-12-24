@@ -18,4 +18,6 @@ thiserror.workspace = true
 wgpu.workspace = true
 
 [dev-dependencies]
+ferron-fluids.workspace = true
+ferron-materials.workspace = true
 libm.workspace = true
