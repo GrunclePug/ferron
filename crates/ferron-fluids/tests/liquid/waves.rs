@@ -7,18 +7,18 @@ use ferron_fluids::liquid::{Fill, LiquidSettings, Pressure, Solid};
 use crate::common::{PLAIN, Run, energy, mean};
 
 /// How long water takes to slosh from one side of a tank to the other and back, divided by what the
-/// formula says.
-fn slosh(spacing: f32, step: f32) -> f64 {
-    let (width, depth) = (1.0_f32, 0.5_f32);
+/// formula says. The surface moves at `fast` at the most.
+fn slosh(spacing: f32, step: f32, depth: f32, fast: f32) -> f64 {
+    let width = 1.0_f32;
     let corner = Vec2::ZERO;
-    let space = Vec2::new(width, 0.75);
+    let space = Vec2::new(width, depth + 0.25);
     let mut settings = LiquidSettings::<D2>::new(corner, space, spacing, vec![PLAIN]);
     settings.time_step *= step;
     let mut fill = Fill::<D2>::default();
     fill.block(spacing, corner, Vec2::new(width, depth), 0);
     // The velocities of a standing wave at the moment when the surface is flat.
     let wave = std::f32::consts::PI / width;
-    let speed = 0.15 / libm::sinhf(wave * depth);
+    let speed = fast / libm::sinhf(wave * depth);
     for (place, velocity) in fill.positions.iter().zip(&mut fill.velocities) {
         let (sin, cos) = libm::sincosf(wave * place.x);
         *velocity = Vec2::new(
@@ -48,7 +48,8 @@ fn slosh(spacing: f32, step: f32) -> f64 {
     let (wave, depth) = (std::f64::consts::PI, f64::from(depth));
     let exact = std::f64::consts::TAU / libm::sqrt(9.81 * wave * libm::tanh(wave * depth));
     println!(
-        "spacing {spacing}, step {step}: {period:.3} s, formula {exact:.3} s, off by {:.1}%",
+        "spacing {spacing}, step {step}, {depth:.1} m deep, {fast} m/s: {period:.3} s, formula \
+         {exact:.3} s, off by {:.1}%",
         100.0 * (period / exact - 1.0)
     );
     period / exact
@@ -56,21 +57,25 @@ fn slosh(spacing: f32, step: f32) -> f64 {
 
 #[test]
 fn water_sloshes_at_the_right_pace() {
-    let period = slosh(0.05, 1.0);
+    let period = slosh(0.05, 1.0, 0.5, 0.15);
     assert!((period - 1.0).abs() < 0.06, "{period}");
 }
 
 #[test]
 #[ignore = "makes a table for docs/design.md"]
 fn table_of_sloshing() {
-    for (spacing, step) in [
-        (0.05, 1.0),
-        (0.025, 1.0),
-        (0.025, 0.5),
-        (0.025, 2.0),
-        (0.0125, 1.0),
+    for (spacing, step, depth, fast) in [
+        (0.05, 1.0, 0.5, 0.15),
+        (0.025, 1.0, 0.5, 0.15),
+        (0.025, 0.5, 0.5, 0.15),
+        (0.025, 2.0, 0.5, 0.15),
+        (0.0125, 1.0, 0.5, 0.15),
+        (0.025, 1.0, 0.2, 0.15),
+        (0.025, 1.0, 0.7, 0.15),
+        (0.025, 1.0, 0.5, 0.05),
+        (0.025, 1.0, 0.5, 0.5),
     ] {
-        slosh(spacing, step);
+        slosh(spacing, step, depth, fast);
     }
 }
 
@@ -196,6 +201,8 @@ fn table_of_dam_breaks() {
         }
     }
     for rounds in [3, 10, 30] {
-        dam_break(16, Pressure::PositionBased { rounds }, 1.0);
+        for step in [1.0, 2.0] {
+            dam_break(16, Pressure::PositionBased { rounds }, step);
+        }
     }
 }
