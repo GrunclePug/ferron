@@ -705,6 +705,18 @@ enum FieldScene {
     Cooler2d,
     #[value(name = "cooler-3d")]
     Cooler3d,
+    #[value(name = "flood-2d")]
+    Flood2d,
+    #[value(name = "beach-2d")]
+    Beach2d,
+    #[value(name = "group-2d")]
+    Group2d,
+    #[value(name = "tsunami-3d")]
+    Tsunami3d,
+    #[value(name = "pond-3d")]
+    Pond3d,
+    #[value(name = "boat-3d")]
+    Boat3d,
 }
 
 impl FieldScene {
@@ -724,6 +736,12 @@ impl FieldScene {
             Self::Room3d => "room-3d",
             Self::Cooler2d => "cooler-2d",
             Self::Cooler3d => "cooler-3d",
+            Self::Flood2d => "flood-2d",
+            Self::Beach2d => "beach-2d",
+            Self::Group2d => "group-2d",
+            Self::Tsunami3d => "tsunami-3d",
+            Self::Pond3d => "pond-3d",
+            Self::Boat3d => "boat-3d",
         }
     }
 }

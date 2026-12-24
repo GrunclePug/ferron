@@ -220,7 +220,9 @@ fn fill_surface(in: Sent) -> @location(0) vec4<f32> {
     let mirror = 0.02 + 0.98 * pow(1.0 - facing, 5.0);
     var bounced = reflect(along, normal);
     bounced.y = abs(bounced.y);
-    let shine = pow(max(dot(bounced, SUN), 0.0), 380.0) * 9.0;
+    // The sun is small, but a little haze is around it.
+    let near = max(dot(bounced, SUN), 0.0);
+    let shine = pow(near, 2600.0) * 5.0 + pow(near, 160.0) * 0.16;
 
     let down = refract(along, normal, 1.0 / 1.333);
     var below = water.body;
@@ -254,7 +256,19 @@ fn fill_surface(in: Sent) -> @location(0) vec4<f32> {
 
     var colour = mix(below, sky(bounced), mirror) + vec3(1.0, 0.86, 0.66) * shine;
     if water.foam > 0.0 {
-        let steep = length(normal.xz) / max(normal.y, 0.05) / water.tall;
+        var slope = -in.normal.xz / in.normal.y;
+        var steep = length(slope);
+        if water.has_ground == 1u {
+            // A film that runs down a hill is as steep as the hill, but doesn't break.
+            let at = in.at.xz;
+            let e = water.spacing;
+            slope -= water.tall * 0.5 / e * vec2(
+                bed_at(at + vec2(e, 0.0)) - bed_at(at - vec2(e, 0.0)),
+                bed_at(at + vec2(0.0, e)) - bed_at(at - vec2(0.0, e)),
+            );
+            steep = min(steep, length(slope));
+        }
+        steep /= water.tall;
         var white = smoothstep(water.foam, 2.5 * water.foam, steep);
         white *= 0.75 + 0.25 * hash(floor(in.at.xz / water.spacing * 2.0));
         colour = mix(colour, vec3(0.80, 0.86, 0.90), 0.85 * white);

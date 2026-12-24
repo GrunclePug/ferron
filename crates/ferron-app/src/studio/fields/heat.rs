@@ -243,7 +243,12 @@ fn sink<D: super::grid::Space>(
                 power,
             }),
             style: Style {
-                scale: Scale::Between(ROOM, if flat { 90.0 } else { 75.0 }),
+                // In space things that are as cold as the room should still show.
+                scale: if flat {
+                    Scale::Between(ROOM, 90.0)
+                } else {
+                    Scale::Between(5.0, 66.0)
+                },
                 lines: if flat { 5.0 } else { 0.0 },
                 density: 0.0,
                 sheet: 2,

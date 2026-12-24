@@ -5,7 +5,7 @@ use ferron_core::glam::{Vec2, Vec3};
 use ferron_gpu::GpuContext;
 use ferron_view::camera::Camera;
 
-use super::{Choices, Stage, Tool, guides, heat, light, radio, sound};
+use super::{Choices, Stage, Tool, canals, guides, heat, light, radio, seas, sound};
 use crate::studio::simulation::Scene;
 use crate::studio::view::View;
 
@@ -92,6 +92,8 @@ pub struct Preset {
     pub knobs: &'static [Knob],
     /// The fewest cells along the longest side, how many there are at first, and the most.
     pub cells: [u32; 3],
+    /// Whether their number has to be a power of two.
+    pub doubles: bool,
     /// Simulated time in a second.
     pub pace: f32,
     /// Most steps in a frame.
@@ -101,12 +103,16 @@ pub struct Preset {
     pub measures: &'static str,
     /// What the right button does, and what that is called.
     pub tools: &'static [(Tool, &'static str)],
+    /// What the slider for [`Choices::bright`] is called.
+    pub bright: &'static str,
     /// What the mean strength is called, if it can be shown.
     pub mean: Option<&'static str>,
     /// Where the sheet through a volume is at first, from 0 to 1.
     pub sheet: Option<f32>,
     /// Whether the seed counts.
     pub random: bool,
+    /// Whether nobody should look at it from below.
+    pub floor: bool,
 }
 
 impl Preset {
@@ -114,8 +120,22 @@ impl Preset {
         match self.camera {
             Camera::Flat { height, .. } => View::new(self.camera, 0.03 * height..=4.0 * height),
             Camera::Orbit { distance, .. } => {
-                View::new(self.camera, 0.1 * distance..=4.0 * distance)
+                let view = View::new(self.camera, 0.1 * distance..=4.0 * distance);
+                if self.floor { view.above_floor() } else { view }
             }
+        }
+    }
+
+    /// The closest number of cells that the scene can have.
+    pub fn allowed(&self, cells: u32) -> u32 {
+        if !self.doubles {
+            return cells;
+        }
+        let below = 1 << cells.max(1).ilog2();
+        if cells * 2 > below * 3 {
+            2 * below
+        } else {
+            below
         }
     }
 }
@@ -209,10 +229,37 @@ const LIGHT: Preset = Preset {
     time: FEMTOSECONDS,
     measures: "LIGHT",
     tools: WAVES,
+    bright: "Brightness",
     mean: Some("Show mean brightness"),
     sheet: None,
     random: false,
+    doubles: false,
+    floor: false,
 };
+
+/// What scenes with water share.
+const WATER: Preset = Preset {
+    build: canals::flood,
+    pace: 1.0,
+    steps: 32,
+    time: Unit {
+        name: "s",
+        size: 1.0,
+        decimals: 1,
+    },
+    measures: "WATER",
+    tools: &[
+        (Tool::Push, "Make waves"),
+        (Tool::Draw, "Raise the ground"),
+        (Tool::Erase, "Dig"),
+    ],
+    bright: "Tall",
+    mean: None,
+    floor: true,
+    ..LIGHT
+};
+
+const STONES: &[(Tool, &str)] = &[(Tool::Push, "Throw stones")];
 
 const SHAPE_GLASS: &[(Tool, &str)] = &[
     (Tool::Push, "Make waves"),
@@ -220,7 +267,7 @@ const SHAPE_GLASS: &[(Tool, &str)] = &[
     (Tool::Erase, "Erase"),
 ];
 
-pub static SCENES: [Scene; 14] = [
+pub static SCENES: [Scene; 20] = [
     scene("slits-2d", "Slits", "Light through Slits", "MAXWELL 2D"),
     scene("lens-2d", "Lens", "A Glass Lens", "MAXWELL 2D"),
     scene(
@@ -260,9 +307,25 @@ pub static SCENES: [Scene; 14] = [
     scene("room-3d", "Room", "How Long a Room Sounds", "SOUND 3D"),
     scene("cooler-2d", "Cooler", "A Slice through a Cooler", "HEAT 2D"),
     scene("cooler-3d", "Cooler 3D", "A Chip and Its Cooler", "HEAT 3D"),
+    scene("flood-2d", "Flood", "A Dam Breaks", "SHALLOW WATER 2D"),
+    scene("beach-2d", "Beach", "Waves on a Beach", "SHALLOW WATER 2D"),
+    scene(
+        "group-2d",
+        "Wave Group",
+        "A Group of Waves",
+        "DEEP WATER 2D",
+    ),
+    scene(
+        "tsunami-3d",
+        "Tsunami",
+        "An Island and a Tsunami",
+        "SHALLOW WATER 3D",
+    ),
+    scene("pond-3d", "Pond", "Rain on a Pond", "DEEP WATER 3D"),
+    scene("boat-3d", "Boat", "A Boat and Its Wake", "DEEP WATER 3D"),
 ];
 
-pub static PRESETS: [Preset; 14] = [
+pub static PRESETS: [Preset; 20] = [
     Preset {
         picks: &["Two slits", "One", "Five"],
         knobs: &[
@@ -446,8 +509,104 @@ pub static PRESETS: [Preset; 14] = [
                 .live(),
             Knob::new("Fins", [2.0, 20.0], 15.0).whole(),
         ],
-        cells: [45, 90, 180],
+        cells: [90, 90, 180],
         ..HEAT
+    },
+    Preset {
+        camera: Camera::Flat {
+            centre: Vec2::new(0.5 * canals::FLOOD, 62.0),
+            height: 215.0,
+        },
+        knobs: &[
+            Knob::new("Behind the dam (m)", [2.0, 15.0], 10.0),
+            Knob::new("Before it (m)", [0.0, 8.0], 0.0),
+        ],
+        cells: [250, 1000, 4000],
+        mean: Some("Show how it flows"),
+        ..WATER
+    },
+    Preset {
+        build: canals::beach,
+        camera: Camera::Flat {
+            centre: Vec2::new(0.57 * canals::BEACH, 8.0),
+            height: 108.0,
+        },
+        picks: &["One wave", "Swell"],
+        knobs: &[
+            Knob::new("Height (m)", [0.05, 2.0], 0.3),
+            Knob::new("Beach is 1 in", [3.0, 12.0], 5.0),
+        ],
+        cells: [250, 1000, 4000],
+        pace: 2.0,
+        mean: Some("Show how it flows"),
+        ..WATER
+    },
+    Preset {
+        build: canals::group,
+        camera: Camera::Flat {
+            centre: Vec2::new(0.5 * canals::GROUP, 0.0),
+            height: 110.0,
+        },
+        knobs: &[
+            Knob::new("Crest to crest (m)", [2.0, 40.0], 10.0).log(),
+            Knob::new("Depth (m)", [0.2, 100.0], 100.0).log(),
+        ],
+        cells: [256, 1024, 2048],
+        doubles: true,
+        pace: 2.0,
+        steps: 16,
+        tools: &[(Tool::Push, "Make waves")],
+        ..WATER
+    },
+    Preset {
+        build: seas::tsunami,
+        camera: orbit([25_000.0, -1500.0, 14_000.0], 50_000.0, 5.9, 0.5),
+        knobs: &[
+            Knob::new("Height (m)", [2.0, 60.0], 20.0),
+            Knob::new("Length (km)", [3.0, 20.0], 8.0),
+        ],
+        cells: [128, 512, 1024],
+        pace: 60.0,
+        time: Unit {
+            name: "min",
+            size: 1.0 / 60.0,
+            decimals: 1,
+        },
+        random: true,
+        ..WATER
+    },
+    Preset {
+        build: seas::pond,
+        camera: orbit([1.0, -0.05, 1.0], 2.6, 0.6, 0.55),
+        picks: &["Rain", "Finger"],
+        knobs: &[
+            Knob::new("Drops a second", [0.0, 200.0], 12.0).live(),
+            Knob::new("Finger (Hz)", [2.0, 15.0], 6.0).live(),
+        ],
+        cells: [128, 512, 1024],
+        doubles: true,
+        steps: 16,
+        time: Unit {
+            decimals: 2,
+            ..WATER.time
+        },
+        tools: STONES,
+        random: true,
+        ..WATER
+    },
+    Preset {
+        build: seas::boat,
+        camera: orbit([78.0, -2.0, 99.0], 105.0, 5.5, 0.38),
+        knobs: &[
+            Knob::new("Speed (m/s)", [0.0, 12.0], 5.0).live(),
+            Knob::new("Turn (°/s)", [-30.0, 30.0], 0.0).live(),
+            Knob::new("Depth (m)", [1.0, 50.0], 50.0).log().live(),
+        ],
+        cells: [256, 1024, 2048],
+        doubles: true,
+        steps: 16,
+        tools: STONES,
+        ..WATER
     },
 ];
 
@@ -462,6 +621,9 @@ mod tests {
             assert!(least <= usual && usual <= most, "{}", scene.slug);
             assert!(preset.knobs.len() <= super::super::KNOBS, "{}", scene.slug);
             assert!(!preset.tools.is_empty(), "{}", scene.slug);
+            for cells in preset.cells {
+                assert_eq!(preset.allowed(cells), cells, "{}", scene.slug);
+            }
             for Knob {
                 range, start, name, ..
             } in preset.knobs
