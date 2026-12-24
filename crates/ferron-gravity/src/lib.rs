@@ -22,10 +22,12 @@
 
 mod elements;
 mod forces;
+mod known;
 mod orbits;
 mod radau;
 
 pub use ferron_core::{D2, D3, Dim};
 
 pub use elements::{Elements, solve_kepler};
+pub use known::{THREE_BODIES, ThreeBodies, solar_system};
 pub use orbits::{Body, Orbits, OrbitsError};

@@ -16,7 +16,7 @@ struct Known {
 
 fn known() -> Vec<Known> {
     let mut all: Vec<Known> = Vec::new();
-    for line in include_str!("planets.txt").lines() {
+    for line in include_str!("../src/planets.txt").lines() {
         if line.starts_with('#') {
             continue;
         }
