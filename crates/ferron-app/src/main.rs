@@ -30,8 +30,8 @@ use ferron_space::volume::Date;
 use ferron_view::image::write_rgba8_png;
 
 use crate::studio::{
-    AirSetup, BlackHoleView, BodySetup, FEWEST_PARTICLES, FieldSetup, GRAINS, GravitySetup,
-    LightSetup, LiquidSetup, MAX_PARTICLES, MAX_STARS, MOST_PARTICLES, MaterialSetup,
+    AirSetup, BlackHoleView, BodySetup, CouplingSetup, FEWEST_PARTICLES, FieldSetup, GRAINS,
+    GravitySetup, LightSetup, LiquidSetup, MAX_PARTICLES, MAX_STARS, MOST_PARTICLES, MaterialSetup,
     PARTICLE_RADIUS, ParticleSetup, Setup, SkySetup, StarSetup, StudioConfig, build_elements,
     is_many, most_things, run_studio, run_studio_headless,
 };
@@ -849,6 +849,74 @@ enum AirCommand {
     },
 }
 
+/// What pushes what in the studio.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum CouplingScene {
+    #[value(name = "float-2d")]
+    Float2d,
+    #[value(name = "float-3d")]
+    Float3d,
+    #[value(name = "barge-2d")]
+    Barge2d,
+    #[value(name = "barge-3d")]
+    Barge3d,
+    #[value(name = "flag-2d")]
+    Flag2d,
+    #[value(name = "flag-3d")]
+    Flag3d,
+    #[value(name = "cards-2d")]
+    Cards2d,
+    #[value(name = "cards-3d")]
+    Cards3d,
+    #[value(name = "buggy-2d")]
+    Buggy2d,
+    #[value(name = "buggy-3d")]
+    Buggy3d,
+    Firelight,
+}
+
+impl CouplingScene {
+    fn slug(self) -> &'static str {
+        match self {
+            Self::Float2d => "float-2d",
+            Self::Float3d => "float-3d",
+            Self::Barge2d => "barge-2d",
+            Self::Barge3d => "barge-3d",
+            Self::Flag2d => "flag-2d",
+            Self::Flag3d => "flag-3d",
+            Self::Cards2d => "cards-2d",
+            Self::Cards3d => "cards-3d",
+            Self::Buggy2d => "buggy-2d",
+            Self::Buggy3d => "buggy-3d",
+            Self::Firelight => "firelight",
+        }
+    }
+}
+
+#[derive(Debug, Subcommand)]
+enum CouplingCommand {
+    /// Open the studio on one of the scenes where kinds of physics meet. Each has its own defaults.
+    View {
+        #[arg(long, value_enum, default_value = "barge-3d")]
+        scene: CouplingScene,
+        /// How fine it is: particles of water, grains of sand, or cells along the flag, across the
+        /// air or up the fire.
+        #[arg(long, value_parser = clap::value_parser!(u32).range(12..=500_000))]
+        detail: Option<u32>,
+        /// Simulated seconds in a second.
+        #[arg(long)]
+        speed: Option<f32>,
+        /// Initial window width in pixels.
+        #[arg(long, default_value_t = 1280)]
+        width: u32,
+        /// Initial window height in pixels.
+        #[arg(long, default_value_t = 720)]
+        height: u32,
+        #[command(flatten)]
+        headless: HeadlessArgs,
+    },
+}
+
 /// What liquids do in the studio.
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum LiquidScene {
@@ -1208,6 +1276,11 @@ enum Command {
     Bodies {
         #[command(subcommand)]
         command: BodyCommand,
+    },
+    /// Boats, flags, falling cards, wheels in sand and firelight: things that push each other.
+    Coupling {
+        #[command(subcommand)]
+        command: CouplingCommand,
     },
     /// Liquids: water, oil and honey in tanks, from taps and as drops.
     Liquids {
@@ -1814,6 +1887,38 @@ fn main() -> Result<()> {
                             cells,
                             speed,
                             ahead,
+                        },
+                        ..Setup::default()
+                    },
+                    width,
+                    height,
+                    force_fallback: cli.software,
+                },
+                &headless,
+            )
+        }
+        Command::Coupling { command } => {
+            let CouplingCommand::View {
+                scene,
+                detail,
+                speed,
+                width,
+                height,
+                headless,
+            } = command;
+            anyhow::ensure!(
+                speed.is_none_or(|v| v.is_finite() && v > 0.0),
+                "--speed must be above 0"
+            );
+            let scene = Some(scene.slug());
+            launch_studio(
+                StudioConfig {
+                    scene,
+                    setup: Setup {
+                        coupling: CouplingSetup {
+                            scene,
+                            detail,
+                            speed,
                         },
                         ..Setup::default()
                     },

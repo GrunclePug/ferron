@@ -14,7 +14,7 @@ use crate::studio::simulation::Scene;
 use crate::studio::view::View;
 
 /// Linear sRGB. In 3D it is what is left of white light behind some of the liquid.
-const WATER: [f32; 3] = [0.13, 0.5, 0.86];
+pub const WATER: [f32; 3] = [0.13, 0.5, 0.86];
 const OIL: [f32; 3] = [0.93, 0.62, 0.08];
 const HONEY: [f32; 3] = [0.92, 0.42, 0.03];
 
@@ -143,48 +143,10 @@ impl<D: Dim> Stage<D> {
             }),
             size: D::vec(|_| 0.01 * spacing),
         });
-        stage.frame(size);
+        for (middle, half, colour) in frame::<D>(size) {
+            stage.draw(Some(0), middle, half, colour);
+        }
         stage
-    }
-
-    /// The edges of a tank in 3D, and its walls in 2D.
-    fn frame(&mut self, size: D::Vec) {
-        let axes = D::AXES;
-        let long = (0..axes).map(|axis| size[axis]).fold(0.0, f32::max);
-        if axes == 2 {
-            let half = 0.006 * long;
-            let [w, h] = [size[0], size[1]];
-            let top = Vec3::new(w / 2.0, -half, 0.0);
-            self.draw(
-                Some(0),
-                top,
-                Vec3::new(w / 2.0 + 2.0 * half, half, 0.0),
-                WALL,
-            );
-            for x in [-half, w + half] {
-                let middle = Vec3::new(x, h / 2.0, 0.0);
-                self.draw(Some(0), middle, Vec3::new(half, h / 2.0, 0.0), WALL);
-            }
-            return;
-        }
-        let half = 0.0028 * long;
-        for axis in 0..3 {
-            let [u, v] = [(axis + 1) % 3, (axis + 2) % 3];
-            for corner in 0..4 {
-                let mut middle = Vec3::ZERO;
-                let mut arm = Vec3::splat(half);
-                middle[axis] = size[axis] / 2.0;
-                arm[axis] = size[axis] / 2.0 + 2.0 * half;
-                for (side, bit) in [(u, 1), (v, 2)] {
-                    middle[side] = if corner & bit == 0 {
-                        -half
-                    } else {
-                        size[side] + half
-                    };
-                }
-                self.draw(Some(0), middle, arm, FRAME);
-            }
-        }
     }
 
     fn draw(&mut self, solid: Option<usize>, position: Vec3, half: Vec3, colour: [f32; 3]) {
@@ -263,6 +225,72 @@ impl<D: Dim> Stage<D> {
     }
 }
 
+/// The edges of a tank in 3D, and its walls in 2D: the middle, half of the size and the colour of
+/// each. The tank starts at zero.
+pub fn frame<D: Dim>(size: D::Vec) -> impl Iterator<Item = (Vec3, Vec3, [f32; 3])> {
+    let axes = D::AXES;
+    let long = (0..axes).map(|axis| size[axis]).fold(0.0, f32::max);
+    let mut parts = vec![];
+    if axes == 2 {
+        let half = 0.006 * long;
+        let [w, h] = [size[0], size[1]];
+        let floor = Vec3::new(w / 2.0, -half, 0.0);
+        parts.push((floor, Vec3::new(w / 2.0 + 2.0 * half, half, 0.0), WALL));
+        for x in [-half, w + half] {
+            let middle = Vec3::new(x, h / 2.0, 0.0);
+            parts.push((middle, Vec3::new(half, h / 2.0, 0.0), WALL));
+        }
+        return parts.into_iter();
+    }
+    let half = 0.0028 * long;
+    for axis in 0..3 {
+        let [u, v] = [(axis + 1) % 3, (axis + 2) % 3];
+        for corner in 0..4 {
+            let mut middle = Vec3::ZERO;
+            let mut arm = Vec3::splat(half);
+            middle[axis] = size[axis] / 2.0;
+            arm[axis] = size[axis] / 2.0 + 2.0 * half;
+            for (side, bit) in [(u, 1), (v, 2)] {
+                middle[side] = if corner & bit == 0 {
+                    -half
+                } else {
+                    size[side] + half
+                };
+            }
+            parts.push((middle, arm, FRAME));
+        }
+    }
+    parts.into_iter()
+}
+
+/// A camera that shows a tank from `lower` to `upper`.
+pub fn view<D: Dim>(lower: Vec3, upper: Vec3) -> View {
+    let size = upper - lower;
+    if D::AXES == 2 {
+        let height = (size.y * 1.2).max(size.x * 0.8);
+        let middle = Vec2::new(lower.x + upper.x, lower.y + upper.y) / 2.0;
+        // The panel is on the right.
+        let camera = Camera::Flat {
+            centre: middle + Vec2::new(0.1 * height, 0.0),
+            height,
+        };
+        View::new(camera, size.y * 0.02..=size.x * 4.0)
+    } else {
+        let camera = Camera::Orbit {
+            target: Vec3::new(
+                (lower.x + upper.x) / 2.0,
+                lower.y + size.y * 0.4,
+                (lower.z + upper.z) / 2.0,
+            ),
+            distance: size.length() * 1.55,
+            azimuth: 0.5,
+            elevation: 0.32,
+            fov: 0.6,
+        };
+        View::new(camera, size.length() * 0.3..=size.length() * 8.0).above_floor()
+    }
+}
+
 impl<D: Dim> Preset<D> {
     /// Nothing but liquid that falls.
     const fn plain(count: u32, build: fn(&Choices) -> Stage<D>) -> Self {
@@ -295,9 +323,6 @@ impl<D: Dim> Preset<D> {
 pub trait Scenes: Dim {
     const SCENES: &'static [Scene];
     const PRESETS: &'static [Preset<Self>];
-
-    /// A camera that shows a tank from `lower` to `upper`.
-    fn view(lower: Vec3, upper: Vec3) -> View;
 }
 
 impl Scenes for D2 {
@@ -325,18 +350,6 @@ impl Scenes for D2 {
             .with_thickness(),
         Preset::plain(1_500, wetting).at_speed(0.03),
     ];
-
-    fn view(lower: Vec3, upper: Vec3) -> View {
-        let size = upper - lower;
-        let height = (size.y * 1.2).max(size.x * 0.8);
-        let middle = Vec2::new(lower.x + upper.x, lower.y + upper.y) / 2.0;
-        // The panel is on the right.
-        let camera = Camera::Flat {
-            centre: middle + Vec2::new(0.1 * height, 0.0),
-            height,
-        };
-        View::new(camera, size.y * 0.02..=size.x * 4.0)
-    }
 }
 
 impl Scenes for D3 {
@@ -364,22 +377,6 @@ impl Scenes for D3 {
             .with_thickness(),
         Preset::plain(30_000, meeting).at_speed(0.05),
     ];
-
-    fn view(lower: Vec3, upper: Vec3) -> View {
-        let size = upper - lower;
-        let camera = Camera::Orbit {
-            target: Vec3::new(
-                (lower.x + upper.x) / 2.0,
-                lower.y + size.y * 0.4,
-                (lower.z + upper.z) / 2.0,
-            ),
-            distance: size.length() * 1.55,
-            azimuth: 0.5,
-            elevation: 0.32,
-            fov: 0.6,
-        };
-        View::new(camera, size.length() * 0.3..=size.length() * 8.0).above_floor()
-    }
 }
 
 fn dam<D: Dim>(now: &Choices) -> Stage<D> {

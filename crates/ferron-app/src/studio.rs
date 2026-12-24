@@ -29,6 +29,7 @@ mod air;
 mod black_hole;
 mod bodies;
 mod clock;
+mod coupling;
 mod fields;
 mod gravity;
 mod headless;
@@ -49,6 +50,7 @@ mod widgets;
 pub use air::AirSetup;
 pub use black_hole::BlackHoleView;
 pub use bodies::{BodySetup, most_things};
+pub use coupling::CouplingSetup;
 pub use fields::FieldSetup;
 pub use gravity::GravitySetup;
 pub use headless::run_studio_headless;
@@ -62,6 +64,7 @@ pub use stars::{MAX_STARS, StarSetup, is_many};
 
 use air::Flows;
 use black_hole::BlackHole;
+use coupling::Joins;
 use fields::Fields;
 use gravity::Gravity;
 use light3d::Light3d;
@@ -91,6 +94,7 @@ fn simulations(setup: Setup, aspect: f64) -> Vec<Box<dyn Simulation>> {
     simulations.push(Box::new(Gravity::new(setup.gravity)));
     simulations.extend(stars::worlds(setup.stars));
     simulations.push(Box::new(Fields::new(setup.fields)));
+    simulations.push(Box::new(Joins::new(setup.coupling)));
     simulations
 }
 
@@ -111,6 +115,7 @@ pub struct Setup {
     pub gravity: GravitySetup,
     pub stars: StarSetup,
     pub fields: FieldSetup,
+    pub coupling: CouplingSetup,
 }
 
 impl Default for Setup {
@@ -130,6 +135,7 @@ impl Default for Setup {
             gravity: GravitySetup::default(),
             stars: StarSetup::default(),
             fields: FieldSetup::default(),
+            coupling: CouplingSetup::default(),
         }
     }
 }
