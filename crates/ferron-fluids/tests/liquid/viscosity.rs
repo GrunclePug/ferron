@@ -22,9 +22,11 @@ fn between_plates(gravity: f64, viscosity: f64, gap: f64, height: f64, time: f64
 }
 
 /// Pull a liquid along two plates, or along one with an open surface, and compare its speeds with
-/// the formula. The error is the root of the mean square, as a part of the highest speed. `step` is
-/// how far the liquid goes in one, in distances between particles.
-fn plates<D: Dim>(across: u32, open: bool, step: f64) -> f64 {
+/// the formula. The error is the root of the mean square, as a part of the highest speed. `weight` is
+/// the gravity across the plate that keeps an open surface flat. `step` is how far the liquid goes
+/// in one, in distances between particles.
+fn plates<D: Dim>(across: u32, weight: Option<f32>, step: f64) -> f64 {
+    let open = weight.is_some();
     let gap = 0.1_f32;
     let spacing = gap / across as f32;
     let viscosity = 0.002_f64;
@@ -43,10 +45,9 @@ fn plates<D: Dim>(across: u32, open: bool, step: f64) -> f64 {
     let mut settings = LiquidSettings::<D>::new(corner, layer(1.2 * gap), spacing, vec![liquid]);
     settings.wrap = D::per_axis(|axis| axis != 1);
     settings.time_step = (step * f64::from(spacing) / speed) as f32;
-    // Enough weight to keep an open surface flat.
     settings.gravity = D::vec(|axis| match axis {
         0 => gravity as f32,
-        1 if open => -1.0,
+        1 => -weight.unwrap_or(0.0),
         _ => 0.0,
     });
     let mut fill = Fill::<D>::default();
@@ -72,7 +73,7 @@ fn plates<D: Dim>(across: u32, open: bool, step: f64) -> f64 {
     println!(
         "{}D, {across} particles across, {}, {} viscosity: off by {:.1}%",
         D::AXES,
-        if open { "open" } else { "two plates" },
+        weight.map_or("two plates".into(), |g| format!("open, held by {g} m/s^2")),
         if thick { "implicit" } else { "explicit" },
         100.0 * error
     );
@@ -82,10 +83,10 @@ fn plates<D: Dim>(across: u32, open: bool, step: f64) -> f64 {
 #[test]
 fn liquid_between_plates_flows_like_the_formula() {
     for (across, step) in [(10, 0.01), (10, 0.2), (20, 0.2)] {
-        let error = plates::<D2>(across, false, step);
+        let error = plates::<D2>(across, None, step);
         assert!(error < 0.05, "{across}, {step}: {error}");
     }
-    let error = plates::<D3>(10, false, 0.2);
+    let error = plates::<D3>(10, None, 0.2);
     assert!(error < 0.07, "3D: {error}");
 }
 
@@ -93,19 +94,21 @@ fn liquid_between_plates_flows_like_the_formula() {
 #[ignore = "makes a table for docs/design.md"]
 fn table_of_plates() {
     for across in [10, 20, 40] {
-        plates::<D2>(across, false, 0.2);
-        plates::<D2>(across, true, 0.05);
+        plates::<D2>(across, None, 0.2);
+        for weight in [0.25, 1.0, 4.0] {
+            plates::<D2>(across, Some(weight), 0.05);
+        }
     }
     for across in [10, 20] {
-        plates::<D3>(across, false, 0.2);
+        plates::<D3>(across, None, 0.2);
     }
 }
 
 #[test]
 fn liquid_runs_down_a_slope_like_the_formula() {
     // A wave on the surface must not get far in a step.
-    let error = plates::<D2>(10, true, 0.05);
-    assert!(error < 0.1, "{error}");
+    let error = plates::<D2>(10, Some(0.25), 0.05);
+    assert!(error < 0.05, "{error}");
 }
 
 /// Eddies that turn against each other in a space that wraps around, for which there is an exact
@@ -176,6 +179,8 @@ fn table_of_eddies() {
         (48, 0.5),
         (96, 1.0),
         (96, 0.5),
+        (48, 2.0),
+        (96, 2.0),
     ] {
         eddies(across, step);
     }

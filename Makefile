@@ -1,6 +1,6 @@
 include config.mk
 
-.PHONY: all tools build run test fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench render golden golden-ci
+.PHONY: all tools build run test fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench render golden golden-ci
 
 all: build
 
@@ -51,7 +51,7 @@ golden-ci:
 	done
 
 # Run every benchmark on the active Vulkan adapter, or on lavapipe with ARGS=--software.
-bench: blackhole-bench photons-bench grid-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench
+bench: blackhole-bench photons-bench grid-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench
 
 # Run the headless black hole benchmark gate.
 blackhole-bench: sweep
@@ -89,6 +89,10 @@ air-bench: sweep
 # The same for smoke. Its parts: swirls speed pressure.
 smoke-bench: sweep
 	$(CARGO) run --release -p ferron-fluids --example bench_smoke -- $(ARGS)
+
+# Measure steps of liquids, and how still water stands with each way to find the pressure.
+liquids-bench: sweep
+	$(CARGO) run --release -p ferron-fluids --example liquids -- $(ARGS)
 
 # Render a headless Kerr black hole PNG.
 render: sweep
