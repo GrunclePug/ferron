@@ -91,7 +91,7 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * **ferron-core**: 2D and 3D types, and random numbers from a seed or for any step and particle.
 * **ferron-gpu**: The GPU device that the simulations share, timing, reading results back, random numbers, prefix sums, and sorting.
 * **ferron-view**: AgX tone mapping, light spectra to colours, drawing particles, solid shapes, fields, volumes, water, flows, liquids, matter made of grains, smoke and fire, and writing images.
-* **ferron-grid**: Finds which particles are near each other in 2D and 3D, the base for the particle simulations.
+* **ferron-grid**: Finds which particles are near each other in 2D and 3D, the base for the particle simulations, and turns particles into a smooth surface.
 * **ferron-particles**: Particle life, where species attract, repel and chase each other, flocks, the Vicsek model, Particle Lenia, and springs for jelly, cloth and ropes.
 * **ferron-bodies**: Rigid and soft bodies, joints and contacts. Uses Rapier, and Nexus for tens of thousands of rigid bodies on the GPU. Adds free spin that keeps its energy, and the energy and momentum of a whole world.
 * **ferron-gravity**: Orbits of a few bodies to the limit of `f64`, with general relativity if you like, and gravity between millions of stars on the GPU. Has the solar system on 1 January 2000, eight orbits of three bodies that repeat, star clusters, galaxies and a young universe to start with.
@@ -99,7 +99,7 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * **ferron-materials**: Sand, snow, mud, jelly that can break, and water, made of grains that push each other through a grid, with solid things that can move and feel the push.
 * **ferron-fields**: Heat, sound, water waves, and light and radio waves on grids, in 2D and 3D on the GPU.
 * **ferron-blackhole**: Backward-traced 3D rotating Kerr black hole renderer verified against an independent Boyer-Lindquist CPU `f64` oracle.
-* **ferron-photons**: Real-time forward-in-time spectral (`380..780 nm`) photon engine for optical sandboxes with many light sources, continuous GRIN eikonal fields, and curved equatorial Ingoing Kerr-Schild spacetime. In 3D, a camera sees glass, gems, metals, water, haze, smoke, drops and a mass that bends light, with paths of light from both ends.
+* **ferron-photons**: Real-time forward-in-time spectral (`380..780 nm`) photon engine for optical sandboxes with many light sources, continuous GRIN eikonal fields, and curved equatorial Ingoing Kerr-Schild spacetime. In 3D, a camera sees glass, gems, metals, water, haze, smoke, drops, surfaces on a grid and a mass that bends light, with paths of light from both ends.
 * **ferron-denoise**: Ray reconstruction: clear pictures in real time from one path of light for each pixel, up to three times as large on each side, with Intel's open network and shaders that run on any graphics card.
 * **ferron-space**: The solar system at its true scale, moved by `ferron-gravity`, with planet pictures, and drawn by `ferron-photons`. In 3D, where everything is on a date from 1900 to 2099, its eclipses, and pictures from anywhere.
 * **ferron-coupling**: Bodies that liquids, air and sand push around and that push back, cloth in the wind, and hot smoke that gives off light. A program can take any one of these pairings alone.
@@ -118,7 +118,7 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * **High-FPS stochastic strided spectral splatting**: Accumulates strictly non-negative fixed-point CIE 1931 XYZ with unbiased strided arc-length splatting, smooth temporal EMA for animated orbits, and automatic idle convergence.
 * **Independent verification**: Tests GPU black hole outputs against a CPU `f64` Boyer-Lindquist DOPRI5 oracle, alongside unit tests for NASA radii/Kepler's Third Law/eclipse geometry, Fresnel/prism refraction, Planck/Rayleigh physics, GRIN lensing, and headless `lavapipe` determinism.
 * **Light in 3D with real glass**: Bright patterns behind lenses, gems and waves, spectra, rainbows and beams in haze gather while you watch and come closer to the right picture the longer you wait. The bright patterns and beams have [much less noise](docs/benchmarks.md#light-in-3d) after the same time than with plain path tracing, which gives the same light in every test.
-* **Ray reconstruction**: Light in 3D, smoke and campfires stay clear while things move. A neural network cleans each picture with the help of those before, and enlarges it. An RTX 4080 makes a picture of 1920x1080 clear in 11 ms, and one path of light for each pixel then comes [closer to the right picture](docs/benchmarks.md#ray-reconstruction) than 32 without it. At rest, the exact picture slowly takes over.
+* **Ray reconstruction**: Light in 3D, water, sand, jelly, smoke and campfires stay clear while things move. A neural network cleans each picture with the help of those before, and enlarges it. An RTX 4080 makes a picture of 1920x1080 clear in 11 ms, and one path of light for each pixel then comes [closer to the right picture](docs/benchmarks.md#ray-reconstruction) than 32 without it. At rest, the exact picture slowly takes over.
 * **A sandbox of light in 3D**: Take things, move, turn, raise and scale them, add new ones, and change their glass, metal, haze or lamp, next to [formulas and what the scene shows](docs/design.md#light-in-3d-ferron-photons).
 * **The solar system in 3D on real dates**: Fly from the whole system down to the ground at true scale, with phases, eclipses, ring shadows, the red Moon and the Earth's air. The Moon's shadow falls [within 7 km of where NASA has it](docs/design.md#the-solar-system-in-3d-ferron-space) while the Sun is high, and up to 12 km near sunrise and sunset.
 * **Eclipses from 1900 to 2099**: Go to the next or last one, or to any date, and see it from space or from any place on the ground. The greatest moments of all 44 from 2021 to 2030 are within 8 seconds of NASA's predictions.
@@ -286,6 +286,7 @@ ferron --software view --width 640 --height 400 --headless out/ --frames 4
 | `--headless` | unset | `view` / `photons view`: render the studio offscreen into this directory instead of opening a window |
 | `--frames` | `8` | With `--headless`: studio frames to step before capturing |
 | `--input` | unset | With `--headless`: script of keys and pointer actions to play back |
+| `--times` | off | With `--headless`, for air, liquids and materials: hurry as in a window, and print how long frames take |
 
 ### Configuration (Light in 3D)
 
@@ -466,7 +467,7 @@ Scenes with many stars run on the GPU. The panel has their number, how exact the
 
 ### Configuration (Liquids)
 
-`ferron liquids view` also takes `--headless`, `--frames` and `--input` from the first table. The other flags are for the scene it opens with. What the right mouse button does, gravity, and how strong a pump or a wave machine is are in the controls panel. If a step takes too long, time slows down.
+`ferron liquids view` also takes `--headless`, `--frames` and `--input` from the first table. The other flags are for the scene it opens with. What the right mouse button does, gravity, how strong a pump or a wave machine is, and whether to follow light are in the controls panel. If a step takes too long, time slows down.
 
 | Flag | Default | Description |
 | --- | --- | --- |
@@ -474,6 +475,8 @@ Scenes with many stars run on the GPU. The panel has their number, how exact the
 | `--count` | see below | How many particles the liquid is made of, `500` to `1000000`. More of them also need more steps |
 | `--seed` | `1` | Every number makes the liquid splash in another way |
 | `--viscosity` | that of the liquid | How thick the first liquid is, in pascal seconds: `0.001` for water, `10` for honey |
+| `--quick` | off | Draws liquids in 3D the quick way, without following light through them |
+| `--raw` | off | Shows followed light without ray reconstruction |
 
 | Scenes | What it shows | Count |
 | --- | --- | --- |
@@ -490,7 +493,7 @@ Scenes with many stars run on the GPU. The panel has their number, how exact the
 
 ### Configuration (Materials)
 
-`ferron materials view` also takes `--headless`, `--frames` and `--input` from the first table. The other flags are for the scene it opens with. How stiff, rough or thick a material is can be changed in the controls panel.
+`ferron materials view` also takes `--headless`, `--frames` and `--input` from the first table. The other flags are for the scene it opens with. How stiff, rough or thick a material is, and whether to follow light, can be changed in the controls panel.
 
 | Flag | Default | Description |
 | --- | --- | --- |
@@ -498,6 +501,8 @@ Scenes with many stars run on the GPU. The panel has their number, how exact the
 | `--count` | see below | About how many grains there are, `500` to `1000000`. More of them show smaller things and need shorter steps, so with too many, matter moves in slow motion |
 | `--seed` | `1` | Chooses how irregular the grains are at the start |
 | `--speed` | `1` | Simulated seconds in a second. The controls panel goes from `0.05` to `2` |
+| `--quick` | off | Draws matter in 3D the quick way, without following light through it |
+| `--raw` | off | Shows followed light without ray reconstruction |
 
 | Scene | What it shows | Count in 2D | Count in 3D |
 | --- | --- | --- | --- |
@@ -770,7 +775,7 @@ make fmt
 make fmt-check
 make ci
 make build
-make bench      # every benchmark: blackhole-bench, photons-bench, grid-bench, particles-bench, bodies-bench, gravity-bench, fields-bench, air-bench, smoke-bench, liquids-bench, materials-bench, light-bench, denoise-bench, space-bench and coupling-bench
+make bench      # every benchmark: blackhole-bench, photons-bench, grid-bench, surface-bench, particles-bench, bodies-bench, gravity-bench, fields-bench, air-bench, smoke-bench, liquids-bench, materials-bench, light-bench, denoise-bench, space-bench and coupling-bench
 make denoise-compare # how close clear pictures come to the right ones, which takes a quarter of an hour the first time
 make render
 make golden     # rewrite the reference images and studio states after an intended change, or some with ONLY=gravity

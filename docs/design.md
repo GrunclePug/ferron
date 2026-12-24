@@ -159,7 +159,8 @@ The module `surface` turns the particles of a liquid, or grains of sand, snow or
 * **Walls and solids** count as unknown instead of empty. Particles stay half a spacing away from them, and light would show that gap as a film of air. First the narrow field finds how full the known part around a node is. Then matter goes on into the solid wherever the narrow field says that it is wet, and the wide field sees the result. So matter that isn't close to a solid isn't drawn to it, and a dry solid stays dry. In the end the matter reaches half a node distance into what it touches.
 * **Only what is close to the surface is worked out.** Bricks of 64 nodes that are full or empty, like all around them, just get the largest distance with the right sign. That saves most of the work in a tank.
 * **The same bytes in every run.** Particles add whole numbers, and a ball keeps the smallest whole number.
-* **Colours and velocities** at the nodes next to the surface are the mean of the particles within about 2 spacings, on request.
+* **Colours and velocities** at the nodes next to the surface are the mean of the particles within about 2 spacings, on request. With `inside`, all nodes in the matter get colours, for something that light goes through.
+* **Calmer for grains.** Sand, snow and jelly don't lie as evenly as water, and look bumpy with the widths of a liquid. `calm` makes both widths larger, up to twice. It costs small things: sharp edges get rounder.
 
 **How it was chosen.** `make surface-bench` compares nine ways on liquids whose surface is known: a pool, waves, sheets of one to three layers, balls, drops and a jet. The particles are where `ferron-fluids` leaves them, and the nodes 0.5, 0.7 and 1 spacing apart ([benchmarks](benchmarks.md#surfaces-from-particles)).
 
@@ -345,7 +346,7 @@ JZ-FMM is a program for Python and CUDA, so we didn't run it here. Stochastic Ba
 * **Taps, drains and a hand** let liquid in and out and push it around.
 * **How long a step may be.** `LiquidSettings::good_time_step` allows 0.4 of the distance between particles at the highest speed, or half of what the fastest ripple allows [109] if that is shorter. One and a half times the first is as good for waves and splashes, and the studio uses it. Twice as much makes deep closed tanks boil.
 * **Memory.** Particles are sorted by grid cell in every step, and all passes read the same lists of neighbours, laid out in blocks of 32 particles. Positions in 16 bits relative to the cell [1] haven't been tried. *Candidate.*
-* **The picture.** `ferron-view` draws the particles as one surface: it smooths their depth on the screen [110], and bends and colours the light from behind.
+* **The picture.** In 3D, light is [really followed](#ray-reconstruction-ferron-denoise) through the liquids. The quick way is that of `ferron-view`, which draws the particles as one surface: it smooths their depth on the screen [110], and bends and colours the light from behind.
 
 **Against position-based fluids.** Implicit Position-Based Fluids [12] move each particle to where the density is right, over and over, and the velocity follows from where it ends up. We built them too, as `Pressure::PositionBased`. This is a column of water, 16 particles wide, that falls apart as in an experiment from 1952 [16, 111], and a tank of 18,000 particles in 3D after a second at rest:
 
@@ -531,7 +532,7 @@ How far a column runs isn't a sharp test. It depends on the kind of sand [129] a
 * **The angle of a heap.** The friction is that of the law in three dimensions. A slope of such sand holds up to the angle whose tangent is the sine of the friction: 28.6° for 33°.
 * **Shorter steps help little.** Most of the error comes from the size of the cells, and each step takes a little out of small waves on its way through the grid.
 
-**How the studio draws it.** In 3D, grains are drawn as balls into a picture of depths, which is smoothed and then lit like one surface [127, 110]. We wrote our own smoothing. Water gets its colour from how much of it is behind a pixel. In 2D every grain is a soft dot, and what is dense enough gets an outline.
+**How the studio draws it.** In 3D, light is [really followed](#ray-reconstruction-ferron-denoise) through what the grains make up: sand, snow and mud are painted, jelly is stained glass, and water is water. The quick way draws grains as balls into a picture of depths, which is smoothed and then lit like one surface [127, 110]. We wrote our own smoothing. Water gets its colour from how much of it is behind a pixel. In 2D every grain is a soft dot, and what is dense enough gets an outline.
 
 ### Fields (`ferron-fields`)
 
@@ -639,7 +640,7 @@ At its real scale the flat solar system moves by `ferron-gravity`, with relativi
 
 ### Light in 3D (`ferron-photons`)
 
-`volume::Tracer` follows light through a scene and gathers it on the film of a camera, pass by pass. The longer it runs, the closer the film comes to the right picture. Lamps, a sun and a sky send the light. It meets glass, water and gems, mirrors, polished and dull metals, matte surfaces, haze, drops of water, and smoke and glowing gas on a grid, and a mass can bend the space in between.
+`volume::Tracer` follows light through a scene and gathers it on the film of a camera, pass by pass. The longer it runs, the closer the film comes to the right picture. Lamps, a sun and a sky send the light. It meets glass, water and gems, mirrors, polished and dull metals, matte surfaces, haze, drops of water, smoke and glowing gas on a grid, and surfaces on a grid, and a mass can bend the space in between.
 
 **The plain method** is path tracing: follow light backwards from the eye, and aim at a lamp from each place where it stops. It is right on average, whatever the scene, so it is the reference for the other one. It is bad at what this crate is about, bright patterns behind glass, because nobody can aim at a lamp through a lens.
 
@@ -660,6 +661,9 @@ What we do differently from the papers:
 * **Colours.** All paths of a pass carry the same four wavelengths [141], and passes go through the spectrum evenly. Where glass spreads colours, a path goes on with one of the four. We don't leave that to chance: neighbouring pixels and passes take turns. That cut the noise at the glass balls by 23% and in the pool by 13% at the same number of passes.
 * **Fewer specks.** When a path from the eye comes to a bright spot by chance, it meets thousands of paths there at once, which the usual weights take for as many independent finds. Grittmann et al. [142] compute how much less they should count. We multiply their weight by one small number wherever the path from the eye has turned before. That is allowed, because the weights of all ways still add up to one.
 * **Shapes** are formulas, not triangles: balls, blocks and gems cut by planes, outlines turned around an axis, sheets, discs, a ball of tiles, and water with waves. A ray jumps along the waves by their slope and curvature.
+* **Surfaces on a grid.** `Shape::Level` is a surface that a caller describes with numbers on the nodes of a grid, such as those of [`ferron-grid`](#surfaces-from-particles-ferron-grid). Rays skip blocks of 8 cells along each side that the surface doesn't touch [186]. In a cell, the numbers along a ray follow a cubic curve, whose first zero is found exactly but for rounding [187]. Surfaces that go right through nodes aren't lost. The colours can be on the same grid, for something matte (`Matter::Painted`) or for something clear that colours the light on its way (`Matter::Stained`).
+* **Normals on a grid** come from differences over two cells [188]. They are smoother than the surface itself, which has a bend at each side of a cell. Rarely, light that turns by such a normal goes to the wrong side of the surface and never gets away from there. Other renderers bend the normal by as much as it takes [189]. Ours takes the normal of the surface itself in that place. Bumpy drops of water lost up to 1% of the light before.
+* **Only what a scene needs.** Shaders are compiled for what a scene has on grids: nothing, surfaces, or stained matter as well. A graphics card takes longer with code that it never runs: colours inside of glass made light in a pool without any take 1.5 times as long.
 * **Glowing gas.** Paths aim at flames, too, by how bright each part of them is. The method and its limits are in [Coupling](#coupling-ferron-coupling).
 * **For denoisers.** `volume::Guides` draws what a denoiser or an upscaler wants to know besides the light of a single pass: the colours, normal, roughness and depth of the first surface that isn't smooth, seen through glass and in mirrors, and how it moved on the picture since the frame before. It is a pass of its own, so it costs nothing until a program calls it. `volume::LiveFilm` makes the light that goes with them, for [ray reconstruction](#ray-reconstruction-ferron-denoise).
 * **Short pieces.** The first version blocked the graphics card for seconds and made its driver stop the program. A path could bounce back and forth forever at the joint of two pieces of the wine glass. Now every loop in a shader has a hard limit, and `volume::Pacer` cuts a pass into pieces, measures them, and keeps each one near a set time. A pass gives the same bytes however it is cut.
@@ -670,7 +674,7 @@ The physics:
 * **Haze** scatters light by the formula of Henyey and Greenstein. Places in it are chosen by how close they are to the lamp [146]. A cloud of drops scatters by geometric optics through a ball of water, which gives both rainbows and the dark band between them.
 * **Gas on a grid** (`Matter::Gas`) is a block whose cells the caller owns: a buffer with one `vec4<f32>` for each cell, with the smoke in `x` and the heat in `y`, as a multiple of 293 K above that of the air. `ferron-photons` knows nothing of the crate that fills it. Smoke absorbs, scatters and glows by Planck's law. Rays go from cell to cell exactly, without steps, so it needs no estimate that could be biased, and it works with paths from both ends.
 * **A mass** bends light as in the metric of Schwarzschild, written as a medium whose index rises towards the mass, with steps that adapt. Nothing is straight then, so only the plain method without aiming is used, and lamps have to be large.
-* **Colours of surfaces** become spectra by the method of Jakob and Hanika [147].
+* **Colours of surfaces** become spectra by the method of Jakob and Hanika [147]. Colours on a grid are mixed between nodes, and that method doesn't mix, so theirs are sums of three spectra [190].
 
 Results. `make test` checks all of them on lavapipe:
 
@@ -687,6 +691,13 @@ Results. `make test` checks all of them on lavapipe:
 | All ways to join paths against the plain one, in a room with everything in it | total light within 0.1%, and no part of the picture further off than chance explains |
 | How the error falls with the number of passes | to the power -0.509 for the plain method and -0.491 for ours. Chance alone gives -0.5 |
 | Motion and depth for denoisers, of things that move and turn under a moving camera, and in a flat mirror | within 0.00002 pixels and 0.000002 m of exact rays |
+| Where 37,689 rays meet a rough surface on a grid, against a slow version in `f64` | all meet it, within 0.000003 m, with normals within 0.0008 |
+| A ball on a grid against one from its formula, of glass, matte, and as a rough mirror | as bright within 0.4%, and no further apart in its parts than two films with other random numbers |
+| Motion for denoisers of matter that flows on a grid, in 10,506 pixels | within 0.0013 pixels |
+| Bumpy things on a grid that absorb nothing, under an even sky | clear drops give back 99.8% of the light, a large clear one 99.5% to 100.1%, and a painted one all of it |
+| A surface that goes right through the nodes of its grid | the same light as beside them within 0.1% |
+| Paint on a grid, for five colours | within 0.003 of what white light shows on such a colour |
+| Stained glass on a grid | within 0.02 of tinted glass as deep as its colours are meant for, and within 0.03 at three times that |
 | Light through gas on a grid, for three amounts | 0.86936, 0.49658 and 0.12246, and by the law of Beer and Lambert 0.86936, 0.49659 and 0.12246 |
 
 In the [benchmark](benchmarks.md#light-in-3d), ours beats the plain method at equal time where light goes through glass or from mirrors to walls, except in the diamond. There, and where a simple lamp shines on simple things, it loses a little. Joining by lines is the part that gains least: without it, the pictures are about as good.
@@ -698,6 +709,7 @@ What it can't do or gets wrong:
 * A scene has at most 48 things, 32 of them clear, and 16 lamps. All rays try all things, which is fast for these numbers and slow for thousands. That is the place for a tree of boxes, or for ray tracing hardware.
 * Space near a mass must be clear, without haze.
 * Sapphire has no double refraction, and the stars in the background are made up.
+* Stained glass is worked out in red, green and blue, not wavelength by wavelength, because nobody knows the spectrum of three numbers in a deep layer.
 
 ### Ray reconstruction (`ferron-denoise`)
 
@@ -723,9 +735,14 @@ What else we considered:
 * **Colours spread only at flat glass.** A path that glass spreads goes on with one wavelength, and then meets only the paths from lamps that have the same one, a quarter of them. In prisms and gems, that is the point. In water, balls and lenses it cost the pattern on the floor of a pool, so there all colours bend like yellow-green light, at 555 nm. The film still has the colours.
 * **Spots as large as a pixel.** Where a path from the eye and paths from the lamps meet within a radius, one path from a lamp lights a whole disc of pixels. Noise in such discs looks like a thing to the network, and it kept them. In a live picture, paths meet in a spot as large as a pixel, somewhere else within the radius for each pixel. On average that is the same light, but it brought the error at the glass balls from 4.6 to 2.6 of 255, and light through the diamond took a third less time.
 
+* **Flames that don't flicker.** The four wavelengths of a picture also have to give flames their colour. We used to fit them for one temperature, and all others went back and forth between red and yellow, with a brightness that was off by up to 31% at 1,100 K. Now they are fitted for 1,400 and 2,400 K at once, and from 1,100 to 2,400 K it is off by at most 6%.
+* **Smoke has a colour, too.** What is behind smoke is nothing to go by where the smoke hides it: the horizon and the edge of a ball showed through thick smoke as thin lines. So smoke and haze count as a matte surface as much as they cover what is behind them, and where they stop more than half of the light, the place is in them. That also made moving smoke flicker a fifth less. We tried to tell the network how the smoke moves as well. Its pictures looked a little sharper, but were no closer to the right ones and flickered as much, so we left it out.
+
 **In the studio**, light takes about 8 ms of a frame and the network 12, on any card: both sizes follow from how long the last pictures took. While things move, light is followed for a part of the pixels, and the network makes up for the rest. At rest, after 16 pictures at full size nothing more is gained. From then on, the film goes on under the clear picture and slowly takes over, at half after 512 passes, because it is the one that ends up exactly right. The network gets ready on a thread of its own while the film shows something.
 
 Tabs with a simulation share one helper for this, `studio/follow.rs`. A tab hands it a scene, the buffers that light goes through, where the camera is, and whether something has moved. There, light gets 3.5 ms and the network 5.5 while things move, so that about half of a frame is left for the simulation at 60 pictures per second. Smoke and flames are soft, so the smaller pictures hardly show.
+
+Liquids and materials in 3D share a second one, `studio/lit.rs`, which turns their particles into [surfaces](#surfaces-from-particles-ferron-grid) and puts them on a floor in the Sun. Clear matter has the Sun behind it, so that it shines, and all other matter has it in front. The surfaces take about 1 ms of a frame, with two nodes for each distance between particles. Particles know how fast they move, so the network gets exact motion for all matter. At 1920x1080 on an RTX 4080 most of these scenes take 20 to 30 ms for a picture, about half of it for the simulation ([benchmarks](benchmarks.md#ray-reconstruction)). Each of them can still be drawn the quick way, which is also the only way to see single particles and colours for the speed. Pictures in 2D are diagrams that show what is inside, so they don't have any light to follow.
 
 Results. `make test` checks all but the last on lavapipe:
 
@@ -743,6 +760,7 @@ What it can't do or gets wrong:
 * Curved mirrors, lenses and waves don't tell it how the picture in them moves, only roughly. There it relies on what the last picture and this one have in common.
 * A mass bends light so much that this gets worse than the noise, and the noise there is small. The studio shows those scenes without it.
 * Inside gems, colours are blotchier than they should be while things move.
+* Deep red looks orange while things move. Four wavelengths can't show it. A red of 0.78, 0.03 and 0.02 comes out with 0.03 less red and 0.02 more green. Red jelly is therefore paler than it could be. At rest, the film has the right colour.
 * Light in fog keeps its discs, because looking elsewhere in fog doubled the time and gained nothing.
 
 ### The solar system in 3D (`ferron-space`)
@@ -896,7 +914,7 @@ Each stage is finished, tested, benchmarked and usable in the studio before the 
 7. **Light.** Photons and the solar system in 3D.
 8. **Fields.** Heat, sound, water waves, electromagnetism.
 9. **Coupling.** A boat that floats, wind on cloth, hot gas that glows. Momentum and energy are checked across each join, as well as inside each side.
-10. **Ray reconstruction.** Clean pictures from a few paths of light for each pixel. Done for light in 3D, smoke and fire. Next, liquids and matter get views that follow light, too.
+10. **Ray reconstruction.** Clean pictures from a few paths of light for each pixel. Done for light in 3D, smoke, fire, liquids and matter.
 
 ### Foundation
 
@@ -1096,3 +1114,8 @@ Each stage is finished, tested, benchmarked and usable in the studio before the 
 183. Löschner, Böttcher, Jeske and Bender 2023, [Weighted Laplacian smoothing for surface reconstruction of particle-based fluids](https://animation.rwth-aachen.de/media/papers/83/2023-VMV-SurfaceSmoothing.pdf), Vision, Modeling, and Visualization.
 184. Bhattacharya, Gao and Bargteil 2015, A level-set method for skinning animated particle data, IEEE Transactions on Visualization and Computer Graphics 21(3), 315.
 185. Taubin 1995, A signal processing approach to fair surface design, Proceedings of SIGGRAPH, 351.
+186. Parker, Shirley, Livnat, Hansen and Sloan 1998, Interactive ray tracing for isosurface rendering, IEEE Visualization, 233.
+187. Marmitt, Kleer, Wald, Friedrich and Slusallek 2004, [Fast and accurate ray-voxel intersection techniques for iso-surface ray tracing](https://www.sci.utah.edu/~wald/Publications/2004/iso/IsoIsec_VMV2004.pdf), Vision, Modeling, and Visualization, 429.
+188. Levoy 1988, Display of surfaces from volume data, IEEE Computer Graphics and Applications 8(3), 29.
+189. Keller et al. 2017, [The Iray light transport simulation and rendering system](https://arxiv.org/abs/1705.01263).
+190. Mallett and Yuksel 2019, [Spectral primary decomposition for rendering with sRGB reflectance](https://diglib.eg.org/items/bbffa865-e99c-4c1f-bd33-70102dc8af78/full), Eurographics Symposium on Rendering.

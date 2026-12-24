@@ -897,6 +897,17 @@ The last column is what `Guides` take at 1920x1080 for the colours, normals, dep
 
 On lavapipe (Mesa 26.3.2, Ryzen 9 5950X), a pass of `balls` with everything takes 20 ms.
 
+**Surfaces on a grid** ([method](design.md#light-in-3d-ferron-photons)). A pass over a small pool whose water is a formula, or numbers on the nodes of a grid that say the same. It is seen from above at 960x540, with one path from the lamps for each pixel. `make light-bench ARGS=levels`, 24 December 2026, version 0.24.0, on the same card. A pass takes up to 15% longer or shorter from run to run:
+
+| Nodes | A pass (ms) | With new numbers for each (ms) |
+| --- | --- | --- |
+| Formula | 18.2 | 18.9 |
+| 65 x 20 x 65 | 27.4 | 30.3 |
+| 129 x 39 x 129 | 34.6 | 31.0 |
+| 257 x 76 x 257 | 35.4 | 36.0 |
+
+All four are equally bright within 0.1%. Four times as many nodes along each side cost about a quarter more.
+
 ## Ray reconstruction
 
 How long `ferron-denoise` takes to make [a noisy picture clear](design.md#ray-reconstruction-ferron-denoise) and to enlarge it. `make denoise-bench`, 24 December 2026, version 0.23.0, on an NVIDIA GeForce RTX 4080, driver 620.85.02:
@@ -954,6 +965,29 @@ The same with everything at rest, on the left after some live pictures of the wh
 | `ring` | 6.3 | 5.8 | 6.0 | 4.7 | 3.9 | 3.2 | 2.7 | 2.2 |
 
 More than 16 pictures gain nothing, while the film goes on getting better and passes them after 250 to 1,000 passes. That is why the studio stops after 16 and lets the film take over.
+
+**In the studio**, with a simulation. How long a whole frame of 1920x1080 takes in scenes that start with followed light, and drawn the quick way. All settings are the defaults, with 30,000 to 200,000 particles, or 1.3 million cells for smoke and fire. `ferron liquids view --scene dam-3d --width 1920 --height 1080 --frames 240 --headless DIR --times`, and the same for the others with `materials` or `air`, 200 frames, and `--quick`. 24 December 2026, version 0.24.0, on the same card. Each number is the median of the last half of the frames, in milliseconds. In brackets is what 95 in 100 stay below:
+
+| Scene | Followed light | Quick |
+| --- | --- | --- |
+| `dam-3d` | 22 (24) | 14 (15) |
+| `drop-3d` | 20 (22) | 12 (12) |
+| `fountain-3d` | 24 (26) | 14 (15) |
+| `honey-3d` | 37 (48) | 23 (27) |
+| `oil-3d` | 29 (33) | 14 (16) |
+| `waves-3d` | 20 (22) | 10 (11) |
+| `column-3d` | 25 (33) | 15 (17) |
+| `hourglass-3d` | 25 (29) | 14 (16) |
+| `snowball-3d` | 28 (31) | 17 (18) |
+| `roller-3d` | 28 (34) | 20 (21) |
+| `sandpit-3d` | 24 (29) | 12 (13) |
+| `mud-3d` | 29 (38) | 18 (20) |
+| `stretch-3d` | 21 (24) | 11 (12) |
+| `bucket-3d` | 31 (33) | 13 (15) |
+| `smoke-3d` | 42 (46) | 34 (43) |
+| `campfire` | 67 (76) | 60 (64) |
+
+A frame here stands for a sixtieth of a second, however long it takes. In a window, time slows down when the frames get too long. Nearly all of the quick way is the simulation. Followed light adds 7 to 18 ms to it: finding the surfaces, the light, and making it clear.
 
 ## Space in 3D
 
