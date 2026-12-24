@@ -107,12 +107,11 @@ fn follow(pixel: vec2<u32>, first: ptr<function, u32>) -> Light {
     return total;
 }
 
-// The picture in tiles of 8 by 8 pixels, row by row.
+// The picture in tiles of 8 by 8 pixels.
 @compute @workgroup_size(64)
 fn reference(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index) index: u32) {
-    let tile = settings.first + group.x;
-    let tiles = (settings.width + 7u) / 8u;
-    let at = vec2(tile % tiles, tile / tiles) * 8u + vec2(index % 8u, index / 8u);
+    let tile = nth_tile(settings.first + group.x);
+    let at = tile * 8u + vec2(index % 8u, index / 8u);
     if at.x >= settings.width || at.y >= settings.height {
         return;
     }

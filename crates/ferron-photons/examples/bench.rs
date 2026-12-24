@@ -17,15 +17,16 @@ const PIXELS: usize = (WIDTH * HEIGHT) as usize;
 type Failed = Box<dyn std::error::Error>;
 type Film = Vec<[f32; 3]>;
 
-/// Gather light until `enough` says so, from the passes and the milliseconds so far.
+/// Gather light with some passes. Returns the milliseconds of a pass too: of the fastest quarter,
+/// because other programs use the graphics card as well.
 fn gather(
     gpu: &GpuContext,
     id: PresetId,
     method: Method,
     seed: u32,
     soft: bool,
-    enough: impl Fn(u32, f64) -> bool,
-) -> Result<(Film, u32, f64), Failed> {
+    passes: u32,
+) -> Result<(Film, f64), Failed> {
     let mut preset = id.build();
     if soft {
         soften(&mut preset.scene);
@@ -39,12 +40,15 @@ fn gather(
         radius: preset.radius,
         seed,
     });
-    let mut pacer = Pacer::new(gpu, 10.0);
-    let mut total = 0.0;
-    while !enough(tracer.passes(), total) {
-        total += pacer.pass(gpu, &mut tracer)?;
+    let mut pacer = Pacer::new(gpu, 6.0);
+    let mut times = Vec::new();
+    for _ in 0..passes {
+        times.push(pacer.pass(gpu, &mut tracer)?);
     }
-    Ok((tracer.read(gpu)?, tracer.passes(), total))
+    times.sort_by(f64::total_cmp);
+    let fast = &times[..times.len().div_ceil(4)];
+    let time = fast.iter().sum::<f64>() / fast.len() as f64;
+    Ok((tracer.read(gpu)?, time))
 }
 
 /// Mean difference of the pixels from the right film, over their brightness.
@@ -106,16 +110,12 @@ fn main() -> Result<(), Failed> {
     }
     println!();
     for id in scenes {
-        let (right, _, _) = gather(&gpu, id, METHODS[5].1, 99, false, |_, total| total > 6000.0)?;
+        let (right, _) = gather(&gpu, id, METHODS[5].1, 99, false, 1500)?;
         print!("| {} |", id.slug());
         for (_, method) in METHODS {
-            let (film, passes, total) =
-                gather(&gpu, id, method, 1, false, |_, total| total > 250.0)?;
-            print!(
-                " {:.3} ({:.2}) |",
-                error(&film, &right),
-                total / f64::from(passes)
-            );
+            let (_, time) = gather(&gpu, id, method, 1, false, 24)?;
+            let (film, _) = gather(&gpu, id, method, 1, false, (250.0 / time) as u32 + 1)?;
+            print!(" {:.3} ({time:.2}) |", error(&film, &right));
         }
         println!();
     }
@@ -165,7 +165,7 @@ fn check(gpu: &GpuContext, scenes: &[PresetId]) -> Result<(), Failed> {
         for (name, method) in [METHODS[0], METHODS[2], METHODS[5]] {
             let mut all = Vec::new();
             for seed in 0..RUNS {
-                let film = gather(gpu, *id, method, seed, true, |passes, _| passes >= 256)?.0;
+                let film = gather(gpu, *id, method, seed, true, 256)?.0;
                 all.push(tiles(&film));
             }
             let count = f64::from(RUNS);
@@ -202,15 +202,6 @@ fn check(gpu: &GpuContext, scenes: &[PresetId]) -> Result<(), Failed> {
                         .map(|i| (means[i] - other[i]).abs())
                         .sum::<f64>()
                         / means.len() as f64;
-                    if std::env::var_os("MAP").is_some() {
-                        for row in 0..means.len() / columns {
-                            for column in 0..columns {
-                                let i = row * columns + column;
-                                print!("{:7.2}", 100.0 * (means[i] / other[i] - 1.0));
-                            }
-                            println!();
-                        }
-                    }
                     println!(
                         "  {name}: {:+.3}% light, parts off by {:.3}%, {:.2} times the spread",
                         100.0 * (whole / whole_other - 1.0),

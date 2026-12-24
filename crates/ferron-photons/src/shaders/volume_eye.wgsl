@@ -229,8 +229,9 @@ fn follow(pixel: vec2<u32>, first: ptr<function, u32>) -> Light {
         }
         let reach = min(hit.at, 2.0 * settings.farthest);
         if medium.scatter > 0.0 {
-            if settings.lamps > 0u {
-                total += collect_fog(walk, medium, reach);
+            let weight = weight_in_fog(medium, reach, step);
+            if settings.lamps > 0u && weight > 0.0 {
+                total += weight * collect_fog(walk, medium, reach);
             }
             let stop = -log(1.0 - random().x) / medium.scatter;
             if stop < reach {
@@ -301,17 +302,17 @@ fn follow(pixel: vec2<u32>, first: ptr<function, u32>) -> Light {
     return total;
 }
 
-// The picture in tiles of 8 by 8 pixels, row by row.
+// The picture in tiles of 8 by 8 pixels.
 @compute @workgroup_size(64)
 fn eye_paths(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index) index: u32) {
-    let tile = settings.first + group.x;
-    let tiles = (settings.width + 7u) / 8u;
-    let at = vec2(tile % tiles, tile / tiles) * 8u + vec2(index % 8u, index / 8u);
+    let tile = nth_tile(settings.first + group.x);
+    let at = tile * 8u + vec2(index % 8u, index / 8u);
     if at.x >= settings.width || at.y >= settings.height {
         return;
     }
     let pixel = at.y * settings.width + at.x;
     random_key = vec2(settings.seed, pixel);
+    random_group = group.x + settings.first;
     random_count = 0u;
     var first = NOTHING;
     let light = follow(at, &first);
