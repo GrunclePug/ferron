@@ -19,6 +19,7 @@ anyhow.workspace = true
 ferron-blackhole.workspace = true
 ferron-bodies = { workspace = true, features = ["dim2-gpu", "dim3-gpu"] }
 ferron-core.workspace = true
+ferron-fields.workspace = true
 ferron-gpu.workspace = true
 ferron-gravity = { workspace = true, features = ["gpu"] }
 ferron-particles.workspace = true

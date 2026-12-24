@@ -28,6 +28,7 @@ use winit::window::{Window, WindowId};
 mod black_hole;
 mod bodies;
 mod clock;
+mod fields;
 mod gravity;
 mod headless;
 mod light;
@@ -42,6 +43,7 @@ mod widgets;
 
 pub use black_hole::BlackHoleView;
 pub use bodies::{BodySetup, most_things};
+pub use fields::FieldSetup;
 pub use gravity::GravitySetup;
 pub use headless::run_studio_headless;
 pub use particles::{MAX_PARTICLES, PARTICLE_RADIUS, ParticleSetup};
@@ -49,6 +51,7 @@ pub use sandbox::build_elements;
 pub use stars::{MAX_STARS, StarSetup, is_many};
 
 use black_hole::BlackHole;
+use fields::Fields;
 use gravity::Gravity;
 use sandbox::Sandbox;
 use simulation::{Canvas, Input, Scene, Simulation, Target};
@@ -69,6 +72,7 @@ fn simulations(setup: Setup, aspect: f64) -> Vec<Box<dyn Simulation>> {
     simulations.extend(bodies::worlds(setup.bodies));
     simulations.push(Box::new(Gravity::new(setup.gravity)));
     simulations.extend(stars::worlds(setup.stars));
+    simulations.push(Box::new(Fields::new(setup.fields)));
     simulations
 }
 
@@ -83,6 +87,7 @@ pub struct Setup {
     pub bodies: BodySetup,
     pub gravity: GravitySetup,
     pub stars: StarSetup,
+    pub fields: FieldSetup,
 }
 
 impl Default for Setup {
@@ -96,6 +101,7 @@ impl Default for Setup {
             bodies: BodySetup::default(),
             gravity: GravitySetup::default(),
             stars: StarSetup::default(),
+            fields: FieldSetup::default(),
         }
     }
 }

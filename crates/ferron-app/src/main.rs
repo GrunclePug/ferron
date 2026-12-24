@@ -29,7 +29,7 @@ use ferron_space::solar::{
 use ferron_view::image::write_rgba8_png;
 
 use crate::studio::{
-    BlackHoleView, BodySetup, GravitySetup, MAX_PARTICLES, MAX_STARS, PARTICLE_RADIUS,
+    BlackHoleView, BodySetup, FieldSetup, GravitySetup, MAX_PARTICLES, MAX_STARS, PARTICLE_RADIUS,
     ParticleSetup, Setup, StarSetup, StudioConfig, build_elements, is_many, most_things,
     run_studio, run_studio_headless,
 };
@@ -674,6 +674,89 @@ enum GravityCommand {
     },
 }
 
+/// What waves and heat do.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum FieldScene {
+    #[value(name = "slits-2d")]
+    Slits2d,
+    #[value(name = "lens-2d")]
+    Lens2d,
+    #[value(name = "film-2d")]
+    Film2d,
+    #[value(name = "crystal-2d")]
+    Crystal2d,
+    #[value(name = "disc-2d")]
+    Disc2d,
+    #[value(name = "array-2d")]
+    Array2d,
+    #[value(name = "radar-2d")]
+    Radar2d,
+    #[value(name = "antenna-3d")]
+    Antenna3d,
+    #[value(name = "horn-3d")]
+    Horn3d,
+    #[value(name = "flat-2d")]
+    Flat2d,
+    #[value(name = "dishes-2d")]
+    Dishes2d,
+    #[value(name = "room-3d")]
+    Room3d,
+    #[value(name = "cooler-2d")]
+    Cooler2d,
+    #[value(name = "cooler-3d")]
+    Cooler3d,
+}
+
+impl FieldScene {
+    fn slug(self) -> &'static str {
+        match self {
+            Self::Slits2d => "slits-2d",
+            Self::Lens2d => "lens-2d",
+            Self::Film2d => "film-2d",
+            Self::Crystal2d => "crystal-2d",
+            Self::Disc2d => "disc-2d",
+            Self::Array2d => "array-2d",
+            Self::Radar2d => "radar-2d",
+            Self::Antenna3d => "antenna-3d",
+            Self::Horn3d => "horn-3d",
+            Self::Flat2d => "flat-2d",
+            Self::Dishes2d => "dishes-2d",
+            Self::Room3d => "room-3d",
+            Self::Cooler2d => "cooler-2d",
+            Self::Cooler3d => "cooler-3d",
+        }
+    }
+}
+
+#[derive(Debug, Subcommand)]
+enum FieldCommand {
+    /// Open the studio on one of the scenes with fields. Each has its own defaults.
+    View {
+        #[arg(long, value_enum, default_value = "slits-2d")]
+        scene: FieldScene,
+        /// Chooses what is random, such as where drops fall.
+        #[arg(long)]
+        seed: Option<u32>,
+        /// Cells along the longest side. Each scene has its own limits.
+        #[arg(long)]
+        cells: Option<u32>,
+        /// How many times as fast as normal.
+        #[arg(long)]
+        speed: Option<f32>,
+        /// Start as if it had already run for this many seconds at normal speed.
+        #[arg(long)]
+        ahead: Option<f32>,
+        /// Initial window width in pixels.
+        #[arg(long, default_value_t = 1280)]
+        width: u32,
+        /// Initial window height in pixels.
+        #[arg(long, default_value_t = 720)]
+        height: u32,
+        #[command(flatten)]
+        headless: HeadlessArgs,
+    },
+}
+
 #[derive(Debug, Subcommand)]
 enum Command {
     /// Launch the interactive windowed Kerr black hole orbit viewer.
@@ -738,6 +821,11 @@ enum Command {
     Gravity {
         #[command(subcommand)]
         command: GravityCommand,
+    },
+    /// Fields on grids: light, sound, heat and water waves.
+    Fields {
+        #[command(subcommand)]
+        command: FieldCommand,
     },
     /// Particles that attract, repel and follow each other, in 2D and 3D.
     Particles {
@@ -1234,6 +1322,46 @@ fn main() -> Result<()> {
                             count,
                             seed,
                             speed: speed.map(|speed| speed as f32),
+                        },
+                        ..Setup::default()
+                    },
+                    width,
+                    height,
+                    force_fallback: cli.software,
+                },
+                &headless,
+            )
+        }
+        Command::Fields { command } => {
+            let FieldCommand::View {
+                scene,
+                seed,
+                cells,
+                speed,
+                ahead,
+                width,
+                height,
+                headless,
+            } = command;
+            anyhow::ensure!(
+                speed.is_none_or(|speed| speed.is_finite() && speed > 0.0),
+                "--speed has to be above 0"
+            );
+            anyhow::ensure!(
+                ahead.is_none_or(|ahead| (0.0..=3600.0).contains(&ahead)),
+                "--ahead has to be from 0 to 3600"
+            );
+            let scene = Some(scene.slug());
+            launch_studio(
+                StudioConfig {
+                    scene,
+                    setup: Setup {
+                        fields: FieldSetup {
+                            scene,
+                            seed,
+                            cells,
+                            speed,
+                            ahead,
                         },
                         ..Setup::default()
                     },
