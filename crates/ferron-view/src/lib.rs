@@ -1,6 +1,6 @@
 //! Colour and pictures: the CIE 1931 colour response, blackbody spectra, AgX tone mapping,
-//! drawing points, liquids, solid things, things that glow, fields, flows, smoke and fire, and PNG
-//! output.
+//! drawing points, grains, liquids, solid things, things that glow, fields, flows, smoke and fire,
+//! and PNG output.
 
 pub mod agx;
 pub mod camera;
@@ -10,6 +10,7 @@ pub mod glow;
 pub mod image;
 pub mod liquid;
 pub mod maps;
+pub mod matter;
 pub mod palette;
 pub mod points;
 pub mod ramps;
