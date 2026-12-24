@@ -17,6 +17,7 @@ use ferron_photons::volume::tracer::{Developer, Look, Method, TraceSettings, Tra
 use ferron_view::camera::{Camera, Picture};
 
 use super::{Brushes, Choices, Facts, Stage};
+use crate::studio::clear::{ClearView, Shot};
 use crate::studio::simulation::Target;
 
 /// The box of the smoke in metres. The fire is in the middle of its floor, at zero.
@@ -41,11 +42,17 @@ const BRIGHTNESS: f32 = 60_000.0;
 /// The temperature in kelvin of the light that looks white. Eyes get used to a fire.
 const WHITE: f32 = 2100.0;
 
+const LOOK: Look = Look {
+    exposure: 1.0,
+    white: Some(WHITE),
+    chosen: None,
+};
+
 /// Passes for each picture while the fire moves.
 const PASSES: u32 = 8;
 
 /// After this many nothing changes that could be seen.
-const ENOUGH: u32 = 1024;
+const ENOUGH: u32 = 4096;
 
 /// Milliseconds that the graphics card may take for a piece of a pass, and for a picture.
 const PIECE: f64 = 8.0;
@@ -54,15 +61,26 @@ const PICTURE: [f64; 2] = [5.0, 14.0];
 /// Steps between two looks at how much light the fire gives off.
 const LOOK_EVERY: u32 = 40;
 
+/// What the camera sees.
+struct Shown {
+    size: [u32; 2],
+    eye: Eye,
+    settings: TraceSettings,
+}
+
 struct Camp {
     smoke: Smoke<D3>,
+    scene: Scene,
+    /// Whether clear pictures are of this camp already, and not of another one.
+    clear: bool,
     tracer: Tracer,
     pacer: Pacer,
     developer: Option<Developer>,
     /// Pixels of the canvas along the side of one of the film.
     coarse: u32,
-    /// Whether the fire has moved since the last picture.
+    /// Whether the fire has moved since the last picture, and since the film started.
     moved: bool,
+    old_film: bool,
     pictures: u32,
     looked: u32,
     /// Watts of light, and the highest temperature in kelvin.
@@ -213,11 +231,14 @@ pub fn stage(gpu: &GpuContext, now: &Choices) -> Result<Box<dyn Stage>> {
     tracer.set_gas(gpu, smoke.stuff());
     Ok(Box::new(Camp {
         smoke,
+        scene,
+        clear: false,
         tracer,
         pacer: Pacer::new(gpu, PIECE),
         developer: None,
         coarse: 2,
         moved: true,
+        old_film: true,
         pictures: 0,
         looked: LOOK_EVERY,
         found: None,
@@ -239,6 +260,76 @@ fn light(settings: &SmokeSettings<D3>, cells: &[[f32; 4]]) -> [f64; 2] {
     let glow = f64::from(settings.smoke_glow) * loss;
     let watts = glow * KELVIN * 1006.0 * f64::from(settings.density) * size * size * size;
     [watts, KELVIN * hottest]
+}
+
+impl Camp {
+    /// Make a clear picture. Returns whether the fire stands still and more of them would show
+    /// nothing new.
+    fn reconstruct(
+        &mut self,
+        clear: &mut ClearView,
+        target: &mut Target<'_>,
+        shown: &Shown,
+        moved: bool,
+    ) -> Result<bool> {
+        let new = !std::mem::replace(&mut self.clear, true);
+        let moving = moved || new || !clear.shows(shown.size, shown.eye, shown.settings);
+        if !moving && clear.is_done() {
+            return Ok(true);
+        }
+        if new {
+            clear.cut();
+        }
+        let shot = Shot {
+            canvas: shown.size,
+            moving,
+            patient: target.patient,
+            lamps: false,
+        };
+        let tracer = clear.begin(target.gpu, shot)?;
+        if new {
+            tracer.set_scene(&self.scene).context("build the camp")?;
+            tracer.set_gas(target.gpu, self.smoke.stuff());
+        }
+        tracer.set_eye(shown.eye);
+        tracer.set_settings(shown.settings);
+        clear.go_on(target, &mut self.pacer, &LOOK, f64::INFINITY)?;
+        Ok(false)
+    }
+
+    /// Follow some light for the film. With `hurry`, it is small while the fire moves.
+    fn expose(&mut self, target: &Target<'_>, shown: &Shown, hurry: bool) -> Result<()> {
+        let tracer = &mut self.tracer;
+        let old = std::mem::take(&mut self.old_film) || !tracer.shows(shown.eye, shown.settings);
+        // A fire that stands still gets a picture with every pixel, which becomes clearer.
+        let coarse = if old && hurry { self.coarse } else { 1 };
+        let size = shown.size.map(|side| side.div_ceil(coarse));
+        if old || tracer.size() != size {
+            tracer.resize(target.gpu, size[0], size[1], 64)?;
+            tracer.set_eye(shown.eye);
+            tracer.set_settings(shown.settings);
+            self.pictures += 1;
+            tracer.next_frame(self.pictures * PASSES);
+        }
+        let mut time = 0.0;
+        let mut passes = 0;
+        while passes < PASSES
+            && tracer.passes() < ENOUGH
+            && (old || target.patient || time < PICTURE[1])
+        {
+            time += self.pacer.pass(target.gpu, tracer)?;
+            passes += 1;
+        }
+        if old && hurry && !target.patient {
+            // As many pixels as there is time for.
+            self.coarse = match time {
+                time if time > PICTURE[1] => (self.coarse + 1).min(6),
+                time if time < PICTURE[0] => (self.coarse - 1).max(1),
+                _ => self.coarse,
+            };
+        }
+        Ok(())
+    }
 }
 
 impl Stage for Camp {
@@ -268,7 +359,7 @@ impl Stage for Camp {
 
     fn draw(
         &mut self,
-        _brushes: &mut Brushes,
+        brushes: &mut Brushes,
         target: &mut Target<'_>,
         picture: Picture<'_>,
         camera: &Camera,
@@ -277,48 +368,53 @@ impl Stage for Camp {
         let Camera::Orbit { fov, .. } = *camera else {
             return Ok(());
         };
-        let full = [picture.width, picture.height];
-        let eye = Eye::from_view(camera.view(), fov);
-        let trace = TraceSettings {
-            method: Method::Plain { aim: true },
-            bounces: 6,
-            ..TraceSettings::default()
+        let shown = Shown {
+            size: [picture.width, picture.height],
+            eye: Eye::from_view(camera.view(), fov),
+            settings: TraceSettings {
+                method: Method::Plain { aim: true },
+                bounces: 6,
+                ..TraceSettings::default()
+            },
         };
-        let tracer = &mut self.tracer;
-        let moved = std::mem::take(&mut self.moved) || !tracer.shows(eye, trace);
-        // A fire that stands still gets a picture with every pixel, which becomes clearer.
-        let coarse = if moved { self.coarse } else { 1 };
-        let size = full.map(|side| side.div_ceil(coarse));
-        if moved || tracer.size() != size {
-            tracer.resize(gpu, size[0], size[1], 64)?;
-            tracer.set_eye(eye);
-            tracer.set_settings(trace);
-            self.pictures += 1;
-            tracer.next_frame(self.pictures * PASSES);
-        }
-        let mut time = 0.0;
-        let mut passes = 0;
-        while passes < PASSES && tracer.passes() < ENOUGH && (moved || time < PICTURE[1]) {
-            time += self.pacer.pass(gpu, tracer)?;
-            passes += 1;
-        }
-        if moved && !target.patient {
-            // As many pixels as there is time for.
-            self.coarse = match time {
-                time if time > PICTURE[1] => (self.coarse + 1).min(6),
-                time if time < PICTURE[0] => (self.coarse - 1).max(1),
-                _ => self.coarse,
-            };
-        }
-        let look = Look {
-            exposure: 1.0,
-            white: Some(WHITE),
-            chosen: None,
+        let moved = std::mem::take(&mut self.moved);
+        self.old_film |= moved;
+        let clear = if brushes.raw {
+            None
+        } else {
+            brushes.clear.get(gpu, target.patient)?
         };
-        self.developer
-            .get_or_insert_with(|| Developer::new(gpu, format))
-            .encode(gpu, target.encoder, tracer, &look, target.view, full);
+        let done = match clear {
+            Some(clear) => self.reconstruct(clear, target, &shown, moved)?,
+            None => true,
+        };
+        if done {
+            // A film that has clear pictures before it doesn't have to be quick.
+            let hurry = brushes.clear.view().is_none() || brushes.raw;
+            self.expose(target, &shown, hurry)?;
+        }
+        let developer = self
+            .developer
+            .get_or_insert_with(|| Developer::new(gpu, format));
+        match brushes.clear.view().filter(|_| !brushes.raw) {
+            Some(clear) => {
+                let film = done.then_some(&self.tracer);
+                clear.show(target, developer, film, &LOOK, shown.size);
+            }
+            None => developer.encode(
+                gpu,
+                target.encoder,
+                &self.tracer,
+                &LOOK,
+                target.view,
+                shown.size,
+            ),
+        }
         Ok(())
+    }
+
+    fn has_grain(&self) -> bool {
+        true
     }
 
     fn facts(&self) -> Facts {

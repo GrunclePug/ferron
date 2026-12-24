@@ -48,6 +48,20 @@ const CROWDED: u32 = 60;
 /// Times that light is followed before the pictures of light in 3D: enough for little noise.
 const PASSES: u32 = 48;
 
+/// Dragging the camera around a little further in each frame.
+const TURNING: &str = "2 cursor 240 150
+3 press right
+4 cursor 244 150
+5 cursor 248 150
+6 cursor 252 150
+7 cursor 256 150
+8 cursor 260 150
+9 cursor 264 150
+10 cursor 268 150
+11 cursor 272 150
+12 cursor 276 150
+";
+
 /// Samples of each pixel before the pictures of the solar system in 3D.
 const LOOKS: u32 = 16;
 
@@ -364,7 +378,7 @@ fn cases() -> Vec<Case> {
     cases.push(Case {
         name: "coupling-firelight".to_owned(),
         args: "coupling view --scene firelight --detail 32 --speed 6 --width 320 --height 200 \
-               --frames 8"
+               --frames 8 --raw"
             .to_owned(),
         studio: true,
         script: Some("1 key KeyH\n".to_owned()),
@@ -384,9 +398,30 @@ fn cases() -> Vec<Case> {
     ] {
         cases.push(Case {
             name: format!("light-{scene}"),
-            args: format!("light view --scene {scene} --width 320 --height 200 --frames {PASSES}"),
+            args: format!(
+                "light view --scene {scene} --width 320 --height 200 --frames {PASSES} --raw"
+            ),
             studio: true,
             script: Some("1 key KeyH\n".to_owned()),
+        });
+    }
+    // The same with ray reconstruction: waves, a camera that turns, and two at rest.
+    for (name, view, frames, script) in [
+        ("pool", "light view --scene pool", 12, "2 key Space\n"),
+        ("metals", "light view --scene metals", 12, TURNING),
+        ("room", "light view --scene room", 24, ""),
+        (
+            "firelight",
+            "coupling view --scene firelight --detail 32 --speed 6",
+            8,
+            "",
+        ),
+    ] {
+        cases.push(Case {
+            name: format!("clear-{name}"),
+            args: format!("{view} --width 480 --height 300 --frames {frames}"),
+            studio: true,
+            script: Some(format!("1 key KeyH\n{script}")),
         });
     }
     for scene in [
