@@ -812,6 +812,64 @@ The last column is what `Guides` take at 1920x1080 for the colours, normals, dep
 
 On lavapipe (Mesa 26.3.2, Ryzen 9 5950X), a pass of `balls` with everything takes 20 ms.
 
+## Ray reconstruction
+
+How long `ferron-denoise` takes to make [a noisy picture clear](design.md#ray-reconstruction-ferron-denoise) and to enlarge it. `make denoise-bench`, 24 December 2026, version 0.23.0, on an NVIDIA GeForce RTX 4080, driver 620.85.02:
+
+| From | To | Time (ms) |
+| --- | --- | --- |
+| 1280x720 | 1280x720 | 5.2 |
+| 960x540 | 1920x1080 | 11.3 |
+| 1280x720 | 1920x1080 | 11.0 |
+| 1920x1080 | 1920x1080 | 10.9 |
+| 1280x720 | 2560x1440 | 19.1 |
+| 1920x1080 | 3840x2160 | 44.3 |
+
+Only the size of the result matters. Getting the shaders ready takes 0.7 s once.
+
+How close the pictures come to the right one while the camera goes around the scene, by a quarter of a degree from picture to picture. In `waves`, the water of the pool moves instead. Each number is the root of the mean square of the difference on the screen, of 255, after 40 pictures of 1280x720. The right picture is that of 40 seconds of light. In brackets are the milliseconds for the light and for cleaning it. All rows are from one run of `make denoise-compare` on the same day and card, and the times go up and down by a third from run to run:
+
+* **Half the size** follows light for 640x360 pixels, and the network enlarges the picture.
+* **Whole** follows light for all pixels.
+* **SVGF** is the filter without a network, on the same light as *whole*.
+* **Raw** is the film alone after the time that *whole* takes for light and cleaning.
+* **32 passes** is the film after 32 paths for each pixel.
+
+| Scene | Half the size | Whole | SVGF | Raw | 32 passes |
+| --- | --- | --- | --- | --- | --- |
+| `prism` | 4.2 (4.9 + 5.1) | 4.1 (15.2 + 5.8) | 6.1 (15.0 + 1.7) | 28.3 | 7.6 |
+| `balls` | 2.6 (1.0 + 5.1) | 2.1 (1.8 + 5.5) | 4.0 (2.0 + 1.8) | 21.1 | 6.4 |
+| `wine` | 2.9 (1.7 + 5.6) | 2.4 (2.7 + 5.1) | 4.1 (3.2 + 1.9) | 20.0 | 4.8 |
+| `diamond` | 4.4 (3.6 + 5.0) | 4.0 (6.3 + 5.1) | 5.4 (7.0 + 1.7) | 72.1 | 19.6 |
+| `rainbow` | 2.1 (2.4 + 5.4) | 1.9 (7.3 + 5.1) | 4.2 (7.7 + 2.3) | 18.1 | 7.0 |
+| `pool` | 10.3 (13.5 + 6.2) | 9.8 (36.9 + 5.1) | 12.2 (34.9 + 1.7) | 56.3 | 25.5 |
+| `waves` | 11.3 (11.4 + 5.1) | 10.5 (38.1 + 5.1) | 13.4 (36.0 + 1.8) | 56.3 | 25.6 |
+| `disco` | 5.5 (5.5 + 5.1) | 4.4 (16.3 + 5.3) | 9.4 (18.8 + 1.7) | 37.6 | 11.1 |
+| `telescope` | 3.3 (5.1 + 5.5) | 3.1 (15.2 + 5.2) | 5.1 (15.8 + 1.7) | 20.6 | 12.2 |
+| `room` | 2.6 (2.5 + 5.4) | 2.0 (5.9 + 5.1) | 5.6 (5.8 + 1.7) | 18.0 | 5.0 |
+| `metals` | 3.6 (1.7 + 5.2) | 2.8 (3.8 + 6.3) | 13.1 (4.2 + 1.8) | 19.0 | 5.7 |
+| `ring` | 11.5 (1.5 + 5.3) | 8.0 (3.4 + 5.6) | 17.3 (3.4 + 1.7) | 7.4 | 3.9 |
+
+One path for each pixel with the network is 1.2 to 5 times closer to the right picture than 32 paths without it, except in `ring`, where a mass bends the light. There the film alone is better, so the studio leaves the network out. Half the pixels on each side are nearly as good as all of them. SVGF loses everywhere, also because it doesn't smooth edges.
+
+The same with everything at rest, on the left after some live pictures of the whole size, and on the right for the film after some passes:
+
+| Scene | 4 pictures | 16 | 64 | 16 passes | 32 | 64 | 128 | 256 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `prism` | 4.1 | 4.0 | 4.0 | 9.9 | 7.6 | 6.1 | 5.2 | 4.5 |
+| `balls` | 2.0 | 1.7 | 1.6 | 8.3 | 6.4 | 4.8 | 3.8 | 3.0 |
+| `wine` | 2.2 | 2.3 | 2.2 | 6.3 | 4.8 | 3.6 | 2.8 | 2.2 |
+| `diamond` | 4.9 | 3.7 | 3.5 | 29.0 | 19.6 | 13.6 | 9.6 | 6.9 |
+| `rainbow` | 1.9 | 2.1 | 1.9 | 9.0 | 7.0 | 5.3 | 3.9 | 2.9 |
+| `pool` | 10.3 | 9.9 | 9.8 | 28.9 | 25.5 | 21.1 | 18.6 | 16.0 |
+| `disco` | 4.2 | 3.7 | 3.9 | 14.3 | 11.1 | 8.5 | 6.6 | 5.1 |
+| `telescope` | 3.1 | 2.9 | 3.0 | 15.3 | 12.2 | 9.6 | 7.4 | 5.7 |
+| `room` | 1.9 | 1.8 | 2.0 | 7.1 | 5.0 | 3.6 | 2.7 | 1.9 |
+| `metals` | 2.7 | 2.1 | 2.0 | 8.0 | 5.7 | 4.1 | 2.9 | 2.1 |
+| `ring` | 6.3 | 5.8 | 6.0 | 4.7 | 3.9 | 3.2 | 2.7 | 2.2 |
+
+More than 16 pictures gain nothing, while the film goes on getting better and passes them after 250 to 1,000 passes. That is why the studio stops after 16 and lets the film take over.
+
 ## Space in 3D
 
 Pictures of the solar system by `ferron-space` at 1920x1080. A sample is one ray for each pixel. A picture at rest gathers many, and looks finished after about 16. The longest piece is the longest time that one submission kept the card busy.

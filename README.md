@@ -12,6 +12,8 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 
 ![Sunlight through the waves of a pool in 3D, with bright lines on its floor](docs/pool.png)
 
+![The same pool while its water moves, on the left with one path of light for each pixel, and on the right after ray reconstruction](docs/ray-reconstruction.png)
+
 ![The shadow of the Moon on Romania on 11 August 1999 at 11:03 UT, in the solar system in 3D](docs/eclipse-1999.png)
 
 ![Saturn in 3D with the shadow that it throws on its rings](docs/saturn-3d.png)
@@ -98,6 +100,7 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * **ferron-fields**: Heat, sound, water waves, and light and radio waves on grids, in 2D and 3D on the GPU.
 * **ferron-blackhole**: Backward-traced 3D rotating Kerr black hole renderer verified against an independent Boyer-Lindquist CPU `f64` oracle.
 * **ferron-photons**: Real-time forward-in-time spectral (`380..780 nm`) photon engine for optical sandboxes with many light sources, continuous GRIN eikonal fields, and curved equatorial Ingoing Kerr-Schild spacetime. In 3D, a camera sees glass, gems, metals, water, haze, smoke, drops and a mass that bends light, with paths of light from both ends.
+* **ferron-denoise**: Ray reconstruction: clear pictures in real time from one path of light for each pixel, up to three times as large on each side, with Intel's open network and shaders that run on any graphics card.
 * **ferron-space**: The solar system at its true scale, moved by `ferron-gravity`, with planet pictures, and drawn by `ferron-photons`. In 3D, where everything is on a date from 1900 to 2099, its eclipses, and pictures from anywhere.
 * **ferron-coupling**: Bodies that liquids, air and sand push around and that push back, cloth in the wind, and hot smoke that gives off light. A program can take any one of these pairings alone.
 * **ferron-app**: The `egui` studio and headless command line for rendering, benchmarking, and physics verification.
@@ -115,6 +118,7 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * **High-FPS stochastic strided spectral splatting**: Accumulates strictly non-negative fixed-point CIE 1931 XYZ with unbiased strided arc-length splatting, smooth temporal EMA for animated orbits, and automatic idle convergence.
 * **Independent verification**: Tests GPU black hole outputs against a CPU `f64` Boyer-Lindquist DOPRI5 oracle, alongside unit tests for NASA radii/Kepler's Third Law/eclipse geometry, Fresnel/prism refraction, Planck/Rayleigh physics, GRIN lensing, and headless `lavapipe` determinism.
 * **Light in 3D with real glass**: Bright patterns behind lenses, gems and waves, spectra, rainbows and beams in haze gather while you watch and come closer to the right picture the longer you wait. The bright patterns and beams have [much less noise](docs/benchmarks.md#light-in-3d) after the same time than with plain path tracing, which gives the same light in every test.
+* **Ray reconstruction**: Light in 3D and the campfire stay clear while things move. A neural network cleans each picture with the help of those before, and enlarges it. An RTX 4080 makes a picture of 1920x1080 clear in 11 ms, and one path of light for each pixel then comes [closer to the right picture](docs/benchmarks.md#ray-reconstruction) than 32 without it. At rest, the exact picture slowly takes over.
 * **A sandbox of light in 3D**: Take things, move, turn, raise and scale them, add new ones, and change their glass, metal, haze or lamp, next to [formulas and what the scene shows](docs/design.md#light-in-3d-ferron-photons).
 * **The solar system in 3D on real dates**: Fly from the whole system down to the ground at true scale, with phases, eclipses, ring shadows, the red Moon and the Earth's air. The Moon's shadow falls [within 7 km of where NASA has it](docs/design.md#the-solar-system-in-3d-ferron-space) while the Sun is high, and up to 12 km near sunrise and sunset.
 * **Eclipses from 1900 to 2099**: Go to the next or last one, or to any date, and see it from space or from any place on the ground. The greatest moments of all 44 from 2021 to 2030 are within 8 seconds of NASA's predictions.
@@ -291,6 +295,7 @@ ferron --software view --width 640 --height 400 --headless out/ --frames 4
 | `--scene` | `prism` | `prism`, `balls`, `wine`, `diamond`, `rainbow`, `pool`, `disco`, `telescope`, `ring`, `room` or `metals` |
 | `--seed` | `0` | Start of the random numbers |
 | `--plain` | off | Follows light from the eye only. This is slower, and what the other way is checked against |
+| `--raw` | off | Shows the film as it is, without ray reconstruction |
 | `--bounces` | per scene | Most straight pieces from a lamp to the eye |
 
 Drag things to move them, or the floor and the background to turn the camera. `Shift` + drag turns a thing, and `Shift` + scroll raises it. `Q` and `E` turn it, `[` and `]` change its size, and `Delete` takes it away.
@@ -511,6 +516,7 @@ Scenes with many stars run on the GPU. The panel has their number, how exact the
 | `--scene` | `barge-3d` | One of the names below, with `-2d` or `-3d` for all but the last |
 | `--detail` | see below | How fine the scene is, `12` to `500000`. What it counts depends on the scene |
 | `--speed` | see below | Simulated seconds in a second. The controls panel goes from `0.01` to `2` |
+| `--raw` | off | Shows `firelight` without ray reconstruction |
 
 | Scene | What it shows | Detail | In 2D | In 3D | Speed |
 | --- | --- | --- | --- | --- | --- |
@@ -584,6 +590,34 @@ for _ in 0..100 {
     pacer.pass(&gpu, &mut tracer)?;
 }
 let film = tracer.read(&gpu)?; // X, Y and Z of each pixel
+```
+
+When things move there is no time for a film. A `LiveFilm` makes noisy pictures with one path for each pixel, and a `Denoiser` makes them clear, here at twice the width and height:
+
+```rust
+use ferron_denoise::{Denoiser, Frame};
+use ferron_photons::volume::{LiveFilm, tracer::Look};
+
+let mut live = LiveFilm::new(&gpu, [960, 540], 100_000)?;
+let mut denoiser = Denoiser::new(&gpu, [960, 540], [1920, 1080])?;
+let (look, mut pacer) = (Look::default(), Pacer::new(&gpu, 10.0));
+let view = |texture: &wgpu::Texture| texture.create_view(&Default::default());
+loop {
+    live.tracer().set_scene(&scene)?;
+    live.tracer().set_eye(eye);
+    live.picture(&gpu, &mut pacer, &look)?;
+    let guides = live.guides();
+    denoiser.encode(&gpu, &mut encoder, &Frame {
+        light: &view(live.light()),
+        diffuse: &view(guides.diffuse()),
+        specular: &view(guides.specular()),
+        normal: &view(guides.normal()),
+        motion: &view(guides.motion()),
+        jitter: live.jitter(),
+        exposure: look.exposure,
+    });
+    // Submit the encoder, and draw `denoiser.picture()`.
+}
 ```
 
 Dates and eclipses need no GPU:
@@ -733,7 +767,8 @@ make fmt
 make fmt-check
 make ci
 make build
-make bench      # every benchmark: blackhole-bench, photons-bench, grid-bench, particles-bench, bodies-bench, gravity-bench, fields-bench, air-bench, smoke-bench, liquids-bench, materials-bench, light-bench, space-bench and coupling-bench
+make bench      # every benchmark: blackhole-bench, photons-bench, grid-bench, particles-bench, bodies-bench, gravity-bench, fields-bench, air-bench, smoke-bench, liquids-bench, materials-bench, light-bench, denoise-bench, space-bench and coupling-bench
+make denoise-compare # how close clear pictures come to the right ones, which takes a quarter of an hour the first time
 make render
 make golden     # rewrite the reference images and studio states after an intended change, or some with ONLY=gravity
 make clean
@@ -741,11 +776,13 @@ make clean
 
 To add a simulation to the studio, write a module that implements the `Simulation` trait in [`studio/simulation.rs`](crates/ferron-app/src/studio/simulation.rs) and add a line to `simulations` in [`studio.rs`](crates/ferron-app/src/studio.rs).
 
-## Texture Credits
+## Credits
 
 * **Sun, Mercury, Venus, Earth (+ Clouds), Moon, Mars, Jupiter, Saturn (+ Rings), Uranus, Neptune**: [Solar System Scope Textures](https://www.solarsystemscope.com/textures/) (NASA elevation and spacecraft imagery, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
 * **Io & Europa**: NASA / JPL / USGS Galileo and Voyager global mosaics (Public Domain / CC0 via Wikimedia Commons). See [crates/ferron-space/assets/planets/CREDITS.md](crates/ferron-space/assets/planets/CREDITS.md).
 * **Data for the solar system in 3D**: places from [JPL Horizons](https://ssd.jpl.nasa.gov/horizons/), the stars of the [Bright Star Catalogue](https://heasarc.gsfc.nasa.gov/w3browse/star-catalog/bsc5p.html), and Saturn's rings as Cassini's ultraviolet spectrograph measured them (Colwell et al. 2010, [NASA PDS Ring-Moon Systems Node](https://pds-rings.seti.org/)). The tests compare with eclipse predictions by Fred Espenak, NASA's Goddard Space Flight Center.
+
+The network in `ferron-denoise` is that of [Intel Open Image Denoise 3](https://github.com/RenderKit/oidn), under the Apache License 2.0. See [crates/ferron-denoise/assets/CREDITS.md](crates/ferron-denoise/assets/CREDITS.md).
 
 ## Contributing
 
@@ -753,7 +790,7 @@ Fork the repository and open a pull request.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). The network in `ferron-denoise` has the [Apache License 2.0](crates/ferron-denoise/assets/LICENSE-APACHE).
 
 ## Author
 
