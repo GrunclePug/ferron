@@ -1,10 +1,10 @@
 # Add a companion star and a black hole from the panel, then drag both.
 2 key KeyP
-2 cursor 378 248
+2 cursor 378 317
 3 press left
 4 release left
 5 dump
-6 cursor 454 248
+6 cursor 454 317
 7 press left
 8 release left
 9 dump

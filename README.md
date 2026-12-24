@@ -1,12 +1,20 @@
 # ferron
 
-Modular physics engine in pure safe Rust, with an interactive studio. So far it simulates airflow, smoke and fire, liquids, sand, snow and mud, rigid and soft bodies, orbits, particle life, flocks, jelly and cloth, heat, sound, water waves and electromagnetic fields in 2D and 3D, and light: a Solar System at exact `1:1` NASA scale or as an exaggerated Orrery, a verified rotating Kerr black hole, an optical sandbox, and continuous graded-index (GRIN) optics.
+Modular physics engine in pure safe Rust, with an interactive studio. So far it simulates airflow, smoke and fire, liquids, sand, snow and mud, rigid and soft bodies, orbits, particle life, flocks, jelly and cloth, heat, sound, water waves and electromagnetic fields in 2D and 3D, and light: glass, metal, water and haze in 3D, the solar system in 3D on real dates, a flat Solar System at exact `1:1` NASA scale or as an exaggerated Orrery, a verified rotating Kerr black hole, an optical sandbox, and continuous graded-index (GRIN) optics.
 
 ![Exaggerated Orrery Solar System with 5778K Sun, all 8 planets, moons, Rayleigh skies, and Saturn rings](docs/solar-system.png)
 
 ![A dam broke, and 300,000 particles of water rush around a stone block and splash up at the far wall](docs/dam-break.png)
 
 ![A drop of water fell into a pool, and a jet shoots up where it went in](docs/water-drop.png)
+
+![Glass balls and a gold ring in 3D that gather the light of a lamp on a table](docs/glass-balls.png)
+
+![Sunlight through the waves of a pool in 3D, with bright lines on its floor](docs/pool.png)
+
+![The shadow of the Moon on Romania on 11 August 1999 at 11:03 UT, in the solar system in 3D](docs/eclipse-1999.png)
+
+![Saturn in 3D with the shadow that it throws on its rings](docs/saturn-3d.png)
 
 ![A wrecking ball on a chain that breaks through a brick wall in 3D](docs/wrecking-ball.png)
 
@@ -83,8 +91,8 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * **ferron-materials**: Sand, snow, mud, jelly that can break, and water, made of grains that push each other through a grid, with solid things that can move and feel the push.
 * **ferron-fields**: Heat, sound, water waves, and light and radio waves on grids, in 2D and 3D on the GPU.
 * **ferron-blackhole**: Backward-traced 3D rotating Kerr black hole renderer verified against an independent Boyer-Lindquist CPU `f64` oracle.
-* **ferron-photons**: Real-time forward-in-time spectral (`380..780 nm`) photon engine for optical sandboxes with many light sources, continuous GRIN eikonal fields, and curved equatorial Ingoing Kerr-Schild spacetime.
-* **ferron-space**: The solar system at its true scale, moved by `ferron-gravity`, with planet pictures, and drawn by `ferron-photons`.
+* **ferron-photons**: Real-time forward-in-time spectral (`380..780 nm`) photon engine for optical sandboxes with many light sources, continuous GRIN eikonal fields, and curved equatorial Ingoing Kerr-Schild spacetime. In 3D, a camera sees glass, gems, metals, water, haze, smoke, drops and a mass that bends light, with paths of light from both ends.
+* **ferron-space**: The solar system at its true scale, moved by `ferron-gravity`, with planet pictures, and drawn by `ferron-photons`. In 3D, where everything is on a date from 1900 to 2099, its eclipses, and pictures from anywhere.
 * **ferron-app**: The `egui` studio and headless command line for rendering, benchmarking, and physics verification.
 
 ## Features
@@ -99,6 +107,10 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * **Exact rotating Kerr geodesics (3D & 2D)**: Traces 3D Outgoing Kerr-Schild geodesics with a Page-Thorne (1974) accretion disk and 2D forward Ingoing Kerr-Schild photon wavefronts with Shapiro delay and frame-dragging asymmetry across `a in [-0.998, +0.998]`.
 * **High-FPS stochastic strided spectral splatting**: Accumulates strictly non-negative fixed-point CIE 1931 XYZ with unbiased strided arc-length splatting, smooth temporal EMA for animated orbits, and automatic idle convergence.
 * **Independent verification**: Tests GPU black hole outputs against a CPU `f64` Boyer-Lindquist DOPRI5 oracle, alongside unit tests for NASA radii/Kepler's Third Law/eclipse geometry, Fresnel/prism refraction, Planck/Rayleigh physics, GRIN lensing, and headless `lavapipe` determinism.
+* **Light in 3D with real glass**: Bright patterns behind lenses, gems and waves, spectra, rainbows and beams in haze gather while you watch and come closer to the right picture the longer you wait. The bright patterns and beams have [much less noise](docs/benchmarks.md#light-in-3d) after the same time than with plain path tracing, which gives the same light in every test.
+* **A sandbox of light in 3D**: Take things, move, turn, raise and scale them, add new ones, and change their glass, metal, haze or lamp, next to [formulas and what the scene shows](docs/design.md#light-in-3d-ferron-photons).
+* **The solar system in 3D on real dates**: Fly from the whole system down to the ground at true scale, with phases, eclipses, ring shadows, the red Moon and the Earth's air. The Moon's shadow falls [within 7 km of where NASA has it](docs/design.md#the-solar-system-in-3d-ferron-space) while the Sun is high, and up to 12 km near sunrise and sunset.
+* **Eclipses from 1900 to 2099**: Go to the next or last one, or to any date, and see it from space or from any place on the ground. The greatest moments of all 44 from 2021 to 2030 are within 8 seconds of NASA's predictions.
 * **Particle life in 2D and 3D**: Up to a million particles of 1 to 16 species, with rules you can change while it runs. A step with a million takes 0.6 ms in 2D and 1.7 ms in 3D on an RTX 4080 ([benchmarks](docs/benchmarks.md#particles)).
 * **Flocks and the Vicsek model in 2D and 3D**: Boids that keep apart, fly the same way and stay together, with a field of view, and the standard physics model of flocking, whose order matches [published values](docs/design.md#particles-ferron-particles).
 * **Jelly and cloth in 2D and 3D**: Soft things made of particles and springs that you can grab, throw and tear. Swings, sound waves and hanging chains [match their formulas](docs/design.md#particles-ferron-particles), and a step with a million particles takes 0.9 ms in 3D.
@@ -148,6 +160,10 @@ ferron photons view --scene solar-system --solar-scale real --solar-focus solar-
 ferron photons view --scene solar-system --solar-scale orrery
 ferron photons view --scene prism
 ferron view --spin 0.95 --radius 22 --inclination 82
+ferron light view
+ferron light view --scene pool
+ferron space view --scene shadow
+ferron space view --scene totality --date 2026-08-12T18:28 --place 43.36 -8.41
 ferron particles view --count 60000
 ferron particles view --scene life-3d --species 4 --seed 3
 ferron particles view --scene flock-3d --count 12000
@@ -179,8 +195,8 @@ ferron fields view --scene lens-2d --cells 1280 --ahead 10
 
 Tabs & built-in presets:
 
-* **Space**: `Solar System` (`Orrery` & `Real (1:1)`, `4`), `Black Hole 3D` (`0`), `Kerr Beam` (`9`), `Kerr Pulsar`
-* **Sandbox**: `Prism` (`1`, default), `Cavity` (`2`), `Lens` (`3`), `Multi-Lab` (`5`), `Luneburg` (`6`), `Optical BH` (`7`), `Mirage` (`8`)
+* **Space**: `Solar System` (`Orrery` & `Real (1:1)`, `4`), `Black Hole 3D` (`0`), `Kerr Beam` (`9`), `Kerr Pulsar`, and in 3D `Planets 3D`, `Earthrise`, `Eclipse 1999`, `Eclipse 2026`, `Red Moon`, `Ring of Sunsets`, `Earthshine`, `Venus Transit`, `Jupiter and Io`, `Saturn's Rings`
+* **Sandbox**: `Prism` (`1`, default), `Cavity` (`2`), `Lens` (`3`), `Multi-Lab` (`5`), `Luneburg` (`6`), `Optical BH` (`7`), `Mirage` (`8`), and in 3D `Prism 3D`, `Glass Balls`, `Wine`, `Diamond`, `Rainbow`, `Pool`, `Disco Ball`, `Telescope`, `Einstein Ring`, `Room`, `Metals`
 * **Particles**: `Life 2D` (`L`, default), `Life 3D` (`K`), `Flock 2D` (`B`), `Flock 3D` (`F`), `Vicsek 2D` (`V`), `Vicsek 3D` (`X`), `Lenia 2D` (`U`), `Lenia 3D` (`I`), `Jelly 2D` (`J`), `Jelly 3D` (`G`), `Cloth 2D` (`T`), `Cloth 3D` (`Y`)
 * **Bodies**: `Pyramid 2D` (default), `Pile 2D`, `Bridge 2D`, `Soft 2D`, `Cradle`, `Pendulums`, `Pyramid 3D`, `Pile 3D`, `Bridge 3D`, `Soft 3D`, `Wrecking Ball`, `Ragdolls`, `Free Spin`
 * **Air**: `Wind Tunnel` (default), `Vortex Street`, `Wing`, `Cavity`, `Wind 3D`, `Wing Tips`, `Shear Waves`, `Convection`, `Smoke 2D`, `Fire 2D`, `Leaping Rings`, `Smoke 3D`, `Campfire`, `Convection 3D`
@@ -252,6 +268,45 @@ ferron --software view --width 640 --height 400 --headless out/ --frames 4
 | `--headless` | unset | `view` / `photons view`: render the studio offscreen into this directory instead of opening a window |
 | `--frames` | `8` | With `--headless`: studio frames to step before capturing |
 | `--input` | unset | With `--headless`: script of keys and pointer actions to play back |
+
+### Configuration (Light in 3D)
+
+`ferron light view` also takes `--headless`, `--frames` and `--input` from the table above. The other flags are for the scene it opens with. What a scene is made of is in the controls panel.
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--scene` | `prism` | `prism`, `balls`, `wine`, `diamond`, `rainbow`, `pool`, `disco`, `telescope`, `ring`, `room` or `metals` |
+| `--seed` | `0` | Start of the random numbers |
+| `--plain` | off | Follows light from the eye only. This is slower, and what the other way is checked against |
+| `--bounces` | per scene | Most straight pieces from a lamp to the eye |
+
+Drag things to move them, or the floor and the background to turn the camera. `Shift` + drag turns a thing, and `Shift` + scroll raises it. `Q` and `E` turn it, `[` and `]` change its size, and `Delete` takes it away.
+
+### Configuration (Space in 3D)
+
+`ferron space view` also takes `--headless`, `--frames` and `--input` from the first table. The other flags are for the scene it opens with.
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--scene` | `system` | See below |
+| `--date` | per scene | When, in Universal Time, such as `2026-08-12T17:46`, from 1900 to 2099 |
+| `--place` | per scene | Stand on the Earth, at a latitude and a longitude in degrees, such as `43.36 -8.41`. North and east are positive |
+| `--seed` | `0` | Start of the random numbers |
+
+| Scene | What it shows |
+| --- | --- |
+| `system` | The Sun, the planets and their orbits |
+| `earthrise` | The Earth above the Moon, as the crew of Apollo 8 saw it on 24 December 1968 |
+| `shadow` | The Moon's shadow on Romania on 11 August 1999 |
+| `totality` | The Sun behind the Moon on 12 August 2026, from the sea west of Iceland |
+| `redmoon` | The Moon in the shadow of the Earth on 3 March 2026 |
+| `ring` | The same eclipse from the Moon: the Earth in front of the Sun, with a red ring |
+| `crescent` | A thin Moon whose dark side is lit by the Earth |
+| `transit` | Venus in front of the Sun in 2012 |
+| `jupiter` | Io and its shadow on Jupiter |
+| `saturn` | Saturn, its rings, and their shadows |
+
+Click on a body to go there. Drag to fly around it, `Shift` + drag to look aside, scroll to get closer, and `Shift` + scroll to change the lens. `Space` starts and stops the time.
 
 ### Configuration (Particles)
 
@@ -483,6 +538,34 @@ for _ in 0..60 {
 bodies.read_back(&gpu, &mut world)?;
 ```
 
+Light in 3D gathers on a film, pass by pass. A `Pacer` cuts the passes into pieces that don't keep the graphics card busy for long:
+
+```rust
+use ferron_photons::volume::{Pacer, Tracer, presets::PresetId};
+
+let preset = PresetId::Balls.build();
+let mut tracer = Tracer::new(&gpu, width, height, 100_000)?;
+tracer.set_scene(&preset.scene)?;
+tracer.set_eye(preset.eye());
+let mut pacer = Pacer::new(&gpu, 10.0);
+for _ in 0..100 {
+    pacer.pass(&gpu, &mut tracer)?;
+}
+let film = tracer.read(&gpu)?; // X, Y and Z of each pixel
+```
+
+Dates and eclipses need no GPU:
+
+```rust
+use ferron_space::volume::eclipses::{Of, next_eclipse};
+use ferron_space::volume::{Almanac, Date, Moment};
+
+let mut almanac = Almanac::new();
+let start: Date = "2026-08-01".parse()?;
+let eclipse = next_eclipse(&mut almanac, Of::Sun, Moment::from(start), false)?;
+println!("{} at {}", eclipse.kind.label(), eclipse.greatest.date());
+```
+
 Orbits need no GPU either, and nothing but `ferron-gravity`, in any units:
 
 ```rust
@@ -584,7 +667,7 @@ make fmt
 make fmt-check
 make ci
 make build
-make bench      # every benchmark: blackhole-bench, photons-bench, grid-bench, particles-bench, bodies-bench, gravity-bench, fields-bench, air-bench, smoke-bench, liquids-bench and materials-bench
+make bench      # every benchmark: blackhole-bench, photons-bench, grid-bench, particles-bench, bodies-bench, gravity-bench, fields-bench, air-bench, smoke-bench, liquids-bench, materials-bench, light-bench and space-bench
 make render
 make golden     # rewrite the reference images and studio states after an intended change, or some with ONLY=gravity
 make clean
@@ -596,6 +679,7 @@ To add a simulation to the studio, write a module that implements the `Simulatio
 
 * **Sun, Mercury, Venus, Earth (+ Clouds), Moon, Mars, Jupiter, Saturn (+ Rings), Uranus, Neptune**: [Solar System Scope Textures](https://www.solarsystemscope.com/textures/) (NASA elevation and spacecraft imagery, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
 * **Io & Europa**: NASA / JPL / USGS Galileo and Voyager global mosaics (Public Domain / CC0 via Wikimedia Commons). See [crates/ferron-space/assets/planets/CREDITS.md](crates/ferron-space/assets/planets/CREDITS.md).
+* **Data for the solar system in 3D**: places from [JPL Horizons](https://ssd.jpl.nasa.gov/horizons/), the stars of the [Bright Star Catalogue](https://heasarc.gsfc.nasa.gov/w3browse/star-catalog/bsc5p.html), and Saturn's rings as Cassini's ultraviolet spectrograph measured them (Colwell et al. 2010, [NASA PDS Ring-Moon Systems Node](https://pds-rings.seti.org/)). The tests compare with eclipse predictions by Fred Espenak, NASA's Goddard Space Flight Center.
 
 ## Contributing
 

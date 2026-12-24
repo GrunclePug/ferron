@@ -748,6 +748,58 @@ A column of sand that is let go. Run-outs and heights are by the half width or t
 
 The cells are for the half width or radius. Afterwards the sand fills between 98% and 104% of the room that it had.
 
+## Light in 3D
+
+How far the pictures of `ferron-photons` in 3D are from the right one after 250 ms of work on the GPU, for [each way to join paths](design.md#light-in-3d-ferron-photons): the mean difference of the pixels, over their brightness. The right picture is the mean of 1,500 passes of our own way with everything, which [gives the same light as the plain way](design.md#light-in-3d-ferron-photons) in the tests. The number in brackets is how many milliseconds a pass takes at 480x270, with one path from the lamps for each pixel.
+
+* **Plain** starts paths at the eye and aims at lamps. It is the reference.
+* **Eye** also starts paths at the lamps, and aims them at the eye.
+* **Lines** joins the two kinds of paths by lines, and **meeting** joins them where they meet.
+* **All** is the default.
+
+`make light-bench`, 23 December 2026, version 0.15.0, on an NVIDIA GeForce RTX 4080, driver 620.85.02. Other programs used the card between the runs:
+
+| Scene | Plain | Eye | Eye, lines | Meeting | Eye, meeting | All | For a denoiser |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `balls` | 0.073 (0.11) | 0.023 (0.32) | 0.024 (0.45) | 0.017 (0.56) | 0.019 (0.60) | 0.019 (0.61) | 0.10 |
+| `wine` | 0.041 (0.21) | 0.020 (0.74) | 0.023 (0.88) | 0.011 (0.96) | 0.016 (1.01) | 0.016 (1.03) | 0.15 |
+| `diamond` | 0.135 (0.58) | 0.160 (1.78) | 0.179 (1.96) | 0.141 (2.51) | 0.144 (2.71) | 0.148 (2.86) | 0.28 |
+| `pool` | 0.732 (1.11) | 0.702 (3.19) | 0.518 (4.51) | 0.119 (2.93) | 0.129 (3.67) | 0.143 (4.76) | 0.49 |
+| `prism` | 0.169 (0.53) | 0.052 (1.54) | 0.058 (2.05) | 0.221 (1.73) | 0.061 (2.06) | 0.066 (2.52) | 0.11 |
+| `disco` | 1.696 (0.53) | 0.123 (1.64) | 0.116 (2.38) | 0.811 (1.96) | 0.144 (2.41) | 0.132 (3.17) | 0.14 |
+| `telescope` | 0.446 (0.58) | 0.096 (1.75) | 0.076 (2.41) | 0.560 (1.67) | 0.106 (2.12) | 0.081 (2.74) | 0.12 |
+| `room` | 0.033 (0.28) | 0.017 (0.84) | 0.017 (1.02) | 0.028 (1.30) | 0.019 (1.52) | 0.019 (1.63) | 0.12 |
+| `metals` | 0.019 (0.25) | 0.023 (0.61) | 0.026 (0.84) | 0.026 (0.76) | 0.026 (0.86) | 0.027 (0.95) | 0.17 |
+| `rainbow` | 0.037 (0.39) | 0.028 (0.67) | 0.037 (1.28) | 0.031 (0.80) | 0.031 (0.83) | 0.037 (1.34) | 0.33 |
+| `ring` | 0.017 (0.43) | 0.022 (0.98) | 0.022 (0.96) | 0.022 (0.97) | 0.022 (0.99) | 0.022 (0.99) | 4.40 |
+
+After the same time, ours is 1.7 to 13 times closer than the plain way where light goes through glass or from mirrors to walls, except in the diamond. There, and where a lamp or a sky shines on simple things, it is level or loses, by up to 1.4 times. It isn't the best way in every scene, but at most 1.5 times behind the best, while plain, eye, eye with lines, and meeting alone are each 4 to 15 times behind somewhere. Eye with meeting is about as good without the lines.
+
+The last column is what `Guides` take at 1920x1080 for the colours, normals, depth and motion that a denoiser wants.
+
+On lavapipe (Mesa 26.3.2, Ryzen 9 5950X), a pass of `balls` with everything takes 20 ms.
+
+## Space in 3D
+
+Pictures of the solar system by `ferron-space` at 1920x1080. A sample is one ray for each pixel. A picture at rest gathers many, and looks finished after about 16. The longest piece is the longest time that one submission kept the card busy.
+
+`make space-bench`, 23 December 2026, version 0.15.0, on the RTX 4080:
+
+| Scene | ms a sample | Longest piece (ms) | Going to a date (ms) | A new view (ms) |
+| --- | --- | --- | --- | --- |
+| `system` | 0.07 | 0.09 | 0.0 | 0.133 |
+| `earthrise` | 0.12 | 0.14 | 17.7 | 0.214 |
+| `shadow` | 1.03 | 1.04 | 7.1 | 0.185 |
+| `totality` | 2.45 | 4.16 | 31.8 | 0.253 |
+| `redmoon` | 0.46 | 0.47 | 10.2 | 0.241 |
+| `ring` | 0.35 | 0.37 | 0.0 | 0.227 |
+| `crescent` | 0.47 | 0.48 | 2.7 | 0.220 |
+| `transit` | 2.92 | 3.30 | 8.3 | 0.214 |
+| `jupiter` | 0.11 | 0.13 | 38.9 | 0.208 |
+| `saturn` | 0.08 | 0.08 | 6.8 | 0.223 |
+
+Dates are times on one thread of a Ryzen 9 5950X. Going to a date means to follow the planets from the closest date for which NASA's places are built in, at most two years away. Finding the next eclipse of the Sun takes 27 ms.
+
 ## Counting sort against radix sort
 
 Why `ferron-grid` uses a counting sort. Both sorts were stable and gave the same buffers. The radix sort took 8 bits at a time, which was as fast as 4 bits or faster in most cases. The last column compares building and searching together: below zero, the counting sort is faster. Its time includes finding the cell of each particle, which the radix sort was given for free.

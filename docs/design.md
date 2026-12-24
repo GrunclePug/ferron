@@ -28,9 +28,9 @@ Not goals: a general game engine, engineering certification, or one framework th
 | `ferron-fluids` | Liquids, smoke, fire, airflow | GPU | both |
 | `ferron-materials` | Sand, snow, mud, elastic solids, simple liquids | GPU | both |
 | `ferron-fields` | Heat, sound, water waves, electromagnetism | GPU | both |
-| `ferron-photons` | Light: refraction, scattering, curved space | GPU | 2D, 3D in stage 7 |
+| `ferron-photons` | Light: refraction, scattering, curved space | GPU | both |
 | `ferron-blackhole` | Rotating black hole renderer | GPU | 3D |
-| `ferron-space` | The solar system as a scene for `ferron-photons` | CPU | 2D, 3D in stage 7 |
+| `ferron-space` | The solar system: a flat one as a scene for `ferron-photons`, and one in space with its own pictures | CPU, pictures on the GPU | both |
 | `ferron-coupling` | Joins simulations that affect each other, from stage 9 | both | both |
 | `ferron-app` | The `ferron` binary: studio and command line | both | both |
 
@@ -99,7 +99,7 @@ Positions are stored as plain `array<f32>` with `DIM` values each, because `arra
 
 A method that is really different in 2D and 3D gets two shaders.
 
-`ferron-photons` and `ferron-space` stay 2D until stage 7. `ferron-blackhole` is 3D only.
+`ferron-photons` and `ferron-space` have a method for each: the 3D ones are in their modules `volume`. `ferron-blackhole` is 3D only.
 
 ## Accuracy
 
@@ -328,8 +328,8 @@ No setting of the position-based version came close in both columns of the dam, 
 | A dam breaks, against the experiment [16, 111], 8, 16 and 32 particles wide | height off by 0.9% of the column. The front is 0.14, 0.21 and 0.25 widths ahead, because no gate has to open first |
 | Water 0.5 m deep sloshes in a tank 1 m wide, against the formula for small waves | too fast by 0.5% with particles of 5 cm, 2.6% with 2.5 cm, and 2.8% with 1.25 cm |
 | Flow between two plates, 10, 20 and 40 particles apart | off by 2.2%, 1.1% and 2.1%, and in 3D by 4.9% and 2.0% for the first two |
-| Eddies that die down [112], 24, 48 and 96 particles wide | off by 40%, 23% and 19% when they should be half as fast, and by 31%, 20% and 12% with steps half as long |
-| Drops that wobble [113, 114], 10 and 16 particles in a radius | as fast as with 1.20 and 1.08 times the tension in 2D, and 0.96 and 0.99 times in 3D |
+| Eddies that die down [93], 24, 48 and 96 particles wide | off by 40%, 23% and 19% when they should be half as fast, and by 31%, 20% and 12% with steps half as long |
+| Drops that wobble [112, 113], 10 and 16 particles in a radius | as fast as with 1.20 and 1.08 times the tension in 2D, and 0.96 and 0.99 times in 3D |
 | Contact angles from 45 to 135 degrees | off by 3 to 14 degrees. Flatter and steeper ones are worse: 30 becomes 58, and 150 becomes 131 |
 | Two drops collide in 3D | momentum changes by 1e-8 of what each has, turning by 0.3% |
 | A block under water, against Archimedes | lifted with 92% of the weight in 2D and 93% in 3D |
@@ -343,11 +343,11 @@ No setting of the position-based version came close in both columns of the dam, 
   * **Sloshing** settles at a pace that isn't quite right, whatever the size of the particles. In a tank 1 m wide it is 3.7% too fast when the water is 0.7 m deep, and 1.4% too slow when it is 0.2 m deep. High waves are less affected.
   * **Oil on water** can stop before it is quite flat.
   * A wider reach of the particles, 2.4 instead of 2 times their distance, brought deep tanks to 0.4%, but the shallow one to 3.5%, and water sank further at rest. So it stays at 2.
-* **Eddies need many particles** across, and shorter steps than splashes. Ones that are smaller than the particles are lost. A method that brings them back [115] is a *candidate*.
+* **Eddies need many particles** across, and shorter steps than splashes. Ones that are smaller than the particles are lost. A method that brings them back [114] is a *candidate*.
 * **Hundreds of thousands in real time** only work in large tanks. Smaller particles need shorter steps, and a tank twice as high only allows steps that are 1.4 times as long for the same number. In a tank of 1 m, about 100,000 keep up on an RTX 4080. The studio shows more of them in slow motion.
 * **Deep tanks need more rounds.** Pressure travels from neighbour to neighbour, so 40 particles of depth take about 45 rounds when the water is let go. With 30 it is a little softer at first. A solver that works on several scales at once is a *candidate*.
 * **There is no air.** A bubble is empty and closes at once.
-* **Liquids of very different density** push on each other through the same solver. Oil and water that were stirred up separate, but we haven't checked ratios like that of water and air. There is a newer solver for them [116]. *Candidate.*
+* **Liquids of very different density** push on each other through the same solver. Oil and water that were stirred up separate, but we haven't checked ratios like that of water and air. There is a newer solver for them [115]. *Candidate.*
 * **Nothing goes further than 1.2 times the distance between particles in a step.** What is faster gets slowed down, or it could jump through a wall.
 
 **Airflow**, with `Air`:
@@ -417,7 +417,7 @@ Results. `cargo test -p ferron-fluids -- --nocapture` and `make air-bench` print
 
 ### Materials (`ferron-materials`)
 
-Matter is made of grains that carry their mass, velocity and strain, and a grid on which they push each other. In each step the grains add what they have to the grid, the grid works out the new velocities, and the grains read them back. This is the moving least squares material point method [17] with affine velocities [117] and quadratic weights.
+Matter is made of grains that carry their mass, velocity and strain, and a grid on which they push each other. In each step the grains add what they have to the grid, the grid works out the new velocities, and the grains read them back. This is the moving least squares material point method [17] with affine velocities [116] and quadratic weights.
 
 * **Our own instead of Nexus.** Nexus has this method too, for elastic solids, sand, snow and a simple fluid. We measured it before writing ours, with as many grains in each cell: a step with a million grains of sand in 3D took it 3.3 to 3.7 ms, and 4.5 to 4.9 ms in its repeatable mode, against 1.2 ms for ours, which always repeats ([benchmarks](benchmarks.md#materials)). It also submits its own work, needs `cargo-gpu`, and has no mud.
 * **A grid only where there is matter.** The box is split into blocks of 64 nodes, and only blocks near grains are computed. Grains are sorted by cell in every step.
@@ -429,14 +429,14 @@ Matter is made of grains that carry their mass, velocity and strain, and a grid 
 | Law | What it does |
 | --- | --- |
 | Elastic | A neo-Hookean solid. It can break when it is stretched too far, and then it is rubble with an angle of friction of 30° |
-| Sand | Slides when the shear stress reaches the friction times the pressure, as Mohr and Coulomb say, and doesn't resist being pulled apart unless it has cohesion. It remembers how far its grains came apart, so it doesn't gain volume [118, 119] |
-| Snow | Packs and gets harder when it is pressed, and crumbles when it is pulled [120]. We limit how hard it can get, because that also limits the time step |
-| Mud | Stays put up to a yield stress, and flows above it as Herschel and Bulkley describe, thinner or thicker the faster it goes [121] |
+| Sand | Slides when the shear stress reaches the friction times the pressure, as Mohr and Coulomb say, and doesn't resist being pulled apart unless it has cohesion. It remembers how far its grains came apart, so it doesn't gain volume [117, 118] |
+| Snow | Packs and gets harder when it is pressed, and crumbles when it is pulled [119]. We limit how hard it can get, because that also limits the time step |
+| Mud | Stays put up to a yield stress, and flows above it as Herschel and Bulkley describe, thinner or thicker the faster it goes [120] |
 | Liquid | Resists being pressed, and has a viscosity |
 
 **Liquids** needed three more things. Without them a bucket of water lost a quarter of its volume in 4 s, and up to 811 grains piled up in one cell:
 
-* **Volume.** Each grain adds up how its volume changes, and the errors add up as well. A grain that claims more room than there is on the grid now gives it back slowly. The [code](https://github.com/electronicarts/pbmpm) for PB-MPM [122] corrects its liquids from the grid for the same reason. What is solid counts as full.
+* **Volume.** Each grain adds up how its volume changes, and the errors add up as well. A grain that claims more room than there is on the grid now gives it back slowly. The [code](https://github.com/electronicarts/pbmpm) for PB-MPM [121] corrects its liquids from the grid for the same reason. What is solid counts as full.
 * **Sound** that the grid makes is damped, but only in water that is under pressure. Real sound in such a liquid is damped just as much.
 * **Walls and things** stop a liquid almost a cell before it touches them. Otherwise grains get pushed out again in every step, which stirs the water.
 
@@ -447,8 +447,8 @@ Matter is made of grains that carry their mass, velocity and strain, and a grid 
 | | Wave, 16 cells long | Bar, 2 cells thick | Square that turns once |
 | --- | --- | --- | --- |
 | Quadratic weights (what we use) | period +1.5%, 77% of the energy left | sags 4.1% too far | 99.98% of the energy left |
-| ASFLIP [123] | +1.6%, 92% | 3.5% | 99.94% |
-| Compact kernels [124] | +0.5%, 91% | 23.6% | 99.98% |
+| ASFLIP [122] | +1.6%, 92% | 3.5% | 99.94% |
+| Compact kernels [123] | +0.5%, 91% | 23.6% | 99.98% |
 | Values at cell centres instead of grains | +2.1%, 38% | unstable | 73% |
 
 The wave had swung ten times. Compact kernels are better for waves and worse for anything thin, so we stayed with the simple method. ASFLIP is a *candidate* for jelly, because it loses less energy.
@@ -463,7 +463,7 @@ The wave had swung ten times. Compact kernels are better for waves and worse for
 | A block that slides down | Coulomb's friction | 0.1511 g instead of 0.1507 g |
 | Mud between two walls, 32 cells apart | the formula of its law | 4% to 5% too fast in the middle. Below its yield stress it rests |
 | Sand on a slope, 2° too steep for it | the friction of its law | 0.17 to 0.22 m/s after half a second, instead of 0.18 to 0.20 |
-| A wide column of sand, as high as half its width, that collapses | experiments [19, 125] | runs out 1.45 times its half width in a channel instead of 1.2, and 0.94 to 1.16 times its radius when round instead of 1.24 |
+| A wide column of sand, as high as half its width, that collapses | experiments [19, 124] | runs out 1.45 times its half width in a channel instead of 1.2, and 0.94 to 1.16 times its radius when round instead of 1.24 |
 | Something held under water | Archimedes | 91% to 96% of the weight of the water |
 | Matter that nothing touches | its momentum before | off by 5e-7 in 2D and 1.1e-6 in 3D |
 | Jelly that spins | its energy before | 99.96% left |
@@ -471,9 +471,9 @@ The wave had swung ten times. Compact kernels are better for waves and worse for
 | A run on the GPU | the plain version in `f64` | after 60 steps, 99% of the grains within 0.0007 cells |
 | Two runs | each other | the same bytes |
 
-How far a column runs isn't a sharp test. It depends on the kind of sand [130] and on how large the column is next to its grains [131], and a simulation of single grains ran out twice as far as the experiments [129]. Ours runs further with less friction, and round columns that start out low need more than 16 cells to their radius.
+How far a column runs isn't a sharp test. It depends on the kind of sand [129] and on how large the column is next to its grains [130], and a simulation of single grains ran out twice as far as the experiments [128]. Ours runs further with less friction, and round columns that start out low need more than 16 cells to their radius.
 
-**Sand creeps near its limit.** Sand that rests stays at rest, but sand that moves comes to rest only on slopes a few degrees flatter than its friction allows: 1° to 2° for a friction of 20°, 2° to 5° for 33°, and 2° to more than 7° for 40°. More cells make it worse, and so nothing here converges to the right answer. It isn't a mistake in the code: `f64`, half the steps and compact kernels all give the same. A friction that doesn't depend on the speed leads to equations without a good solution [126], and there the finest details win. Friction that grows with the speed, for sand that can be compressed, cures that [127]. *Candidate*, and the first thing to do if sand has to be right.
+**Sand creeps near its limit.** Sand that rests stays at rest, but sand that moves comes to rest only on slopes a few degrees flatter than its friction allows: 1° to 2° for a friction of 20°, 2° to 5° for 33°, and 2° to more than 7° for 40°. More cells make it worse, and so nothing here converges to the right answer. It isn't a mistake in the code: `f64`, half the steps and compact kernels all give the same. A friction that doesn't depend on the speed leads to equations without a good solution [125], and there the finest details win. Friction that grows with the speed, for sand that can be compressed, cures that [126]. *Candidate*, and the first thing to do if sand has to be right.
 
 **What to know:**
 
@@ -486,7 +486,7 @@ How far a column runs isn't a sharp test. It depends on the kind of sand [130] a
 * **The angle of a heap.** The friction is that of the law in three dimensions. A slope of such sand holds up to the angle whose tangent is the sine of the friction: 28.6° for 33°.
 * **Shorter steps help little.** Most of the error comes from the size of the cells, and each step takes a little out of small waves on its way through the grid.
 
-**How the studio draws it.** In 3D, grains are drawn as balls into a picture of depths, which is smoothed and then lit like one surface [128, 110]. We wrote our own smoothing. Water gets its colour from how much of it is behind a pixel. In 2D every grain is a soft dot, and what is dense enough gets an outline.
+**How the studio draws it.** In 3D, grains are drawn as balls into a picture of depths, which is smoothed and then lit like one surface [127, 110]. We wrote our own smoothing. Water gets its colour from how much of it is behind a pixel. In 2D every grain is a soft dot, and what is dense enough gets an outline.
 
 ### Fields (`ferron-fields`)
 
@@ -588,9 +588,118 @@ What it can't do: materials that bend light differently in different directions,
 
 ### Light, relativity and space
 
-`ferron-photons`, `ferron-blackhole` and `ferron-space` keep their current methods and tests. Stage 7 takes photons and the solar system to 3D.
+`ferron-photons` follows light forward in a plane, `ferron-space` puts the solar system in that plane, and `ferron-blackhole` traces a rotating black hole backwards in 3D. They keep their methods and tests. Light and the solar system in 3D are new code next to them.
 
-At its real scale the solar system moves by `ferron-gravity`, with relativity. The bodies start on the ellipses that NASA lists for them, and the Moon where a theory of its motion [34] puts it, because the Sun pulls it too far off any ellipse. Its month then takes 27.3 days, and its distance changes between 356,500 and 406,500 km, as it does in the sky. The exaggerated Orrery stays on fixed ellipses, since gravity makes no sense at its sizes. The companion star and the black hole that a user can add bend light, but don't pull on the planets.
+At its real scale the flat solar system moves by `ferron-gravity`, with relativity. The bodies start on the ellipses that NASA lists for them, and the Moon where a theory of its motion [34] puts it, because the Sun pulls it too far off any ellipse. Its month then takes 27.3 days, and its distance changes between 356,500 and 406,500 km, as it does in the sky. The exaggerated Orrery stays on fixed ellipses, since gravity makes no sense at its sizes. The companion star and the black hole that a user can add bend light, but don't pull on the planets.
+
+### Light in 3D (`ferron-photons`)
+
+`volume::Tracer` follows light through a scene and gathers it on the film of a camera, pass by pass. The longer it runs, the closer the film comes to the right picture. Lamps, a sun and a sky send the light. It meets glass, water and gems, mirrors, polished and dull metals, matte surfaces, haze, drops of water, and smoke and glowing gas on a grid, and a mass can bend the space in between.
+
+**The plain method** is path tracing: follow light backwards from the eye, and aim at a lamp from each place where it stops. It is right on average, whatever the scene, so it is the reference for the other one. It is bad at what this crate is about, bright patterns behind glass, because nobody can aim at a lamp through a lens.
+
+**The method** is vertex connection and merging [131]. One half of the paths start at the lamps, the other half at the eye. They are joined in three ways: a path from a lamp aims at the eye wherever it stops, two places are joined by a line, and two paths are joined where both stop at about the same place. Each way counts by how likely it was to find that path, so none of them has to be good at everything. We chose it for these reasons:
+
+* The second way to join finds a bright pattern on a table, and the third finds the same pattern seen through glass or in a mirror, which no way of aiming can.
+* It becomes exact. The distance at which two paths count as meeting shrinks from pass to pass by the rule of Knaus and Zwicker [132], so that both the blur and the noise go away.
+* It needs no history from picture to picture, no triangles and no ray tracing hardware, and runs on lavapipe.
+
+What else we considered, all *candidates*:
+
+* **ReSTIR** keeps good paths from neighbouring pixels and earlier pictures. ReSTIR BDPT [133] does that for paths from both ends with a memory for caustics, Guided ReSTIR FG+ [134] for photons, and ReSTIR PT Enhanced [135] makes it faster and more robust. They make better pictures while things move, but need a history from picture to picture, and their published times are with ray tracing hardware. They could go on top of our paths.
+* **Manifold methods** solve for the points on glass that join two places: specular manifold sampling [136], its version with ReSTIR [137], specular polynomials [138], and manifold path guiding [139]. They make sharp caustics from small lamps with very few samples. The cost grows with each surface in between, and a diamond has dozens.
+* **Photon beams** join whole pieces of paths in haze instead of points [140]. We use points in haze too, and it is where our pictures take longest to settle.
+
+What we do differently from the papers:
+
+* **Colours.** All paths of a pass carry the same four wavelengths [141], and passes go through the spectrum evenly. Where glass spreads colours, a path goes on with one of the four. We don't leave that to chance: neighbouring pixels and passes take turns. That cut the noise at the glass balls by 23% and in the pool by 13% at the same number of passes.
+* **Fewer specks.** When a path from the eye comes to a bright spot by chance, it meets thousands of paths there at once, which the usual weights take for as many independent finds. Grittmann et al. [142] compute how much less they should count. We multiply their weight by one small number wherever the path from the eye has turned before. That is allowed, because the weights of all ways still add up to one.
+* **Shapes** are formulas, not triangles: balls, blocks and gems cut by planes, outlines turned around an axis, sheets, discs, a ball of tiles, and water with waves. A ray jumps along the waves by their slope and curvature.
+* **For denoisers.** `volume::Guides` draws what a denoiser or an upscaler wants to know besides the light of a single pass: the colours, normal, roughness and depth of the first surface that isn't smooth, seen through glass and in mirrors, and how it moved on the picture since the frame before. It is a pass of its own, so it costs nothing until a program calls it. The studio doesn't use it yet.
+* **Short pieces.** The first version blocked the graphics card for seconds and made its driver stop the program. A path could bounce back and forth forever at the joint of two pieces of the wine glass. Now every loop in a shader has a hard limit, and `volume::Pacer` cuts a pass into pieces, measures them, and keeps each one near a set time. A pass gives the same bytes however it is cut.
+
+The physics:
+
+* **Glass** has its measured index for each wavelength, from published formulas [143], and reflects by Fresnel's equations. Metals have their measured complex index. Polished surfaces are exactly smooth. Rough ones follow the GGX model, sampled as in [144], and give back the light that bounces between their bumps [145], so that a white one loses nothing.
+* **Haze** scatters light by the formula of Henyey and Greenstein. Places in it are chosen by how close they are to the lamp [146]. A cloud of drops scatters by geometric optics through a ball of water, which gives both rainbows and the dark band between them.
+* **Gas on a grid** (`Matter::Gas`) is a block whose cells the caller owns: a buffer with one `vec4<f32>` for each cell, with the smoke in `x` and the heat in `y`, as a multiple of 293 K above that of the air. `ferron-photons` knows nothing of the crate that fills it. Smoke absorbs, scatters and glows by Planck's law. Rays go from cell to cell exactly, without steps, so it needs no estimate that could be biased, and it works with paths from both ends.
+* **A mass** bends light as in the metric of Schwarzschild, written as a medium whose index rises towards the mass, with steps that adapt. Nothing is straight then, so only the plain method without aiming is used, and lamps have to be large.
+* **Colours of surfaces** become spectra by the method of Jakob and Hanika [147].
+
+Results. `make test` checks all of them on lavapipe:
+
+| Test | Result |
+| --- | --- |
+| White things that absorb nothing under an even sky, for each kind of surface and haze | as bright as the sky within 0.17% |
+| A closed box that glows, with glass, haze, a mirror, and matte and rough white balls in it | 0.03% ± 0.03% too bright over 14 runs |
+| A matte table under a lamp | as Lambert's law says, within 0.05% under a lamp and 0.21% under a sun |
+| Where a beam lands behind water, for three angles | 0.4054, 0.7780 and 1.0531 m, and by Snell's law 0.4024, 0.7777 and 1.0543 m |
+| How much glass reflects at each angle | within 0.002 of Fresnel's equations, and from inside, nothing gets out beyond the critical angle |
+| Where a rainbow is brightest, at 450 and 650 nm | 41.3° and 42.5° from the point opposite the sun, and by Descartes' formula 41.18° and 42.33° |
+| Light left after haze and after coloured glass | 0.3004 and 0.2302, and by the law of Beer and Lambert 0.3012 and 0.2304 |
+| Einstein's ring for three masses | 7.697, 15.434 and 31.142 mrad, and by the formula with its second term [148] 7.674, 15.420 and 31.123 |
+| All ways to join paths against the plain one, in a room with everything in it | total light within 0.1%, and no part of the picture further off than chance explains |
+| How the error falls with the number of passes | to the power -0.509 for the plain method and -0.491 for ours. Chance alone gives -0.5 |
+| Motion and depth for denoisers, of things that move and turn under a moving camera, and in a flat mirror | within 0.00002 pixels and 0.000002 m of exact rays |
+| Light through gas on a grid, for three amounts | 0.86936, 0.49658 and 0.12246, and by the law of Beer and Lambert 0.86936, 0.49659 and 0.12246 |
+
+In the [benchmark](benchmarks.md#light-in-3d), ours beats the plain method at equal time where light goes through glass or from mirrors to walls, except in the diamond. There, and where a simple lamp shines on simple things, it loses a little. Joining by lines is the part that gains least: without it, the pictures are about as good.
+
+What it can't do or gets wrong:
+
+* Light is rays. There is no diffraction or interference, so no colours of thin films, and no polarisation: glass reflects the mean of both kinds.
+* Bright patterns are a little blurred in the first passes, by as much as the distance at which paths meet.
+* A scene has at most 48 things, 32 of them clear, and 16 lamps. All rays try all things, which is fast for these numbers and slow for thousands. That is the place for a tree of boxes, or for ray tracing hardware.
+* Space near a mass must be clear, without haze.
+* Sapphire has no double refraction, and the stars in the background are made up.
+
+### The solar system in 3D (`ferron-space`)
+
+`volume::Almanac` knows where the Sun, the planets, the Moon, Io and Europa are at any time from 1900 to 2100. `volume::eclipses` finds eclipses and what one sees of them, and `volume::Picture` takes pictures. All places are in km as `f64`, seen from the middle of all masses. The picture gets them relative to the camera, so nothing shakes, from the whole system down to a metre above the ground.
+
+**Where things are.**
+
+* `ferron-gravity` moves the Sun and the planets with relativity. They start from the closest of the places that NASA has for them every four years [31], so a date is never more than two years away.
+* The Moon, Io and Europa need more than gravity between points: the Earth and Jupiter are flat at their poles, and there are tides. They come from sums of waves with the angles of lunar theory [149]. We fitted the sizes of the waves to NASA's places.
+* The bodies turn by the numbers of the International Astronomical Union [150]. The Earth also has its precession, the largest terms of its nutation, and the measured difference between Universal Time and the time of the planets.
+* Light takes its time: everything is seen where it was when the light left, and a shadow falls where the Moon was 1.3 seconds before.
+
+**Pictures.** Bodies are balls that are flat at the poles, met exactly by one ray for each pixel and sample. There are no paths: the light of the Sun, of one neighbour that lights up the night side, and of the sky are sums that can be computed.
+
+* **The Sun is a disc**, darker towards its edge as measured [151], and cut into 16 rings, each of which a body can cover in part. That gives phases, umbra and penumbra, the ring of an annular eclipse, and shadows of moons on their planets.
+* **Rings.** How much light gets through Saturn's rings was measured by Cassini when a star went behind them. The same numbers give their shadow, the light that they scatter back and let through, and the planet's shadow on them. Light scatters once, with a phase function from Voyager [152].
+* **The Earth's air** scatters light as in the models of Bruneton and Hillaire [153, 154]. The shadow of the Moon is taken at each step through the air, so an eclipse darkens the sky too. The sea glints by the slopes that Cox and Munk measured [155].
+* **The red Moon** gets the light that the Earth's air bends into the shadow. The table follows Link's theory [156], with ozone as measured [157]. Seen from the Moon, the same light is a red ring around the Earth.
+* **The ground of the Moon and Mercury** isn't matte: it follows a law made for such ground [158], scaled so that the whole ball is as bright at each phase as measured [159].
+* **Small things.** Stars and bodies smaller than a pixel are drawn as dots with the right amount of light. The 3,249 brightest stars come from the Bright Star Catalogue.
+
+Results, printed by `cargo test -p ferron-space volume -- --nocapture`:
+
+| Test | Result |
+| --- | --- |
+| Places of the Sun, the Earth and the planets against NASA, 1901 to 2099 | within 1 km, and within 190 km for Jupiter, because two of its large moons are missing |
+| The Moon against NASA | 1.7 km off on average (root mean square), 3.2 km at most |
+| Io and Europa against NASA | 26 and 276 km off on average, 63 and 503 km at most |
+| 22 eclipses of the Sun from 2021 to 2030 against NASA's predictions [160] | time of the greatest eclipse within 5.5 s, magnitude within 0.0013, and how long it lasts within 8 s |
+| 22 eclipses of the Moon in the same years | within 7.3 s, 0.0008 and 40 s |
+| The middle of the shadow on the ground, all along the paths of 1999, 2017, 2024 and 2026 | 4.0 km off on average and 6.4 km at most with the Sun higher than 40°, and up to 12 km near sunrise and sunset, where the shadow is long |
+| The greatest eclipse of 12 August 2026 | 17:45:54 at 65.217° N 25.252° W. NASA says 17:45:53.8 at 65.225° N 25.228° W |
+| The shadow of 11 August 1999 at 11:03 in Romania | 45.102° N 24.267° E. NASA says 45.090° N 24.257° E |
+| The darkest spot in a picture, for 1999, 2024 and 2026 | within 2.7 km of the axis of the shadow |
+| Size of the Sun's disc in a picture, from the Earth and from Neptune | 975.501″ and 32.097″, and exactly 975.515″ and 32.098″ |
+| Lit part of a picture of Venus and the Moon, and their light | within 0.0035, and within 0.3% of the formula |
+| Brightness of planets and the Moon in the sky against NASA | within 0.4 magnitudes, and 0.6 for Saturn when its rings are open, because this number leaves them out. The picture has them |
+| How much larger than without air the Earth's shadow looks | 91 km. Craters show 87 km [161] |
+
+NASA's durations use a slightly smaller Moon, so that valleys on its edge count. With its radii, the eclipse of 2026 lasts 138.1 s here and 138.2 s there. With the mean radius it lasts 141.3 s.
+
+What it can't do or gets wrong:
+
+* **Made up or guessed:** the streams of the Sun's corona (its brightness is as measured), clouds in the way of the light that makes the Moon red (9 of 10 rays stop below 4 km), over how many kilometres the light of the sky evens out in an eclipse (60), and how bright the bodies in Saturn's rings are.
+* The observer stands still, so there is no aberration: the stars are up to 20″ from where one sees them.
+* The Moon is a smooth ball, without mountains, so there are no Baily's beads. From the ground, the air doesn't lift the Sun near the horizon.
+* The pictures of the planets are 2,048 pixels around, 20 km for each pixel on the Earth, so the ground looks blurred from close up. The weather never changes.
+* Ganymede, Callisto, Titan and all other moons are missing.
 
 ## Order of work
 
@@ -605,6 +714,7 @@ Each stage is finished, tested, benchmarked and usable in the studio before the 
 7. **Light.** Photons and the solar system in 3D.
 8. **Fields.** Heat, sound, water waves, electromagnetism.
 9. **Coupling.** A boat that floats, wind on cloth, hot gas that glows. Momentum and energy are checked across each join, as well as inside each side.
+10. **Ray reconstruction.** Clean pictures from a few paths of light for each pixel, for everything that light in 3D can show: glass, water, smoke and matter. The outputs that a denoiser wants are there already, as `volume::Guides`.
 
 ### Foundation
 
@@ -730,23 +840,53 @@ Each stage is finished, tested, benchmarked and usable in the studio before the 
 109. Brackbill, Kothe and Zemach 1992, A continuum method for modeling surface tension, Journal of Computational Physics 100, 335.
 110. Truong and Yuksel 2018, A narrow-range filter for screen-space fluid rendering, Proceedings of the ACM on Computer Graphics and Interactive Techniques 1(1), 17.
 111. Landet, Mardal and Mortensen 2018, Slope limiting the velocity field in a discontinuous Galerkin divergence free two-phase flow solver, [arXiv:1803.06976](https://arxiv.org/abs/1803.06976). We read the numbers of Martin and Moyce off its figure 6.
-112. Taylor and Green 1937, Mechanism of the production of small eddies from large ones, Proceedings of the Royal Society A 158, 499.
-113. Rayleigh 1879, On the capillary phenomena of jets, Proceedings of the Royal Society 29, 71. For 2D.
-114. Lamb 1932, Hydrodynamics, article 275. For 3D.
-115. Liu et al. 2021, Turbulent details simulation for SPH fluids via vorticity refinement, Computer Graphics Forum 40(1), 54, [arXiv:2009.14535](https://arxiv.org/abs/2009.14535).
-116. Bender et al. 2026, Primal SPH solver for strongly coupled multiphase simulations with high density ratios, [Computer Graphics Forum](https://onlinelibrary.wiley.com/doi/10.1111/cgf.70559).
-117. Jiang et al. 2015, The affine particle-in-cell method, ACM TOG 34(4), 51.
-118. Klár et al. 2016, Drucker-Prager elastoplasticity for sand animation, ACM TOG 35(4), 103.
-119. Tampubolon et al. 2017, Multi-species simulation of porous sand and water mixtures, ACM TOG 36(4), 105. Sand that keeps its volume.
-120. Stomakhin et al. 2013, A material point method for snow simulation, ACM TOG 32(4), 102.
-121. Yue et al. 2015, Continuum foam: a material point method for shear-dependent flows, ACM TOG 34(5), 160.
-122. Lewin 2024, A position based material point method, SIGGRAPH Talks. PB-MPM.
-123. Fei et al. 2021, Revisiting integration in the material point method: a scheme for easier separation and less dissipation, ACM TOG 40(4), 109. ASFLIP.
-124. Liu, Wang and Li 2025, CK-MPM: a compact-kernel material point method, ACM TOG, [arXiv:2412.10399](https://arxiv.org/abs/2412.10399).
-125. Lube et al. 2005, Collapses of two-dimensional granular columns, Physical Review E 72, 041301.
-126. Schaeffer 1987, Instability in the evolution equations describing incompressible granular flow, Journal of Differential Equations 66, 19.
-127. Barker, Schaeffer, Shearer and Gray 2017, Well-posed continuum equations for granular flow with compressibility and mu(I)-rheology, Proceedings of the Royal Society A 473, 20160846, [arXiv:1610.05135](https://arxiv.org/abs/1610.05135).
-128. Van der Laan, Green and Sainz 2009, Screen space fluid rendering with curvature flow, Symposium on Interactive 3D Graphics and Games.
-129. Staron and Hinch 2005, Study of the collapse of granular columns using two-dimensional discrete-grain simulation, Journal of Fluid Mechanics 545, 1, [arXiv:physics/0501022](https://arxiv.org/abs/physics/0501022).
-130. Balmforth and Kerswell 2005, Granular collapse in two dimensions, Journal of Fluid Mechanics 538, 399.
-131. Warnett et al. 2014, Scalings of axisymmetric granular column collapse, Granular Matter 16, 115.
+112. Rayleigh 1879, On the capillary phenomena of jets, Proceedings of the Royal Society 29, 71. For 2D.
+113. Lamb 1932, Hydrodynamics, article 275. For 3D.
+114. Liu et al. 2021, Turbulent details simulation for SPH fluids via vorticity refinement, Computer Graphics Forum 40(1), 54, [arXiv:2009.14535](https://arxiv.org/abs/2009.14535).
+115. Bender et al. 2026, Primal SPH solver for strongly coupled multiphase simulations with high density ratios, [Computer Graphics Forum](https://onlinelibrary.wiley.com/doi/10.1111/cgf.70559).
+116. Jiang et al. 2015, The affine particle-in-cell method, ACM TOG 34(4), 51.
+117. Klár et al. 2016, Drucker-Prager elastoplasticity for sand animation, ACM TOG 35(4), 103.
+118. Tampubolon et al. 2017, Multi-species simulation of porous sand and water mixtures, ACM TOG 36(4), 105. Sand that keeps its volume.
+119. Stomakhin et al. 2013, A material point method for snow simulation, ACM TOG 32(4), 102.
+120. Yue et al. 2015, Continuum foam: a material point method for shear-dependent flows, ACM TOG 34(5), 160.
+121. Lewin 2024, A position based material point method, SIGGRAPH Talks. PB-MPM.
+122. Fei et al. 2021, Revisiting integration in the material point method: a scheme for easier separation and less dissipation, ACM TOG 40(4), 109. ASFLIP.
+123. Liu, Wang and Li 2025, CK-MPM: a compact-kernel material point method, ACM TOG, [arXiv:2412.10399](https://arxiv.org/abs/2412.10399).
+124. Lube et al. 2005, Collapses of two-dimensional granular columns, Physical Review E 72, 041301.
+125. Schaeffer 1987, Instability in the evolution equations describing incompressible granular flow, Journal of Differential Equations 66, 19.
+126. Barker, Schaeffer, Shearer and Gray 2017, Well-posed continuum equations for granular flow with compressibility and mu(I)-rheology, Proceedings of the Royal Society A 473, 20160846, [arXiv:1610.05135](https://arxiv.org/abs/1610.05135).
+127. Van der Laan, Green and Sainz 2009, Screen space fluid rendering with curvature flow, Symposium on Interactive 3D Graphics and Games.
+128. Staron and Hinch 2005, Study of the collapse of granular columns using two-dimensional discrete-grain simulation, Journal of Fluid Mechanics 545, 1, [arXiv:physics/0501022](https://arxiv.org/abs/physics/0501022).
+129. Balmforth and Kerswell 2005, Granular collapse in two dimensions, Journal of Fluid Mechanics 538, 399.
+130. Warnett et al. 2014, Scalings of axisymmetric granular column collapse, Granular Matter 16, 115.
+131. Georgiev, Křivánek, Davidovič and Slusallek 2012, Light transport simulation with vertex connection and merging, ACM TOG 31(6). The weights are those of Veach 1997, Robust Monte Carlo methods for light transport simulation, Stanford, and Davidovič et al. 2014 compare such methods on the GPU, ACM TOG 33(3).
+132. Knaus and Zwicker 2011, Progressive photon mapping: a probabilistic approach, ACM TOG 30(3).
+133. Hedstrom, Kettunen, Lin, Wyman and Li 2025, [ReSTIR BDPT](https://research.nvidia.com/labs/rtr/publication/hedstrom2025restir): bidirectional ReSTIR path tracing with caustics, ACM TOG 44(5).
+134. Kern, Brüll, Kastning and Grosch 2026, Guided ReSTIR FG+: photon resampling for large scenes and many lights, Eurographics Symposium on Rendering, [doi:10.2312/sr.20261001](https://doi.org/10.2312/sr.20261001).
+135. Lin, Kettunen and Wyman 2026, ReSTIR PT Enhanced, Proceedings of the ACM on Computer Graphics and Interactive Techniques 9(1).
+136. Zeltner, Georgiev and Jakob 2020, [Specular manifold sampling](https://rgl.epfl.ch/publications/Zeltner2020Specular) for rendering high-frequency caustics and glints, ACM TOG 39(4).
+137. Hong et al. 2025, [Sample space partitioning and spatiotemporal resampling](https://graphics.cs.utah.edu/research/projects/psms-restir/psms-restir.pdf) for specular manifold sampling, SIGGRAPH Asia.
+138. Fan et al. 2024, Specular polynomials, ACM TOG 43(4), [arXiv:2405.13409](https://arxiv.org/abs/2405.13409).
+139. Fan et al. 2023, Manifold path guiding for importance sampling specular chains, ACM TOG 42(6), [arXiv:2311.12818](https://arxiv.org/abs/2311.12818).
+140. Křivánek et al. 2014, Unifying points, beams, and paths in volumetric light transport simulation, ACM TOG 33(4).
+141. Wilkie et al. 2014, Hero wavelength spectral sampling, Computer Graphics Forum 33(4).
+142. Grittmann, Georgiev and Slusallek 2021, Correlation-aware multiple importance sampling for bidirectional rendering algorithms, Computer Graphics Forum 40(2).
+143. Polyanskiy 2024, Refractiveindex.info database of optical constants, Scientific Data 11, 94. The code names the measurement behind each glass and metal.
+144. Dupuy and Benyoub 2023, Sampling visible GGX normals with spherical caps, Computer Graphics Forum 42(8), [arXiv:2306.05044](https://arxiv.org/abs/2306.05044).
+145. Kulla and Conty 2017, Revisiting physically based shading at Imageworks, SIGGRAPH course.
+146. Kulla and Fajardo 2012, Importance sampling techniques for path tracing in participating media, Computer Graphics Forum 31(4).
+147. Jakob and Hanika 2019, A low-dimensional function space for efficient spectral upsampling, Computer Graphics Forum 38(2).
+148. Keeton and Petters 2005, Formalism for testing theories of gravity using lensing by compact objects, Physical Review D 72, 104006, [arXiv:gr-qc/0511019](https://arxiv.org/abs/gr-qc/0511019).
+149. Chapront-Touzé and Chapront 1988, ELP 2000-85: a semi-analytical lunar ephemeris adequate for historical times, Astronomy and Astrophysics 190, 342.
+150. Archinal et al. 2018, Report of the IAU working group on cartographic coordinates and rotational elements: 2015, Celestial Mechanics and Dynamical Astronomy 130, 22.
+151. Hestroffer and Magnan 1998, Wavelength dependency of the solar limb darkening, Astronomy and Astrophysics 333, 338.
+152. Dones, Cuzzi and Showalter 1993, Voyager photometry of Saturn's A ring, Icarus 105, 184. How much light the rings let through is from Colwell et al. 2010, Cassini UVIS stellar occultation observations of Saturn's rings, The Astronomical Journal 140, 1569.
+153. Bruneton and Neyret 2008, Precomputed atmospheric scattering, Computer Graphics Forum 27(4).
+154. Hillaire 2020, A scalable and production ready sky and atmosphere rendering technique, Computer Graphics Forum 39(4).
+155. Cox and Munk 1954, Measurement of the roughness of the sea surface from photographs of the Sun's glitter, Journal of the Optical Society of America 44, 838.
+156. Vollmer and Gedzelman 2008, Simulating irradiance during lunar eclipses: the spherically symmetric case, Applied Optics 47, H52.
+157. Serdyuchenko et al. 2014, High spectral resolution ozone absorption cross-sections, part 2, Atmospheric Measurement Techniques 7, 625.
+158. McEwen 1991, Photometric functions for photoclinometry and other applications, Icarus 92, 298.
+159. Mallama and Hilton 2018, Computing apparent planetary magnitudes for The Astronomical Almanac, Astronomy and Computing 25, 10. For the Moon, Allen's Astrophysical Quantities.
+160. Espenak, NASA's Goddard Space Flight Center, [eclipse.gsfc.nasa.gov](https://eclipse.gsfc.nasa.gov).
+161. Herald and Sinnott 2014, Analysis of lunar crater timings, 1842-2011, Journal of the British Astronomical Association 124, 247.
