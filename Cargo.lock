@@ -1012,10 +1012,12 @@ version = "0.20.0"
 dependencies = [
  "bytemuck",
  "ferron-blackhole",
+ "ferron-core",
  "ferron-gpu",
  "ferron-view",
  "glam 0.34.3",
  "libm",
+ "thiserror 2.0.21",
  "wgpu",
 ]
 

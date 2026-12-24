@@ -1,0 +1,1337 @@
+//! Follows light through a scene on the GPU.
+
+use bytemuck::{Pod, Zeroable};
+use ferron_gpu::{CountingSort, GpuContext, GpuError, RANDOM};
+use ferron_view::agx::AgxPresentPass;
+use ferron_view::spectrum::{LAMBDA_MAX_NM, LAMBDA_MIN_NM, cie_1931_xyz};
+use glam::{DVec3, Vec3};
+
+use super::scene::{Eye, Haze, Lamp, Matter, Scene, SceneError, Sky, Toward};
+use super::shape::{Piece, Shape};
+use super::spectrum::{Spectrum, develop};
+use super::{drops, rough};
+
+/// Most rows that the shapes of a scene take: one for each plane of a [`Shape::Cut`] and each
+/// wave, and two for each piece of a [`Shape::Turned`].
+pub const MOST_ROWS: usize = 4096;
+/// Places on each path from a lamp that paths from the eye can find.
+const SLOTS: u32 = 6;
+/// Cells of the grid that finds places close to each other.
+const CELLS: u32 = 1 << 18;
+/// First row of the table of rough surfaces, then of the shapes.
+const ROUGH: usize = 2 * drops::ROWS;
+const SHAPES: usize = ROUGH + rough::ROWS * rough::ROWS;
+/// The surfaces that the shader takes for smooth, `SMOOTH` there.
+pub const SMOOTH: f32 = 0.06;
+/// Metal below this roughness makes patterns that are sharp enough to aim at it.
+const GUIDED: f32 = 0.35;
+
+/// `struct Settings` in `shaders/volume_scene.wgsl`.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct SettingsRow {
+    eye: Vec3,
+    solids: u32,
+    ahead: Vec3,
+    width: u32,
+    right: Vec3,
+    height: u32,
+    up: Vec3,
+    pass_number: u32,
+    to_x: [f32; 4],
+    to_y: [f32; 4],
+    to_z: [f32; 4],
+    seed: u32,
+    things: u32,
+    lamps: u32,
+    bounces: u32,
+    paths: u32,
+    slots: u32,
+    cells: u32,
+    farthest: f32,
+    radius: f32,
+    aim_lamp: f32,
+    aim_eye: f32,
+    connect: f32,
+    merge: f32,
+    merge_all: u32,
+    targets: u32,
+    first: u32,
+    fog_absorb: [f32; 4],
+    fog_scatter: f32,
+    fog_lean: f32,
+    sky_kind: u32,
+    drops: u32,
+    sky_low: [f32; 4],
+    sky_high: [f32; 4],
+    mass: [f32; 4],
+    middle: Vec3,
+    rough: u32,
+}
+
+/// `struct Thing` in `shaders/volume_scene.wgsl`.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct ThingRow {
+    turn: [f32; 4],
+    place: Vec3,
+    reach: f32,
+    size: [f32; 4],
+    shape: u32,
+    first: u32,
+    count: u32,
+    matter: u32,
+    colour: [f32; 4],
+    other: [f32; 4],
+    index: [f32; 4],
+    absorb: [f32; 4],
+    scatter: f32,
+    lean: f32,
+    roughness: f32,
+    squares: f32,
+    lamp: u32,
+    pad: [u32; 3],
+}
+
+/// `struct Lamp` in `shaders/volume_scene.wgsl`.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct LampRow {
+    glow: [f32; 4],
+    facing: Vec3,
+    thing: u32,
+    area: f32,
+    cone: f32,
+    start: f32,
+    aim: f32,
+    flow: f32,
+    solids: u32,
+    disc: f32,
+    guided: f32,
+}
+
+/// `struct Scene` in `shaders/volume_scene.wgsl`.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct SceneRows {
+    things: [ThingRow; super::scene::MOST_THINGS],
+    lamps: [LampRow; super::scene::MOST_LAMPS],
+    targets: [u32; super::scene::MOST_THINGS],
+}
+
+/// `struct Show` in `shaders/volume_show.wgsl`.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct ShowRow {
+    to_rgb: [[f32; 4]; 3],
+    size: [f32; 2],
+    passes: f32,
+    paths: f32,
+    chosen: u32,
+    pad: [u32; 3],
+}
+
+// Layouts must match the WGSL structs byte for byte.
+const _: () = {
+    assert!(size_of::<SettingsRow>() == 272);
+    assert!(std::mem::offset_of!(SettingsRow, seed) == 112);
+    assert!(std::mem::offset_of!(SettingsRow, fog_absorb) == 176);
+    assert!(std::mem::offset_of!(SettingsRow, middle) == 256);
+    assert!(size_of::<ThingRow>() == 160);
+    assert!(std::mem::offset_of!(ThingRow, colour) == 64);
+    assert!(size_of::<LampRow>() == 64);
+    assert!(size_of::<SceneRows>() == 48 * 160 + 16 * 64 + 48 * 4);
+    assert!(size_of::<ShowRow>() == 80);
+};
+
+/// How paths of light are made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Method {
+    /// Paths from the eye only, which hit a lamp by chance, or also aim at one from each place
+    /// where they stop. This is simple and never wrong on average, so it is what the others are
+    /// checked against. Bright patterns behind glass take it very long.
+    Plain {
+        /// Whether to aim at lamps.
+        aim: bool,
+    },
+    /// Paths from the lamps and from the eye.
+    Joined(Joints),
+}
+
+/// Ways to join paths from lamps and paths from the eye.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Joints {
+    /// Aim at the eye from each place where a path from a lamp stops.
+    pub aim_eye: bool,
+    /// Join two places by a straight line.
+    pub connect: bool,
+    /// Join paths where both stop at about the same place. This finds bright patterns that are
+    /// seen through glass or in a mirror.
+    pub merge: bool,
+}
+
+impl Default for Method {
+    fn default() -> Self {
+        Self::Joined(Joints {
+            aim_eye: true,
+            connect: true,
+            merge: true,
+        })
+    }
+}
+
+/// What can be changed while light gathers. Any change starts the picture over.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TraceSettings {
+    /// How paths are made.
+    pub method: Method,
+    /// Most straight pieces from a lamp to the eye.
+    pub bounces: u32,
+    /// Start of the random numbers.
+    pub seed: u32,
+    /// Distance in metres at which two paths count as meeting, in the first pass. It shrinks
+    /// from pass to pass, so that the blur goes away.
+    pub radius: f32,
+}
+
+impl Default for TraceSettings {
+    fn default() -> Self {
+        Self {
+            method: Method::default(),
+            bounces: 16,
+            seed: 0,
+            radius: 0.01,
+        }
+    }
+}
+
+/// How the film becomes a picture.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Look {
+    /// Brightness, as a factor.
+    pub exposure: f32,
+    /// Temperature in kelvin of the light that looks white, or none for light that is equally
+    /// strong at all wavelengths.
+    pub white: Option<f32>,
+    /// Thing to draw an outline around.
+    pub chosen: Option<usize>,
+}
+
+impl Default for Look {
+    fn default() -> Self {
+        Self {
+            exposure: 1.0,
+            white: None,
+            chosen: None,
+        }
+    }
+}
+
+/// Why light can't be followed.
+#[derive(Debug, thiserror::Error)]
+pub enum TraceError {
+    /// The scene can't be drawn.
+    #[error(transparent)]
+    Scene(#[from] SceneError),
+    /// The GPU can't do it.
+    #[error(transparent)]
+    Gpu(#[from] GpuError),
+}
+
+/// Where in a pass the tracer is. Paths and tiles are counted in groups of 64.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    Start,
+    Lamps(u32),
+    Sort,
+    Eye(u32),
+}
+
+/// What [`Tracer::encode_slice`] recorded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Slice {
+    /// Whether the paths start at the eye, not at the lamps.
+    pub from_eye: bool,
+    /// Number of paths, or 0 for the part that sorts where they stopped.
+    pub paths: u32,
+    /// Whether this was the end of a pass.
+    pub whole: bool,
+}
+
+/// Follows light through a scene and gathers it on a film, pass by pass. The longer it runs, the
+/// closer the film comes to the right picture.
+pub struct Tracer {
+    width: u32,
+    height: u32,
+    paths: u32,
+    passes: u32,
+    next: Step,
+    settings: TraceSettings,
+    eye: Eye,
+    scene: Prepared,
+    tables_changed: bool,
+    buffers: Buffers,
+    sort: CountingSort,
+    light: Kernel,
+    count_crowds: Kernel,
+    thin_crowds: Kernel,
+    eyes: Kernel,
+    reference: Kernel,
+    show: Show,
+}
+
+struct Kernel {
+    pipeline: wgpu::ComputePipeline,
+    group: wgpu::BindGroup,
+}
+
+struct Buffers {
+    settings: wgpu::Buffer,
+    scene: wgpu::Buffer,
+    tables: wgpu::Buffer,
+    film: wgpu::Buffer,
+    splats: wgpu::Buffer,
+    crowds: wgpu::Buffer,
+}
+
+struct Show {
+    pipeline: wgpu::RenderPipeline,
+    group: wgpu::BindGroup,
+    settings: wgpu::Buffer,
+}
+
+/// Bytes of a `Mark` in `shaders/volume_marks.wgsl`.
+const MARK_WORDS: u32 = 12;
+
+/// Limits that a device needs for a film of this size, with this many paths from lamps in a pass.
+pub fn required_limits(width: u32, height: u32, paths: u32) -> wgpu::Limits {
+    let defaults = wgpu::Limits::default();
+    let marks = u64::from(paths) * u64::from(SLOTS) * u64::from(MARK_WORDS) * 4;
+    // The splats are the largest per pixel, with 6 words.
+    let film = u64::from(width) * u64::from(height) * 24;
+    let largest = marks.max(film);
+    wgpu::Limits {
+        max_storage_buffer_binding_size: defaults.max_storage_buffer_binding_size.max(largest),
+        max_buffer_size: defaults.max_buffer_size.max(largest),
+        ..defaults
+    }
+}
+
+impl Tracer {
+    /// Prepare a film of a size, for passes with `paths` paths from the lamps. More paths make
+    /// each pass better and slower. About one for every three pixels is a good start.
+    ///
+    /// # Errors
+    ///
+    /// If the device has lower limits than [`required_limits`].
+    pub fn new(gpu: &GpuContext, width: u32, height: u32, paths: u32) -> Result<Self, GpuError> {
+        gpu.require_limits(&required_limits(width, height, paths))?;
+        let (width, height) = (width.max(1), height.max(1));
+        let paths = paths.max(1);
+        let words = |label, count: usize| {
+            gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size: count as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
+        };
+        let pixels = width * height;
+        let buffers = Buffers {
+            settings: words("volume-settings", size_of::<SettingsRow>()),
+            scene: words("volume-scene", size_of::<SceneRows>()),
+            tables: gpu.storage_buffer("volume-tables", 4 * (SHAPES + MOST_ROWS) as u32),
+            film: gpu.storage_buffer("volume-film", 4 * pixels),
+            splats: gpu.storage_buffer("volume-splats", 6 * pixels),
+            crowds: gpu.storage_buffer("volume-crowds", CELLS),
+        };
+        let slots = paths * SLOTS;
+        let marks = gpu.storage_buffer("volume-marks", slots * MARK_WORDS);
+        let sort = CountingSort::new(gpu, slots, CELLS + 2 * slots.div_ceil(64));
+
+        let shared = [
+            include_str!("../shaders/volume_scene.wgsl"),
+            RANDOM,
+            include_str!("../shaders/volume_matter.wgsl"),
+        ]
+        .concat();
+        let joined = [&shared, include_str!("../shaders/volume_marks.wgsl")].concat();
+        let kernel = |source: String, entry: &str, own: &[(u32, &wgpu::Buffer)]| {
+            let pipeline = gpu.compute_pipeline(&source, entry);
+            let mut bound = vec![(0, &buffers.settings)];
+            if !entry.ends_with("crowds") {
+                bound.extend([(1, &buffers.scene), (2, &buffers.tables)]);
+            }
+            bound.extend_from_slice(own);
+            let group = gpu.bind_group(&pipeline, &bound);
+            Kernel { pipeline, group }
+        };
+        let light = kernel(
+            [&joined, include_str!("../shaders/volume_light.wgsl")].concat(),
+            "light_paths",
+            &[(3, &marks), (4, sort.keys()), (5, &buffers.splats)],
+        );
+        let thin = [&joined, include_str!("../shaders/volume_thin.wgsl")].concat();
+        let count_crowds = kernel(
+            thin.clone(),
+            "count_crowds",
+            &[(4, sort.keys()), (5, &buffers.crowds)],
+        );
+        let thin_crowds = kernel(
+            thin,
+            "thin_crowds",
+            &[(3, &marks), (4, sort.keys()), (5, &buffers.crowds)],
+        );
+        let eyes = kernel(
+            [&joined, include_str!("../shaders/volume_eye.wgsl")].concat(),
+            "eye_paths",
+            &[
+                (3, &marks),
+                (4, sort.starts()),
+                (5, sort.order()),
+                (6, &buffers.film),
+            ],
+        );
+        let reference = kernel(
+            [&shared, include_str!("../shaders/volume_reference.wgsl")].concat(),
+            "reference",
+            &[(3, &buffers.film)],
+        );
+        let show = Show::new(gpu, &buffers);
+        Ok(Self {
+            width,
+            height,
+            paths,
+            passes: 0,
+            next: Step::Start,
+            settings: TraceSettings::default(),
+            eye: Eye::looking(Vec3::Z, Vec3::ZERO, 1.0),
+            scene: Prepared::new(&Scene::default()),
+            tables_changed: true,
+            buffers,
+            sort,
+            light,
+            count_crowds,
+            thin_crowds,
+            eyes,
+            reference,
+            show,
+        })
+    }
+
+    /// Look at another scene. The picture starts over.
+    ///
+    /// # Errors
+    ///
+    /// If the scene doesn't pass [`Scene::check`] or its shapes take too much room.
+    pub fn set_scene(&mut self, scene: &Scene) -> Result<(), SceneError> {
+        scene.check()?;
+        let prepared = Prepared::new(scene);
+        if prepared.shapes.len() > MOST_ROWS {
+            return Err(SceneError::TooManyRows(prepared.shapes.len()));
+        }
+        self.scene = prepared;
+        self.tables_changed = true;
+        self.restart();
+        Ok(())
+    }
+
+    /// Look from somewhere else. The picture starts over if this changes anything.
+    pub fn set_eye(&mut self, eye: Eye) {
+        if self.eye != eye {
+            self.eye = eye;
+            self.restart();
+        }
+    }
+
+    /// Change how light is followed. The picture starts over if this changes anything.
+    pub fn set_settings(&mut self, settings: TraceSettings) {
+        if self.settings != settings {
+            self.settings = settings;
+            self.restart();
+        }
+    }
+
+    /// Start the picture over.
+    pub fn restart(&mut self) {
+        self.passes = 0;
+        self.next = Step::Start;
+    }
+
+    /// Whole passes in the picture so far.
+    pub fn passes(&self) -> u32 {
+        self.passes
+    }
+
+    /// Width and height of the film.
+    pub fn size(&self) -> [u32; 2] {
+        [self.width, self.height]
+    }
+
+    /// Four numbers for each pixel: X, Y and Z by paths from the eye, summed over the passes,
+    /// and one more than the number of the first thing in the pixel, in the order of the
+    /// shader. [`Tracer::read`] is easier to use.
+    pub fn film(&self) -> &wgpu::Buffer {
+        &self.buffers.film
+    }
+
+    /// Radius at which paths count as meeting in a pass.
+    ///
+    /// The mean over all passes gets rid of the blur and of the noise if the area shrinks as
+    /// `pass^(alpha - 1)` with an `alpha` between 0 and 1. The error falls fastest with 2/3
+    /// (Knaus and Zwicker 2011).
+    pub fn radius_in(&self, pass: u32) -> f32 {
+        self.settings.radius * libm::powf(pass as f32 + 1.0, -1.0 / 6.0)
+    }
+
+    /// Whether the film holds whole passes only. In between, some of its parts have more light
+    /// than others.
+    pub fn is_whole(&self) -> bool {
+        self.next == Step::Start
+    }
+
+    /// Whether the next slice follows paths from the eye, not from the lamps.
+    pub fn is_at_eye(&self) -> bool {
+        match self.next {
+            Step::Start => {
+                matches!(self.settings.method, Method::Plain { .. }) || self.scene.lamps.is_empty()
+            }
+            Step::Lamps(_) | Step::Sort => false,
+            Step::Eye(_) => true,
+        }
+    }
+
+    /// Record one whole pass.
+    ///
+    /// A pass follows millions of paths, which can keep a slow graphics card busy for seconds.
+    /// The system may then take the card away from the program, and the desktop stands still
+    /// until it does. Use this for small films, and a [`super::Pacer`] for everything else.
+    pub fn encode(&mut self, gpu: &GpuContext, encoder: &mut wgpu::CommandEncoder) {
+        while !self.encode_slice(gpu, encoder, u32::MAX).whole {}
+    }
+
+    /// Record a part of a pass with about `paths` paths, and say what it was. The next call goes
+    /// on from there. How a pass is cut doesn't change the picture.
+    pub fn encode_slice(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        paths: u32,
+    ) -> Slice {
+        // A dispatch can't have more groups than this. Each one follows 64 paths.
+        const MOST_GROUPS: u32 = 65_535;
+        let waves = Waves::of_pass(self.passes);
+        let mut settings = self.settings_row(&waves);
+        let plain = matches!(self.settings.method, Method::Plain { .. });
+        if self.next == Step::Start {
+            self.start_pass(gpu, encoder, &waves);
+            self.next = if plain || settings.lamps == 0 {
+                Step::Eye(0)
+            } else {
+                Step::Lamps(0)
+            };
+        }
+        let step = self.next;
+        let groups = (paths / 64).clamp(1, MOST_GROUPS);
+        let mut run = |kernel: &Kernel, first: u32, groups: u32| {
+            settings.first = first;
+            gpu.record_write(encoder, &self.buffers.settings, &[settings]);
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("volume-paths"),
+                timestamp_writes: None,
+            });
+            pass.set_pipeline(&kernel.pipeline);
+            pass.set_bind_group(0, &kernel.group, &[]);
+            pass.dispatch_workgroups(groups, 1, 1);
+        };
+        let followed = match step {
+            Step::Start | Step::Lamps(_) => {
+                let first = if let Step::Lamps(first) = step {
+                    first
+                } else {
+                    0
+                };
+                let groups = groups.min(self.paths.div_ceil(64) - first);
+                run(&self.light, 64 * first, groups);
+                self.next = if first + groups < self.paths.div_ceil(64) {
+                    Step::Lamps(first + groups)
+                } else if settings.connect > 0.0 || settings.merge > 0.0 {
+                    Step::Sort
+                } else {
+                    Step::Eye(0)
+                };
+                64 * groups
+            }
+            Step::Sort => {
+                let slots = (self.paths * SLOTS).div_ceil(256);
+                for first in (0..slots).step_by(MOST_GROUPS as usize) {
+                    let groups = MOST_GROUPS.min(slots - first);
+                    run(&self.count_crowds, 256 * first, groups);
+                }
+                for first in (0..slots).step_by(MOST_GROUPS as usize) {
+                    let groups = MOST_GROUPS.min(slots - first);
+                    run(&self.thin_crowds, 256 * first, groups);
+                }
+                self.sort.encode(encoder);
+                self.next = Step::Eye(0);
+                0
+            }
+            Step::Eye(first) => {
+                let tiles = self.width.div_ceil(8) * self.height.div_ceil(8);
+                let groups = groups.min(tiles - first);
+                run(
+                    if plain { &self.reference } else { &self.eyes },
+                    first,
+                    groups,
+                );
+                self.next = if first + groups < tiles {
+                    Step::Eye(first + groups)
+                } else {
+                    self.passes += 1;
+                    Step::Start
+                };
+                64 * groups
+            }
+        };
+        Slice {
+            from_eye: matches!(step, Step::Eye(_)),
+            paths: followed,
+            whole: self.next == Step::Start,
+        }
+    }
+
+    fn start_pass(&mut self, gpu: &GpuContext, encoder: &mut wgpu::CommandEncoder, waves: &Waves) {
+        if self.passes == 0 {
+            encoder.clear_buffer(&self.buffers.film, 0, None);
+            encoder.clear_buffer(&self.buffers.splats, 0, None);
+        }
+        encoder.clear_buffer(&self.buffers.crowds, 0, None);
+        gpu.record_write(encoder, &self.buffers.scene, &[self.scene.rows(waves)]);
+        if self.tables_changed {
+            if !self.scene.shapes.is_empty() {
+                gpu.record_write_at(encoder, &self.buffers.tables, SHAPES, &self.scene.shapes);
+            }
+            gpu.record_write_at(encoder, &self.buffers.tables, ROUGH, &rough::REFLECTED);
+            self.tables_changed = false;
+        }
+        if self.scene.has_drops {
+            gpu.record_write(encoder, &self.buffers.tables, &drops::tables(waves.lengths));
+        }
+    }
+
+    /// Record the picture so far into a texture with linear Rec. 709 colours, in the format
+    /// `Rgba16Float` ([`Developer`] makes one and shows it). [`Look::exposure`] isn't applied yet.
+    pub fn encode_picture(
+        &self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        look: &Look,
+    ) {
+        let white = look.white.map_or(Spectrum([1.0; 32]), |kelvin| {
+            Spectrum::glow(f64::from(kelvin))
+        });
+        let to_rgb = develop(white.xyz()).transpose();
+        let row = |row: DVec3| row.as_vec3().extend(0.0).to_array();
+        let chosen = look
+            .chosen
+            .and_then(|chosen| self.scene.order.iter().position(|index| *index == chosen))
+            .map_or(0, |place| place as u32 + 1);
+        gpu.record_write(
+            encoder,
+            &self.show.settings,
+            &[ShowRow {
+                to_rgb: [row(to_rgb.x_axis), row(to_rgb.y_axis), row(to_rgb.z_axis)],
+                size: [self.width as f32, self.height as f32],
+                passes: self.passes as f32,
+                paths: self.paths as f32,
+                chosen,
+                pad: [0; 3],
+            }],
+        );
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("volume-show"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: target,
+                resolve_target: None,
+                depth_slice: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        });
+        pass.set_pipeline(&self.show.pipeline);
+        pass.set_bind_group(0, &self.show.group, &[]);
+        pass.draw(0..3, 0..1);
+    }
+
+    /// Wait for the film and read it: mean X, Y and Z of each pixel, row by row from the top.
+    /// This makes sense when [`Tracer::is_whole`] says so.
+    ///
+    /// # Errors
+    ///
+    /// If the GPU can't be read.
+    pub fn read(&self, gpu: &GpuContext) -> Result<Vec<[f32; 3]>, GpuError> {
+        let pixels = (self.width * self.height) as usize;
+        let film: Vec<[f32; 4]> = ferron_gpu::read_buffer(gpu, &self.buffers.film, pixels)?;
+        let splats: Vec<[u64; 3]> = ferron_gpu::read_buffer(gpu, &self.buffers.splats, pixels)?;
+        let scale = 1.0 / f64::from(self.passes.max(1));
+        Ok(film
+            .iter()
+            .zip(&splats)
+            .map(|(film, splat)| {
+                std::array::from_fn(|i| {
+                    ((f64::from(film[i]) + splat[i] as f64 / 65_536.0) * scale) as f32
+                })
+            })
+            .collect())
+    }
+
+    /// The first thing in each pixel, as its number in the list of the scene.
+    ///
+    /// # Errors
+    ///
+    /// If the GPU can't be read.
+    pub fn read_things(&self, gpu: &GpuContext) -> Result<Vec<Option<usize>>, GpuError> {
+        let pixels = (self.width * self.height) as usize;
+        let film: Vec<[f32; 4]> = ferron_gpu::read_buffer(gpu, &self.buffers.film, pixels)?;
+        Ok(film
+            .iter()
+            .map(|pixel| {
+                (pixel[3] as usize)
+                    .checked_sub(1)
+                    .map(|place| self.scene.order[place])
+            })
+            .collect())
+    }
+
+    fn settings_row(&self, waves: &Waves) -> SettingsRow {
+        let scene = &self.scene;
+        let [right, up] = self.eye.edges(self.width as f32 / self.height as f32);
+        let bent = scene.mass[3] > 0.0;
+        let lamps = scene.lamps.len() as u32;
+        let paths = self.paths as f32;
+        // A straight line joins nothing in curved space, and there is no path from a scene
+        // without lamps.
+        let joints = |on: bool| on && !bent && lamps > 0;
+        let on = |on: bool, value: f32| if on { value } else { 0.0 };
+        let (aim_lamp, aim_eye, connect, merge) = match self.settings.method {
+            Method::Plain { aim } => (on(joints(aim), 1.0), 0.0, 0.0, 0.0),
+            Method::Joined(ways) => (
+                on(joints(true), 1.0),
+                on(joints(ways.aim_eye), paths),
+                on(joints(ways.connect), 1.0),
+                on((ways.merge || bent) && lamps > 0, paths),
+            ),
+        };
+        let solids = scene.solids_at(self.eye.place.as_dvec3());
+        SettingsRow {
+            eye: self.eye.place,
+            solids,
+            ahead: self.eye.ahead.normalize(),
+            width: self.width,
+            right,
+            height: self.height,
+            up,
+            pass_number: self.passes,
+            to_x: waves.to_xyz.map(|xyz| xyz.x as f32),
+            to_y: waves.to_xyz.map(|xyz| xyz.y as f32),
+            to_z: waves.to_xyz.map(|xyz| xyz.z as f32),
+            seed: self.settings.seed,
+            things: scene.things.len() as u32,
+            lamps,
+            bounces: self.settings.bounces.clamp(1, 250),
+            paths: self.paths,
+            slots: SLOTS,
+            cells: CELLS,
+            farthest: scene.farthest.max(scene.middle.distance(self.eye.place)),
+            radius: self.radius_in(self.passes),
+            aim_lamp,
+            aim_eye,
+            connect,
+            merge,
+            merge_all: u32::from(bent),
+            targets: scene.targets.len() as u32,
+            first: 0,
+            fog_absorb: [0.0; 4],
+            fog_scatter: scene.air.scatter,
+            fog_lean: lean(scene.air),
+            sky_kind: match scene.sky {
+                Sky::Even(_) => 0,
+                Sky::Day { .. } => 1,
+                Sky::Stars(_) => 2,
+            },
+            drops: 0,
+            sky_low: waves.of(&scene.sky_low),
+            sky_high: waves.of(&scene.sky_high),
+            mass: scene.mass,
+            middle: scene.middle,
+            rough: ROUGH as u32,
+        }
+    }
+}
+
+/// How the shader is told where haze sends light: up to 1 is the number of the formula, 2 is the
+/// table for drops.
+fn lean(haze: Haze) -> f32 {
+    match haze.toward {
+        Toward::Ahead(lean) => lean.clamp(-0.98, 0.98),
+        Toward::Drops => 2.0,
+    }
+}
+
+/// The four wavelengths of a pass.
+///
+/// All paths of a pass share them (hero wavelengths, Wilkie et al. 2014), so paths from lamps
+/// and from the eye can always be joined. A path keeps all four until glass spreads them, and
+/// then goes on with one. The passes fill the spectrum evenly, by the sequence of van der Corput,
+/// so colours settle much faster than with random wavelengths.
+struct Waves {
+    lengths: [f64; 4],
+    to_xyz: [DVec3; 4],
+}
+
+impl Waves {
+    fn of_pass(pass: u32) -> Self {
+        // Within the first quarter, then the same place in the other three.
+        let offset = f64::from(pass.reverse_bits()) / 4_294_967_296.0;
+        let offset = (offset + 0.62).fract();
+        let sums = &*SUMS;
+        let lengths = std::array::from_fn(|i| {
+            let wanted = (i as f64 + offset) / 4.0;
+            let next = sums
+                .partition_point(|(sum, _)| *sum <= wanted)
+                .clamp(1, sums.len() - 1);
+            let (from, to) = (sums[next - 1], sums[next]);
+            from.1 + (to.1 - from.1) * (wanted - from.0) / (to.0 - from.0)
+        });
+        let to_xyz = lengths.map(|length| {
+            let place = (length - LAMBDA_MIN_NM).max(0.0) as usize;
+            let next = (place + 1).min(sums.len() - 1).max(1);
+            let density = sums[next].0 - sums[next - 1].0;
+            DVec3::from_array(cie_1931_xyz(length)) / (4.0 * density * *BRIGHTNESS)
+        });
+        Self { lengths, to_xyz }
+    }
+
+    fn of(&self, spectrum: &Spectrum) -> [f32; 4] {
+        self.lengths.map(|length| spectrum.at(length) as f32)
+    }
+}
+
+/// Sum of the sensitivity of the eye over the wavelengths, so that light with equal strength
+/// everywhere gets a brightness of one.
+static BRIGHTNESS: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| {
+    let steps = (LAMBDA_MAX_NM - LAMBDA_MIN_NM) as usize;
+    (0..steps)
+        .map(|step| cie_1931_xyz(LAMBDA_MIN_NM + step as f64 + 0.5)[1])
+        .sum()
+});
+
+/// Part of the paths up to each nanometre. Wavelengths that the eye sees well come more often.
+static SUMS: std::sync::LazyLock<Vec<(f64, f64)>> = std::sync::LazyLock::new(|| {
+    let steps = (LAMBDA_MAX_NM - LAMBDA_MIN_NM) as usize;
+    let weights: Vec<f64> = (0..steps)
+        .map(|step| {
+            cie_1931_xyz(LAMBDA_MIN_NM + step as f64 + 0.5)
+                .iter()
+                .sum::<f64>()
+                + 0.05
+        })
+        .collect();
+    let total: f64 = weights.iter().sum();
+    let mut sum = 0.0;
+    let mut sums = vec![(0.0, LAMBDA_MIN_NM)];
+    for (step, weight) in weights.iter().enumerate() {
+        sum += weight / total;
+        sums.push((sum, LAMBDA_MIN_NM + step as f64 + 1.0));
+    }
+    sums
+});
+
+/// A scene in the order of the shader, with its spectra.
+struct Prepared {
+    /// Number in the scene of each thing here. Those that light goes through come first.
+    order: Vec<usize>,
+    things: Vec<PreparedThing>,
+    lamps: Vec<PreparedLamp>,
+    /// Smooth things, which make sharp patterns.
+    targets: Vec<u32>,
+    /// Rows of the table.
+    shapes: Vec<[f32; 4]>,
+    air: Haze,
+    sky: Sky,
+    sky_low: Spectrum,
+    sky_high: Spectrum,
+    mass: [f32; 4],
+    middle: Vec3,
+    farthest: f32,
+    has_drops: bool,
+}
+
+struct PreparedThing {
+    source: super::scene::Thing,
+    row: ThingRow,
+    colour: Spectrum,
+    other: Spectrum,
+    glass: Option<super::spectrum::Glass>,
+    absorb: Spectrum,
+}
+
+struct PreparedLamp {
+    row: LampRow,
+    glow: Spectrum,
+}
+
+const BLACK: Spectrum = Spectrum([0.0; super::spectrum::SAMPLES]);
+const NO_THING: u32 = u32::MAX;
+
+impl Prepared {
+    fn new(scene: &Scene) -> Self {
+        let mut order: Vec<usize> = (0..scene.things.len()).collect();
+        order.sort_by_key(|index| !scene.things[*index].is_clear());
+        let mut shapes = Vec::new();
+        let mut things = Vec::new();
+        for index in &order {
+            things.push(prepare_thing(&scene.things[*index], &mut shapes));
+        }
+        let (middle, reach) = scene.bounds();
+        let (sky_low, sky_high) = match scene.sky {
+            Sky::Even(radiance) => (Spectrum([radiance; 32]), BLACK),
+            Sky::Day { low, high } => (bright_colour(low), bright_colour(high)),
+            // Stars from red giants to hot blue ones. The shader reads the colours of the
+            // second one backwards for blue stars.
+            Sky::Stars(radiance) => (
+                scaled(Spectrum::glow(5200.0), radiance),
+                Spectrum::glow(3900.0),
+            ),
+        };
+        let mut prepared = Self {
+            order,
+            things,
+            lamps: Vec::new(),
+            targets: Vec::new(),
+            shapes,
+            air: scene.air,
+            sky: scene.sky,
+            sky_low,
+            sky_high,
+            mass: scene
+                .mass
+                .map_or([0.0; 4], |mass| mass.place.extend(mass.radius).to_array()),
+            middle,
+            farthest: 1.5 * reach,
+            has_drops: false,
+        };
+        let is_drops = |haze: Haze| haze.scatter > 0.0 && haze.toward == Toward::Drops;
+        prepared.has_drops = is_drops(scene.air)
+            || scene.things.iter().any(|thing| match thing.matter {
+                Matter::Cloud(haze) | Matter::Glass { haze, .. } => is_drops(haze),
+                _ => false,
+            });
+        for (place, thing) in prepared.things.iter().enumerate() {
+            let smooth = match thing.source.matter {
+                Matter::Glass { .. } => true,
+                Matter::Metal { roughness, .. } | Matter::Mirror { roughness, .. } => {
+                    roughness < GUIDED
+                }
+                _ => false,
+            };
+            if smooth {
+                prepared.targets.push(place as u32);
+            }
+        }
+        prepared.add_lamps(scene, reach);
+        prepared
+    }
+
+    fn add_lamps(&mut self, scene: &Scene, reach: f32) {
+        use std::f32::consts::{PI, TAU};
+        let mut powers = Vec::new();
+        if let Some(sun) = scene.sun {
+            let cone = f64::from(sun.radius).to_radians();
+            // 2 pi (1 - cos), without losing digits.
+            let half = libm::sin(0.5 * cone);
+            let solid = (4.0 * std::f64::consts::PI * half * half) as f32;
+            let disc = 1.02 * reach;
+            powers.push(sun.strength * PI * disc * disc);
+            self.lamps.push(PreparedLamp {
+                row: LampRow {
+                    facing: sun.toward.normalize(),
+                    thing: NO_THING,
+                    cone: libm::cos(cone) as f32,
+                    disc,
+                    // Without the chance to start here, which comes below.
+                    flow: 1.0 / (solid * PI * disc * disc),
+                    ..LampRow::zeroed()
+                },
+                glow: scaled(sun.colours.spectrum(), sun.strength / solid),
+            });
+        }
+        for place in 0..self.things.len() {
+            let thing = &self.things[place];
+            let Matter::Lamp(Lamp {
+                colours,
+                radiance,
+                spread,
+            }) = thing.source.matter
+            else {
+                continue;
+            };
+            let area = match thing.source.shape {
+                Shape::Ball(radius) => 2.0 * TAU * radius * radius,
+                Shape::Disc(outer, inner) => PI * (outer * outer - inner * inner),
+                Shape::Sheet([x, y]) => 4.0 * x * y,
+                // `Scene::check` lets no other shape be a lamp.
+                _ => 0.0,
+            };
+            let everywhere = spread >= 90.0;
+            let spread = spread.clamp(0.05, 90.0).to_radians();
+            let sine = libm::sinf(spread);
+            powers.push(radiance * area * PI * sine * sine);
+            let row = LampRow {
+                facing: thing.source.turn * Vec3::Z,
+                thing: place as u32,
+                area,
+                cone: if everywhere { 0.0 } else { libm::cosf(spread) },
+                flow: 1.0 / (area * PI * sine * sine),
+                // A lamp can stand in water, for example. Ask at a point of it, because its
+                // centre could be in a glass bulb.
+                solids: self.solids_at(thing.source.place.as_dvec3()),
+                ..LampRow::zeroed()
+            };
+            self.things[place].row.lamp = self.lamps.len() as u32;
+            self.lamps.push(PreparedLamp {
+                row,
+                glow: scaled(colours.spectrum(), radiance),
+            });
+        }
+        let total: f32 = powers.iter().sum();
+        let count = self.lamps.len() as f32;
+        for (lamp, power) in self.lamps.iter_mut().zip(powers) {
+            lamp.row.start = if total > 0.0 {
+                power / total
+            } else {
+                1.0 / count
+            };
+            lamp.row.aim = 1.0 / count;
+            lamp.row.flow *= lamp.row.start;
+            // A narrow beam can't choose where to go.
+            if !self.targets.is_empty() && (lamp.row.disc > 0.0 || lamp.row.cone < 0.9) {
+                lamp.row.guided = 0.6;
+            }
+        }
+    }
+
+    /// Bits of the solids that a place is in.
+    fn solids_at(&self, place: DVec3) -> u32 {
+        self.things
+            .iter()
+            .enumerate()
+            .filter(|(_, thing)| thing.source.is_clear() && thing.source.contains(place))
+            .fold(0, |bits, (index, _)| bits | 1 << index)
+    }
+
+    /// Everything at the wavelengths of a pass.
+    fn rows(&self, waves: &Waves) -> SceneRows {
+        let mut rows = SceneRows::zeroed();
+        for (row, thing) in rows.things.iter_mut().zip(&self.things) {
+            *row = thing.row;
+            row.colour = waves.of(&thing.colour);
+            row.other = waves.of(&thing.other);
+            row.absorb = waves.of(&thing.absorb);
+            row.index = match thing.glass {
+                Some(glass) => waves.lengths.map(|length| glass.index(length) as f32),
+                None => [1.0; 4],
+            };
+        }
+        for (row, lamp) in rows.lamps.iter_mut().zip(&self.lamps) {
+            *row = lamp.row;
+            row.glow = waves.of(&lamp.glow);
+        }
+        rows.targets[..self.targets.len()].copy_from_slice(&self.targets);
+        rows
+    }
+}
+
+fn scaled(spectrum: Spectrum, by: f32) -> Spectrum {
+    Spectrum(spectrum.0.map(|value| value * by))
+}
+
+/// The spectrum of a colour that can be brighter than one.
+fn bright_colour(rgb: [f32; 3]) -> Spectrum {
+    let most = rgb.into_iter().fold(1e-6, f32::max);
+    scaled(Spectrum::colour(rgb.map(|part| part / most)), most)
+}
+
+fn prepare_thing(thing: &super::scene::Thing, shapes: &mut Vec<[f32; 4]>) -> PreparedThing {
+    let first = (SHAPES + shapes.len()) as u32;
+    let (shape, size) = match &thing.shape {
+        Shape::Ball(radius) => (0, [*radius, 0.0, 0.0, 0.0]),
+        Shape::Cut(planes) => {
+            shapes.extend(planes.iter().map(|plane| plane.to_array()));
+            (1, [0.0; 4])
+        }
+        Shape::Turned(pieces) => {
+            for piece in pieces {
+                shapes.extend(match *piece {
+                    Piece::Side {
+                        low,
+                        high,
+                        square: [a, b, c],
+                        outer,
+                    } => [
+                        [low, high, 1.0, if outer { 1.0 } else { -1.0 }],
+                        [a, b, c, 0.0],
+                    ],
+                    Piece::Flat { at, from, to, up } => [
+                        [at, at, 0.0, if up { 1.0 } else { -1.0 }],
+                        [from, to, 0.0, 0.0],
+                    ],
+                });
+            }
+            (2, [0.0; 4])
+        }
+        Shape::Water { half, waves } => {
+            let steepest: f32 = waves
+                .iter()
+                .map(|wave| wave.height * libm::hypotf(wave.number[0], wave.number[1]))
+                .sum();
+            shapes.push([steepest, 0.0, 0.0, 0.0]);
+            shapes.extend(
+                waves
+                    .iter()
+                    .map(|wave| [wave.number[0], wave.number[1], wave.height, wave.phase]),
+            );
+            let crest = waves.iter().map(|wave| wave.height).sum();
+            (3, half.extend(crest).to_array())
+        }
+        Shape::Sheet([x, y]) => (4, [*x, *y, 0.0, 0.0]),
+        Shape::Disc(outer, inner) => (5, [*outer, *inner, 0.0, 0.0]),
+        Shape::Tiled(radius, rows) => (6, [*radius, *rows as f32, 0.0, 0.0]),
+    };
+    let added = SHAPES as u32 + shapes.len() as u32 - first;
+    let (first, count) = match thing.shape {
+        // The first row holds the slope.
+        Shape::Water { .. } => (first + 1, added - 1),
+        Shape::Turned(_) => (first, added / 2),
+        _ => (first, added),
+    };
+    let mut prepared = PreparedThing {
+        row: ThingRow {
+            turn: thing.turn.normalize().to_array(),
+            place: thing.place,
+            reach: thing.shape.reach(),
+            size,
+            shape,
+            first,
+            count,
+            ..ThingRow::zeroed()
+        },
+        source: thing.clone(),
+        colour: BLACK,
+        other: BLACK,
+        glass: None,
+        absorb: BLACK,
+    };
+    let row = &mut prepared.row;
+    match thing.matter {
+        Matter::Matte { colour, squares } => {
+            prepared.colour = Spectrum::colour(colour);
+            if let Some((size, other)) = squares {
+                row.squares = size;
+                prepared.other = Spectrum::colour(other);
+            }
+        }
+        Matter::Metal { metal, roughness } => {
+            row.matter = 1;
+            row.roughness = roughness;
+            [prepared.colour, prepared.other] = metal.index();
+        }
+        Matter::Mirror { colour, roughness } => {
+            row.matter = 2;
+            row.roughness = roughness;
+            prepared.colour = Spectrum::colour(colour);
+        }
+        Matter::Glass {
+            glass,
+            tint,
+            depth,
+            haze,
+        } => {
+            row.matter = 3;
+            row.scatter = haze.scatter;
+            row.lean = lean(haze);
+            prepared.glass = Some(glass);
+            // What is left after `depth` gives the part absorbed for each metre.
+            let left = Spectrum::colour(tint);
+            prepared.absorb = Spectrum(
+                left.0
+                    .map(|part| -libm::logf(part.max(1e-4)) / depth.max(1e-6)),
+            );
+        }
+        Matter::Cloud(haze) => {
+            row.matter = 4;
+            row.scatter = haze.scatter;
+            row.lean = lean(haze);
+        }
+        Matter::Lamp(_) => row.matter = 5,
+    }
+    prepared
+}
+
+impl Show {
+    fn new(gpu: &GpuContext, buffers: &Buffers) -> Self {
+        let source = include_str!("../shaders/volume_show.wgsl");
+        let shader = gpu
+            .device
+            .create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("volume_show.wgsl"),
+                source: wgpu::ShaderSource::Wgsl(source.into()),
+            });
+        let pipeline = gpu
+            .device
+            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("volume-show"),
+                layout: None,
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("corner"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                primitive: Default::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("picture"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(FILM_FORMAT.into())],
+                }),
+                multiview_mask: None,
+                cache: None,
+            });
+        let settings = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("volume-show-settings"),
+            size: size_of::<ShowRow>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("volume-show"),
+            layout: &pipeline.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: settings.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: buffers.film.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: buffers.splats.as_entire_binding(),
+                },
+            ],
+        });
+        Self {
+            pipeline,
+            group,
+            settings,
+        }
+    }
+}
+
+/// Format of the picture before tone mapping.
+pub const FILM_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+
+/// Shows the film of a [`Tracer`] on a screen or in an image, with the tones of a photograph
+/// (AgX).
+pub struct Developer {
+    tones: AgxPresentPass,
+    size: [u32; 2],
+    picture: Option<(wgpu::TextureView, wgpu::BindGroup)>,
+}
+
+impl Developer {
+    /// Prepare to draw on targets with a format.
+    pub fn new(gpu: &GpuContext, format: wgpu::TextureFormat) -> Self {
+        Self {
+            tones: AgxPresentPass::new(gpu, format),
+            size: [0; 2],
+            picture: None,
+        }
+    }
+
+    /// Record the picture so far into `target`, which is `size` pixels large. In the middle of a
+    /// pass, this draws the picture from before it.
+    pub fn encode(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        tracer: &Tracer,
+        look: &Look,
+        target: &wgpu::TextureView,
+        size: [u32; 2],
+    ) {
+        if self.size != size {
+            self.picture = None;
+            self.size = size;
+        }
+        let (view, group) = self.picture.get_or_insert_with(|| {
+            let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("volume-picture"),
+                size: wgpu::Extent3d {
+                    width: size[0].max(1),
+                    height: size[1].max(1),
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: FILM_FORMAT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+            let view = texture.create_view(&Default::default());
+            let group = self.tones.create_bind_group(gpu, &view);
+            (view, group)
+        });
+        if tracer.is_whole() && tracer.passes() > 0 {
+            tracer.encode_picture(gpu, encoder, view, look);
+        }
+        self.tones
+            .encode(gpu, encoder, group, target, look.exposure, None);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Light that is equally strong everywhere is white with a brightness of one, and a few
+    /// passes are enough to see that.
+    #[test]
+    fn the_wavelengths_of_a_few_passes_cover_the_spectrum() {
+        let even = Spectrum([1.0; 32]);
+        for passes in [1_u32, 4, 16, 64] {
+            let mut sum = DVec3::ZERO;
+            for pass in 0..passes {
+                let waves = Waves::of_pass(pass);
+                sum += waves.to_xyz.iter().sum::<DVec3>() / f64::from(passes);
+                for pair in waves.lengths.windows(2) {
+                    assert!(pair[0] < pair[1]);
+                }
+            }
+            let off = (sum - even.xyz()).abs().max_element();
+            println!("{passes} passes: X, Y, Z off by {off:.4}");
+            let most = 0.35 / f64::from(passes);
+            assert!(off < most.max(2e-3), "{passes} passes: {sum}");
+        }
+    }
+}

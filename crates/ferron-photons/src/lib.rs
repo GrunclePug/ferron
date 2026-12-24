@@ -37,3 +37,4 @@ pub mod images;
 pub mod ingoing_kerr;
 pub mod optics;
 pub mod scene;
+pub mod volume;

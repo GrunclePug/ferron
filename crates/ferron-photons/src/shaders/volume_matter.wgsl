@@ -1,0 +1,646 @@
+// What matter does to light, and how a path of light goes on.
+
+var<private> random_key: vec2<u32>;
+var<private> random_count: u32;
+
+// Two new random numbers in [0, 1).
+fn random() -> vec2<f32> {
+    random_count += 1u;
+    return fraction(random_at(random_key, vec2(settings.pass_number, random_count)));
+}
+
+fn largest(light: Light) -> f32 {
+    return max(max(light.x, light.y), max(light.z, light.w));
+}
+
+// Two directions at right angles to a unit vector (Duff et al. 2017).
+fn frame(normal: vec3<f32>) -> mat3x3<f32> {
+    let side = select(-1.0, 1.0, normal.z >= 0.0);
+    let a = -1.0 / (side + normal.z);
+    let b = normal.x * normal.y * a;
+    return mat3x3(
+        vec3(1.0 + side * normal.x * normal.x * a, side * b, -side * normal.x),
+        vec3(b, side + normal.y * normal.y * a, -normal.y),
+        normal,
+    );
+}
+
+// Direction within a cone around z, evenly over the solid angle, for the cosine of its half
+// angle.
+fn in_cone(cone: f32, chance: vec2<f32>) -> vec3<f32> {
+    let down = chance.x * (1.0 - cone);
+    let across = sqrt(max(down * (2.0 - down), 0.0));
+    let turn = 2.0 * PI * chance.y;
+    return vec3(across * cos(turn), across * sin(turn), 1.0 - down);
+}
+
+// Direction around z with a density of cosine / (pi sin²), up to an angle with this sine.
+fn by_cosine(sine_square: f32, chance: vec2<f32>) -> vec3<f32> {
+    let square = chance.x * sine_square;
+    let across = sqrt(square);
+    let turn = 2.0 * PI * chance.y;
+    return vec3(across * cos(turn), across * sin(turn), sqrt(max(1.0 - square, 0.0)));
+}
+
+// Part of the light that glass reflects, by Fresnel's formulas for light without polarization.
+// `ratio` is the index in front over the index behind.
+fn fresnel(cosine: f32, ratio: Light) -> Light {
+    let square = 1.0 - ratio * ratio * (1.0 - cosine * cosine);
+    let behind = sqrt(max(square, Light(0.0)));
+    let across = (ratio * cosine - behind) / (ratio * cosine + behind);
+    let along = (ratio * behind - cosine) / (ratio * behind + cosine);
+    return select(0.5 * (across * across + along * along), Light(1.0), square <= Light(0.0));
+}
+
+// The same for metal with the index `n + i k`.
+fn fresnel_metal(cosine: f32, n: Light, k: Light) -> Light {
+    let c2 = cosine * cosine;
+    let s2 = 1.0 - c2;
+    let t0 = n * n - k * k - s2;
+    let a2b2 = sqrt(t0 * t0 + 4.0 * n * n * k * k);
+    let a = sqrt(max(0.5 * (a2b2 + t0), Light(0.0)));
+    let t1 = a2b2 + c2;
+    let t2 = 2.0 * a * cosine;
+    let across = (t1 - t2) / (t1 + t2);
+    let t3 = c2 * a2b2 + s2 * s2;
+    let t4 = t2 * s2;
+    return 0.5 * across * (1.0 + (t3 - t4) / (t3 + t4));
+}
+
+// Reflection of a smooth thing.
+fn shine(thing: u32, cosine: f32) -> Light {
+    if scene.things[thing].matter == METAL {
+        return fresnel_metal(cosine, scene.things[thing].colour, scene.things[thing].other);
+    }
+    return scene.things[thing].colour;
+}
+
+// Colour of a matte thing at a place, which can have squares in two colours.
+fn colour_at(thing: u32, place: vec3<f32>) -> Light {
+    let size = scene.things[thing].squares;
+    if size > 0.0 {
+        let local = turned_back(scene.things[thing].turn, place - scene.things[thing].place);
+        // Off the grid, so that a flat side doesn't fall on the edge of a square.
+        let square = vec3<i32>(floor(local / size + vec3(0.0, 0.001, 0.0)));
+        if ((square.x + square.y + square.z) & 1) != 0 {
+            return scene.things[thing].other;
+        }
+    }
+    return scene.things[thing].colour;
+}
+
+// A place where light can turn in any direction.
+struct Vertex {
+    place: vec3<f32>,
+    // The thing whose surface this is, or NOTHING in fog.
+    thing: u32,
+    // Of the side that light arrives on.
+    normal: vec3<f32>,
+    // Towards the place before on the path.
+    back: vec3<f32>,
+    colour: Light,
+    // In fog: the part scattered for each metre, and the shape of the scattering.
+    scatter: f32,
+    lean: f32,
+    solids: u32,
+}
+
+// How strongly light turns from one direction into another, and the density with which paths
+// that arrive from one of the two sides go to the other.
+struct Lobe {
+    light: Light,
+    ahead: f32,
+    back: f32,
+}
+
+const DARK = Lobe(Light(0.0), 0.0, 0.0);
+
+// Cosine at a surface, or the part scattered for each metre in fog.
+fn lean_of(v: Vertex, direction: vec3<f32>) -> f32 {
+    if v.thing == NOTHING {
+        return v.scatter;
+    }
+    return abs(dot(v.normal, direction));
+}
+
+const DROPS_LEAN: f32 = 2.0;
+const DROP_ROWS: u32 = 720u;
+const ROUGH_ROWS: u32 = 32u;
+
+// Part of the light in fog that turns by an angle, for each steradian. In a cloud of drops it
+// comes from a table. Otherwise it follows Henyey and Greenstein.
+fn phase(cosine: f32, lean: f32) -> Lobe {
+    if lean >= DROPS_LEAN {
+        let row = clamp(acos(clamp(cosine, -1.0, 1.0)) / PI * f32(DROP_ROWS) - 0.5, 0.0, f32(DROP_ROWS) - 1.001);
+        let i = settings.drops + u32(row);
+        let light = mix(tables[i], tables[i + 1u], fract(row));
+        // Paths are chosen from the steps of the second table.
+        let step = u32(min(acos(clamp(cosine, -1.0, 1.0)) / PI, 0.99999) * f32(DROP_ROWS));
+        let density = tables[settings.drops + DROP_ROWS + step].y;
+        return Lobe(light, density, density);
+    }
+    let under = 1.0 + lean * lean - 2.0 * lean * cosine;
+    let value = (1.0 - lean * lean) / (4.0 * PI * under * sqrt(under));
+    return Lobe(Light(value), value, value);
+}
+
+// Cosine of the angle that light in fog turns by.
+fn turn_in_fog(lean: f32, chance: vec2<f32>) -> f32 {
+    if lean >= DROPS_LEAN {
+        // Find the step whose sum holds the chance.
+        let start = settings.drops + DROP_ROWS;
+        var low = 0u;
+        var high = DROP_ROWS - 1u;
+        for (var i = 0u; i < 12u && low < high; i++) {
+            let middle = (low + high) / 2u;
+            if tables[start + middle].x > chance.x {
+                high = middle;
+            } else {
+                low = middle + 1u;
+            }
+        }
+        // Evenly over the solid angle of the step.
+        let from_cosine = cos(f32(low) / f32(DROP_ROWS) * PI);
+        let to_cosine = cos(f32(low + 1u) / f32(DROP_ROWS) * PI);
+        return mix(from_cosine, to_cosine, chance.y);
+    }
+    if abs(lean) < 1e-3 {
+        return 1.0 - 2.0 * chance.x;
+    }
+    let part = (1.0 - lean * lean) / (1.0 - lean + 2.0 * lean * chance.x);
+    return (1.0 + lean * lean - part * part) / (2.0 * lean);
+}
+
+// Light that a rough surface reflects in one bounce between its facets, from a table by
+// `volume/rough.rs`. The last column is the mean over all directions.
+fn rough_part(cosine: f32, roughness: f32) -> f32 {
+    let column = clamp(cosine, 0.0, 1.0) * f32(ROUGH_ROWS - 1u);
+    let row = clamp(roughness, 0.0, 1.0) * f32(ROUGH_ROWS - 1u);
+    let c = min(u32(column), ROUGH_ROWS - 2u);
+    let r = min(u32(row), ROUGH_ROWS - 2u);
+    let i = settings.rough + r * ROUGH_ROWS + c;
+    let near = mix(tables[i].x, tables[i + 1u].x, column - f32(c));
+    let far = mix(tables[i + ROUGH_ROWS].x, tables[i + ROUGH_ROWS + 1u].x, column - f32(c));
+    return mix(near, far, row - f32(r));
+}
+
+fn rough_mean(roughness: f32) -> f32 {
+    let row = clamp(roughness, 0.0, 1.0) * f32(ROUGH_ROWS - 1u);
+    let r = min(u32(row), ROUGH_ROWS - 2u);
+    let i = settings.rough + r * ROUGH_ROWS;
+    return mix(tables[i].y, tables[i + ROUGH_ROWS].y, row - f32(r));
+}
+
+// Smith's masking: how much longer the shadows of the facets make the way.
+fn masked(cosine: f32, alpha: f32) -> f32 {
+    let square = cosine * cosine;
+    return 0.5 * (sqrt(1.0 + alpha * alpha * (1.0 - square) / square) - 1.0);
+}
+
+// A rough surface is made of facets whose directions follow the GGX distribution (Walter et al.
+// 2007), with the masking of Smith. Light that bounces between facets more than once is put back
+// evenly, as Kulla and Conty (2017) do, so that a surface that absorbs nothing loses nothing.
+fn rough_lobe(v: Vertex, out: vec3<f32>) -> Lobe {
+    let c_in = dot(v.normal, v.back);
+    let c_out = dot(v.normal, out);
+    if c_in <= 0.0 || c_out <= 0.0 {
+        return DARK;
+    }
+    let roughness = scene.things[v.thing].roughness;
+    let alpha = roughness * roughness;
+    let facet = normalize(v.back + out);
+    let c_facet = dot(v.normal, facet);
+    let under = c_facet * c_facet * (alpha * alpha - 1.0) + 1.0;
+    let density = alpha * alpha / (PI * under * under);
+    let mask_in = masked(c_in, alpha);
+    let mask_out = masked(c_out, alpha);
+    let glint = shine(v.thing, max(dot(v.back, facet), 0.0));
+    let part_in = rough_part(c_in, roughness);
+    let part_out = rough_part(c_out, roughness);
+    let mean = rough_mean(roughness);
+    // Mean reflection over all directions, by Schlick's approximation.
+    let average = shine(v.thing, 1.0) * (20.0 / 21.0) + 1.0 / 21.0;
+    let tint = select(
+        average * average * mean / (1.0 - average * (1.0 - mean)),
+        scene.things[v.thing].colour * scene.things[v.thing].colour * mean
+            / (1.0 - scene.things[v.thing].colour * (1.0 - mean)),
+        scene.things[v.thing].matter == MIRROR,
+    );
+    let again = (1.0 - part_in) * (1.0 - part_out) / (PI * max(1.0 - mean, 1e-6));
+    let light = glint * density / (4.0 * c_in * c_out * (1.0 + mask_in + mask_out)) + tint * again;
+    return Lobe(
+        light,
+        part_in * density / (4.0 * c_in * (1.0 + mask_in)) + (1.0 - part_in) * c_out / PI,
+        part_out * density / (4.0 * c_out * (1.0 + mask_out)) + (1.0 - part_out) * c_in / PI,
+    );
+}
+
+fn lobe(v: Vertex, out: vec3<f32>) -> Lobe {
+    if v.thing == NOTHING {
+        return phase(-dot(v.back, out), v.lean);
+    }
+    if scene.things[v.thing].matter != MATTE {
+        return rough_lobe(v, out);
+    }
+    let c_in = dot(v.normal, v.back);
+    let c_out = dot(v.normal, out);
+    if c_in <= 0.0 || c_out <= 0.0 {
+        return DARK;
+    }
+    return Lobe(v.colour / PI, c_out / PI, c_in / PI);
+}
+
+// A new direction, with the density that `lobe` gives.
+fn choose(v: Vertex) -> vec3<f32> {
+    let chance = random();
+    if v.thing == NOTHING {
+        let cosine = turn_in_fog(v.lean, chance);
+        let turn = 2.0 * PI * random().x;
+        let across = sqrt(max(1.0 - cosine * cosine, 0.0));
+        return frame(-v.back) * vec3(across * cos(turn), across * sin(turn), cosine);
+    }
+    let around = frame(v.normal);
+    if scene.things[v.thing].matter != MATTE {
+        let roughness = scene.things[v.thing].roughness;
+        let local = v.back * around;
+        if random().x < rough_part(local.z, roughness) {
+            // A facet that the light can see (Dupuy and Benyoub 2023).
+            let alpha = roughness * roughness;
+            let stretched = normalize(vec3(local.xy * alpha, local.z));
+            let turn = 2.0 * PI * chance.x;
+            let z = (1.0 - chance.y) * (1.0 + stretched.z) - stretched.z;
+            let across = sqrt(clamp(1.0 - z * z, 0.0, 1.0));
+            let cap = vec3(across * cos(turn), across * sin(turn), z) + stretched;
+            let facet = normalize(vec3(cap.xy * alpha, max(cap.z, 1e-6)));
+            return around * reflect(-local, facet);
+        }
+    }
+    return around * by_cosine(1.0, chance);
+}
+
+// Below this roughness a surface counts as smooth.
+const SMOOTH: f32 = 0.06;
+
+fn is_smooth(thing: u32) -> bool {
+    let matter = scene.things[thing].matter;
+    return matter == GLASS || (matter != MATTE && scene.things[thing].roughness < SMOOTH);
+}
+
+// Whether light that leaves a surface is bundled, so that the next surface can show a sharp
+// pattern.
+fn is_sharp(v: Vertex) -> bool {
+    return v.thing != NOTHING && scene.things[v.thing].matter != MATTE && scene.things[v.thing].roughness < 0.35;
+}
+
+// Weighing the ways to make a path.
+//
+// The same path of light can be made by aiming at a lamp, by aiming at the eye, by hitting a
+// lamp by chance, by joining two paths with a line, or by joining them where they meet. Each way
+// counts by its density over the sum of all densities (the balance heuristic of Veach, and for
+// paths that meet, vertex connection and merging by Georgiev et al. 2012). The sums build up
+// along a path. With f the density from the start of this path and b that from its other end, the
+// density of all ways that make the path up to place i from the other end is b(i) Q(i), with
+//
+//     Q(i) = ways(i) / f(i) + merge(i) + b(i - 1) Q(i - 1) / f(i)
+//
+// b(i - 1) needs the direction in which the path leaves i, so `Sum` keeps the two parts.
+struct Sum {
+    fixed: f32,
+    // To multiply with the density for turning back at this place.
+    turning: f32,
+}
+
+// State of a path between two places.
+struct Walk {
+    place: vec3<f32>,
+    along: vec3<f32>,
+    light: Light,
+    solids: u32,
+    last: u32,
+    // Since the last place where the path turned.
+    travelled: f32,
+    unscattered: f32,
+    // Q at that place, without the part for paths that meet there, which is `meeting`.
+    sum: f32,
+    meeting: f32,
+    // Density of the direction, and the cosine or scattering there.
+    ahead: f32,
+    lean: f32,
+    // Number of samples that join this place and the next one by a line: 0 behind glass.
+    ways: f32,
+    // Whether this path can aim at a lamp from there.
+    open: bool,
+    // Whether light from there makes sharp patterns.
+    sharp: bool,
+    // Straight pieces so far.
+    bounces: u32,
+}
+
+// The sum on arriving at a place under a cosine, or with this much scattering for each metre.
+// Paths from the eye only find out here whether paths from a lamp can meet them at the place
+// before, which takes something here that makes light `sharp`.
+fn arrive(walk: Walk, lean: f32, sharp: bool) -> Sum {
+    let sum = walk.sum + select(0.0, walk.meeting, sharp || settings.merge_all == 1u);
+    return Sum(
+        walk.ways * walk.travelled * walk.travelled / (walk.ahead * lean * walk.unscattered),
+        walk.lean * sum / (walk.ahead * lean),
+    );
+}
+
+// Density of the light paths that leave a lamp at a place in a direction, over the cosine there.
+fn flow_from(lamp: u32, place: vec3<f32>, along: vec3<f32>, cosine: f32) -> f32 {
+    let l = scene.lamps[lamp];
+    if l.guided == 0.0 {
+        return l.flow;
+    }
+    var sum = 0.0;
+    for (var i = 0u; i < settings.targets; i++) {
+        let thing = scene.targets[i / 4u][i % 4u];
+        let offset = scene.things[thing].place - place;
+        let radius = scene.things[thing].reach;
+        let square = dot(offset, offset);
+        let ahead = dot(offset, along);
+        let apart = offset - ahead * along;
+        let meets = dot(apart, apart) < radius * radius;
+        if l.disc > 0.0 {
+            sum += select(0.0, 1.0 / (PI * radius * radius), meets);
+        } else if square <= radius * radius {
+            sum += 1.0 / (4.0 * PI);
+        } else if meets && ahead > 0.0 {
+            let sine = radius * radius / square;
+            sum += (1.0 + sqrt(1.0 - sine)) / (2.0 * PI * sine);
+        }
+    }
+    sum /= f32(settings.targets);
+    if l.disc > 0.0 {
+        return mix(l.flow, l.flow * PI * l.disc * l.disc * sum, l.guided);
+    }
+    return mix(l.flow, l.start / l.area * sum / max(cosine, 1e-6), l.guided);
+}
+
+// Weight of hitting a lamp by chance, for a path from the eye.
+fn weigh_hit(walk: Walk, lamp: u32, cosine: f32) -> f32 {
+    if walk.bounces == 0u {
+        return 1.0;
+    }
+    let flow = flow_from(lamp, walk.place + walk.travelled * walk.along, -walk.along, cosine);
+    var others = flow * walk.lean
+        * (walk.sum + select(0.0, walk.meeting, settings.merge_all == 1u)) / walk.ahead;
+    if walk.open {
+        others += settings.aim_lamp * aim_density(lamp, walk.place, walk.travelled, cosine)
+            / (walk.ahead * walk.unscattered);
+    }
+    return 1.0 / (1.0 + others);
+}
+
+// How much light in a place counts as arriving at the same place: a disc, or a ball in fog.
+fn kernel(in_fog: bool) -> f32 {
+    let r = settings.radius;
+    return select(PI * r * r, 4.0 / 3.0 * PI * r * r * r, in_fog);
+}
+
+// Reflect at a mirror or go through the surface of glass. Returns false if the path ends.
+// `eye` says that the path comes from the eye.
+fn cross_smooth(walk: ptr<function, Walk>, hit: Hit, eye: bool) -> bool {
+    let along = (*walk).along;
+    let facing = dot(hit.normal, along);
+    let cosine = min(abs(facing), 1.0);
+    let normal = select(hit.normal, -hit.normal, facing > 0.0);
+    let sum = arrive(*walk, cosine, true);
+    var after = (*walk).solids;
+    (*walk).along = reflect(along, normal);
+    if scene.things[hit.thing].matter == GLASS {
+        after ^= 1u << hit.thing;
+        let front = medium_in((*walk).solids).index;
+        let behind = medium_in(after).index;
+        let ratio = front / behind;
+        let reflected = fresnel(cosine, ratio);
+        let whole = dot((*walk).light, Light(1.0));
+        if whole <= 0.0 {
+            return false;
+        }
+        let part = dot((*walk).light, reflected) / whole;
+        let chance = random();
+        if chance.x < part {
+            (*walk).light *= reflected / part;
+        } else {
+            // Which wavelength goes on, if they part.
+            let through = (*walk).light * (1.0 - reflected);
+            var bend = ratio.x;
+            if any(ratio != Light(ratio.x)) {
+                var left = chance.y * dot(through, Light(1.0));
+                var one = 3u;
+                for (var i = 0u; i < 3u; i++) {
+                    if left < through[i] {
+                        one = i;
+                        break;
+                    }
+                    left -= through[i];
+                }
+                // Rounding can leave one that carries nothing.
+                if through[one] <= 0.0 {
+                    return false;
+                }
+                bend = ratio[one];
+                (*walk).light = select(Light(0.0), Light(whole), vec4(0u, 1u, 2u, 3u) == vec4(one));
+            } else {
+                (*walk).light = through / (1.0 - part);
+            }
+            let deeper = sqrt(max(1.0 - bend * bend * (1.0 - cosine * cosine), 0.0));
+            (*walk).along = normalize(bend * along + (bend * cosine - deeper) * normal);
+            (*walk).solids = after;
+            if eye {
+                // Light spreads out when it leaves glass, so its radiance grows inside.
+                (*walk).light *= bend * bend;
+            }
+        }
+    } else {
+        (*walk).light *= shine(hit.thing, cosine);
+    }
+    (*walk).last = hit.thing;
+    (*walk).sum = sum.turning;
+    (*walk).meeting = 0.0;
+    (*walk).ahead = 1.0;
+    (*walk).lean = abs(dot(normal, (*walk).along));
+    (*walk).ways = 0.0;
+    (*walk).open = false;
+    (*walk).sharp = true;
+    (*walk).travelled = 0.0;
+    (*walk).unscattered = 1.0;
+    (*walk).bounces += 1u;
+    return true;
+}
+
+// Go on from a place in a new direction. Returns false if the path ends.
+fn go_on(walk: ptr<function, Walk>, v: Vertex, sum: Sum) -> bool {
+    let out = choose(v);
+    let turn = lobe(v, out);
+    if turn.ahead <= 0.0 || largest(turn.light) <= 0.0 {
+        return false;
+    }
+    let lean = lean_of(v, out);
+    var part = turn.light / turn.ahead;
+    if v.thing != NOTHING {
+        part *= lean;
+    }
+    // Paths that carry little end by chance, and the others carry more instead.
+    if (*walk).bounces > 2u {
+        let stay = min(largest(part * (*walk).light) / largest((*walk).light), 1.0);
+        if random().x >= stay {
+            return false;
+        }
+        part /= stay;
+    }
+    (*walk).light *= part;
+    (*walk).place = v.place;
+    (*walk).along = out;
+    (*walk).last = v.thing;
+    (*walk).travelled = 0.0;
+    (*walk).unscattered = 1.0;
+    (*walk).sum = sum.fixed + turn.back * sum.turning;
+    (*walk).ahead = turn.ahead;
+    (*walk).lean = lean;
+    (*walk).ways = settings.connect;
+    (*walk).open = true;
+    (*walk).sharp = is_sharp(v);
+    (*walk).bounces += 1u;
+    return true;
+}
+
+// Aiming at a lamp from a place.
+struct Aim {
+    along: vec3<f32>,
+    distance: f32,
+    glow: Light,
+    // Density of the direction, with the chance of the lamp, which is the same for all.
+    density: f32,
+    flow: f32,
+}
+
+// Density with which `aim_at_lamp` picks a direction that meets a lamp, for a place that sees
+// the lamp at this distance under this cosine.
+fn aim_density(lamp: u32, from_place: vec3<f32>, distance: f32, cosine: f32) -> f32 {
+    let l = scene.lamps[lamp];
+    if l.disc > 0.0 {
+        return l.aim / (2.0 * PI * (1.0 - l.cone));
+    }
+    if scene.things[l.thing].shape == BALL {
+        let apart = scene.things[l.thing].place - from_place;
+        let radius = scene.things[l.thing].size.x;
+        let sine = radius * radius / dot(apart, apart);
+        if sine >= 1.0 {
+            return 0.0;
+        }
+        return l.aim / (2.0 * PI * sine / (1.0 + sqrt(1.0 - sine)));
+    }
+    return l.aim * distance * distance / (l.area * cosine);
+}
+
+// Light that a lamp sends from a point on it in a direction with this cosine.
+fn glow_of(lamp: u32, cosine: f32) -> Light {
+    return select(Light(0.0), scene.lamps[lamp].glow, cosine > 0.0 && cosine >= scene.lamps[lamp].cone);
+}
+
+fn pick_lamp() -> u32 {
+    return min(u32(random().x * f32(settings.lamps)), settings.lamps - 1u);
+}
+
+fn aim_at_lamp(place: vec3<f32>, lamp: u32) -> Aim {
+    let chance = random();
+    let l = scene.lamps[lamp];
+    if l.disc > 0.0 {
+        let along = frame(l.facing) * in_cone(l.cone, chance);
+        let flow = flow_from(lamp, place, -along, 1.0);
+        return Aim(along, settings.farthest * 4.0, l.glow, l.aim / (2.0 * PI * (1.0 - l.cone)), flow);
+    }
+    let centre = scene.things[l.thing].place;
+    if scene.things[l.thing].shape == BALL {
+        let radius = scene.things[l.thing].size.x;
+        let apart = centre - place;
+        let square = dot(apart, apart);
+        let sine = radius * radius / square;
+        if sine >= 1.0 {
+            return Aim(vec3(0.0, 1.0, 0.0), 0.0, Light(0.0), 1.0, 1.0);
+        }
+        let cone = sqrt(1.0 - sine);
+        // 1 - cone without losing digits when the lamp is far away.
+        let cap = sine / (1.0 + cone);
+        let down = chance.x * cap;
+        let across_square = down * (2.0 - down);
+        let turn = 2.0 * PI * chance.y;
+        let along = frame(apart / sqrt(square))
+            * vec3(sqrt(across_square) * cos(turn), sqrt(across_square) * sin(turn), 1.0 - down);
+        let middle = dot(apart, along);
+        let distance = middle - sqrt(max(radius * radius - square * across_square, 0.0));
+        let cosine = -dot((place + distance * along - centre) / radius, along);
+        let flow = flow_from(lamp, place + distance * along, -along, cosine);
+        return Aim(along, distance, glow_of(lamp, cosine), l.aim / (2.0 * PI * cap), flow);
+    }
+    let target_place = centre + turned(scene.things[l.thing].turn, on_flat(l.thing, chance));
+    let apart = target_place - place;
+    let distance = length(apart);
+    let along = apart / distance;
+    let cosine = -dot(l.facing, along);
+    return Aim(
+        along,
+        distance,
+        glow_of(lamp, cosine),
+        l.aim * distance * distance / (l.area * max(cosine, 1e-6)),
+        flow_from(lamp, target_place, -along, cosine),
+    );
+}
+
+// Even point on a sheet or a disc.
+fn on_flat(thing: u32, chance: vec2<f32>) -> vec3<f32> {
+    let size = scene.things[thing].size;
+    if scene.things[thing].shape == SHEET {
+        return vec3((2.0 * chance - 1.0) * size.xy, 0.0);
+    }
+    let distance = sqrt(mix(size.y * size.y, size.x * size.x, chance.x));
+    let turn = 2.0 * PI * chance.y;
+    return vec3(distance * cos(turn), distance * sin(turn), 0.0);
+}
+
+
+// Light from the sky.
+fn sky(along: vec3<f32>) -> Light {
+    switch settings.sky_kind {
+        case 1u: {
+            // From the horizon to straight up. Below the horizon it is dark.
+            if along.y < 0.0 {
+                return Light(0.0);
+            }
+            return mix(settings.sky_low, settings.sky_high, sqrt(along.y));
+        }
+        case 2u: {
+            return stars(along);
+        }
+        default: {
+            return settings.sky_low;
+        }
+    }
+}
+
+// Stars at random places, and a faint band like the Milky Way. This is a backdrop, not a map.
+fn stars(along: vec3<f32>) -> Light {
+    let band = dot(along, normalize(vec3(0.35, 0.8, 0.45)));
+    var light = settings.sky_low * exp(-band * band * 18.0);
+    let size = 60.0;
+    // The face of a cube that the direction goes through, cut into cells with a star in each.
+    let a = abs(along);
+    let axis = select(select(2u, 1u, a.y >= a.z), 0u, a.x >= a.y && a.x >= a.z);
+    let face = axis * 2u + u32(along[axis] > 0.0);
+    let at = vec2(along[(axis + 1u) % 3u], along[(axis + 2u) % 3u]) / a[axis] * size;
+    let cell = vec2<i32>(floor(at));
+    let key = vec2(settings.seed, 0x57415253u + face);
+    let numbers = random_at(key, vec2<u32>(cell + 512));
+    let place = 0.15 + 0.7 * fraction(numbers);
+    let more = fraction(random_at(key + vec2(0u, 16u), vec2<u32>(cell + 512)));
+    let apart = length(at - vec2<f32>(cell) - place);
+    let radius = 0.05 + 0.05 * more.x;
+    if apart < radius {
+        let bright = pow(more.x, 12.0) * 60.0 + 0.6;
+        light += mix(settings.sky_high, settings.sky_high.wzyx, more.y) * bright * (1.0 - apart / radius);
+    }
+    return light;
+}
