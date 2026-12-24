@@ -7,6 +7,7 @@
 pub mod drops;
 mod pacer;
 pub mod presets;
+pub mod ray;
 mod rough;
 pub mod scene;
 pub mod shape;

@@ -622,7 +622,12 @@ fn telescope() -> Preset {
     let [front, back] = TELESCOPE;
     let lens = |[radius, curve, middle]: [f32; 3]| Shape::lens(radius, curve, curve, middle);
     let focus = |[_, curve, middle]: [f32; 3]| focal_length(index, curve, curve, middle);
-    let apart = focus(front) + focus(back);
+    // The focal length counts from a plane inside the lens, not from its middle.
+    let inside = |lens: [f32; 3]| {
+        let [_, curve, middle] = lens;
+        middle * (0.5 - focus(lens) * (index - 1.0) / (index * curve))
+    };
+    let apart = focus(front) + focus(back) + inside(front) + inside(back);
     let height = 0.75;
     let first = Vec3::new(-1.2, height, 0.0);
     let second = first + Vec3::X * apart;

@@ -272,61 +272,64 @@ pub struct Tracer {
     eye: Eye,
     scene: Prepared,
     tables_changed: bool,
-    gas: wgpu::Buffer,
+    /// Whether places for marks beyond those of `paths` may hold old ones.
+    old_marks: bool,
     buffers: Buffers,
-    sort: CountingSort,
-    light: Kernel,
-    count_crowds: Kernel,
-    thin_crowds: Kernel,
-    eyes: Kernel,
-    reference: Kernel,
+    kernels: Kernels,
     show: Show,
 }
 
 struct Kernel {
     pipeline: wgpu::ComputePipeline,
-    /// All buffers but the cells of gas, with their places.
-    bound: Vec<(u32, wgpu::Buffer)>,
     group: wgpu::BindGroup,
 }
 
-impl Kernel {
-    fn new(
-        gpu: &GpuContext,
-        source: &str,
-        entry: &str,
-        bound: &[(u32, &wgpu::Buffer)],
-        gas: Option<&wgpu::Buffer>,
-    ) -> Self {
-        let pipeline = gpu.compute_pipeline(source, entry);
-        let bound: Vec<_> = bound
-            .iter()
-            .map(|(place, buffer)| (*place, (*buffer).clone()))
-            .collect();
-        let group = Self::group(gpu, &pipeline, &bound, gas);
+/// The kernels that follow light, and those that prepare the marks.
+struct Kernels {
+    light: Kernel,
+    count_crowds: Kernel,
+    thin_crowds: Kernel,
+    eyes: Kernel,
+    reference: Kernel,
+}
+
+impl Kernels {
+    fn new(gpu: &GpuContext, buffers: &Buffers) -> Self {
+        let shared = [
+            include_str!("../shaders/volume_scene.wgsl"),
+            RANDOM,
+            include_str!("../shaders/volume_matter.wgsl"),
+        ]
+        .concat();
+        let joined = [&shared, include_str!("../shaders/volume_marks.wgsl")].concat();
+        let light = [&joined, include_str!("../shaders/volume_light.wgsl")].concat();
+        let thin = [&joined, include_str!("../shaders/volume_thin.wgsl")].concat();
+        let eyes = [&joined, include_str!("../shaders/volume_eye.wgsl")].concat();
+        let reference = [&shared, include_str!("../shaders/volume_reference.wgsl")].concat();
+        let kernel = |source: &str, entry: &str, bound: &[(u32, &wgpu::Buffer)]| {
+            let pipeline = gpu.compute_pipeline(source, entry);
+            let group = gpu.bind_group(&pipeline, bound);
+            Kernel { pipeline, group }
+        };
         Self {
-            pipeline,
-            bound,
-            group,
+            light: kernel(&light, "light_paths", &buffers.for_light()),
+            count_crowds: kernel(&thin, "count_crowds", &buffers.for_counting()),
+            thin_crowds: kernel(&thin, "thin_crowds", &buffers.for_thinning()),
+            eyes: kernel(&eyes, "eye_paths", &buffers.for_eyes()),
+            reference: kernel(&reference, "reference", &buffers.for_reference()),
         }
     }
 
-    fn bind(&mut self, gpu: &GpuContext, gas: Option<&wgpu::Buffer>) {
-        self.group = Self::group(gpu, &self.pipeline, &self.bound, gas);
-    }
-
-    fn group(
-        gpu: &GpuContext,
-        pipeline: &wgpu::ComputePipeline,
-        bound: &[(u32, wgpu::Buffer)],
-        gas: Option<&wgpu::Buffer>,
-    ) -> wgpu::BindGroup {
-        let mut all: Vec<_> = bound
-            .iter()
-            .map(|(place, buffer)| (*place, buffer))
-            .collect();
-        all.extend(gas.map(|gas| (7, gas)));
-        gpu.bind_group(pipeline, &all)
+    /// Use other buffers.
+    fn bind(&mut self, gpu: &GpuContext, buffers: &Buffers) {
+        let bind = |kernel: &mut Kernel, bound: &[(u32, &wgpu::Buffer)]| {
+            kernel.group = gpu.bind_group(&kernel.pipeline, bound);
+        };
+        bind(&mut self.light, &buffers.for_light());
+        bind(&mut self.count_crowds, &buffers.for_counting());
+        bind(&mut self.thin_crowds, &buffers.for_thinning());
+        bind(&mut self.eyes, &buffers.for_eyes());
+        bind(&mut self.reference, &buffers.for_reference());
     }
 }
 
@@ -334,9 +337,112 @@ struct Buffers {
     settings: wgpu::Buffer,
     scene: wgpu::Buffer,
     tables: wgpu::Buffer,
+    crowds: wgpu::Buffer,
+    /// The cells of gas, which belong to the caller. One empty cell until there are some.
+    gas: wgpu::Buffer,
+    /// Pixels that fit in the next two.
+    pixels: u32,
     film: wgpu::Buffer,
     splats: wgpu::Buffer,
-    crowds: wgpu::Buffer,
+    /// Paths from lamps that fit in the next two.
+    paths: u32,
+    marks: wgpu::Buffer,
+    sort: CountingSort,
+}
+
+impl Buffers {
+    fn new(gpu: &GpuContext, pixels: u32, paths: u32) -> Self {
+        let words = |label, count: usize| {
+            gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size: count as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
+        };
+        let [film, splats] = Self::film(gpu, pixels);
+        let (marks, sort) = Self::marks(gpu, paths);
+        Self {
+            settings: words("volume-settings", size_of::<SettingsRow>()),
+            scene: words("volume-scene", size_of::<SceneRows>()),
+            tables: gpu.storage_buffer("volume-tables", 4 * (SHAPES + MOST_ROWS) as u32),
+            crowds: gpu.storage_buffer("volume-crowds", CELLS),
+            gas: gpu.storage_buffer("volume-no-gas", 4),
+            pixels,
+            film,
+            splats,
+            paths,
+            marks,
+            sort,
+        }
+    }
+
+    fn film(gpu: &GpuContext, pixels: u32) -> [wgpu::Buffer; 2] {
+        [
+            gpu.storage_buffer("volume-film", 4 * pixels),
+            gpu.storage_buffer("volume-splats", 6 * pixels),
+        ]
+    }
+
+    fn marks(gpu: &GpuContext, paths: u32) -> (wgpu::Buffer, CountingSort) {
+        let slots = paths * SLOTS;
+        (
+            gpu.storage_buffer("volume-marks", slots * MARK_WORDS),
+            CountingSort::new(gpu, slots, CELLS + 2 * slots.div_ceil(64)),
+        )
+    }
+
+    fn for_light(&self) -> [(u32, &wgpu::Buffer); 7] {
+        [
+            (0, &self.settings),
+            (1, &self.scene),
+            (2, &self.tables),
+            (3, &self.marks),
+            (4, self.sort.keys()),
+            (5, &self.splats),
+            (7, &self.gas),
+        ]
+    }
+
+    fn for_counting(&self) -> [(u32, &wgpu::Buffer); 3] {
+        [
+            (0, &self.settings),
+            (4, self.sort.keys()),
+            (5, &self.crowds),
+        ]
+    }
+
+    fn for_thinning(&self) -> [(u32, &wgpu::Buffer); 4] {
+        [
+            (0, &self.settings),
+            (3, &self.marks),
+            (4, self.sort.keys()),
+            (5, &self.crowds),
+        ]
+    }
+
+    fn for_eyes(&self) -> [(u32, &wgpu::Buffer); 8] {
+        [
+            (0, &self.settings),
+            (1, &self.scene),
+            (2, &self.tables),
+            (3, &self.marks),
+            (4, self.sort.starts()),
+            (5, self.sort.order()),
+            (6, &self.film),
+            (7, &self.gas),
+        ]
+    }
+
+    fn for_reference(&self) -> [(u32, &wgpu::Buffer); 5] {
+        [
+            (0, &self.settings),
+            (1, &self.scene),
+            (2, &self.tables),
+            (3, &self.film),
+            (7, &self.gas),
+        ]
+    }
 }
 
 struct Show {
@@ -373,76 +479,8 @@ impl Tracer {
         gpu.require_limits(&required_limits(width, height, paths))?;
         let (width, height) = (width.max(1), height.max(1));
         let paths = paths.max(1);
-        let words = |label, count: usize| {
-            gpu.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(label),
-                size: count as u64,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            })
-        };
-        let pixels = width * height;
-        let buffers = Buffers {
-            settings: words("volume-settings", size_of::<SettingsRow>()),
-            scene: words("volume-scene", size_of::<SceneRows>()),
-            tables: gpu.storage_buffer("volume-tables", 4 * (SHAPES + MOST_ROWS) as u32),
-            film: gpu.storage_buffer("volume-film", 4 * pixels),
-            splats: gpu.storage_buffer("volume-splats", 6 * pixels),
-            crowds: gpu.storage_buffer("volume-crowds", CELLS),
-        };
-        let slots = paths * SLOTS;
-        let marks = gpu.storage_buffer("volume-marks", slots * MARK_WORDS);
-        let sort = CountingSort::new(gpu, slots, CELLS + 2 * slots.div_ceil(64));
-
-        let shared = [
-            include_str!("../shaders/volume_scene.wgsl"),
-            RANDOM,
-            include_str!("../shaders/volume_matter.wgsl"),
-        ]
-        .concat();
-        let joined = [&shared, include_str!("../shaders/volume_marks.wgsl")].concat();
-        // One empty cell, until there is gas.
-        let gas = gpu.storage_buffer("volume-no-gas", 4);
-        let kernel = |source: String, entry: &str, own: &[(u32, &wgpu::Buffer)]| {
-            let mut bound = vec![(0, &buffers.settings)];
-            let follows = !entry.ends_with("crowds");
-            if follows {
-                bound.extend([(1, &buffers.scene), (2, &buffers.tables)]);
-            }
-            bound.extend_from_slice(own);
-            Kernel::new(gpu, &source, entry, &bound, follows.then_some(&gas))
-        };
-        let light = kernel(
-            [&joined, include_str!("../shaders/volume_light.wgsl")].concat(),
-            "light_paths",
-            &[(3, &marks), (4, sort.keys()), (5, &buffers.splats)],
-        );
-        let thin = [&joined, include_str!("../shaders/volume_thin.wgsl")].concat();
-        let count_crowds = kernel(
-            thin.clone(),
-            "count_crowds",
-            &[(4, sort.keys()), (5, &buffers.crowds)],
-        );
-        let thin_crowds = kernel(
-            thin,
-            "thin_crowds",
-            &[(3, &marks), (4, sort.keys()), (5, &buffers.crowds)],
-        );
-        let eyes = kernel(
-            [&joined, include_str!("../shaders/volume_eye.wgsl")].concat(),
-            "eye_paths",
-            &[
-                (3, &marks),
-                (4, sort.starts()),
-                (5, sort.order()),
-                (6, &buffers.film),
-            ],
-        );
-        let reference = kernel(
-            [&shared, include_str!("../shaders/volume_reference.wgsl")].concat(),
-            "reference",
-            &[(3, &buffers.film)],
-        );
+        let buffers = Buffers::new(gpu, width * height, paths);
+        let kernels = Kernels::new(gpu, &buffers);
         let show = Show::new(gpu, &buffers);
         Ok(Self {
             width,
@@ -454,16 +492,51 @@ impl Tracer {
             eye: Eye::looking(Vec3::Z, Vec3::ZERO, 1.0),
             scene: Prepared::new(&Scene::default()),
             tables_changed: true,
-            gas,
+            old_marks: false,
             buffers,
-            sort,
-            light,
-            count_crowds,
-            thin_crowds,
-            eyes,
-            reference,
+            kernels,
             show,
         })
+    }
+
+    /// Change the size of the film and the number of paths from lamps. The picture starts over
+    /// if this changes anything. Going back to a smaller size and up again costs nothing, so a
+    /// program can use a small film while things move.
+    ///
+    /// # Errors
+    ///
+    /// If the device has lower limits than [`required_limits`].
+    pub fn resize(
+        &mut self,
+        gpu: &GpuContext,
+        width: u32,
+        height: u32,
+        paths: u32,
+    ) -> Result<(), GpuError> {
+        let (width, height, paths) = (width.max(1), height.max(1), paths.max(1));
+        if (width, height, paths) == (self.width, self.height, self.paths) {
+            return Ok(());
+        }
+        gpu.require_limits(&required_limits(width, height, paths))?;
+        let buffers = &mut self.buffers;
+        let more_pixels = width * height > buffers.pixels;
+        if more_pixels {
+            buffers.pixels = width * height;
+            [buffers.film, buffers.splats] = Buffers::film(gpu, buffers.pixels);
+            self.show.bind(gpu, buffers);
+        }
+        let more_paths = paths > buffers.paths;
+        if more_paths {
+            buffers.paths = paths;
+            (buffers.marks, buffers.sort) = Buffers::marks(gpu, paths);
+        }
+        if more_pixels || more_paths {
+            self.kernels.bind(gpu, buffers);
+        }
+        self.old_marks = paths < buffers.paths;
+        (self.width, self.height, self.paths) = (width, height, paths);
+        self.restart();
+        Ok(())
     }
 
     /// Look at another scene. The picture starts over.
@@ -492,11 +565,9 @@ impl Tracer {
     /// what is in it, call [`Tracer::restart`]. Cells after its end count as its last one or as
     /// empty.
     pub fn set_gas(&mut self, gpu: &GpuContext, cells: &wgpu::Buffer) {
-        if self.gas != *cells {
-            self.gas = cells.clone();
-            for kernel in [&mut self.light, &mut self.eyes, &mut self.reference] {
-                kernel.bind(gpu, Some(cells));
-            }
+        if self.buffers.gas != *cells {
+            self.buffers.gas = cells.clone();
+            self.kernels.bind(gpu, &self.buffers);
         }
         self.restart();
     }
@@ -617,7 +688,7 @@ impl Tracer {
                     0
                 };
                 let groups = groups.min(self.paths.div_ceil(64) - first);
-                run(&self.light, 64 * first, groups);
+                run(&self.kernels.light, 64 * first, groups);
                 self.next = if first + groups < self.paths.div_ceil(64) {
                     Step::Lamps(first + groups)
                 } else if settings.connect > 0.0 || settings.merge > 0.0 {
@@ -631,13 +702,13 @@ impl Tracer {
                 let slots = (self.paths * SLOTS).div_ceil(256);
                 for first in (0..slots).step_by(MOST_GROUPS as usize) {
                     let groups = MOST_GROUPS.min(slots - first);
-                    run(&self.count_crowds, 256 * first, groups);
+                    run(&self.kernels.count_crowds, 256 * first, groups);
                 }
                 for first in (0..slots).step_by(MOST_GROUPS as usize) {
                     let groups = MOST_GROUPS.min(slots - first);
-                    run(&self.thin_crowds, 256 * first, groups);
+                    run(&self.kernels.thin_crowds, 256 * first, groups);
                 }
-                self.sort.encode(encoder);
+                self.buffers.sort.encode(encoder);
                 self.next = Step::Eye(0);
                 0
             }
@@ -645,7 +716,11 @@ impl Tracer {
                 let tiles = self.width.div_ceil(8) * self.height.div_ceil(8);
                 let groups = groups.min(tiles - first);
                 run(
-                    if plain { &self.reference } else { &self.eyes },
+                    if plain {
+                        &self.kernels.reference
+                    } else {
+                        &self.kernels.eyes
+                    },
                     first,
                     groups,
                 );
@@ -667,8 +742,18 @@ impl Tracer {
 
     fn start_pass(&mut self, gpu: &GpuContext, encoder: &mut wgpu::CommandEncoder, waves: &Waves) {
         if self.passes == 0 {
-            encoder.clear_buffer(&self.buffers.film, 0, None);
-            encoder.clear_buffer(&self.buffers.splats, 0, None);
+            let pixels = u64::from(self.width) * u64::from(self.height);
+            encoder.clear_buffer(&self.buffers.film, 0, Some(16 * pixels));
+            encoder.clear_buffer(&self.buffers.splats, 0, Some(24 * pixels));
+        }
+        if self.old_marks {
+            // The same keys that the shader gives to places that stay empty.
+            let slots = self.buffers.paths * SLOTS;
+            let empty = CELLS + slots.div_ceil(64);
+            let first = self.paths * SLOTS;
+            let keys: Vec<u32> = (first..slots).map(|slot| empty + slot / 64).collect();
+            gpu.record_write_at(encoder, self.buffers.sort.keys(), first as usize, &keys);
+            self.old_marks = false;
         }
         encoder.clear_buffer(&self.buffers.crowds, 0, None);
         gpu.record_write(encoder, &self.buffers.scene, &[self.scene.rows(waves)]);
@@ -1320,7 +1405,25 @@ impl Show {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let group = Self::group(gpu, &pipeline, &settings, buffers);
+        Self {
+            pipeline,
+            group,
+            settings,
+        }
+    }
+
+    fn bind(&mut self, gpu: &GpuContext, buffers: &Buffers) {
+        self.group = Self::group(gpu, &self.pipeline, &self.settings, buffers);
+    }
+
+    fn group(
+        gpu: &GpuContext,
+        pipeline: &wgpu::RenderPipeline,
+        settings: &wgpu::Buffer,
+        buffers: &Buffers,
+    ) -> wgpu::BindGroup {
+        gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("volume-show"),
             layout: &pipeline.get_bind_group_layout(0),
             entries: &[
@@ -1337,12 +1440,7 @@ impl Show {
                     resource: buffers.splats.as_entire_binding(),
                 },
             ],
-        });
-        Self {
-            pipeline,
-            group,
-            settings,
-        }
+        })
     }
 }
 

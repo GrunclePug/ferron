@@ -3,6 +3,8 @@
 use ferron_gpu::{GpuContext, GpuError, block_on, read_rgba8_texture};
 use ferron_photons::gpu_sim::{PhotonPipeline, PhotonSettings, required_limits};
 use ferron_photons::scene::{PhotonScene, PhotonSceneId};
+use ferron_photons::volume::presets::PresetId;
+use ferron_photons::volume::tracer::{self, Tracer};
 
 const SIZE: (u32, u32) = (96, 54);
 const PHOTONS: u32 = 4096;
@@ -84,4 +86,59 @@ fn draws_on_a_device_with_only_the_published_limits() {
         .render_headless(&gpu, &frame, &settings, 1)
         .expect("render after a refused resize");
     assert_eq!(picture.len(), (SIZE.0 * SIZE.1 * 4) as usize);
+}
+
+/// The same for light in 3D.
+#[test]
+fn light_in_3d_runs_on_a_device_with_only_the_published_limits() {
+    const PATHS: u32 = 4096;
+    let own = GpuContext::new_headless(true).expect("lavapipe is installed");
+    let (device, queue) = block_on(own.adapter.request_device(&wgpu::DeviceDescriptor {
+        required_limits: tracer::required_limits(SIZE.0, SIZE.1, PATHS),
+        ..Default::default()
+    }))
+    .expect("lavapipe meets the published limits");
+    let host = GpuContext::from_wgpu(own.instance, own.adapter, device, queue);
+    assert!(host.device.features().is_empty());
+
+    let picture = |gpu: &GpuContext, together: bool| {
+        let mut tracer =
+            Tracer::new(gpu, SIZE.0, SIZE.1, PATHS).expect("the device meets the limits");
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        for id in [PresetId::Prism, PresetId::Balls] {
+            let preset = id.build();
+            tracer
+                .set_scene(&preset.scene)
+                .expect("a scene to start from");
+            tracer.set_eye(preset.eye());
+            for _ in 0..2 {
+                tracer.encode(gpu, &mut encoder);
+                if !together {
+                    let next = gpu.device.create_command_encoder(&Default::default());
+                    gpu.queue
+                        .submit(Some(std::mem::replace(&mut encoder, next).finish()));
+                }
+            }
+        }
+        gpu.queue.submit(Some(encoder.finish()));
+        tracer.read(gpu).expect("reads the film")
+    };
+    let apart = picture(&host, false);
+    assert!(
+        apart == picture(&host, true),
+        "passes in one submission mix settings"
+    );
+    let own = GpuContext::new_headless(true).expect("lavapipe is installed");
+    assert!(apart == picture(&own, false), "the device matters");
+
+    // More than the host asked for is an error, and the tracer stays usable.
+    let paths = u32::MAX / 6;
+    assert!(matches!(
+        Tracer::new(&host, SIZE.0, SIZE.1, paths),
+        Err(GpuError::Unsupported(_))
+    ));
+    let mut tracer =
+        Tracer::new(&host, SIZE.0, SIZE.1, PATHS).expect("the device meets the limits");
+    assert!(tracer.resize(&host, SIZE.0, SIZE.1, paths).is_err());
+    assert_eq!(tracer.size(), [SIZE.0, SIZE.1]);
 }
