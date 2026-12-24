@@ -380,6 +380,54 @@ impl Shape {
         })
     }
 
+    /// The same shape, this many times as large.
+    pub fn scaled(&self, by: f32) -> Self {
+        match self {
+            Self::Ball(radius) => Self::Ball(radius * by),
+            Self::Tiled(radius, rows) => Self::Tiled(radius * by, *rows),
+            Self::Disc(outer, inner) => Self::Disc(outer * by, inner * by),
+            Self::Sheet(half) => Self::Sheet(half.map(|half| half * by)),
+            Self::Cut(planes) => Self::Cut(
+                planes
+                    .iter()
+                    .map(|plane| plane.truncate().extend(plane.w * by))
+                    .collect(),
+            ),
+            Self::Turned(pieces) => Self::Turned(
+                pieces
+                    .iter()
+                    .map(|piece| match *piece {
+                        Piece::Side {
+                            low,
+                            high,
+                            square: [a, b, c],
+                            outer,
+                        } => Piece::Side {
+                            low: low * by,
+                            high: high * by,
+                            square: [a * by * by, b * by, c],
+                            outer,
+                        },
+                        Piece::Flat { at, from, to, up } => Piece::Flat {
+                            at: at * by,
+                            from: from * by,
+                            to: to * by,
+                            up,
+                        },
+                    })
+                    .collect(),
+            ),
+            Self::Water { half, waves } => Self::Water {
+                half: *half * by,
+                waves: waves.map(|wave| Wave {
+                    number: wave.number.map(|number| number / by),
+                    height: wave.height * by,
+                    phase: wave.phase,
+                }),
+            },
+        }
+    }
+
     /// Whether the shape encloses a volume that light can be in.
     pub fn is_solid(&self) -> bool {
         !matches!(self, Self::Sheet(_) | Self::Disc(..))
@@ -891,6 +939,39 @@ mod tests {
                 assert!(!inside, "{name} stays inside after {walked}");
             }
             assert!(hits > 700, "{name}: only {hits} crossings");
+        }
+    }
+
+    #[test]
+    fn a_larger_shape_is_met_later() {
+        let shapes = [
+            Shape::Ball(0.3),
+            Shape::brilliant(0.4),
+            Shape::wine_glass(0.8),
+            Shape::lens(0.5, 2.0, 3.0, 0.2),
+            Shape::Disc(0.5, 0.1),
+            Shape::Water {
+                half: Vec3::new(1.0, 0.5, 1.0),
+                waves: Shape::waves(0.8, 0.1, 1.0, 0.3),
+            },
+        ];
+        for shape in shapes {
+            let large = shape.scaled(2.5);
+            assert!((large.reach() / shape.reach() - 2.5).abs() < 1e-4);
+            for (x, z) in [(0.11, 0.23), (-0.2, 0.05), (0.31, -0.17)] {
+                let from = DVec3::new(x, 2.0, z);
+                let along = DVec3::new(0.03, -1.0, 0.02).normalize();
+                let small = shape.cross(from, along, false);
+                let met = large.cross(from * 2.5, along, false);
+                let off = match (small, met) {
+                    (None, None) => 0.0,
+                    (Some(a), Some(b)) => (2.5 * a.at - b.at)
+                        .abs()
+                        .max((a.normal - b.normal).length()),
+                    _ => f64::INFINITY,
+                };
+                assert!(off < 1e-5, "{shape:?}: {off}");
+            }
         }
     }
 

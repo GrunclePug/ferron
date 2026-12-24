@@ -802,3 +802,40 @@ fn the_size_of_the_pieces_does_not_change_the_picture() {
         println!("{few} pieces or many: the same picture");
     }
 }
+
+/// A film that was smaller for a while, with fewer paths from the lamps, shows what a new one
+/// does.
+#[test]
+fn a_film_that_changed_its_size_forgets_the_old_picture() {
+    let gpu = gpu();
+    let (scene, eye) = mixed_room();
+    let picture = |tracer: &mut Tracer| {
+        for _ in 0..2 {
+            let mut encoder = gpu.device.create_command_encoder(&Default::default());
+            tracer.encode(&gpu, &mut encoder);
+            gpu.queue.submit(Some(encoder.finish()));
+        }
+        tracer.read(&gpu).expect("reads the film")
+    };
+    let start = |[width, height, paths]: [u32; 3]| {
+        let mut tracer = Tracer::new(&gpu, width, height, paths).expect("fits the limits");
+        tracer.set_scene(&scene).expect("a scene that can be drawn");
+        tracer.set_eye(eye);
+        tracer
+    };
+    let sizes = [
+        [64, 40, 4096],
+        [24, 16, 700],
+        [96, 48, 1024],
+        [64, 40, 8192],
+    ];
+    let mut changing = start(sizes[0]);
+    for size in sizes {
+        let [width, height, paths] = size;
+        changing
+            .resize(&gpu, width, height, paths)
+            .expect("fits the limits");
+        let same = picture(&mut changing) == picture(&mut start(size));
+        assert!(same, "{size:?}");
+    }
+}
