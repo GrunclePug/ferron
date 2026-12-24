@@ -2,6 +2,7 @@
 
 mod error;
 mod gauge;
+mod heat;
 pub mod known;
 mod lattice;
 mod map;
@@ -11,11 +12,13 @@ mod signal;
 mod sound;
 mod source;
 mod stencil;
+mod stepping;
 
 pub use ferron_core::{D2, D3, Dim};
 
 pub use error::FieldError;
 pub use gauge::Gate;
+pub use heat::{Heat, HeatEdge, HeatSettings, HeatTotals, Substance};
 pub use lattice::{Edge, Layer};
 pub use map::Map;
 pub use maxwell::{Matter, Maxwell, MaxwellSettings, MaxwellSource, Polarisation, Pole};
@@ -24,3 +27,4 @@ pub use signal::{Envelope, Signal};
 pub use sound::{Medium, Sound, SoundSettings, SoundSource};
 pub use source::Beam;
 pub use stencil::{Stencil, Weights};
+pub use stepping::Stepping;

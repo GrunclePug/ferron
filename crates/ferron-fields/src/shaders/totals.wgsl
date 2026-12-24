@@ -15,7 +15,7 @@ fn add_rows(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
     let first = vec3(0u, id.x % size.y, id.x / size.y);
-    var sum = vec4(0.0);
+    var sum = vec4(0.0, 0.0, -1e30, 0.0);
     for (var x = 0u; x < size.x; x++) {
         let at = first + vec3(x, 0u, 0u);
         sum = joined(sum, measure(at, index(at)));
@@ -29,7 +29,7 @@ var<workgroup> parts: array<vec4<f32>, 64>;
 fn add_all(@builtin(local_invocation_index) id: u32) {
     let many = lattice.size.y * lattice.size.z;
     let each = (many + 63u) / 64u;
-    var sum = vec4(0.0);
+    var sum = vec4(0.0, 0.0, -1e30, 0.0);
     for (var i = id * each; i < min((id + 1u) * each, many); i++) {
         sum = joined(sum, rows[i]);
     }
