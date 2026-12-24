@@ -60,6 +60,52 @@ pub fn resonance(speed: f64, halves: &[u32], size: &[f64]) -> f64 {
     speed / 2.0 * libm::sqrt(square)
 }
 
+/// How deep the water is, and how fast it flows, after a dam at 0 has broken. The ground is flat.
+///
+/// `at` is a place, positive behind the dam, and `time` how long ago it broke. The water was
+/// `deep` before the dam and `low` behind it. If that is 0, the solution is that of Ritter
+/// (1892), and else that of Stoker (1957), with a front like a wall.
+pub fn dam_break(gravity: f64, deep: f64, low: f64, at: f64, time: f64) -> [f64; 2] {
+    let wave = libm::sqrt(gravity * deep);
+    let at = at / time;
+    if at <= -wave {
+        return [deep, 0.0];
+    }
+    // Between the still water and the front, the depth falls smoothly.
+    let falling = |at: f64| {
+        let part = (2.0 * wave - at) / 3.0;
+        [part * part / gravity, 2.0 / 3.0 * (wave + at)]
+    };
+    if low <= 0.0 {
+        return if at >= 2.0 * wave {
+            [0.0, 0.0]
+        } else {
+            falling(at)
+        };
+    }
+    // The depth right behind the front, where the smooth part and the front give the same speed.
+    let behind = |depth: f64| 2.0 * (wave - libm::sqrt(gravity * depth));
+    let front = |depth: f64| (depth - low) * libm::sqrt(gravity / 2.0 * (1.0 / depth + 1.0 / low));
+    let [mut lower, mut upper] = [low, deep];
+    for _ in 0..100 {
+        let middle = (lower + upper) / 2.0;
+        if behind(middle) > front(middle) {
+            lower = middle;
+        } else {
+            upper = middle;
+        }
+    }
+    let depth = lower;
+    let speed = behind(depth);
+    if at < speed - libm::sqrt(gravity * depth) {
+        falling(at)
+    } else if at < depth * speed / (depth - low) {
+        [depth, speed]
+    } else {
+        [low, 0.0]
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -81,5 +127,22 @@ mod tests {
         assert!((double_slit(0.0, 4.0, 1.0) - 1.0).abs() < 1e-12);
         assert!(double_slit(0.125, 4.0, 1.0) < 1e-12);
         assert!(double_slit(0.25, 4.0, 1.0) > 0.8);
+    }
+
+    #[test]
+    fn dams_keep_all_water() {
+        for low in [0.0, 0.1, 0.8] {
+            let step = 0.001;
+            let places = (-10_000..10_000).map(|i| (f64::from(i) + 0.5) * step);
+            let (mut volume, mut flow) = (0.0, 0.0);
+            for at in places {
+                let [depth, speed] = dam_break(1.0, 1.0, low, at, 3.0);
+                volume += depth * step;
+                flow += depth * speed * step;
+            }
+            assert!((volume - 10.0 - 10.0 * low).abs() < 2e-3, "{volume}");
+            // The weight of the water pushes for three units of time.
+            assert!((flow - 1.5 * (1.0 - low * low)).abs() < 2e-3, "{flow}");
+        }
     }
 }

@@ -3,4 +3,5 @@
 mod common;
 mod heat;
 mod maxwell;
+mod shallow;
 mod sound;
