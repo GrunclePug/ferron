@@ -290,7 +290,7 @@ fn glass_is_looked_through_and_rough_metal_is_not() {
     assert_eq!(polished.depth[middle], 1e30);
 }
 
-/// Fog, haze and smoke hide what is behind them, bit by bit.
+/// Smoke hides what is behind it, bit by bit. Haze and fog don't count.
 #[test]
 fn smoke_covers_what_is_behind_it() {
     const CELLS: u32 = 4;
@@ -359,44 +359,29 @@ fn smoke_covers_what_is_behind_it() {
     };
     let clear = |optical: f32| libm::expf(-optical);
     let half = std::f32::consts::LN_2;
-    // The depth of what is in front of the wall, how white it is, and where a place in it is.
+    let cloud = Matter::Cloud(haze(4.0));
+    // The depth of the smoke in front of the wall, and where a place in it is.
     let cases = [
-        ("fog", haze(0.1), None, 0.49, 1.0, None),
-        ("thick fog", haze(1.0), None, 4.9, 1.0, Some(half)),
-        (
-            "haze",
-            Haze::NONE,
-            Some(Matter::Cloud(haze(0.4))),
-            0.4,
-            1.0,
-            None,
-        ),
-        (
-            "thick haze",
-            Haze::NONE,
-            Some(Matter::Cloud(haze(4.0))),
-            4.0,
-            1.0,
-            Some(2.5 + half / 4.0),
-        ),
-        ("smoke", Haze::NONE, Some(gas(0.4)), 0.6, 0.875, None),
+        ("fog", haze(1.0), None, 0.0, None),
+        ("haze", Haze::NONE, Some(cloud), 0.0, None),
+        ("smoke", Haze::NONE, Some(gas(0.4)), 0.6, None),
+        ("smoke in fog", haze(1.0), Some(gas(0.4)), 0.6, None),
         // The near half stops 0.5, and the rest is in the far one.
         (
             "thick smoke",
             Haze::NONE,
             Some(gas(1.0)),
             1.5,
-            0.875,
             Some(3.0 + (half - 0.5) / 2.0),
         ),
     ];
-    for (name, fog, matter, optical, white, place) in cases {
+    for (name, fog, matter, optical, place) in cases {
         let things = [Some(wall.clone()), matter.map(block)];
         let (diffuse, normals, depth) = look(fog, things.into_iter().flatten().collect());
         let normal = normals[middle];
         println!("{name}: {diffuse:.4?}, {normal:.4?}, {depth} m");
         for (found, behind) in diffuse.into_iter().zip([0.6, 0.3, 0.0]) {
-            let wanted = behind * clear(optical) + white * (1.0 - clear(optical));
+            let wanted = behind * clear(optical) + 0.875 * (1.0 - clear(optical));
             assert!((found - wanted).abs() < 3e-3, "{name}: {found}, {wanted}");
         }
         assert!((normal[2] - 1.0).abs() < 1e-3, "{name}");
