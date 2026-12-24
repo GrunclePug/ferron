@@ -7,6 +7,7 @@
 mod context;
 mod error;
 mod later;
+mod pace;
 mod prefix_sum;
 mod radix_sort;
 mod readback;
@@ -19,6 +20,7 @@ pub use wgpu;
 pub use context::{GpuContext, block_on};
 pub use error::GpuError;
 pub use later::Later;
+pub use pace::Pace;
 pub use prefix_sum::PrefixSum;
 pub use radix_sort::RadixSort;
 pub use readback::{read_buffer, read_mapped, read_rgba8_texture};
