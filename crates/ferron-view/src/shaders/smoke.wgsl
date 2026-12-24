@@ -126,7 +126,7 @@ fn fill(@builtin(global_invocation_id) id: vec3<u32>) {
     } else if scene.cells.w == 1u {
         let part = (values[i + 1u] - scene.range.x) / (scene.range.y - scene.range.x);
         // Only what is much hotter or colder than the middle shows.
-        let off = smoothstep(0.35, 1.0, abs(2.0 * part - 1.0));
+        let off = smoothstep(0.15, 0.9, abs(2.0 * part - 1.0));
         dark = scene.thickness * off * off;
         own = colour_of(part);
     } else {

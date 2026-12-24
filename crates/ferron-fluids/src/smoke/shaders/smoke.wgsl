@@ -23,6 +23,8 @@ struct Settings {
     fire: vec4<f32>,
     // Heat and smoke from burning, how fast heat and smoke are lost.
     burnt: vec4<f32>,
+    // The part of the speed that drag leaves after a step.
+    rest: vec4<f32>,
     sources: array<Source, 8>,
 }
 
@@ -359,8 +361,22 @@ fn drive(@builtin(global_invocation_id) id: vec3<u32>) {
                 }
             }
         }
-        result[place] = own + smoke.time.y * push - smoke.push.w * slower;
+        let next = smoke.rest.x * (own + smoke.time.y * push - smoke.push.w * slower);
+        result[place] = coming_in(at, axis, next);
     }
+}
+
+// The speed at an open side. The air outside stands still, so when it comes in, its pressure has
+// dropped by half the square of its speed (Bernoulli). Without this, wind through the box would be
+// free. The pressure solve takes what is left at the side as 0.
+fn coming_in(at: UVec, axis: u32, speed: f32) -> f32 {
+    let low = at[axis] == 0u && side_kind(2u * axis) == OPEN;
+    let high = at[axis] == smoke.cells[axis] && side_kind(2u * axis + 1u) == OPEN;
+    if (low && speed > 0.0) || (high && speed < 0.0) {
+        // Half the square, over half a cell.
+        return speed * max(1.0 - abs(speed) * smoke.time.x, 0.0);
+    }
+    return speed;
 }
 
 // How much a place gets from a source: all in the inner half, and less and less around it.
@@ -414,7 +430,8 @@ fn set_task(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     var sum = 0.0;
     if THIN {
-        sum = growth[cell_of(at)] / smoke.time.x;
+        let warmer = warming(at) / (1.0 + max(stuff[cell_of(at)].y, -0.9));
+        sum = (growth[cell_of(at)] + warmer) / smoke.time.x;
     }
     for (var axis = 0u; axis < DIM; axis++) {
         sum += flow_through(at, axis) - flow_through(face_along(at, axis, 1), axis);
@@ -557,6 +574,7 @@ fn incoming(second: bool, at: UVec) -> vec4<f32> {
     // More than this can't leave through one face.
     let most = 0.5 / f32(DIM);
     var sum = vec4(0.0);
+    var lost = 0.0;
     for (var axis = 0u; axis < DIM; axis++) {
         for (var end = 0u; end < 2u; end++) {
             let by = 2 * i32(end) - 1;
@@ -566,6 +584,7 @@ fn incoming(second: bool, at: UVec) -> vec4<f32> {
             let speed = flow_through(face, axis) * f32(by) * smoke.time.x * smoke.time.z;
             let out = clamp(speed, -most, most);
             let open = way_through(face, axis);
+            lost += out;
             if ends {
                 if side_kind(side) == OPEN {
                     // Air outside is clean and has no extra heat.
@@ -590,7 +609,29 @@ fn incoming(second: bool, at: UVec) -> vec4<f32> {
             sum += open * smoke.spread * smoke.time.z * (next - own);
         }
     }
+    if THIN {
+        // Air that grows leaves the cell, but what stays is as hot and as smoky as before.
+        sum += lost * own;
+    }
     return sum;
+}
+
+// How much hotter a cell gets in a step because heat spreads.
+fn warming(at: UVec) -> f32 {
+    let own = stuff[cell_of(at)].y;
+    var sum = 0.0;
+    for (var axis = 0u; axis < DIM; axis++) {
+        for (var end = 0u; end < 2u; end++) {
+            let side = 2u * axis + end;
+            if at[axis] == end * (smoke.cells[axis] - 1u) && !wraps(axis) {
+                sum += 2.0 * smoke.sides[side].y * (smoke.sides[side].z - own);
+                continue;
+            }
+            let face = select(at, face_along(at, axis, 1), end == 1u);
+            sum += way_through(face, axis) * (stuff[cell_of(along(at, axis, 2 * i32(end) - 1))].y - own);
+        }
+    }
+    return sum * smoke.spread.y;
 }
 
 // Move what is in the air. Two halves of the way with the mean of both is right to the second
@@ -651,6 +692,8 @@ fn change_stuff(@builtin(global_invocation_id) id: vec3<u32>) {
         added += source.gives * near_source(source, Vec(at) + 0.5);
     }
     own += added * smoke.time.y;
+    // Fuel takes the place of air that has not burnt, and of nothing else.
+    own.z = min(own.z, max(1.0 - own.w, stuff[cell].z));
     if smoke.fire.y > 0.0 {
         // Fuel burns where it is hot enough, as long as there is air that hasn't burnt.
         let air = max(1.0 - own.z - own.w, 0.0);

@@ -211,3 +211,155 @@ fn fire_turns_fuel_into_heat() {
         }
     }
 }
+
+/// A pipe of length 1 with one open end.
+fn pipe<D: Dim>(n: u32, transport: Transport) -> SmokeSettings<D> {
+    let cells = D::per_axis(|axis| if axis == 0 { n } else { 4 });
+    let mut settings = SmokeSettings::<D>::new(cells, 1.0 / n as f32, 0.25 / n as f32);
+    let slip = Border::Wall {
+        heat: None,
+        sticky: false,
+    };
+    settings.sides = D::per_axis(|axis| [slip, if axis == 0 { Border::Open } else { slip }]);
+    settings.thin = true;
+    settings.transport = transport;
+    settings.pressure_rounds = 8;
+    settings
+}
+
+/// Gas that burns in the closed end of a pipe takes up as much more room as it gets hotter, and
+/// pushes the cold air out. None of its heat may get lost on the way.
+fn burning_gas_needs_more_room<D: Dim>(name: &str) {
+    let gpu = gpu();
+    for (transport, n) in [
+        (Transport::Simple, 32),
+        (Transport::Corrected, 32),
+        (Transport::Halves, 32),
+        (Transport::Halves, 64),
+    ] {
+        let mut settings = pipe::<D>(n, transport);
+        settings.fire = Some(Fire {
+            ignition: 0.2,
+            speed: 4.0,
+            air: 5.0,
+            heat: 30.0,
+            smoke: 0.0,
+        });
+        // The first 0.3 of the pipe has gas with a heat of 0.5, which burns to 0.5 + 30 * 0.05.
+        let start = |at: D::Vec| {
+            let gas = f32::from(u8::from(at[0] < 0.296875));
+            (D::vec(|_| 0.0), [gas, 0.5 * gas, 0.05 * gas])
+        };
+        let mut smoke = Smoke::new(&gpu, settings, 0, start).expect("the settings are fine");
+        let mass = |smoke: &Smoke<D>| {
+            let stuff = smoke.read_stuff(&gpu).expect("the device works");
+            let line = &stuff[..n as usize];
+            // The mass of the gas, how far it reaches, and how hot it is in the closed end.
+            let mass: f64 = line.iter().map(|s| f64::from(s[0] / (1.0 + s[1]))).sum();
+            let reach: f64 = line.iter().map(|s| f64::from(s[0])).sum();
+            (mass / f64::from(n), reach / f64::from(n), line[2][1])
+        };
+        let before = mass(&smoke);
+        run(&gpu, &mut smoke, 6 * n);
+        let after = mass(&smoke);
+        let fastest = smoke
+            .read_flow(&gpu)
+            .expect("the device works")
+            .iter()
+            .fold(0.0_f32, |most, (speed, _)| most.max(speed[0].abs()));
+        println!(
+            "{name}, {n} cells, {transport:?}: the gas reaches {:.4} (exact {:.4}), its mass is {:.4} of \
+             before, its heat {:.4} (exact 2), and the air still moves at {fastest:.1e}",
+            after.1,
+            2.0 * before.1,
+            after.0 / before.0,
+            after.2
+        );
+        // The front is a few cells wide, which counts for less with smaller ones.
+        let most = 1.2 / f64::from(n);
+        assert!((after.1 / (2.0 * before.1) - 1.0).abs() < most);
+        assert!((after.0 / before.0 - 1.0).abs() < most);
+        assert!((after.2 - 2.0).abs() < 0.01);
+    }
+}
+
+#[test]
+fn burning_gas_needs_more_room_2d() {
+    burning_gas_needs_more_room::<D2>("2D");
+}
+
+#[test]
+fn burning_gas_needs_more_room_3d() {
+    burning_gas_needs_more_room::<D3>("3D");
+}
+
+/// A hot wall warms the air next to it. What the air in the pipe then weighs less has left at the
+/// open end.
+#[test]
+fn warm_air_leaves_the_pipe() {
+    let gpu = gpu();
+    let n = 64;
+    let mut settings = pipe::<D2>(n, Transport::Halves);
+    settings.sides[0][0] = Border::Wall {
+        heat: Some(2.0),
+        sticky: false,
+    };
+    settings.spread = [0.0, 0.01, 0.0];
+    let time_step = settings.time_step;
+    let start = |_| (D2::vec(|_| 0.0), [0.0; 3]);
+    let mut smoke = Smoke::new(&gpu, settings, 0, start).expect("the settings are fine");
+    let missing = |smoke: &Smoke<D2>| -> f64 {
+        let stuff = smoke.read_stuff(&gpu).expect("the device works");
+        let line = stuff[..n as usize].iter();
+        line.map(|s| f64::from(s[1] / (1.0 + s[1])) / f64::from(n))
+            .sum()
+    };
+    // The first moments are very fast.
+    run(&gpu, &mut smoke, 60);
+    let before = missing(&smoke);
+    let mut left = 0.0;
+    for _ in 0..60 {
+        run(&gpu, &mut smoke, 4);
+        let flow = smoke.read_flow(&gpu).expect("the device works");
+        left += f64::from(flow[n as usize - 1].0[0] * time_step * 4.0);
+    }
+    let missing = missing(&smoke) - before;
+    println!("the air in the pipe weighs {missing:.4} less, and {left:.4} left it");
+    assert!(missing > 0.05);
+    assert!((left / missing - 1.0).abs() < 0.03);
+}
+
+/// Wind through a pipe with two open ends. The air outside stands still, so the pressure drops by
+/// half the square of the speed where it comes in, and that slows down all of the air in the pipe.
+/// Drag does the same without open ends.
+#[test]
+fn wind_through_a_pipe_dies_down() {
+    let gpu = gpu();
+    let n = 32;
+    let start = |_| (D2::vec(|axis| [0.8, 0.0][axis]), [0.0; 3]);
+    let speed =
+        |smoke: &Smoke<D2>| smoke.read_flow(&gpu).expect("the device works")[n as usize + 9];
+    for transport in [Transport::Simple, Transport::Corrected, Transport::Halves] {
+        let mut settings = pipe::<D2>(n, transport);
+        settings.thin = false;
+        settings.sides[0] = [Border::Open; 2];
+        let time = 8 * n;
+        let mut smoke =
+            Smoke::new(&gpu, settings.clone(), 0, start).expect("the settings are fine");
+        run(&gpu, &mut smoke, time);
+        let found = speed(&smoke).0[0];
+        let time = time as f32 * settings.time_step;
+        let exact = 0.8 / (1.0 + 0.5 * 0.8 * time);
+        println!("{transport:?}, open ends: {found:.4} after a time of {time}, exact {exact:.4}");
+        assert!((found / exact - 1.0).abs() < 0.02);
+
+        settings.sides[0] = [Border::Wrap; 2];
+        settings.drag = 0.7;
+        let mut smoke = Smoke::new(&gpu, settings, 0, start).expect("the settings are fine");
+        run(&gpu, &mut smoke, 8 * n);
+        let found = speed(&smoke).0[0];
+        let exact = 0.8 * libm::expf(-0.7 * time);
+        println!("{transport:?}, drag: {found:.5}, exact {exact:.5}");
+        assert!((found / exact - 1.0).abs() < 1e-3);
+    }
+}

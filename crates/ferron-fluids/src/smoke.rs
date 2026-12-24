@@ -88,6 +88,10 @@ pub struct SmokeSettings<D: Dim> {
     pub sides: D::PerAxis<[Border; 2]>,
     /// Kinematic viscosity, a length squared divided by a time. The grid adds some of its own.
     pub viscosity: f32,
+    /// The part of its speed that the air loses in a unit of time, for small values. Air between
+    /// two panes loses `12 * viscosity / gap^2` to them. In 2D this also stands for what isn't
+    /// there: large eddies in a flat flow never break up, and would fill the box.
+    pub drag: f32,
     /// How fast smoke, heat and fuel spread in still air, in the same units.
     pub spread: [f32; 3],
     /// Acceleration of all of the air.
@@ -146,11 +150,12 @@ struct Uniform {
     spread: [f32; 4],
     fire: [f32; 4],
     burnt: [f32; 4],
+    rest: [f32; 4],
     /// Place and radius, what it gives, and push.
     sources: [[[f32; 4]; 3]; MOST_SOURCES],
 }
 
-const _: () = assert!(size_of::<Uniform>() == 608);
+const _: () = assert!(size_of::<Uniform>() == 624);
 
 /// `Gap` in `smoke.wgsl`.
 #[repr(C)]
@@ -189,6 +194,7 @@ impl<D: Dim> SmokeSettings<D> {
                 }; 2]
             }),
             viscosity: 0.0,
+            drag: 0.0,
             spread: [0.0; 3],
             push: D::vec(|_| 0.0),
             gravity: D::vec(|_| 0.0),
@@ -239,6 +245,7 @@ impl<D: Dim> SmokeSettings<D> {
         }
         for (name, value) in [
             ("viscosity", self.viscosity),
+            ("drag", self.drag),
             ("the spread of smoke", self.spread[0]),
             ("the spread of heat", self.spread[1]),
             ("the spread of fuel", self.spread[2]),
@@ -371,6 +378,7 @@ impl<D: Dim> SmokeSettings<D> {
             spread: [smoke, heat, fuel, fuel],
             fire: [fire.ignition, fire.speed, fire.air, 1.0 / self.density],
             burnt: [fire.heat, fire.smoke, self.glow, self.fading],
+            rest: [libm::expf(-self.drag * step), 0.0, 0.0, 0.0],
             sources,
         }
     }
@@ -649,6 +657,7 @@ impl<D: Dim> Smoke<D> {
                     (0, &uniforms[0]),
                     (1, speeds),
                     (6, &gaps),
+                    (7, &stuff),
                     (9, &growth),
                     (11, &pressure.task),
                 ],
