@@ -305,7 +305,7 @@ fn cases() -> Vec<Case> {
         cases.push(Case {
             name: format!("air-{scene}"),
             args: format!(
-                "air view --scene {scene} --cells {cells} --speed {speed} --width 640 \
+                "air view --scene {scene} --cells {cells} --speed {speed} --quick --width 640 \
                  --height 400 --frames {frames}"
             ),
             studio: true,
@@ -423,7 +423,8 @@ fn cases() -> Vec<Case> {
             script: Some("1 key KeyH\n".to_owned()),
         });
     }
-    // The same with ray reconstruction: waves, a camera that turns, and two at rest.
+    // The same with ray reconstruction: waves, a camera that turns, something at rest, and smoke
+    // and fire that move. One of them stops on the way.
     for (name, view, frames, script) in [
         ("pool", "light view --scene pool", 12, "2 key Space\n"),
         ("metals", "light view --scene metals", 12, TURNING),
@@ -432,6 +433,18 @@ fn cases() -> Vec<Case> {
             "firelight",
             "coupling view --scene firelight --detail 32 --speed 6",
             8,
+            "",
+        ),
+        (
+            "smoke-3d",
+            "air view --scene smoke-3d --cells 32 --speed 16",
+            9,
+            "7 key Space\n",
+        ),
+        (
+            "campfire",
+            "air view --scene campfire --cells 32 --speed 8",
+            7,
             "",
         ),
     ] {

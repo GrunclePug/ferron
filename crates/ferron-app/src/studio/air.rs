@@ -3,6 +3,7 @@
 //! [`Flows`] is what the user sees. Every scene has a [`Stage`] that holds the air and knows how
 //! to draw it.
 
+mod light;
 mod plume;
 mod scenes;
 mod wind;
@@ -14,6 +15,7 @@ use anyhow::Result;
 use egui::{Color32, Painter, Pos2, RichText, Sense, Stroke};
 use ferron_core::glam::{DVec2, Vec2, Vec3, Vec3Swizzles as _};
 use ferron_gpu::GpuContext;
+use ferron_photons::volume::scene::Eye;
 use ferron_view::camera::{Camera, Picture};
 use ferron_view::flow::FlowRenderer;
 use ferron_view::smoke::SmokeRenderer;
@@ -21,9 +23,11 @@ use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
 use super::clock::Clock;
+use super::follow::{Follower, Shown};
 use super::simulation::{Canvas, Input, Scene, Simulation, Target};
 use super::view::{Grab, Hand, View};
 use super::widgets::{card_frame, checkbox, chip, labeled_slider, section_label};
+use light::Lit;
 use scenes::{PRESETS, Preset, SCENES};
 
 /// Most steps in a frame.
@@ -45,6 +49,10 @@ pub struct AirSetup {
     pub seed: Option<u32>,
     /// Simulated time in a second, in the units of the scene.
     pub speed: Option<f32>,
+    /// Draw smoke in 3D the quick way, without following light through it.
+    pub quick: bool,
+    /// Show followed light as it comes, without ray reconstruction.
+    pub raw: bool,
 }
 
 /// What stands in the wind.
@@ -127,7 +135,7 @@ struct Lines<'a> {
     values: &'a VecDeque<[f32; 2]>,
 }
 
-/// Draws all of the scenes.
+/// Draws all of the scenes the quick way.
 #[derive(Default)]
 struct Brushes {
     flat: Option<FlowRenderer>,
@@ -160,6 +168,11 @@ trait Stage {
         now: &Choices,
     );
 
+    /// What light falls on, and the smoke that it goes through, if it can be followed in this scene.
+    fn lit(&self) -> Option<(Lit, &wgpu::Buffer)> {
+        None
+    }
+
     /// What it has found, as names and values.
     fn facts(&self, now: &Choices) -> Facts;
 
@@ -189,6 +202,11 @@ pub struct Flows {
     /// Created by the first draw.
     stage: Option<Box<dyn Stage>>,
     brushes: Brushes,
+    light: Follower,
+    /// Whether the user wants the quick way where light could be followed.
+    quick: bool,
+    /// Whether the air has moved since light was last followed.
+    moved: bool,
 }
 
 impl Flows {
@@ -203,7 +221,7 @@ impl Flows {
                 strokes: vec![],
                 touch: None,
             },
-            view: (PRESETS[scene].view)(),
+            view: scenes::view(scene, setup.quick),
             clock: Clock::new(MAX_STEPS),
             due: 0,
             held: false,
@@ -211,6 +229,9 @@ impl Flows {
             before: None,
             stage: None,
             brushes: Brushes::default(),
+            light: Follower::new(setup.raw),
+            quick: setup.quick,
+            moved: false,
         }
     }
 
@@ -229,6 +250,17 @@ impl Flows {
 
     fn preset(&self) -> &'static Preset {
         &PRESETS[self.scene]
+    }
+
+    /// Whether the picture is made of light that is followed. Only smoke itself can be shown like
+    /// this, not what the user can't see in the real world.
+    fn follows(&self) -> bool {
+        !self.quick
+            && self.world.now.look == Look::Smoke
+            && self
+                .stage
+                .as_ref()
+                .is_some_and(|stage| stage.lit().is_some())
     }
 
     /// Start the air again. What the user has drawn stays.
@@ -261,6 +293,7 @@ impl Flows {
 
     fn render(&mut self, mut target: Target<'_>, canvas: &Canvas, go_on: bool) -> Result<()> {
         if self.stage.is_none() {
+            self.light.cut();
             self.stage = Some((self.preset().build)(
                 target.gpu,
                 target.encoder,
@@ -276,7 +309,14 @@ impl Flows {
             let due = std::mem::take(&mut self.due);
             stage.advance(target.gpu, target.encoder, &self.world, due)?;
             self.fresh = false;
+            self.moved |= due > 0;
         }
+        if self.follows() {
+            return self.follow(&mut target, canvas);
+        }
+        let Some(stage) = &mut self.stage else {
+            return Ok(());
+        };
         let picture = Picture {
             view: target.view,
             width: canvas.width,
@@ -285,6 +325,59 @@ impl Flows {
         let (camera, now) = (&self.view.camera, &self.world.now);
         stage.draw(&mut self.brushes, &mut target, picture, camera, now);
         Ok(())
+    }
+
+    /// Follow light through the smoke, and draw that.
+    fn follow(&mut self, target: &mut Target<'_>, canvas: &Canvas) -> Result<()> {
+        let (Camera::Orbit { fov, .. }, Some((lit, smoke))) = (
+            self.view.camera,
+            self.stage.as_ref().and_then(|stage| stage.lit()),
+        ) else {
+            return Ok(());
+        };
+        let shown = Shown {
+            scene: &lit.scene,
+            hand_over: &|gpu, tracer| tracer.set_gas(gpu, smoke),
+            eye: Eye::from_view(self.view.camera.view(), fov),
+            settings: lit.settings,
+            look: lit.look,
+            moved: std::mem::take(&mut self.moved),
+        };
+        self.light
+            .draw(target, [canvas.width, canvas.height], &shown)
+    }
+
+    /// Whether to follow light, for scenes where that is possible.
+    fn show_light(&mut self, ui: &mut egui::Ui) {
+        if self
+            .stage
+            .as_ref()
+            .is_none_or(|stage| stage.lit().is_none())
+        {
+            return;
+        }
+        section_label(ui, "LIGHT");
+        let before = self.follows();
+        let mut followed = before;
+        self.light.choose(ui, &mut followed);
+        if followed != before {
+            self.quick = !followed;
+            if followed {
+                self.world.now.look = Look::Smoke;
+            }
+        }
+    }
+
+    /// What the stage has found, and how its picture is made.
+    fn facts(&self) -> Facts {
+        let Some(stage) = &self.stage else {
+            return vec![];
+        };
+        let mut facts = stage.facts(&self.world.now);
+        if self.follows() {
+            facts.extend(self.light.facts());
+        }
+        facts
     }
 
     /// Two numbers in each of the last frames, as lines.
@@ -349,7 +442,7 @@ impl Simulation for Flows {
     fn reset(&mut self, _canvas: &Canvas) {
         self.world.now = Self::choices(self.setup, self.scene);
         self.world.strokes.clear();
-        self.view = (self.preset().view)();
+        self.view = scenes::view(self.scene, self.quick);
         self.clock.paused = false;
         self.restart();
     }
@@ -446,6 +539,7 @@ impl Simulation for Flows {
         let preset = self.preset();
         let before = self.world.now;
         (preset.controls)(&mut self.world.now, ui);
+        self.show_light(ui);
         section_label(ui, "VIEW");
         let now = &mut self.world.now;
         // `--speed` may ask for more.
@@ -466,11 +560,7 @@ impl Simulation for Flows {
             self.restart();
         }
         self.show_lines(ui);
-        let facts = self
-            .stage
-            .as_ref()
-            .map(|stage| stage.facts(&now))
-            .unwrap_or_default();
+        let facts = self.facts();
         section_label(ui, "MEASURED");
         card_frame().show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 2.5;
@@ -506,10 +596,15 @@ impl Simulation for Flows {
             let Hand { at, velocity, .. } = hand;
             let _ = writeln!(out, "touch: {at:.3} {velocity:.3}");
         }
-        if let Some(stage) = &self.stage {
-            for (name, value) in stage.facts(&self.world.now) {
-                let _ = writeln!(out, "{name}: {value}");
-            }
+        for (name, value) in self.facts() {
+            let _ = writeln!(out, "{name}: {value}");
+        }
+        if self
+            .stage
+            .as_ref()
+            .is_some_and(|stage| stage.lit().is_some())
+        {
+            let _ = writeln!(out, "quick: {}, raw: {}", self.quick, self.light.raw);
         }
         let _ = writeln!(out, "camera: {:?}", self.view.camera);
         let _ = writeln!(out, "paused: {}", self.clock.paused);

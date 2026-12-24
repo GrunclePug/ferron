@@ -134,6 +134,15 @@ fn deep(target: Vec3, distance: f32, azimuth: f32, elevation: f32) -> View {
     View::new(camera, 0.2 * distance..=4.0 * distance).above_floor()
 }
 
+/// Where the camera is when a scene starts. Smoke ends at the edges of its box. When light is followed,
+/// no lines show those, so the camera is close enough not to see the upper ones.
+pub fn view(scene: usize, quick: bool) -> View {
+    if SCENES[scene].slug == "smoke-3d" && !quick {
+        return deep(Vec3::new(0.8, 1.12, 0.8), 3.7, 0.5, 0.25);
+    }
+    (PRESETS[scene].view)()
+}
+
 fn drift2(
     plan: plume::Plan,
     gpu: &GpuContext,

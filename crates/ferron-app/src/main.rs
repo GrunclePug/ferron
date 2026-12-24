@@ -838,6 +838,12 @@ enum AirCommand {
         /// which the air gets as far as the thing in it is long.
         #[arg(long)]
         speed: Option<f32>,
+        /// Draw smoke and fire in 3D the quick way, without following light through them.
+        #[arg(long)]
+        quick: bool,
+        /// Show followed light as it comes, without ray reconstruction.
+        #[arg(long, conflicts_with = "quick")]
+        raw: bool,
         /// Initial window width in pixels.
         #[arg(long, default_value_t = 1280)]
         width: u32,
@@ -1795,6 +1801,8 @@ fn main() -> Result<()> {
                 cells,
                 seed,
                 speed,
+                quick,
+                raw,
                 width,
                 height,
                 headless,
@@ -1814,6 +1822,8 @@ fn main() -> Result<()> {
                             cells: cells.map(|cells| cells.next_multiple_of(16)),
                             seed,
                             speed,
+                            quick,
+                            raw,
                         },
                         ..Setup::default()
                     },

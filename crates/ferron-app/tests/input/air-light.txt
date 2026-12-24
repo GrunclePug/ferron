@@ -1,0 +1,44 @@
+# From the quick way to followed light. The panel scrolls down to its switches first.
+2 cursor 470 330
+3 scroll -2
+12 cursor 384 296
+12 dump
+13 press left
+14 release left
+14 dump
+
+# Light as it comes, without ray reconstruction, and with it again.
+15 cursor 350 324
+15 press left
+16 release left
+16 dump
+17 press left
+18 release left
+
+# Swirls can only be shown the quick way. Followed light brings the smoke back.
+19 cursor 406 251
+19 press left
+20 release left
+21 cursor 384 296
+21 dump
+22 press left
+23 release left
+23 dump
+
+# Start over, where the camera is closer than for the quick way. Then take the ball along.
+24 key KeyR
+25 cursor 268 202
+26 press right
+27 cursor 230 190
+28 cursor 200 185
+28 dump
+29 release right
+
+# At rest it gets every pixel.
+29 key Space
+30 dump
+
+# The quick way again.
+31 cursor 452 296
+31 press left
+32 release left
