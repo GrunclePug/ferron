@@ -1043,6 +1043,7 @@ mod tests {
             let mut encoder = gpu.device.create_command_encoder(&Default::default());
             let target = Target {
                 gpu: &gpu,
+                dlss: None,
                 encoder: &mut encoder,
                 view: &view,
                 format,

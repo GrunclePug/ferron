@@ -12,6 +12,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use egui::{Pos2, Rect, Vec2};
 
+use ferron_denoise::dlss::Opening;
 use ferron_gpu::{GpuContext, block_on, read_rgba8_texture};
 use ferron_view::image::{write_atomic, write_rgba8_png};
 
@@ -62,7 +63,13 @@ pub fn run_studio_headless(
     let script = input.map(Script::parse).transpose()?.unwrap_or_default();
     let width = cfg.width.max(1);
     let height = cfg.height.max(1);
-    let gpu = GpuContext::new_headless(cfg.force_fallback)?;
+    let (gpu, dlss) = if cfg.dlss && !cfg.force_fallback {
+        let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
+        descriptor.backends = wgpu::Backends::VULKAN;
+        Opening::new(descriptor).open(None)?
+    } else {
+        (GpuContext::new_headless(cfg.force_fallback)?, None)
+    };
     log::info!(
         "headless studio on {} ({:?}, {})",
         gpu.adapter_info.name,
@@ -83,7 +90,13 @@ pub fn run_studio_headless(
     let mut app = StudioApp::new(cfg, start)?;
     app.patient = !timed;
     let mut times = vec![];
-    let gfx = StudioGfx::new(gpu, egui::Context::default(), None, (width, height), FORMAT);
+    let gfx = StudioGfx::new(
+        (gpu, dlss),
+        egui::Context::default(),
+        None,
+        (width, height),
+        FORMAT,
+    );
 
     let target = gfx.gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("studio-headless-target"),

@@ -450,7 +450,7 @@ impl Light3d {
         let Some(bench) = self.bench.as_mut().filter(|_| !raw) else {
             return Ok(Progress::None);
         };
-        let clear = match bench.clear.get(gpu, target.patient) {
+        let clear = match bench.clear.get(target) {
             Ok(Some(clear)) => clear,
             Ok(None) => return Ok(Progress::None),
             Err(error) => {
@@ -614,9 +614,10 @@ impl Light3d {
         }
         labeled_slider(ui, "Bounces", &mut self.now.bounces, 1..=64, true);
         if self.world.scene.mass.is_none() {
-            let mut clear = !self.now.raw;
-            checkbox(ui, &mut clear, "Ray reconstruction");
-            self.now.raw = !clear;
+            match &mut self.bench {
+                Some(bench) => bench.clear.switch(ui, &mut self.now.raw),
+                None => ClearLater::default().switch(ui, &mut self.now.raw),
+            }
         }
     }
 
@@ -631,6 +632,9 @@ impl Light3d {
                     let [input, output] = clear.sizes().map(|[w, h]| format!("{w} x {h}"));
                     rows.push(("Followed", input));
                     rows.push(("Made clear", output));
+                    if clear.has_dlss() {
+                        rows.push(("Made clear by", "NVIDIA DLSS".into()));
+                    }
                 }
                 rows.push(("Passes", bench.tracer.passes().to_string()));
                 if !bench.last_pass.is_zero() {
@@ -974,6 +978,7 @@ mod tests {
             let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
             let target = Target {
                 gpu: &self.gpu,
+                dlss: None,
                 encoder: &mut encoder,
                 view: &self.texture.create_view(&Default::default()),
                 format: self.texture.format(),

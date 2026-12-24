@@ -13,6 +13,7 @@ use egui::{
     Align2, Color32, CornerRadius, Frame, Id, LayerId, Margin, RichText, Stroke, Vec2, ViewportId,
 };
 use egui_wgpu::{Renderer as EguiRenderer, RendererOptions, ScreenDescriptor};
+use ferron_denoise::dlss::{Dlss, Opening};
 use ferron_gpu::{GpuContext, read_rgba8_texture};
 use ferron_photons::gpu_sim::PhotonSettings;
 use ferron_photons::scene::{PhotonScene, PhotonSceneId};
@@ -152,6 +153,8 @@ pub struct StudioConfig {
     pub height: u32,
     /// Use the software Vulkan driver.
     pub force_fallback: bool,
+    /// Use DLSS where it is there.
+    pub dlss: bool,
 }
 
 /// What the UI claims for itself, so the canvas leaves it alone.
@@ -194,6 +197,8 @@ struct StudioGfx {
     /// Render target format, which the pipelines are built for.
     format: wgpu::TextureFormat,
     gpu: GpuContext,
+    /// If the graphics card has it and it is wanted.
+    dlss: Option<Dlss>,
     egui_ctx: egui::Context,
     egui_renderer: EguiRenderer,
 }
@@ -201,7 +206,7 @@ struct StudioGfx {
 impl StudioGfx {
     /// Set up drawing to a `width` x `height` target, with the studio's theme.
     fn new(
-        gpu: GpuContext,
+        (gpu, dlss): (GpuContext, Option<Dlss>),
         egui_ctx: egui::Context,
         win: Option<WindowTarget>,
         (width, height): (u32, u32),
@@ -215,6 +220,7 @@ impl StudioGfx {
             height,
             format,
             gpu,
+            dlss,
             egui_ctx,
             egui_renderer,
         }
@@ -263,6 +269,7 @@ struct StudioApp {
     init_width: u32,
     init_height: u32,
     force_fallback: bool,
+    dlss: bool,
     gfx: Option<StudioGfx>,
     show_ui: bool,
     show_inspector: bool,
@@ -313,6 +320,7 @@ impl StudioApp {
             init_width,
             init_height,
             force_fallback: cfg.force_fallback,
+            dlss: cfg.dlss,
             gfx: None,
             show_ui: true,
             show_inspector: true,
@@ -434,6 +442,7 @@ impl StudioApp {
         self.simulations[self.current.simulation].redraw(
             Target {
                 gpu: &gfx.gpu,
+                dlss: gfx.dlss.as_ref(),
                 encoder: &mut enc,
                 view: &view,
                 format: gfx.format,
@@ -747,6 +756,7 @@ impl StudioApp {
         self.simulations[self.current.simulation].draw(
             Target {
                 gpu: &gfx.gpu,
+                dlss: gfx.dlss.as_ref(),
                 encoder: &mut enc,
                 view,
                 format: gfx.format,
@@ -934,11 +944,22 @@ impl ApplicationHandler for StudioApp {
             let mut inst_desc =
                 wgpu::InstanceDescriptor::new_with_display_handle(Box::new(display));
             inst_desc.backends = wgpu::Backends::VULKAN;
-            let instance = wgpu::Instance::new(inst_desc);
-            let surface = instance
-                .create_surface(Arc::clone(&window))
-                .context("create wgpu surface")?;
-            let gpu = GpuContext::new_for_surface(instance, &surface, self.force_fallback)?;
+            let surface_on = |instance: &wgpu::Instance| {
+                instance
+                    .create_surface(Arc::clone(&window))
+                    .context("create wgpu surface")
+            };
+            let (surface, gpu, dlss) = if self.dlss && !self.force_fallback {
+                let opening = Opening::new(inst_desc);
+                let surface = surface_on(opening.instance())?;
+                let (gpu, dlss) = opening.open(Some(&surface))?;
+                (surface, gpu, dlss)
+            } else {
+                let instance = wgpu::Instance::new(inst_desc);
+                let surface = surface_on(&instance)?;
+                let gpu = GpuContext::new_for_surface(instance, &surface, self.force_fallback)?;
+                (surface, gpu, None)
+            };
 
             let size = window.inner_size();
             let w = size.width.max(1);
@@ -983,7 +1004,13 @@ impl ApplicationHandler for StudioApp {
                 surface_config,
                 egui_state,
             };
-            Ok(StudioGfx::new(gpu, egui_ctx, Some(win), (w, h), format))
+            Ok(StudioGfx::new(
+                (gpu, dlss),
+                egui_ctx,
+                Some(win),
+                (w, h),
+                format,
+            ))
         })();
 
         match init_res {

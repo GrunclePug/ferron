@@ -1,6 +1,6 @@
 include config.mk
 
-.PHONY: all tools build run test test-app test-fluids test-rest fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench surface-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench materials-transfer-bench materials-accuracy materials-answers light-bench denoise-bench denoise-compare space-bench coupling-bench render golden golden-ci
+.PHONY: all tools dlss-sdk build run test test-app test-fluids test-rest fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench surface-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench materials-transfer-bench materials-accuracy materials-answers light-bench denoise-bench denoise-compare space-bench coupling-bench render golden golden-ci
 
 all: build
 
@@ -9,11 +9,30 @@ tools:
 	rustup toolchain install $(SHADER_RUST) --profile minimal --component clippy,rust-src,rustc-dev,llvm-tools
 	$(CARGO) install cargo-gpu --version $(CARGO_GPU) --locked
 
+# NVIDIA's DLSS for clear pictures on RTX cards, and the Vulkan headers that it needs. It has a license
+# of its own, and isn't a part of ferron.
+dlss-sdk:
+	@echo "By using the DLSS SDK you accept NVIDIA's license:"
+	@echo "https://github.com/NVIDIA/DLSS/blob/v$(DLSS_VERSION)/LICENSE.txt"
+	test -d "$(DLSS_SDK)" || { \
+		git -c advice.detachedHead=false clone --depth 1 --filter=blob:none --sparse \
+			--branch v$(DLSS_VERSION) https://github.com/NVIDIA/DLSS "$(DLSS_SDK)" && \
+		git -C "$(DLSS_SDK)" sparse-checkout set include lib/Linux_x86_64/rel; }
+	test -d "$(VULKAN_SDK)" || { \
+		git -c advice.detachedHead=false clone --depth 1 --filter=blob:none --sparse \
+			--branch vulkan-sdk-$(VULKAN_VERSION) https://github.com/KhronosGroup/Vulkan-Headers "$(VULKAN_SDK)" && \
+		git -C "$(VULKAN_SDK)" sparse-checkout set include; }
+
+DLSS_LIBRARIES = libnvidia-ngx-dlss.so.$(DLSS_VERSION) libnvidia-ngx-dlssd.so.$(DLSS_VERSION)
+
+# NVIDIA's libraries have to be next to the program.
 build: sweep
-	$(CARGO) build --release --locked
+	$(CARGO) build --release --locked $(if $(DLSS),--features ferron-app/dlss)
+	$(RM) target/release/libnvidia-ngx-*
+	$(if $(DLSS),ln -s $(addprefix $(DLSS_SDK)/lib/Linux_x86_64/rel/,$(DLSS_LIBRARIES)) target/release/)
 
 run: sweep
-	$(CARGO) run -- $(ARGS)
+	$(CARGO) run $(if $(DLSS),--features ferron-app/dlss) -- $(ARGS)
 
 test: sweep
 	$(CARGO) test --workspace --all-targets --locked
@@ -137,11 +156,11 @@ light-bench: sweep
 
 # Measure how long it takes to make noisy pictures clear.
 denoise-bench: sweep
-	$(CARGO) run --release -p ferron-denoise --example bench -- $(ARGS)
+	$(CARGO) run --release -p ferron-denoise $(if $(DLSS),--features dlss) --example bench -- $(ARGS)
 
 # How close clear pictures come to the right ones, with the camera moving and at rest. Name scenes with ARGS.
 denoise-compare: sweep
-	$(CARGO) run --release -p ferron-denoise --example compare -- $(ARGS)
+	$(CARGO) run --release -p ferron-denoise $(if $(DLSS),--features dlss) --example compare -- $(ARGS)
 
 # Measure pictures of the solar system in 3D, and how fast one gets to a date.
 space-bench: sweep
@@ -168,8 +187,17 @@ sweep:
 		if [ -n "$$size" ] && [ "$$size" -ge $(TARGET_MAX) ]; then $(CARGO) clean; fi; \
 	fi
 
+# NVIDIA's libraries are found next to the program, if it is started with its whole path.
 install:
-	install -Dm755 target/release/$(APP) $(DESTDIR)$(PREFIX)/bin/$(APP)
+	if [ -e target/release/libnvidia-ngx-dlssd.so.$(DLSS_VERSION) ]; then \
+		install -Dm755 -t $(DESTDIR)$(PREFIX)/lib/$(APP) target/release/$(APP) \
+			$(addprefix target/release/,$(DLSS_LIBRARIES)) && \
+		printf '#!/bin/sh\nexec "%s" "$$@"\n' "$(PREFIX)/lib/$(APP)/$(APP)" \
+			| install -Dm755 /dev/stdin $(DESTDIR)$(PREFIX)/bin/$(APP); \
+	else \
+		install -Dm755 target/release/$(APP) $(DESTDIR)$(PREFIX)/bin/$(APP); \
+	fi
 
 uninstall:
 	$(RM) $(DESTDIR)$(PREFIX)/bin/$(APP)
+	$(RM) -r $(DESTDIR)$(PREFIX)/lib/$(APP)

@@ -50,6 +50,14 @@ pub fn block_on<F: Future>(future: F) -> F::Output {
     }
 }
 
+/// A device as `wgpu` makes it.
+pub fn plain_device(
+    adapter: &wgpu::Adapter,
+    descriptor: &wgpu::DeviceDescriptor<'_>,
+) -> Result<(wgpu::Device, wgpu::Queue), GpuError> {
+    Ok(block_on(adapter.request_device(descriptor))?)
+}
+
 /// Shared GPU device, queue, and adapter capability metadata. Clones share all of it.
 #[derive(Clone)]
 pub struct GpuContext {
@@ -72,7 +80,7 @@ impl GpuContext {
         let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
         desc.backends = wgpu::Backends::VULKAN;
         let instance = wgpu::Instance::new(desc);
-        Self::from_instance(instance, None, force_fallback)
+        Self::from_instance(instance, None, force_fallback, plain_device)
     }
 
     /// Create a Vulkan `wgpu` context compatible with an existing window surface.
@@ -85,7 +93,21 @@ impl GpuContext {
         force_fallback: bool,
     ) -> Result<Self, GpuError> {
         let _guard = GPU_INIT_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
-        Self::from_instance(instance, Some(surface), force_fallback)
+        Self::from_instance(instance, Some(surface), force_fallback, plain_device)
+    }
+
+    /// The same with a device that `request` makes from the description, for libraries that turn on
+    /// more of the driver than `wgpu` does. Without a `surface` it can't draw to windows.
+    pub fn new_with_device(
+        instance: wgpu::Instance,
+        surface: Option<&wgpu::Surface<'_>>,
+        request: impl FnOnce(
+            &wgpu::Adapter,
+            &wgpu::DeviceDescriptor<'_>,
+        ) -> Result<(wgpu::Device, wgpu::Queue), GpuError>,
+    ) -> Result<Self, GpuError> {
+        let _guard = GPU_INIT_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+        Self::from_instance(instance, surface, false, request)
     }
 
     /// Pick the Mesa lavapipe adapter by name, log its Mesa version, and fail if absent.
@@ -121,6 +143,10 @@ impl GpuContext {
         instance: wgpu::Instance,
         compatible_surface: Option<&wgpu::Surface<'_>>,
         force_fallback: bool,
+        request: impl FnOnce(
+            &wgpu::Adapter,
+            &wgpu::DeviceDescriptor<'_>,
+        ) -> Result<(wgpu::Device, wgpu::Queue), GpuError>,
     ) -> Result<Self, GpuError> {
         let adapter = if force_fallback {
             Self::software_adapter(&instance, compatible_surface)?
@@ -148,14 +174,15 @@ impl GpuContext {
             ..Default::default()
         };
 
-        let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        let descriptor = wgpu::DeviceDescriptor {
             label: Some("ferron-device"),
             required_features,
             required_limits,
             experimental_features: wgpu::ExperimentalFeatures::disabled(),
             memory_hints: wgpu::MemoryHints::Performance,
             trace: wgpu::Trace::Off,
-        }))?;
+        };
+        let (device, queue) = request(&adapter, &descriptor)?;
 
         let gpu = Self::from_wgpu(instance, adapter, device, queue);
         log::info!(

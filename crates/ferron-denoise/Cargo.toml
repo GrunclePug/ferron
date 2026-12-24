@@ -10,12 +10,23 @@ repository.workspace = true
 [lints]
 workspace = true
 
+[features]
+# DLSS Ray Reconstruction on RTX cards. Needs NVIDIA's SDK to build: see `make dlss-sdk`.
+dlss = ["dep:dlss_wgpu", "dep:log", "dep:uuid"]
+
 [dependencies]
 bytemuck.workspace = true
+dlss_wgpu = { workspace = true, optional = true }
 ferron-gpu.workspace = true
+log = { workspace = true, optional = true }
+uuid = { workspace = true, optional = true }
 wgpu.workspace = true
 
 [dev-dependencies]
 ferron-core.workspace = true
 ferron-photons.workspace = true
 ferron-view.workspace = true
+
+[[test]]
+name = "dlss"
+required-features = ["dlss"]

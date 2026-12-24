@@ -309,6 +309,7 @@ impl Fields {
     fn render(&mut self, target: Target<'_>, canvas: &Canvas) -> Result<()> {
         let Target {
             gpu,
+            dlss,
             encoder,
             view,
             format,
@@ -331,6 +332,7 @@ impl Fields {
         stage.encode(gpu, encoder, std::mem::take(&mut self.due))?;
         let target = Target {
             gpu,
+            dlss,
             encoder,
             view,
             format,
@@ -617,6 +619,7 @@ impl Simulation for Fields {
     fn draw(&mut self, target: Target<'_>, canvas: &Canvas) -> Result<()> {
         let Target {
             gpu,
+            dlss,
             encoder,
             view,
             format,
@@ -625,6 +628,7 @@ impl Simulation for Fields {
         self.render(
             Target {
                 gpu,
+                dlss,
                 encoder: &mut *encoder,
                 view,
                 format,

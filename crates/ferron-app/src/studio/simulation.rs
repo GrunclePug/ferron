@@ -8,6 +8,7 @@ use std::time::Instant;
 
 use anyhow::Result;
 use egui::Painter;
+use ferron_denoise::dlss::Dlss;
 use ferron_gpu::GpuContext;
 use winit::event::MouseButton;
 use winit::keyboard::{KeyCode, ModifiersState};
@@ -70,6 +71,8 @@ impl Canvas {
 /// Where a simulation draws.
 pub struct Target<'a> {
     pub gpu: &'a GpuContext,
+    /// To make pictures clear, if the graphics card has it and it is wanted.
+    pub dlss: Option<&'a Dlss>,
     pub encoder: &'a mut wgpu::CommandEncoder,
     /// Covers the whole canvas. Nothing has been drawn to it yet.
     pub view: &'a wgpu::TextureView,
