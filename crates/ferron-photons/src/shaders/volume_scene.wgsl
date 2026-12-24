@@ -108,7 +108,8 @@ struct Thing {
     lean: f32,
     // For gas, 1 if there is less smoke in hot gas, because it is thin.
     roughness: f32,
-    // Size of the squares, or less than 0 if the colours are on a grid.
+    // Size of the squares, or less than 0 if the colours are on a grid. For glass, they are then what
+    // white light looks like after this much of it.
     squares: f32,
     lamp: u32,
     // Number of cells if this is gas on a grid, or 0. For numbers on a grid, `cells_y` is the first
@@ -481,7 +482,8 @@ fn first_below(k: vec4<f32>, touch: f32, clear: ptr<function, bool>) -> f32 {
         let end = ends[i];
         let there = cubic(k, end);
         let bound = select(-touch, 0.0, *clear);
-        if there < bound {
+        // After a crossing at `-touch`, rounding can put the start below that, but it rises.
+        if there < bound && (i > 0u || k.y <= 0.0) {
             // The Illinois method.
             var high = end;
             var over = max(above - bound, 0.0);
@@ -512,6 +514,13 @@ fn first_below(k: vec4<f32>, touch: f32, clear: ptr<function, bool>) -> f32 {
         above = there;
     }
     return 2.0;
+}
+
+// Whether a cell without a surface is on the other side of it. Where the surface goes through nodes,
+// the numbers only just come to zero at the end of the cell before, and rounding hides that.
+fn is_beyond(grid: Grid, cell: vec3<i32>, own: f32) -> bool {
+    let corners = corners_at(grid, vec3<u32>(cell));
+    return any(own * corners.low < vec4(0.0)) || any(own * corners.high < vec4(0.0));
 }
 
 // The normal is 0 where it is that of the surface, not of a side of the block, because
@@ -555,6 +564,8 @@ fn cross_level(thing: u32, start: vec3<f32>, along: vec3<f32>, inside: bool, lim
     var at = begin.at;
     let entry = clamp(origin + at * way, vec3(0.0), vec3<f32>(last + 1));
     var clear = false;
+    // Whether the cell before this one had a surface.
+    var close = false;
     var cell = min(vec3<i32>(entry), last);
     for (var i = 0u; i < 4096u && work_left > 0; i++) {
         let block = cell >> vec3(3u);
@@ -567,12 +578,18 @@ fn cross_level(thing: u32, start: vec3<f32>, along: vec3<f32>, inside: bool, lim
         let axis = select(select(2u, 1u, ends.y <= ends.z), 0u, ends.x <= ends.y && ends.x <= ends.z);
         let to = clamp(ends[axis], at, end_at);
         if skips {
+            if close && is_beyond(grid, cell, own) {
+                return Crossing(at, vec3(0.0));
+            }
+            close = false;
             cell = clamp(vec3<i32>(floor(origin + to * way)), low, min(low + 7, last));
         } else {
             let within = vec3<u32>(cell & vec3(7));
             let word = grid.blocks.x * grid.blocks.y * grid.blocks.z + 16u * number + 2u * within.z + within.y / 4u;
             let bit = (levels[grid.first + word] >> (8u * (within.y % 4u) + within.x)) & 1u;
-            if bit == 1u || !clear {
+            let passed = close;
+            close = bit == 1u;
+            if close || !clear {
                 let corners = corners_at(grid, vec3<u32>(cell));
                 let k = own * along_ray(corners, origin + at * way - vec3<f32>(cell), (to - at) * way);
                 if i == 0u && enters && k.x < -touch {
@@ -583,6 +600,8 @@ fn cross_level(thing: u32, start: vec3<f32>, along: vec3<f32>, inside: bool, lim
                 if part <= 1.0 {
                     return Crossing(at + part * (to - at), vec3(0.0));
                 }
+            } else if passed && is_beyond(grid, cell, own) {
+                return Crossing(at, vec3(0.0));
             }
         }
         at = to;
@@ -624,6 +643,46 @@ fn level_normal(thing: u32, place: vec3<f32>, along: vec3<f32>, inside: bool) ->
         return normalize(normal + side * short * along);
     }
     return normal;
+}
+
+// The normal with which light turns at something smooth, on the side that the light comes from.
+// `ratio` is the index there over the one behind it, or 0 for a mirror.
+//
+// The normals from `level_normal` are smoother than the surface itself. Where such a normal would
+// send light to the wrong side of the surface, it would never get away from there. So then the
+// surface itself has to say how it is turned.
+fn turning_normal(hit: Hit, place: vec3<f32>, along: vec3<f32>, ratio: f32) -> vec3<f32> {
+    let smoothed = select(hit.normal, -hit.normal, dot(hit.normal, along) > 0.0);
+    let thing = hit.thing;
+    if !LEVELS || scene.things[thing].shape != LEVEL {
+        return smoothed;
+    }
+    let turn = scene.things[thing].turn;
+    let local = turned_back(turn, place - scene.things[thing].place);
+    if any(abs(local) > 0.99999 * scene.things[thing].size.xyz) {
+        // A side of the block.
+        return smoothed;
+    }
+    let grid = grid_of(thing);
+    let at = node_at(grid, thing, local);
+    let cell = min(vec3<u32>(at), grid.nodes - 2u);
+    let part = at - vec3<f32>(cell);
+    let corners = corners_at(grid, cell);
+    let low = corners.low;
+    let high = corners.high;
+    let slope = turned(turn, grid.scale * vec3(
+        mix(mix(low.y - low.x, low.w - low.z, part.y), mix(high.y - high.x, high.w - high.z, part.y), part.z),
+        mix(mix(low.z - low.x, low.w - low.y, part.x), mix(high.z - high.x, high.w - high.y, part.x), part.z),
+        mix(mix(high.x - low.x, high.y - low.y, part.x), mix(high.z - low.z, high.w - low.w, part.x), part.y),
+    ));
+    let steep = dot(slope, along);
+    let own = select(slope, -slope, steep > 0.0);
+    let cosine = -dot(smoothed, along);
+    let mirrored = along + 2.0 * cosine * smoothed;
+    let square = 1.0 - ratio * ratio * (1.0 - cosine * cosine);
+    let through = ratio * along + (ratio * cosine - sqrt(max(square, 0.0))) * smoothed;
+    let right = dot(mirrored, own) > 0.0 && (square <= 0.0 || dot(through, own) < 0.0);
+    return select(own / length(own), smoothed, right || steep == 0.0);
 }
 
 // The solids that a place is in, with those that aren't given by numbers.
@@ -766,12 +825,14 @@ struct Medium {
     lean: f32,
     // The thing that has cells of gas, or NOTHING.
     gas: u32,
+    // The thing that has colours on a grid and is clear, or NOTHING.
+    stained: u32,
 }
 
 // Where solids overlap, the first one in the list counts.
 fn medium_in(solids: u32) -> Medium {
     if solids == 0u {
-        return Medium(Light(1.0), settings.fog_absorb, settings.fog_scatter, settings.fog_lean, NOTHING);
+        return Medium(Light(1.0), settings.fog_absorb, settings.fog_scatter, settings.fog_lean, NOTHING, NOTHING);
     }
     let i = countTrailingZeros(solids);
     return Medium(
@@ -780,6 +841,7 @@ fn medium_in(solids: u32) -> Medium {
         scene.things[i].scatter,
         scene.things[i].lean,
         select(NOTHING, i, scene.things[i].cells_x > 0u),
+        select(NOTHING, i, scene.things[i].squares < 0.0),
     );
 }
 
@@ -1001,51 +1063,6 @@ fn gas_glow(medium: Medium, place: vec3<f32>, along: vec3<f32>, reach: f32, turn
         }
     }
     return total;
-}
-
-struct Gap {
-    // What gets through, for each wavelength.
-    light: Light,
-    // The part that isn't scattered, which is the same for all wavelengths.
-    unscattered: f32,
-    // The solids that the other place is in.
-    solids: u32,
-}
-
-// Light that gets from one place to another in a straight line. Glass blocks it, because light
-// that enters glass turns.
-fn between(start: vec3<f32>, along: vec3<f32>, distance: f32, solids_at_start: u32, last_thing: u32) -> Gap {
-    var place = start;
-    var left = distance * 0.99999;
-    var solids = solids_at_start;
-    var last = last_thing;
-    var depth = Light(0.0);
-    var scattering = 0.0;
-    for (var i = 0u; i < 16u && work_left > 0; i++) {
-        let hit = nearest(place, along, left, solids, last);
-        let medium = medium_in(solids);
-        let length = min(hit.at, left);
-        let amount = march(medium, place, along, length, FAR).amount;
-        depth += medium.absorb * amount;
-        scattering += medium.scatter * amount;
-        if hit.thing == NOTHING {
-            let unscattered = exp(-scattering);
-            return Gap(exp(-depth) * unscattered, unscattered, solids);
-        }
-        let matter = scene.things[hit.thing].matter;
-        if matter != GLASS && matter != CLOUD {
-            break;
-        }
-        let after = solids ^ (1u << hit.thing);
-        if any(medium_in(after).index != medium.index) {
-            break;
-        }
-        solids = after;
-        place += hit.at * along;
-        left -= hit.at;
-        last = hit.thing;
-    }
-    return Gap(Light(0.0), 0.0, 0u);
 }
 
 // Curved space around a mass.

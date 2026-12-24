@@ -46,7 +46,7 @@ fn follow(pixel: vec2<u32>, first: ptr<function, u32>) -> Light {
         let in_fog = way.at < reach;
         reach = way.at;
         v.scatter *= way.density;
-        walk.light *= exp(-medium.absorb * way.amount);
+        walk.light *= exp(-absorbed(medium, walk.place, walk.along, way));
         walk.place += reach * walk.along;
         walk.travelled += reach;
         if !in_fog {

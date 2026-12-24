@@ -105,13 +105,8 @@ fn surface(hit: Hit, place: vec3<f32>, along: vec3<f32>, way: f32) -> Found {
             found.roughness = 1.0;
             found.diffuse = guide.things[thing].colour;
             let size = scene.things[thing].squares;
-            if size > 0.0 {
-                let local = turned_back(scene.things[thing].turn, place - scene.things[thing].place);
-                // As in `colour_at`.
-                let square = vec3<i32>(floor(local / size + vec3(0.0, 0.001, 0.0)));
-                if ((square.x + square.y + square.z) & 1) != 0 {
-                    found.diffuse = guide.things[thing].other;
-                }
+            if size > 0.0 && in_other_square(thing, place) {
+                found.diffuse = guide.things[thing].other;
             } else if LEVELS && size < 0.0 {
                 found.diffuse = paint_at(thing, place);
             }
@@ -132,6 +127,21 @@ fn surface(hit: Hit, place: vec3<f32>, along: vec3<f32>, way: f32) -> Found {
         }
     }
     return found;
+}
+
+// Depth of what a clear thing absorbs over a way.
+fn taken(thing: u32, place: vec3<f32>, along: vec3<f32>, length: f32) -> vec3<f32> {
+    let deep = -scene.things[thing].squares;
+    if !LEVELS || deep <= 0.0 {
+        return length * guide.things[thing].absorb;
+    }
+    // As in `stain`, but at places that stay.
+    let step = length / f32(STAINS);
+    var depth = vec3(0.0);
+    for (var i = 0u; i < STAINS; i++) {
+        depth -= log(max(paint_at(thing, place + (f32(i) + 0.5) * step * along), vec3(DARKEST)));
+    }
+    return depth * step / deep;
 }
 
 fn find(start: vec3<f32>, direction: vec3<f32>) -> Found {
@@ -162,7 +172,7 @@ fn find(start: vec3<f32>, direction: vec3<f32>) -> Found {
             return Found(vec3(0.0), vec3(0.0), vec3(0.0), 0.0, FAR, vec3(0.0));
         }
         if solids != 0u {
-            left *= exp(-hit.at * guide.things[countTrailingZeros(solids)].absorb);
+            left *= exp(-taken(countTrailingZeros(solids), place, along, hit.at));
         }
         place += hit.at * along;
         way += hit.at;
@@ -186,12 +196,11 @@ fn find(start: vec3<f32>, direction: vec3<f32>) -> Found {
         if crossed > MOST_SMOOTH {
             break;
         }
-        let facing = dot(hit.normal, along);
-        let normal = select(hit.normal, -hit.normal, facing > 0.0);
-        let cosine = min(abs(facing), 1.0);
+        let after = solids ^ select(0u, 1u << hit.thing, matter == GLASS);
+        let ratio = medium_in(solids).index / medium_in(after).index;
+        let normal = turning_normal(hit, place, along, ratio.x);
+        let cosine = clamp(-dot(normal, along), 0.0, 1.0);
         if matter == GLASS {
-            let after = solids ^ (1u << hit.thing);
-            let ratio = medium_in(solids).index / medium_in(after).index;
             let reflected = fresnel(cosine, ratio).x;
             // Follow the stronger part.
             if reflected <= 0.5 {

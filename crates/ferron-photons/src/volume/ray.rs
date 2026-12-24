@@ -56,7 +56,7 @@ pub fn follow(scene: &Scene, from: DVec3, along: DVec3, nanometres: f64, most: u
             {
                 ray.along = mirrored;
             }
-            Matter::Glass { .. } => {
+            Matter::Glass { .. } | Matter::Stained { .. } => {
                 let front = index_at(scene, hit - NUDGE * ray.along, nanometres);
                 let behind = index_at(scene, hit + NUDGE * ray.along, nanometres);
                 let ratio = front / behind;
@@ -101,7 +101,11 @@ fn index_at(scene: &Scene, place: DVec3, nanometres: f64) -> f64 {
         .things
         .iter()
         .find_map(|thing| match thing.matter {
-            Matter::Glass { glass, .. } if thing.contains(place) => Some(glass.index(nanometres)),
+            Matter::Glass { glass, .. } | Matter::Stained { glass, .. }
+                if thing.contains(place) =>
+            {
+                Some(glass.index(nanometres))
+            }
             _ => None,
         })
         .unwrap_or(1.0)

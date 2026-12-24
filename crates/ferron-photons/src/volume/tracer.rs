@@ -1363,7 +1363,7 @@ impl Prepared {
             });
         for (place, thing) in prepared.things.iter().enumerate() {
             let smooth = match thing.source.matter {
-                Matter::Glass { .. } => true,
+                Matter::Glass { .. } | Matter::Stained { .. } => true,
                 Matter::Metal { roughness, .. } | Matter::Mirror { roughness, .. } => {
                     roughness < GUIDED
                 }
@@ -1438,6 +1438,19 @@ impl Prepared {
                 glow: scaled(colours.spectrum(), radiance),
             });
         }
+        // Where the smooth things are a small part of the scene, hardly any other path meets them.
+        let targets = self.targets.iter();
+        let smooth: f32 = targets
+            .map(|place| {
+                let reach = self.things[*place as usize].row.reach;
+                reach * reach
+            })
+            .sum();
+        let guided = if smooth < 0.01 * reach * reach {
+            0.95
+        } else {
+            0.6
+        };
         let total: f32 = powers.iter().sum();
         let count = self.lamps.len() as f32;
         for (lamp, power) in self.lamps.iter_mut().zip(powers) {
@@ -1450,7 +1463,7 @@ impl Prepared {
             lamp.row.flow *= lamp.row.start;
             // A narrow beam can't choose where to go.
             if !self.targets.is_empty() && (lamp.row.disc > 0.0 || lamp.row.cone < 0.9) {
-                lamp.row.guided = 0.6;
+                lamp.row.guided = guided;
             }
         }
     }
@@ -1617,6 +1630,11 @@ fn prepare_thing(thing: &super::scene::Thing, shapes: &mut Vec<[f32; 4]>) -> Pre
             }
         }
         Matter::Painted => row.squares = -1.0,
+        Matter::Stained { glass, depth } => {
+            row.matter = 3;
+            row.squares = -depth.max(1e-6);
+            prepared.glass = Some(glass);
+        }
         Matter::Metal { metal, roughness } => {
             row.matter = 1;
             row.roughness = roughness;
