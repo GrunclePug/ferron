@@ -1,0 +1,126 @@
+frames: 12
+size: 640x400
+mode: A Drop Falls into a Pool [drop-3d]
+show_ui: true
+show_inspector: true
+liquid: Choices { count: 2000, seed: 1, viscosity: 0.001, gravity: 9.81, tension: true, strength: 0.0, speed: 1.0, touch: Stir, reach: 0.18, dots: false }
+particles: 1881
+spacing: 0.048573185
+step: 0.010403233
+hand: None
+taps: []
+quick: false, raw: false
+Followed: 320 x 200
+Made clear: 640 x 400
+Passes: 0
+camera: Orbit { target: Vec3(0.5, 0.32000002, 0.5), distance: 2.518452, azimuth: 0.5, elevation: 0.32, fov: 0.6 }
+steps: 19
+paused: false
+egui: shapes=83 textures_set=1
+frames: 16
+size: 640x400
+mode: A Drop Falls into a Pool [drop-3d]
+show_ui: true
+show_inspector: true
+liquid: Choices { count: 2000, seed: 1, viscosity: 0.001, gravity: 9.81, tension: true, strength: 0.0, speed: 1.0, touch: Stir, reach: 0.18, dots: false }
+particles: 1881
+spacing: 0.048573185
+step: 0.010403233
+hand: None
+taps: []
+quick: false, raw: true
+Followed: 320 x 200
+Passes: 8
+camera: Orbit { target: Vec3(0.5, 0.32000002, 0.5), distance: 2.518452, azimuth: 0.5, elevation: 0.32, fov: 0.6 }
+steps: 25
+paused: false
+egui: shapes=82 textures_set=1
+frames: 19
+size: 640x400
+mode: A Drop Falls into a Pool [drop-3d]
+show_ui: true
+show_inspector: true
+liquid: Choices { count: 2000, seed: 1, viscosity: 0.001, gravity: 9.81, tension: true, strength: 0.0, speed: 1.0, touch: Stir, reach: 0.18, dots: false }
+particles: 1881
+spacing: 0.048573185
+step: 0.010403233
+hand: None
+taps: []
+quick: false, raw: false
+Followed: 320 x 200
+Made clear: 640 x 400
+Passes: 0
+camera: Orbit { target: Vec3(0.5, 0.32000002, 0.5), distance: 2.518452, azimuth: 0.5, elevation: 0.32, fov: 0.6 }
+steps: 30
+paused: false
+egui: shapes=83 textures_set=1
+frames: 27
+size: 640x400
+mode: A Drop Falls into a Pool [drop-3d]
+show_ui: true
+show_inspector: true
+liquid: Choices { count: 2000, seed: 1, viscosity: 0.001, gravity: 9.81, tension: true, strength: 0.0, speed: 1.0, touch: Stir, reach: 0.18, dots: false }
+particles: 1881
+spacing: 0.048573185
+step: 0.010403233
+hand: None
+taps: []
+quick: false, raw: false
+Followed: 320 x 200
+Made clear: 640 x 400
+Passes: 0
+camera: Orbit { target: Vec3(0.5, 0.32000002, 0.5), distance: 2.518452, azimuth: 0.68, elevation: 0.38, fov: 0.6 }
+steps: 43
+paused: false
+egui: shapes=83 textures_set=1
+frames: 31
+size: 640x400
+mode: A Drop Falls into a Pool [drop-3d]
+show_ui: true
+show_inspector: true
+liquid: Choices { count: 2000, seed: 1, viscosity: 0.001, gravity: 9.81, tension: true, strength: 0.0, speed: 1.0, touch: Stir, reach: 0.18, dots: false }
+particles: 1881
+spacing: 0.048573185
+step: 0.010403233
+hand: None
+taps: []
+quick: false, raw: false
+Followed: 640 x 400
+Made clear: 640 x 400
+Passes: 0
+camera: Orbit { target: Vec3(0.5, 0.32000002, 0.5), distance: 2.518452, azimuth: 0.68, elevation: 0.38, fov: 0.6 }
+steps: 43
+paused: true
+egui: shapes=83 textures_set=2
+frames: 35
+size: 640x400
+mode: A Drop Falls into a Pool [drop-3d]
+show_ui: true
+show_inspector: true
+liquid: Choices { count: 2000, seed: 1, viscosity: 0.001, gravity: 9.81, tension: true, strength: 0.0, speed: 1.0, touch: Stir, reach: 0.18, dots: true }
+particles: 1881
+spacing: 0.048573185
+step: 0.010403233
+hand: None
+taps: []
+quick: false, raw: false
+camera: Orbit { target: Vec3(0.5, 0.32000002, 0.5), distance: 2.518452, azimuth: 0.68, elevation: 0.38, fov: 0.6 }
+steps: 43
+paused: true
+egui: shapes=86 textures_set=2
+frames: 36
+size: 640x400
+mode: A Drop Falls into a Pool [drop-3d]
+show_ui: true
+show_inspector: true
+liquid: Choices { count: 2000, seed: 1, viscosity: 0.001, gravity: 9.81, tension: true, strength: 0.0, speed: 1.0, touch: Stir, reach: 0.18, dots: true }
+particles: 1881
+spacing: 0.048573185
+step: 0.010403233
+hand: None
+taps: []
+quick: false, raw: false
+camera: Orbit { target: Vec3(0.5, 0.32000002, 0.5), distance: 2.518452, azimuth: 0.68, elevation: 0.38, fov: 0.6 }
+steps: 43
+paused: true
+egui: shapes=86 textures_set=2

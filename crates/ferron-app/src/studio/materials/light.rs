@@ -231,3 +231,139 @@ pub fn lit(
     let lit = lit::day(things, grid, (lower + upper) / 2.0, size, clear);
     (lit, kinds)
 }
+
+#[cfg(test)]
+mod tests {
+    use ferron_core::D3;
+    use ferron_core::glam::{DVec3, Quat};
+    use ferron_materials::Contact;
+
+    use super::super::scenes::{COUNT, SAND, preset};
+    use super::*;
+
+    const SPACING: f32 = 0.02;
+
+    /// Light meets things where the matter does, except for the glass that is made thicker.
+    #[test]
+    fn light_and_matter_meet_the_same_things() {
+        let round = |p: DVec3| DVec3::new(p.x, 0.0, p.z).length();
+        // Room that is left in the glass, and how far it is from where the matter ends.
+        let gap = f64::from(APART * SPACING);
+        type Inside = Box<dyn Fn(DVec3) -> bool>;
+        let shapes: [(&str, Shape<D3>, Inside); 5] = [
+            (
+                "ball",
+                Shape::Ball { radius: 0.3 },
+                Box::new(|p| p.length() < 0.3),
+            ),
+            (
+                "block",
+                Shape::Block {
+                    half: Vec3::new(0.1, 0.2, 0.3),
+                },
+                Box::new(|p| p.x.abs() < 0.1 && p.y.abs() < 0.2 && p.z.abs() < 0.3),
+            ),
+            (
+                "rod",
+                Shape::Capsule {
+                    radius: 0.1,
+                    half_length: 0.3,
+                },
+                Box::new(|p| (p - DVec3::Y * p.y.clamp(-0.3, 0.3)).length() < 0.1),
+            ),
+            (
+                "cup",
+                Shape::Cup {
+                    radius: 0.3,
+                    half_height: 0.4,
+                    wall: 0.05,
+                },
+                Box::new(move |p| {
+                    let within = p.y > -0.35 + gap && round(p) < 0.25 - gap;
+                    p.y.abs() < 0.4 && round(p) < 0.3 && !within
+                }),
+            ),
+            (
+                "hourglass",
+                Shape::Hourglass {
+                    radius: 0.35,
+                    neck: 0.05,
+                    half_height: 0.6,
+                    slope: 0.8,
+                    wall: 0.1,
+                },
+                Box::new(move |p| {
+                    let wide = (0.05 * 0.05 + (0.8 * p.y) * (0.8 * p.y)).sqrt();
+                    let inner = wide.min(0.35);
+                    // The outside is a pane further out at the neck and at the widest place.
+                    let bend = (0.35 * 0.35 - 0.05 * 0.05_f64).sqrt() / 0.8;
+                    let pane = f64::from(PANE);
+                    let (far, near) = (0.35 + pane, 0.05 + pane);
+                    let part = (p.y / bend).abs().min(1.0);
+                    let outer = (near * near + (far * far - near * near) * part * part).sqrt();
+                    p.y.abs() < 0.6 && (inner..outer).contains(&round(p))
+                }),
+            ),
+        ];
+        let place = Vec3::new(0.3, 1.0, -0.2);
+        let turn = Quat::from_axis_angle(Vec3::new(1.0, 2.0, 2.0) / 3.0, 0.7);
+        for (name, shape, inside) in shapes {
+            let obstacle = Obstacle::<D3> {
+                shape,
+                place,
+                turn,
+                velocity: Vec3::ZERO,
+                spin: Vec3::ZERO,
+                contact: Contact::Stick,
+            };
+            // The first thing is the obstacle. The hourglass has a frame, too.
+            let thing = &things(&obstacle, [0.5; 3], SPACING)[0];
+            let back = turn.inverse().as_dquat();
+            let holds = |p: DVec3| inside(back * (p - place.as_dvec3()));
+            let mut found = 0;
+            for i in 0..600_u32 {
+                // From all around toward a place somewhere in it.
+                let part = |step: f64| (f64::from(i) * step).fract() - 0.5;
+                let from = DVec3::new(part(0.754_878), part(0.569_840), part(0.430_160)) * 0.8;
+                let start = place.as_dvec3() + from.normalize() * 3.0;
+                let aim = DVec3::new(part(0.819_173), part(0.671_044), part(0.549_700));
+                let along = (place.as_dvec3() + aim * 0.7 - start).normalize();
+                // Go through all of its surfaces.
+                let (mut at, mut within) = (start, false);
+                while let Some((way, normal)) = thing.cross(at, along, within) {
+                    let near = 1e-5 / normal.dot(along).abs().max(0.02);
+                    let met = at + way * along;
+                    // Where the way grazes an edge, both sides of the surface can be outside.
+                    if normal.dot(along).abs() > 0.02 {
+                        let sides = [met - near * along, met + near * along].map(holds);
+                        assert_eq!(sides, [within, !within], "{name}: way {i}");
+                    }
+                    found += 1;
+                    within = !within;
+                    at = met + 1e-9 * along;
+                }
+                assert!(!within, "{name}: way {i} doesn't come out");
+            }
+            println!("{name}: {found} crossings");
+            assert!(found > 200, "{name}");
+        }
+    }
+
+    /// Every kind of grain is in a surface, and there is no air between jelly and water.
+    #[test]
+    fn all_grains_have_a_surface() {
+        let grid = Grid::around([Vec3::ZERO, Vec3::ONE], SPACING);
+        for scene in 0..COUNT {
+            let stuff = preset::<D3>(scene).stuff;
+            let (things, kinds) = matters(stuff, &grid);
+            assert_eq!(things.len(), kinds.len());
+            let all = kinds.iter().fold(0, |all, kinds| all | kinds);
+            assert_eq!(all, (1 << stuff.len()) - 1, "scene {scene}");
+            // The tracer takes the first of the clear things at a place.
+            let clear: Vec<_> = things.iter().map(Thing::is_clear).collect();
+            assert!(clear.is_sorted_by(|a, b| a >= b), "scene {scene}");
+        }
+        let (_, kinds) = matters(&[SAND, SAND], &grid);
+        assert_eq!(kinds, [0b11]);
+    }
+}

@@ -3,7 +3,7 @@
 3 scroll -30
 
 # Pour into the pool, then pull and push at it.
-20 cursor 472 224
+20 cursor 472 178
 21 press left
 22 release left
 23 cursor 200 260
@@ -11,14 +11,14 @@
 26 dump
 27 release right
 28 dump
-29 cursor 394 224
+29 cursor 394 178
 30 press left
 31 release left
 32 cursor 200 260
 33 press right
 35 dump
 36 release right
-37 cursor 432 224
+37 cursor 432 178
 38 press left
 39 release left
 40 cursor 200 260
@@ -27,14 +27,14 @@
 44 release right
 
 # No surface tension, less gravity, and particles instead of the surface.
-45 cursor 350 180
+45 cursor 350 134
 46 press left
 47 release left
-48 cursor 554 151
+48 cursor 554 105
 49 press left
-50 cursor 530 151
+50 cursor 530 105
 51 release left
-52 cursor 350 327
+52 cursor 350 281
 53 press left
 54 release left
 58 dump

@@ -1,0 +1,29 @@
+# From light as it comes to ray reconstruction and back. The switches are at the end of the panel.
+2 cursor 480 250
+3 scroll -30
+12 dump
+13 cursor 350 327
+14 press left
+15 release left
+16 dump
+17 press left
+18 release left
+19 dump
+
+# Stir the water, turn the camera, then hold everything still.
+20 cursor 200 260
+21 press right
+22 cursor 220 250
+24 release right
+25 press left
+26 cursor 190 260
+27 release left
+27 dump
+28 key Space
+31 dump
+
+# The particles can only be shown the quick way.
+32 cursor 350 253
+33 press left
+34 release left
+35 dump

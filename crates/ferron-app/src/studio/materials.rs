@@ -966,6 +966,11 @@ impl<D: Dim> Simulation for World<D> {
         if D::AXES == 3 {
             let raw = self.light.follower.raw;
             let _ = writeln!(out, "quick: {}, raw: {raw}", self.quick);
+            if self.follows() {
+                for (name, value) in self.light.follower.facts() {
+                    let _ = writeln!(out, "{name}: {value}");
+                }
+            }
         }
         let _ = writeln!(out, "camera: {:?}", self.view.camera);
         let _ = writeln!(out, "steps: {}", self.steps);

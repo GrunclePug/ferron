@@ -304,3 +304,36 @@ pub fn day(things: Vec<Thing>, grid: &Grid, middle: Vec3, size: f32, clear: bool
         },
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A grid has room past the walls, and never too many nodes.
+    #[test]
+    fn grids_reach_past_the_walls() {
+        for (size, spacing) in [
+            (Vec3::new(1.0, 0.5, 0.4), 0.02),
+            (Vec3::new(3.0, 1.2, 3.0), 0.05),
+            // Far finer than there is room for, and long in one direction.
+            (Vec3::new(2.0, 2.0, 2.0), 0.001),
+            (Vec3::new(20.0, 0.1, 0.1), 0.01),
+        ] {
+            let lower = Vec3::new(-0.3, 0.0, 0.7);
+            let grid = Grid::around([lower, lower + size], spacing);
+            let thing = grid.thing(Matter::Painted);
+            let Shape::Level(level) = thing.shape else {
+                panic!("a surface on a grid");
+            };
+            let nodes = level.nodes.map(|nodes| nodes as f32);
+            println!("{size}: {:?} nodes, {} apart", level.nodes, grid.step);
+            assert!(level.nodes.iter().all(|nodes| *nodes <= MOST_NODES));
+            assert!(nodes.iter().product::<f32>() < 1.3 * MOST, "{size}");
+            assert!(grid.step >= STEP * spacing);
+            let past = 0.99 * BEYOND as f32 * grid.step;
+            let (low, high) = (thing.place - level.half, thing.place + level.half);
+            assert!((lower - low).min_element() > past, "{size}");
+            assert!((high - (lower + size)).min_element() > past, "{size}");
+        }
+    }
+}

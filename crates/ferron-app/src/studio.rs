@@ -512,7 +512,7 @@ impl StudioApp {
         simulation.paint(&ctx.layer_painter(LayerId::background()), canvas);
 
         let glass_frame = Frame::new()
-            .fill(Color32::from_rgba_unmultiplied(11, 13, 18, 214))
+            .fill(Color32::from_rgba_unmultiplied(11, 13, 18, 238))
             .stroke(Stroke::new(
                 1.0,
                 Color32::from_rgba_unmultiplied(255, 255, 255, 22),
@@ -572,7 +572,7 @@ impl StudioApp {
         // 3. Collapsible right floating inspector.
         if self.show_inspector {
             let panel_frame = Frame::new()
-                .fill(Color32::from_rgba_unmultiplied(11, 13, 18, 218))
+                .fill(Color32::from_rgba_unmultiplied(11, 13, 18, 238))
                 .stroke(Stroke::new(
                     1.0,
                     Color32::from_rgba_unmultiplied(255, 255, 255, 22),
@@ -648,7 +648,7 @@ impl StudioApp {
 
         // 4. Hints, and what was just saved, in the bottom left corner.
         let hint_frame = Frame::new()
-            .fill(Color32::from_rgba_unmultiplied(11, 13, 18, 175))
+            .fill(Color32::from_rgba_unmultiplied(11, 13, 18, 220))
             .stroke(Stroke::new(
                 1.0,
                 Color32::from_rgba_unmultiplied(255, 255, 255, 16),
