@@ -263,6 +263,107 @@ The time for a step in ms, with an opening of 0.8. `Even` is a ball that is the 
 | 3D | 4,000,000 | Steep |  | 20.72 | 23.28 | 28.74 |
 
 Up to about 20,000 bodies it is faster to add up each pair, and up to 40,000 if most of them are in the middle. With a million that would take more than a second for a step. How a million bodies are spread hardly matters, because the tree follows them.
+## Fields
+
+One step of each simulation in `ferron-fields`. "Simple" and "wide" are the two [ways to take slopes](design.md#fields-ferron-fields), from one value on each side and from four. Heat takes many stages for each step, and the table has the time of one.
+
+`make fields-bench`, 23 December 2026, version 0.15.0. Other programs kept the machine busy, so these are the medians of ten runs, of which some took several times as long. The errors were the same in all ten.
+
+NVIDIA GeForce RTX 4080, driver 620.85.02:
+
+| Field | Cells | Step (ms) | Billion cells a second |
+| --- | --- | --- | --- |
+| Sound, simple | 2048 × 2048 | 0.226 | 18.6 |
+| Sound, wide | 2048 × 2048 | 0.256 | 16.4 |
+| Sound, wide, open edges | 2048 × 2048 | 0.270 | 15.5 |
+| Light, simple | 2048 × 2048 | 0.152 | 27.6 |
+| Light, wide | 2048 × 2048 | 0.191 | 22.0 |
+| Light, wide, open edges | 2048 × 2048 | 0.198 | 21.2 |
+| Sound, simple | 256 × 256 × 256 | 1.625 | 10.3 |
+| Sound, wide | 256 × 256 × 256 | 1.586 | 10.6 |
+| Sound, wide, open edges | 256 × 256 × 256 | 2.054 | 8.2 |
+| Light, simple | 256 × 256 × 256 | 2.258 | 7.4 |
+| Light, wide | 256 × 256 × 256 | 2.362 | 7.1 |
+| Light, wide, open edges | 256 × 256 × 256 | 3.375 | 5.0 |
+| Heat, one stage | 2048 × 2048 | 0.193 | 21.7 |
+| Heat, one stage | 256 × 256 × 256 | 0.928 | 18.1 |
+| Shallow water, simple | 2048 × 2048 | 1.258 | 3.3 |
+| Shallow water, sharp | 2048 × 2048 | 2.265 | 1.9 |
+| Deep water | 2048 × 2048 | 0.982 | 4.3 |
+
+lavapipe (Mesa 26.3.2) on a Ryzen 9 5950X, with `ARGS=--software`, from a single run on the busy machine:
+
+| Field | Cells | Step (ms) | Billion cells a second |
+| --- | --- | --- | --- |
+| Sound, simple | 256 × 256 | 0.274 | 0.24 |
+| Sound, wide | 256 × 256 | 0.551 | 0.12 |
+| Sound, wide, open edges | 256 × 256 | 0.513 | 0.13 |
+| Light, simple | 256 × 256 | 0.445 | 0.15 |
+| Light, wide | 256 × 256 | 0.676 | 0.10 |
+| Light, wide, open edges | 256 × 256 | 0.672 | 0.10 |
+| Sound, simple | 48 × 48 × 48 | 0.463 | 0.24 |
+| Sound, wide | 48 × 48 × 48 | 1.080 | 0.10 |
+| Sound, wide, open edges | 48 × 48 × 48 | 1.157 | 0.10 |
+| Light, simple | 48 × 48 × 48 | 0.999 | 0.11 |
+| Light, wide | 48 × 48 × 48 | 2.541 | 0.04 |
+| Light, wide, open edges | 48 × 48 × 48 | 3.107 | 0.04 |
+| Heat, one stage | 256 × 256 | 0.353 | 0.19 |
+| Heat, one stage | 48 × 48 × 48 | 0.994 | 0.11 |
+| Shallow water, simple | 256 × 256 | 0.549 | 0.12 |
+| Shallow water, sharp | 256 × 256 | 1.546 | 0.04 |
+| Deep water | 256 × 256 | 1.565 | 0.04 |
+
+How the better methods compare with the simple ones, on the RTX 4080:
+
+A wave that goes 12 times its length, in a square 128 waves wide or a cube 32 waves wide. The error is how far it is from where it should be, as a part of the way, for the worse of two directions:
+
+|  | Slopes | Cells in a wave | Million cells | Steps | Off by | Time (ms) |
+| 2D | simple | 8 | 1.0 | 170 | 1.78% | 5 |
+| 2D | simple | 12 | 2.4 | 255 | 0.78% | 14 |
+| 2D | simple | 16 | 4.2 | 339 | 0.44% | 76 |
+| 2D | simple | 24 | 9.4 | 509 | 0.19% | 437 |
+| 2D | simple | 32 | 16.8 | 678 | 0.11% | 879 |
+| 2D | wide, for 2.5 cells and more | 3 | 0.1 | 103 | 0.40% | 2 |
+| 2D | wide, for 4 cells and more | 4 | 0.3 | 137 | 0.34% | 4 |
+| 2D | wide, for 5 cells and more | 5 | 0.4 | 171 | 0.21% | 4 |
+| 2D | wide, for 6 cells and more | 6 | 0.6 | 205 | 0.15% | 6 |
+| 3D | simple | 6 | 7.1 | 154 | 3.64% | 130 |
+| 3D | simple | 8 | 16.8 | 205 | 2.04% | 330 |
+| 3D | simple | 12 | 56.6 | 308 | 0.90% | 1,732 |
+| 3D | wide, for 2.5 cells and more | 3 | 0.9 | 124 | 0.37% | 13 |
+| 3D | wide, for 4 cells and more | 4 | 2.1 | 165 | 0.31% | 23 |
+| 3D | wide, for 5 cells and more | 5 | 4.1 | 206 | 0.20% | 114 |
+| 3D | wide, for 6 cells and more | 6 | 7.1 | 247 | 0.14% | 230 |
+
+On lavapipe, in a smaller space, 3 cells for each wave with wide slopes took 17 ms in 2D, and 16 with simple ones 83 ms. In 3D it was 32 ms, against 483 ms for 12 cells.
+
+A spot that is one degree warmer spreads next to a metal ball, on 128 × 128 cells. The error is the largest difference from 1,600 steps of RKG2:
+
+| Steps by | Steps | Passes | Off by at most | Time (ms) |
+| --- | --- | --- | --- | --- |
+| Simple (Euler) | 128 | 32,128 | 4.4e-5 | 94.3 |
+| RKL2 | 2 | 506 | 5.7e-2 | 1.9 |
+| RKL2 | 8 | 1,016 | 7.3e-4 | 3.5 |
+| RKL2 | 32 | 2,016 | 2.5e-5 | 7.2 |
+| RKL2 | 128 | 4,224 | 1.3e-5 | 15.7 |
+| RKG2(3/2) | 2 | 618 | 2.7e-2 | 2.1 |
+| RKG2(3/2) | 8 | 1,240 | 4.8e-4 | 4.2 |
+| RKG2(3/2) | 32 | 2,464 | 1.7e-5 | 8.4 |
+| RKG2(3/2) | 128 | 4,992 | 1.1e-5 | 18.4 |
+
+Water that sways in a bowl, after two turns. The error is how much of the water is in the wrong place:
+
+| Flow | Cells | Steps | Off by | Time (ms) |
+| --- | --- | --- | --- | --- |
+| simple | 64 × 64 | 697 | 57.47% | 6.2 |
+| simple | 128 × 128 | 1,393 | 33.80% | 13.9 |
+| simple | 256 × 256 | 2,786 | 17.75% | 43.8 |
+| simple | 512 × 512 | 5,572 | 8.87% | 205.2 |
+| simple | 1024 × 1024 | 11,144 | 4.34% | 1,413.9 |
+| sharp | 32 × 32 | 349 | 25.91% | 6.2 |
+| sharp | 64 × 64 | 697 | 6.45% | 11.8 |
+| sharp | 128 × 128 | 1,393 | 1.68% | 24.9 |
+| sharp | 256 × 256 | 2,786 | 0.63% | 68.0 |
 
 ## Counting sort against radix sort
 

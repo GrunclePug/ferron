@@ -20,7 +20,7 @@ Not goals: a general game engine, engineering certification, or one framework th
 | --- | --- | --- | --- |
 | `ferron-core` | 2D and 3D types, random numbers. No GPU code | CPU | both |
 | `ferron-gpu` | GPU device, timing, buffer helpers, shader assembly, random numbers, prefix sum and sort | GPU | n/a |
-| `ferron-view` | Colour science, tone mapping, drawing points, solid shapes and things that glow, PNG output | both | both |
+| `ferron-view` | Colour science, tone mapping, drawing points, solid shapes, things that glow, fields, volumes and water, PNG output | both | both |
 | `ferron-grid` | Finds which particles are near each other | GPU | both |
 | `ferron-particles` | Particle life, flocking, Particle Lenia, springs | GPU | both |
 | `ferron-bodies` | Rigid and soft bodies, joints, contacts | CPU, rigid bodies also GPU | both |
@@ -301,7 +301,98 @@ The moving least squares material point method [17]. Nexus includes a GPU versio
 
 ### Fields (`ferron-fields`)
 
-Finite differences on a grid, with Yee's scheme [20] for electromagnetism. Tests: spreading of a heat pulse, wave speed at several wavelengths, resonances of a metal box, and the double slit pattern against its formula. `ferron-photons` traces rays without wave phase, so the two are only compared where waves don't matter, such as the angle light bends at a glass surface.
+Heat, sound and electromagnetism live on a grid of square or cubic cells. A `Map` says what each cell is filled with: one material, or two and how much there is of the second, so that round things don't become stairs. The two kinds of water are a height for each place on a flat grid. Their 3D version is the sea from above, and their 2D version is a canal seen from the side.
+
+**Sound and light** share one staggered grid, after Yee [20], with walls, open edges, sources, and what measures them:
+
+* **How slopes are taken.** Yee's scheme uses one value on each side. Its waves are too slow, by an amount that depends on their length and direction. `Stencil::Wide`, the default, uses four on each side. Liu [50] showed how to choose their weights by least squares, so that the errors of space and time cancel. We fit them in all directions at once and for all materials on the map, for the smallest worst error [51], when a simulation is created. In the [benchmark](benchmarks.md#fields) three cells for each wave are then as good as 16 with Yee's scheme in 2D, and about 40 times as fast. In 3D they have less than half the error of 12, which take 130 times as long. `Stencil::Simple` is still there as the reference.
+* **Open edges** are a convolutional perfectly matched layer [52], 10 cells deep.
+* **Surfaces between materials.** Permittivity is averaged along a surface, and its inverse through it [54, 55]. We leave out how the parts of the field mix on a slanted surface. That costs accuracy when the electric field lies in the plane: the light around a glass cylinder then converges with order 0.9 instead of 1.5. *Candidate.* For sound, densities and compliances are averaged [53]. A surface limits any scheme to second order, however wide it is [56], so near glass it takes about 20 cells for each wave to get the light that comes back right to a tenth.
+* **Materials for light** have a permittivity, a conductivity, and any number of poles: Drude's for metals, and Lorentz's for glass and other things with a colour. Perfect conductors are walls.
+* **Walls for sound** take in a part of what falls on them, from none to all.
+* **Sources:** speakers, short antennas, and beams that go one way, straight, focused or slanted. **Gauges:** microphones, antennas, and gates that measure the power that goes through, which for light is Poynting's vector. All of them are written on the GPU after every step, so nothing waits.
+
+* **What limits the speed** of large grids is how fast the GPU reads and writes memory: in 3D, a step takes the same time with one value on each side as with four. Doing several steps in one pass over the memory gets around that [57]. *Candidate.*
+
+**Heat** flows between neighbouring cells, as much as one loses and the other gets. Edges and surfaces can insulate, stay at a temperature, or be cooled by moving air.
+
+* **Steps.** A simple step can't be longer than the time heat takes to cross a cell. Methods of many stages get further: with Legendre's polynomials (RKL2 [58]) or Gegenbauer's (RKG2 [59]), the stages grow with the square root of the simple steps that they replace. At equal error both are about ten times as fast as simple steps in our [benchmark](benchmarks.md#fields), and close to each other, as others also found [60]. RKG2 is the default because it is more exact with long steps, and because it was made for surfaces that stay at a temperature. Any step is stable.
+
+**Shallow water** is for waves that are much longer than the water is deep: tides, tsunamis, floods, and the last part of the way to a beach. It is a finite volume scheme with sloped values in each cell, the flux of Harten, Lax and van Leer, and two stages for each step.
+
+* **The ground.** Both sides of a face see the higher of the two floors [61], and slopes are taken of the surface instead of the depth. A lake at rest over rough ground stays the same to the last bit. A cell never gives away more water than it has, so water stays at or above the ground, and no water is lost.
+* **`Flow::Simple`**, with flat cells and simple steps, is the reference. In a bowl in which water sways, 64 × 64 cells with slopes are more exact than 512 × 512 without, and 17 times as fast.
+* The best treatment of cells that are only partly wet [62] is a *candidate*. We didn't need it for the tests.
+
+**Deep water** is for waves of any length, as long as they are low. Fourier's transform, with a version of our own on the GPU, splits the surface into waves. Each of them goes at its own speed, with gravity, depth and the tension of the surface, and the step is exact however long it is. Ships push the water down where they are. A current can carry the water past them, so the ship stays in the middle of the grid. Waves that reach an open edge fade away in a strip.
+
+* The depth is the same everywhere, waves don't break, and nothing reflects them. Jeschke and Wojtan [67] join waves like these to shallow water with a floor. That takes many more transforms and passes for each step. *Candidate*, for a wake that runs up a beach.
+
+What we measured, all in `make test` on lavapipe. `cargo test -p ferron-fields --test fields -- --nocapture` prints it:
+
+| Test | Result |
+| --- | --- |
+| **All** | |
+| GPU against a plain version on the CPU | off by at most 5e-6 of the largest value |
+| **Sound and light** | |
+| Speed of waves against the scheme's own formula, for four lengths and directions in 2D and 3D | off by at most 1.1e-7 |
+| Pitch of closed boxes, for sound | off by at most 2.3% with one value on each side, and 0.09% with four |
+| Pitch of metal boxes, for light | off by at most 0.9%, and 0.05% |
+| Half the spacing and half the step | a quarter of the error (order 2.00) |
+| Energy in a closed box | off by 1.1e-7 after 11,111 steps for sound, and by 2.7e-7 after 1,000 for light |
+| What comes back from open edges, for sound | −72 dB for waves of 6 cells, and −91 dB for 20 |
+| The same for light | −63 dB, and −96 dB |
+| Sound of a speaker | within 1.4% of the formula |
+| Light of a short antenna, in five directions | within 1% of Hertz's formula, and its power within 0.7% |
+| Reflection from glass, straight on | 3.74% instead of 4% with 24 cells for each wave, and 2.96% with 12: a quarter of the error (Fresnel) |
+| The way of light in glass | sine off by at most 0.22% (Snell) |
+| Metals and coloured glass, through and back | within 0.016 of the strength of the light that comes in |
+| Walls that take in 30%, 90% and all of the sound | 28%, 87% and 98% |
+| Light around a glass cylinder, for both polarisations | off by 0.003 and 0.005 with 32 cells for each wave (Mie) |
+| Two slits | off by at most 0.059 of the brightest within 15°, with all stripes within half a degree of their place |
+| **Heat** | |
+| A pulse that spreads | order 2.09 |
+| A wall of three layers | off by at most 0.0011 degrees |
+| A cooled plate with a heater | hottest part off by 0.04% |
+| Round things that cool | 3.6% to 4.8% too fast, because their surface is made of stairs |
+| Heat in closed boxes | the same within 1.1e-6 |
+| **Shallow water** | |
+| A dam that breaks on dry ground (Ritter) and on water (Stoker) [63], 400 cells | mean error 0.10% of the depth, half as much with 800 |
+| Low waves | order 2.03 |
+| Water that sways in a bowl (Thacker [64]) | off by 2.2% after two turns |
+| Water that runs down a slope (Manning) | 0.8% too slow |
+| Waves of 0.02 and 0.1 depths that run up a beach (Synolakis [65]) | 2.5% and 7.3% higher |
+| **Deep water** | |
+| Speed of swells, ripples and tides | off by at most 0.02% |
+| From crest to crest behind a ship | off by 0.11% |
+| A ship's wake | highest at 17.5°, inside of Kelvin's 19.5° |
+| Energy after 5,000 steps | off by 1.8e-4 |
+
+The studio shows the numbers of its scenes next to formulas, where there are any. Some of them after `ferron fields view --scene <scene> --ahead <seconds>` on an RTX 4080, with the default settings:
+
+| Scene | Ahead | What | Measured | Formula |
+| --- | --- | --- | --- | --- |
+| `slits-2d` | 20 | Distance between stripes | 3.61 µm | 3.55 µm |
+| `lens-2d` | 20 | Width of the bright spot | 0.92 µm | 0.91 µm |
+| `film-2d` | 20 | Light that comes back | 98.2% | 98.2% |
+| `antenna-3d` | 8 | Strength in the best direction, by the mean | 1.63 | 1.64 |
+| `horn-3d` | 12 | Length of a wave in the pipe | 4.03 cm | 4.02 cm |
+| `radar-2d` | 8 | Distance of the airliner | 40.4 m | 40.0 m |
+| `dishes-2d` | 12 | When sound arrives by both dishes | 44.7 ms | 44.9 ms |
+| `cooler-2d` | 80 | Hottest part, by the formulas for fins [71] | 66.7 °C | 67.1 °C |
+| `cooler-3d` | 40 | Hottest part, and with a small chip [72] | 55.7 °C | 56.2 °C |
+| `flood-2d` | 5 | How far the water got | 226.0 m | 226.0 m |
+| `group-2d` | 30 | Speed of the group | 1.98 m/s | 1.98 m/s |
+| `tsunami-3d` | 8 | Speed of the wave | 217 km/h | 215 km/h |
+| `boat-3d` | 40 | From crest to crest | 16.1 m | 16.0 m |
+
+Where a ship's wake ends on water that isn't deep follows Havelock [68], and which waves fit into a disc Lam, Leung and Young [69]. That a crystal can lead light around a sharp corner was shown by Mekis et al. [70].
+
+The formula for the beach is for low waves. Higher ones run up further, by about as much as they are high compared with the depth, which is what Li and Raichlen [66] found.
+
+What it can't do: materials that bend light differently in different directions, light that is strong enough to change them, magnets, sound in solids, wind that carries sound, air that dampens it, heat that shines or flows with air, metal that melts, and waves that break on deep water. Two of the numbers in the studio are only estimates by nature: how long a room sounds (Eyring's formula), and how fast sound comes around corners.
+
+`ferron-photons` traces rays without wave phase, so the two are only comparable where waves don't matter, such as the angle at which light bends at a glass surface.
 
 ### Light, relativity and space
 
@@ -385,3 +476,26 @@ Each stage is finished, tested, benchmarked and usable in the studio before the 
 47. Zel'dovich 1970, Gravitational instability: an approximate theory for large density perturbations, Astronomy and Astrophysics 5, 84.
 48. Toomre and Toomre 1972, Galactic bridges and tails, The Astrophysical Journal 178, 623.
 49. Lynds and Toomre 1976, On the interpretation of ring galaxies: the binary ring system II Hz 4, The Astrophysical Journal 209, 382.
+50. Liu 2014, Optimal staggered-grid finite-difference schemes based on least-squares for wave equation modelling, Geophysical Journal International 197, 1033.
+51. Lawson 1961, Contributions to the theory of linear least maximum approximations, thesis, University of California, Los Angeles.
+52. Roden and Gedney 2000, Convolution PML (CPML): an efficient FDTD implementation of the CFS-PML for arbitrary media, Microwave and Optical Technology Letters 27, 334.
+53. Moczo et al. 2002, 3D heterogeneous staggered-grid finite-difference modeling of seismic motion with volume harmonic and arithmetic averaging of elastic moduli and densities, Bulletin of the Seismological Society of America 92, 3042.
+54. Farjadpour et al. 2006, Improving accuracy by subpixel smoothing in the finite-difference time domain, Optics Letters 31, 2972.
+55. Oskooi, Kottke and Johnson 2009, Accurate finite-difference time-domain simulation of anisotropic media by subpixel smoothing, Optics Letters 34, 2778.
+56. Mittet 2017, On the internal interfaces in finite-difference schemes, Geophysics 82, T159.
+57. A systolic update scheme to overcome memory bandwidth limitations in GPU-accelerated FDTD simulations, 2025, [arXiv:2502.20610](https://arxiv.org/abs/2502.20610).
+58. Meyer, Balsara and Aslam 2014, A stabilized Runge-Kutta-Legendre method for explicit super-time-stepping of parabolic and mixed equations, Journal of Computational Physics 257, 594.
+59. Skaras, Saxton, Meyer and Aslam 2021, Super-time-stepping schemes for parabolic equations with boundary conditions, Journal of Computational Physics 425, 109879.
+60. Open-source Flux Transport (OFT). I. HipFT, 2025, [arXiv:2501.06377](https://arxiv.org/abs/2501.06377). Compares both kinds of stages on a GPU.
+61. Audusse et al. 2004, A fast and stable well-balanced scheme with hydrostatic reconstruction for shallow water flows, SIAM Journal on Scientific Computing 25, 2050.
+62. Bollermann, Chen, Kurganov and Noelle 2013, A well-balanced reconstruction of wet/dry fronts for the shallow water equations, Journal of Scientific Computing, [arXiv:1412.3580](https://arxiv.org/abs/1412.3580).
+63. Ritter 1892, and Stoker 1957, Water Waves, for dams that break.
+64. Thacker 1981, Some exact solutions to the nonlinear shallow-water wave equations, Journal of Fluid Mechanics 107, 499.
+65. Synolakis 1987, The runup of solitary waves, Journal of Fluid Mechanics 185, 523.
+66. Li and Raichlen 2001, Solitary wave runup on plane slopes, Journal of Waterway, Port, Coastal, and Ocean Engineering 127, 33.
+67. Jeschke and Wojtan 2023, Generalizing Shallow Water Simulations with Dispersive Surface Waves, ACM Transactions on Graphics.
+68. Havelock 1908, The propagation of groups of waves in dispersive media, with application to waves on water produced by a travelling disturbance, Proceedings of the Royal Society A 81, 398. The wake of a ship on water that isn't deep.
+69. Lam, Leung and Young 1992, Explicit asymptotic formulas for the positions, widths, and strengths of resonances in Mie scattering, Journal of the Optical Society of America B 9, 1585.
+70. Mekis et al. 1996, High transmission through sharp bends in photonic crystal waveguides, Physical Review Letters 77, 3787.
+71. Harper and Brown 1922, Mathematical equations for heat conduction in the fins of air-cooled engines, NACA report 158.
+72. Lee, Song, Au and Moran 1995, Constriction/spreading resistance model for electronics packaging, ASME/JSME Thermal Engineering Conference 4, 199.

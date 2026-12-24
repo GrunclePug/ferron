@@ -1,6 +1,6 @@
 # ferron
 
-Modular physics engine in pure safe Rust, with an interactive studio. So far it simulates rigid and soft bodies, orbits, particle life, flocks, jelly and cloth in 2D and 3D, and light: a Solar System at exact `1:1` NASA scale or as an exaggerated Orrery, a verified rotating Kerr black hole, an optical sandbox, and continuous graded-index (GRIN) optics.
+Modular physics engine in pure safe Rust, with an interactive studio. So far it simulates rigid and soft bodies, orbits, particle life, flocks, jelly and cloth, heat, sound, water waves and electromagnetic fields in 2D and 3D, and light: a Solar System at exact `1:1` NASA scale or as an exaggerated Orrery, a verified rotating Kerr black hole, an optical sandbox, and continuous graded-index (GRIN) optics.
 
 ![Exaggerated Orrery Solar System with 5778K Sun, all 8 planets, moons, Rayleigh skies, and Saturn rings](docs/solar-system.png)
 
@@ -23,6 +23,10 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 ![The Pythagorean problem, where three bodies that start at rest fall past each other in chaos](docs/three-bodies.png)
 
 ![60 double pendulums in 2D that started almost the same and end up all over the place](docs/pendulums.png)
+
+![An island and a coast in a shallow sea, ten minutes after a tsunami set out](docs/tsunami.png)
+
+![Light that a glass lens gathers in a spot, next to the formula](docs/field-lens.png)
 
 ![Particle life in 2D, where 60,000 particles of six species form cells with rings around them](docs/particle-life.png)
 
@@ -58,11 +62,12 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 
 * **ferron-core**: 2D and 3D types, and random numbers from a seed or for any step and particle.
 * **ferron-gpu**: The GPU device that the simulations share, timing, reading results back, random numbers, prefix sums, and sorting.
-* **ferron-view**: AgX tone mapping, light spectra to colours, drawing particles and solid shapes, and writing images.
+* **ferron-view**: AgX tone mapping, light spectra to colours, drawing particles, solid shapes, fields, volumes and water, and writing images.
 * **ferron-grid**: Finds which particles are near each other in 2D and 3D, the base for the particle simulations.
 * **ferron-particles**: Particle life, where species attract, repel and chase each other, flocks, the Vicsek model, Particle Lenia, and springs for jelly, cloth and ropes.
 * **ferron-bodies**: Rigid and soft bodies, joints and contacts. Uses Rapier, and Nexus for tens of thousands of rigid bodies on the GPU. Adds free spin that keeps its energy, and the energy and momentum of a whole world.
 * **ferron-gravity**: Orbits of a few bodies to the limit of `f64`, with general relativity if you like, and gravity between millions of stars on the GPU. Has the solar system on 1 January 2000, eight orbits of three bodies that repeat, star clusters, galaxies and a young universe to start with.
+* **ferron-fields**: Heat, sound, water waves, and light and radio waves on grids, in 2D and 3D on the GPU.
 * **ferron-blackhole**: Backward-traced 3D rotating Kerr black hole renderer verified against an independent Boyer-Lindquist CPU `f64` oracle.
 * **ferron-photons**: Real-time forward-in-time spectral (`380..780 nm`) photon engine for optical sandboxes with many light sources, continuous GRIN eikonal fields, and curved equatorial Ingoing Kerr-Schild spacetime.
 * **ferron-space**: The solar system at its true scale, moved by `ferron-gravity`, with planet pictures, and drawn by `ferron-photons`.
@@ -88,6 +93,8 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * **50,000 bodies on the GPU**: Piles and pyramids that you can still grab and throw things at. A step with 50,000 bodies in a 3D pile takes 9 ms on an RTX 4080, and 107 ms on a Ryzen 9 5950X.
 * **Orbits to the limit of `f64`**: Planets, stars and the three-body problem. A century of the solar system takes 0.44 s, and Mercury ends 10 km from where NASA has it, and Earth 30 km ([comparison](docs/benchmarks.md#gravity)). With relativity on, Mercury's orbit turns by the famous 43 arcseconds a century.
 * **Gravity between a million stars**: Galaxies that grow spiral arms, collide and merge, and a universe that turns into a web. A step with a million stars takes 7 ms on an RTX 4080, and the force on half of them is off by less than 0.06% ([benchmarks](docs/benchmarks.md#many-bodies)). Every star pulls on every other, and what one pulls on another, the other pulls back.
+* **Light, radio waves and sound as waves**: Lenses, slits, photonic crystals, antennas, radar, and rooms with echoes, in 2D and 3D. The numbers on screen stand next to [their formulas](docs/design.md#fields-ferron-fields), and a step for light with 17 million cells in 3D takes 2.4 ms on an RTX 4080 ([benchmarks](docs/benchmarks.md#fields)).
+* **Heat and water**: Coolers for chips, floods, tsunamis that run up an island, rain on a pond, and the wake of a boat that you steer. You can make waves, warm things, build walls and dig while it runs.
 * **Fast neighbour search**: Sorts a million particles into a 2D or 3D grid in 0.07 ms on an RTX 4080 ([benchmarks](docs/benchmarks.md)), in boxes with walls or wrap-around, and is checked against brute force.
 * **Same input, same result**: `clippy.toml` bans hash maps, wall-clock reads and platform float functions in every crate, which use `libm` instead.
 * **Safe Rust**: Compiles with `unsafe_code = "forbid"` and embedded shaders. Only the shader compiler for bodies on the GPU, which `make tools` installs, needs C++.
@@ -115,7 +122,7 @@ sudo make install
 
 ### Unified Interactive Studio
 
-Launch the unified studio — it opens in the **Space** tab on the exaggerated **Orrery** Solar System view, with a minimal five-tab top bar (**Space**, **Sandbox**, defaulting to **Prism**, **Particles**, **Bodies** and **Gravity**) and presets inside each tab's controls panel:
+Launch the unified studio — it opens in the **Space** tab on the exaggerated **Orrery** Solar System view, with a minimal six-tab top bar (**Space**, **Sandbox**, defaulting to **Prism**, **Particles**, **Bodies**, **Gravity** and **Fields**) and presets inside each tab's controls panel:
 
 ```sh
 ferron
@@ -139,6 +146,9 @@ ferron gravity view --scene planets --speed 30
 ferron gravity view --scene passing-star --seed 3
 ferron gravity view --scene collision --count 1000000
 ferron gravity view --scene cosmic-web
+ferron fields view
+ferron fields view --scene tsunami-3d --seed 4
+ferron fields view --scene lens-2d --cells 1280 --ahead 10
 ```
 
 Tabs & built-in presets:
@@ -148,6 +158,7 @@ Tabs & built-in presets:
 * **Particles**: `Life 2D` (`L`, default), `Life 3D` (`K`), `Flock 2D` (`B`), `Flock 3D` (`F`), `Vicsek 2D` (`V`), `Vicsek 3D` (`X`), `Lenia 2D` (`U`), `Lenia 3D` (`I`), `Jelly 2D` (`J`), `Jelly 3D` (`G`), `Cloth 2D` (`T`), `Cloth 3D` (`Y`)
 * **Bodies**: `Pyramid 2D` (default), `Pile 2D`, `Bridge 2D`, `Soft 2D`, `Cradle`, `Pendulums`, `Pyramid 3D`, `Pile 3D`, `Bridge 3D`, `Soft 3D`, `Wrecking Ball`, `Ragdolls`, `Free Spin`
 * **Gravity**: `Three Bodies` (default), `Pythagorean`, `Relativity`, `Planets`, `Passing Star`, `Tilted Triple`, `Trojans`, `Galaxy`, `Collision`, `Cartwheel`, `Cosmic Web`, `Star Cluster`, `Flat Collapse`
+* **Fields**: `Slits` (default), `Lens`, `Metal Film`, `Crystal`, `Disc`, `Antenna Array`, `Radar`, `Antenna`, `Horn`, `Flat`, `Whispering`, `Room`, `Cooler`, `Cooler 3D`, `Flood`, `Beach`, `Wave Group`, `Tsunami`, `Pond`, `Boat`
 
 ### Headless Rendering, Benchmarks & Verification
 
@@ -175,15 +186,15 @@ ferron --software view --width 640 --height 400 --headless out/ --frames 4
 | --- | --- |
 | `0` / `1`-`9` | Switch named mode (`0` = Kerr Black Hole 3D, `1`-`9` = forward photon presets) |
 | `H` / `Tab` | Toggle minimal floating HUD visibility |
-| `P` | Pause / resume the orbital clock (Solar System), the particles, the bodies or the orbits |
-| Left click / drag | Focus clicked body or pan (Solar System), orbit (3D Black Hole), drag emitter / optical element, pan / orbit the particles, bodies and orbits, or follow the clicked planet or star |
+| `P` | Pause / resume the orbital clock (Solar System), the particles, the bodies, the orbits or the fields |
+| Left click / drag | Focus clicked body or pan (Solar System), orbit (3D Black Hole), drag emitter / optical element, pan / orbit the particles, bodies, orbits and fields, or follow the clicked planet or star |
 | `Shift` + Left drag | Rotate selected optical element |
-| Right drag | Aim active photon emitter beam angle, or grab jelly, cloth and bodies |
-| Scroll wheel | Seamless zoom across 6+ orders of magnitude (Solar System), adjust camera field of view, or zoom in on the particles, bodies and orbits |
+| Right drag | Aim active photon emitter beam angle, or grab jelly, cloth and bodies, or use the tool that is chosen on the fields: make waves, warm things, draw walls, dig |
+| Scroll wheel | Seamless zoom across 6+ orders of magnitude (Solar System), adjust camera field of view, or zoom in on the particles, bodies, orbits and fields |
 | `M` | Toggle Steady accumulation vs Wavefront pulse mode |
-| `Space` | Fire synchronized photon wavefront pulse (Wavefront mode), or pause / resume the particles, bodies or orbits |
+| `Space` | Fire synchronized photon wavefront pulse (Wavefront mode), or pause / resume the particles, bodies, orbits or fields |
 | `L` / `K` / `B` / `F` / `V` / `X` / `U` / `I` / `J` / `G` / `T` / `Y` | Switch to a particle preset |
-| `N` / `C` | New rules, noise or shapes for the particles, or a new start for the bodies and orbits / start over |
+| `N` / `C` | New rules, noise or shapes for the particles, or a new start for the bodies, orbits, tsunami and pond / start over |
 | `W` | Throw a heavy ball at the bodies under the pointer |
 | `[` / `]` | Halve / double Solar System time warp, or decrease / increase Kerr spin `a` / dispersion scale |
 | `Q` / `E` | Rotate selected object or emitter angle |
@@ -286,6 +297,40 @@ The box is 1.6 x 1 in 2D and 1 x 1 x 1 in 3D. `ferron particles view` also takes
 
 Scenes with many stars run on the GPU. The panel has their number, how exact the forces are, and one thing about the start, such as how close two galaxies pass each other.
 
+### Configuration (Fields)
+
+`ferron fields view` also takes `--headless`, `--frames` and `--input` from the first table. The other flags are for the scene it opens with. What else a scene can change is in the controls panel, such as the width of the slits.
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--scene` | `slits-2d` | One of the scenes below |
+| `--cells` | see below | How many cells there are along the longest side. More are more exact and slower. Each scene has its own limits, and for deep water it is a power of two |
+| `--speed` | `1` | How many times as fast as normal |
+| `--ahead` | `0` | Start as if it had already run for this many seconds, up to `3600` |
+| `--seed` | `1` | Chooses the land that the tsunami reaches, and where drops fall on the pond |
+
+| Scene | What it shows | Cells |
+| --- | --- | --- |
+| `slits-2d` | Light through one, two or five slits | `640` |
+| `lens-2d` | Light that a glass lens gathers in a spot | `640` |
+| `film-2d` | Light on a thin film of potassium, which is clear for ultraviolet | `960` |
+| `crystal-2d` | Light that turns a sharp corner between rods of silicon, and what a plain strip loses there | `640` |
+| `disc-2d` | Light that changes from one line to another through a disc | `640` |
+| `array-2d` | Many antennas that turn their beam without moving | `640` |
+| `radar-2d` | A pulse that comes back from an airliner, and hardly from a flying wing | `640` |
+| `antenna-3d` | What a straight antenna sends into space | `128` |
+| `horn-3d` | Microwaves in a pipe that ends in a horn | `160` |
+| `flat-2d` | A clap or a tone that goes from room to room | `640` |
+| `dishes-2d` | Two dishes that carry a whisper across a hall | `640` |
+| `room-3d` | How long a clap sounds in a room with furniture | `120` |
+| `cooler-2d`, `cooler-3d` | A hot chip under copper and fins | `640`, `90` |
+| `flood-2d` | A dam that breaks | `1000` |
+| `beach-2d` | Waves that break and run up a beach | `1000` |
+| `group-2d` | A group of waves that is half as fast as its crests | `1024` |
+| `tsunami-3d` | A tsunami that reaches an island and a coast | `512` |
+| `pond-3d` | Rain on a pond, or a finger that taps it | `512` |
+| `boat-3d` | A boat with its wake, which you can steer | `1024` |
+
 ## Using the Crates
 
 A program that already has a `wgpu` device can run the simulations on it. Each GPU crate publishes the limits it needs, and draws into your command encoder and texture:
@@ -362,6 +407,22 @@ let mut many = ManyBodies::<D3>::new(&gpu, settings, &cluster)?;
 many.encode(&gpu, &mut encoder, 1);
 // Once in a while, after submitting: go on if the stars crowded together more than there was room for.
 many.make_room(&gpu)?;
+Fields need a GPU. Fill a map with materials, and watch what waves or heat do in it:
+
+```rust
+use ferron_core::glam::Vec2;
+use ferron_fields::{D2, Map, Shape, Signal, Sound, SoundSettings, SoundSource};
+
+// Two by one metres of air, open on all sides, with a wall in the middle.
+let mut map = Map::<D2>::new([200, 100], 0.01);
+let wall = Shape::Block { lower: Vec2::new(1.0, 0.0), upper: Vec2::new(1.05, 0.6) };
+map.fill(1, &wall);
+
+let mut sound = Sound::new(&gpu, SoundSettings::air(map.spacing()), map)?;
+let signal = Signal::tone(2000.0);
+sound.set_sources(&gpu, &[SoundSource::Speaker { at: Vec2::new(0.5, 0.3), radius: 0.05, flow: 0.01, signal }]);
+sound.encode(&gpu, &mut encoder, 1000);
+// Draw from `sound.values()` here, in the same encoder.
 ```
 
 ## Development
@@ -375,7 +436,7 @@ make fmt
 make fmt-check
 make ci
 make build
-make bench      # every benchmark: blackhole-bench, photons-bench, grid-bench, particles-bench, bodies-bench and gravity-bench
+make bench      # every benchmark: blackhole-bench, photons-bench, grid-bench, particles-bench, bodies-bench, gravity-bench and fields-bench
 make render
 make golden     # rewrite the reference images and studio states after an intended change, or some with ONLY=gravity
 make clean
