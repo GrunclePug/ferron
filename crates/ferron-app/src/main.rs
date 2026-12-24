@@ -37,7 +37,7 @@ use crate::studio::{
 #[command(
     name = "ferron",
     version,
-    about = "GPU-accelerated general-relativistic Kerr black hole, GRIN optics, and spectral photon simulator"
+    about = "Physics simulations in 2D and 3D: bodies, orbits, particles, light and black holes"
 )]
 struct Cli {
     /// Force software Vulkan adapter (lavapipe) instead of hardware GPU.

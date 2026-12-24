@@ -1,6 +1,6 @@
 # ferron
 
-Modular physics engine in pure safe Rust, with an interactive studio. So far it simulates rigid and soft bodies, particle life, flocks, jelly and cloth in 2D and 3D, and light: a Solar System at exact `1:1` NASA scale or as an exaggerated Orrery, a verified rotating Kerr black hole, an optical sandbox, and continuous graded-index (GRIN) optics.
+Modular physics engine in pure safe Rust, with an interactive studio. So far it simulates rigid and soft bodies, orbits, particle life, flocks, jelly and cloth in 2D and 3D, and light: a Solar System at exact `1:1` NASA scale or as an exaggerated Orrery, a verified rotating Kerr black hole, an optical sandbox, and continuous graded-index (GRIN) optics.
 
 ![Exaggerated Orrery Solar System with 5778K Sun, all 8 planets, moons, Rayleigh skies, and Saturn rings](docs/solar-system.png)
 
@@ -11,6 +11,10 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 ![1,500 boxes, balls, cones, stones and jacks in 3D that fell into a pile](docs/pile-3d.png)
 
 ![Soft and hard cubes and balloons in a cloth between four posts](docs/soft-bodies.png)
+
+![A star of 0.8 suns flew past the Sun, 15 times as far away as Earth, and flung the outer planets off their orbits](docs/passing-star.png)
+
+![The Pythagorean problem, where three bodies that start at rest fall past each other in chaos](docs/three-bodies.png)
 
 ![60 double pendulums in 2D that started almost the same and end up all over the place](docs/pendulums.png)
 
@@ -32,7 +36,7 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 
 ![Rogue Schwarzschild black hole dropped in front of Earth bending sunlight into crossed lensed shadows](docs/blackhole-lensing.png)
 
-![True-ratio 1:1 Solar Eclipse with Moon at exact 363,300 km perigee casting a tapering umbra onto Earth](docs/solar-eclipse.png)
+![True-ratio 1:1 Solar Eclipse with the Moon 356,700 km away casting a tapering umbra onto Earth](docs/solar-eclipse.png)
 
 ![Saturn at exact 1:1 scale with 1.28-2.35 R icy rings casting translucent shadows in 5778K sunlight](docs/saturn-rings.png)
 
@@ -52,17 +56,18 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * **ferron-grid**: Finds which particles are near each other in 2D and 3D, the base for the particle simulations.
 * **ferron-particles**: Particle life, where species attract, repel and chase each other, flocks, the Vicsek model, Particle Lenia, and springs for jelly, cloth and ropes.
 * **ferron-bodies**: Rigid and soft bodies, joints and contacts. Uses Rapier, and Nexus for tens of thousands of rigid bodies on the GPU. Adds free spin that keeps its energy, and the energy and momentum of a whole world.
+* **ferron-gravity**: Orbits of a few bodies to the limit of `f64`, with general relativity if you like, the solar system on 1 January 2000, and eight orbits of three bodies that repeat.
 * **ferron-blackhole**: Backward-traced 3D rotating Kerr black hole renderer verified against an independent Boyer-Lindquist CPU `f64` oracle.
 * **ferron-photons**: Real-time forward-in-time spectral (`380..780 nm`) photon engine for optical sandboxes with many light sources, continuous GRIN eikonal fields, and curved equatorial Ingoing Kerr-Schild spacetime.
-* **ferron-space**: True-ratio `f64` Keplerian Solar System with planet pictures, drawn by `ferron-photons`.
+* **ferron-space**: The solar system at its true scale, moved by `ferron-gravity`, with planet pictures, and drawn by `ferron-photons`.
 * **ferron-app**: The `egui` studio and headless command line for rendering, benchmarking, and physics verification.
 
 ## Features
 
-* **Real (1:1) & Orrery Solar System modes**: Switch live between exact `1:1` NASA radii, J2000 mean semi-major axes, eccentricities, Kepler's Third Law periods, and Bond albedos for the Sun, all 8 planets, Moon, Io, Europa, and Saturn's rings (`1.28-2.35 R`), or an exaggerated `Orrery` view where the Sun, every planet, moon, Rayleigh atmosphere, and ring shadow fit together on one screen — all rendered with real 2K spacecraft textures, mipmapped 3D sphere lighting, live axial rotation, Cassini ring banding, and eclipse umbra/penumbra shading.
+* **Real (1:1) & Orrery Solar System modes**: Switch live between exact `1:1` NASA radii, orbits that follow from gravity and relativity, and Bond albedos for the Sun, all 8 planets, Moon, Io, Europa, and Saturn's rings (`1.28-2.35 R`), or an exaggerated `Orrery` view where the Sun, every planet, moon, Rayleigh atmosphere, and ring shadow fit together on one screen — all rendered with real 2K spacecraft textures, mipmapped 3D sphere lighting, live axial rotation, Cassini ring banding, and eclipse umbra/penumbra shading.
 * **Floating-origin camera & frustum-sampled sunlight**: Computes camera-relative `f64` coordinates before GPU upload and switches automatically to frustum importance-sampled finite-angular-disk `5778 K` sunlight (`0.533 deg` at Earth, `0.056 deg` at Saturn, `0.018 deg` at Neptune), enabling seamless zoom across more than six orders of magnitude (`90 AU` down to `7,500 km`) with true total/annular solar eclipses, Rayleigh-refracted lunar eclipses, Saturn ring shadows, and Io transits.
 * **Editable Space (Star Classes, Binary Stars & Rogue Black Hole)**: Swap the Sun's Planck spectrum live between **Red Dwarf (`3,100 K`)**, **Sun (`5,778 K`)**, and **Blue Giant (`12,500 K`)**; spawn a draggable orbiting **Binary Companion Star** that casts real dual-colored overlapping shadows across every planet; or drop a draggable **Schwarzschild Black Hole** into the Solar System to bend sunlight and planet shadows via exact isotropic General Relativity (`n(r) = (1+u)^3/(1-u)` with Shapiro delay in Wavefront mode).
-* **KSP/KSA map view & staged astronomical events**: Draws live Keplerian orbit ellipses, clickable body reticles, logarithmic time warp (`1x` to `30d/s`), live telemetry (view height, Sun distance, solar angular diameter, and light-travel delay), and one-click presets for `Lunar Eclipse`, `Solar Eclipse`, `Saturn Rings`, `Io Transit`, `Binary Shadows`, and `BH Lensing`.
+* **KSP/KSA map view & staged astronomical events**: Draws the ellipse that each body is on right now, clickable body reticles, logarithmic time warp (`1x` to `30d/s`), live telemetry (view height, Sun distance, solar angular diameter, and light-travel delay), and one-click presets for `Lunar Eclipse`, `Solar Eclipse`, `Saturn Rings`, `Io Transit`, `Binary Shadows`, and `BH Lensing`.
 * **Multi-emitter physical light sources**: Combine up to 16 simultaneous emitters (`Beam`, `Point`, `Spotlight`, `Star Disk`) with equal-energy white, true Planck blackbody temperatures (`2000-15000 K`), or monochromatic lasers (`400-700 nm`).
 * **Interactive photon sandbox & real glass catalog**: Click to move, `Shift+drag` to rotate, add (`Prism`, `Lens`, `Mirror`, `Arc`, `Beam Splitter`, `Matte Wall`, `Planet`, `Stop`), or delete elements live using published refractive dispersion (`Water`, `BK7 Glass`, `SF11 Flint`, `Diamond`, plus studio `High-Disp`), exact unpolarized Fresnel reflection/refraction, TIR, and Lambertian albedo scattering.
 * **Continuous GRIN eikonal optics**: Integrates Fermat's eikonal Hamiltonian `H = 1/2 (|p|^2 - n(x, lambda)^2) = 0` via RK4 across an aberration-free **Luneburg Lens**, a chromatic inverse-square **Optical Black Hole**, and a **Thermal Mirage** caustic.
@@ -75,6 +80,7 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * **Particle Lenia in 2D and 3D**: Artificial life in which particles gather into cells and rings that turn, crawl and divide.
 * **Rigid and soft bodies in 2D and 3D**: Piles, chains, bridges, ragdolls, cloth and balloons that you can grab and throw things at. A step with 10,000 bodies in a pile takes 10 ms in 3D and 3.7 ms in 2D on a Ryzen 9 5950X ([benchmarks](docs/benchmarks.md#bodies)). Sliding, rolling, bouncing, swinging and spinning [match their formulas](docs/design.md#bodies-ferron-bodies), and a pile falls the same way to the last bit with any number of threads.
 * **50,000 bodies on the GPU**: Piles and pyramids that you can still grab and throw things at. A step with 50,000 bodies in a 3D pile takes 9 ms on an RTX 4080, and 107 ms on a Ryzen 9 5950X.
+* **Orbits to the limit of `f64`**: Planets, stars and the three-body problem. A century of the solar system takes 0.44 s, and Mercury ends 10 km from where NASA has it, and Earth 30 km ([comparison](docs/benchmarks.md#gravity)). With relativity on, Mercury's orbit turns by the famous 43 arcseconds a century.
 * **Fast neighbour search**: Sorts a million particles into a 2D or 3D grid in 0.07 ms on an RTX 4080 ([benchmarks](docs/benchmarks.md)), in boxes with walls or wrap-around, and is checked against brute force.
 * **Same input, same result**: `clippy.toml` bans hash maps, wall-clock reads and platform float functions in every crate, which use `libm` instead.
 * **Safe Rust**: Compiles with `unsafe_code = "forbid"` and embedded shaders. Only the shader compiler for bodies on the GPU, which `make tools` installs, needs C++.
@@ -102,7 +108,7 @@ sudo make install
 
 ### Unified Interactive Studio
 
-Launch the unified studio — it opens in the **Space** tab on the exaggerated **Orrery** Solar System view, with a minimal four-tab top bar (**Space**, **Sandbox**, defaulting to **Prism**, **Particles** and **Bodies**) and presets inside each tab's controls panel:
+Launch the unified studio — it opens in the **Space** tab on the exaggerated **Orrery** Solar System view, with a minimal five-tab top bar (**Space**, **Sandbox**, defaulting to **Prism**, **Particles**, **Bodies** and **Gravity**) and presets inside each tab's controls panel:
 
 ```sh
 ferron
@@ -121,6 +127,9 @@ ferron bodies view --scene wrecking-3d
 ferron bodies view --scene pile-3d --count 1500
 ferron bodies view --scene pile-3d --count 50000 --gpu
 ferron bodies view --scene pendulums-2d
+ferron gravity view
+ferron gravity view --scene planets --speed 30
+ferron gravity view --scene passing-star --seed 3
 ```
 
 Tabs & built-in presets:
@@ -129,6 +138,7 @@ Tabs & built-in presets:
 * **Sandbox**: `Prism` (`1`, default), `Cavity` (`2`), `Lens` (`3`), `Multi-Lab` (`5`), `Luneburg` (`6`), `Optical BH` (`7`), `Mirage` (`8`)
 * **Particles**: `Life 2D` (`L`, default), `Life 3D` (`K`), `Flock 2D` (`B`), `Flock 3D` (`F`), `Vicsek 2D` (`V`), `Vicsek 3D` (`X`), `Lenia 2D` (`U`), `Lenia 3D` (`I`), `Jelly 2D` (`J`), `Jelly 3D` (`G`), `Cloth 2D` (`T`), `Cloth 3D` (`Y`)
 * **Bodies**: `Pyramid 2D` (default), `Pile 2D`, `Bridge 2D`, `Soft 2D`, `Cradle`, `Pendulums`, `Pyramid 3D`, `Pile 3D`, `Bridge 3D`, `Soft 3D`, `Wrecking Ball`, `Ragdolls`, `Free Spin`
+* **Gravity**: `Three Bodies` (default), `Pythagorean`, `Relativity`, `Planets`, `Passing Star`, `Tilted Triple`, `Trojans`
 
 ### Headless Rendering, Benchmarks & Verification
 
@@ -156,15 +166,15 @@ ferron --software view --width 640 --height 400 --headless out/ --frames 4
 | --- | --- |
 | `0` / `1`-`9` | Switch named mode (`0` = Kerr Black Hole 3D, `1`-`9` = forward photon presets) |
 | `H` / `Tab` | Toggle minimal floating HUD visibility |
-| `P` | Pause / resume the orbital clock (Solar System), the particles or the bodies |
-| Left click / drag | Focus clicked body or pan (Solar System), orbit (3D Black Hole), drag emitter / optical element, or pan / orbit the particles and bodies |
+| `P` | Pause / resume the orbital clock (Solar System), the particles, the bodies or the orbits |
+| Left click / drag | Focus clicked body or pan (Solar System), orbit (3D Black Hole), drag emitter / optical element, pan / orbit the particles, bodies and orbits, or follow the clicked planet or star |
 | `Shift` + Left drag | Rotate selected optical element |
 | Right drag | Aim active photon emitter beam angle, or grab jelly, cloth and bodies |
-| Scroll wheel | Seamless zoom across 6+ orders of magnitude (Solar System), adjust camera field of view, or zoom in on the particles and bodies |
+| Scroll wheel | Seamless zoom across 6+ orders of magnitude (Solar System), adjust camera field of view, or zoom in on the particles, bodies and orbits |
 | `M` | Toggle Steady accumulation vs Wavefront pulse mode |
-| `Space` | Fire synchronized photon wavefront pulse (Wavefront mode), or pause / resume the particles or bodies |
+| `Space` | Fire synchronized photon wavefront pulse (Wavefront mode), or pause / resume the particles, bodies or orbits |
 | `L` / `K` / `B` / `F` / `V` / `X` / `U` / `I` / `J` / `G` / `T` / `Y` | Switch to a particle preset |
-| `N` / `C` | New rules, noise or shapes for the particles, or a new start for the bodies / start over |
+| `N` / `C` | New rules, noise or shapes for the particles, or a new start for the bodies and orbits / start over |
 | `W` | Throw a heavy ball at the bodies under the pointer |
 | `[` / `]` | Halve / double Solar System time warp, or decrease / increase Kerr spin `a` / dispersion scale |
 | `Q` / `E` | Rotate selected object or emitter angle |
@@ -238,6 +248,26 @@ The box is 1.6 x 1 in 2D and 1 x 1 x 1 in 3D. `ferron particles view` also takes
 | `ragdolls-3d` | `24` | `400` | |
 | `spin-3d` | `12` | `400` | |
 
+### Configuration (Gravity)
+
+`ferron gravity view` also takes `--headless`, `--frames` and `--input` from the first table. The other flags are for the scene it opens with. What else a scene can change is in the controls panel, such as the mass of the passing star.
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--scene` | `three-bodies` | `three-bodies`, `pythagorean`, `relativity`, `planets`, `passing-star`, `tilted-triple` or `trojans` |
+| `--seed` | `1` | Chooses what is random at the start, in the Pythagorean problem, for the passing star and for the asteroids |
+| `--speed` | see below | How much time goes by in a second |
+
+| Scene | What it shows | Speed |
+| --- | --- | --- |
+| `three-bodies` | Eight orbits that repeat, such as the figure eight | `1` |
+| `pythagorean` | Three bodies of mass 3, 4 and 5 that start at rest in the corners of a triangle, until two of them throw out the third. Other seeds choose other corners | `1` |
+| `relativity` | An orbit that turns, as Mercury's does, but with light much slower | `3` |
+| `planets` | The Sun, the planets, the Moon and Pluto from 1 January 2000 | `20` days |
+| `passing-star` | What a star does to the planets when it comes too close | `10` years |
+| `tilted-triple` | A planet whose orbit stretches and tilts because of a second sun | `20` |
+| `trojans` | Asteroids that share Jupiter's orbit, seen from a turning camera | `1.5` of Jupiter's years |
+
 ## Using the Crates
 
 A program that already has a `wgpu` device can run the simulations on it. Each GPU crate publishes the limits it needs, and draws into your command encoder and texture:
@@ -287,6 +317,22 @@ for _ in 0..60 {
 bodies.read_back(&gpu, &mut world)?;
 ```
 
+Orbits need no GPU either, and nothing but `ferron-gravity`, in any units:
+
+```rust
+use ferron_gravity::{Body, D2, Elements, Orbits};
+
+// Distances in astronomical units, masses in suns, and times in years.
+let gravity = 4.0 * std::f64::consts::PI * std::f64::consts::PI;
+let sun = Body::<D2> { mass: 1.0, ..Default::default() };
+let comet = Elements { semi_major: 17.8, eccentricity: 0.967, ..Default::default() };
+let comet = Body { mass: 0.0, ..comet.body(gravity * sun.mass) };
+
+let mut orbits = Orbits::new(gravity, &[sun, comet]);
+orbits.advance_to(75.0)?;
+println!("{:?}", orbits.bodies()[1].place);
+```
+
 ## Development
 
 ```sh
@@ -298,7 +344,7 @@ make fmt
 make fmt-check
 make ci
 make build
-make bench      # every benchmark: blackhole-bench, photons-bench, grid-bench, particles-bench and bodies-bench
+make bench      # every benchmark: blackhole-bench, photons-bench, grid-bench, particles-bench, bodies-bench and gravity-bench
 make render
 make golden     # rewrite the reference images and studio states after an intended change
 make clean
