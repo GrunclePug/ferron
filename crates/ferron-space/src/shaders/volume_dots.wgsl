@@ -8,14 +8,14 @@ struct Dots {
     back: vec4<f32>,
     // Half of the picture's width and height at a distance of 1, and one over its size in pixels.
     half: vec4<f32>,
-    // How much brighter to draw them.
+    // How much brighter to draw all but the Sun.
     more: vec4<f32>,
 }
 
 struct Dot {
     // Its direction in space.
     place: vec4<f32>,
-    // Its light, against sunlight at the distance of the Earth.
+    // Its light, against sunlight at the distance of the Earth, and 1 for the Sun.
     light: vec4<f32>,
 }
 
@@ -47,7 +47,7 @@ fn spread(@builtin(vertex_index) corner: u32, @builtin(instance_index) index: u3
     return Corner(
         vec4(place + off * dots.half.zw * 2.0, 0.0, 1.0),
         off,
-        it.light.rgb * dots.more.x * PI / pixel,
+        it.light.rgb * mix(dots.more.x, 1.0, it.light.w) * PI / pixel,
     );
 }
 

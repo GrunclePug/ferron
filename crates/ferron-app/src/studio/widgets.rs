@@ -168,3 +168,41 @@ pub fn labeled_slider<N: egui::emath::Numeric>(
     });
     changed
 }
+
+/// Like [`labeled_slider`], but it never rounds a value that the user leaves alone, and `write`
+/// says how to show it.
+pub fn exact_slider<N: egui::emath::Numeric>(
+    ui: &mut egui::Ui,
+    label: &str,
+    value: &mut N,
+    range: std::ops::RangeInclusive<N>,
+    logarithmic: bool,
+    write: fn(f64) -> String,
+) -> bool {
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(label)
+                .size(11.5)
+                .color(Color32::from_rgb(176, 186, 204)),
+        );
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let slider = egui::Slider::new(value, range)
+                .logarithmic(logarithmic)
+                .custom_formatter(move |value, _| write(value));
+            changed = ui.add(slider).changed();
+        });
+    });
+    changed
+}
+
+/// A number with about three digits, for [`exact_slider`].
+pub fn short(value: f64) -> String {
+    match value.abs() {
+        size if size >= 100.0 => format!("{value:.0}"),
+        size if size >= 1.0 => format!("{value:.1}"),
+        size if size >= 0.1 || size == 0.0 => format!("{value:.2}"),
+        size if size >= 0.01 => format!("{value:.3}"),
+        _ => format!("{value:.4}"),
+    }
+}

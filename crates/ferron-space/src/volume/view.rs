@@ -130,6 +130,18 @@ impl View {
         ALBEDO[body] * phase_light(body, self.phase_of(body)) * size * size * sun * sun
     }
 
+    /// How bright the surface of a body is where the Sun is overhead: 1 for a white one at the
+    /// distance of the Earth, and for the Sun its own disc.
+    pub fn brightness_of(&self, body: usize) -> f64 {
+        let radius = RADII[body][0];
+        if body == BODY_SUN {
+            return (AU_KM / radius) * (AU_KM / radius);
+        }
+        let sun = AU_KM / self.bodies[body].sun.length();
+        let edge = if is_bare(body) { 1.0 } else { 1.5 };
+        edge * ALBEDO[body] * sun * sun
+    }
+
     /// Brightness of a body in magnitudes. The Sun has -26.74 at the distance of the Earth.
     pub fn magnitude_of(&self, body: usize) -> f64 {
         -26.74 - 2.5 * libm::log10(self.light_of(body).max(1e-30))

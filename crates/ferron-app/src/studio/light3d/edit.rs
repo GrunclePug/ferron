@@ -10,7 +10,7 @@ use ferron_photons::volume::shape::Shape;
 use ferron_photons::volume::spectrum::{Glass, Metal};
 
 use super::facts;
-use crate::studio::widgets::{chip, labeled_slider};
+use crate::studio::widgets::{chip, exact_slider, short};
 
 /// Whether a thing stays where it is when the pointer drags over it: floors, walls and water.
 pub fn is_ground(thing: &Thing) -> bool {
@@ -258,14 +258,14 @@ pub fn thing(ui: &mut egui::Ui, thing: &mut Thing, exposure: f32) -> (bool, bool
                     }
                 }
             });
-            changed |= labeled_slider(ui, "Roughness", roughness, 0.0..=1.0, false);
+            changed |= exact_slider(ui, "Roughness", roughness, 0.0..=1.0, false, short);
         }
         Matter::Mirror {
             colour: own,
             roughness,
         } => {
             changed |= colour(ui, "Colour", own);
-            changed |= labeled_slider(ui, "Roughness", roughness, 0.0..=1.0, false);
+            changed |= exact_slider(ui, "Roughness", roughness, 0.0..=1.0, false, short);
         }
         Matter::Glass {
             glass, tint, haze, ..
@@ -295,15 +295,15 @@ pub fn thing(ui: &mut egui::Ui, thing: &mut Thing, exposure: f32) -> (bool, bool
             });
             match &mut lamp.colours {
                 Colours::Glow(kelvin) => {
-                    changed |= labeled_slider(ui, "Kelvin", kelvin, 1500.0..=12_000.0, true);
+                    changed |= exact_slider(ui, "Kelvin", kelvin, 1500.0..=12_000.0, true, short);
                 }
                 Colours::Line(length) => {
-                    changed |= labeled_slider(ui, "Nanometres", length, 400.0..=700.0, false);
+                    changed |= exact_slider(ui, "Nanometres", length, 400.0..=700.0, false, short);
                 }
                 Colours::Even => {}
             }
-            changed |= labeled_slider(ui, "Strength", &mut lamp.radiance, 0.1..=1e8, true);
-            changed |= labeled_slider(ui, "Spread", &mut lamp.spread, 0.1..=90.0, true);
+            changed |= exact_slider(ui, "Strength", &mut lamp.radiance, 0.1..=1e8, true, short);
+            changed |= exact_slider(ui, "Spread", &mut lamp.spread, 0.1..=90.0, true, short);
         }
         Matter::Cloud(_) | Matter::Gas(_) => {}
     }
@@ -314,7 +314,7 @@ pub fn thing(ui: &mut egui::Ui, thing: &mut Thing, exposure: f32) -> (bool, bool
 /// Fine dust in glass.
 fn milk(ui: &mut egui::Ui, haze: &mut Haze, reach: f32) -> bool {
     let mut paths = haze.scatter * reach;
-    let changed = labeled_slider(ui, "Milkiness", &mut paths, 0.0..=5.0, true);
+    let changed = exact_slider(ui, "Milkiness", &mut paths, 0.0..=5.0, true, short);
     if changed {
         haze.scatter = paths / reach.max(1e-6);
     }

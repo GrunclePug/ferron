@@ -11,6 +11,7 @@ pub mod camera;
 pub mod dates;
 pub mod eclipses;
 mod moons;
+pub mod orbits;
 pub mod picture;
 pub mod presets;
 pub mod view;

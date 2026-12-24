@@ -1,0 +1,316 @@
+# Turn around the Earth, look aside, go closer, and use another lens.
+2 skip
+2 cursor 120 200
+3 skip
+3 press left
+4 skip
+4 cursor 180 215
+5 skip
+5 release left
+6 skip
+6 shift on
+7 skip
+7 press left
+8 skip
+8 cursor 170 190
+9 skip
+9 release left
+10 skip
+10 scroll 2
+11 skip
+11 shift off
+12 skip
+12 scroll 3
+13 skip
+13 dump
+
+# Let time pass, then faster. A click on the Earth changes nothing.
+14 skip
+14 key Space
+15 skip
+15 key BracketRight
+16 skip
+17 skip
+18 skip
+19 skip
+20 skip
+21 skip
+22 skip
+23 skip
+24 skip
+25 skip
+25 key Space
+26 skip
+26 key Minus
+27 skip
+27 cursor 240 200
+28 skip
+28 press left
+29 skip
+29 release left
+30 skip
+30 dump
+
+# Down to the ground, to the next eclipse of the Sun from there, and look aside.
+31 skip
+31 cursor 480 330
+32 skip
+32 scroll -5
+33 skip
+34 skip
+35 skip
+36 skip
+37 skip
+38 skip
+39 skip
+40 skip
+41 skip
+42 skip
+42 cursor 463 330
+43 skip
+43 press left
+44 skip
+44 release left
+45 skip
+46 skip
+46 dump
+47 skip
+47 cursor 425 216
+48 skip
+48 press left
+49 skip
+49 release left
+50 skip
+51 skip
+51 dump
+52 skip
+52 cursor 200 200
+53 skip
+53 press left
+54 skip
+54 cursor 240 190
+55 skip
+55 release left
+56 skip
+56 scroll 4
+57 skip
+57 dump
+
+# Up again, and a flight to Jupiter.
+58 skip
+58 cursor 370 330
+59 skip
+59 press left
+60 skip
+60 release left
+61 skip
+62 skip
+62 dump
+63 skip
+63 scroll -2
+64 skip
+65 skip
+66 skip
+67 skip
+68 skip
+69 skip
+70 skip
+71 skip
+72 skip
+73 dump
+74 skip
+74 cursor 363 298
+75 skip
+75 press left
+76 skip
+76 release left
+77 skip
+78 skip
+79 skip
+80 skip
+81 skip
+82 skip
+83 skip
+84 skip
+85 skip
+86 skip
+87 skip
+88 skip
+89 skip
+90 skip
+91 skip
+92 skip
+93 skip
+94 skip
+95 skip
+96 skip
+97 skip
+98 skip
+99 skip
+100 skip
+101 skip
+102 skip
+103 skip
+104 skip
+105 skip
+106 skip
+107 skip
+108 skip
+109 skip
+110 skip
+111 skip
+112 skip
+113 skip
+114 skip
+115 skip
+116 skip
+117 skip
+118 skip
+119 skip
+120 skip
+121 skip
+122 skip
+123 skip
+124 skip
+125 skip
+126 skip
+127 skip
+128 skip
+129 skip
+130 skip
+131 skip
+132 skip
+133 skip
+134 skip
+135 skip
+136 skip
+137 skip
+138 skip
+139 skip
+140 skip
+141 skip
+142 skip
+143 skip
+144 skip
+145 skip
+146 skip
+147 skip
+148 skip
+149 skip
+150 skip
+151 skip
+152 skip
+153 skip
+154 skip
+155 skip
+156 skip
+157 skip
+158 skip
+159 skip
+160 skip
+161 skip
+162 skip
+163 skip
+164 skip
+165 skip
+166 skip
+167 dump
+168 skip
+169 skip
+170 skip
+171 skip
+172 skip
+173 skip
+174 skip
+175 skip
+176 skip
+177 skip
+178 skip
+179 skip
+180 skip
+181 skip
+182 skip
+183 skip
+184 skip
+185 skip
+186 skip
+187 skip
+188 skip
+189 skip
+190 skip
+191 skip
+192 skip
+193 skip
+194 skip
+195 skip
+196 skip
+197 skip
+198 skip
+199 skip
+200 skip
+201 skip
+202 skip
+203 skip
+204 skip
+205 skip
+206 skip
+207 skip
+208 skip
+209 skip
+210 skip
+211 skip
+212 skip
+213 skip
+214 skip
+215 skip
+216 skip
+217 skip
+218 skip
+219 skip
+220 skip
+221 skip
+222 skip
+223 skip
+224 skip
+225 skip
+226 skip
+227 skip
+228 skip
+229 skip
+230 skip
+231 skip
+232 skip
+233 skip
+234 skip
+235 skip
+236 skip
+237 skip
+238 skip
+239 skip
+240 skip
+241 skip
+242 skip
+243 skip
+244 skip
+245 skip
+246 skip
+247 skip
+248 skip
+249 skip
+250 skip
+251 skip
+252 skip
+253 skip
+254 skip
+255 skip
+256 skip
+257 skip
+258 skip
+259 skip
+260 skip
+261 skip
+262 skip
+262 dump
+263 skip
+264 skip
+265 skip

@@ -625,7 +625,10 @@ impl Picture {
             if !large {
                 small.push(DotRow {
                     place: row(seen.away.normalize().to_array(), 0.0),
-                    light: row([view.light_of(body); 3], 0.0),
+                    light: row(
+                        [view.light_of(body); 3],
+                        if body == BODY_SUN { 1.0 } else { 0.0 },
+                    ),
                 });
             }
             self.body_row(view, body, large)
