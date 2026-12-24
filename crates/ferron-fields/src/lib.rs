@@ -1,6 +1,8 @@
 //! Heat, sound, water waves and electromagnetism on grids, in 2D and 3D on the GPU.
 
+mod deep;
 mod error;
+mod fft;
 mod gauge;
 mod heat;
 pub mod known;
@@ -17,6 +19,7 @@ mod stepping;
 
 pub use ferron_core::{D2, D3, Dim};
 
+pub use deep::{Deep, DeepSettings, Hull};
 pub use error::FieldError;
 pub use gauge::Gate;
 pub use heat::{Heat, HeatEdge, HeatSettings, HeatTotals, Substance};

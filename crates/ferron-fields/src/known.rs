@@ -60,6 +60,13 @@ pub fn resonance(speed: f64, halves: &[u32], size: &[f64]) -> f64 {
     speed / 2.0 * libm::sqrt(square)
 }
 
+/// How fast low water waves turn, in radians for each unit of time (Airy, with Kelvin's surface
+/// tension). `tension` is by the density, and `wave` the radians for each length.
+pub fn water_wave(gravity: f64, tension: f64, depth: f64, wave: f64) -> f64 {
+    let square = (gravity + tension * wave * wave) * wave * libm::tanh(wave * depth);
+    libm::sqrt(square)
+}
+
 /// How deep the water is, and how fast it flows, after a dam at 0 has broken. The ground is flat.
 ///
 /// `at` is a place, positive behind the dam, and `time` how long ago it broke. The water was
