@@ -1,0 +1,710 @@
+
+// Lengths count in cells. Speeds are the ones outside, and `time.x` turns them into cells.
+
+struct Settings {
+    // Cells along each axis, and how many sources there are.
+    cells: vec4<u32>,
+    // The same with room for the faces at the high ends.
+    stored: vec4<u32>,
+    // The sides of the box, low x, high x, low y ...: what kind it is, whether its heat is held
+    // and what it is, and how much its wall holds the air back.
+    sides: array<vec4<f32>, 6>,
+    // Cells for a speed of 1, the time in a step, how much of the time is for each round of
+    // moving what is in the air, and the size of a cell.
+    time: vec4<f32>,
+    // What speeds up all of the air, and its viscosity in cells squared.
+    push: vec4<f32>,
+    // Which way hot air is pushed and how much, and how much heavier smoke makes it.
+    lift: vec4<f32>,
+    // How far smoke, heat, fuel and burnt air spread by themselves, in cells squared.
+    spread: vec4<f32>,
+    // Heat at which fuel burns, how much of it burns in a unit of time, and the air it needs.
+    fire: vec4<f32>,
+    // Heat and smoke from burning, how fast heat and smoke are lost.
+    burnt: vec4<f32>,
+    sources: array<Source, 8>,
+}
+
+struct Source {
+    // The centre and the radius.
+    place: vec4<f32>,
+    // Smoke, heat, fuel and burnt air for each unit of time.
+    gives: vec4<f32>,
+    push: vec4<f32>,
+}
+
+// How open a face is, and how fast what closes it moves.
+struct Gap {
+    open: f32,
+    speed: f32,
+}
+
+@group(0) @binding(0) var<uniform> smoke: Settings;
+// The speed through the low face of every cell along each axis.
+@group(0) @binding(1) var<storage, read_write> speeds: array<f32>;
+@group(0) @binding(2) var<storage, read_write> carry: array<f32>;
+@group(0) @binding(3) var<storage, read_write> result: array<f32>;
+@group(0) @binding(4) var<storage, read_write> limits: array<f32>;
+// Where the air in the middle of each cell was, or will be, from there.
+@group(0) @binding(5) var<storage, read_write> trail: array<f32>;
+@group(0) @binding(6) var<storage, read_write> gaps: array<Gap>;
+// Smoke, heat, fuel and burnt air in every cell.
+@group(0) @binding(7) var<storage, read_write> stuff: array<vec4<f32>>;
+@group(0) @binding(8) var<storage, read_write> moved: array<vec4<f32>>;
+// How much more air there should be after a step, as a part of what is there.
+@group(0) @binding(9) var<storage, read_write> growth: array<f32>;
+@group(0) @binding(10) var<storage, read_write> faces: array<f32>;
+@group(0) @binding(11) var<storage, read_write> task: array<f32>;
+@group(0) @binding(12) var<storage, read_write> pressure: array<f32>;
+@group(0) @binding(13) var<storage, read_write> held: array<f32>;
+
+const WRAP = 0u;
+const WALL = 1u;
+const OPEN = 2u;
+
+fn side_kind(side: u32) -> u32 {
+    return u32(smoke.sides[side].x);
+}
+
+fn wraps(axis: u32) -> bool {
+    return side_kind(2u * axis) == WRAP;
+}
+
+fn place_of(at: UVec) -> u32 {
+    var place = 0u;
+    var stride = 1u;
+    for (var axis = 0u; axis < DIM; axis++) {
+        place += at[axis] * stride;
+        stride *= smoke.stored[axis];
+    }
+    return place;
+}
+
+fn cell_of(at: UVec) -> u32 {
+    var place = 0u;
+    var stride = 1u;
+    for (var axis = 0u; axis < DIM; axis++) {
+        place += at[axis] * stride;
+        stride *= smoke.cells[axis];
+    }
+    return place;
+}
+
+fn outside(at: UVec) -> bool {
+    return any(at >= own_part(smoke.cells.xyz));
+}
+
+// The cell a few cells on, or the closest one if that is not in the box.
+fn along(at: UVec, axis: u32, by: i32) -> UVec {
+    let cells = i32(smoke.cells[axis]);
+    var to = at;
+    let place = i32(at[axis]) + by;
+    to[axis] = u32(select(clamp(place, 0, cells - 1), (place + cells) % cells, wraps(axis)));
+    return to;
+}
+
+// The face a few cells on.
+fn face_along(at: UVec, axis: u32, by: i32) -> UVec {
+    let faces = i32(smoke.stored[axis]);
+    var to = at;
+    let place = i32(at[axis]) + by;
+    to[axis] = u32(select(clamp(place, 0, faces - 1), (place + faces) % faces, wraps(axis)));
+    return to;
+}
+
+// Is there a face along `axis` at this place?
+fn no_face(at: UVec, axis: u32) -> bool {
+    for (var other = 0u; other < DIM; other++) {
+        let most = select(smoke.cells[other], smoke.stored[other], other == axis);
+        if at[other] >= most {
+            return true;
+        }
+    }
+    return false;
+}
+
+// A place between faces along `axis`: the closest one below, and how far it is above that.
+struct Between {
+    low: IVec,
+    part: Vec,
+}
+
+fn between(place: Vec, axis: u32) -> Between {
+    var shifted = place - Vec(0.5);
+    shifted[axis] += 0.5;
+    let low = floor(shifted);
+    return Between(IVec(low), shifted - low);
+}
+
+fn face_near(low: IVec, corner: u32, axis: u32) -> u32 {
+    var at: UVec;
+    for (var other = 0u; other < DIM; other++) {
+        let cells = i32(smoke.cells[other]);
+        let place = low[other] + i32((corner >> other) & 1u);
+        let most = select(cells - 1, cells, other == axis);
+        at[other] = u32(select(clamp(place, 0, most), ((place % cells) + cells) % cells, wraps(other)));
+    }
+    return place_of(at) * DIM + axis;
+}
+
+fn share(part: Vec, corner: u32) -> f32 {
+    var all = 1.0;
+    for (var other = 0u; other < DIM; other++) {
+        all *= select(1.0 - part[other], part[other], ((corner >> other) & 1u) == 1u);
+    }
+    return all;
+}
+
+fn speeds_at(place: Vec, axis: u32) -> f32 {
+    let here = between(place, axis);
+    var sum = 0.0;
+    for (var corner = 0u; corner < (1u << DIM); corner++) {
+        sum += share(here.part, corner) * speeds[face_near(here.low, corner, axis)];
+    }
+    return sum;
+}
+
+fn carry_at(place: Vec) -> Vec {
+    var out: Vec;
+    for (var axis = 0u; axis < DIM; axis++) {
+        let here = between(place, axis);
+        var sum = 0.0;
+        for (var corner = 0u; corner < (1u << DIM); corner++) {
+            sum += share(here.part, corner) * carry[face_near(here.low, corner, axis)];
+        }
+        out[axis] = sum;
+    }
+    return out;
+}
+
+// Follow the air for one step, forwards or backwards (Ralston, third order).
+fn follow(at: UVec, time: f32) {
+    let here = Vec(at) + 0.5;
+    let a = carry_at(here) * time;
+    let b = carry_at(here + 0.5 * a) * time;
+    let c = carry_at(here + 0.75 * b) * time;
+    var there = here + (2.0 * a + 3.0 * b + 4.0 * c) / 9.0;
+    for (var axis = 0u; axis < DIM; axis++) {
+        if !wraps(axis) {
+            there[axis] = clamp(there[axis], 0.0, f32(smoke.cells[axis]));
+        }
+        trail[cell_of(at) * DIM + axis] = there[axis] - here[axis];
+    }
+}
+
+@compute @workgroup_size(GX, GY, GZ)
+fn follow_back(@builtin(global_invocation_id) id: vec3<u32>) {
+    let at = own_part(id);
+    if !outside(at) {
+        follow(at, -smoke.time.x);
+    }
+}
+
+@compute @workgroup_size(GX, GY, GZ)
+fn follow_on(@builtin(global_invocation_id) id: vec3<u32>) {
+    let at = own_part(id);
+    if !outside(at) {
+        follow(at, smoke.time.x);
+    }
+}
+
+fn trail_at(at: UVec) -> Vec {
+    let place = cell_of(at) * DIM;
+    var out: Vec;
+    for (var axis = 0u; axis < DIM; axis++) {
+        out[axis] = trail[place + axis];
+    }
+    return out;
+}
+
+// The cells on both sides of a face. At a side of the box they are the same.
+fn cells_beside(at: UVec, axis: u32) -> array<UVec, 2> {
+    var low = at;
+    var high = at;
+    let cells = smoke.cells[axis];
+    if wraps(axis) {
+        low[axis] = (at[axis] + cells - 1u) % cells;
+    } else {
+        low[axis] = max(at[axis], 1u) - 1u;
+        high[axis] = min(at[axis], cells - 1u);
+    }
+    return array(low, high);
+}
+
+// Where the air at a face came from, and how the way there differs between its sides.
+struct Origin {
+    place: Vec,
+    stretch: Vec,
+}
+
+fn origin_of(at: UVec, axis: u32) -> Origin {
+    let beside = cells_beside(at, axis);
+    let low = trail_at(beside[0]);
+    let high = trail_at(beside[1]);
+    var here = Vec(at) + 0.5;
+    here[axis] -= 0.5;
+    var out: Origin;
+    out.place = here + 0.5 * (low + high);
+    out.stretch = high - low;
+    out.stretch[axis] += 1.0;
+    return out;
+}
+
+// Take the speed from where the air was.
+@compute @workgroup_size(GX, GY, GZ)
+fn pull(@builtin(global_invocation_id) id: vec3<u32>) {
+    let at = own_part(id);
+    for (var axis = 0u; axis < DIM; axis++) {
+        if !no_face(at, axis) {
+            result[place_of(at) * DIM + axis] = speeds_at(origin_of(at, axis).place, axis);
+        }
+    }
+}
+
+// The same, but no more or less than the speeds around there in `limits`.
+@compute @workgroup_size(GX, GY, GZ)
+fn pull_limited(@builtin(global_invocation_id) id: vec3<u32>) {
+    let at = own_part(id);
+    for (var axis = 0u; axis < DIM; axis++) {
+        if no_face(at, axis) {
+            continue;
+        }
+        let origin = origin_of(at, axis).place;
+        let here = between(origin, axis);
+        var least = 1e30;
+        var most = -1e30;
+        for (var corner = 0u; corner < (1u << DIM); corner++) {
+            let near = limits[face_near(here.low, corner, axis)];
+            least = min(least, near);
+            most = max(most, near);
+        }
+        result[place_of(at) * DIM + axis] = clamp(speeds_at(origin, axis), least, most);
+    }
+}
+
+// Take the speed along the line that the edge from cell to cell was then. The air that goes
+// around in a loop stays the same, wherever the loop is carried (Kelvin).
+fn along_line(at: UVec, axis: u32) -> f32 {
+    let origin = origin_of(at, axis);
+    var sum = 0.0;
+    for (var other = 0u; other < DIM; other++) {
+        sum += speeds_at(origin.place, other) * origin.stretch[other];
+    }
+    return sum;
+}
+
+@compute @workgroup_size(GX, GY, GZ)
+fn pull_lines(@builtin(global_invocation_id) id: vec3<u32>) {
+    let at = own_part(id);
+    for (var axis = 0u; axis < DIM; axis++) {
+        if !no_face(at, axis) {
+            result[place_of(at) * DIM + axis] = along_line(at, axis);
+        }
+    }
+}
+
+// The same, but no more or less than `limits` has at the faces around.
+@compute @workgroup_size(GX, GY, GZ)
+fn pull_lines_limited(@builtin(global_invocation_id) id: vec3<u32>) {
+    let at = own_part(id);
+    for (var axis = 0u; axis < DIM; axis++) {
+        if no_face(at, axis) {
+            continue;
+        }
+        let place = place_of(at) * DIM + axis;
+        var least = limits[place];
+        var most = least;
+        for (var other = 0u; other < DIM; other++) {
+            for (var end = 0u; end < 2u; end++) {
+                let by = 2 * i32(end) - 1;
+                var near = face_along(at, other, by);
+                if other != axis {
+                    near = along(at, other, by);
+                }
+                let value = limits[place_of(near) * DIM + axis];
+                least = min(least, value);
+                most = max(most, value);
+            }
+        }
+        result[place] = clamp(along_line(at, axis), least, most);
+    }
+}
+
+// `carry` went there and back. Take away half of what that changed.
+@compute @workgroup_size(GX, GY, GZ)
+fn mend(@builtin(global_invocation_id) id: vec3<u32>) {
+    let at = own_part(id);
+    for (var axis = 0u; axis < DIM; axis++) {
+        if !no_face(at, axis) {
+            let place = place_of(at) * DIM + axis;
+            carry[place] = 1.5 * speeds[place] - 0.5 * carry[place];
+        }
+    }
+}
+
+// Go on from the other side of `speeds`: `result` is what the pressure was taken from.
+@compute @workgroup_size(GX, GY, GZ)
+fn reflect_back(@builtin(global_invocation_id) id: vec3<u32>) {
+    let at = own_part(id);
+    for (var axis = 0u; axis < DIM; axis++) {
+        if !no_face(at, axis) {
+            let place = place_of(at) * DIM + axis;
+            result[place] = 2.0 * speeds[place] - result[place];
+        }
+    }
+}
+
+// The heat of the air around a face.
+fn heat_at(beside: array<UVec, 2>) -> f32 {
+    return 0.5 * (stuff[cell_of(beside[0])].y + stuff[cell_of(beside[1])].y);
+}
+
+// Pushes and viscosity.
+@compute @workgroup_size(GX, GY, GZ)
+fn drive(@builtin(global_invocation_id) id: vec3<u32>) {
+    let at = own_part(id);
+    for (var axis = 0u; axis < DIM; axis++) {
+        if no_face(at, axis) {
+            continue;
+        }
+        let place = place_of(at) * DIM + axis;
+        let gap = gaps[place];
+        if gap.open <= 0.0 {
+            result[place] = gap.speed;
+            continue;
+        }
+        let beside = cells_beside(at, axis);
+        let own = speeds[place];
+        let inside = stuff[cell_of(beside[0])] + stuff[cell_of(beside[1])];
+        var push = smoke.push[axis] + smoke.lift[axis] * 0.5 * (inside.y - smoke.lift.w * inside.x);
+        var here = Vec(at) + 0.5;
+        here[axis] -= 0.5;
+        for (var i = 0u; i < smoke.cells.w; i++) {
+            let source = smoke.sources[i];
+            push += source.push[axis] * near_source(source, here);
+        }
+        var slower = 0.0;
+        if smoke.push.w > 0.0 {
+            for (var other = 0u; other < DIM; other++) {
+                for (var end = 0u; end < 2u; end++) {
+                    let by = 2 * i32(end) - 1;
+                    let beyond = select(
+                        at[other] == end * (smoke.stored[other] - 1u),
+                        at[other] == end * (smoke.cells[other] - 1u),
+                        other != axis,
+                    );
+                    if beyond && !wraps(other) {
+                        // Air sticks to a wall, which is half a cell away.
+                        if other != axis && side_kind(2u * other + end) == WALL {
+                            slower += 2.0 * smoke.sides[2u * other + end].w * own;
+                        }
+                        continue;
+                    }
+                    slower += own - speeds[place_of(face_along(at, other, by)) * DIM + axis];
+                }
+            }
+        }
+        result[place] = own + smoke.time.y * push - smoke.push.w * slower;
+    }
+}
+
+// How much a place gets from a source: all in the inner half, and less and less around it.
+fn near_source(source: Source, place: Vec) -> f32 {
+    var square = 0.0;
+    for (var axis = 0u; axis < DIM; axis++) {
+        let away = place[axis] - source.place[axis];
+        square += away * away;
+    }
+    return 1.0 - smoothstep(0.5, 1.0, sqrt(square) / source.place.w);
+}
+
+// How open the faces are for the pressure. In hot, thin air the same pressure does more.
+@compute @workgroup_size(GX, GY, GZ)
+fn weigh(@builtin(global_invocation_id) id: vec3<u32>) {
+    let at = own_part(id);
+    for (var axis = 0u; axis < DIM; axis++) {
+        if !no_face(at, axis) {
+            let place = place_of(at) * DIM + axis;
+            faces[place] = gaps[place].open * ease(at, axis);
+        }
+    }
+}
+
+// How much a difference in pressure changes the speed at a face.
+fn ease(at: UVec, axis: u32) -> f32 {
+    var out = 1.0;
+    if THIN {
+        out += max(heat_at(cells_beside(at, axis)), -0.9);
+    }
+    // The pressure is 0 at an open side, half a cell away.
+    if !wraps(axis) && (at[axis] == 0u || at[axis] == smoke.cells[axis]) {
+        out *= 2.0;
+    }
+    return out;
+}
+
+fn flow_through(at: UVec, axis: u32) -> f32 {
+    let place = place_of(at) * DIM + axis;
+    let gap = gaps[place];
+    return gap.open * speeds[place] + (1.0 - gap.open) * gap.speed;
+}
+
+// How much more air should leave each cell than does.
+@compute @workgroup_size(GX, GY, GZ)
+fn set_task(@builtin(global_invocation_id) id: vec3<u32>) {
+    let at = own_part(id);
+    if outside(at) {
+        return;
+    }
+    var sum = 0.0;
+    if THIN {
+        sum = growth[cell_of(at)] / smoke.time.x;
+    }
+    for (var axis = 0u; axis < DIM; axis++) {
+        sum += flow_through(at, axis) - flow_through(face_along(at, axis, 1), axis);
+    }
+    task[place_of(at)] = sum;
+}
+
+// Let the pressure change the speeds.
+@compute @workgroup_size(GX, GY, GZ)
+fn press(@builtin(global_invocation_id) id: vec3<u32>) {
+    let at = own_part(id);
+    for (var axis = 0u; axis < DIM; axis++) {
+        if no_face(at, axis) {
+            continue;
+        }
+        let place = place_of(at) * DIM + axis;
+        if gaps[place].open <= 0.0 {
+            speeds[place] = gaps[place].speed;
+            continue;
+        }
+        // The place past the high end is always 0, and past the low end is the same.
+        var low = at;
+        low[axis] = select(at[axis], smoke.stored[axis], at[axis] == 0u) - 1u;
+        speeds[place] -= ease(at, axis) * (pressure[place_of(at)] - pressure[place_of(low)]);
+    }
+}
+
+// Half of what the pressure of the last step does.
+@compute @workgroup_size(GX, GY, GZ)
+fn press_half(@builtin(global_invocation_id) id: vec3<u32>) {
+    let at = own_part(id);
+    for (var axis = 0u; axis < DIM; axis++) {
+        let place = place_of(at) * DIM + axis;
+        if no_face(at, axis) || gaps[place].open <= 0.0 {
+            continue;
+        }
+        var low = at;
+        low[axis] = select(at[axis], smoke.stored[axis], at[axis] == 0u) - 1u;
+        speeds[place] -=
+            0.5 * ease(at, axis) * (pressure[place_of(at)] - pressure[place_of(low)]);
+    }
+}
+
+// Keep that half apart. The other one is a good start for what is still needed.
+@compute @workgroup_size(GX, GY, GZ)
+fn hold_half(@builtin(global_invocation_id) id: vec3<u32>) {
+    let at = own_part(id);
+    if !outside(at) {
+        let half = 0.5 * pressure[place_of(at)];
+        pressure[place_of(at)] = half;
+        held[place_of(at)] = half;
+    }
+}
+
+@compute @workgroup_size(GX, GY, GZ)
+fn add_held(@builtin(global_invocation_id) id: vec3<u32>) {
+    let at = own_part(id);
+    if !outside(at) {
+        pressure[place_of(at)] += held[place_of(at)];
+    }
+}
+
+// What a side of the box or something solid does not let through.
+fn way_through(at: UVec, axis: u32) -> f32 {
+    return gaps[place_of(at) * DIM + axis].open;
+}
+
+// What is in the air when it leaves a cell, a little nearer to the next one if everything
+// changes evenly (Koren 1993). This never makes new highs or lows.
+fn leaving(before: vec4<f32>, own: vec4<f32>, after: vec4<f32>) -> vec4<f32> {
+    let a = own - before;
+    let b = after - own;
+    let slope = min(min(2.0 * abs(a), 2.0 * abs(b)), abs(a + 2.0 * b) / 3.0);
+    return own + 0.5 * slope * sign(a) * step(vec4(0.0), a * b);
+}
+
+fn stuff_at(second: bool, at: UVec) -> vec4<f32> {
+    if second {
+        return moved[cell_of(at)];
+    }
+    return stuff[cell_of(at)];
+}
+
+// How much comes into a cell in a round, from all of its faces.
+fn incoming(second: bool, at: UVec) -> vec4<f32> {
+    let own = stuff_at(second, at);
+    // More than this can't leave through one face.
+    let most = 0.5 / f32(DIM);
+    var sum = vec4(0.0);
+    for (var axis = 0u; axis < DIM; axis++) {
+        for (var end = 0u; end < 2u; end++) {
+            let by = 2 * i32(end) - 1;
+            let side = 2u * axis + end;
+            let ends = at[axis] == end * (smoke.cells[axis] - 1u) && !wraps(axis);
+            let face = select(at, face_along(at, axis, 1), end == 1u);
+            let speed = flow_through(face, axis) * f32(by) * smoke.time.x * smoke.time.z;
+            let out = clamp(speed, -most, most);
+            let open = way_through(face, axis);
+            if ends {
+                if side_kind(side) == OPEN {
+                    // Air outside is clean and has no extra heat.
+                    sum -= max(out, 0.0) * own;
+                } else if smoke.sides[side].y > 0.0 {
+                    sum.y += 2.0 * smoke.spread.y * smoke.time.z * (smoke.sides[side].z - own.y);
+                }
+                continue;
+            }
+            let next = stuff_at(second, along(at, axis, by));
+            if out > 0.0 {
+                let back = way_through(select(at, face_along(at, axis, 1), end == 0u), axis);
+                let before = select(own, stuff_at(second, along(at, axis, -by)), back > 0.0);
+                sum -= out * leaving(before, own, next);
+            } else if out < 0.0 {
+                let behind = along(at, axis, 2 * by);
+                let far = face_along(at, axis, select(-1, 2, end == 1u));
+                let there = way_through(far, axis) > 0.0 && any(behind != along(at, axis, by));
+                let before = select(next, stuff_at(second, behind), there);
+                sum -= out * leaving(before, next, own);
+            }
+            sum += open * smoke.spread * smoke.time.z * (next - own);
+        }
+    }
+    return sum;
+}
+
+// Move what is in the air. Two halves of the way with the mean of both is right to the second
+// order in time (Shu and Osher 1988).
+@compute @workgroup_size(GX, GY, GZ)
+fn move_once(@builtin(global_invocation_id) id: vec3<u32>) {
+    let at = own_part(id);
+    if !outside(at) {
+        moved[cell_of(at)] = stuff[cell_of(at)] + incoming(false, at);
+    }
+}
+
+@compute @workgroup_size(GX, GY, GZ)
+fn move_again(@builtin(global_invocation_id) id: vec3<u32>) {
+    let at = own_part(id);
+    if !outside(at) {
+        let cell = cell_of(at);
+        stuff[cell] = 0.5 * (stuff[cell] + moved[cell] + incoming(true, at));
+    }
+}
+
+// The simple way to move what is in the air: take it from where the air was.
+@compute @workgroup_size(GX, GY, GZ)
+fn move_simply(@builtin(global_invocation_id) id: vec3<u32>) {
+    let at = own_part(id);
+    if outside(at) {
+        return;
+    }
+    let place = Vec(at) + trail_at(at);
+    let low = floor(place);
+    let part = place - low;
+    var sum = vec4(0.0);
+    for (var corner = 0u; corner < (1u << DIM); corner++) {
+        var near: UVec;
+        for (var axis = 0u; axis < DIM; axis++) {
+            let cells = i32(smoke.cells[axis]);
+            let to = i32(low[axis]) + i32((corner >> axis) & 1u);
+            near[axis] = u32(select(clamp(to, 0, cells - 1), ((to % cells) + cells) % cells, wraps(axis)));
+        }
+        sum += share(part, corner) * stuff[cell_of(near)];
+    }
+    moved[cell_of(at)] = sum;
+}
+
+// Sources, fire, and what is lost.
+@compute @workgroup_size(GX, GY, GZ)
+fn change_stuff(@builtin(global_invocation_id) id: vec3<u32>) {
+    let at = own_part(id);
+    if outside(at) {
+        return;
+    }
+    let cell = cell_of(at);
+    var own = stuff[cell];
+    let before = own.y;
+    var added = vec4(0.0);
+    for (var i = 0u; i < smoke.cells.w; i++) {
+        let source = smoke.sources[i];
+        added += source.gives * near_source(source, Vec(at) + 0.5);
+    }
+    own += added * smoke.time.y;
+    if smoke.fire.y > 0.0 {
+        // Fuel burns where it is hot enough, as long as there is air that hasn't burnt.
+        let air = max(1.0 - own.z - own.w, 0.0);
+        let hot = smoothstep(0.8, 1.2, own.y / smoke.fire.x);
+        let part = 1.0 - exp(-smoke.fire.y * smoke.time.y * hot);
+        let burns = part * min(max(own.z, 0.0), air / smoke.fire.z);
+        own += burns * vec4(smoke.burnt.y, smoke.burnt.x, -1.0, 1.0 + smoke.fire.z);
+    }
+    // Hot smoke glows, and that takes heat away: as much as the fourth power of the temperature.
+    let warm = 1.0 + max(own.y, 0.0);
+    let lost = smoke.burnt.z * smoke.time.y * (warm * warm * warm * warm - 1.0);
+    own.y = select(own.y, max(own.y - lost, 0.0), own.y > 0.0);
+    own.x *= exp(-smoke.burnt.w * smoke.time.y);
+    stuff[cell] = own;
+    growth[cell] = (own.y - before) / (1.0 + max(own.y, -0.9));
+}
+
+// Speeds in the middle of the cells, and the pressure, for looking at them.
+@compute @workgroup_size(GX, GY, GZ)
+fn look(@builtin(global_invocation_id) id: vec3<u32>) {
+    let at = own_part(id);
+    if outside(at) {
+        return;
+    }
+    let place = cell_of(at) * (DIM + 1u);
+    for (var axis = 0u; axis < DIM; axis++) {
+        let low = speeds[place_of(at) * DIM + axis];
+        let high = speeds[place_of(face_along(at, axis, 1)) * DIM + axis];
+        result[place + axis] = 0.5 * (low + high);
+    }
+    // From the change of speed in a step to a pressure for a density of 1.
+    result[place + DIM] = pressure[place_of(at)] * smoke.time.w / smoke.time.y;
+}
+
+@compute @workgroup_size(GX, GY, GZ)
+fn keep_moved(@builtin(global_invocation_id) id: vec3<u32>) {
+    let at = own_part(id);
+    if !outside(at) {
+        stuff[cell_of(at)] = moved[cell_of(at)];
+    }
+}
+
+@compute @workgroup_size(GX, GY, GZ)
+fn copy(@builtin(global_invocation_id) id: vec3<u32>) {
+    let at = own_part(id);
+    for (var axis = 0u; axis < DIM; axis++) {
+        if !no_face(at, axis) {
+            let place = place_of(at) * DIM + axis;
+            result[place] = speeds[place];
+        }
+    }
+}
+
+// The speeds in the middle of the next step, if they go on changing as they did in the last one,
+// which `carry` has the start of.
+@compute @workgroup_size(GX, GY, GZ)
+fn look_ahead(@builtin(global_invocation_id) id: vec3<u32>) {
+    let at = own_part(id);
+    for (var axis = 0u; axis < DIM; axis++) {
+        if !no_face(at, axis) {
+            let place = place_of(at) * DIM + axis;
+            result[place] = 1.5 * speeds[place] - 0.5 * carry[place];
+            carry[place] = speeds[place];
+        }
+    }
+}
