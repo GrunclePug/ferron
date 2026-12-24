@@ -2,8 +2,9 @@
 //!
 //! `cargo run --release -p ferron-photons --example picture -- wine 1600 900 500 wine.png`
 //!
-//! The numbers are the size of the picture and the passes. `plain` at the end uses paths from the
-//! eye only, and `software` runs on the processor.
+//! The numbers are the size of the picture and the passes. After the name of the file, a number sets
+//! how many paths start at the lamps in each pass, `plain` uses paths from the eye only, and
+//! `software` runs on the processor.
 
 use std::path::Path;
 
@@ -31,7 +32,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let gpu = GpuContext::new_headless(has("software"))?;
     let preset = id.build();
-    let mut tracer = Tracer::new(&gpu, width, height, 1 << 18)?;
+    let mut tracer = Tracer::new(&gpu, width, height, number(5, 1 << 18))?;
     tracer.set_scene(&preset.scene)?;
     tracer.set_eye(preset.eye());
     tracer.set_settings(TraceSettings {
@@ -44,10 +45,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         radius: preset.radius,
         seed: 0,
     });
-    let mut pacer = Pacer::new(&gpu, 10.0);
-    let mut total = 0.0;
+    let mut pacer = Pacer::new(&gpu, 6.0);
+    let mut fastest = f64::INFINITY;
     for _ in 0..passes {
-        total += pacer.pass(&gpu, &mut tracer)?;
+        fastest = pacer.pass(&gpu, &mut tracer)?.min(fastest);
     }
 
     let format = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -83,8 +84,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let pixels = ferron_gpu::read_rgba8_texture(&gpu, &texture, width, height)?;
     ferron_view::image::write_rgba8_png(Path::new(path), width, height, &pixels)?;
     println!(
-        "{name}: {passes} passes with {:.1} ms each, the longest piece {:.1} ms, in {path}",
-        total / f64::from(passes),
+        "{name}: {passes} passes, the fastest {fastest:.1} ms, the longest piece {:.1} ms, in {path}",
         pacer.longest()
     );
     Ok(())

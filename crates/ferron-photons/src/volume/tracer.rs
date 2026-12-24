@@ -1095,11 +1095,14 @@ fn prepare_thing(thing: &super::scene::Thing, shapes: &mut Vec<[f32; 4]>) -> Pre
             (2, [0.0; 4])
         }
         Shape::Water { half, waves } => {
-            let steepest: f32 = waves
+            let bending: f32 = waves
                 .iter()
-                .map(|wave| wave.height * libm::hypotf(wave.number[0], wave.number[1]))
+                .map(|wave| {
+                    let [x, z] = wave.number;
+                    wave.height * (x * x + z * z)
+                })
                 .sum();
-            shapes.push([steepest, 0.0, 0.0, 0.0]);
+            shapes.push([bending, 0.0, 0.0, 0.0]);
             shapes.extend(
                 waves
                     .iter()

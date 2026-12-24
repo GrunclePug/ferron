@@ -172,6 +172,7 @@ fn light_paths(@builtin(global_invocation_id) id: vec3<u32>) {
         keys[first_slot + i] = unused + (first_slot + i) / 64u;
     }
     random_key = vec2(settings.seed, path ^ 0x80000000u);
+    random_group = 0x80000000u ^ (path / 64u);
     random_count = 0u;
 
     // Choose a lamp by its power, then a place on it and a direction.
@@ -256,8 +257,11 @@ fn light_paths(@builtin(global_invocation_id) id: vec3<u32>) {
         }
         let reach = min(hit.at, 2.0 * settings.farthest);
         if medium.scatter > 0.0 {
-            if settings.aim_eye > 0.0 {
-                show_fog(walk, medium, reach);
+            let weight = weight_in_fog(medium, reach, step);
+            if settings.aim_eye > 0.0 && weight > 0.0 {
+                var brighter = walk;
+                brighter.light *= weight;
+                show_fog(brighter, medium, reach);
             }
             let stop = -log(1.0 - random().x) / medium.scatter;
             if stop < reach {

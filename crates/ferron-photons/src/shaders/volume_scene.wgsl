@@ -281,7 +281,8 @@ fn cross_block(half: vec3<f32>, start: vec3<f32>, along: vec3<f32>, inside: bool
 
 // `size` is half the size of the water at rest and the height of all crests together. The row
 // before the waves holds the steepest slope.
-fn cross_water(size: vec4<f32>, first: u32, count: u32, start: vec3<f32>, along: vec3<f32>, inside: bool) -> Crossing {
+// A crossing beyond the limit doesn't matter.
+fn cross_water(size: vec4<f32>, first: u32, count: u32, start: vec3<f32>, along: vec3<f32>, inside: bool, limit: f32) -> Crossing {
     let half = vec3(size.x, size.y + 0.5 * size.w, size.z);
     let raised = start - vec3(0.0, 0.5 * size.w, 0.0);
     let holds = all(abs(raised) < half * 1.000001);
@@ -298,39 +299,37 @@ fn cross_water(size: vec4<f32>, first: u32, count: u32, start: vec3<f32>, along:
     if !inside && !holds && begin.normal.y != 1.0 && place.y - size.y - swell(first, count, place.xz).x < 0.0 {
         return begin;
     }
-    let steepest = tables[first - 1u].x;
-    let speed = abs(along.y) + steepest * length(along.xz);
+    // How far the ray can go without missing a crossing: its gap to the water and how fast that
+    // shrinks are known here, and how fast the rate can change is limited.
     let wanted = select(1.0, -1.0, inside);
-    let shortest = 1e-3 * max(size.x, size.z);
+    let bending = max(tables[first - 1u].x * dot(along.xz, along.xz), 1e-6);
+    let close = 1e-5 * size.x;
     var at = begin.at;
-    var before = at;
     var clear = false;
-    for (var i = 0u; i < 200u && work_left > 0; i++) {
+    for (var i = 0u; i < 64u && work_left > 0; i++) {
         work_left--;
         place = start + at * along;
-        let gap = wanted * (place.y - size.y - swell(first, count, place.xz).x);
-        if gap < 0.0 && clear {
-            var low = before;
-            var high = at;
-            for (var j = 0u; j < 14u; j++) {
-                let middle = 0.5 * (low + high);
-                place = start + middle * along;
-                if wanted * (place.y - size.y - swell(first, count, place.xz).x) < 0.0 {
-                    high = middle;
-                } else {
-                    low = middle;
-                }
-            }
-            at = 0.5 * (low + high);
+        let water = swell(first, count, place.xz);
+        let gap = wanted * (place.y - size.y - water.x);
+        let rate = wanted * (along.y - dot(water.yz, along.xz));
+        if gap < close && clear && rate < 0.0 {
+            at -= gap / rate;
             let slope = swell(first, count, (start + at * along).xz).yz;
             return Crossing(at, normalize(vec3(-slope.x, 1.0, -slope.y)));
         }
-        if at >= end_at {
+        clear |= gap >= close;
+        if gap < close && rate < 0.0 {
+            // Rounding put the start of a ray to the wrong side.
+            at += 0.01 * size.x;
+            continue;
+        }
+        let most = max(gap, 0.0);
+        // The first way is more precise for a ray that gets closer.
+        let root = sqrt(rate * rate + 2.0 * bending * most);
+        at += close + select((rate + root) / bending, 2.0 * most / (root - rate), rate < 0.0);
+        if at >= min(end_at, limit) {
             break;
         }
-        clear |= gap > 0.0;
-        before = at;
-        at = min(at + max(gap / speed, shortest), end_at);
     }
     if inside {
         return Crossing(end_at, end.normal);
@@ -350,7 +349,7 @@ fn tile(direction: vec3<f32>, rows: f32) -> vec3<f32> {
 }
 
 // Where a ray in the space of a thing crosses it.
-fn cross_shape(index: u32, start: vec3<f32>, along: vec3<f32>, inside: bool) -> Crossing {
+fn cross_shape(index: u32, start: vec3<f32>, along: vec3<f32>, inside: bool, limit: f32) -> Crossing {
     let size = scene.things[index].size;
     let first = scene.things[index].first;
     let count = scene.things[index].count;
@@ -365,7 +364,7 @@ fn cross_shape(index: u32, start: vec3<f32>, along: vec3<f32>, inside: bool) -> 
             return cross_turned(first, count, start, along, inside);
         }
         case WATER: {
-            return cross_water(size, first, count, start, along, inside);
+            return cross_water(size, first, count, start, along, inside, limit);
         }
         case TILED: {
             var hit = cross_ball(size.x, start, along, inside);
@@ -400,7 +399,9 @@ struct Hit {
 fn nearest(start: vec3<f32>, along: vec3<f32>, limit: f32, solids: u32, last: u32) -> Hit {
     var best = Hit(limit, NOTHING, vec3(0.0));
     work_left--;
-    for (var i = 0u; i < settings.things; i++) {
+    // Clear things come first in the list and take longest, so look at them last.
+    for (var left = settings.things; left > 0u; left--) {
+        let i = left - 1u;
         let offset = start - scene.things[i].place;
         let reach = scene.things[i].reach;
         let shape = scene.things[i].shape;
@@ -433,9 +434,11 @@ fn nearest(start: vec3<f32>, along: vec3<f32>, limit: f32, solids: u32, last: u3
             turned_back(turn, offset + skipped * along),
             turned_back(turn, along),
             inside,
+            best.at - skipped,
         );
         let at = hit.at + skipped;
-        if at < best.at {
+        // Where two surfaces are at the same place, the first in the list counts.
+        if at < best.at || (at == best.at && best.thing != NOTHING) {
             best = Hit(at, i, hit.normal);
         }
     }
