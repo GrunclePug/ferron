@@ -92,7 +92,7 @@ fn water_in_a_tilted_bucket_keeps_its_room() {
     };
     let within = |at: Vec3, gap: f32| {
         let at = turn.inverse() * (at - middle);
-        at.x.hypot(at.z) < 0.18 - gap && at.y > gap - 0.18
+        libm::hypotf(at.x, at.z) < 0.18 - gap && at.y > gap - 0.18
     };
     let lump = piece::<D3>([0.0; 3], [0.6, 0.32, 0.6], cell);
     let start = filled(&lump, |at| within(at, 0.01));
@@ -107,7 +107,7 @@ fn water_in_a_tilted_bucket_keeps_its_room() {
         .collect();
     heights.sort_by(f32::total_cmp);
     let volume: f32 = start.volumes.iter().sum();
-    heights.truncate((volume / fine.spacing.powi(3)) as usize);
+    heights.truncate((volume / (fine.spacing * fine.spacing * fine.spacing)) as usize);
     let still = f64::from(heights.iter().sum::<f32>()) / heights.len() as f64;
     let lowest = f64::from(heights[0]);
 
