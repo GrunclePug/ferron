@@ -178,7 +178,7 @@ fn rest(gpu: &GpuContext) {
     println!("| Pressure | Sunk (particles) | Speed at rest (m/s) | Step (ms) |");
     println!("| --- | --- | --- | --- |");
     for tolerance in [1e-3, 1e-4, 1e-5] {
-        let most = 100;
+        let most = 30;
         stand(gpu, Pressure::DivergenceFree { tolerance, most });
     }
     for rounds in [3, 10, 30] {

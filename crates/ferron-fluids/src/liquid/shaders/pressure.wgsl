@@ -86,8 +86,10 @@ fn growth_in_step(i: u32) -> vec2<f32> {
     let c = -solve(matrix, change[2]);
     // The determinant of one plus this, minus one. Particles that shake have large squares, too, and
     // making up for all of them would shake them more.
-    let squares = a.x * b.y - a.y * b.x + b.y * c.z - b.z * c.y + a.x * c.z - a.z * c.x
-        + dot(a, cross(b, c));
+    let ab = fma(a.x, b.y, -a.y * b.x);
+    let bc = fma(b.y, c.z, -b.z * c.y);
+    let ac = fma(a.x, c.z, -a.z * c.x);
+    let squares = ab + bc + ac + dot(a, cross(b, c));
     let larger = a.x + b.y + c.z + clamp(squares, -0.02, 0.02);
     return vec2(mix(plain, -larger, inside), gap);
 }

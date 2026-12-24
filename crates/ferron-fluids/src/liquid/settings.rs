@@ -71,7 +71,8 @@ pub enum Pressure {
         /// when it is let go, and 10 when it is calm. It also works with fewer, but is softer then:
         /// it bounces a little before it comes to rest.
         ///
-        /// Rounds that turn out not to be needed cost little, but not nothing.
+        /// Rounds that turn out not to be needed cost little each, but with few particles they add
+        /// up. A lower limit is fine for splashes, while eddies need every round of the shifts.
         most: u32,
     },
     /// Implicit Position-Based Fluids (Diaz et al. 2025): move every particle to where the

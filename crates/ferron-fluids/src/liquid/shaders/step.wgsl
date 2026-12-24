@@ -129,7 +129,7 @@ fn fit(@builtin(global_invocation_id) id: vec3<u32>) {
         }
     }
     var pull = 0.0;
-    var stress: array<vec3<f32>, 3>;
+    var stress: Stress;
     if own != PARKED && liquid.skin > 0.0 {
         let tension = liquid.kinds[own].tension;
         var solid: Vec;
@@ -145,18 +145,19 @@ fn fit(@builtin(global_invocation_id) id: vec3<u32>) {
         }
         full += close;
         pull = liquid.clasp * tension * max(liquid.whole - full, 0.0);
-        along(wide(gradient + solid * tension, 0.0).xyz * liquid.skin, 1.0, &stress);
+        stress = along(wide(gradient + solid * tension, 0.0).xyz * liquid.skin, 1.0, stress);
         if close > 1e-6 {
-            along(wide(solid, 0.0).xyz * liquid.skin * tension, -stick / close, &stress);
+            let dry = wide(solid, 0.0).xyz * liquid.skin * tension;
+            stress = along(dry, -stick / close, stress);
         }
     }
-    around[i].surface = vec4(stress[0].y, stress[0].z, stress[1].z, pull);
+    around[i].surface = vec4(stress.rest, pull);
     // Directions without neighbours don't count. With all of them it is about 0.09.
     for (var axis = 0u; axis < 3u; axis++) {
         spread[axis][axis] += select(1.0, 0.002, axis < DIM);
     }
     for (var axis = 0u; axis < 3u; axis++) {
-        around[i].strain[axis] = vec4(solve(spread, mixed[axis]) / liquid.reach, stress[axis][axis]);
+        around[i].strain[axis] = vec4(solve(spread, mixed[axis]) / liquid.reach, stress.diagonal[axis]);
     }
 }
 
@@ -178,16 +179,29 @@ fn fit(@builtin(global_invocation_id) id: vec3<u32>) {
 // negative if the liquid likes to spread. Young's equation gives it: the tension of the liquid times
 // the cosine of the contact angle, with the opposite sign.
 
-// Add the stress along a surface, from the gradient across it.
-fn along(gradient: vec3<f32>, factor: f32, stress: ptr<function, array<vec3<f32>, 3>>) {
+// A stress is the same on both sides of its diagonal, so it takes six numbers.
+struct Stress {
+    diagonal: vec3<f32>,
+    rest: vec3<f32>, // xy, xz, yz
+}
+
+// Add the stress along a surface, from the gradient across it: the length of the gradient in all
+// directions, without its share in the direction across.
+//
+// The fma are here so that every number is rounded once. For the obvious version, NVIDIA's driver
+// has two programs that round in different ways, and it goes back and forth between them while a
+// liquid runs.
+fn along(gradient: vec3<f32>, factor: f32, stress: Stress) -> Stress {
     let jump = length(gradient);
     if jump == 0.0 {
-        return;
+        return stress;
     }
-    for (var axis = 0u; axis < 3u; axis++) {
-        stress[axis] -= gradient * (gradient[axis] * factor / jump);
-        stress[axis][axis] += jump * factor;
-    }
+    let g = gradient;
+    let s = gradient * (factor / jump);
+    return Stress(
+        fma(s.yxx, g.yxx, fma(s.zzy, g.zzy, stress.diagonal)),
+        fma(-s.xxy, g.yzz, stress.rest),
+    );
 }
 
 // The cosine of the contact angle at a sample of a solid.
