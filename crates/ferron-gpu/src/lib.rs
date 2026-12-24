@@ -17,7 +17,7 @@ mod timers;
 
 pub use wgpu;
 
-pub use context::{GpuContext, block_on};
+pub use context::{GpuContext, LONGEST_WAIT, block_on};
 pub use error::GpuError;
 pub use later::Later;
 pub use pace::Pace;
