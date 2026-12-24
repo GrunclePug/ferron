@@ -14,7 +14,7 @@ use ferron_fluids::{D2, D3};
 use ferron_gpu::{GpuContext, read_buffer};
 use ferron_view::camera::{Camera, Picture};
 use ferron_view::flow::{FlowGrid, FlowLook, FlowRenderer, FlowStyle};
-use ferron_view::smoke::{Thing, VolumeGrid, VolumeLook, VolumeRenderer, VolumeStyle};
+use ferron_view::smoke::{SmokeGrid, SmokeLook, SmokeRenderer, SmokeStyle, Thing};
 
 use super::scenes::BACKGROUND;
 use super::wind::{cells, turn};
@@ -877,20 +877,20 @@ impl Stage for Drift<D3> {
                 Plan::Rings => [12.0, 3.0],
                 Plan::Waves | Plan::Convection => [2.0, 0.5],
             };
-            VolumeLook::Eddies {
+            SmokeLook::Eddies {
                 weakest,
                 fastest,
                 thickness: 40.0,
             }
         } else if self.plan == Plan::Convection {
-            VolumeLook::Heat {
+            SmokeLook::Heat {
                 cold: -0.5,
                 hot: 0.5,
                 thickness: 24.0,
             }
         } else {
             let (colours, thickness, flame) = smoke_look(self.plan, false);
-            VolumeLook::Smoke {
+            SmokeLook::Smoke {
                 colours,
                 thickness,
                 flame,
@@ -911,13 +911,13 @@ impl Stage for Drift<D3> {
         let format = target.format;
         brushes
             .deep
-            .get_or_insert_with(|| VolumeRenderer::new(target.gpu, format))
+            .get_or_insert_with(|| SmokeRenderer::new(target.gpu, format))
             .encode(
                 target.gpu,
                 target.encoder,
                 picture,
                 camera,
-                VolumeGrid {
+                SmokeGrid {
                     cells: settings.cells,
                     cell_size: settings.cell_size,
                     values: if swirls {
@@ -926,7 +926,7 @@ impl Stage for Drift<D3> {
                         self.smoke.stuff()
                     },
                 },
-                &VolumeStyle {
+                &SmokeStyle {
                     look,
                     background: BACKGROUND,
                     sun: (Vec3::new(0.7, 0.75, 0.35), if night { 0.02 } else { 1.7 }),

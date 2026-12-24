@@ -162,7 +162,7 @@ fn compare<D: Dim>(gpu: &GpuContext, fine: u32, grids: &[u32], end: f32) {
 /// Every method in both boxes.
 fn swirl_tables(gpu: &GpuContext) {
     compare::<D2>(gpu, 1024, &[128, 256], 0.5);
-    compare::<D3>(gpu, 160, &[40, 80], 0.25);
+    compare::<D3>(gpu, 240, &[40, 80], 0.25);
 }
 
 /// Milliseconds for a step with smoke that rises, as in the scenes.

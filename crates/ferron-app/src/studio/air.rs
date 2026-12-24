@@ -16,7 +16,7 @@ use ferron_core::glam::{DVec2, Vec2, Vec3, Vec3Swizzles as _};
 use ferron_gpu::GpuContext;
 use ferron_view::camera::{Camera, Picture};
 use ferron_view::flow::FlowRenderer;
-use ferron_view::smoke::VolumeRenderer;
+use ferron_view::smoke::SmokeRenderer;
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
@@ -131,7 +131,7 @@ struct Lines<'a> {
 #[derive(Default)]
 struct Brushes {
     flat: Option<FlowRenderer>,
-    deep: Option<VolumeRenderer>,
+    deep: Option<SmokeRenderer>,
 }
 
 /// The air of a scene.
