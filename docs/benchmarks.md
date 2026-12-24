@@ -946,7 +946,7 @@ How close the pictures come to the right one while the camera goes around the sc
 | `metals` | 3.4 (1.8 + 5.4) | 2.6 (3.8 + 5.6) | 5.5 (4.2 + 1.7) | 17.4 | 5.2 |
 | `ring` | 11.5 (1.6 + 5.1) | 8.0 (3.5 + 5.1) | 17.3 (3.8 + 1.7) | 7.4 | 3.9 |
 
-One path for each pixel with the network is 1.2 to 5 times closer to the right picture than 32 paths without it, except in `ring`, where a mass bends the light. There the film alone is better, so the studio leaves the network out. Half the pixels on each side are nearly as good as all of them. SVGF loses everywhere, also because it doesn't smooth edges.
+One path for each pixel with the network is 1.5 to 5 times closer to the right picture than 32 paths without it, except in `ring`, where a mass bends the light. There the film alone is better, so the studio leaves the network out. Half the pixels on each side are nearly as good as all of them. SVGF loses everywhere, also because it doesn't smooth edges.
 
 The same with everything at rest, on the left after some live pictures of the whole size, and on the right for the film after some passes:
 
