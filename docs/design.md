@@ -727,11 +727,19 @@ A film needs seconds to lose its noise, and a picture of something that moves ha
 
 What else we considered:
 
-* **DLSS Ray Reconstruction** by NVIDIA is the best known one. It only runs on their cards, comes as a closed library that has to be linked, and needs `unsafe` code. It could be an option for programs that want it, not the default. It takes the same inputs. *Candidate.*
 * **[FSR Ray Regeneration](https://gpuopen.com/manuals/fsr_sdk/)** by AMD needs DirectX 12 and a Radeon RX 9000. ferron runs on Linux with Vulkan.
 * **SVGF** [178] is the best known filter without a network. We wrote it as well, to have something to beat, and it lives in the comparison. The network comes closer to the right picture in every scene ([benchmark](benchmarks.md#ray-reconstruction)). SVGF takes 2 ms at 1280x720 and the network 5.
 
 **Speed.** The network counts in whole numbers of 8 bits, four of which the graphics card multiplies and adds at once. Our first version took 94 ms at 1920x1080, and this one takes 11. Most of that came from one thing: `wgpu` adds a counter to each loop in a shader, so that no loop can run forever, and with it the driver can't write out short loops as separate steps. `ferron-denoise` does that itself before it hands over its shaders. Making all 45 of them takes a driver 2.7 s one after the other, and 0.7 s on several threads.
+
+**DLSS on RTX cards.** NVIDIA's DLSS Ray Reconstruction is the best known network of this kind, and `ferron_denoise::dlss` offers it with the same inputs as `Denoiser`. It is a choice, not the default of the crate, because it only runs on NVIDIA's cards and is a closed library whose license doesn't let us put it into this repository. So it is behind the feature `dlss`, and `make dlss-sdk` gets it from NVIDIA. Without the feature the same types are there, but never find DLSS, so that programs need no conditions of their own. The crate [`dlss_wgpu`](https://crates.io/crates/dlss_wgpu) talks to the library, so our own code stays without `unsafe`.
+
+In our scenes it is 9 times as fast as our network, and about as close to the right picture ([benchmark](benchmarks.md#ray-reconstruction)). Water, sand and glass look sharper with it. What we found out on the way:
+
+* **Colours.** It expects red, green and blue, and light here is X, Y and Z. With those taken as they are, fire turned yellow and water got coloured edges. Rec. 709 can't hold the purest colours, and in the scene with the disco ball the error went from 4.5 to 8.6. So light and the colours of surfaces go through the wider ACEScg.
+* **Sizes.** It only takes a third, half, 0.58, two thirds or all of the pixels along each side, and to change that takes it up to 60 ms. So the studio only does that when a size has been too slow for 12 pictures or fast enough for 60. While things move it takes half, more if there is time to spare, and a third only if light would take too long, because then the error grows by up to a half.
+* **Fire** is better with our own network. A flame has no surface, so nothing tells DLSS how it moves or where it ends, and its edge stays grainy.
+* **Small drops** that fly fast get lost with both, as in the fountain. Both only know how the first thing moves that isn't clear, which is the one behind the drops.
 
 **What the light has to be like.** The network was trained on pictures in red, green and blue, whose noise is different in each pixel. The pictures of `volume::Tracer` aren't like that, so `volume::LiveFilm` makes others:
 
@@ -742,13 +750,13 @@ What else we considered:
 * **Flames that don't flicker.** The four wavelengths of a picture also have to give flames their colour. We used to fit them for one temperature, and all others went back and forth between red and yellow, with a brightness that was off by up to 31% at 1,100 K. Now they are fitted for 1,400 and 2,400 K at once, and from 1,100 to 2,400 K it is off by at most 6%.
 * **Smoke has a colour, too.** What is behind smoke is nothing to go by where the smoke hides it: the horizon and the edge of a ball showed through thick smoke as thin lines. So smoke counts as a matte surface as much as it covers what is behind it, and where it stops more than half of the light, the place is in it. That also made moving smoke flicker a fifth less. For even haze and clouds of drops it is the other way around: the picture of the rainbow was 2.2 off instead of 1.9, so they don't count. We tried to tell the network how the smoke moves as well. Its pictures looked a little sharper, but were no closer to the right ones and flickered as much, so we left it out.
 
-**In the studio**, light takes about 8 ms of a frame and the network 12, on any card: both sizes follow from how long the last pictures took. While things move, light is followed for a part of the pixels, and the network makes up for the rest. At rest, after 16 pictures at full size nothing more is gained. From then on, the film goes on under the clear picture and slowly takes over, at half after 512 passes, because it is the one that ends up exactly right. The network gets ready on a thread of its own while the film shows something.
+**In the studio**, light takes about 8 ms of a frame and the network 12, on any card: both sizes follow from how long the last pictures took. While things move, light is followed for a part of the pixels, and the network makes up for the rest. At rest, after 16 pictures at full size nothing more is gained. From then on, the film goes on under the clear picture and slowly takes over, at half after 512 passes, because it is the one that ends up exactly right. The network gets ready on a thread of its own while the film shows something. With DLSS, 64 pictures at rest count, after which half of the size is nearly as good as all of it.
 
 Tabs with a simulation share one helper for this, `studio/follow.rs`. A tab hands it a scene, the buffers that light goes through, where the camera is, and whether something has moved. There, light gets 3.5 ms and the network 5.5 while things move, so that about half of a frame is left for the simulation at 60 pictures per second. Smoke and flames are soft, so the smaller pictures hardly show.
 
 Liquids and materials in 3D share a second one, `studio/lit.rs`, which turns their particles into [surfaces](#surfaces-from-particles-ferron-grid) and puts them on a floor in the Sun. Clear matter has the Sun behind it, so that it shines, and all other matter has it in front. The surfaces take about 1 ms of a frame, with two nodes for each distance between particles. Particles know how fast they move, so the network gets exact motion for all matter. At 1920x1080 on an RTX 4080 most of these scenes take 20 to 30 ms for a picture, about half of it for the simulation ([benchmarks](benchmarks.md#ray-reconstruction)). Each of them can still be drawn the quick way, which is also the only way to see single particles and colours for the speed. Pictures in 2D are diagrams that show what is inside, so they don't have any light to follow.
 
-Results. `make test` checks all but the last on lavapipe:
+Results. `make test` checks all but the last two on lavapipe:
 
 | Test | Result |
 | --- | --- |
@@ -757,6 +765,7 @@ Results. `make test` checks all but the last on lavapipe:
 | The mean of 60 live pictures against the film, in four scenes | blocks of 16 x 16 pixels are 0.2% darker to 0.9% brighter at the median |
 | Two pictures in one submission, and a device with only the published limits | the same bytes |
 | How close pictures of moving things are to the right ones | see the [benchmark](benchmarks.md#ray-reconstruction) |
+| A wall with light in one pixel of ten, with DLSS on an RTX 4080 (`make dlss-test`) | off by 2% to 3% in the first picture and 1% to 2% after 24, for all five sizes |
 
 What it can't do or gets wrong:
 

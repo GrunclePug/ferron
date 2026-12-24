@@ -3,6 +3,7 @@
 use std::time::Instant;
 
 use ferron_core::Rng;
+use ferron_denoise::dlss::{Colours, Opening, Quality, RayReconstruction};
 use ferron_denoise::{Denoiser, Frame, halton, wgpu};
 use ferron_gpu::GpuContext;
 
@@ -12,7 +13,14 @@ const PICTURES: u32 = 100;
 fn main() {
     let software = std::env::args().any(|argument| argument == "--software");
     let pictures = if software { 2 } else { PICTURES };
-    let gpu = GpuContext::new_headless(software).expect("a graphics card");
+    let (gpu, dlss) = if software {
+        (GpuContext::new_headless(true).expect("lavapipe"), None)
+    } else {
+        let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
+        descriptor.backends = wgpu::Backends::VULKAN;
+        let opening = Opening::new(descriptor);
+        opening.open(None).expect("a graphics card")
+    };
     println!("{}", gpu.adapter_info.name);
     let start = now();
     let small = [64; 2];
@@ -34,32 +42,58 @@ fn main() {
                 continue;
             }
         };
-        let views: [_; 5] = std::array::from_fn(|which| noise(&gpu, input, which as u64));
-        let mut run = |count: u32| {
-            for number in 0..count {
-                let mut encoder = gpu.device.create_command_encoder(&Default::default());
-                let [light, diffuse, specular, normal, motion] = &views;
-                let frame = Frame {
-                    light,
-                    diffuse,
-                    specular,
-                    normal,
-                    motion,
-                    jitter: halton(number),
-                    exposure: 1.0,
-                };
-                denoiser.encode(&gpu, &mut encoder, &frame);
-                gpu.queue.submit(Some(encoder.finish()));
-            }
-            gpu.wait_idle().expect("the graphics card answers");
-        };
-        run(pictures);
-        let start = now();
-        run(pictures);
-        let each = since(start) / f64::from(pictures);
-        let size = |[wide, high]: [u32; 2]| format!("{wide}x{high}");
-        println!("{:>12} {:>12} {each:>9.2}", size(input), size(output));
+        time(&gpu, [input, output], pictures, |encoder, frame| {
+            denoiser.encode(&gpu, encoder, frame);
+        });
     }
+
+    let Some(dlss) = dlss else {
+        return;
+    };
+    println!("DLSS:");
+    for output in [[1280, 720], [1920, 1080], [2560, 1440], [3840, 2160]] {
+        for quality in Quality::ALL {
+            let mut dlss = RayReconstruction::new(&gpu, &dlss, Colours::Xyz, quality, output)
+                .expect("a size that DLSS can do");
+            time(&gpu, dlss.sizes(), pictures, |encoder, frame| {
+                dlss.run(&gpu, encoder, frame).expect("DLSS works");
+            });
+        }
+    }
+}
+
+/// Print how long it takes to clean a picture.
+fn time(
+    gpu: &GpuContext,
+    [input, output]: [[u32; 2]; 2],
+    pictures: u32,
+    mut clean: impl FnMut(&mut wgpu::CommandEncoder, &Frame<'_>),
+) {
+    let views: [_; 5] = std::array::from_fn(|which| noise(gpu, input, which as u64));
+    let mut run = |count: u32| {
+        for number in 0..count {
+            let mut encoder = gpu.device.create_command_encoder(&Default::default());
+            let [light, diffuse, specular, normal, motion] = &views;
+            let frame = Frame {
+                light,
+                diffuse,
+                specular,
+                normal,
+                motion,
+                jitter: halton(number),
+                exposure: 1.0,
+            };
+            clean(&mut encoder, &frame);
+            gpu.queue.submit(Some(encoder.finish()));
+        }
+        gpu.wait_idle().expect("the graphics card answers");
+    };
+    run(pictures);
+    let start = now();
+    run(pictures);
+    let each = since(start) / f64::from(pictures);
+    let size = |[wide, high]: [u32; 2]| format!("{wide}x{high}");
+    println!("{:>12} {:>12} {each:>9.2}", size(input), size(output));
 }
 
 #[expect(clippy::disallowed_methods, reason = "measuring time is the point")]

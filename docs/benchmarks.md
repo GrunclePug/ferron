@@ -948,6 +948,15 @@ How long `ferron-denoise` takes to make [a noisy picture clear](design.md#ray-re
 
 Only the size of the result matters. Getting the shaders ready takes 0.7 s once.
 
+NVIDIA's DLSS 310.9.1 with the same command and version 0.26.0, after `make dlss-sdk`. In milliseconds, for each part of the pixels along each side that it can start from:
+
+| To | A third | Half | 0.58 | Two thirds | All |
+| --- | --- | --- | --- | --- | --- |
+| 1280x720 | 0.5 | 0.7 | 0.8 | 0.9 | 1.6 |
+| 1920x1080 | 0.9 | 1.2 | 1.5 | 1.8 | 3.5 |
+| 2560x1440 | 1.3 | 2.1 | 2.6 | 3.1 | 6.1 |
+| 3840x2160 | 2.9 | 4.5 | 5.7 | 7.0 | 13.8 |
+
 How close the pictures come to the right one while the camera goes around the scene, by a quarter of a degree from picture to picture. In `waves`, the water of the pool moves instead. Each number is the root of the mean square of the difference on the screen, of 255, after 40 pictures of 1280x720. The right picture is that of 40 seconds of light. In brackets are the milliseconds for the light and for cleaning it. From `make denoise-compare` with version 0.25.0 on the same day and card. The times go up and down by a third from run to run:
 
 * **Half the size** follows light for 640x360 pixels, and the network enlarges the picture.
@@ -973,6 +982,25 @@ How close the pictures come to the right one while the camera goes around the sc
 
 One path for each pixel with the network is 1.5 to 5 times closer to the right picture than 32 paths without it, except in `ring`, where a mass bends the light. There the film alone is better, so the studio leaves the network out. Half the pixels on each side are nearly as good as all of them. SVGF loses everywhere, also because it doesn't smooth edges.
 
+The same with DLSS, from `make denoise-compare ARGS=--dlss` with version 0.26.0. The last three columns are for half the size when everything rests, after some pictures:
+
+| Scene | A third of the size | Half the size | Whole | 4 pictures | 16 | 64 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `prism` | 4.2 (1.6 + 0.7) | 4.2 (3.1 + 0.8) | 4.3 (10.9 + 1.6) | 4.2 | 4.1 | 4.1 |
+| `balls` | 3.3 (0.5 + 0.6) | 3.1 (0.8 + 0.8) | 3.0 (1.4 + 1.5) | 2.9 | 2.6 | 2.5 |
+| `wine` | 2.9 (0.8 + 0.6) | 2.8 (1.4 + 0.7) | 2.5 (2.1 + 1.6) | 2.5 | 2.3 | 2.2 |
+| `diamond` | 5.2 (2.5 + 0.7) | 4.5 (3.6 + 0.8) | 4.0 (6.0 + 1.6) | 5.0 | 4.4 | 4.0 |
+| `rainbow` | 1.8 (1.1 + 0.7) | 1.7 (1.8 + 0.8) | 1.7 (7.0 + 1.7) | 2.4 | 2.0 | 1.6 |
+| `pool` | 10.6 (4.6 + 0.7) | 10.0 (10.2 + 0.9) | 9.8 (31.6 + 1.7) | 11.1 | 10.1 | 9.7 |
+| `waves` | 12.2 (4.7 + 0.7) | 11.4 (10.4 + 0.8) | 11.3 (31.7 + 1.7) | | | |
+| `disco` | 5.7 (1.9 + 0.7) | 4.5 (4.2 + 0.8) | 3.9 (12.8 + 1.6) | 4.8 | 4.2 | 3.9 |
+| `telescope` | 3.4 (1.5 + 0.6) | 3.1 (3.2 + 0.8) | 3.0 (10.5 + 1.6) | 3.1 | 2.9 | 3.0 |
+| `room` | 3.0 (1.4 + 0.6) | 2.3 (2.0 + 0.8) | 2.1 (4.8 + 1.6) | 2.7 | 1.9 | 1.6 |
+| `metals` | 4.2 (0.8 + 0.7) | 3.3 (1.4 + 0.8) | 2.3 (3.1 + 1.6) | 3.4 | 2.5 | 2.0 |
+| `ring` | 17.5 (0.8 + 0.7) | 12.1 (1.5 + 0.8) | 8.4 (3.3 + 1.6) | 12.8 | 8.7 | 6.3 |
+
+At half the size, DLSS is closer in five scenes by up to 0.9, our network in five by up to 0.6, and two are the same.
+
 The same with everything at rest, on the left after some live pictures of the whole size, and on the right for the film after some passes:
 
 | Scene | 4 pictures | 16 | 64 | 16 passes | 32 | 64 | 128 | 256 |
@@ -991,26 +1019,42 @@ The same with everything at rest, on the left after some live pictures of the wh
 
 More than 16 pictures gain nothing, while the film goes on getting better and passes them after 250 to 1,000 passes. That is why the studio stops after 16 and lets the film take over.
 
-**In the studio**, with a simulation. How long a whole frame of 1920x1080 takes in scenes that start with followed light, and drawn the quick way. All settings are the defaults, with 30,000 to 200,000 particles, or 1.3 million cells for smoke and fire. `ferron liquids view --scene dam-3d --width 1920 --height 1080 --frames 240 --headless DIR --times`, and the same for the others with `materials` or `air`, 200 frames, and `--quick`. 24 December 2026, version 0.25.0, on the same card, and version 0.24.0 for liquids and matter drawn the quick way, where nothing has changed since. Each number is the median of the last half of the frames, in milliseconds. In brackets is what 95 in 100 stay below:
+How far pictures of simulations in the studio are from the right one while everything moves, at 1920x1080 and with light for half the pixels along each side. For example `ferron materials view --scene mud-3d --width 1920 --height 1080 --frames 60 --headless DIR` with and without `--no-dlss`. The right picture is from `--raw`, paused at the same frame for 80 more. 24 December 2026, version 0.26.0, on the same card:
 
-| Scene | Followed light | Quick |
+| Scene | DLSS | Our network |
 | --- | --- | --- |
-| `dam-3d` | 22 (24) | 14 (15) |
-| `drop-3d` | 19 (21) | 12 (12) |
-| `fountain-3d` | 24 (26) | 14 (15) |
-| `honey-3d` | 36 (41) | 23 (27) |
-| `oil-3d` | 28 (30) | 14 (16) |
-| `waves-3d` | 19 (20) | 10 (11) |
-| `column-3d` | 25 (26) | 15 (17) |
-| `hourglass-3d` | 25 (27) | 14 (16) |
-| `snowball-3d` | 28 (31) | 17 (18) |
-| `roller-3d` | 28 (31) | 20 (21) |
-| `sandpit-3d` | 22 (25) | 12 (13) |
-| `mud-3d` | 29 (31) | 18 (20) |
-| `stretch-3d` | 21 (26) | 11 (12) |
-| `bucket-3d` | 30 (33) | 13 (15) |
-| `smoke-3d` | 15 (21) | 7.4 (12) |
-| `campfire` | 21 (27) | 14 (20) |
+| `dam-3d` | 8.9 | 9.2 |
+| `fountain-3d` | 6.1 | 6.2 |
+| `honey-3d` | 4.1 | 4.3 |
+| `hourglass-3d` | 5.7 | 5.7 |
+| `snowball-3d` | 1.8 | 2.1 |
+| `mud-3d` | 1.3 | 1.5 |
+| `stretch-3d` | 3.4 | 3.7 |
+| `bucket-3d` | 2.5 | 2.7 |
+| `smoke-3d` | 1.4 | 1.5 |
+| `campfire` | 7.2 | 6.5 |
+| `firelight` | 4.3 | 3.4 |
+
+**In the studio**, with a simulation. How long a whole frame of 1920x1080 takes in scenes that start with followed light, and drawn the quick way. All settings are the defaults, with 30,000 to 200,000 particles, or 1.3 million cells for smoke and fire. `ferron liquids view --scene dam-3d --width 1920 --height 1080 --frames 240 --headless DIR --times`, and the same for the others with `materials` or `air`, 200 frames, and `--quick`. 24 December 2026, version 0.25.0, on the same card, and version 0.24.0 for liquids and matter drawn the quick way, where nothing has changed since. The column for DLSS is from version 0.26.0. Each number is the median of the last half of the frames, in milliseconds. In brackets is what 95 in 100 stay below:
+
+| Scene | Followed light | With DLSS | Quick |
+| --- | --- | --- | --- |
+| `dam-3d` | 22 (24) | 18 (20) | 14 (15) |
+| `drop-3d` | 19 (21) | 19 (20) | 12 (12) |
+| `fountain-3d` | 24 (26) | 23 (25) | 14 (15) |
+| `honey-3d` | 36 (41) | 32 (37) | 23 (27) |
+| `oil-3d` | 28 (30) | 27 (30) | 14 (16) |
+| `waves-3d` | 19 (20) | 17 (19) | 10 (11) |
+| `column-3d` | 25 (26) | 18 (20) | 15 (17) |
+| `hourglass-3d` | 25 (27) | 23 (25) | 14 (16) |
+| `snowball-3d` | 28 (31) | 23 (25) | 17 (18) |
+| `roller-3d` | 28 (31) | 22 (24) | 20 (21) |
+| `sandpit-3d` | 22 (25) | 21 (24) | 12 (13) |
+| `mud-3d` | 29 (31) | 23 (24) | 18 (20) |
+| `stretch-3d` | 21 (26) | 19 (20) | 11 (12) |
+| `bucket-3d` | 30 (33) | 29 (31) | 13 (15) |
+| `smoke-3d` | 15 (21) | 11 (15) | 7.4 (12) |
+| `campfire` | 21 (27) | 19 (24) | 14 (20) |
 
 A frame here stands for a sixtieth of a second, however long it takes. In a window, time slows down when the frames get too long. Nearly all of the quick way is the simulation. Some frames of smoke and fire need a step more than others. In version 0.24.0 `smoke-3d` took 42 ms and `campfire` 67, or 34 and 60 the quick way. Followed light adds 7 to 18 ms to it: finding the surfaces, the light, and making it clear.
 

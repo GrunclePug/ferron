@@ -102,7 +102,7 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * **ferron-fields**: Heat, sound, water waves, and light and radio waves on grids, in 2D and 3D on the GPU.
 * **ferron-blackhole**: Backward-traced 3D rotating Kerr black hole renderer verified against an independent Boyer-Lindquist CPU `f64` oracle.
 * **ferron-photons**: Real-time forward-in-time spectral (`380..780 nm`) photon engine for optical sandboxes with many light sources, continuous GRIN eikonal fields, and curved equatorial Ingoing Kerr-Schild spacetime. In 3D, a camera sees glass, gems, metals, water, haze, smoke, drops, surfaces on a grid and a mass that bends light, with paths of light from both ends.
-* **ferron-denoise**: Ray reconstruction: clear pictures in real time from one path of light for each pixel, up to three times as large on each side, with Intel's open network and shaders that run on any graphics card.
+* **ferron-denoise**: Ray reconstruction: clear pictures in real time from one path of light for each pixel, up to three times as large on each side, with Intel's open network and shaders that run on any graphics card. On RTX cards, NVIDIA's DLSS can do it instead.
 * **ferron-space**: The solar system at its true scale, moved by `ferron-gravity`, with planet pictures, and drawn by `ferron-photons`. In 3D, where everything is on a date from 1900 to 2099, its eclipses, and pictures from anywhere.
 * **ferron-coupling**: Bodies that liquids, air and sand push around and that push back, cloth in the wind, and hot smoke that gives off light. A program can take any one of these pairings alone.
 * **ferron-app**: The `egui` studio and headless command line for rendering, benchmarking, and physics verification.
@@ -121,6 +121,7 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * **Independent verification**: Tests GPU black hole outputs against a CPU `f64` Boyer-Lindquist DOPRI5 oracle, alongside unit tests for NASA radii/Kepler's Third Law/eclipse geometry, Fresnel/prism refraction, Planck/Rayleigh physics, GRIN lensing, and headless `lavapipe` determinism.
 * **Light in 3D with real glass**: Bright patterns behind lenses, gems and waves, spectra, rainbows and beams in haze gather while you watch and come closer to the right picture the longer you wait. The bright patterns and beams have [much less noise](docs/benchmarks.md#light-in-3d) after the same time than with plain path tracing, which gives the same light in every test.
 * **Ray reconstruction**: Light in 3D, water, sand, jelly, smoke and campfires stay clear while things move. A neural network cleans each picture with the help of those before, and enlarges it. An RTX 4080 makes a picture of 1920x1080 clear in 11 ms, and one path of light for each pixel then comes [closer to the right picture](docs/benchmarks.md#ray-reconstruction) than 32 without it. At rest, the exact picture slowly takes over.
+* **DLSS on RTX cards**: A build with NVIDIA's DLSS Ray Reconstruction makes the same pictures clear in 1.2 ms instead of 11. Water, sand and glass look sharper with it, and fire looks better with ferron's own network. A switch in the studio changes between them while things move ([comparison](docs/benchmarks.md#ray-reconstruction)).
 * **A sandbox of light in 3D**: Take things, move, turn, raise and scale them, add new ones, and change their glass, metal, haze or lamp, next to [formulas and what the scene shows](docs/design.md#light-in-3d-ferron-photons).
 * **The solar system in 3D on real dates**: Fly from the whole system down to the ground at true scale, with phases, eclipses, ring shadows, the red Moon and the Earth's air. The Moon's shadow falls [within 7 km of where NASA has it](docs/design.md#the-solar-system-in-3d-ferron-space) while the Sun is high, and up to 12 km near sunrise and sunset.
 * **Eclipses from 1900 to 2099**: Go to the next or last one, or to any date, and see it from space or from any place on the ground. The greatest moments of all 44 from 2021 to 2030 are within 8 seconds of NASA's predictions.
@@ -152,6 +153,7 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * GNU Make
 * A C++ compiler, once: `make tools` installs [`cargo-gpu`](https://github.com/Rust-GPU/cargo-gpu) and the nightly Rust that it needs through `rustup`, and the first build compiles its shader compiler
 * A Vulkan 1.2+ driver (NVIDIA, AMD, Intel, or Mesa `lavapipe` for software headless verification; `make test` requires `lavapipe`)
+* Only for DLSS: an RTX card with NVIDIA's driver, a C++ compiler and `libclang`
 
 ### Build
 
@@ -162,6 +164,19 @@ make tools
 make build
 sudo make install
 ```
+
+### DLSS
+
+NVIDIA's DLSS is not a part of ferron. `make dlss-sdk` downloads its SDK from NVIDIA, 190 MB together with the Vulkan headers that it needs, to `~/.local/share/ferron`. From then on, `make build` and `make run` use it, and `make install` puts its two libraries next to the program.
+
+```sh
+make dlss-sdk
+make build
+```
+
+* **License**: The SDK has [a license of its own](https://github.com/NVIDIA/DLSS/blob/v310.9.1/LICENSE.txt), which you accept by using it. Among other things, it is only for NVIDIA's cards, may not be handed out by itself, and NVIDIA wants to hear about commercial programs before they come out.
+* **Updates**: When ferron starts with it, NVIDIA's library may ask NVIDIA for a newer network over the internet.
+* **Without it**: `make build DLSS=` leaves it out, and `ferron --no-dlss` doesn't load it.
 
 ## Usage
 
@@ -285,6 +300,7 @@ ferron --software view --width 640 --height 400 --headless out/ --frames 4
 | `--exposure` | `1.0` | Radiance exposure multiplier |
 | `--seed` | `42` | Deterministic PRNG seed |
 | `--software` | `false` | Force the Mesa `lavapipe` (`llvmpipe`) software Vulkan adapter; fails if it is not installed |
+| `--no-dlss` | `false` | Clear pictures with ferron's own network, even in a build with DLSS on an RTX card. For all tabs |
 | `--headless` | unset | `view` / `photons view`: render the studio offscreen into this directory instead of opening a window |
 | `--frames` | `8` | With `--headless`: studio frames to step before capturing |
 | `--input` | unset | With `--headless`: script of keys and pointer actions to play back |
@@ -772,13 +788,15 @@ println!("floats at {height} m, and the water carries {push} N");
 make tools      # once, the shader compiler for bodies on the GPU
 make run
 make test       # includes the reference images
+make dlss-sdk   # once, NVIDIA's DLSS, see above
+make dlss-test  # DLSS itself, which needs an RTX card
 make lint
 make fmt
 make fmt-check
 make ci
 make build
 make bench      # every benchmark: blackhole-bench, photons-bench, grid-bench, surface-bench, particles-bench, bodies-bench, gravity-bench, fields-bench, air-bench, smoke-bench, liquids-bench, materials-bench, light-bench, denoise-bench, space-bench and coupling-bench
-make denoise-compare # how close clear pictures come to the right ones, which takes a quarter of an hour the first time
+make denoise-compare # how close clear pictures come to the right ones, which takes a quarter of an hour the first time, or only with DLSS with ARGS=--dlss
 make render
 make golden     # rewrite the reference images and studio states after an intended change, or some with ONLY=gravity
 make clean
@@ -794,13 +812,15 @@ To add a simulation to the studio, write a module that implements the `Simulatio
 
 The network in `ferron-denoise` is that of [Intel Open Image Denoise 3](https://github.com/RenderKit/oidn), under the Apache License 2.0. See [crates/ferron-denoise/assets/CREDITS.md](crates/ferron-denoise/assets/CREDITS.md).
 
+DLSS Ray Reconstruction is by NVIDIA. ferron contains none of it and isn't endorsed by NVIDIA.
+
 ## Contributing
 
 Fork the repository and open a pull request.
 
 ## License
 
-MIT. See [LICENSE](LICENSE). The network in `ferron-denoise` has the [Apache License 2.0](crates/ferron-denoise/assets/LICENSE-APACHE).
+MIT. See [LICENSE](LICENSE). The network in `ferron-denoise` has the [Apache License 2.0](crates/ferron-denoise/assets/LICENSE-APACHE). NVIDIA's DLSS, which isn't included, has [NVIDIA's license](https://github.com/NVIDIA/DLSS/blob/v310.9.1/LICENSE.txt).
 
 ## Author
 

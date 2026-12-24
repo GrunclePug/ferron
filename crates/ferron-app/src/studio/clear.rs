@@ -46,12 +46,6 @@ const WHOLE: u32 = *PARTS.end();
 const RESTING: u32 = 16;
 const RESTING_DLSS: u32 = 64;
 
-/// Milliseconds of a frame that light may take if DLSS leaves them.
-const MOST_LIGHT: f64 = 12.0;
-
-/// Milliseconds that DLSS takes, before that is measured.
-const DLSS_TAKES: f64 = 2.0;
-
 /// DLSS forgets all pictures if it gets a different number of pixels. So that many pictures in a
 /// row have to be too slow before there are fewer pixels, or quick enough for more.
 const TOO_SLOW: u32 = 12;
@@ -163,8 +157,8 @@ impl Drop for ClearLater {
 
 /// What makes pictures clear.
 enum Cleaner {
-    Network(Network),
-    Dlss(Nvidia),
+    Network(Box<Network>),
+    Dlss(Box<Nvidia>),
 }
 
 /// Our own network. It can work with any number of pixels.
@@ -247,18 +241,26 @@ fn next_share(share: u32, canvas: [u32; 2], fitting: f64) -> u32 {
 }
 
 /// The most pixels that light has time for with DLSS, after a picture took `took` milliseconds of
-/// `light`.
-fn fitting_quality(quality: Quality, took: f64, light: f64) -> Quality {
-    let fits = |other: Quality| took * (other.part() / quality.part()).powi(2);
+/// light. Pictures from less than half the size are much worse, so those are only for when half would
+/// take more than what our own network and light need together. More than half gains little, so it
+/// has to fit into the time for light.
+fn fitting_quality(quality: Quality, took: f64, budget: Budget) -> Quality {
+    let pixels = |quality: Quality| quality.part() * quality.part();
     let mut best = Quality::Third;
     for other in Quality::ALL {
-        // Not up and down all the time.
-        let most = match other.cmp(&quality) {
-            Ordering::Less => light,
-            Ordering::Equal => 1.25 * light,
-            Ordering::Greater => 0.8 * light,
+        let time = if other > Quality::Half {
+            budget.light
+        } else {
+            // DLSS needs a small part of the time of our network.
+            budget.light + 0.75 * budget.network
         };
-        if fits(other) <= most {
+        // Not up and down all the time.
+        let slack = match other.cmp(&quality) {
+            Ordering::Less => 1.0,
+            Ordering::Equal => 1.25,
+            Ordering::Greater => 0.8,
+        };
+        if took * pixels(other) / pixels(quality) <= slack * time {
             best = other;
         }
     }
@@ -336,9 +338,9 @@ impl Nvidia {
         Ok(self.made.insert(made).sizes()[0])
     }
 
-    /// Remember that light took so many milliseconds, if there are `light`.
-    fn learn(&mut self, took: f64, light: f64) {
-        let fitting = fitting_quality(self.quality, took, light);
+    /// Remember that light took so many milliseconds.
+    fn learn(&mut self, took: f64, budget: Budget) {
+        let fitting = fitting_quality(self.quality, took, budget);
         let (before, pictures) = self.fitting;
         self.fitting = (fitting, if fitting == before { pictures + 1 } else { 1 });
     }
@@ -351,8 +353,8 @@ impl ClearView {
             budget,
             live: LiveFilm::with_grids(gpu, small, 64, grids)?,
             cleaner: match dlss {
-                Some(dlss) => Cleaner::Dlss(Nvidia::new(dlss)),
-                None => Cleaner::Network(Network::new(gpu)?),
+                Some(dlss) => Cleaner::Dlss(Box::new(Nvidia::new(dlss))),
+                None => Cleaner::Network(Box::new(Network::new(gpu)?)),
             },
             pace: Pace::new(gpu, budget.network, 1, FIRST, u32::MAX),
             shot: Shot {
@@ -401,8 +403,8 @@ impl ClearView {
         self.live.cut();
         match &mut self.cleaner {
             Cleaner::Network(network) => network.denoiser.cut(),
-            Cleaner::Dlss(Nvidia { made, .. }) => {
-                if let Some(made) = made {
+            Cleaner::Dlss(nvidia) => {
+                if let Some(made) = &mut nvidia.made {
                     made.cut();
                 }
             }
@@ -455,16 +457,11 @@ impl ClearView {
             }
         }
         if self.shot.moving && !self.shot.patient && self.took > 0.0 {
-            let Budget { light, network } = self.budget;
             match &mut self.cleaner {
-                Cleaner::Network(Network { detail, .. }) => {
-                    *detail = next_detail(*detail, self.took, light);
+                Cleaner::Network(network) => {
+                    network.detail = next_detail(network.detail, self.took, self.budget.light);
                 }
-                Cleaner::Dlss(nvidia) => {
-                    // It leaves more time for light than our own network.
-                    let left = network - self.pace.last().unwrap_or(DLSS_TAKES);
-                    nvidia.learn(self.took, (light + left).clamp(light, MOST_LIGHT));
-                }
+                Cleaner::Dlss(nvidia) => nvidia.learn(self.took, self.budget),
             }
         }
         self.resting += u32::from(!self.shot.moving);
@@ -483,13 +480,17 @@ impl ClearView {
         self.pace.start(target.encoder);
         let output = pixels(self.sizes()[1]);
         self.shown = Some(match &mut self.cleaner {
-            Cleaner::Network(Network { denoiser, .. }) => {
+            Cleaner::Network(network) => {
+                let denoiser = &mut network.denoiser;
                 denoiser.encode(gpu, target.encoder, &frame);
                 self.pace.stop(target.encoder, 0, output);
                 denoiser.picture().clone()
             }
-            Cleaner::Dlss(Nvidia { made, .. }) => {
-                let made = made.as_mut().context("a picture has to begin first")?;
+            Cleaner::Dlss(nvidia) => {
+                let made = nvidia
+                    .made
+                    .as_mut()
+                    .context("a picture has to begin first")?;
                 made.run(gpu, target.encoder, &frame)?;
                 self.pace.stop(target.encoder, 0, output);
                 // Right away, so that nothing else counts as a part of it.
@@ -537,8 +538,9 @@ impl ClearView {
     pub fn sizes(&self) -> [[u32; 2]; 2] {
         match &self.cleaner {
             Cleaner::Network(network) => network.denoiser.sizes(),
-            Cleaner::Dlss(Nvidia { made, .. }) => {
-                made.as_ref().map_or([[1; 2]; 2], RayReconstruction::sizes)
+            Cleaner::Dlss(nvidia) => {
+                let made = nvidia.made.as_ref();
+                made.map_or([[1; 2]; 2], RayReconstruction::sizes)
             }
         }
     }
@@ -563,22 +565,27 @@ mod tests {
         ] {
             assert_eq!(next_detail(detail, took, 8.0), next, "{detail} {took}");
         }
+        let budget = Budget {
+            light: 4.0,
+            network: 8.0,
+        };
         for (quality, took, next) in [
             (Quality::Half, 8.0, Quality::Half),
-            (Quality::Half, 9.9, Quality::Half),
+            (Quality::Half, 12.4, Quality::Half),
+            (Quality::Half, 12.6, Quality::Third),
             // Two thirds are 1.8 times as many pixels, and all of them 4 times.
-            (Quality::Half, 3.5, Quality::TwoThirds),
-            (Quality::Half, 1.5, Quality::All),
-            (Quality::Half, 11.0, Quality::Third),
-            (Quality::All, 40.0, Quality::Third),
-            (Quality::All, 11.0, Quality::TwoThirds),
+            (Quality::Half, 2.3, Quality::More),
+            (Quality::Half, 1.7, Quality::TwoThirds),
+            (Quality::Half, 0.7, Quality::All),
+            (Quality::All, 4.9, Quality::All),
+            (Quality::All, 5.1, Quality::TwoThirds),
+            (Quality::All, 20.0, Quality::Half),
+            (Quality::All, 50.0, Quality::Third),
+            (Quality::Third, 3.0, Quality::Half),
             (Quality::Third, 100.0, Quality::Third),
         ] {
-            assert_eq!(
-                fitting_quality(quality, took, 8.0),
-                next,
-                "{quality:?} {took}"
-            );
+            let fitting = fitting_quality(quality, took, budget);
+            assert_eq!(fitting, next, "{quality:?} {took}");
         }
         const CANVAS: [u32; 2] = [2560, 1440];
         let whole = pixels(CANVAS);
