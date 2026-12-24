@@ -29,9 +29,9 @@ use ferron_space::solar::{
 use ferron_view::image::write_rgba8_png;
 
 use crate::studio::{
-    AirSetup, BlackHoleView, BodySetup, FieldSetup, GravitySetup, MAX_PARTICLES, MAX_STARS,
-    PARTICLE_RADIUS, ParticleSetup, Setup, StarSetup, StudioConfig, build_elements, is_many,
-    most_things, run_studio, run_studio_headless,
+    AirSetup, BlackHoleView, BodySetup, FEWEST_PARTICLES, FieldSetup, GravitySetup, LiquidSetup,
+    MAX_PARTICLES, MAX_STARS, MOST_PARTICLES, PARTICLE_RADIUS, ParticleSetup, Setup, StarSetup,
+    StudioConfig, build_elements, is_many, most_things, run_studio, run_studio_headless,
 };
 
 #[derive(Debug, Parser)]
@@ -847,6 +847,93 @@ enum AirCommand {
     },
 }
 
+/// What liquids do in the studio.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum LiquidScene {
+    #[value(name = "dam-2d")]
+    Dam2d,
+    #[value(name = "dam-3d")]
+    Dam3d,
+    #[value(name = "drop-2d")]
+    Drop2d,
+    #[value(name = "drop-3d")]
+    Drop3d,
+    #[value(name = "tap-2d")]
+    Tap2d,
+    #[value(name = "fountain-3d")]
+    Fountain3d,
+    #[value(name = "honey-2d")]
+    Honey2d,
+    #[value(name = "honey-3d")]
+    Honey3d,
+    #[value(name = "oil-2d")]
+    Oil2d,
+    #[value(name = "oil-3d")]
+    Oil3d,
+    #[value(name = "waves-2d")]
+    Waves2d,
+    #[value(name = "waves-3d")]
+    Waves3d,
+    #[value(name = "shake-2d")]
+    Shake2d,
+    #[value(name = "shake-3d")]
+    Shake3d,
+    #[value(name = "wetting-2d")]
+    Wetting2d,
+    #[value(name = "drops-3d")]
+    Drops3d,
+}
+
+impl LiquidScene {
+    fn slug(self) -> &'static str {
+        match self {
+            Self::Dam2d => "dam-2d",
+            Self::Dam3d => "dam-3d",
+            Self::Drop2d => "drop-2d",
+            Self::Drop3d => "drop-3d",
+            Self::Tap2d => "tap-2d",
+            Self::Fountain3d => "fountain-3d",
+            Self::Honey2d => "honey-2d",
+            Self::Honey3d => "honey-3d",
+            Self::Oil2d => "oil-2d",
+            Self::Oil3d => "oil-3d",
+            Self::Waves2d => "waves-2d",
+            Self::Waves3d => "waves-3d",
+            Self::Shake2d => "shake-2d",
+            Self::Shake3d => "shake-3d",
+            Self::Wetting2d => "wetting-2d",
+            Self::Drops3d => "drops-3d",
+        }
+    }
+}
+
+#[derive(Debug, Subcommand)]
+enum LiquidCommand {
+    /// Open the studio on one of the scenes with liquids. Each has its own defaults.
+    View {
+        #[arg(long, value_enum, default_value = "dam-2d")]
+        scene: LiquidScene,
+        /// How many particles the liquid is made of.
+        #[arg(long, value_parser = clap::value_parser!(u32)
+            .range(i64::from(FEWEST_PARTICLES)..=i64::from(MOST_PARTICLES)))]
+        count: Option<u32>,
+        /// Every number makes the liquid splash in another way.
+        #[arg(long)]
+        seed: Option<u32>,
+        /// How thick the first liquid is, in pascal seconds: 0.001 for water, 10 for honey.
+        #[arg(long)]
+        viscosity: Option<f32>,
+        /// Initial window width in pixels.
+        #[arg(long, default_value_t = 1280)]
+        width: u32,
+        /// Initial window height in pixels.
+        #[arg(long, default_value_t = 720)]
+        height: u32,
+        #[command(flatten)]
+        headless: HeadlessArgs,
+    },
+}
+
 #[derive(Debug, Subcommand)]
 enum Command {
     /// Launch the interactive windowed Kerr black hole orbit viewer.
@@ -906,6 +993,11 @@ enum Command {
     Bodies {
         #[command(subcommand)]
         command: BodyCommand,
+    },
+    /// Liquids: water, oil and honey in tanks, from taps and as drops.
+    Liquids {
+        #[command(subcommand)]
+        command: LiquidCommand,
     },
     /// Wind around things, smoke, fire and warm air, in 2D and 3D.
     Air {
@@ -1492,6 +1584,40 @@ fn main() -> Result<()> {
                             cells,
                             speed,
                             ahead,
+                        },
+                        ..Setup::default()
+                    },
+                    width,
+                    height,
+                    force_fallback: cli.software,
+                },
+                &headless,
+            )
+        }
+        Command::Liquids { command } => {
+            let LiquidCommand::View {
+                scene,
+                count,
+                seed,
+                viscosity,
+                width,
+                height,
+                headless,
+            } = command;
+            anyhow::ensure!(
+                viscosity.is_none_or(|v| v.is_finite() && v >= 0.0),
+                "--viscosity can't be below 0"
+            );
+            let scene = Some(scene.slug());
+            launch_studio(
+                StudioConfig {
+                    scene,
+                    setup: Setup {
+                        liquids: LiquidSetup {
+                            scene,
+                            count,
+                            seed,
+                            viscosity,
                         },
                         ..Setup::default()
                     },
