@@ -4,9 +4,11 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 
 ![Exaggerated Orrery Solar System with 5778K Sun, all 8 planets, moons, Rayleigh skies, and Saturn rings](docs/solar-system.png)
 
-![A dam broke, and 300,000 particles of water rush around a stone block and splash up at the far wall](docs/dam-break.png)
+![A dam broke, and 300,000 particles of water hit a block and splash up, with sunlight on the floor below](docs/dam-break.png)
 
-![A drop of water fell into a pool, and a jet shoots up where it went in](docs/water-drop.png)
+![A drop of water fell into a pool, and a jet shoots up where it went in. The waves gather sunlight in bright lines](docs/water-drop.png)
+
+![White smoke in the sun that rolls up around a ball of copper, in 3D](docs/smoke.png)
 
 ![Glass balls and a gold ring in 3D that gather the light of a lamp on a table](docs/glass-balls.png)
 
@@ -26,7 +28,7 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 
 ![A barge with boxes on it that floats in water, in 3D](docs/barge.png)
 
-![A campfire in 3D that lights the logs and the floor](docs/campfire.png)
+![A campfire in 3D whose flames light the stones, logs and trees around it](docs/campfire.png)
 
 ![Air that rolls up behind the tips of a wing in the wind, in 3D](docs/wing-tips.png)
 
@@ -132,7 +134,7 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * **Orbits to the limit of `f64`**: Planets, stars and the three-body problem. A century of the solar system takes 0.44 s, and Mercury ends 10 km from where NASA has it, and Earth 30 km ([comparison](docs/benchmarks.md#gravity)). With relativity on, Mercury's orbit turns by the famous 43 arcseconds a century.
 * **Gravity between a million stars**: Galaxies that grow spiral arms, collide and merge, and a universe that turns into a web. A step with a million stars takes 7 ms on an RTX 4080, and the force on half of them is off by less than 0.06% ([benchmarks](docs/benchmarks.md#many-bodies)). Every star pulls on every other, and what one pulls on another, the other pulls back.
 * **Airflow in 2D and 3D**: A wind tunnel with a cylinder, a car, a wing or walls that you draw, eddies behind wing tips, and dust and streaks that show where the air goes. Drag, lift and the rate at which eddies leave a cylinder [match published values](docs/design.md#fluids-ferron-fluids) to about 1%, and an RTX 4080 moves 4,600 million cells a second in 3D ([benchmarks](docs/benchmarks.md#airflow)).
-* **Smoke, fire and warm air in 2D and 3D**: Smoke in the sun that you can stir and push a ball through, a campfire that lights up a clearing at night, rings that leap through each other, and warm air that turns over. Hot air takes up more room, none of the smoke gets lost, and swirls last [much longer](docs/benchmarks.md#smoke-and-fire) than with the usual method.
+* **Smoke, fire and warm air in 2D and 3D**: Smoke in the sun that you can stir and push a ball through, a campfire that lights up a clearing at night, rings that leap through each other, and warm air that turns over. Hot air takes up more room, none of the smoke gets lost, and swirls last [much longer](docs/benchmarks.md#smoke-and-fire) than with the usual method. A step with two million cells takes 7 ms on an RTX 4080.
 * **Liquids in 2D and 3D**: Dams, drops, waves, honey, oil on water, fountains and droplets that you can push, pull and pour into. Pressure, waves, drag and wobbling drops are checked [against formulas and an experiment](docs/design.md#fluids-ferron-fluids), with a list of what isn't right yet. A step with 95,000 particles takes 2 ms in 3D on an RTX 4080 ([benchmarks](docs/benchmarks.md#liquids)).
 * **Light, radio waves and sound as waves**: Lenses, slits, photonic crystals, antennas, radar, and rooms with echoes, in 2D and 3D. The numbers on screen stand next to [their formulas](docs/design.md#fields-ferron-fields), and a step for light with 17 million cells in 3D takes 2.4 ms on an RTX 4080 ([benchmarks](docs/benchmarks.md#fields)).
 * **Things that push each other, in 2D and 3D**: A barge with a load, a buggy that drives over dunes, cards that flutter through the air and a flag in the wind, all of which you can pull at. However light a thing is for what is around it, both sides move together, and [no momentum gets lost](docs/design.md#coupling-ferron-coupling) between them.
