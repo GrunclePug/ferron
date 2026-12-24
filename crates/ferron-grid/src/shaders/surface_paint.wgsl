@@ -1,5 +1,5 @@
-// Colour and velocity of the matter at the nodes around the surface: the mean of the particles
-// close by.
+// Colour and velocity of the matter at the nodes around the surface, or at those inside as well: the
+// mean of the particles close by.
 
 struct List {
     groups: vec3<u32>,
@@ -15,6 +15,7 @@ struct List {
 @group(0) @binding(6) var<storage, read> dabs: array<Dab>;
 @group(0) @binding(7) var<storage, read_write> colours: array<u32>;
 @group(0) @binding(8) var<storage, read_write> speeds: array<vec2<u32>>;
+@group(0) @binding(9) var<storage, read> flags: array<u32>;
 
 fn sign_at(at: vec3<u32>) -> u32 {
     return select(1u, 2u, distances[node_index(field, min(at, field.nodes.xyz - 1u))] < 0.0);
@@ -46,11 +47,18 @@ fn brush(
     @builtin(local_invocation_index) thread: u32,
 ) {
     let slot = group.x + 256u * group.y;
-    if slot >= lists[DONE_LIST].count {
+    let all = paint.inside == 1u;
+    if slot >= select(lists[DONE_LIST].count, field.bricks.w, all) {
         return;
     }
-    let at = brick_at(field, bricks[DONE_LIST * field.bricks.w + slot]) * BRICK + in_brick(thread);
-    if any(at >= field.nodes.xyz) || !at_surface(at) {
+    let brick = select(bricks[DONE_LIST * field.bricks.w + slot], slot, all);
+    let at = brick_at(field, brick) * BRICK + in_brick(thread);
+    if any(at >= field.nodes.xyz) {
+        return;
+    }
+    let within = all && distances[node_index(field, at)] < 0.0;
+    // Bricks that aren't on the list are on one side of the surface.
+    if !within && ((flags[brick] & DONE) == 0u || !at_surface(at)) {
         return;
     }
     let place = vec3<f32>(at);

@@ -72,6 +72,10 @@ const THREADS: u32 = 256;
 const NARROW: f32 = 0.8;
 const WIDE: f32 = 1.4;
 
+/// Most that [`SurfaceSettings::calm`] can be. A blur beyond that would need more than [`LONGEST`]
+/// nodes, and without them there are steps in the surface.
+const CALMEST: f32 = 2.0;
+
 /// Most nodes that a blur looks to each side.
 const LONGEST: u32 = 12;
 
@@ -116,10 +120,17 @@ pub struct SurfaceSettings<D: Dim> {
     pub solids: Vec<Solid>,
     /// How far the matter reaches into the walls and solids that it touches.
     pub overlap: f32,
+    /// How much smoother the surface is than that of a liquid, which has 1. It can be up to 2.
+    /// Grains of matter that doesn't keep its volume, such as sand, lie less evenly and need more.
+    /// Small shapes lose more of their edges.
+    pub calm: f32,
     /// Linear sRGB colour of each kind, at most [`KINDS`]. Asks for [`Surface::colours`].
     pub colours: Option<Vec<[f32; 3]>>,
     /// Asks for [`Surface::velocities`].
     pub velocities: bool,
+    /// Colours and velocities at all nodes in the matter, not only at those around its surface.
+    /// Light that goes through it needs them.
+    pub inside: bool,
 }
 
 impl<D: Dim> SurfaceSettings<D> {
@@ -136,8 +147,10 @@ impl<D: Dim> SurfaceSettings<D> {
             walls: D::per_axis(|_| [None; 2]),
             solids: vec![],
             overlap: 0.5 * step,
+            calm: 1.0,
             colours: None,
             velocities: false,
+            inside: false,
         }
     }
 }
@@ -254,6 +267,9 @@ pub enum SurfaceError {
         /// The smallest that works.
         least: f32,
     },
+    /// The surface can't be this calm.
+    #[error("a surface can be up to {CALMEST} times as smooth as that of a liquid, not {0} times")]
+    Calm(f32),
     /// There are no nodes along an axis, or more than there is room for.
     #[error("{nodes} nodes along axis {axis}, but there is room for 1 to {room}")]
     Nodes {
@@ -343,7 +359,8 @@ struct Paint {
     has_own: u32,
     colour: u32,
     velocity: u32,
-    pad: [u32; 2],
+    inside: u32,
+    pad: u32,
 }
 
 const _: () = assert!(size_of::<Paint>() == 176);
@@ -385,7 +402,7 @@ pub fn required_limits<D: Dim>(room: &Room<D>) -> wgpu::Limits {
     wgpu::Limits {
         max_buffer_size: base.max_buffer_size.max(largest),
         max_storage_buffer_binding_size: base.max_storage_buffer_binding_size.max(largest),
-        max_storage_buffers_per_shader_stage: 7,
+        max_storage_buffers_per_shader_stage: 8,
         ..base
     }
 }
@@ -443,6 +460,9 @@ fn picture<D: Dim>(
     if !(step.is_finite() && step >= least) {
         return Err(SurfaceError::Step { step, least });
     }
+    if !(settings.calm > 0.0 && settings.calm <= CALMEST) {
+        return Err(SurfaceError::Calm(settings.calm));
+    }
     for axis in 0..D::AXES {
         let (nodes, room) = (settings.nodes[axis], room.nodes[axis]);
         if !(1..=room).contains(&nodes) {
@@ -489,7 +509,8 @@ fn picture<D: Dim>(
     } else {
         finer * finer * finer
     };
-    let [mut narrow, wide] = [NARROW, WIDE].map(|width| kernel(width, step, spacing));
+    let [mut narrow, wide] =
+        [NARROW, WIDE].map(|width| kernel(width * settings.calm, step, spacing));
     narrow.narrow = 1;
     let ball = BALL[D::AXES - 2] * spacing;
     let field = Field {
@@ -548,7 +569,8 @@ fn picture<D: Dim>(
         has_own: u32::from(particles.colours.is_some()),
         colour: u32::from(settings.colours.is_some()),
         velocity: u32::from(settings.velocities),
-        pad: [0; 2],
+        inside: u32::from(settings.inside),
+        pad: 0,
     };
     Ok(Picture {
         field,
@@ -841,8 +863,8 @@ impl<D: Dim> Surface<D> {
 
     /// One `u32` for each node, packed like [`pack_colour`] does, if there is room for them.
     ///
-    /// Only the corners of cells that the surface goes through get a new one, and only if
-    /// [`SurfaceSettings::colours`] asks for it.
+    /// Only the corners of cells that the surface goes through get a new one, and all nodes in the
+    /// matter if [`SurfaceSettings::inside`] says so. [`SurfaceSettings::colours`] has to ask for it.
     pub fn colours(&self) -> Option<&wgpu::Buffer> {
         let painter = self.painter.as_ref().filter(|_| self.room.colours);
         painter.map(|painter| &painter.colours)
@@ -1010,7 +1032,7 @@ impl<D: Dim> Surface<D> {
             && (settings.velocities || settings.colours.is_some())
         {
             gpu.record_write(encoder, &painter.paint, &[picture.paint]);
-            painter.encode(gpu, encoder, make, all, particles);
+            painter.encode(gpu, encoder, make, all, particles, settings.inside);
         }
         Ok(())
     }
@@ -1024,6 +1046,7 @@ impl Painter {
         make: &Pipelines,
         all: &Buffers,
         particles: &Particles<'_>,
+        inside: bool,
     ) {
         let groups = (self.sort.order().size() / 4).div_ceil(u64::from(THREADS)) as u32;
         let run = |encoder: &mut wgpu::CommandEncoder,
@@ -1035,7 +1058,10 @@ impl Painter {
             });
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, &gpu.bind_group(pipeline, buffers), &[]);
-            if pipeline == &make.brush {
+            if pipeline == &make.brush && inside {
+                let bricks = (all.flags.size() / 4) as u32;
+                pass.dispatch_workgroups(256, bricks.div_ceil(256), 1);
+            } else if pipeline == &make.brush {
                 pass.dispatch_workgroups_indirect(&all.lists, u64::from(DONE_LIST) * 16);
             } else {
                 pass.dispatch_workgroups(groups, 1, 1);
@@ -1068,6 +1094,7 @@ impl Painter {
                 (6, &self.dabs),
                 (7, &self.colours),
                 (8, &self.velocities),
+                (9, &all.flags),
             ],
         );
     }
