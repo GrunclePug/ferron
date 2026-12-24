@@ -56,7 +56,7 @@ pub struct Stuff {
 
 /// Sand, softer than the real one, but too stiff for a metre of it to squash itself by more than
 /// two in a hundred.
-const SAND: Stuff = Stuff {
+pub const SAND: Stuff = Stuff {
     name: "Sand",
     material: Material {
         density: 1600.0,

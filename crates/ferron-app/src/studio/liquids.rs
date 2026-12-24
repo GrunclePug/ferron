@@ -23,6 +23,8 @@ use super::view::{Grab, View};
 use super::widgets::{checkbox, chip, labeled_slider, section_label};
 use scenes::{Drive, Preset, Scenes, Stage};
 
+pub(super) use scenes::{WATER, frame, view};
+
 const PAN_HINT: &str =
     "Drag Pan · Right Drag Hand · Scroll Zoom · Space Pause · C Start Over · H Hide UI";
 const ORBIT_HINT: &str =
@@ -169,7 +171,7 @@ impl<D: Scenes> World<D> {
             scene,
             now,
             stage,
-            view: D::view(lower, upper),
+            view: view::<D>(lower, upper),
             grab: None,
             clock: Clock::new(MAX_STEPS),
             due: 0,
@@ -487,7 +489,7 @@ impl<D: Scenes> Simulation for World<D> {
         self.grab = None;
         self.restart();
         let [lower, upper] = corners::<D>(&self.stage.settings);
-        self.view = D::view(lower, upper);
+        self.view = view::<D>(lower, upper);
     }
 
     fn input(&mut self, input: Input, canvas: &Canvas) {

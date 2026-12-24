@@ -24,6 +24,8 @@ use super::simulation::{Canvas, Input, Scene, Simulation, Target};
 use super::view::{Grab, View};
 use super::widgets::{checkbox, chip, labeled_slider, section_label};
 use parts::Part;
+
+pub(super) use scenes::SAND;
 use scenes::{COUNT, Lump, Plan, Preset, Progress, Thing, preset};
 
 /// Smallest and largest number of grains on offer.
