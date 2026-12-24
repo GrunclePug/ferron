@@ -37,6 +37,9 @@ const CROWDED: u32 = 60;
 /// Times that light is followed before the pictures of light in 3D: enough for little noise.
 const PASSES: u32 = 48;
 
+/// Samples of each pixel before the pictures of the solar system in 3D.
+const LOOKS: u32 = 16;
+
 struct Case {
     name: String,
     args: String,
@@ -333,6 +336,25 @@ fn cases() -> Vec<Case> {
         cases.push(Case {
             name: format!("light-{scene}"),
             args: format!("light view --scene {scene} --width 320 --height 200 --frames {PASSES}"),
+            studio: true,
+            script: Some("1 key KeyH\n".to_owned()),
+        });
+    }
+    for scene in [
+        "system",
+        "earthrise",
+        "shadow",
+        "totality",
+        "redmoon",
+        "ring",
+        "crescent",
+        "transit",
+        "jupiter",
+        "saturn",
+    ] {
+        cases.push(Case {
+            name: format!("space3d-{scene}"),
+            args: format!("space view --scene {scene} --width 480 --height 300 --frames {LOOKS}"),
             studio: true,
             script: Some("1 key KeyH\n".to_owned()),
         });

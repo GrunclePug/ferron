@@ -6,7 +6,7 @@ mod studio;
 use std::path::PathBuf;
 use std::time::Instant;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use glam::DVec3;
 
@@ -25,14 +25,15 @@ use ferron_space::solar::{
     BODY_EARTH, BODY_IO, BODY_JUPITER, BODY_MARS, BODY_MERCURY, BODY_MOON, BODY_NEPTUNE, BODY_SUN,
     BODY_URANUS, BODY_VENUS, SolarFocus, SolarScale, SolarSystem,
 };
+use ferron_space::volume::Date;
 
 use ferron_view::image::write_rgba8_png;
 
 use crate::studio::{
     AirSetup, BlackHoleView, BodySetup, FEWEST_PARTICLES, FieldSetup, GRAINS, GravitySetup,
     LightSetup, LiquidSetup, MAX_PARTICLES, MAX_STARS, MOST_PARTICLES, MaterialSetup,
-    PARTICLE_RADIUS, ParticleSetup, Setup, StarSetup, StudioConfig, build_elements, is_many,
-    most_things, run_studio, run_studio_headless,
+    PARTICLE_RADIUS, ParticleSetup, Setup, SkySetup, StarSetup, StudioConfig, build_elements,
+    is_many, most_things, run_studio, run_studio_headless,
 };
 
 #[derive(Debug, Parser)]
@@ -216,13 +217,13 @@ struct SceneArgs {
 
 impl SceneArgs {
     fn to_parts(&self) -> Result<(Camera, KerrParams, RenderSettings)> {
-        anyhow::ensure!(
+        ensure!(
             self.spin.abs() <= MAX_SPIN,
             "spin {} out of supported range [-{MAX_SPIN}, +{MAX_SPIN}]",
             self.spin
         );
         let min_r = r_plus(self.spin) + MIN_CAMERA_HORIZON_MARGIN;
-        anyhow::ensure!(
+        ensure!(
             self.radius >= min_r && self.radius <= MAX_CAMERA_RADIUS,
             "camera radius {} out of supported range [{min_r:.3}, {MAX_CAMERA_RADIUS}]",
             self.radius
@@ -1087,6 +1088,67 @@ enum LightCommand {
     },
 }
 
+/// The solar system in 3D.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum SkyScene {
+    System,
+    Earthrise,
+    Shadow,
+    Totality,
+    Redmoon,
+    Ring,
+    Crescent,
+    Transit,
+    Jupiter,
+    Saturn,
+}
+
+impl SkyScene {
+    fn slug(self) -> &'static str {
+        match self {
+            Self::System => "space3d-system",
+            Self::Earthrise => "space3d-earthrise",
+            Self::Shadow => "space3d-shadow",
+            Self::Totality => "space3d-totality",
+            Self::Redmoon => "space3d-redmoon",
+            Self::Ring => "space3d-ring",
+            Self::Crescent => "space3d-crescent",
+            Self::Transit => "space3d-transit",
+            Self::Jupiter => "space3d-jupiter",
+            Self::Saturn => "space3d-saturn",
+        }
+    }
+}
+
+#[derive(Debug, Subcommand)]
+enum SpaceCommand {
+    /// Open the studio on one of the scenes with the solar system in 3D.
+    View {
+        #[arg(long, value_enum, default_value = "system")]
+        scene: SkyScene,
+        /// When, in Universal Time, such as 2026-08-12T17:46, from 1900 to 2099. Each scene has
+        /// its own date.
+        #[arg(long)]
+        date: Option<Date>,
+        /// Stand on the Earth, at a latitude and a longitude in degrees: north and east are
+        /// positive.
+        #[arg(long, num_args = 2, value_names = ["LATITUDE", "LONGITUDE"], allow_negative_numbers = true)]
+        place: Option<Vec<f64>>,
+        /// Start of the random numbers.
+        #[arg(long)]
+        seed: Option<u32>,
+        /// Initial window width in pixels.
+        #[arg(long, default_value_t = 1280)]
+        width: u32,
+        /// Initial window height in pixels.
+        #[arg(long, default_value_t = 720)]
+        height: u32,
+        /// Without a window, each frame adds one sample to every pixel.
+        #[command(flatten)]
+        headless: HeadlessArgs,
+    },
+}
+
 #[derive(Debug, Subcommand)]
 enum Command {
     /// Launch the interactive windowed Kerr black hole orbit viewer.
@@ -1176,6 +1238,11 @@ enum Command {
     Light {
         #[command(subcommand)]
         command: LightCommand,
+    },
+    /// The solar system in 3D at its true scale, on any date from 1900 to 2099.
+    Space {
+        #[command(subcommand)]
+        command: SpaceCommand,
     },
     /// Particles that attract, repel and follow each other, in 2D and 3D.
     Particles {
@@ -1408,24 +1475,24 @@ fn run_verify_view(
         t0.elapsed().as_secs_f64()
     );
 
-    anyhow::ensure!(
+    ensure!(
         mismatches == 0,
         "[{label}] {mismatches} interior classification mismatches"
     );
-    anyhow::ensure!(
+    ensure!(
         exh_pct < 0.1,
         "[{label}] budget exhaustion {exh_pct:.4}% >= 0.1%"
     );
-    anyhow::ensure!(
+    ensure!(
         max_r_rel < 1e-3,
         "[{label}] max_r_rel {max_r_rel:.2e} >= 1e-3"
     );
-    anyhow::ensure!(max_phi < 2e-3, "[{label}] max_phi {max_phi:.2e} >= 2e-3");
-    anyhow::ensure!(
+    ensure!(max_phi < 2e-3, "[{label}] max_phi {max_phi:.2e} >= 2e-3");
+    ensure!(
         max_g_rel < 1e-3,
         "[{label}] max_g_rel {max_g_rel:.2e} >= 1e-3"
     );
-    anyhow::ensure!(max_dir < 1e-3, "[{label}] max_dir {max_dir:.2e} >= 1e-3");
+    ensure!(max_dir < 1e-3, "[{label}] max_dir {max_dir:.2e} >= 1e-3");
     Ok(())
 }
 
@@ -1653,7 +1720,7 @@ fn main() -> Result<()> {
                 height,
                 headless,
             } = command;
-            anyhow::ensure!(
+            ensure!(
                 speed.is_none_or(|speed| speed.is_finite() && speed > 0.0),
                 "--speed has to be above 0"
             );
@@ -1845,6 +1912,43 @@ fn main() -> Result<()> {
                             seed,
                             plain,
                             bounces,
+                        },
+                        ..Setup::default()
+                    },
+                    width,
+                    height,
+                    force_fallback: cli.software,
+                },
+                &headless,
+            )
+        }
+        Command::Space { command } => {
+            let SpaceCommand::View {
+                scene,
+                date,
+                place,
+                seed,
+                width,
+                height,
+                headless,
+            } = command;
+            let place = match place.as_deref() {
+                Some(&[latitude, longitude]) => {
+                    ensure!(latitude.abs() <= 90.0, "a latitude is between -90 and 90");
+                    Some([latitude, longitude])
+                }
+                _ => None,
+            };
+            let scene = Some(scene.slug());
+            launch_studio(
+                StudioConfig {
+                    scene,
+                    setup: Setup {
+                        sky: SkySetup {
+                            scene,
+                            seed,
+                            date,
+                            place,
                         },
                         ..Setup::default()
                     },

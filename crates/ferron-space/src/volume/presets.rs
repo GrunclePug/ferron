@@ -74,6 +74,25 @@ impl Stand {
         }
     }
 
+    /// Where a direction points for one who stands there: degrees from north over east, and degrees
+    /// above the horizon.
+    pub fn bearing(&self, almanac: &Almanac, ahead: DVec3) -> [f64; 2] {
+        let [north, east, up] = self.compass(almanac);
+        let ahead = ahead.normalize();
+        [
+            libm::atan2(ahead.dot(east), ahead.dot(north)).to_degrees(),
+            libm::asin(ahead.dot(up).clamp(-1.0, 1.0)).to_degrees(),
+        ]
+    }
+
+    /// North, east and up. The axis of the body points north.
+    fn compass(&self, almanac: &Almanac) -> [DVec3; 3] {
+        let up = self.place(almanac).1.normalize();
+        let pole = turn_of(self.body(), almanac.moment()).z_axis;
+        let east = pole.cross(up).normalize_or(DVec3::X);
+        [up.cross(east), east, up]
+    }
+
     /// A camera there. `field` is the angle from the top to the bottom of the picture in degrees.
     pub fn camera(&self, almanac: &Almanac, gaze: Gaze, field: f64) -> Camera {
         let (place, up) = self.place(almanac);
@@ -84,11 +103,7 @@ impl Stand {
                 Camera::at(place, target, up, field)
             }
             Gaze::Horizon([azimuth, altitude]) => {
-                // The axis of the body points north.
-                let pole = turn_of(self.body(), almanac.moment()).z_axis;
-                let up = up.normalize();
-                let east = pole.cross(up).normalize_or(DVec3::X);
-                let north = up.cross(east);
+                let [north, east, up] = self.compass(almanac);
                 let (sin, cos) = libm::sincos(azimuth.to_radians());
                 let (high, wide) = libm::sincos(altitude.to_radians());
                 let ahead = (north * cos + east * sin) * wide + up * high;
@@ -331,6 +346,12 @@ mod tests {
                     .project(view.bodies[body].away)
                     .expect("it is in front");
                 assert!(place.length() < 0.01, "{}: {place}", preset.slug);
+                // The same direction by its angles.
+                let bearing = preset.stand.bearing(&almanac, camera.ahead);
+                let same = preset
+                    .stand
+                    .camera(&almanac, Gaze::Horizon(bearing), preset.field);
+                assert!(same.ahead.distance(camera.ahead) < 1e-9, "{}", preset.slug);
             }
         }
     }

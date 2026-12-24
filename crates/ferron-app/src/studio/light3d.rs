@@ -3,6 +3,8 @@
 mod edit;
 mod facts;
 
+pub use edit::rows;
+
 use std::f32::consts::TAU;
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
@@ -21,7 +23,9 @@ use winit::keyboard::KeyCode;
 
 use super::simulation::{Canvas, Input, Scene, Simulation, Target};
 use super::view::View;
-use super::widgets::{card_frame, checkbox, chip, labeled_slider, section_label};
+use super::widgets::{
+    card_frame, checkbox, chip, exact_slider, labeled_slider, section_label, short,
+};
 
 const HINT: &str = "Drag Move or Orbit · Shift+Drag Turn · Shift+Scroll Raise · [ ] Size · Del Delete · Scroll Zoom · H Hide UI";
 
@@ -673,7 +677,14 @@ impl Simulation for Light3d {
         let world = &mut self.world.scene;
         if let Some(sun) = &mut world.sun {
             let mut height = libm::asinf(sun.toward.normalize().y).to_degrees();
-            if labeled_slider(ui, "Height of the Sun", &mut height, 1.0..=89.0, false) {
+            if exact_slider(
+                ui,
+                "Height of the Sun",
+                &mut height,
+                1.0..=89.0,
+                false,
+                short,
+            ) {
                 let flat = Vec3::new(sun.toward.x, 0.0, sun.toward.z).normalize_or(Vec3::Z);
                 let (sin, cos) = libm::sincosf(height.to_radians());
                 sun.toward = flat * cos + Vec3::Y * sin;
@@ -681,15 +692,22 @@ impl Simulation for Light3d {
             }
         }
         if let Sky::Even(light) = &mut world.sky {
-            changed |= labeled_slider(ui, "Light from the sky", light, 0.0..=1.0, true);
+            changed |= exact_slider(ui, "Light from the sky", light, 0.0..=1.0, true, short);
         }
         if world.mass.is_none() {
-            changed |= labeled_slider(ui, "Haze", &mut world.air.scatter, 0.0..=0.5, true);
+            changed |= exact_slider(ui, "Haze", &mut world.air.scatter, 0.0..=0.5, true, short);
         }
         if let Some(mass) = &mut world.mass {
-            changed |= labeled_slider(ui, "Mass", &mut mass.radius, 0.005..=0.3, true);
+            changed |= exact_slider(ui, "Mass", &mut mass.radius, 0.005..=0.3, true, short);
         }
-        labeled_slider(ui, "Exposure", &mut self.now.exposure, 0.05..=50.0, true);
+        exact_slider(
+            ui,
+            "Exposure",
+            &mut self.now.exposure,
+            0.05..=50.0,
+            true,
+            short,
+        );
         let moving = self.can_move();
         ui.horizontal(|ui| {
             checkbox(ui, &mut self.now.rays, "Draw beams");

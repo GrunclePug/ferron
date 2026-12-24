@@ -1,0 +1,223 @@
+frames: 13
+size: 640x400
+mode: The Moon's Shadow, 1999 [space3d-shadow]
+show_ui: true
+show_inspector: true
+sky: Choices { stops: 0.6, names: false, orbits: false, path: true, playing: false, speed: 1, backwards: false }
+look: Look { stars: 3000.0, glare: 0.05, corona: true, dust: Dust(0.005), steps: 16 } seed 0
+pilot: Pilot { stand: Around { body: 3, side: [95.0, 24.75], distance: 33323.69648385869 }, gaze: Body(3), field: 14.552615429731237, aside: [0.008072147790473775, -0.020180369476184436], flight: None }
+moment: -12358556.31049076 (1999-08-11 11:03:00)
+camera: Camera { place: DVec3(112155481.3567842, -100959190.35099226, 46113.47299775989), right: DVec3(-0.9968073617779435, -0.0797725783482114, 0.0033792379280679816), up: DVec3(0.037879931911335644, -0.4352284209363522, 0.8995228359344982), ahead: DVec3(0.07028651551818882, -0.8967789902495085, -0.4368606738805675), field: 0.25399105402533956 }
+sunlight: 1
+Looking at: Earth
+Distance: 33325 km
+As wide as: 22.07°
+Lit: 83.0 %
+Magnitude: -21.9
+Middle of shadow: 45.10 N 24.27 E
+Greatest: 11:03:05 UT
+There: 45.09 N 24.31 E
+It lasts: 2 min 27 s
+NASA, at 11:03:00: 45.09 N 24.26 E
+NASA, smaller Moon: 2 min 23 s
+samples: 1
+egui: shapes=88 textures_set=4
+frames: 30
+size: 640x400
+mode: The Moon's Shadow, 1999 [space3d-shadow]
+show_ui: true
+show_inspector: true
+sky: Choices { stops: 0.09999999999999998, names: false, orbits: false, path: true, playing: false, speed: 2, backwards: false }
+look: Look { stars: 3000.0, glare: 0.05, corona: true, dust: Dust(0.005), steps: 16 } seed 0
+pilot: Pilot { stand: Around { body: 3, side: [95.0, 24.75], distance: 33323.69648385869 }, gaze: Body(3), field: 14.552615429731237, aside: [0.008072147790473775, -0.020180369476184436], flight: None }
+moment: -12357955.310459414 (1999-08-11 11:13:01)
+camera: Camera { place: DVec3(112167092.71901825, -100945879.99119484, 46112.72050998296), right: DVec3(-0.9968073610767353, -0.07977258711133929, 0.003379237902097651), up: DVec3(0.037879935465225924, -0.43522841742826474, 0.8995228374822059), ahead: DVec3(0.07028652354744479, -0.8967789911725477, -0.43686067069394396), field: 0.25399105402533956 }
+sunlight: 1
+Looking at: Earth
+Distance: 33325 km
+As wide as: 22.07°
+Lit: 83.0 %
+Magnitude: -21.9
+Middle of shadow: 43.47 N 28.85 E
+Greatest: 11:03:05 UT
+There: 45.09 N 24.31 E
+It lasts: 2 min 27 s
+NASA, at 11:03:00: 45.09 N 24.26 E
+NASA, smaller Moon: 2 min 23 s
+samples: 1
+egui: shapes=88 textures_set=12
+frames: 46
+size: 640x400
+mode: The Moon's Shadow, 1999 [space3d-shadow]
+show_ui: true
+show_inspector: true
+sky: Choices { stops: 0.11665113036849642, names: false, orbits: false, path: true, playing: false, speed: 2, backwards: false }
+look: Look { stars: 3000.0, glare: 0.05, corona: true, dust: Dust(0.005), steps: 16 } seed 0
+pilot: Pilot { stand: Ground { body: 3, place: [48.10655409115472, -30.941363985965893], height: 0.01 }, gaze: Horizon([116.89884956432368, 5.0]), field: 60.0, aside: [0.0, 0.0], flight: None }
+moment: -12357955.310459414 (1999-08-11 11:13:01)
+camera: Camera { place: DVec3(112169224.87838495, -100970260.90510896, 34811.15198358541), right: DVec3(0.3706835920839145, 0.4170827454192992, -0.8298407425724926), up: DVec3(0.001859907738140515, 0.893158806257357, 0.4497375763132747), ahead: DVec3(-0.9287573500667287, 0.16825376750145313, -0.3303035791792079), field: 1.0471975511965976 }
+sunlight: 1
+Looking at: Earth
+Distance: 6366 km
+As wide as: 180.00°
+Lit: 83.1 %
+Magnitude: -25.5
+Covered here: 0.0 %
+The Sun is up by: 41.3°
+Middle of shadow: 43.47 N 28.85 E
+Greatest: 11:03:05 UT
+There: 45.09 N 24.31 E
+It lasts: 2 min 27 s
+NASA, at 11:03:00: 45.09 N 24.26 E
+NASA, smaller Moon: 2 min 23 s
+samples: 1
+egui: shapes=105 textures_set=13
+frames: 51
+size: 640x400
+mode: The Moon's Shadow, 1999 [space3d-shadow]
+show_ui: true
+show_inspector: true
+sky: Choices { stops: -14.4, names: false, orbits: false, path: true, playing: false, speed: 2, backwards: false }
+look: Look { stars: 3000.0, glare: 0.05, corona: true, dust: Dust(0.005), steps: 16 } seed 0
+pilot: Pilot { stand: Ground { body: 3, place: [-70.25832632500695, 134.32617698722876], height: 0.01 }, gaze: Body(0), field: 3.2, aside: [0.0, 0.0], flight: None }
+moment: 3027028.0785811893 (2000-02-05 12:49:24)
+camera: Camera { place: DVec3(-107190875.11296752, 101949686.41524765, 24086.037484017455), right: DVec3(0.6909258679070709, 0.7161942191911964, -0.09842400852420911), up: DVec3(-0.06830479765348582, -0.07086424961014175, -0.9951445687661206), ahead: DVec3(0.7196915309175017, -0.6942939568542306, 4.2441943019555736e-5), field: 0.05585053606381855 }
+sunlight: 0.128533142285089
+Looking at: Sun
+Distance: 0.9860 AU
+As wide as: 32.43'
+Magnitude: -26.8
+Covered here: 46.9 %
+The Sun is up by: 0.0°
+Greatest: 12:49:24 UT
+There: 70.26 S 134.33 E
+samples: 1
+egui: shapes=105 textures_set=15
+frames: 57
+size: 640x400
+mode: The Moon's Shadow, 1999 [space3d-shadow]
+show_ui: true
+show_inspector: true
+sky: Choices { stops: -14.4, names: false, orbits: false, path: true, playing: false, speed: 2, backwards: false }
+look: Look { stars: 3000.0, glare: 0.05, corona: true, dust: Dust(0.005), steps: 16 } seed 0
+pilot: Pilot { stand: Ground { body: 3, place: [-70.25832632500695, 134.32617698722876], height: 0.01 }, gaze: Horizon([214.84853735711133, -0.0794393148594016]), field: 1.9801068537796507, aside: [0.0, 0.0], flight: None }
+moment: 3027028.0785811893 (2000-02-05 12:49:24)
+camera: Camera { place: DVec3(-107190875.11296752, 101949686.41524765, 24086.037484017455), right: DVec3(0.6949345905873753, 0.7123054042247952, -0.09842218203895262), up: DVec3(-0.06730521820638571, -0.0718391283032802, -0.9951427773173136), ahead: DVec3(0.7159161420217792, -0.6981834649694708, 0.0019816245546563143), field: 0.034559384139760826 }
+sunlight: 0.128533142285089
+Looking at: Earth
+Distance: 6359 km
+As wide as: 180.00°
+Lit: 49.9 %
+Magnitude: -24.6
+Covered here: 46.9 %
+The Sun is up by: 0.0°
+Greatest: 12:49:24 UT
+There: 70.26 S 134.33 E
+samples: 1
+egui: shapes=105 textures_set=15
+frames: 62
+size: 640x400
+mode: The Moon's Shadow, 1999 [space3d-shadow]
+show_ui: true
+show_inspector: true
+sky: Choices { stops: -13.453342054611392, names: false, orbits: false, path: true, playing: false, speed: 2, backwards: false }
+look: Look { stars: 3000.0, glare: 0.05, corona: true, dust: Dust(0.005), steps: 16 } seed 0
+pilot: Pilot { stand: Around { body: 3, side: [-134.97192194853494, -84.42138603002147], distance: 44449.23307898069 }, gaze: Body(3), field: 30.0, aside: [0.0, 0.0], flight: None }
+moment: 3027028.0785811893 (2000-02-05 12:49:24)
+camera: Camera { place: DVec3(-107193492.09333083, 101947066.86870085, -13823.571513699892), right: DVec3(0.7074598138880523, -0.706753572140589, 0.0), up: DVec3(-0.7033993171472864, -0.7041022070688783, 0.09731126675501797), ahead: DVec3(0.06877508538863467, 0.0688438106677156, 0.9952539964062108), field: 0.5235987755982988 }
+sunlight: 1
+Looking at: Earth
+Distance: 44450 km
+As wide as: 16.50°
+Lit: 49.9 %
+Magnitude: -20.4
+Greatest: 12:49:24 UT
+There: 70.26 S 134.33 E
+samples: 1
+egui: shapes=95 textures_set=15
+frames: 73
+size: 640x400
+mode: The Moon's Shadow, 1999 [space3d-shadow]
+show_ui: true
+show_inspector: true
+sky: Choices { stops: -9.238237584700133, names: false, orbits: false, path: true, playing: false, speed: 2, backwards: false }
+look: Look { stars: 3000.0, glare: 0.05, corona: true, dust: Dust(0.005), steps: 16 } seed 0
+pilot: Pilot { stand: Around { body: 3, side: [-134.97192194853494, -84.42138603002147], distance: 44449.23307898069 }, gaze: Body(3), field: 30.0, aside: [0.0, 0.0], flight: None }
+moment: 3027028.0785811893 (2000-02-05 12:49:24)
+camera: Camera { place: DVec3(-107193492.09333083, 101947066.86870085, -13823.571513699892), right: DVec3(0.7074598138880523, -0.706753572140589, 0.0), up: DVec3(-0.7033993171472864, -0.7041022070688783, 0.09731126675501797), ahead: DVec3(0.06877508538863467, 0.0688438106677156, 0.9952539964062108), field: 0.5235987755982988 }
+sunlight: 1
+Looking at: Earth
+Distance: 44450 km
+As wide as: 16.50°
+Lit: 49.9 %
+Magnitude: -20.4
+Greatest: 12:49:24 UT
+There: 70.26 S 134.33 E
+samples: 1
+egui: shapes=102 textures_set=18
+frames: 167
+size: 640x400
+mode: The Moon's Shadow, 1999 [space3d-shadow]
+show_ui: true
+show_inspector: true
+sky: Choices { stops: 4.011512832912866, names: false, orbits: false, path: true, playing: false, speed: 2, backwards: false }
+look: Look { stars: 3000.0, glare: 0.05, corona: true, dust: Dust(0.005), steps: 16 } seed 0
+pilot: Pilot { stand: Around { body: 3, side: [-134.97192194853494, -84.42138603002147], distance: 44449.23307898069 }, gaze: Body(3), field: 30.0, aside: [0.0, 0.0], flight: Some(Flight { to: 6, start: DVec3(-679903412.9978313, -370302806.2733516, 14764203.450315202), end: DVec3(-403526.10921744886, -286742.09843732207, 56360.41168176475), ahead: DVec3(0.06877508538863467, 0.0688438106677156, 0.9952539964062108), field: 29.999999999999996, done: 0.5055555819223331 }) }
+moment: 3027028.0785811893 (2000-02-05 12:49:24)
+camera: Camera { place: DVec3(557082900.715015, 462472884.37621987, -13538918.529187787), right: DVec3(0.5303929345581103, -0.8477519300897144, 0.0), up: DVec3(0.0568580215038665, 0.03557301588851881, 0.9977483279521249), ahead: DVec3(0.8458430707651993, 0.5291986636129754, -0.06706917375917909), field: 0.5235987755982988 }
+sunlight: 1
+Looking at: Jupiter
+Distance: 0.1235 AU
+As wide as: 26.61'
+Lit: 99.5 %
+Magnitude: -10.5
+Greatest: 12:49:24 UT
+There: 70.26 S 134.33 E
+Io's round: 42.51 h
+NASA, Io's round: 42.46 h
+samples: 1
+egui: shapes=102 textures_set=20
+frames: 262
+size: 640x400
+mode: The Moon's Shadow, 1999 [space3d-shadow]
+show_ui: true
+show_inspector: true
+sky: Choices { stops: 4.609695789621706, names: false, orbits: false, path: true, playing: false, speed: 2, backwards: false }
+look: Look { stars: 3000.0, glare: 0.05, corona: true, dust: Dust(0.005), steps: 16 } seed 0
+pilot: Pilot { stand: Around { body: 6, side: [-144.60273417332576, 6.49530479282137], distance: 498227.70681822725 }, gaze: Body(6), field: 30.0, aside: [0.0, 0.0], flight: None }
+moment: 3027028.0785811893 (2000-02-05 12:49:24)
+camera: Camera { place: DVec3(572306394.7952831, 471963131.04361516, -14721666.610147137), right: DVec3(0.5792049766879642, -0.8151819398023333, 0.0), up: DVec3(0.09221501537905533, 0.06552082820413965, 0.9935811048978762), ahead: DVec3(0.8099493724415963, 0.5754871206999761, -0.11312200488815512), field: 0.5235987755982988 }
+sunlight: 1
+Looking at: Jupiter
+Distance: 498229 km
+As wide as: 16.50°
+Lit: 99.7 %
+Magnitude: -18.4
+Greatest: 12:49:24 UT
+There: 70.26 S 134.33 E
+Io's round: 42.51 h
+NASA, Io's round: 42.46 h
+samples: 1
+egui: shapes=104 textures_set=21
+frames: 266
+size: 640x400
+mode: The Moon's Shadow, 1999 [space3d-shadow]
+show_ui: true
+show_inspector: true
+sky: Choices { stops: 4.612981091259232, names: false, orbits: false, path: true, playing: false, speed: 2, backwards: false }
+look: Look { stars: 3000.0, glare: 0.05, corona: true, dust: Dust(0.005), steps: 16 } seed 0
+pilot: Pilot { stand: Around { body: 6, side: [-144.60273417332576, 6.49530479282137], distance: 498227.70681822725 }, gaze: Body(6), field: 30.0, aside: [0.0, 0.0], flight: None }
+moment: 3027028.0785811893 (2000-02-05 12:49:24)
+camera: Camera { place: DVec3(572306394.7952831, 471963131.04361516, -14721666.610147137), right: DVec3(0.5792049766879642, -0.8151819398023333, 0.0), up: DVec3(0.09221501537905533, 0.06552082820413965, 0.9935811048978762), ahead: DVec3(0.8099493724415963, 0.5754871206999761, -0.11312200488815512), field: 0.5235987755982988 }
+sunlight: 1
+Looking at: Jupiter
+Distance: 498229 km
+As wide as: 16.50°
+Lit: 99.7 %
+Magnitude: -18.4
+Greatest: 12:49:24 UT
+There: 70.26 S 134.33 E
+Io's round: 42.51 h
+NASA, Io's round: 42.46 h
+samples: 1
+egui: shapes=104 textures_set=21

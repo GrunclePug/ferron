@@ -108,7 +108,7 @@ Focus of the ball: 0.7326 m
 By the formula: 0.7326 m
 passes: 1
 camera: Orbit { target: Vec3(0.1, 0.25, 0.3), distance: 3.1114364, azimuth: 0.32943952, elevation: 0.6534119, fov: 0.62831855 }
-egui: shapes=96 textures_set=7
+egui: shapes=96 textures_set=6
 frames: 41
 size: 640x400
 mode: Glass Balls and a Gold Ring [light-balls]
@@ -128,7 +128,7 @@ Focus of the ball: 0.7326 m
 By the formula: 0.7326 m
 passes: 1
 camera: Orbit { target: Vec3(0.1, 0.25, 0.3), distance: 4.2, azimuth: 0.20943952, elevation: 0.5934119, fov: 0.62831855 }
-egui: shapes=94 textures_set=8
+egui: shapes=94 textures_set=7
 frames: 80
 size: 640x400
 mode: Sunlight on the Floor of a Pool [light-pool]
@@ -150,8 +150,8 @@ chosen: None
 time: 0.5000002
 air: Haze { scatter: 0.0, toward: Ahead(0.0) }
 The Sun from straight up: 29.69°
-The same in the water: 21.80°
+The same in the water: 21.79°
 No way out beyond: 48.56°
 passes: 1
 camera: Orbit { target: Vec3(0.0, -0.75, 0.0), distance: 6.4, azimuth: 0.41887903, elevation: 0.83775806, fov: 0.7330383 }
-egui: shapes=103 textures_set=9
+egui: shapes=103 textures_set=8

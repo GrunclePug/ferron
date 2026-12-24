@@ -41,6 +41,7 @@ mod sandbox;
 mod script;
 mod simulation;
 mod space;
+mod space3d;
 mod stars;
 mod view;
 mod widgets;
@@ -56,6 +57,7 @@ pub use liquids::{FEWEST_PARTICLES, LiquidSetup, MOST_PARTICLES};
 pub use materials::{GRAINS, MaterialSetup};
 pub use particles::{MAX_PARTICLES, PARTICLE_RADIUS, ParticleSetup};
 pub use sandbox::build_elements;
+pub use space3d::SkySetup;
 pub use stars::{MAX_STARS, StarSetup, is_many};
 
 use air::Flows;
@@ -66,6 +68,7 @@ use light3d::Light3d;
 use sandbox::Sandbox;
 use simulation::{Canvas, Input, Scene, Simulation, Target};
 use space::Space;
+use space3d::Space3d;
 use widgets::{apply_minimal_theme, chip, pill_divider, section_label, subtle_rule};
 
 /// Error for a frame or screenshot before the GPU is set up.
@@ -78,6 +81,7 @@ fn simulations(setup: Setup, aspect: f64) -> Vec<Box<dyn Simulation>> {
         Box::new(BlackHole::new(setup.black_hole)),
         Box::new(Sandbox::new(setup.photon_scene, setup.photon_settings)),
         Box::new(Light3d::new(setup.light)),
+        Box::new(Space3d::new(setup.sky)),
     ];
     simulations.extend(particles::worlds(setup.particles));
     simulations.extend(bodies::worlds(setup.bodies));
@@ -98,6 +102,7 @@ pub struct Setup {
     /// For the solar system and the sandbox.
     pub photon_settings: PhotonSettings,
     pub light: LightSetup,
+    pub sky: SkySetup,
     pub air: AirSetup,
     pub liquids: LiquidSetup,
     pub materials: MaterialSetup,
@@ -119,6 +124,7 @@ impl Default for Setup {
             photon_scene: PhotonScene::preset(PhotonSceneId::Prism),
             photon_settings: PhotonSettings::default(),
             light: LightSetup::default(),
+            sky: SkySetup::default(),
             particles: ParticleSetup::default(),
             bodies: BodySetup::default(),
             gravity: GravitySetup::default(),
