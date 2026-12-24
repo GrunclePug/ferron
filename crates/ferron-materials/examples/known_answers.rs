@@ -1,5 +1,6 @@
 //! Matter against what is known about it, larger than in the tests. `make materials-answers` runs
-//! it. `--software` uses lavapipe instead of the graphics card.
+//! all of it, and `ARGS="slope plane 37"` only those parts, with columns of sand with a friction of
+//! 37 degrees instead of 33. `--software` uses lavapipe instead of the graphics card.
 
 use ferron_core::{D2, D3};
 use ferron_gpu::GpuContext;
@@ -25,8 +26,10 @@ fn sand(degrees: f32) -> Material {
 
 fn main() {
     let only: Vec<String> = std::env::args().skip(1).collect();
-    let wants =
-        |name: &str| only.iter().all(|a| a.starts_with("--")) || only.iter().any(|a| a == name);
+    let wants = |name: &str| {
+        !only.iter().any(|a| a.starts_with(char::is_alphabetic)) || only.iter().any(|a| a == name)
+    };
+    let friction = only.iter().find_map(|a| a.parse().ok()).unwrap_or(33.0_f32);
     let gpu =
         &GpuContext::new_headless(only.iter().any(|a| a == "--software")).expect("a Vulkan device");
     println!("Adapter: {}", gpu.adapter_info.name);
@@ -63,23 +66,49 @@ fn main() {
         println!("\nA layer of sand on a rough slope, 20 cells thick. It holds up to the angle");
         println!("whose tangent is the sine of its friction. The drag is the force of the floor");
         println!("along the slope by the one across it:\n");
-        println!("| Friction | Holds up to | Slope | Gets faster by | Drag 2D | Drag 3D | Known |");
-        println!("| --- | --- | --- | --- | --- | --- | --- |");
+        println!(
+            "| Friction | Holds up to | Slope | Speed after 0.5 s | Known | Drag 2D | Drag 3D | Known |"
+        );
+        println!("| --- | --- | --- | --- | --- | --- | --- | --- |");
         for friction in [20.0_f32, 33.0, 40.0] {
             let sine = libm::sinf(friction.to_radians());
             let holds = libm::atanf(sine).to_degrees();
             for more in [-2.0, 2.0, 6.0] {
                 let slope = holds + more;
-                let plane = slide::<D2>(gpu, sand(friction), Contact::Stick, slope, 20, 0.1);
-                let space = slide::<D3>(gpu, sand(friction), Contact::Stick, slope, 20, 0.1);
+                let plane = slide::<D2>(gpu, sand(friction), Contact::Stick, slope, 20, 0.4);
+                let space = slide::<D3>(gpu, sand(friction), Contact::Stick, slope, 20, 0.4);
+                // What pulls it down the slope and isn't held back.
+                let tilt = slope.to_radians();
+                let left = libm::sinf(tilt) - sine * libm::cosf(tilt);
                 println!(
-                    "| {friction}° | {holds:.1}° | {slope:.1}° | {:.4} g | {:.3} | {:.3} | {:.3} |",
-                    plane.gain,
+                    "| {friction}° | {holds:.1}° | {slope:.1}° | {:.3} m/s | {:.3} m/s | {:.3} | \
+                     {:.3} | {:.3} |",
+                    plane.speed,
+                    9.81 * 0.5 * left.max(0.0),
                     plane.drag,
                     space.drag,
-                    sine.min(libm::tanf(slope.to_radians()))
+                    sine.min(libm::tanf(tilt))
                 );
             }
+        }
+    }
+    if wants("creep") {
+        println!(
+            "\nSand that was set in motion and comes to rest within 0.8 s only if the slope is"
+        );
+        println!("this much less than it should hold:\n");
+        println!("| Friction | 10 cells thick | 20 | 40 |\n| --- | --- | --- | --- |");
+        for friction in [20.0_f32, 33.0, 40.0] {
+            let holds = libm::atanf(libm::sinf(friction.to_radians())).to_degrees();
+            let rests = [10, 20, 40].map(|cells| {
+                let less = (1..8_u8).find(|&less| {
+                    let slope = holds - f32::from(less);
+                    let layer = slide::<D2>(gpu, sand(friction), Contact::Stick, slope, cells, 0.7);
+                    layer.speed.abs() < 1.0e-3
+                });
+                less.map_or("more".to_string(), |less| format!("{less}°"))
+            });
+            println!("| {friction}° | {} |", rests.join(" | "));
         }
     }
     if wants("channel") {
@@ -107,7 +136,11 @@ fn main() {
         if !wants(name) {
             continue;
         }
-        println!("\nA {name} column of sand (33°) that collapses:\n");
+        // It rests at the angle whose tangent is the sine of its friction.
+        let rests = libm::atanf(libm::sinf(friction.to_radians())).to_degrees();
+        println!(
+            "\nA {name} column of sand ({friction}°, holds up to {rests:.1}°) that collapses:\n"
+        );
         println!(
             "| Height by radius | Cells | Run-out | Known | Height | Known | Packing | Slope |"
         );
@@ -122,9 +155,9 @@ fn main() {
             (8.0, 16),
         ] {
             let heap = if round {
-                collapse::<D3>(gpu, sand(33.0), aspect, cells)
+                collapse::<D3>(gpu, sand(friction), aspect, cells)
             } else {
-                collapse::<D2>(gpu, sand(33.0), aspect, 2 * cells)
+                collapse::<D2>(gpu, sand(friction), aspect, 2 * cells)
             };
             let known = match (round, aspect) {
                 (true, a) if a < 1.7 => 1.24 * a,
