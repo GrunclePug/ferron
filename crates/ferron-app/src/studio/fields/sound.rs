@@ -585,7 +585,7 @@ impl Hall {
                 .iter()
                 .map(|[t, _]| (t - time) * (t - time))
                 .sum::<f64>();
-        (slope < 0.0).then(|| -6.0 * std::f64::consts::LN_10 / slope)
+        (slope < 0.0).then_some(-6.0 * std::f64::consts::LN_10 / slope)
     }
 }
 
