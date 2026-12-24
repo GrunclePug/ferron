@@ -54,6 +54,9 @@ pub struct FlowGrid<'a> {
     /// The distance to the closest surface of something solid: an `f32` for each cell, negative
     /// inside of it.
     pub distances: Option<&'a wgpu::Buffer>,
+    /// Dust that goes with the flow, and how many grains there are: a place, an age, a velocity and
+    /// one more number for each, all of 32 bits. Not with [`FlowLook::Smoke`].
+    pub dust: Option<(&'a wgpu::Buffer, u32)>,
 }
 
 /// What a picture looks like.
@@ -70,6 +73,8 @@ pub struct FlowStyle {
     pub background: [f32; 3],
     /// And of what is solid.
     pub solid: [f32; 3],
+    /// And of dust, whose trail shows where it was for this long.
+    pub dust: ([f32; 3], f32),
 }
 
 /// `Flow` in `flow.wgsl`.
@@ -94,9 +99,10 @@ struct Uniform {
     has_flow: u32,
     has_stuff: u32,
     has_distances: u32,
+    dust: [f32; 4],
 }
 
-const _: () = assert!(size_of::<Uniform>() == 144);
+const _: () = assert!(size_of::<Uniform>() == 160);
 const _: () = assert!(std::mem::offset_of!(Uniform, colours) == 48);
 const _: () = assert!(std::mem::offset_of!(Uniform, kelvin) == 112);
 
@@ -113,6 +119,7 @@ pub struct FlowRenderer {
     shade: wgpu::ComputePipeline,
     map: wgpu::RenderPipeline,
     smoke: wgpu::RenderPipeline,
+    dust: wgpu::RenderPipeline,
     uniform: wgpu::Buffer,
     colours: wgpu::Buffer,
     /// Which of the maps is in there.
@@ -136,7 +143,9 @@ impl FlowRenderer {
                 label: Some("flow.wgsl"),
                 source: wgpu::ShaderSource::Wgsl(source.into()),
             });
-        let whole = |fragment, format| whole_picture(gpu, &shader, "corner", fragment, format);
+        let whole = |fragment, format: wgpu::TextureFormat| {
+            pipeline(gpu, &shader, "corner", fragment, format.into())
+        };
         let buffer = |label, size: usize, usage| {
             gpu.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
@@ -150,6 +159,17 @@ impl FlowRenderer {
             shade: gpu.compute_pipeline(source, "shade"),
             map: whole("fill_map", format),
             smoke: whole("fill_smoke", LIGHT),
+            dust: pipeline(
+                gpu,
+                &shader,
+                "dust_corner",
+                "fill_dust",
+                wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                },
+            ),
             uniform: buffer(
                 "flow-uniform",
                 size_of::<Uniform>(),
@@ -218,6 +238,10 @@ impl FlowRenderer {
             has_stuff: u32::from(grid.stuff.is_some()),
             has_distances: u32::from(grid.distances.is_some()),
             range: [0.0, 1.0],
+            dust: {
+                let ([r, g, b], trail) = style.dust;
+                [r, g, b, trail]
+            },
             ..Zeroable::zeroed()
         };
         let map;
@@ -265,6 +289,11 @@ impl FlowRenderer {
             .map(|buffer| buffer.unwrap_or(&self.nothing).as_entire_binding());
         let sampler = wgpu::BindingResource::Sampler(&self.sampler);
         let uniform = self.uniform.as_entire_binding();
+        let dust = grid.dust.map(|(grains, count)| {
+            let layout = self.dust.get_bind_group_layout(0);
+            let entries = [(0, uniform.clone()), (12, grains.as_entire_binding())];
+            (group(gpu, &layout, &entries), count)
+        });
         let map = self.colours.as_entire_binding();
         let gather = group(
             gpu,
@@ -311,13 +340,13 @@ impl FlowRenderer {
         ];
         if !smoke {
             let layout = self.map.get_bind_group_layout(0);
-            draw_whole(
-                encoder,
-                &self.map,
-                &group(gpu, &layout, &entries),
-                view,
-                "flow",
-            );
+            let map = group(gpu, &layout, &entries);
+            let mut pass = draw_whole(encoder, &self.map, &map, view, "flow");
+            if let Some((dust, count)) = dust {
+                pass.set_pipeline(&self.dust);
+                pass.set_bind_group(0, &dust, &[]);
+                pass.draw(0..4, 0..count);
+            }
             return;
         }
         entries.push((11, shadow));
@@ -340,13 +369,13 @@ pub(crate) fn four([r, g, b]: [f32; 3]) -> [f32; 4] {
     [r, g, b, 1.0]
 }
 
-/// A pipeline whose vertex shader covers the picture with one triangle.
-pub(crate) fn whole_picture(
+/// A pipeline whose vertex shader needs nothing but numbers.
+pub(crate) fn pipeline(
     gpu: &GpuContext,
     shader: &wgpu::ShaderModule,
     vertex: &str,
     fragment: &str,
-    format: wgpu::TextureFormat,
+    target: wgpu::ColorTargetState,
 ) -> wgpu::RenderPipeline {
     gpu.device
         .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -358,28 +387,31 @@ pub(crate) fn whole_picture(
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
                 buffers: &[],
             },
-            primitive: wgpu::PrimitiveState::default(),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleStrip,
+                ..Default::default()
+            },
             depth_stencil: None,
             multisample: wgpu::MultisampleState::default(),
             fragment: Some(wgpu::FragmentState {
                 module: shader,
                 entry_point: Some(fragment),
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &[Some(format.into())],
+                targets: &[Some(target)],
             }),
             multiview_mask: None,
             cache: None,
         })
 }
 
-/// Cover a picture.
-pub(crate) fn draw_whole(
-    encoder: &mut wgpu::CommandEncoder,
+/// Cover a picture. More can be drawn on top.
+pub(crate) fn draw_whole<'a>(
+    encoder: &'a mut wgpu::CommandEncoder,
     pipeline: &wgpu::RenderPipeline,
     group: &wgpu::BindGroup,
     view: &wgpu::TextureView,
     label: &str,
-) {
+) -> wgpu::RenderPass<'a> {
     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some(label),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -399,6 +431,7 @@ pub(crate) fn draw_whole(
     pass.set_pipeline(pipeline);
     pass.set_bind_group(0, group, &[]);
     pass.draw(0..3, 0..1);
+    pass
 }
 
 /// Bind buffers, textures and samplers.
@@ -552,6 +585,7 @@ pub(crate) mod tests {
                     flow: Some(&flow),
                     stuff: Some(&stuff),
                     distances: Some(&distances),
+                    dust: None,
                 },
                 style,
             );
@@ -565,6 +599,7 @@ pub(crate) mod tests {
             phase: 0.0,
             background: [0.0, 0.0, 1.0],
             solid: [0.0, 0.2, 0.0],
+            dust: ([1.0; 3], 0.5),
         }
     }
 
@@ -635,6 +670,41 @@ pub(crate) mod tests {
         }
         println!("{along} along, {across} across");
         assert!(2 * along < across, "{along} along, {across} across");
+    }
+
+    #[test]
+    fn dust_leaves_a_trail_behind_it() {
+        let gpu = GpuContext::new_headless(true).expect("lavapipe is installed");
+        let nothing = storage(&gpu, &[0.0; 3 * 16]);
+        // One that has gone from 2 to 4 at a height of 6, and one that is still to come.
+        let grain = |x: f32, y: f32, age: f32| [x, y, 0.0, age, 4.0, 0.0, 0.0, 0.0];
+        let grains = storage(
+            &gpu,
+            &[grain(4.0, 6.0, 2.0), grain(4.0, 2.0, -1.0)].concat(),
+        );
+        let pixels = picture(&gpu, |encoder, to, format| {
+            FlowRenderer::new(&gpu, format).encode(
+                &gpu,
+                encoder,
+                to,
+                &Camera::Flat {
+                    centre: Vec2::splat(4.0),
+                    height: 9.846_154,
+                },
+                FlowGrid {
+                    cells: [4; 2],
+                    cell_size: 2.0,
+                    flow: Some(&nothing),
+                    stuff: None,
+                    distances: None,
+                    dust: Some((&grains, 2)),
+                },
+                &style(FlowLook::Speed { most: 1.0 }),
+            );
+        });
+        let bright = |x: f32, y: f32| at(&pixels, x, y)[0] > 80;
+        assert!(bright(2.3, 6.0) && bright(3.8, 6.0));
+        assert!(!bright(1.5, 6.0) && !bright(4.6, 6.0) && !bright(3.0, 5.0) && !bright(3.8, 2.0));
     }
 
     #[test]

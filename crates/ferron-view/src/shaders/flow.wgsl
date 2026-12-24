@@ -28,6 +28,8 @@ struct Flow {
     has_flow: u32,
     has_stuff: u32,
     has_distances: u32,
+    // The colour of dust, and how long its trail is there.
+    dust: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> flow: Flow;
@@ -282,4 +284,53 @@ fn fill_smoke(in: Corner) -> @location(0) vec4<f32> {
         }
     }
     return vec4(with_solids(colour, seen), 1.0);
+}
+
+// Dust that goes with the flow.
+struct Grain {
+    place: vec3<f32>,
+    age: f32,
+    velocity: vec3<f32>,
+    starts: u32,
+}
+
+@group(0) @binding(12) var<storage, read> grains: array<Grain>;
+
+struct Dust {
+    @builtin(position) clip: vec4<f32>,
+    // In pixels from the line in the middle of the grain, and how long that is.
+    @location(0) at: vec2<f32>,
+    @location(1) @interpolate(flat) long: f32,
+    @location(2) @interpolate(flat) colour: vec4<f32>,
+}
+
+@vertex
+fn dust_corner(@builtin(vertex_index) vertex: u32, @builtin(instance_index) i: u32) -> Dust {
+    let grain = grains[i];
+    var out: Dust;
+    if grain.age <= 0.0 {
+        out.clip = vec4(-2.0, -2.0, 0.0, 1.0);
+        return out;
+    }
+    let speed = length(grain.velocity.xy);
+    let way = select(vec2(1.0, 0.0), grain.velocity.xy / speed, speed > 1e-9);
+    // Its way in the last moment, but not from before it was there.
+    out.long = speed * min(flow.dust.w, grain.age) / flow.pixel;
+    let side = vec2(f32(vertex & 1u), f32(vertex >> 1u)) * 2.0 - 1.0;
+    let half = vec2(0.5 * out.long + 2.0, 2.0) * side;
+    out.at = half;
+    let middle = grain.place.xy - way * 0.5 * out.long * flow.pixel;
+    let at = middle + (way * half.x + vec2(-way.y, way.x) * half.y) * flow.pixel;
+    out.clip = vec4((at - flow.middle) / flow.half, 0.0, 1.0);
+    out.colour = vec4(flow.dust.rgb, clamp(grain.age / (4.0 * flow.dust.w), 0.0, 1.0));
+    return out;
+}
+
+@fragment
+fn fill_dust(in: Dust) -> @location(0) vec4<f32> {
+    let off = vec2(max(abs(in.at.x) - 0.5 * in.long, 0.0), in.at.y);
+    let part = clamp(1.4 - length(off), 0.0, 1.0);
+    // The end is where it is now.
+    let trail = 0.35 + 0.65 * clamp(in.at.x / max(in.long, 1.0) + 0.5, 0.0, 1.0);
+    return vec4(in.colour.rgb, 0.8 * part * trail * in.colour.a);
 }

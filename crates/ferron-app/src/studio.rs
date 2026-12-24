@@ -25,6 +25,7 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
 use winit::window::{Window, WindowId};
 
+mod air;
 mod black_hole;
 mod bodies;
 mod clock;
@@ -41,6 +42,7 @@ mod stars;
 mod view;
 mod widgets;
 
+pub use air::AirSetup;
 pub use black_hole::BlackHoleView;
 pub use bodies::{BodySetup, most_things};
 pub use fields::FieldSetup;
@@ -50,6 +52,7 @@ pub use particles::{MAX_PARTICLES, PARTICLE_RADIUS, ParticleSetup};
 pub use sandbox::build_elements;
 pub use stars::{MAX_STARS, StarSetup, is_many};
 
+use air::Flows;
 use black_hole::BlackHole;
 use fields::Fields;
 use gravity::Gravity;
@@ -70,6 +73,7 @@ fn simulations(setup: Setup, aspect: f64) -> Vec<Box<dyn Simulation>> {
     ];
     simulations.extend(particles::worlds(setup.particles));
     simulations.extend(bodies::worlds(setup.bodies));
+    simulations.push(Box::new(Flows::new(setup.air)));
     simulations.push(Box::new(Gravity::new(setup.gravity)));
     simulations.extend(stars::worlds(setup.stars));
     simulations.push(Box::new(Fields::new(setup.fields)));
@@ -83,6 +87,7 @@ pub struct Setup {
     pub photon_scene: PhotonScene,
     /// For the solar system and the sandbox.
     pub photon_settings: PhotonSettings,
+    pub air: AirSetup,
     pub particles: ParticleSetup,
     pub bodies: BodySetup,
     pub gravity: GravitySetup,
@@ -95,6 +100,7 @@ impl Default for Setup {
         Self {
             black_hole: BlackHoleView::default(),
             solar: SolarSystem::new(),
+            air: AirSetup::default(),
             photon_scene: PhotonScene::preset(PhotonSceneId::Prism),
             photon_settings: PhotonSettings::default(),
             particles: ParticleSetup::default(),

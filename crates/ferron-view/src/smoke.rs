@@ -12,7 +12,7 @@ use wgpu::util::DeviceExt as _;
 use crate::agx::AgxPresentPass;
 use crate::camera::{Camera, Picture};
 use crate::flow::{
-    KELVIN, LIGHT, USUAL_FIRE, draw_whole, fitting, four, group, light_texture, whole_picture,
+    KELVIN, LIGHT, USUAL_FIRE, draw_whole, fitting, four, group, light_texture, pipeline,
 };
 use crate::maps::{Map, around_light, glowing, rising};
 
@@ -176,7 +176,7 @@ impl VolumeRenderer {
             fill: gpu.compute_pipeline(source, "fill"),
             gather: gpu.compute_pipeline(source, "gather"),
             shine: gpu.compute_pipeline(source, "shine"),
-            see: whole_picture(gpu, &shader, "corner", "see", LIGHT),
+            see: pipeline(gpu, &shader, "corner", "see", LIGHT.into()),
             uniform: buffer(
                 "volume-uniform",
                 size_of::<Uniform>() as u64,

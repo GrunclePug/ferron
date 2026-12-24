@@ -6,7 +6,7 @@ use ferron_gpu::{GpuContext, GpuError, prelude, read_buffer};
 use wgpu::util::DeviceExt as _;
 
 /// Numbers in a sum.
-const NUMBERS: usize = 16;
+const NUMBERS: usize = 18;
 
 /// Cells that one group of the shader adds up.
 const EACH: u32 = 64 * 64;
@@ -16,8 +16,8 @@ const EACH: u32 = 64 * 64;
 pub struct Total<D: Dim> {
     /// Smoke, heat, fuel and burnt air.
     pub stuff: [f64; 4],
-    /// Half of the square of the speed.
-    pub energy: f64,
+    /// Half of the square of the speed along each axis.
+    pub energy: D::DVec,
     pub velocity: D::DVec,
     /// Heat times velocity.
     pub heat_flow: D::DVec,
@@ -131,12 +131,12 @@ impl<D: Dim> Totals<D> {
         let smoke = if sums[0] == 0.0 { 1.0 } else { sums[0] };
         Ok(Total {
             stuff: std::array::from_fn(mean),
-            energy: 0.5 * mean(4),
-            velocity: D::dvec(|axis| mean(5 + axis)),
-            heat_flow: D::dvec(|axis| mean(8 + axis)),
-            smoke_place: D::dvec(|axis| sums[11 + axis] / smoke * f64::from(self.cell_size)),
-            fastest: libm::sqrt(sums[14]),
-            hottest: sums[15],
+            energy: D::dvec(|axis| 0.5 * mean(4 + axis)),
+            velocity: D::dvec(|axis| mean(7 + axis)),
+            heat_flow: D::dvec(|axis| mean(10 + axis)),
+            smoke_place: D::dvec(|axis| sums[13 + axis] / smoke * f64::from(self.cell_size)),
+            fastest: libm::sqrt(sums[16]),
+            hottest: sums[17],
         })
     }
 }

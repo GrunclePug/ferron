@@ -8,10 +8,10 @@ struct Settings {
     pad: u32,
 }
 
-// How many numbers there are: stuff (4), square of the speed, speed (3), heat that moves (3),
-// where the smoke is (3), then the largest square of a speed and the largest heat.
-const NUMBERS = 16u;
-const SUMS = 14u;
+// How many numbers there are: stuff (4), squares of the speed along each axis (3), speed (3), heat
+// that moves (3), where the smoke is (3), then the largest square of a speed and the largest heat.
+const NUMBERS = 18u;
+const SUMS = 16u;
 const EACH = 64u;
 
 @group(0) @binding(0) var<uniform> settings: Settings;
@@ -45,14 +45,14 @@ fn one(cell: u32) -> array<f32, NUMBERS> {
     }
     for (var axis = 0u; axis < DIM; axis++) {
         let speed = flow[cell * (DIM + 1u) + axis];
-        out[4] += speed * speed;
-        out[5u + axis] = speed;
-        out[8u + axis] = amounts.y * speed;
-        out[11u + axis] = amounts.x * (f32(at % settings.cells[axis]) + 0.5);
+        out[4u + axis] = speed * speed;
+        out[SUMS] += speed * speed;
+        out[7u + axis] = speed;
+        out[10u + axis] = amounts.y * speed;
+        out[13u + axis] = amounts.x * (f32(at % settings.cells[axis]) + 0.5);
         at /= settings.cells[axis];
     }
-    out[14] = out[4];
-    out[15] = amounts.y;
+    out[SUMS + 1u] = amounts.y;
     return out;
 }
 
@@ -62,8 +62,7 @@ fn sum_cells(
     @builtin(local_invocation_index) own: u32,
 ) {
     var sum: array<f32, NUMBERS>;
-    sum[14] = 0.0;
-    sum[15] = -1e30;
+    sum[SUMS + 1u] = -1e30;
     let first = (group.x * EACH + own) * EACH;
     for (var cell = first; cell < min(first + EACH, settings.count); cell++) {
         sum = join(sum, one(cell));
