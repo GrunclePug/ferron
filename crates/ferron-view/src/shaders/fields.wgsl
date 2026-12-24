@@ -135,7 +135,9 @@ fn picture_at(world: vec2<f32>) -> vec3<f32> {
         let steep = length(value.yz) * fields.pixel / fields.spacing;
         let turns = value.x / fields.lines;
         let far = abs(turns - round(turns)) * fields.lines / max(steep, 1e-12);
-        let shown = clamp(1.0 - 6.0 * steep / fields.lines, 0.0, 1.0);
+        // None where lines would run into each other, or where nothing changes.
+        let shown = clamp(1.0 - 6.0 * steep / fields.lines, 0.0, 1.0)
+            * smoothstep(1e-5, 1e-4, steep / fields.lines);
         colour = mix(colour, colour * 0.45 + 0.02, clamp(1.4 - far, 0.0, 1.0) * shown);
     }
     let thing = thing_at(place);

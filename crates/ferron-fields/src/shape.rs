@@ -50,6 +50,24 @@ pub enum Shape<D: Dim> {
         /// How thick it is, along the axis.
         thickness: f32,
     },
+    /// A lens that is flat where waves come in and a hyperbola where they leave. If they are in step
+    /// at the flat side, they are again in the focus, even far from the axis.
+    Lens {
+        /// Where the axis leaves it.
+        tip: D::Vec,
+        /// Points out of the round side along the axis. Any length.
+        towards: D::Vec,
+        /// How far the focus is from the tip.
+        focus: f32,
+        /// How many times as fast waves are outside: the index of refraction for light. More
+        /// than 1.
+        index: f32,
+        /// How far the edge is from the axis.
+        radius: f32,
+        /// How thick it is on the axis. If that is too little for the radius, the lens ends where
+        /// it gets thin.
+        thickness: f32,
+    },
     /// What is in all of them.
     All(Vec<Shape<D>>),
     /// What is in at least one of them.
@@ -93,6 +111,22 @@ impl<D: Dim> Shape<D> {
                 let inner = aside / (4.0 * focus);
                 aside <= radius * radius && (inner - thickness..=inner).contains(&along)
             }
+            Self::Lens {
+                tip,
+                towards,
+                focus,
+                index,
+                radius,
+                thickness,
+            } => {
+                let axis = *towards * (1.0 / dot::<D>(*towards, *towards).sqrt());
+                let along = dot::<D>(place - *tip, axis);
+                let aside = place - *tip - axis * along;
+                let left = place - *tip - axis * *focus;
+                // The way that light takes through the glass and on to the focus.
+                let way = index * along + dot::<D>(left, left).sqrt();
+                -thickness <= along && dot::<D>(aside, aside) <= radius * radius && way <= *focus
+            }
             Self::All(shapes) => shapes.iter().all(|shape| shape.contains(place)),
             Self::Any(shapes) => shapes.iter().any(|shape| shape.contains(place)),
             Self::Not(shape) => !shape.contains(place),
@@ -122,6 +156,15 @@ impl<D: Dim> Shape<D> {
             } => {
                 let deep = radius * radius / (4.0 * focus) + thickness;
                 [bottom[axis] - radius - deep, bottom[axis] + radius + deep]
+            }
+            Self::Lens {
+                tip,
+                radius,
+                thickness,
+                ..
+            } => {
+                let far = radius + thickness;
+                [tip[axis] - far, tip[axis] + far]
             }
             Self::All(shapes) => of(shapes, [f32::max, f32::min]).unwrap_or(ALL),
             Self::Any(shapes) => of(shapes, [f32::min, f32::max]).unwrap_or([0.0; 2]),
@@ -164,7 +207,21 @@ mod tests {
             radius: 2.0,
             thickness: 0.5,
         };
+        // 1.5 from the axis, the round side is 0.408 behind the tip: 1.5 * 0.408 is as much as
+        // hypot(1.5, 5.408) - 5.
+        let lens = Shape::Lens {
+            tip: Vec2::new(3.0, 0.0),
+            towards: Vec2::new(2.0, 0.0),
+            focus: 5.0,
+            index: 1.5,
+            radius: 2.0,
+            thickness: 3.0,
+        };
         for (shape, inside, outside) in [
+            (&lens, [2.99, 0.0], [3.01, 0.0]),
+            (&lens, [2.58, 1.5], [2.6, 1.5]),
+            (&lens, [0.01, 1.9], [-0.01, 0.0]),
+            (&lens, [0.01, -1.9], [0.01, 2.1]),
             (&ball, [0.6, 1.6], [0.8, 1.8]),
             (&block, [1.9, 0.1], [2.1, 0.1]),
             (&rod, [1.8, 1.2], [1.0, 0.1]),

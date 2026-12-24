@@ -1,6 +1,6 @@
 //! Formulas for things that are known, to compare a simulation with.
 
-use std::f64::consts::PI;
+use std::f64::consts::{PI, TAU};
 
 /// What part of the power a flat surface sends back, for light in a material with index `from`
 /// that falls on one with index `to` (Fresnel). `sine` is that of the angle between the light and
@@ -29,6 +29,71 @@ pub fn fresnel(from: f64, to: f64, sine: f64) -> [f64; 2] {
 /// is above 1, all light comes back.
 pub fn snell(from: f64, to: f64, sine: f64) -> f64 {
     sine * from / to
+}
+
+/// What parts of the power a film in empty space sends back and lets through, for an electric field
+/// along its surface (Airy).
+///
+/// `permittivity` is as [`Matter::permittivity`](crate::Matter::permittivity) gives it, `thick` is
+/// in waves outside of the film, and `sine` as in [`fresnel`].
+pub fn film(permittivity: [f64; 2], thick: f64, sine: f64) -> [f64; 2] {
+    let outside = libm::sqrt(1.0 - sine * sine);
+    // The root of permittivity - sine^2 with which waves fade away in the film.
+    let [real, imaginary] = [permittivity[0] - sine * sine, permittivity[1]];
+    let size = libm::hypot(real, imaginary);
+    let inside = [
+        libm::sqrt(0.5 * (size + real).max(0.0)),
+        libm::sqrt(0.5 * (size - real).max(0.0)),
+    ];
+    let times = |a: [f64; 2], b: [f64; 2]| [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]];
+    let square = |a: [f64; 2]| a[0] * a[0] + a[1] * a[1];
+    let less = |a: [f64; 2]| [1.0 - a[0], -a[1]];
+    // What the first surface sends back, and what is left after going through once.
+    let sum = [outside + inside[0], inside[1]];
+    let back = times([outside - inside[0], -inside[1]], [sum[0], -sum[1]]);
+    let back = back.map(|part| part / square(sum));
+    let fade = libm::exp(-TAU * thick * inside[1]);
+    let (sin, cos) = libm::sincos(TAU * thick * inside[0]);
+    let once = [fade * cos, fade * sin];
+    let (twice, both) = (times(once, once), times(back, back));
+    let below = square(less(times(both, twice)));
+    [
+        square(times(back, less(twice))) / below,
+        square(times(less(both), once)) / below,
+    ]
+}
+
+/// The wave for which light runs around inside the edge of a disc and meets itself in step, as
+/// the circumference of the disc in waves outside of it.
+///
+/// `index` is the index of refraction of the disc, and `around` how many waves go around. The
+/// electric field points along the axis. Of all such waves this is the longest. The little light that
+/// gets away is left out, so it is exact only for discs that keep light well.
+pub fn gallery(index: f64, around: u32) -> f64 {
+    let order = around as i32;
+    let slope =
+        |bessel: fn(i32, f64) -> f64, x| 0.5 * (bessel(order - 1, x) - bessel(order + 1, x));
+    // 0 where the field and its slope are the same on both sides of the edge.
+    let off = |x: f64| {
+        index * slope(libm::jn, index * x) * libm::yn(order, x)
+            - libm::jn(order, index * x) * slope(libm::yn, x)
+    };
+    // Light can't go around faster than it goes in the glass.
+    let mut lower = f64::from(around) / index;
+    let step = 0.02 / index;
+    while off(lower) * off(lower + step) > 0.0 {
+        lower += step;
+    }
+    let mut upper = lower + step;
+    for _ in 0..60 {
+        let middle = 0.5 * (lower + upper);
+        if off(lower) * off(middle) > 0.0 {
+            lower = middle;
+        } else {
+            upper = middle;
+        }
+    }
+    lower
 }
 
 /// How bright it is far behind two slits, compared with the middle.
@@ -127,6 +192,42 @@ mod tests {
         let [along, within] = fresnel(1.0, 1.5, sine);
         assert!(along > 0.1 && within < 1e-12);
         assert_eq!(fresnel(1.5, 1.0, 0.7), [1.0, 1.0]);
+    }
+
+    #[test]
+    fn films_work_like_two_surfaces() {
+        // The two surfaces help each other at a quarter of a wave, and cancel out at a half.
+        let index: f64 = 1.5;
+        let [back, through] = film([index * index, 0.0], 0.25 / index, 0.0);
+        let strongest = (1.0 - index * index) / (1.0 + index * index);
+        assert!(
+            (back - strongest * strongest).abs() < 1e-12 && (back + through - 1.0).abs() < 1e-12
+        );
+        let sine = 0.6;
+        let long = 0.5 / libm::sqrt(index * index - sine * sine);
+        assert!(film([index * index, 0.0], long, sine)[0] < 1e-12);
+        // One that takes in light has only one surface that counts.
+        let [back, through] = film([index * index, 0.05], 100.0, sine);
+        assert!((back - fresnel(1.0, index, sine)[0]).abs() < 1e-4 && through < 1e-6);
+        // Waves slower than the electrons of a metal don't get in.
+        let [back, through] = film([-3.0, 0.0], 1.0, 0.0);
+        assert!(back > 0.99999 && (back + through - 1.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn light_runs_around_a_disc() {
+        // A disc with an index of 3.4 and light that goes around it 14 times in step. The angle is
+        // flat for large discs, so the circumference in waves nears `around / index`.
+        for (around, index) in [(14, 3.4), (30, 2.0), (200, 1.5)] {
+            let x = gallery(index, around);
+            let least = f64::from(around) / index;
+            // The first zero of the Airy function, as Lam, Leung and Young (1992) have it.
+            let bend = 1.855_757 * libm::cbrt(f64::from(around)) / index;
+            let edge = 1.0 / libm::sqrt(index * index - 1.0);
+            let expected = least + bend - edge;
+            println!("{around} around {index}: {x:.4}, about {expected:.4}");
+            assert!((x / expected - 1.0).abs() < 0.03);
+        }
     }
 
     #[test]
