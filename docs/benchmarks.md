@@ -40,6 +40,91 @@ lavapipe (Mesa 26.3.2) on a Ryzen 9 5950X, with `ARGS=--software`:
 
 Neighbouring cells along x are next to each other in memory, so the search walks them as one range instead of three. In version 0.9.0, which took them one by one, the search took 8% to 72% longer on the RTX 4080, and up to 82% longer on lavapipe.
 
+## Surfaces from particles
+
+Ways to turn the particles of a liquid into a surface on a grid, for `surface` in `ferron-grid`. [The design](design.md#surfaces-from-particles-ferron-grid) says what each does, and why it uses two widths. Lengths are in particle spacings, and the nodes are 0.7 apart unless the table says something else. The command prints all methods at 1, 0.7 and 0.5.
+
+The pool is 12 particles deep. The wave is 16 long and 2 high from its middle, the ripple 8 long and 0.7 high. Sheets have 1 to 3 layers, balls a radius of 8, 3 and 1.5, and the jet 1.5. A single particle is a drop. All particles come out of `ferron-fluids`, at rest or, for the jet, before it falls apart.
+
+`make surface-bench`, 24 December 2026, version 0.23.0, NVIDIA GeForce RTX 4080, driver 620.85.02.
+
+Error of the normals in degrees, the root of the mean square. "Lost" means that there was no surface within 1.5 spacings:
+
+| Method | Nodes | pool | wave | ripple | sheet 1 | sheet 2 | sheet 3 | ball | drop 3 | drop 1.5 | drop | jet |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Fullness | 0.7 | 1.07 | 1.37 | 1.93 | 1.73 | 0.70 | 0.74 | 6.14 | 6.29 | 4.10 | lost | 7.92 |
+| Mean place | 0.7 | 0.78 | 1.77 | 3.03 | 0.78 | 0.74 | 0.70 | 4.96 | 4.39 | 4.41 | 1.77 | 8.97 |
+| Mean place, hollows fixed | 0.7 | 1.28 | 2.41 | 3.29 | 1.27 | 1.10 | 1.08 | 7.34 | 5.75 | 4.68 | 1.77 | 11.66 |
+| Mean place, 5 rounds | 0.7 | 0.68 | 1.62 | 2.66 | 0.67 | 0.62 | 0.63 | 4.76 | 4.35 | 4.03 | 2.39 | 7.83 |
+| Mean place, 20 rounds | 0.7 | 0.55 | 1.59 | 2.74 | 0.49 | 0.47 | 0.51 | 4.37 | 3.79 | 3.07 | lost | 6.27 |
+| Fullness, 5 rounds | 0.7 | 0.87 | 1.12 | 2.09 | 1.57 | 0.53 | 0.59 | 5.58 | 5.62 | 3.48 | lost | 7.17 |
+| Anisotropic | 0.7 | 0.13 | 5.61 | 10.26 | 0.14 | 0.09 | 0.06 | 5.10 | 7.12 | 8.38 | 3.63 | 9.55 |
+| Counting | 0.7 | 3.75 | 4.20 | 6.70 | lost | 6.21 | 4.50 | 5.65 | 5.07 | 9.04 | lost | lost |
+| **Two widths** | 1 | 0.41 | 1.85 | 4.51 | 1.44 | 0.38 | 1.12 | 3.48 | 2.33 | 4.01 | 2.12 | 7.30 |
+| **Two widths** | 0.7 | 0.46 | 1.37 | 3.47 | 2.46 | 0.48 | 0.87 | 3.82 | 2.73 | 5.46 | 1.64 | 8.79 |
+| **Two widths** | 0.5 | 0.49 | 1.28 | 3.03 | 2.11 | 0.49 | 0.98 | 4.16 | 3.08 | 6.07 | 1.61 | 10.66 |
+
+Error of the volume in percent:
+
+| Method | Nodes | pool | wave | ripple | sheet 1 | sheet 2 | sheet 3 | ball | drop 3 | drop 1.5 | drop | jet |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Fullness | 0.7 | +0.7 | -0.2 | -0.3 | -13.1 | -3.1 | -0.7 | -1.3 | -11.1 | -34.9 | -100.0 | -39.2 |
+| Mean place | 0.7 | +3.7 | +4.7 | +4.2 | +40.6 | +22.7 | +11.2 | +1.4 | -7.4 | -36.1 | -28.2 | +21.2 |
+| Mean place, hollows fixed | 0.7 | +2.7 | +3.1 | +2.7 | +29.8 | +22.7 | +11.0 | -0.9 | -9.8 | -36.5 | -28.2 | +6.9 |
+| Mean place, 5 rounds | 0.7 | +3.7 | +4.4 | +4.0 | +40.4 | +22.7 | +11.0 | +1.2 | -7.9 | -37.1 | -62.5 | +19.7 |
+| Mean place, 20 rounds | 0.7 | +3.7 | +3.9 | +3.6 | +40.2 | +22.7 | +11.0 | +0.4 | -10.0 | -41.0 | -100.0 | +15.7 |
+| Fullness, 5 rounds | 0.7 | +0.7 | -0.2 | -0.2 | -16.8 | +0.6 | -0.7 | -1.4 | -11.5 | -37.0 | -100.0 | -40.2 |
+| Anisotropic | 0.7 | -3.6 | -3.4 | -2.9 | +92.3 | -3.6 | -29.9 | -12.3 | -37.8 | +17.4 | +178.7 | +18.6 |
+| Counting | 0.7 | -1.0 | -0.2 | -0.2 | -100.0 | -12.6 | +2.0 | -5.2 | -28.8 | -84.0 | -100.0 | -100.0 |
+| **Two widths** | 1 | +0.0 | -0.2 | -0.2 | +24.6 | +25.0 | +7.3 | +1.0 | +0.6 | -22.6 | -3.1 | -10.1 |
+| **Two widths** | 0.7 | +0.8 | -0.0 | -0.0 | +10.7 | +14.3 | +10.7 | +1.1 | +0.8 | -11.1 | -1.9 | -5.4 |
+| **Two widths** | 0.5 | -0.3 | -0.2 | -0.3 | +14.1 | +18.6 | +5.3 | +1.1 | +0.6 | -8.6 | -1.4 | -2.7 |
+
+How much the surface changes from one picture to the next, at 60 pictures a second. At rest it is the pool, whose particles still move a little. The moving one is the wave, with all of its particles pushed along by about a quarter of a node distance for each picture:
+
+| Method | Nodes | Height at rest | Normal at rest | Height moving | Normal moving |
+| --- | --- | --- | --- | --- | --- |
+| Fullness | 0.7 | 0.0038 | 0.12 | 0.0072 | 0.32 |
+| Mean place | 0.7 | 0.0039 | 0.10 | 0.0070 | 0.28 |
+| Mean place, hollows fixed | 0.7 | 0.0039 | 0.13 | 0.0118 | 1.08 |
+| Mean place, 5 rounds | 0.7 | 0.0037 | 0.09 | 0.0074 | 0.26 |
+| Mean place, 20 rounds | 0.7 | 0.0035 | 0.08 | 0.0076 | 0.27 |
+| Fullness, 5 rounds | 0.7 | 0.0038 | 0.11 | 0.0067 | 0.22 |
+| Anisotropic | 0.7 | 0.0014 | 0.02 | 0.0434 | 1.62 |
+| Counting | 0.7 | 0.0232 | 1.20 | 0.0962 | 5.85 |
+| **Two widths** | 1 | 0.0047 | 0.07 | 0.0124 | 0.45 |
+| **Two widths** | 0.7 | 0.0043 | 0.07 | 0.0047 | 0.18 |
+| **Two widths** | 0.5 | 0.0041 | 0.09 | 0.0024 | 0.10 |
+
+Two widths on matter at rest in a tank, water with a ball in it and blocks of sand and jelly. Gaps are places on the walls and the ball, 1.5 or more below the surface, that aren't wet. Hidden air is nodes in the air that can't be reached from above:
+
+| Matter | Nodes | Gaps on walls and solids | Hidden air | Climbs walls by | Rough | Rough along walls |
+| --- | --- | --- | --- | --- | --- | --- |
+| Water around a ball | 1 | 0 of 12731 | 0 nodes | +0.094 | 0.059 | 0.132 |
+| Water around a ball | 0.7 | 0 of 12731 | 0 nodes | +0.105 | 0.050 | 0.085 |
+| Water around a ball | 0.5 | 0 of 12731 | 0 nodes | +0.089 | 0.052 | 0.081 |
+| Sand | 1 | 0 of 12000 | 0 nodes | -0.031 | 0.067 | 0.092 |
+| Sand | 0.7 | 0 of 12000 | 0 nodes | -0.060 | 0.061 | 0.068 |
+| Sand | 0.5 | 0 of 12000 | 0 nodes | -0.060 | 0.060 | 0.093 |
+| Jelly | 1 | 0 of 12000 | 0 nodes | -0.125 | 0.056 | 0.100 |
+| Jelly | 0.7 | 0 of 12000 | 0 nodes | -0.090 | 0.058 | 0.108 |
+| Jelly | 0.5 | 0 of 12000 | 0 nodes | -0.070 | 0.060 | 0.077 |
+
+Time in milliseconds for a splash that fills a quarter of a tank. Nodes 0.5 apart would need more than 256 along each side with 986,000 particles:
+
+| Method | 60,000, nodes at 1 | 0.7 | 0.5 | 986,000, nodes at 1 | 0.7 |
+| --- | --- | --- | --- | --- | --- |
+| Fullness | 0.25 | 0.42 | 0.87 | 1.63 | 3.33 |
+| Mean place | 0.27 | 0.47 | 1.02 | 1.78 | 3.60 |
+| Mean place, hollows fixed | 0.19 | 0.27 | 0.48 | 0.94 | 1.93 |
+| Mean place, 5 rounds | 0.40 | 0.64 | 1.20 | 2.31 | 5.04 |
+| Mean place, 20 rounds | 0.64 | 0.93 | 2.12 | 3.47 | 10.00 |
+| Fullness, 5 rounds | 0.35 | 0.56 | 1.36 | 1.95 | 4.76 |
+| Anisotropic | 5.04 | 8.44 | 38.16 | 45.99 | 102.50 |
+| Counting | 0.24 | 0.44 | 1.18 | 1.86 | 4.92 |
+| **Two widths** | 0.16 | 0.24 | 0.40 | 0.77 | 1.42 |
+| **Two widths**, with colours and velocities | 0.48 | 0.42 | 0.52 | 1.67 | 2.10 |
+
 ## Particles
 
 One step of `ferron-particles`: moving, building the grid, and looking at the neighbours.
