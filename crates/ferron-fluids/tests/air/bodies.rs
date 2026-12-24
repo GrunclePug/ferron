@@ -163,7 +163,7 @@ fn a_moving_body_feels_the_same_as_one_in_the_wind() {
         };
         let mut sums = [0.0; 3];
         for i in 0..900 {
-            shape.place = shape.place + own;
+            shape.place += own;
             sums[i / 300] += step(&gpu, &mut air, shape, own).force[0] / 300.0;
         }
         println!(
@@ -203,8 +203,9 @@ fn shapes_are_what_they_say() {
         let out = [0, 1, 2].map(|axis| v[axis].abs() - half[axis]);
         length(out.map(|x| x.max(0.0))) + out.into_iter().fold(f32::MIN, f32::max).min(0.0)
     };
-    let forms: [(Form<D3>, &dyn Fn(<D3 as Dim>::Vec) -> f32); 3] = [
-        (Form::Ball { radius: 4.0 }, &ball),
+    type Distance<'a> = &'a dyn Fn(<D3 as Dim>::Vec) -> f32;
+    let forms = [
+        (Form::<D3>::Ball { radius: 4.0 }, &ball as Distance<'_>),
         (
             Form::Capsule {
                 half: 3.0,

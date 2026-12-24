@@ -1,6 +1,6 @@
 include config.mk
 
-.PHONY: all tools build run test fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench particles-bench bodies-bench gravity-bench fields-bench render golden golden-ci
+.PHONY: all tools build run test fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench render golden golden-ci
 
 all: build
 
@@ -51,7 +51,7 @@ golden-ci:
 	done
 
 # Run every benchmark on the active Vulkan adapter, or on lavapipe with ARGS=--software.
-bench: blackhole-bench photons-bench grid-bench particles-bench bodies-bench gravity-bench fields-bench
+bench: blackhole-bench photons-bench grid-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench
 
 # Run the headless black hole benchmark gate.
 blackhole-bench: sweep
@@ -81,6 +81,14 @@ gravity-bench: sweep
 # Measure steps of heat, sound, light and water, and the better methods against the simple ones.
 fields-bench: sweep
 	$(CARGO) run --release -p ferron-fields --example bench -- $(ARGS)
+
+# How exact airflow is and how fast. Name parts with ARGS: waves speed breakup channel wind sides cavity bodies.
+air-bench: sweep
+	$(CARGO) run --release -p ferron-fluids --example bench_air -- $(ARGS)
+
+# The same for smoke. Its parts: swirls speed pressure.
+smoke-bench: sweep
+	$(CARGO) run --release -p ferron-fluids --example bench_smoke -- $(ARGS)
 
 # Render a headless Kerr black hole PNG.
 render: sweep
