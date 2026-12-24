@@ -1,6 +1,6 @@
 include config.mk
 
-.PHONY: all tools dlss-sdk build run test test-app test-fluids test-rest fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench surface-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench materials-transfer-bench materials-accuracy materials-answers light-bench denoise-bench denoise-compare space-bench coupling-bench render golden golden-ci
+.PHONY: all tools dlss-sdk build run test dlss-test test-app test-fluids test-rest fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench surface-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench materials-transfer-bench materials-accuracy materials-answers light-bench denoise-bench denoise-compare space-bench coupling-bench render golden golden-ci
 
 all: build
 
@@ -23,6 +23,7 @@ dlss-sdk:
 			--branch vulkan-sdk-$(VULKAN_VERSION) https://github.com/KhronosGroup/Vulkan-Headers "$(VULKAN_SDK)" && \
 		git -C "$(VULKAN_SDK)" sparse-checkout set include; }
 
+# Newer drivers bring the second one along.
 DLSS_LIBRARIES = libnvidia-ngx-dlss.so.$(DLSS_VERSION) libnvidia-ngx-dlssd.so.$(DLSS_VERSION)
 
 # NVIDIA's libraries have to be next to the program.
@@ -54,6 +55,10 @@ test-rest: sweep
 	$(CARGO) test -p ferron-gravity --all-targets --locked
 	$(CARGO) test --workspace --doc --locked
 
+# DLSS itself, which needs an RTX card.
+dlss-test: sweep
+	$(CARGO) test -p ferron-denoise --features dlss --lib --test dlss --locked
+
 fmt:
 	$(CARGO) fmt --all
 
@@ -69,6 +74,7 @@ lint: sweep
 	for pair in "dim2 air" "dim3 air" "dim2 liquids" "dim3 liquids" "dim2 materials" "dim3 materials" cloth light; do \
 		$(CARGO) clippy -p ferron-coupling --no-default-features --features "$$pair" --all-targets --locked -- -D warnings || exit 1; \
 	done
+	$(if $(DLSS),$(CARGO) clippy -p ferron-denoise -p ferron-app --features ferron-denoise/dlss,ferron-app/dlss --all-targets --locked -- -D warnings)
 
 # Everything CI runs: formatting, lints, and tests (GPU tests need lavapipe).
 ci: fmt-check lint test

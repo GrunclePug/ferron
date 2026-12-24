@@ -20,7 +20,6 @@ pub struct Pace {
     sizes: Vec<u32>,
     first: u32,
     longest: f64,
-    last: Option<f64>,
 }
 
 /// A piece of work: its kind and size.
@@ -69,7 +68,6 @@ impl Pace {
             sizes: vec![size; kinds],
             first,
             longest: 0.0,
-            last: None,
         }
     }
 
@@ -90,11 +88,6 @@ impl Pace {
     /// Longest piece so far in milliseconds, or 0 on a device without time stamps.
     pub fn longest(&self) -> f64 {
         self.longest
-    }
-
-    /// Milliseconds that the last piece took, once one has been measured.
-    pub fn last(&self) -> Option<f64> {
-        self.last
     }
 
     /// Call before recording a piece.
@@ -183,7 +176,6 @@ impl Pace {
 
     fn learn(&mut self, piece: Piece, took: f64) {
         self.longest = self.longest.max(took);
-        self.last = Some(took);
         if piece.size == 0 || took <= 0.0 {
             return;
         }

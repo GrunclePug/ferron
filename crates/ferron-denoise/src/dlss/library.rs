@@ -418,15 +418,17 @@ mod tests {
 
     #[test]
     fn colours_come_back() {
+        let times = |matrix: [[f32; 3]; 3], colour: [f32; 3]| {
+            matrix.map(|row| row.iter().zip(colour).map(|(a, b)| a * b).sum::<f32>())
+        };
+        let near = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-5);
         for (there, back) in [(FROM_REC709, TO_REC709), (FROM_XYZ, TO_XYZ)] {
-            for i in 0..3 {
-                let white: f32 = there[i].iter().sum();
-                assert!((white - 1.0).abs() < 1e-6, "{white}");
-                for j in 0..3 {
-                    let both: f32 = (0..3).map(|k| back[i][k] * there[k][j]).sum();
-                    let right = if i == j { 1.0 } else { 0.0 };
-                    assert!((both - right).abs() < 1e-5, "{i} {j}: {both}");
-                }
+            assert!(near(times(there, [1.0; 3]), [1.0; 3]), "white stays white");
+            for colour in [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]] {
+                assert!(
+                    near(times(back, times(there, colour)), colour),
+                    "{colour:?}"
+                );
             }
         }
     }

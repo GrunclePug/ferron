@@ -7,6 +7,8 @@
 //! cargo run --release -p ferron-denoise --example compare -- room waves
 //! ```
 //!
+//! With the feature `dlss`, there are two more tables for that, and `--dlss` makes them the only ones.
+//!
 //! The pictures end up in `target/denoise`. The right ones take 40 seconds each and are kept there,
 //! so remove them when the light changes.
 
@@ -14,7 +16,6 @@ mod simple;
 
 use std::path::Path;
 
-#[cfg(feature = "dlss")]
 use ferron_denoise::dlss::{Colours, Dlss, Opening, Quality, RayReconstruction};
 use ferron_denoise::{Denoiser, Frame, wgpu};
 use ferron_gpu::{GpuContext, GpuError};
@@ -67,7 +68,6 @@ impl Film {
 /// How a live picture gets clear.
 enum Cleaner {
     Network(Box<Denoiser>),
-    #[cfg(feature = "dlss")]
     Dlss(Box<RayReconstruction>),
     Simple(Box<SimpleFilter>),
 }
@@ -76,7 +76,6 @@ impl Cleaner {
     fn picture(&self) -> &wgpu::Texture {
         match self {
             Self::Network(denoiser) => denoiser.picture(),
-            #[cfg(feature = "dlss")]
             Self::Dlss(dlss) => dlss.picture(),
             Self::Simple(filter) => filter.picture(),
         }
@@ -100,7 +99,6 @@ impl Cleaner {
         };
         match self {
             Self::Network(denoiser) => denoiser.encode(gpu, &mut encoder, &frame),
-            #[cfg(feature = "dlss")]
             Self::Dlss(dlss) => dlss.run(gpu, &mut encoder, &frame)?,
             Self::Simple(filter) => filter.encode(gpu, &mut encoder, live),
         }
@@ -117,9 +115,16 @@ struct Shot {
     rest: f64,
 }
 
+impl Shot {
+    /// How far it is from the right picture, and the milliseconds for the light and the rest.
+    fn text(&self, right: &[u8]) -> String {
+        let off = apart(&self.picture, right);
+        format!("{off:.1} ({:.1} + {:.1})", self.light, self.rest)
+    }
+}
+
 struct Studio {
     gpu: GpuContext,
-    #[cfg(feature = "dlss")]
     dlss: Option<Dlss>,
     developer: Developer,
     pacer: Pacer,
@@ -243,40 +248,12 @@ impl Studio {
         self.clear(film, input, pictures, Cleaner::Network(Box::new(denoiser)))
     }
 
-    /// The same with DLSS, for half and all of the pixels along each side.
-    #[cfg(feature = "dlss")]
-    fn with_dlss(&mut self, film: Film, folder: &Path) -> Result<(), Error> {
-        let Some(dlss) = self.dlss.clone() else {
-            return Ok(());
-        };
-        let right = self.right(film, folder)?;
-        print!("{:<10}", film.name());
-        for quality in [Quality::Half, Quality::All] {
-            for pictures in if film.rests {
-                &[4, 16, 64][..]
-            } else {
-                &[PICTURES]
-            } {
-                let start = now();
-                let cleaner =
-                    RayReconstruction::new(&self.gpu, &dlss, Colours::Xyz, quality, SIZE)?;
-                self.gpu.wait_idle()?;
-                let ready = since(start);
-                let [input, _] = cleaner.sizes();
-                let shot = self.clear(film, input, *pictures, Cleaner::Dlss(Box::new(cleaner)))?;
-                print!(
-                    " {:>6.1} ({:.1} + {:.1}, made in {ready:.0})",
-                    apart(&shot.picture, &right),
-                    shot.light,
-                    shot.rest
-                );
-                let state = if film.rests { "rest" } else { "dlss" };
-                let path = folder.join(format!("{}-{state}-{quality:?}.png", film.name()));
-                ferron_view::image::write_rgba8_png(&path, SIZE[0], SIZE[1], &shot.picture)?;
-            }
-        }
-        println!();
-        Ok(())
+    /// The same with DLSS.
+    fn dlss(&mut self, film: Film, quality: Quality, pictures: u32) -> Result<Shot, Error> {
+        let dlss = self.dlss.as_ref().ok_or("there is no DLSS")?;
+        let cleaner = RayReconstruction::new(&self.gpu, dlss, Colours::Xyz, quality, SIZE)?;
+        let [input, _] = cleaner.sizes();
+        self.clear(film, input, pictures, Cleaner::Dlss(Box::new(cleaner)))
     }
 
     /// The picture after a long time.
@@ -291,6 +268,43 @@ impl Studio {
         Ok(right)
     }
 
+    fn moving_with_dlss(&mut self, film: Film, folder: &Path) -> Result<(), Error> {
+        let right = self.right(film, folder)?;
+        print!("{:<10}", film.name());
+        for quality in [Quality::Third, Quality::Half, Quality::All] {
+            let shot = self.dlss(film, quality, PICTURES)?;
+            print!(" {:>20}", shot.text(&right));
+            let path = folder.join(format!("{}-dlss-{quality:?}.png", film.name()));
+            ferron_view::image::write_rgba8_png(&path, SIZE[0], SIZE[1], &shot.picture)?;
+        }
+        println!();
+        Ok(())
+    }
+
+    fn resting_with_dlss(&mut self, film: Film, folder: &Path) -> Result<(), Error> {
+        let film = Film {
+            rests: true,
+            ..film
+        };
+        let right = self.right(film, folder)?;
+        print!("{:<10}", film.name());
+        for quality in [Quality::Half, Quality::All] {
+            for pictures in [4, 16, 64] {
+                let shot = self.dlss(film, quality, pictures)?;
+                print!(" {:>6.1}", apart(&shot.picture, &right));
+            }
+            print!(
+                "{}",
+                if quality == Quality::Half {
+                    "  |"
+                } else {
+                    "\n"
+                }
+            );
+        }
+        Ok(())
+    }
+
     fn moving(&mut self, film: Film, folder: &Path) -> Result<(), Error> {
         let right = self.right(film, folder)?;
         let half = self.network(film, SIZE.map(|side| side / 2), PICTURES)?;
@@ -300,16 +314,12 @@ impl Studio {
         let world = film.at(0);
         let (plain, _) = self.plain(&world, whole.light + whole.rest, 1)?;
         let (more, _) = self.plain(&world, 0.0, 32)?;
-        let show = |shot: &Shot| {
-            let (off, light, rest) = (apart(&shot.picture, &right), shot.light, shot.rest);
-            format!("{off:.1} ({light:.1} + {rest:.1})")
-        };
         println!(
             "{:<10} {:>20} {:>20} {:>20} {:>9.1} {:>9.1}",
             film.name(),
-            show(&half),
-            show(&whole),
-            show(&simple),
+            half.text(&right),
+            whole.text(&right),
+            simple.text(&right),
             apart(&plain, &right),
             apart(&more, &right),
         );
@@ -367,23 +377,20 @@ fn since(start: std::time::Instant) -> f64 {
 }
 
 fn main() -> Result<(), Error> {
-    #[cfg(not(feature = "dlss"))]
-    let gpu = GpuContext::new_headless(false)?;
-    #[cfg(feature = "dlss")]
-    let (gpu, dlss) = {
-        let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
-        descriptor.backends = wgpu::Backends::VULKAN;
-        Opening::new(descriptor).open(None)?
-    };
+    let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
+    descriptor.backends = wgpu::Backends::VULKAN;
+    let (gpu, dlss) = Opening::new(descriptor).open(None)?;
     println!("{}", gpu.adapter_info.name);
     let mut studio = Studio {
-        #[cfg(feature = "dlss")]
         dlss,
         developer: Developer::new(&gpu, SHOWN),
         pacer: Pacer::new(&gpu, 6.0),
         gpu,
     };
-    let names: Vec<String> = std::env::args().skip(1).collect();
+    let (options, names): (Vec<String>, Vec<String>) = std::env::args()
+        .skip(1)
+        .partition(|name| name.starts_with("--"));
+    let only_dlss = options.iter().any(|option| option == "--dlss");
     let scenes = PresetId::ALL.map(|id| Film {
         id,
         waves: false,
@@ -402,24 +409,26 @@ fn main() -> Result<(), Error> {
     let folder = Path::new("target/denoise");
     std::fs::create_dir_all(folder)?;
 
-    #[cfg(feature = "dlss")]
     if studio.dlss.is_some() {
-        println!("\nDLSS, moving and at rest:");
+        println!(
+            "\nMoving, with DLSS. How far off, of 255, and milliseconds for light + the rest:"
+        );
+        println!(
+            "{:<10} {:>20} {:>20} {:>20}",
+            "", "a third of the size", "half the size", "whole"
+        );
         for &film in &films {
-            studio.with_dlss(film, folder)?;
-            if !film.waves {
-                studio.with_dlss(
-                    Film {
-                        rests: true,
-                        ..film
-                    },
-                    folder,
-                )?;
-            }
+            studio.moving_with_dlss(film, folder)?;
         }
-        if std::env::var_os("ONLY_DLSS").is_some() {
-            return Ok(());
+        println!(
+            "\nResting, with DLSS. How far off after 4, 16 and 64 pictures, half the size | whole:"
+        );
+        for &film in films.iter().filter(|film| !film.waves) {
+            studio.resting_with_dlss(film, folder)?;
         }
+    }
+    if only_dlss {
+        return Ok(());
     }
     println!("\nMoving. How far off, of 255, and milliseconds for light + the rest:");
     println!(
