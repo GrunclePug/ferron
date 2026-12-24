@@ -18,6 +18,12 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 
 ![A wrecking ball on a chain that breaks through a brick wall in 3D](docs/wrecking-ball.png)
 
+![A fire at night whose flames are the only light on the stones, a log, a rock and a tarp around it](docs/firelight.png)
+
+![A buggy that drove over dunes of 150,000 grains of sand and left its tracks in them](docs/buggy.png)
+
+![A barge with boxes on it that floats in water, in 3D](docs/barge.png)
+
 ![A campfire in 3D that lights the logs and the floor](docs/campfire.png)
 
 ![Air that rolls up behind the tips of a wing in the wind, in 3D](docs/wing-tips.png)

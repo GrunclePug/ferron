@@ -267,29 +267,29 @@ Up to about 20,000 bodies it is faster to add up each pair, and up to 40,000 if 
 
 One step of each simulation in `ferron-fields`. "Simple" and "wide" are the two [ways to take slopes](design.md#fields-ferron-fields), from one value on each side and from four. Heat takes many stages for each step, and the table has the time of one.
 
-`make fields-bench`, 23 December 2026, version 0.15.0. Other programs kept the machine busy, so these are the medians of ten runs, of which some took several times as long. The errors were the same in all ten.
+`make fields-bench`, 23 December 2026, version 0.22.0. Each time is the median of three runs with only the desktop running. The errors were the same in all three.
 
 NVIDIA GeForce RTX 4080, driver 620.85.02:
 
 | Field | Cells | Step (ms) | Billion cells a second |
 | --- | --- | --- | --- |
-| Sound, simple | 2048 × 2048 | 0.226 | 18.6 |
-| Sound, wide | 2048 × 2048 | 0.256 | 16.4 |
-| Sound, wide, open edges | 2048 × 2048 | 0.270 | 15.5 |
-| Light, simple | 2048 × 2048 | 0.152 | 27.6 |
-| Light, wide | 2048 × 2048 | 0.191 | 22.0 |
-| Light, wide, open edges | 2048 × 2048 | 0.198 | 21.2 |
-| Sound, simple | 256 × 256 × 256 | 1.625 | 10.3 |
-| Sound, wide | 256 × 256 × 256 | 1.586 | 10.6 |
-| Sound, wide, open edges | 256 × 256 × 256 | 2.054 | 8.2 |
-| Light, simple | 256 × 256 × 256 | 2.258 | 7.4 |
-| Light, wide | 256 × 256 × 256 | 2.362 | 7.1 |
-| Light, wide, open edges | 256 × 256 × 256 | 3.375 | 5.0 |
-| Heat, one stage | 2048 × 2048 | 0.193 | 21.7 |
-| Heat, one stage | 256 × 256 × 256 | 0.928 | 18.1 |
-| Shallow water, simple | 2048 × 2048 | 1.258 | 3.3 |
-| Shallow water, sharp | 2048 × 2048 | 2.265 | 1.9 |
-| Deep water | 2048 × 2048 | 0.982 | 4.3 |
+| Sound, simple | 2048 × 2048 | 0.248 | 16.9 |
+| Sound, wide | 2048 × 2048 | 0.269 | 15.6 |
+| Sound, wide, open edges | 2048 × 2048 | 0.287 | 14.6 |
+| Light, simple | 2048 × 2048 | 0.163 | 25.7 |
+| Light, wide | 2048 × 2048 | 0.197 | 21.2 |
+| Light, wide, open edges | 2048 × 2048 | 0.212 | 19.8 |
+| Sound, simple | 256 × 256 × 256 | 1.580 | 10.6 |
+| Sound, wide | 256 × 256 × 256 | 1.662 | 10.1 |
+| Sound, wide, open edges | 256 × 256 × 256 | 2.114 | 7.9 |
+| Light, simple | 256 × 256 × 256 | 2.300 | 7.3 |
+| Light, wide | 256 × 256 × 256 | 2.243 | 7.5 |
+| Light, wide, open edges | 256 × 256 × 256 | 3.408 | 4.9 |
+| Heat, one stage | 2048 × 2048 | 0.182 | 23.1 |
+| Heat, one stage | 256 × 256 × 256 | 0.938 | 17.9 |
+| Shallow water, simple | 2048 × 2048 | 1.240 | 3.4 |
+| Shallow water, sharp | 2048 × 2048 | 2.256 | 1.9 |
+| Deep water | 2048 × 2048 | 0.932 | 4.5 |
 
 lavapipe (Mesa 26.3.2) on a Ryzen 9 5950X, with `ARGS=--software`, from a single run on the busy machine:
 
@@ -320,21 +320,21 @@ A wave that goes 12 times its length, in a square 128 waves wide or a cube 32 wa
 |  | Slopes | Cells in a wave | Million cells | Steps | Off by | Time (ms) |
 | --- | --- | --- | --- | --- | --- | --- |
 | 2D | simple | 8 | 1.0 | 170 | 1.78% | 5 |
-| 2D | simple | 12 | 2.4 | 255 | 0.78% | 14 |
-| 2D | simple | 16 | 4.2 | 339 | 0.44% | 76 |
-| 2D | simple | 24 | 9.4 | 509 | 0.19% | 437 |
-| 2D | simple | 32 | 16.8 | 678 | 0.11% | 879 |
-| 2D | wide, for 2.5 cells and more | 3 | 0.1 | 103 | 0.40% | 2 |
-| 2D | wide, for 4 cells and more | 4 | 0.3 | 137 | 0.34% | 4 |
+| 2D | simple | 12 | 2.4 | 255 | 0.78% | 13 |
+| 2D | simple | 16 | 4.2 | 339 | 0.44% | 84 |
+| 2D | simple | 24 | 9.4 | 509 | 0.19% | 438 |
+| 2D | simple | 32 | 16.8 | 678 | 0.11% | 863 |
+| 2D | wide, for 2.5 cells and more | 3 | 0.1 | 103 | 0.40% | 1 |
+| 2D | wide, for 4 cells and more | 4 | 0.3 | 137 | 0.34% | 2 |
 | 2D | wide, for 5 cells and more | 5 | 0.4 | 171 | 0.21% | 4 |
 | 2D | wide, for 6 cells and more | 6 | 0.6 | 205 | 0.15% | 6 |
-| 3D | simple | 6 | 7.1 | 154 | 3.64% | 130 |
-| 3D | simple | 8 | 16.8 | 205 | 2.04% | 330 |
-| 3D | simple | 12 | 56.6 | 308 | 0.90% | 1,732 |
+| 3D | simple | 6 | 7.1 | 154 | 3.64% | 133 |
+| 3D | simple | 8 | 16.8 | 205 | 2.04% | 328 |
+| 3D | simple | 12 | 56.6 | 308 | 0.90% | 1,798 |
 | 3D | wide, for 2.5 cells and more | 3 | 0.9 | 124 | 0.37% | 13 |
-| 3D | wide, for 4 cells and more | 4 | 2.1 | 165 | 0.31% | 23 |
-| 3D | wide, for 5 cells and more | 5 | 4.1 | 206 | 0.20% | 114 |
-| 3D | wide, for 6 cells and more | 6 | 7.1 | 247 | 0.14% | 230 |
+| 3D | wide, for 4 cells and more | 4 | 2.1 | 165 | 0.31% | 24 |
+| 3D | wide, for 5 cells and more | 5 | 4.1 | 206 | 0.20% | 120 |
+| 3D | wide, for 6 cells and more | 6 | 7.1 | 247 | 0.14% | 241 |
 
 On lavapipe, in a smaller space, 3 cells for each wave with wide slopes took 17 ms in 2D, and 16 with simple ones 83 ms. In 3D it was 32 ms, against 483 ms for 12 cells.
 
@@ -342,57 +342,57 @@ A spot that is one degree warmer spreads next to a metal ball, on 128 × 128 cel
 
 | Steps by | Steps | Passes | Off by at most | Time (ms) |
 | --- | --- | --- | --- | --- |
-| Simple (Euler) | 128 | 32,128 | 4.4e-5 | 94.3 |
-| RKL2 | 2 | 506 | 5.7e-2 | 1.9 |
-| RKL2 | 8 | 1,016 | 7.3e-4 | 3.5 |
-| RKL2 | 32 | 2,016 | 2.5e-5 | 7.2 |
+| Simple (Euler) | 128 | 32,128 | 4.4e-5 | 99.8 |
+| RKL2 | 2 | 506 | 5.7e-2 | 1.8 |
+| RKL2 | 8 | 1,016 | 7.3e-4 | 3.6 |
+| RKL2 | 32 | 2,016 | 2.5e-5 | 7.1 |
 | RKL2 | 128 | 4,224 | 1.3e-5 | 15.7 |
-| RKG2(3/2) | 2 | 618 | 2.7e-2 | 2.1 |
-| RKG2(3/2) | 8 | 1,240 | 4.8e-4 | 4.2 |
-| RKG2(3/2) | 32 | 2,464 | 1.7e-5 | 8.4 |
-| RKG2(3/2) | 128 | 4,992 | 1.1e-5 | 18.4 |
+| RKG2(3/2) | 2 | 618 | 2.7e-2 | 1.9 |
+| RKG2(3/2) | 8 | 1,240 | 4.8e-4 | 3.9 |
+| RKG2(3/2) | 32 | 2,464 | 1.7e-5 | 8.0 |
+| RKG2(3/2) | 128 | 4,992 | 1.1e-5 | 17.2 |
 
 Water that sways in a bowl, after two turns. The error is how much of the water is in the wrong place:
 
 | Flow | Cells | Steps | Off by | Time (ms) |
 | --- | --- | --- | --- | --- |
-| simple | 64 × 64 | 697 | 57.47% | 6.2 |
-| simple | 128 × 128 | 1,393 | 33.80% | 13.9 |
-| simple | 256 × 256 | 2,786 | 17.75% | 43.8 |
-| simple | 512 × 512 | 5,572 | 8.87% | 205.2 |
-| simple | 1024 × 1024 | 11,144 | 4.34% | 1,413.9 |
-| sharp | 32 × 32 | 349 | 25.91% | 6.2 |
+| simple | 64 × 64 | 697 | 57.47% | 5.5 |
+| simple | 128 × 128 | 1,393 | 33.80% | 12.8 |
+| simple | 256 × 256 | 2,786 | 17.75% | 39.7 |
+| simple | 512 × 512 | 5,572 | 8.87% | 198.9 |
+| simple | 1024 × 1024 | 11,144 | 4.34% | 1,529.1 |
+| sharp | 32 × 32 | 349 | 25.91% | 5.7 |
 | sharp | 64 × 64 | 697 | 6.45% | 11.8 |
-| sharp | 128 × 128 | 1,393 | 1.68% | 24.9 |
-| sharp | 256 × 256 | 2,786 | 0.63% | 68.0 |
+| sharp | 128 × 128 | 1,393 | 1.68% | 23.8 |
+| sharp | 256 × 256 | 2,786 | 0.63% | 68.7 |
 
 ## Airflow
 
 Steps of `ferron-fluids::air`, and how close its results are to exact or published ones. The [design](design.md#fluids-ferron-fluids) says what the kinds of collisions are, and has the sources with their numbers. Lengths are in cells.
 
-`make air-bench`, 23 December 2026, version 0.15.0, on an NVIDIA GeForce RTX 4080, driver 620.85.02. `ARGS=waves`, for example, only measures one part. Times come from the GPU's own clock.
+`make air-bench`, 23 December 2026, on an NVIDIA GeForce RTX 4080, driver 620.85.02. `ARGS=waves`, for example, only measures one part. Times come from the GPU's own clock, with version 0.22.0, and the rest was measured with version 0.15.0.
 
-Millions of cells that take a step in a second, in a box of 2,048 x 2,048 cells in 2D and 192 x 192 x 192 in 3D (`ARGS=speed`). Each number is the median of three runs. Other programs used the card now and then:
+Millions of cells that take a step in a second, in a box of 2,048 x 2,048 cells in 2D and 192 x 192 x 192 in 3D (`ARGS=speed`). Each number is the median of three runs with only the desktop running:
 
 | Collisions | 2D, 32 bits | 3D, 32 bits | 2D, 16 bits | 3D, 16 bits |
 | --- | --- | --- | --- | --- |
-| `OneRate` | 7,523 | 2,535 | 13,736 | 4,769 |
-| `TwoRates` | 7,115 | 2,513 | 13,889 | 1,749 |
-| `CentralMoments` | 7,478 | 2,497 | 13,757 | 4,771 |
-| `Regularized` | 7,599 | 2,477 | 13,748 | 5,009 |
-| `Cumulants` | 7,485 | 2,369 | 13,752 | 4,720 |
-| `Sharp` | 7,390 | 2,506 | 6,620 | 4,621 |
+| `OneRate` | 7,437 | 2,402 | 11,432 | 4,819 |
+| `TwoRates` | 7,179 | 2,406 | 14,850 | 1,761 |
+| `CentralMoments` | 7,228 | 2,471 | 7,400 | 4,825 |
+| `Regularized` | 7,508 | 2,386 | 11,064 | 4,805 |
+| `Cumulants` | 7,284 | 2,374 | 8,063 | 4,771 |
+| `Sharp` | 7,523 | 2,372 | 14,619 | 4,677 |
 
-Memory is the limit, so half the bits give nearly twice the speed. In 2D, `Sharp` is the same as `Cumulants`. With 16 bits, some runs of both only reached 5,400 to 6,600, and others 13,600 to 14,600. We haven't found out why. Two of the three runs of `Sharp` in the table were slow ones. `TwoRates` in 3D with 16 bits was as slow in every run.
+Memory is the limit, so half the bits give nearly twice the speed. In 2D, `Sharp` is the same as `Cumulants`. With 16 bits in 2D, the speed jumps between 7,000 and 14,900 from run to run, whatever the kind, so the differences in that column mean nothing. We haven't found out why. `TwoRates` in 3D with 16 bits was as slow in every run.
 
 What bodies and pushes cost, in a box of 192 x 192 x 192 cells with 16 bits (`ARGS=bodies`):
 
 | What | Time (ms) |
 | --- | --- |
-| A step | 1.50 |
-| Finding out where 1 block is now | 0.89 |
-| The same for 8 blocks | 1.25 |
-| The same for 64 blocks | 4.37 |
+| A step | 1.60 |
+| Finding out where 1 block is now | 0.95 |
+| The same for 8 blocks | 1.29 |
+| The same for 64 blocks | 4.56 |
 | A step with a push for every cell | 1.60 |
 
 **Eddies that fade** until half of their speed is left (`ARGS=waves`). The table says how far the velocity is from the exact one. The viscosity is 0.002 in 2D and 0.02 in 3D, and wind moves 0.1 cells in a step along each axis:
@@ -491,16 +491,18 @@ In 2D with wind, the air goes through the box 7, 14 and 28 times until then. The
 
 Steps of `ferron-fluids::smoke`, with 4 rounds for the pressure in each step.
 
-`make smoke-bench`, 23 December 2026, version 0.15.0, on an NVIDIA GeForce RTX 4080, driver 620.85.02, with times from the GPU's own clock. The time for a step, for air that only rises when it is hot, and for air that also gets thin (`ARGS=speed`). Each number is the median of three runs. Other programs used the card now and then:
+`make smoke-bench`, 23 December 2026, on an NVIDIA GeForce RTX 4080, driver 620.85.02, with times from the GPU's own clock. The time for a step, for air that only rises when it is hot, and for air that also gets thin (`ARGS=speed`), with version 0.22.0. Each number is the median of three runs with only the desktop running:
 
 | Cells | Usual (ms) | `thin` (ms) |
 | --- | --- | --- |
-| 256 x 256 | 0.51 | 0.53 |
-| 512 x 512 | 0.78 | 0.84 |
-| 1,024 x 1,024 | 1.98 | 2.09 |
-| 64 x 64 x 64 | 1.61 | 1.66 |
-| 128 x 128 x 128 | 11.18 | 12.22 |
-| 192 x 192 x 192 | 42.93 | 45.83 |
+| 256 x 256 | 0.54 | 0.58 |
+| 512 x 512 | 0.97 | 1.00 |
+| 1,024 x 1,024 | 3.09 | 2.13 |
+| 64 x 64 x 64 | 1.81 | 1.85 |
+| 128 x 128 x 128 | 11.84 | 12.86 |
+| 192 x 192 x 192 | 46.26 | 45.84 |
+
+The usual kind took 2.3 to 3.6 ms for 1,024 x 1,024 cells, and the others stayed within 10%.
 
 **Ways to move swirls** (`ARGS=swirls`). The same rough flow with a finer grid counts as right: 1,024 cells along each axis in 2D, and 240 in 3D, moved by `Halves`. The table says how far the speed is from that at the end, and "steps for a cell" how many steps the air takes to cross one. Reflection finds the pressure twice in each step and took about twice the time:
 
@@ -532,21 +534,21 @@ Reflection and lines are gone from the crate since. The commit "feat: smoke, hea
 
 One step of `Liquid`: sorting, the lists of neighbours, both solves for the pressure, and viscosity. Water fills a quarter of a tank with a side of 1 m, 0.5 m high, and is let go. Steps are 1.5 times as long as `good_time_step` says, as in the studio, or 1 time with surface tension. "First" is right after the start, and "later" is when the water has come back from the other side, or after 800 steps. More particles also need more steps, so the last column says how long the card works for one second of water, without drawing it.
 
-`make liquids-bench`, 23 December 2026, version 0.15.0. Each number is the median of three runs. Other programs used the card now and then, and the times below 2 ms vary by up to 40%.
+`make liquids-bench`, 23 December 2026, version 0.22.0. Each number is the median of three runs with only the desktop running.
 
 NVIDIA GeForce RTX 4080, driver 620.85.02:
 
 |  |  | Particles | Time step (ms) | First steps (ms) | Later steps (ms) | Rounds for speeds and shifts, later | One second takes (s) |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Water | 2D | 10,000 | 0.96 | 1.08 | 1.09 | 30 + 6 | 1.1 |
-| Water | 2D | 99,856 | 0.30 | 1.99 | 2.50 | 30 + 30 | 8.3 |
-| Water | 2D | 299,209 | 0.17 | 2.56 | 6.15 | 30 + 30 | 35 |
-| Water | 3D | 9,826 | 5.60 | 1.57 | 1.25 | 11 + 3 | 0.2 |
-| Water | 3D | 94,608 | 2.60 | 2.26 | 2.01 | 14 + 4 | 0.8 |
-| Water | 3D | 297,754 | 1.80 | 6.18 | 5.94 | 12 + 4 | 3.3 |
-| Water | 3D | 986,078 | 1.21 | 20.53 | 26.01 | 17 + 6 | 22 |
-| Honey | 3D | 94,608 | 2.60 | 3.35 | 3.03 | 6 + 2, and 4 for viscosity | 1.2 |
-| Water with surface tension | 3D | 9,826 | 3.73 | 1.38 | 1.27 | 11 + 3 | 0.3 |
+| Water | 2D | 10,000 | 0.96 | 1.01 | 1.18 | 30 + 6 | 1.2 |
+| Water | 2D | 99,856 | 0.30 | 2.20 | 2.70 | 30 + 30 | 8.9 |
+| Water | 2D | 299,209 | 0.17 | 2.80 | 6.18 | 30 + 30 | 35 |
+| Water | 3D | 9,826 | 5.60 | 1.65 | 1.38 | 11 + 3 | 0.2 |
+| Water | 3D | 94,608 | 2.60 | 2.43 | 2.23 | 14 + 4 | 0.9 |
+| Water | 3D | 297,754 | 1.80 | 6.43 | 6.39 | 12 + 4 | 3.5 |
+| Water | 3D | 986,078 | 1.21 | 21.89 | 28.36 | 17 + 6 | 24 |
+| Honey | 3D | 94,608 | 2.60 | 3.56 | 3.26 | 6 + 2, and 4 for viscosity | 1.3 |
+| Water with surface tension | 3D | 9,826 | 3.73 | 1.47 | 1.37 | 11 + 3 | 0.4 |
 
 2D has far more particles along each side for the same number, so its steps are shorter and pressure has further to go.
 
@@ -559,16 +561,16 @@ lavapipe (Mesa 26.3.2) on a Ryzen 9 5950X, with `ARGS=--software`. This is one r
 | Honey | 3D | 9,826 | 23 | 16 |
 | Water with surface tension | 3D | 9,826 | 24 | 22 |
 
-The same command also lets 18,000 particles of water stand in a tank for a second in 3D, 0.4 m deep, with each way to find the pressure. "Sinks" is how much lower the water ends up than it was filled, in distances between particles, and "moves" is how fast the particles still are on average (RMS). On the RTX 4080, one run:
+The same command also lets 18,000 particles of water stand in a tank for a second in 3D, 0.4 m deep, with each way to find the pressure. "Sinks" is how much lower the water ends up than it was filled, in distances between particles, and "moves" is how fast the particles still are on average (RMS). On the RTX 4080, the median of three runs:
 
 | Pressure | Sinks by | Moves at (m/s) | Step (ms) |
 | --- | --- | --- | --- |
-| Divergence-free, 0.1% | 0.26 | 0.120 | 1.16 |
-| Divergence-free, 0.01%, the default | 0.33 | 0.032 | 0.98 |
-| Divergence-free, 0.001% | 0.35 | 0.030 | 1.11 |
-| Position-based, 3 rounds | 0.95 | 0.278 | 0.32 |
-| Position-based, 10 rounds | -1.35 | 0.615 | 0.54 |
-| Position-based, 30 rounds | -7.24 | 1.665 | 1.21 |
+| Divergence-free, 0.1% | 0.26 | 0.120 | 1.20 |
+| Divergence-free, 0.01%, the default | 0.33 | 0.032 | 1.10 |
+| Divergence-free, 0.001% | 0.35 | 0.030 | 1.25 |
+| Position-based, 3 rounds | 0.95 | 0.278 | 0.34 |
+| Position-based, 10 rounds | -1.35 | 0.615 | 0.59 |
+| Position-based, 30 rounds | -7.24 | 1.665 | 1.28 |
 
 The divergence-free ones stop after 30 rounds at most, and the percentages are how much denser the water may get in a step. How right both are when water moves is in the [design](design.md#fluids-ferron-fluids).
 
@@ -748,6 +750,37 @@ A column of sand that is let go. Run-outs and heights are by the half width or t
 
 The cells are for the half width or radius. Afterwards the sand fills between 98% and 104% of the room that it had.
 
+## Coupling
+
+What it costs that [things push each other](design.md#coupling-ferron-coupling).
+
+`make coupling-bench ARGS="cost floating"`, 24 December 2026, version 0.22.0, on an NVIDIA GeForce RTX 4080, driver 620.85.02, and a Ryzen 9 5950X. Each number is the median of three runs with only the desktop running.
+
+A step of the air with a ball in it, whose radius is an eighth of the box. Either the program moves the ball, or the air does, both with 20 steps in one submission. In the last column the air moves it and the program reads the push after every step, as Rapier needs it:
+
+| Cells | Moved by the program (ms) | Moved by the air (ms) | And read after each step (ms) |
+| --- | --- | --- | --- |
+| 256 × 256 | 0.024 | 0.146 | 0.201 |
+| 1,024 × 1,024 | 0.054 | 0.165 | 0.212 |
+| 64 × 64 × 64 | 0.089 | 0.332 | 0.407 |
+| 128 × 128 × 128 | 0.900 | 1.184 | 1.295 |
+
+Adding up what the surface does, solving for the speed and waiting for the result cost about as much for a large box as for a small one.
+
+A block of 24 cm by 12 cm that floats in 4,000 particles of a liquid in 2D, 1 cm apart, with 240 steps a second for the block. Waiting for the graphics card, reading back and the step in Rapier all count. "Alone" is the same liquid with a block that doesn't move:
+
+| Density (kg/m³) | Viscosity (Pa s) | Block that floats (ms) | Alone (ms) |
+| --- | --- | --- | --- |
+| 900 | 0.001 | 6.8 | 4.9 |
+| 500 | 0.001 | 6.6 | 4.7 |
+| 100 | 0.001 | 6.6 | 4.7 |
+| 10 | 0.001 | 6.5 | 4.7 |
+| 500 | 1 | 14.2 | 4.7 |
+| 50 | 1 | 14.3 | 4.5 |
+| 50 | 100 | 14.3 | 10.3 |
+
+The same command also prints where the block floats. How exact all of this is stands in the [design](design.md#coupling-ferron-coupling).
+
 ## Light in 3D
 
 How far the pictures of `ferron-photons` in 3D are from the right one after 250 ms of work on the GPU, for [each way to join paths](design.md#light-in-3d-ferron-photons): the mean difference of the pixels, over their brightness. The right picture is the mean of 1,500 passes of our own way with everything, which [gives the same light as the plain way](design.md#light-in-3d-ferron-photons) in the tests. The number in brackets is how many milliseconds a pass takes at 480x270, with one path from the lamps for each pixel.
@@ -757,23 +790,23 @@ How far the pictures of `ferron-photons` in 3D are from the right one after 250 
 * **Lines** joins the two kinds of paths by lines, and **meeting** joins them where they meet.
 * **All** is the default.
 
-`make light-bench`, 23 December 2026, version 0.15.0, on an NVIDIA GeForce RTX 4080, driver 620.85.02. Other programs used the card between the runs:
+`make light-bench`, 23 December 2026, version 0.22.0, on an NVIDIA GeForce RTX 4080, driver 620.85.02. Each number is the median of three runs with only the desktop running:
 
 | Scene | Plain | Eye | Eye, lines | Meeting | Eye, meeting | All | For a denoiser |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `balls` | 0.073 (0.11) | 0.023 (0.32) | 0.024 (0.45) | 0.017 (0.56) | 0.019 (0.60) | 0.019 (0.61) | 0.10 |
-| `wine` | 0.041 (0.21) | 0.020 (0.74) | 0.023 (0.88) | 0.011 (0.96) | 0.016 (1.01) | 0.016 (1.03) | 0.15 |
-| `diamond` | 0.135 (0.58) | 0.160 (1.78) | 0.179 (1.96) | 0.141 (2.51) | 0.144 (2.71) | 0.148 (2.86) | 0.28 |
-| `pool` | 0.732 (1.11) | 0.702 (3.19) | 0.518 (4.51) | 0.119 (2.93) | 0.129 (3.67) | 0.143 (4.76) | 0.49 |
-| `prism` | 0.169 (0.53) | 0.052 (1.54) | 0.058 (2.05) | 0.221 (1.73) | 0.061 (2.06) | 0.066 (2.52) | 0.11 |
-| `disco` | 1.696 (0.53) | 0.123 (1.64) | 0.116 (2.38) | 0.811 (1.96) | 0.144 (2.41) | 0.132 (3.17) | 0.14 |
-| `telescope` | 0.446 (0.58) | 0.096 (1.75) | 0.076 (2.41) | 0.560 (1.67) | 0.106 (2.12) | 0.081 (2.74) | 0.12 |
-| `room` | 0.033 (0.28) | 0.017 (0.84) | 0.017 (1.02) | 0.028 (1.30) | 0.019 (1.52) | 0.019 (1.63) | 0.12 |
-| `metals` | 0.019 (0.25) | 0.023 (0.61) | 0.026 (0.84) | 0.026 (0.76) | 0.026 (0.86) | 0.027 (0.95) | 0.17 |
-| `rainbow` | 0.037 (0.39) | 0.028 (0.67) | 0.037 (1.28) | 0.031 (0.80) | 0.031 (0.83) | 0.037 (1.34) | 0.33 |
-| `ring` | 0.017 (0.43) | 0.022 (0.98) | 0.022 (0.96) | 0.022 (0.97) | 0.022 (0.99) | 0.022 (0.99) | 4.40 |
+| `balls` | 0.074 (0.11) | 0.023 (0.33) | 0.024 (0.46) | 0.017 (0.60) | 0.019 (0.64) | 0.019 (0.64) | 0.10 |
+| `wine` | 0.041 (0.22) | 0.020 (0.74) | 0.022 (0.88) | 0.011 (1.01) | 0.016 (1.06) | 0.016 (1.06) | 0.15 |
+| `diamond` | 0.136 (0.59) | 0.161 (1.81) | 0.180 (1.98) | 0.144 (2.62) | 0.149 (2.93) | 0.149 (2.93) | 0.29 |
+| `pool` | 0.735 (1.10) | 0.711 (3.37) | 0.505 (5.07) | 0.123 (3.31) | 0.127 (4.35) | 0.153 (6.15) | 0.49 |
+| `prism` | 0.169 (0.53) | 0.052 (1.57) | 0.059 (2.13) | 0.222 (1.84) | 0.062 (2.20) | 0.067 (2.74) | 0.11 |
+| `disco` | 1.722 (0.52) | 0.125 (1.70) | 0.116 (2.36) | 0.830 (2.14) | 0.149 (2.60) | 0.137 (3.42) | 0.14 |
+| `telescope` | 0.447 (0.59) | 0.098 (1.79) | 0.077 (2.48) | 0.554 (1.80) | 0.108 (2.24) | 0.083 (2.87) | 0.12 |
+| `room` | 0.033 (0.28) | 0.017 (0.83) | 0.017 (1.05) | 0.029 (1.34) | 0.019 (1.54) | 0.019 (1.66) | 0.11 |
+| `metals` | 0.019 (0.25) | 0.023 (0.62) | 0.026 (0.86) | 0.026 (0.75) | 0.026 (0.84) | 0.028 (1.00) | 0.16 |
+| `rainbow` | 0.037 (0.39) | 0.029 (0.72) | 0.037 (1.28) | 0.032 (0.88) | 0.032 (0.91) | 0.038 (1.37) | 0.33 |
+| `ring` | 0.018 (0.44) | 0.022 (0.97) | 0.022 (0.97) | 0.022 (0.98) | 0.022 (0.97) | 0.022 (0.97) | 4.68 |
 
-After the same time, ours is 1.7 to 13 times closer than the plain way where light goes through glass or from mirrors to walls, except in the diamond. There, and where a lamp or a sky shines on simple things, it is level or loses, by up to 1.4 times. It isn't the best way in every scene, but at most 1.5 times behind the best, while plain, eye, eye with lines, and meeting alone are each 4 to 15 times behind somewhere. Eye with meeting is about as good without the lines.
+After the same time, ours is 1.7 to 13 times closer than the plain way where light goes through glass or from mirrors to walls, except in the diamond. There, and where a lamp or a sky shines on simple things, it is level or loses, by up to 1.5 times. It isn't the best way in every scene, but at most 1.5 times behind the best, while plain, eye, eye with lines, and meeting alone are each 4 to 15 times behind somewhere. Eye with meeting is about as good without the lines.
 
 The last column is what `Guides` take at 1920x1080 for the colours, normals, depth and motion that a denoiser wants.
 
