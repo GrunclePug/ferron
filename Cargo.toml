@@ -8,6 +8,7 @@ members = [
     "crates/ferron-particles",
     "crates/ferron-bodies",
     "crates/ferron-gravity",
+    "crates/ferron-fluids",
     "crates/ferron-blackhole",
     "crates/ferron-photons",
     "crates/ferron-space",
@@ -55,6 +56,7 @@ zune-jpeg = "0.5.15"
 ferron-bodies = { path = "crates/ferron-bodies" }
 ferron-core = { path = "crates/ferron-core" }
 ferron-gpu = { path = "crates/ferron-gpu" }
+ferron-fluids = { path = "crates/ferron-fluids" }
 ferron-gravity = { path = "crates/ferron-gravity" }
 ferron-grid = { path = "crates/ferron-grid" }
 ferron-particles = { path = "crates/ferron-particles" }

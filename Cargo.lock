@@ -919,6 +919,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ferron-fluids"
+version = "0.15.0"
+dependencies = [
+ "ferron-core",
+]
+
+[[package]]
 name = "ferron-gpu"
 version = "0.15.0"
 dependencies = [
