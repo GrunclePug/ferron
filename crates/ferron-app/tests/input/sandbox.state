@@ -15,7 +15,7 @@ element: Beam Splitter pos=[-2.4, 0.4] angle=0.68 size=1.9 material=CrownBk7
 element: Diamond Prism pos=[1.6, 0.2] angle=0.15 size=1.85 material=Diamond
 element: Planet pos=[-1.6, -2.8] angle=0.0 size=0.85 material=CrownBk7
 scene_physics: spin=0.95 dispersion=1.0 strength=1.0
-egui: shapes=91 textures_set=1
+egui: shapes=93 textures_set=1
 frames: 6
 size: 640x400
 mode: Photon Sandbox [sandbox]
@@ -33,7 +33,7 @@ element: Beam Splitter pos=[-2.4, 0.4] angle=0.68 size=1.9 material=CrownBk7
 element: Diamond Prism pos=[1.6, 0.2] angle=0.15 size=1.85 material=Diamond
 element: Planet pos=[-1.6, -2.8] angle=0.0 size=0.85 material=CrownBk7
 scene_physics: spin=0.95 dispersion=1.0 strength=1.0
-egui: shapes=91 textures_set=1
+egui: shapes=93 textures_set=1
 frames: 8
 size: 640x400
 mode: Photon Sandbox [sandbox]
@@ -51,7 +51,7 @@ element: Beam Splitter pos=[-2.4, 0.4] angle=0.68 size=1.9 material=CrownBk7
 element: Diamond Prism pos=[1.6, 0.2] angle=0.15 size=1.85 material=Diamond
 element: Planet pos=[-1.6, -2.8] angle=0.0 size=0.85 material=CrownBk7
 scene_physics: spin=0.95 dispersion=1.0 strength=1.0
-egui: shapes=91 textures_set=1
+egui: shapes=93 textures_set=1
 frames: 10
 size: 640x400
 mode: Photon Sandbox [sandbox]
@@ -69,7 +69,7 @@ element: Beam Splitter pos=[-2.4, 0.4] angle=0.68 size=1.9 material=CrownBk7
 element: Diamond Prism pos=[1.6, 0.2] angle=0.15 size=1.85 material=Diamond
 element: Planet pos=[-3.2200003, -3.2860003] angle=0.0 size=0.85 material=CrownBk7
 scene_physics: spin=0.95 dispersion=1.0 strength=1.0
-egui: shapes=83 textures_set=2
+egui: shapes=85 textures_set=2
 frames: 12
 size: 640x400
 mode: Photon Sandbox [sandbox]
@@ -87,7 +87,7 @@ element: Beam Splitter pos=[-2.4, 0.4] angle=1.288751 size=1.9 material=CrownBk7
 element: Diamond Prism pos=[1.6, 0.2] angle=0.15 size=1.85 material=Diamond
 element: Planet pos=[-3.2200003, -3.2860003] angle=0.0 size=0.85 material=CrownBk7
 scene_physics: spin=0.95 dispersion=1.0 strength=1.0
-egui: shapes=84 textures_set=4
+egui: shapes=86 textures_set=4
 frames: 13
 size: 640x400
 mode: Photon Sandbox [sandbox]
@@ -104,7 +104,7 @@ emitter: Beam Laser(532.0) pos=[-7.2, -2.0] angle=0.22 spread=0.08 power=0.55
 element: Diamond Prism pos=[1.6, 0.2] angle=0.15 size=1.85 material=Diamond
 element: Planet pos=[-3.2200003, -3.2860003] angle=0.0 size=0.85 material=CrownBk7
 scene_physics: spin=0.95 dispersion=1.0 strength=1.0
-egui: shapes=91 textures_set=4
+egui: shapes=93 textures_set=4
 frames: 14
 size: 640x400
 mode: Photon Sandbox [sandbox]
@@ -121,7 +121,7 @@ emitter: Beam Laser(532.0) pos=[-7.2, -2.0] angle=0.22 spread=0.08 power=0.55
 element: Diamond Prism pos=[1.6, 0.2] angle=0.15 size=1.85 material=Diamond
 element: Planet pos=[-3.2200003, -3.2860003] angle=0.0 size=0.85 material=CrownBk7
 scene_physics: spin=0.95 dispersion=1.0 strength=1.0
-egui: shapes=91 textures_set=4
+egui: shapes=93 textures_set=4
 frames: 15
 size: 640x400
 mode: Photon Sandbox [sandbox]
@@ -137,7 +137,7 @@ emitter: Beam Laser(532.0) pos=[-7.2, -2.0] angle=0.22 spread=0.08 power=0.55
 element: Diamond Prism pos=[1.6, 0.2] angle=0.15 size=1.85 material=Diamond
 element: Planet pos=[-3.2200003, -3.2860003] angle=0.0 size=0.85 material=CrownBk7
 scene_physics: spin=0.95 dispersion=1.0 strength=1.0
-egui: shapes=86 textures_set=5
+egui: shapes=88 textures_set=5
 frames: 17
 size: 640x400
 mode: Photon Sandbox [sandbox]
@@ -153,7 +153,7 @@ emitter: Beam Laser(532.0) pos=[-7.2, -2.0] angle=0.22 spread=0.08 power=0.55
 element: Diamond Prism pos=[1.6, 0.2] angle=0.15 size=1.85 material=Diamond
 element: Planet pos=[-3.2200003, -3.2860003] angle=0.0 size=0.85 material=CrownBk7
 scene_physics: spin=0.95 dispersion=1.15 strength=1.0
-egui: shapes=87 textures_set=6
+egui: shapes=89 textures_set=6
 frames: 19
 size: 640x400
 mode: Photon Sandbox [sandbox]
@@ -169,7 +169,7 @@ emitter: Beam Laser(532.0) pos=[-7.2, -2.0] angle=0.22 spread=0.08 power=0.55
 element: Diamond Prism pos=[1.6, 0.2] angle=0.15 size=1.85 material=Diamond
 element: Planet pos=[-3.2200003, -3.2860003] angle=0.0 size=0.85 material=CrownBk7
 scene_physics: spin=0.95 dispersion=0.85 strength=1.0
-egui: shapes=86 textures_set=6
+egui: shapes=88 textures_set=6
 frames: 21
 size: 640x400
 mode: Photon Sandbox [sandbox]
@@ -187,4 +187,4 @@ element: Beam Splitter pos=[-2.4, 0.4] angle=0.68 size=1.9 material=CrownBk7
 element: Diamond Prism pos=[1.6, 0.2] angle=0.15 size=1.85 material=Diamond
 element: Planet pos=[-1.6, -2.8] angle=0.0 size=0.85 material=CrownBk7
 scene_physics: spin=0.95 dispersion=1.0 strength=1.0
-egui: shapes=91 textures_set=6
+egui: shapes=93 textures_set=6
