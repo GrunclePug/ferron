@@ -247,6 +247,14 @@ impl Waves {
         closest(start, self.ways(balance), wanted, MOST).map(|part| part as f32)
     }
 
+    /// What a surface gives back for one unit of red and of blue in its colour, besides the same part
+    /// at all wavelengths for green. Any colour is a sum of these.
+    pub(super) fn primaries(&self) -> [[f32; 4]; 2] {
+        PRIMARIES
+            .each_ref()
+            .map(|both| self.part(both).map(|part| (part - PALE) / (STRONG - PALE)))
+    }
+
     /// The part of light that is absorbed for each metre.
     pub(super) fn absorbed(&self, absorb: &Spectrum) -> [f32; 4] {
         let sum: f32 = absorb.0.iter().sum();
@@ -311,6 +319,13 @@ impl Waves {
         })
     }
 }
+
+/// Not pure, because no surface can have the pure red and blue of a screen.
+const STRONG: f32 = 0.8;
+const PALE: f32 = 0.1;
+/// Red and blue.
+static PRIMARIES: LazyLock<[Spectrum; 2]> =
+    LazyLock::new(|| [[STRONG, PALE, PALE], [PALE, PALE, STRONG]].map(Spectrum::colour));
 
 /// Sum of the sensitivity of the eye over the wavelengths, so that light with equal strength
 /// everywhere gets a brightness of one.

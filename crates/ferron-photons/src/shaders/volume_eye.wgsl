@@ -220,7 +220,7 @@ fn follow(pixel: vec2<u32>, first: ptr<function, u32>) -> Light {
     let depth = 1.0 / length(on_plane);
     let pixel_size = 4.0 * length(settings.right) * length(settings.up) / (size.x * size.y);
     var walk = Walk(
-        settings.eye, on_plane * depth, Light(1.0), settings.solids, NOTHING, 0.0, 1.0,
+        settings.eye, on_plane * depth, Light(1.0), solids_at(settings.eye, settings.solids), NOTHING, 0.0, 1.0,
         0.0, 0.0, 1.0 / (pixel_size * depth * depth * depth), 1.0, settings.aim_eye, false, false, false, 0u,
     );
     var total = Light(0.0);

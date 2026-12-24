@@ -2,6 +2,7 @@
 
 use glam::{DQuat, DVec3, Mat4, Quat, Vec3};
 
+use super::level::MOST_NODES;
 use super::shape::Shape;
 use super::spectrum::{Glass, Metal, Spectrum};
 
@@ -31,6 +32,9 @@ pub enum Matter {
         /// Size of the squares and the colour of every other one.
         squares: Option<(f32, Rgb)>,
     },
+    /// The same with colours from [`super::LevelBuffers::colours`]. Only a [`Shape::Level`] can be
+    /// this.
+    Painted,
     /// Metal with its measured index of refraction. A roughness of 0 is polished, 1 is dull.
     Metal {
         /// Which one.
@@ -239,6 +243,12 @@ pub enum SceneError {
     /// Gas without cells, or in more than one thing.
     #[error("one thing in a scene can be gas on a grid, with 1 to 256 cells along each side")]
     GasCells,
+    /// Colours from a grid on something without one.
+    #[error("thing {0} has its colours on a grid, so its surface must be on one too")]
+    PaintedShape(usize),
+    /// A grid that is too small or too large.
+    #[error("the grid of thing {0} must have 2 to {MOST_NODES} nodes along each side")]
+    LevelNodes(usize),
     /// The outlines of all shapes together are too long.
     #[error("the shapes of a scene can have {most} rows in total, not {0}", most = super::tracer::MOST_ROWS)]
     TooManyRows(usize),
@@ -347,6 +357,13 @@ impl Scene {
                 if gases > 1 || gas.cells.iter().any(|count| !(1..=256).contains(count)) {
                     return Err(SceneError::GasCells);
                 }
+            }
+            if let Shape::Level(level) = &thing.shape {
+                if !(level.nodes.iter()).all(|nodes| (2..=MOST_NODES).contains(nodes)) {
+                    return Err(SceneError::LevelNodes(index));
+                }
+            } else if thing.matter == Matter::Painted {
+                return Err(SceneError::PaintedShape(index));
             }
             if thing.is_clear() && !thing.shape.is_solid() {
                 return Err(SceneError::FlatGlass(index));

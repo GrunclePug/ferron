@@ -5,6 +5,7 @@ use ferron_gpu::{CountingSort, GpuContext, GpuError, RANDOM};
 use ferron_view::agx::AgxPresentPass;
 use glam::{DVec3, Vec3};
 
+use super::level::{Level, LevelBuffers, Levels};
 use super::live::LiveFilm;
 use super::scene::{Eye, Gas, Haze, Lamp, Matter, Scene, SceneError, Sky, Toward};
 use super::shape::{Piece, Shape};
@@ -79,7 +80,10 @@ pub(super) struct SettingsRow {
     jittered: u32,
     aim_gas: u32,
     stray: f32,
-    pad: [u32; 3],
+    levels: u32,
+    pad: [u32; 2],
+    red: [f32; 4],
+    blue: [f32; 4],
 }
 
 impl SettingsRow {
@@ -164,10 +168,11 @@ struct ShowRow {
 
 // Layouts must match the WGSL structs byte for byte.
 const _: () = {
-    assert!(size_of::<SettingsRow>() == 320);
+    assert!(size_of::<SettingsRow>() == 352);
     assert!(std::mem::offset_of!(SettingsRow, seed) == 112);
     assert!(std::mem::offset_of!(SettingsRow, fog_absorb) == 176);
     assert!(std::mem::offset_of!(SettingsRow, middle) == 256);
+    assert!(std::mem::offset_of!(SettingsRow, red) == 320);
     assert!(size_of::<ThingRow>() == 160);
     assert!(std::mem::offset_of!(ThingRow, colour) == 64);
     assert!(size_of::<LampRow>() == 64);
@@ -328,8 +333,20 @@ struct Kernel {
     group: wgpu::BindGroup,
 }
 
+/// The first line of the shaders that contain `shaders/volume_scene.wgsl`: whether they know
+/// [`Shape::Level`].
+pub(super) fn first_line(levels: bool) -> &'static str {
+    if levels {
+        "const LEVELS = true;\n"
+    } else {
+        "const LEVELS = false;\n"
+    }
+}
+
 /// The kernels that follow light, and those that prepare the marks.
 struct Kernels {
+    /// Whether they know [`Shape::Level`].
+    levels: bool,
     light: Kernel,
     count_crowds: Kernel,
     thin_crowds: Kernel,
@@ -340,8 +357,12 @@ struct Kernels {
 }
 
 impl Kernels {
-    fn new(gpu: &GpuContext, buffers: &Buffers) -> Self {
-        let scene = include_str!("../shaders/volume_scene.wgsl");
+    fn new(gpu: &GpuContext, buffers: &Buffers, levels: bool) -> Self {
+        let scene = [
+            first_line(levels),
+            include_str!("../shaders/volume_scene.wgsl"),
+        ];
+        let scene = &*scene.concat();
         let sums = [scene, include_str!("../shaders/volume_sums.wgsl")].concat();
         let shared = [scene, RANDOM, include_str!("../shaders/volume_matter.wgsl")].concat();
         let joined = [&shared, include_str!("../shaders/volume_marks.wgsl")].concat();
@@ -359,6 +380,7 @@ impl Kernels {
             let light = scope.spawn(|| kernel(&light, "light_paths", &buffers.for_light()));
             let eyes = scope.spawn(|| kernel(&eyes, "eye_paths", &buffers.for_eyes()));
             Self {
+                levels,
                 reference: kernel(&reference, "reference", &buffers.for_reference()),
                 count_crowds: kernel(&thin, "count_crowds", &buffers.for_counting()),
                 thin_crowds: kernel(&thin, "thin_crowds", &buffers.for_thinning()),
@@ -399,6 +421,7 @@ struct Buffers {
     gas: wgpu::Buffer,
     /// Where the light of the gas comes from, and how many pairs of numbers fit.
     gas_sums: (wgpu::Buffer, u32),
+    levels: Levels,
     /// Pixels that fit in the next two.
     pixels: u32,
     film: wgpu::Buffer,
@@ -428,6 +451,7 @@ impl Buffers {
             crowds: gpu.storage_buffer("volume-crowds", CELLS),
             gas: gpu.storage_buffer("volume-no-gas", 4),
             gas_sums: Self::gas_sums(gpu, 1),
+            levels: Levels::new(gpu),
             pixels,
             film,
             splats,
@@ -456,7 +480,7 @@ impl Buffers {
         )
     }
 
-    fn for_light(&self) -> [(u32, &wgpu::Buffer); 7] {
+    fn for_light(&self) -> [(u32, &wgpu::Buffer); 8] {
         [
             (0, &self.settings),
             (1, &self.scene),
@@ -465,6 +489,7 @@ impl Buffers {
             (4, self.sort.keys()),
             (5, &self.splats),
             (7, &self.gas),
+            (12, self.levels.numbers()),
         ]
     }
 
@@ -498,7 +523,7 @@ impl Buffers {
         [(0, &self.settings), (1, &self.scene), (3, &self.gas_sums.0)]
     }
 
-    fn for_eyes(&self) -> [(u32, &wgpu::Buffer); 9] {
+    fn for_eyes(&self) -> [(u32, &wgpu::Buffer); 10] {
         [
             (0, &self.settings),
             (1, &self.scene),
@@ -509,10 +534,11 @@ impl Buffers {
             (6, &self.film),
             (7, &self.gas),
             (8, &self.gas_sums.0),
+            (12, self.levels.numbers()),
         ]
     }
 
-    fn for_reference(&self) -> [(u32, &wgpu::Buffer); 6] {
+    fn for_reference(&self) -> [(u32, &wgpu::Buffer); 7] {
         [
             (0, &self.settings),
             (1, &self.scene),
@@ -520,6 +546,7 @@ impl Buffers {
             (3, &self.film),
             (7, &self.gas),
             (8, &self.gas_sums.0),
+            (12, self.levels.numbers()),
         ]
     }
 }
@@ -555,11 +582,36 @@ impl Tracer {
     ///
     /// If the device has lower limits than [`required_limits`].
     pub fn new(gpu: &GpuContext, width: u32, height: u32, paths: u32) -> Result<Self, GpuError> {
+        Self::prepare(gpu, [width, height], paths, false)
+    }
+
+    /// The same for scenes with a [`Shape::Level`]. The first call to [`Tracer::set_levels`] turns
+    /// any tracer into one of these, but then the shaders have to be compiled again, which can take
+    /// a second or more. Scenes without such a shape take longer with it.
+    ///
+    /// # Errors
+    ///
+    /// The same as for [`Tracer::new`].
+    pub fn with_levels(
+        gpu: &GpuContext,
+        width: u32,
+        height: u32,
+        paths: u32,
+    ) -> Result<Self, GpuError> {
+        Self::prepare(gpu, [width, height], paths, true)
+    }
+
+    pub(super) fn prepare(
+        gpu: &GpuContext,
+        [width, height]: [u32; 2],
+        paths: u32,
+        levels: bool,
+    ) -> Result<Self, GpuError> {
         gpu.require_limits(&required_limits(width, height, paths))?;
         let (width, height) = (width.max(1), height.max(1));
         let paths = paths.max(1);
         let buffers = Buffers::new(gpu, width * height, paths);
-        let kernels = Kernels::new(gpu, &buffers);
+        let kernels = Kernels::new(gpu, &buffers, levels);
         let show = Show::new(gpu, &buffers);
         Ok(Self {
             width,
@@ -633,7 +685,54 @@ impl Tracer {
             return Err(SceneError::TooManyRows(prepared.shapes.len()));
         }
         self.scene = prepared;
+        self.buffers.levels.clear();
         self.tables_changed = true;
+        self.restart();
+        Ok(())
+    }
+
+    /// Set the numbers for each [`Shape::Level`] of the scene, in the order of its things. Those
+    /// without numbers are empty, as all of them are after [`Tracer::set_scene`]. The picture starts
+    /// over.
+    ///
+    /// The next pass copies the numbers, so the buffers can change after it has been recorded. Call
+    /// this again to follow the change.
+    ///
+    /// # Errors
+    ///
+    /// If the numbers take more room than the device allows in one buffer.
+    pub fn set_levels(
+        &mut self,
+        gpu: &GpuContext,
+        levels: &[LevelBuffers<'_>],
+    ) -> Result<(), GpuError> {
+        let mut shapes: Vec<(usize, usize, Level)> = (self.scene.order.iter().enumerate())
+            .filter_map(|(row, index)| match self.scene.things[row].source.shape {
+                Shape::Level(level) => Some((*index, row, level)),
+                _ => None,
+            })
+            .collect();
+        shapes.sort_by_key(|(index, ..)| *index);
+        let old = self.buffers.levels.numbers().clone();
+        let both: Vec<_> = (shapes.iter().zip(levels))
+            .map(|((_, _, level), buffers)| (*level, *buffers))
+            .collect();
+        let places = self.buffers.levels.place(gpu, &both)?;
+        for (_, row, _) in &shapes {
+            self.scene.things[*row].row.count = 0;
+        }
+        for (((_, row, _), place), buffers) in shapes.iter().zip(places).zip(levels) {
+            let row = &mut self.scene.things[*row].row;
+            row.first = place.first;
+            row.count = place.nodes;
+            row.cells = [0, place.colours, place.velocities];
+            row.size[3] = buffers.velocities.map_or(0.0, |(_, seconds)| seconds);
+        }
+        if !self.kernels.levels && !both.is_empty() {
+            self.kernels = Kernels::new(gpu, &self.buffers, true);
+        } else if old != *self.buffers.levels.numbers() {
+            self.kernels.bind(gpu, &self.buffers);
+        }
         self.restart();
         Ok(())
     }
@@ -907,6 +1006,7 @@ impl Tracer {
             gpu.record_write(encoder, &self.buffers.tables, &drops::tables(waves.lengths));
         }
         self.sum_gas(gpu, encoder, waves);
+        self.buffers.levels.encode(gpu, encoder);
     }
 
     /// Find out which parts of the gas send how much light, to aim at the brightest ones.
@@ -947,20 +1047,27 @@ impl Tracer {
         }
     }
 
-    /// Settings and things for one wavelength in nanometres, and the table that belongs to them.
+    /// Settings and things for one wavelength in nanometres, and the table and the numbers of
+    /// [`Shape::Level`] that belong to them.
     pub(super) fn at_wavelength(
         &mut self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
         nanometres: f64,
-    ) -> (SettingsRow, SceneRows, &wgpu::Buffer) {
+    ) -> (SettingsRow, SceneRows, [&wgpu::Buffer; 2]) {
         self.write_tables(gpu, encoder);
+        self.buffers.levels.encode(gpu, encoder);
         let waves = Waves::only(nanometres);
         (
             self.settings_row(&waves),
             self.scene.rows(&waves),
-            &self.buffers.tables,
+            [&self.buffers.tables, self.buffers.levels.numbers()],
         )
+    }
+
+    /// Whether its shaders know [`Shape::Level`].
+    pub(super) fn knows_levels(&self) -> bool {
+        self.kernels.levels
     }
 
     /// The camera.
@@ -1069,6 +1176,9 @@ impl Tracer {
         };
         let solids = scene.solids_at(self.eye.place.as_dvec3());
         let [radius, stray] = self.spot();
+        let levels = scene.things.iter();
+        let levels = levels.filter(|thing| matches!(thing.source.shape, Shape::Level(_)));
+        let [red, blue] = waves.primaries();
         SettingsRow {
             eye: self.eye.place,
             solids,
@@ -1121,7 +1231,10 @@ impl Tracer {
                 _ => scene.glowing().map_or(0, |(thing, _)| thing + 1),
             },
             stray,
-            pad: [0; 3],
+            levels: levels.count() as u32,
+            pad: [0; 2],
+            red,
+            blue,
         }
     }
 
@@ -1468,6 +1581,7 @@ fn prepare_thing(thing: &super::scene::Thing, shapes: &mut Vec<[f32; 4]>) -> Pre
         Shape::Sheet([x, y]) => (4, [*x, *y, 0.0, 0.0]),
         Shape::Disc(outer, inner) => (5, [*outer, *inner, 0.0, 0.0]),
         Shape::Tiled(radius, rows) => (6, [*radius, *rows as f32, 0.0, 0.0]),
+        Shape::Level(level) => (7, level.half.extend(0.0).to_array()),
     };
     let added = SHAPES as u32 + shapes.len() as u32 - first;
     let (first, count) = match thing.shape {
@@ -1502,6 +1616,7 @@ fn prepare_thing(thing: &super::scene::Thing, shapes: &mut Vec<[f32; 4]>) -> Pre
                 prepared.other = Spectrum::colour(other);
             }
         }
+        Matter::Painted => row.squares = -1.0,
         Matter::Metal { metal, roughness } => {
             row.matter = 1;
             row.roughness = roughness;

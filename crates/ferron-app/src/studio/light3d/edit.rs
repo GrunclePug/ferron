@@ -33,9 +33,10 @@ pub fn name(thing: &Thing) -> String {
         Shape::Sheet(_) => "Sheet",
         Shape::Disc(..) => "Disc",
         Shape::Tiled(..) => "Ball of mirrors",
+        Shape::Level(_) => "Surface",
     };
     let matter = match thing.matter {
-        Matter::Matte { .. } => "matte".to_owned(),
+        Matter::Matte { .. } | Matter::Painted => "matte".to_owned(),
         Matter::Metal { metal, .. } => metal.label().to_lowercase(),
         Matter::Mirror { .. } => "perfect mirror".to_owned(),
         Matter::Glass { glass, .. } => {
@@ -191,7 +192,7 @@ fn kinds(thing: &Thing) -> &'static [&'static str] {
 
 fn kind(matter: &Matter) -> &'static str {
     match matter {
-        Matter::Matte { .. } => "Matte",
+        Matter::Matte { .. } | Matter::Painted => "Matte",
         Matter::Metal { .. } => "Metal",
         Matter::Mirror { .. } => "Mirror",
         Matter::Glass { .. } | Matter::Cloud(_) | Matter::Gas(_) => "Glass",
@@ -305,7 +306,7 @@ pub fn thing(ui: &mut egui::Ui, thing: &mut Thing, exposure: f32) -> (bool, bool
             changed |= exact_slider(ui, "Strength", &mut lamp.radiance, 0.1..=1e8, true, short);
             changed |= exact_slider(ui, "Spread", &mut lamp.spread, 0.1..=90.0, true, short);
         }
-        Matter::Cloud(_) | Matter::Gas(_) => {}
+        Matter::Painted | Matter::Cloud(_) | Matter::Gas(_) => {}
     }
     rows(ui, &facts::of_thing(thing));
     (changed, delete)

@@ -243,7 +243,7 @@ fn light_paths(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     start_flow = flow_from(lamp, place, along, start_cosine);
     var walk = Walk(
-        place, along, l.glow / start_flow, l.solids, l.thing, 0.0, 1.0,
+        place, along, l.glow / start_flow, solids_at(place, l.solids), l.thing, 0.0, 1.0,
         1.0 / start_flow, 0.0, 1.0, 1.0, 0.0, false, false, false, 0u,
     );
     var slot = 0u;

@@ -55,12 +55,31 @@ impl LiveFilm {
     ///
     /// If the device has lower limits than [`LiveFilm::required_limits`].
     pub fn new(gpu: &GpuContext, size: [u32; 2], paths: u32) -> Result<Self, GpuError> {
+        Self::prepare(gpu, size, paths, false)
+    }
+
+    /// The same for scenes with a [`Shape::Level`](super::shape::Shape::Level), see
+    /// [`Tracer::with_levels`].
+    ///
+    /// # Errors
+    ///
+    /// The same as for [`LiveFilm::new`].
+    pub fn with_levels(gpu: &GpuContext, size: [u32; 2], paths: u32) -> Result<Self, GpuError> {
+        Self::prepare(gpu, size, paths, true)
+    }
+
+    fn prepare(
+        gpu: &GpuContext,
+        size: [u32; 2],
+        paths: u32,
+        levels: bool,
+    ) -> Result<Self, GpuError> {
         gpu.require_limits(&Self::required_limits(size, paths))?;
-        let tracer = Tracer::new(gpu, size[0], size[1], paths)?;
+        let tracer = Tracer::prepare(gpu, size, paths, levels)?;
         let size = tracer.size();
         Ok(Self {
             tracer,
-            guides: Guides::new(gpu, size[0], size[1])?,
+            guides: Guides::prepare(gpu, size, levels)?,
             white: None,
             pipeline: gpu.compute_pipeline(include_str!("../shaders/volume_live.wgsl"), "live"),
             settings: gpu.device.create_buffer(&wgpu::BufferDescriptor {

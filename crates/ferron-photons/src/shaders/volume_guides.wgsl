@@ -53,13 +53,37 @@ struct Found {
     moved: vec3<f32>,
 }
 
+// By how much what is at a place moved within its thing, for one whose numbers are on a grid.
+fn flowed(thing: u32, place: vec3<f32>) -> vec3<f32> {
+    let first = scene.things[thing].cells_z;
+    if !LEVELS || scene.things[thing].shape != LEVEL || first == 0u {
+        return vec3(0.0);
+    }
+    let grid = grid_of(thing);
+    let at = node_at(grid, thing, place);
+    let cell = min(vec3<u32>(at), grid.nodes - 2u);
+    let part = at - vec3<f32>(cell);
+    var velocity = vec3(0.0);
+    for (var i = 0u; i < 8u; i++) {
+        let corner = vec3(i, i >> 1u, i >> 2u) & vec3(1u);
+        let share = select(1.0 - part, part, corner == vec3(1u));
+        let node = cell + corner;
+        let word = first + 2u * (node.x + grid.nodes.x * (node.y + grid.nodes.y * node.z));
+        let there = vec3(unpack2x16float(levels[word]), unpack2x16float(levels[word + 1u]).x);
+        velocity += share.x * share.y * share.z * there;
+    }
+    return velocity * scene.things[thing].size.w;
+}
+
 // By how much a place on a thing moved.
 fn motion_of(thing: u32, place: vec3<f32>) -> vec3<f32> {
     let now = scene.things[thing];
     let inward = turned_back(now.turn, place - now.place);
-    let before = guide.things[thing].place + turned(guide.things[thing].turn, inward);
+    let flowed = flowed(thing, inward);
+    let before = guide.things[thing].place + turned(guide.things[thing].turn, inward - flowed);
     // Without rounding for things at rest.
-    let still = all(now.turn == guide.things[thing].turn) && all(now.place == guide.things[thing].place);
+    let still = all(now.turn == guide.things[thing].turn) && all(now.place == guide.things[thing].place)
+        && all(flowed == vec3(0.0));
     return select(place - before, vec3(0.0), still);
 }
 
@@ -88,6 +112,8 @@ fn surface(hit: Hit, place: vec3<f32>, along: vec3<f32>, way: f32) -> Found {
                 if ((square.x + square.y + square.z) & 1) != 0 {
                     found.diffuse = guide.things[thing].other;
                 }
+            } else if LEVELS && size < 0.0 {
+                found.diffuse = paint_at(thing, place);
             }
         }
         case METAL: {
@@ -111,7 +137,7 @@ fn surface(hit: Hit, place: vec3<f32>, along: vec3<f32>, way: f32) -> Found {
 fn find(start: vec3<f32>, direction: vec3<f32>) -> Found {
     var place = start;
     var along = direction;
-    var solids = settings.solids;
+    var solids = solids_at(start, settings.solids);
     var last = NOTHING;
     var way = 0.0;
     // What the smooth surfaces on the way leave of the light.
