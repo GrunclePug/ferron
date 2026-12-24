@@ -3,8 +3,10 @@
 use ferron_core::Rng;
 use ferron_fluids::liquid::{Fill, LiquidSettings, Pressure, Solid, Substance};
 use ferron_fluids::{D2, D3, Dim};
+use ferron_gpu::read_buffer;
 
-use crate::common::{Particle, Run, energy};
+use crate::common::{PLAIN, Particle, Run, energy};
+use crate::tension::row;
 
 /// The sum of the velocities, and that of how much they turn around the origin.
 fn momentum(state: &[Particle], density: impl Fn(&Particle) -> f64) -> ([f64; 3], [f64; 3]) {
@@ -132,4 +134,113 @@ fn every_run_is_the_same() {
         );
         assert!(runs[0] == runs[2], "{pressure:?}: submissions matter");
     }
+}
+
+/// Run a liquid for a while, and then do the next step over and over. Returns how often the result
+/// had other bits than the first time.
+fn replay<D: Dim>(settings: LiquidSettings<D>, fill: &Fill<D>, solids: &[Solid<D>]) -> usize {
+    const AT_ONCE: u64 = 20;
+    let mut run = Run::new(settings, fill, solids);
+    run.step(60);
+    let gpu = &run.gpu;
+    let buffer = |size: u64| {
+        gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("replay"),
+            size,
+            usage: wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        })
+    };
+    let state = [
+        run.liquid.positions(),
+        run.liquid.velocities(),
+        run.liquid.pressures(),
+        run.liquid.labels(),
+    ]
+    .map(wgpu::Buffer::clone);
+    let start = state.each_ref().map(|part| buffer(part.size()));
+    let size: u64 = state.iter().map(wgpu::Buffer::size).sum();
+    let results = buffer(AT_ONCE * size);
+    let mut encoder = gpu.device.create_command_encoder(&Default::default());
+    for (part, copy) in state.iter().zip(&start) {
+        encoder.copy_buffer_to_buffer(part, 0, copy, 0, part.size());
+    }
+    gpu.queue.submit(Some(encoder.finish()));
+
+    let mut first: Option<Vec<u32>> = None;
+    let mut others = 0;
+    for _ in 0..100 {
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        let mut at = 0;
+        for _ in 0..AT_ONCE {
+            for (part, copy) in state.iter().zip(&start) {
+                encoder.copy_buffer_to_buffer(copy, 0, part, 0, part.size());
+            }
+            run.liquid.encode(gpu, &mut encoder, 1);
+            for part in &state {
+                encoder.copy_buffer_to_buffer(part, 0, &results, at, part.size());
+                at += part.size();
+            }
+        }
+        gpu.queue.submit(Some(encoder.finish()));
+        let words = (AT_ONCE * size / 4) as usize;
+        let results: Vec<u32> = read_buffer(gpu, &results, words).expect("it can be read");
+        for result in results.chunks((size / 4) as usize) {
+            let first = first.get_or_insert_with(|| result.to_vec());
+            others += usize::from(result != first);
+        }
+    }
+    others
+}
+
+/// The scenes of the test below by their number.
+fn replay_scene<D: Dim>(number: usize) -> usize {
+    let exact = Pressure::DivergenceFree {
+        tolerance: 1e-4,
+        most: 30,
+    };
+    let liquid = match number {
+        0 => {
+            let (settings, fill) = collision::<D>(exact);
+            return replay(settings, &fill, &[]);
+        }
+        1 => {
+            let (settings, fill) = collision::<D>(Pressure::PositionBased { rounds: 3 });
+            return replay(settings, &fill, &[]);
+        }
+        2 => {
+            let (across, drops) = if D::AXES == 2 { (24, 8) } else { (12, 2) };
+            let (settings, fill) = row::<D>(across, drops);
+            return replay(settings, &fill, &[]);
+        }
+        3 => PLAIN,
+        4 => Substance::WATER,
+        _ => Substance::HONEY,
+    };
+    let spacing = if D::AXES == 2 { 0.005 } else { 0.02 };
+    let corner = D::vec(|_| 0.0);
+    let size = D::vec(|_| 0.6);
+    let settings = LiquidSettings::<D>::new(corner, size, spacing, vec![liquid]);
+    let mut fill = Fill::<D>::default();
+    fill.block(spacing, corner, D::vec(|axis| [0.3, 0.4, 0.6][axis]), 0);
+    replay(settings, &fill, &[Solid::tank(corner, size, spacing)])
+}
+
+/// NVIDIA's driver can have two programs for the same shader, which don't round in the same places,
+/// and change between them while a liquid runs. We only saw it while other programs kept the card
+/// busy, too, so this runs a few scenes at the same time. The shaders use `fma` where it did
+/// happen.
+#[test]
+#[ignore = "takes a while, and is for a graphics card: FERRON_HARDWARE=1"]
+fn a_step_is_the_same_every_time() {
+    fn all<D: Dim>() -> usize {
+        std::thread::scope(|scope| {
+            let runs =
+                [0, 1, 2, 3, 4, 5].map(|number| scope.spawn(move || replay_scene::<D>(number)));
+            let others = runs.map(|run| run.join().expect("it runs"));
+            println!("{}D: {others:?} of 2000 steps are different", D::AXES);
+            others.iter().sum()
+        })
+    }
+    assert_eq!(all::<D2>() + all::<D3>(), 0);
 }

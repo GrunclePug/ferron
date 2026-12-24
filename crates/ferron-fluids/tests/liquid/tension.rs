@@ -13,7 +13,7 @@ const RADIUS: f32 = 0.01;
 
 /// Drops in a row, far from each other, whose particles start a little out of their pattern. Each
 /// of them ends up with a different order inside.
-fn row<D: Dim>(across: u32, drops: u32) -> (LiquidSettings<D>, Fill<D>) {
+pub fn row<D: Dim>(across: u32, drops: u32) -> (LiquidSettings<D>, Fill<D>) {
     let spacing = RADIUS / across as f32;
     let corner = D::vec(|_| -2.0 * RADIUS);
     let size = D::vec(|axis| 4.0 * RADIUS * if axis == 0 { drops as f32 } else { 1.0 });
