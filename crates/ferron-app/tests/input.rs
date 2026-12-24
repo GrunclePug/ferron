@@ -32,7 +32,7 @@ const SCRIPTS: [(&str, &str, u32); 18] = [
     ("flocks", "particles view --scene flock-2d --count 2000", 44),
     ("gravity", "gravity view --scene planets", 192),
     ("kerr", "view", 17),
-    ("modes", "view", 36),
+    ("modes", "view", 40),
     ("particles", "particles view --count 2000", 39),
     ("sandbox", "photons view --scene sandbox", 21),
     ("sandbox-panel", "photons view --scene sandbox", 17),
