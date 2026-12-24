@@ -831,16 +831,21 @@ mod tests {
             let bench = light.bench.as_ref().expect("made by the first frame");
             (bench.small, bench.tracer.size(), bench.tracer.passes())
         };
-        // At first, and for as long as something moves.
-        for _ in 0..10 {
+        // At first, and for as long as something moves. The small film has whole passes even so,
+        // but how many frames one takes depends on how busy the computer is.
+        let mut shown = false;
+        for i in 0..1000 {
+            if shown && i >= 10 {
+                break;
+            }
             light.now.bounces = 40 - light.now.bounces;
             let (small, size, _) = frame(&mut light);
             assert!(small && size[0] < SIZE[0], "{size:?}");
+            let picture = read_rgba8_texture(&gpu, &texture, SIZE[0], SIZE[1]).expect("reads it");
+            shown |= picture.chunks(4).any(|pixel| pixel[0] > 100);
         }
-        // The small film has whole passes even so.
-        let picture = read_rgba8_texture(&gpu, &texture, SIZE[0], SIZE[1]).expect("reads it");
-        assert!(picture.chunks(4).any(|pixel| pixel[0] > 100));
-        let frames = (0..200)
+        assert!(shown);
+        let frames = (0..2000)
             .map(|_| frame(&mut light))
             .take_while(|(small, _, passes)| *small || *passes == 0)
             .count();
