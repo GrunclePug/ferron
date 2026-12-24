@@ -4,7 +4,7 @@
 /// processing"): lightness from 0 to 1, chroma from 0, and hue in turns.
 ///
 /// Colours that a screen can't show are clipped.
-fn from_oklch(lightness: f64, chroma: f64, hue: f64) -> [f32; 3] {
+pub(crate) fn from_oklch(lightness: f64, chroma: f64, hue: f64) -> [f32; 3] {
     let (sin, cos) = libm::sincos(hue * std::f64::consts::TAU);
     let (a, b) = (chroma * cos, chroma * sin);
     let cubed = |x: f64| x * x * x;
