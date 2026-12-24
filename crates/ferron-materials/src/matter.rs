@@ -235,9 +235,9 @@ impl<D: Dim> Matter<D> {
             storage,
         );
         let labels = filled("matter-labels", bytemuck::cast_slice(&labels), storage);
-        let rooms = gpu.storage_buffer("matter-rooms", nodes);
+        let rooms = gpu.storage_buffer("matter-rooms", nodes * 2);
         let nodes = gpu.storage_buffer("matter-nodes", nodes * 4);
-        let room_parts = gpu.storage_buffer("matter-room-parts", parts / 4);
+        let room_parts = gpu.storage_buffer("matter-room-parts", parts / 2);
         let parts = gpu.storage_buffer("matter-parts", parts);
 
         let source = [
