@@ -28,6 +28,7 @@ use winit::window::{Window, WindowId};
 mod black_hole;
 mod bodies;
 mod clock;
+mod gravity;
 mod headless;
 mod light;
 mod particles;
@@ -40,11 +41,13 @@ mod widgets;
 
 pub use black_hole::BlackHoleView;
 pub use bodies::{BodySetup, most_things};
+pub use gravity::GravitySetup;
 pub use headless::run_studio_headless;
 pub use particles::{MAX_PARTICLES, PARTICLE_RADIUS, ParticleSetup};
 pub use sandbox::build_elements;
 
 use black_hole::BlackHole;
+use gravity::Gravity;
 use sandbox::Sandbox;
 use simulation::{Canvas, Input, Scene, Simulation, Target};
 use space::Space;
@@ -62,6 +65,7 @@ fn simulations(setup: Setup, aspect: f64) -> Vec<Box<dyn Simulation>> {
     ];
     simulations.extend(particles::worlds(setup.particles));
     simulations.extend(bodies::worlds(setup.bodies));
+    simulations.push(Box::new(Gravity::new(setup.gravity)));
     simulations
 }
 
@@ -74,6 +78,7 @@ pub struct Setup {
     pub photon_settings: PhotonSettings,
     pub particles: ParticleSetup,
     pub bodies: BodySetup,
+    pub gravity: GravitySetup,
 }
 
 impl Default for Setup {
@@ -85,6 +90,7 @@ impl Default for Setup {
             photon_settings: PhotonSettings::default(),
             particles: ParticleSetup::default(),
             bodies: BodySetup::default(),
+            gravity: GravitySetup::default(),
         }
     }
 }

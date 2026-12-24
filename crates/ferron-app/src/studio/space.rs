@@ -736,5 +736,10 @@ impl Simulation for Space {
             "solar: time_s={:?} warp={:?} view_half_height_au={:?} paused={}",
             solar.sim_time_s, solar.time_warp, solar.view_half_height_au, self.paused
         );
+        if !solar.scale.is_orrery() {
+            for (i, body) in solar.bodies.iter().enumerate() {
+                let _ = writeln!(out, "{}: {:?}", body.name, solar.body_pos_au(i));
+            }
+        }
     }
 }

@@ -869,6 +869,7 @@ dependencies = [
  "ferron-bodies",
  "ferron-core",
  "ferron-gpu",
+ "ferron-gravity",
  "ferron-particles",
  "ferron-photons",
  "ferron-space",

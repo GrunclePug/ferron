@@ -1,0 +1,11 @@
+# The planets at their real distances, which pull on each other. A year goes by.
+2 dump
+3 key BracketRight
+3 key BracketRight
+3 key BracketRight
+4 key BracketRight
+60 dump
+
+# Back to how the scene opens, which is not to scale.
+61 key KeyR
+62 dump
