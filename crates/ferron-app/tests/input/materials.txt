@@ -1,0 +1,48 @@
+# The bucket tips by itself. Tip it back with the button.
+40 dump
+41 cursor 407 253
+42 press left
+43 release left
+50 dump
+
+# Pull at the sand. The hand is where the pointer is, and gone when the button is up.
+51 cursor 150 250
+52 press right
+54 cursor 200 240
+56 dump
+57 release right
+58 dump
+
+# Less gravity, by dragging the slider.
+59 cursor 554 308
+60 press left
+61 cursor 520 308
+62 release left
+63 dump
+
+# Other grains, time that stands still, and the start again.
+64 key KeyN
+65 dump
+66 key Space
+67 dump
+69 dump
+70 key KeyC
+71 key Space
+72 dump
+
+# Another scene, and its tools further down in the panel: hold it instead of cutting it.
+73 cursor 550 147
+74 press left
+75 release left
+76 dump
+77 cursor 440 340
+78 scroll -40
+80 cursor 360 99
+81 press left
+82 release left
+83 dump
+
+# Its button at the bottom takes all that back.
+84 cursor 365 363
+85 press left
+86 release left
