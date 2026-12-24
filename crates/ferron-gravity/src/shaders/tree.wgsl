@@ -17,7 +17,8 @@ struct Plane {
     room: u32,
     room_below: u32,
     list_room: u32,
-    pad: u32,
+    // How many threads work on each node together.
+    team: u32,
 }
 
 @group(0) @binding(1) var<uniform> plane: Plane;

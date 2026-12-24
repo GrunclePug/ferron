@@ -11,6 +11,9 @@ use super::{Programs, Shared, Stage};
 /// Most bodies in a node of the lowest plane.
 pub const LEAF: u32 = 32;
 
+/// Most nodes that one thread goes through, `ENOUGH` in `multipoles.wgsl`.
+const ENOUGH: u32 = 128;
+
 /// Each plane allows this many times as many bodies in a node as the one below, as a power of 2.
 const GROWTH: u32 = 2;
 
@@ -35,7 +38,7 @@ struct PlaneUniform {
     room: u32,
     room_below: u32,
     list_room: u32,
-    pad: u32,
+    team: u32,
 }
 
 const _: () = assert!(size_of::<PlaneUniform>() == 32);
@@ -91,12 +94,33 @@ impl Rooms {
         let terms = Series::new::<D>(order).len() as u64;
         // The root, and one more on each plane for the end.
         let nodes: u64 = self.0.iter().map(|room| u64::from(room.nodes) + 1).sum();
+        // The helpers of the lowest plane need as much as 4 bodies for each entry of its list.
         let lists = self.0.iter().map(|room| u64::from(room.list) * 4);
         lists
             .chain([(nodes + 2) * (4 * terms).max(32) + 4 * HEADER as u64])
             .max()
             .unwrap_or(0)
     }
+}
+
+/// How many threads can add up this many numbers each in the memory of a workgroup, which is at
+/// least 16 KiB everywhere.
+fn threads(terms: u32) -> u32 {
+    if terms <= 60 { 64 } else { 32 }
+}
+
+/// How many of them should work on each node of a plane. They get in each other's way a little,
+/// so there are only as many as it takes to keep a graphics card busy.
+fn team(gpu: &GpuContext, nodes: u32, threads: u32) -> u32 {
+    if gpu.adapter_info.device_type == wgpu::DeviceType::Cpu {
+        // It has few threads, and is slow to let them wait for each other.
+        return 1;
+    }
+    const BUSY: u32 = 1 << 16;
+    let team = (BUSY / nodes).clamp(8, threads);
+    // A power of 2, and not more groups than there can be.
+    let most = (u64::from(threads) * 65_535 / (u64::from(nodes) + 1)) as u32;
+    1 << team.min(most.max(1)).ilog2()
 }
 
 /// Finds the forces with multipoles.
@@ -116,7 +140,7 @@ pub struct Tree {
 }
 
 /// The functions in the shaders that a tree uses.
-const ENTRIES: [&str; 14] = [
+const ENTRIES: [&str; 18] = [
     "bounds",
     "bounds_of_all",
     "find_keys",
@@ -129,7 +153,11 @@ const ENTRIES: [&str; 14] = [
     "interact",
     "write_list",
     "check_list",
+    "count_helpers",
+    "send_helpers",
+    "give_help",
     "come_near",
+    "take_help",
     "finish",
 ];
 
@@ -160,7 +188,11 @@ impl Tree {
             &prelude::<D>(),
             super::vectors::<D>(),
             include_str!("../shaders/many.wgsl"),
-            &format!("const BITS: u32 = {bits}u;\nconst GROWTH: u32 = {GROWTH}u;\n"),
+            &format!(
+                "const BITS: u32 = {bits}u;\nconst GROWTH: u32 = {GROWTH}u;\n\
+                 const THREADS: u32 = {}u;\n",
+                threads(series.len() as u32)
+            ),
             include_str!("../shaders/tree.wgsl"),
             include_str!("../shaders/multipoles.wgsl"),
             &series.wgsl(),
@@ -186,6 +218,7 @@ impl Tree {
     /// Start over with other rooms.
     pub fn set_rooms(&mut self, gpu: &GpuContext, shared: &Shared, rooms: Rooms) {
         let (count, terms, sort) = (shared.count, self.terms, &self.sort);
+        let threads = threads(terms);
         let planes = rooms.0.len();
         // Every plane has one slot more, for where its last node ends. The root comes last.
         let slots: u32 = rooms.0.iter().map(|room| room.nodes + 1).sum::<u32>() + 2;
@@ -213,7 +246,7 @@ impl Tree {
                 room: room.nodes,
                 room_below,
                 list_room: room.list,
-                pad: 0,
+                team: team(gpu, room.nodes, threads),
             };
             let list_starts = buffer("tree-list-starts", room.nodes + 1);
             let list = buffer("tree-list", room.list);
@@ -322,7 +355,7 @@ impl Tree {
         for number in (0..planes).rev() {
             let (plane, above) = (&all[number], &all[number + 1]);
             // One more, for the end of the last list.
-            let groups = (plane.room + 1).div_ceil(64);
+            let groups = (plane.room + 1).div_ceil(threads / team(gpu, plane.room, threads));
             let common = [
                 (0, settings),
                 (1, &plane.uniform),
@@ -355,21 +388,60 @@ impl Tree {
             )));
         }
         let leaves = &all[0];
+        let list = rooms.0[0].list;
+        let helpers = buffer("tree-helpers", leaves.room + 1);
+        let helped = buffer("tree-helped", list.div_ceil(ENOUGH));
+        let help = buffer("tree-help", list.div_ceil(ENOUGH) * LEAF * 4);
+        let near = [
+            (0, settings),
+            (1, &leaves.uniform),
+            (6, &tree),
+            (14, &leaves.list_starts),
+        ];
+        let groups = (leaves.room + 1).div_ceil(64);
+        after.push(Work::Stage(stage(
+            "count_helpers",
+            groups,
+            &stage_buffers(&near[1..], &[(24, &helpers)]),
+        )));
+        after.push(Work::Sum(self.sum.another(gpu, &helpers, leaves.room + 1)));
+        after.push(Work::Stage(stage(
+            "send_helpers",
+            groups,
+            &stage_buffers(&near[1..3], &[(24, &helpers), (25, &helped)]),
+        )));
+        let entries = [(2, &shared.bodies), (15, &leaves.list)];
+        after.push(Work::Stage(stage(
+            "give_help",
+            (list.div_ceil(ENOUGH) * LEAF).div_ceil(256),
+            &[
+                &near[..],
+                &entries,
+                &[(24, &helpers), (25, &helped), (26, &help)],
+            ]
+            .concat(),
+        )));
+        let bodies_near = [(7, &leaves.rank), (16, &shared.forces)];
         after.push(Work::Stage(stage(
             "come_near",
             bodies,
             &[
-                (0, settings),
-                (1, &leaves.uniform),
-                (2, &shared.bodies),
-                (6, &tree),
-                (7, &leaves.rank),
-                (9, &boxes),
-                (11, &locals),
-                (14, &leaves.list_starts),
-                (15, &leaves.list),
-                (16, &shared.forces),
-            ],
+                &near[..],
+                &entries,
+                &bodies_near,
+                &[(9, &boxes), (11, &locals)],
+            ]
+            .concat(),
+        )));
+        after.push(Work::Stage(stage(
+            "take_help",
+            bodies,
+            &[
+                &near[..3],
+                &bodies_near,
+                &[(24, &helpers), (25, &helped), (26, &help)],
+            ]
+            .concat(),
         )));
         after.push(Work::Stage(stage(
             "finish",
