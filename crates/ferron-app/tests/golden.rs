@@ -229,6 +229,33 @@ fn cases() -> Vec<Case> {
             script: Some("1 key KeyH\n".to_owned()),
         });
     }
+    // Scene, cells, frames, and how fast: a lot of steps in each frame, because every one is drawn.
+    for (scene, cells, frames, speed) in [
+        ("wind-tunnel", 192, 20, "24"),
+        ("vortex-street", 192, 40, "75"),
+        ("wing", 192, 20, "24"),
+        ("cavity", 64, 50, "12"),
+        ("wind-3d", 64, 10, "36"),
+        ("wing-tips", 64, 10, "36"),
+        ("waves", 128, 20, "13.5"),
+        ("convection", 128, 20, "36"),
+        ("smoke-2d", 96, 20, "10"),
+        ("fire-2d", 96, 20, "7.5"),
+        ("rings", 64, 6, "6"),
+        ("smoke-3d", 48, 7, "16"),
+        ("campfire", 48, 7, "7"),
+        ("convection-3d", 48, 7, "50"),
+    ] {
+        cases.push(Case {
+            name: format!("air-{scene}"),
+            args: format!(
+                "air view --scene {scene} --cells {cells} --speed {speed} --width 640 \
+                 --height 400 --frames {frames}"
+            ),
+            studio: true,
+            script: Some("1 key KeyH\n".to_owned()),
+        });
+    }
     cases
 }
 

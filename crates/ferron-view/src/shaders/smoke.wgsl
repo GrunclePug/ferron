@@ -454,7 +454,7 @@ fn see(in: Corner) -> @location(0) vec4<f32> {
     var sum = vec3(0.0);
     var left = 1.0;
     if end > box.x {
-        let steps = clamp(ceil((end - box.x) / (0.8 * scene.cell_size)), 1.0, 512.0);
+        let steps = clamp(ceil((end - box.x) / (0.5 * scene.cell_size)), 1.0, 512.0);
         let stride = (end - box.x) / steps;
         // Start somewhere else in every pixel, or the steps show (Jimenez 2014).
         let start = fract(52.9829189 * fract(dot(in.clip.xy, vec2(0.06711056, 0.00583715))));

@@ -1410,7 +1410,7 @@ fn main() -> Result<()> {
                         air: AirSetup {
                             scene,
                             // A whole number of the blocks that the grid is halved into.
-                            cells: cells.map(|cells| cells.next_multiple_of(32)),
+                            cells: cells.map(|cells| cells.next_multiple_of(16)),
                             seed,
                             speed,
                         },

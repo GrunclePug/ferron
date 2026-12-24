@@ -45,7 +45,7 @@ pub enum Border {
     Open,
 }
 
-/// Something that gives off smoke, heat or fuel around it.
+/// Something that gives off smoke, heat or fuel around it, but not inside solid things.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Source<D: Dim> {
     pub centre: D::Vec,
@@ -607,7 +607,11 @@ impl<D: Dim> Smoke<D> {
                 step.push(planner.pass("move_again", false, &used));
             }
         }
-        step.push(planner.pass("change_stuff", false, &[(0, u), (7, &stuff), (9, &growth)]));
+        step.push(planner.pass(
+            "change_stuff",
+            false,
+            &[(0, u), (6, &gaps), (7, &stuff), (9, &growth)],
+        ));
         let weigh = |planner: &mut Planner<'_>, into: &mut Vec<Action>| {
             into.push(planner.pass(
                 "weigh",

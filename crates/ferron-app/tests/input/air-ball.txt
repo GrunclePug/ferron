@@ -1,0 +1,23 @@
+# Take the ball along to the left.
+8 cursor 245 228
+9 press right
+12 cursor 200 220
+14 cursor 170 215
+16 dump
+17 release right
+
+# Blow from the side, where the ball isn't.
+19 cursor 250 330
+20 press right
+22 cursor 220 330
+24 cursor 190 330
+24 dump
+25 release right
+
+# Without the ball, and with a map of the heat.
+27 cursor 395 285
+28 press left
+29 release left
+31 cursor 394 330
+32 press left
+33 release left

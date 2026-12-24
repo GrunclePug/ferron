@@ -314,7 +314,8 @@ struct Dust {
 fn dust_corner(@builtin(vertex_index) vertex: u32, @builtin(instance_index) i: u32) -> Dust {
     let grain = grains[i];
     var out: Dust;
-    if grain.age <= 0.0 {
+    let end = vec2<f32>(flow.cells) * flow.cell_size;
+    if grain.age <= 0.0 || any(grain.place.xy < vec2(0.0)) || any(grain.place.xy > end) {
         out.clip = vec4(-2.0, -2.0, 0.0, 1.0);
         return out;
     }
