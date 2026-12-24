@@ -5,7 +5,7 @@ use ferron_core::Dim;
 use ferron_core::glam::{DMat3, DQuat, DVec3, Quat, Vec3};
 
 /// Most obstacles in one simulation.
-pub const MAX_OBSTACLES: usize = 16;
+pub const MAX_OBSTACLES: usize = 32;
 
 /// What happens where matter touches a wall or an obstacle.
 #[derive(Clone, Copy, Debug, PartialEq)]

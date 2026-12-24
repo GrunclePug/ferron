@@ -315,8 +315,8 @@ fn nonsense_is_refused() {
         Err(MatterError::Obstacle(1))
     ));
     assert!(matches!(
-        matter.set_obstacles(&[ball(0.1); 17]),
-        Err(MatterError::Obstacles(17))
+        matter.set_obstacles(&[ball(0.1); 33]),
+        Err(MatterError::Obstacles(33))
     ));
     let mut other = settings.clone();
     other.cells[0] += 1;

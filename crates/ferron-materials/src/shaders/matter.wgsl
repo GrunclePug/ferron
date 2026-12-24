@@ -59,10 +59,11 @@ struct Around {
     strength: f32,
     // Which way the pointer looks, or nothing in 2D.
     along: vec3<f32>,
-    pad: u32,
+    // 1 in the first step after the program had a say.
+    first: u32,
     velocity: vec3<f32>,
     pad_too: u32,
-    obstacles: array<Obstacle, 16>,
+    obstacles: array<Obstacle, MOST>,
 }
 
 // What the hand does.
@@ -455,7 +456,11 @@ fn collect(
         );
     }
     if sum.w > 0.0 {
-        sum = vec4(move_node(node, sum.xyz / sum.w, sum.w), sum.w);
+        var velocity = drive_node(node, sum.xyz / sum.w);
+        if !FREE {
+            velocity = meet_node(node, velocity, sum.w);
+        }
+        sum = vec4(velocity, sum.w);
     }
     nodes[block * 64u + thread] = sum;
 }
@@ -486,7 +491,7 @@ fn open_at(node: UVec) -> f32 {
     let place = node_place(node);
     var open = 1.0;
     for (var i = 0u; i < around.count; i++) {
-        open *= outside(surface_of(around.obstacles[i], place).w / space.cell);
+        open *= outside(surface_of(solid_at(i), place).w / space.cell);
     }
     for (var axis = 0u; axis < DIM; axis++) {
         if !wraps(axis) {
@@ -504,8 +509,8 @@ fn feels(node: u32, surface: vec4<f32>) -> bool {
     return surface.w < select(0.0, NEAR * space.cell, wet);
 }
 
-// The new velocity of a node.
-fn move_node(node: UVec, start: vec3<f32>, mass: f32) -> vec3<f32> {
+// The new velocity of a node, if it touches nothing.
+fn drive_node(node: UVec, start: vec3<f32>) -> vec3<f32> {
     var velocity = start + space.gravity * space.time_step;
     let place = node_place(node);
     if around.tool == GRAB {
@@ -519,8 +524,15 @@ fn move_node(node: UVec, start: vec3<f32>, mass: f32) -> vec3<f32> {
             velocity += share * (way - around.along * dot(way, around.along));
         }
     }
+    return velocity;
+}
+
+// What the obstacles and walls around it make of that.
+fn meet_node(node: UVec, start: vec3<f32>, mass: f32) -> vec3<f32> {
+    var velocity = start;
+    let place = node_place(node);
     for (var i = 0u; i < around.count; i++) {
-        let solid = around.obstacles[i];
+        let solid = solid_at(i);
         let surface = surface_of(solid, place);
         if !feels(node_at(node), surface) {
             continue;
@@ -528,8 +540,7 @@ fn move_node(node: UVec, start: vec3<f32>, mass: f32) -> vec3<f32> {
         let arm = place - solid.place;
         let own = solid.velocity + cross(solid.spin, arm);
         let after = own + touch(velocity - own, surface.xyz, solid.friction);
-        let impulse = (velocity - after) * mass;
-        push(i, impulse, cross(arm, impulse));
+        hit(i, solid, place, (velocity - after) * mass);
         velocity = after;
     }
     for (var axis = 0u; axis < DIM; axis++) {
@@ -547,7 +558,7 @@ fn move_node(node: UVec, start: vec3<f32>, mass: f32) -> vec3<f32> {
             continue;
         }
         let after = touch(velocity, normal, space.walls[side][axis]);
-        push(16u + 2u * axis + side, (velocity - after) * mass, vec3(0.0));
+        push(MOST + 2u * axis + side, (velocity - after) * mass, vec3(0.0));
         velocity = after;
     }
     return velocity;
@@ -579,17 +590,26 @@ fn push(obstacle: u32, force: vec3<f32>, torque: vec3<f32>) {
         } else {
             value = torque[i - 3u];
         }
-        let whole = round(value * around.scale);
-        if whole == 0.0 {
-            continue;
-        }
-        let high = floor(whole / 4294967296.0);
-        let low = u32(whole - high * 4294967296.0);
-        let at = (obstacle * 6u + i) * 2u;
-        let before = atomicAdd(&pushes[at], low);
-        let carry = select(0u, 1u, before + low < before);
-        atomicAdd(&pushes[at + 1u], bitcast<u32>(i32(high)) + carry);
+        add_up((obstacle * 6u + i) * 2u, value * around.scale);
     }
+}
+
+fn add_up(at: u32, value: f32) {
+    let whole = round(value);
+    if whole == 0.0 {
+        return;
+    }
+    // Small numbers below 0 would lose digits if the sign was in here.
+    let size = abs(whole);
+    var high = u32(size / 4294967296.0);
+    var low = u32(size - f32(high) * 4294967296.0);
+    if whole < 0.0 {
+        high = ~high + select(0u, 1u, low == 0u);
+        low = ~low + 1u;
+    }
+    let before = atomicAdd(&pushes[at], low);
+    let carry = select(0u, 1u, before + low < before);
+    atomicAdd(&pushes[at + 1u], high + carry);
 }
 
 // The way out of an obstacle, and below 0 if the place is inside, how far that is. `obstacle.rs`
@@ -723,7 +743,7 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
     // to meet the surface itself.
     var out: vec3<f32>;
     for (var i = 0u; i < around.count; i++) {
-        let solid = around.obstacles[i];
+        let solid = solid_at(i);
         let next = wide(place) + velocity * space.time_step + out;
         let surface = surface_of(solid, next);
         if surface.w >= 0.0 {
@@ -732,8 +752,7 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
         let arm = next - solid.place;
         let own = solid.velocity + cross(solid.spin, arm);
         let after = own + touch(velocity - own, surface.xyz, solid.friction);
-        let impulse = (velocity - after) * law.density * word(p, VOLUME);
-        push(i, impulse, cross(arm, impulse));
+        hit(i, solid, next, (velocity - after) * law.density * word(p, VOLUME));
         velocity = after;
         if solid.friction >= 0.0 {
             out += surface.xyz * min(-surface.w, WAY_OUT * space.cell);
