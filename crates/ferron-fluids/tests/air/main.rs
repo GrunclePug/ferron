@@ -2,6 +2,7 @@
 
 mod bodies;
 mod common;
+mod free;
 mod plain;
 mod rules;
 mod walls;

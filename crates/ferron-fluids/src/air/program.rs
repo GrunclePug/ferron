@@ -86,6 +86,7 @@ pub fn source<D: Dim>(
     storage: Storage,
     eddies: bool,
     outside_push: bool,
+    free: bool,
 ) -> String {
     let lattice = Lattice { axes: D::AXES };
     let parts = &"xyz"[..D::AXES];
@@ -104,6 +105,15 @@ pub fn source<D: Dim>(
     .expect("a String takes everything");
     out += include_str!("shaders/air.wgsl");
     out += SOURCE;
+    out += if free {
+        include_str!("shaders/free.wgsl")
+    } else {
+        "\n// No body is moved by the air.\nfn is_free(body: u32) -> bool {\n    return false;\n}\n\
+         fn sums_of(body: u32) -> u32 {\n    return 12u * body;\n}\n\
+         fn told_at(body: u32, place: Vec) -> Vec {\n    return motion_at(body, place);\n}\n\
+         fn changed_at(body: u32, place: Vec) -> Vec {\n    return Vec(0.0);\n}\n\
+         fn note(n: u32) {\n}\n"
+    };
     let push = if outside_push {
         "    let place = flow_place(at) / (DIM + 1u) * DIM;\n    var push: Vec;\n    \
          for (var axis = 0u; axis < DIM; axis++) {\n        \
@@ -120,7 +130,7 @@ pub fn source<D: Dim>(
     out += &lattice.places();
     out += &lattice.load();
     out += &lattice.save();
-    out += &lattice.solids();
+    out += &lattice.solids(free);
     out += &lattice.sides();
     out += &lattice.moments();
     out += &lattice.equilibrium();
@@ -240,7 +250,7 @@ impl Lattice {
     }
 
     /// Everything about solid cells that depends on the direction.
-    fn solids(self) -> String {
+    fn solids(self, free: bool) -> String {
         let mut into = String::from(
             "\n// What comes back from solid cells.\n\
              fn from_solids(n: u32, at: UVec, next: ptr<function, array<u32, Q>>, \
@@ -253,6 +263,13 @@ impl Lattice {
              fn to_solids(at: UVec, next: ptr<function, array<u32, Q>>, \
              f: ptr<function, Populations>, solid: u32) {\n    \
              let here = distance_of(solid);\n    let place = Vec(at);\n",
+        );
+        let mut touch = String::from(
+            "\n// What `from_solids` does to free bodies.\n\
+             fn touch_solids(n: u32, at: UVec, next: ptr<function, array<u32, Q>>, \
+             f: ptr<function, Populations>, solid: u32) {\n    \
+             let odd = air.inner.w == 1u;\n    let here = distance_of(solid);\n    \
+             let place = Vec(at);\n",
         );
         for (i, o) in self.pairs() {
             let (to, away) = (self.vector(i), self.vector(o));
@@ -275,6 +292,19 @@ impl Lattice {
                 self.sent(o, "n", &format!("(*next)[{i}]")),
             )
             .expect("a String takes everything");
+            touch += &look;
+            write!(
+                touch,
+                "        let tight = is_solid(a) && is_solid(b);\n        \
+                 if is_solid(a) {{\n            \
+                 touch(place, {to}, {weight:?}, here, a, tight, {}, (*f)[{i}]);\n        \
+                 }}\n        if is_solid(b) {{\n            \
+                 touch(place, {away}, {weight:?}, here, b, tight, {}, (*f)[{o}]);\n        \
+                 }}\n    }}\n",
+                self.sent(i, "n", &format!("(*next)[{i}]")),
+                self.sent(o, "n", &format!("(*next)[{i}]")),
+            )
+            .expect("a String takes everything");
             out += &look;
             write!(
                 out,
@@ -286,7 +316,12 @@ impl Lattice {
             )
             .expect("a String takes everything");
         }
-        into + "}\n" + &out + "}\n"
+        let mut all = into + "}\n" + &out + "}\n";
+        if free {
+            all += &touch;
+            all += "}\n";
+        }
+        all
     }
 
     /// The directions that go out through a side of the box.

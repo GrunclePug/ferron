@@ -97,13 +97,18 @@ fn back(
     count: bool,
 ) -> f32 {
     let q = select(part_of_way(here, there), 0.5, tight);
+    // What free bodies get is known already.
+    let free = count && is_free(body_of(there));
     if q >= 0.5 && !tight {
-        // `turned` has done everything already.
+        // `turned` has done everything, but a free body has changed its speed since.
+        if free {
+            return sent - 3.0 * weight / q * dot(way, changed_at(body_of(there), at + q * way));
+        }
         return sent;
     }
     let wall = motion_at(body_of(there), at + q * way);
     let out = 2.0 * q * sent + (1.0 - 2.0 * q) * along - 6.0 * weight * dot(way, wall);
-    if count {
+    if count && !free {
         add_force(body_of(there), at + q * way, way * (sent + out));
     }
     return out;
@@ -552,7 +557,7 @@ fn is_turned(here: u32, there: u32, behind: u32) -> bool {
 // What comes back from a wall half-way to the next cell. `sent` can also be on its way back
 // already, and then this is what was sent.
 fn half_back(body: u32, at: Vec, way: Vec, weight: f32, sent: f32, again: bool) -> f32 {
-    let wall = motion_at(body, at + 0.5 * way);
+    let wall = told_at(body, at + 0.5 * way);
     let more = 6.0 * weight * dot(way, wall);
     if again {
         add_force(body, at + 0.5 * way, -way * (2.0 * sent + more));
@@ -707,6 +712,9 @@ fn keep_shape(@builtin(global_invocation_id) id: vec3<u32>) {
                 solid |= 0x80000000u;
             }
         }
+    }
+    if near_solid(solid) {
+        note(n);
     }
     solids[n] = solid;
 }

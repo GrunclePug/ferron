@@ -2,6 +2,7 @@
 
 use bytemuck::{Pod, Zeroable};
 use ferron_core::Dim;
+use ferron_core::glam::{Mat3, Vec3};
 
 /// The number of a body and how far its surface is from a place.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -72,6 +73,23 @@ pub struct Force<D: Dim> {
     pub torque: [f64; 3],
 }
 
+/// What the air needs to know about a body to move it.
+///
+/// The centre of its [`Motion`] has to be its centre of mass.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Free<D: Dim> {
+    /// One divided by the mass, for each axis. 0 for those it can't move along. In 2D this is the
+    /// mass for each unit of length across the plane.
+    pub inverse_mass: D::Vec,
+    /// The inverse of the inertia around the centre of mass, the way the body is turned now. In 2D
+    /// only the number for turning around z counts.
+    pub inverse_inertia: Mat3,
+    /// How much faster it gets each second because of everything but the air, such as gravity.
+    pub pull: D::Vec,
+    /// How much faster it turns each second because of that.
+    pub twist: Vec3,
+}
+
 /// `Shape` in `solids.wgsl`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
@@ -93,6 +111,9 @@ pub(crate) struct GpuMotion {
 }
 
 const _: () = assert!(size_of::<GpuMotion>() == 48);
+
+/// How many vectors there are for each [`Free`].
+pub(crate) const FREE_VECTORS: usize = 6;
 
 /// The word for a cell that is far from everything.
 pub(crate) const NOTHING: u32 = 0x7fff;
@@ -133,6 +154,50 @@ impl<D: Dim> Motion<D> {
             centre: wide::<D>(|axis| self.centre[axis] / cell_size - first, 0.0),
             spin: [x, y, z, 0.0],
         }
+    }
+}
+
+impl GpuMotion {
+    /// The motion outside of the grid.
+    pub(crate) fn read<D: Dim>(&self, cell_size: f32, time_step: f32, first: f32) -> Motion<D> {
+        let [x, y, z, _] = self.spin.map(|spin| spin / time_step);
+        Motion {
+            velocity: D::vec(|axis| self.velocity[axis] * cell_size / time_step),
+            centre: D::vec(|axis| (self.centre[axis] + first) * cell_size),
+            spin: [x, y, z],
+        }
+    }
+
+    /// The velocity and spin of the body.
+    pub(crate) fn speeds(&self) -> [[f32; 4]; 2] {
+        [self.velocity, self.spin]
+    }
+}
+
+impl<D: Dim> Free<D> {
+    /// The same in units of the grid, where the density of the air is 1.
+    pub(crate) fn gpu(
+        &self,
+        cell_size: f32,
+        time_step: f32,
+        density: f32,
+    ) -> [[f32; 4]; FREE_VECTORS] {
+        let mass = density * (0..D::AXES).fold(1.0, |mass, _| mass * cell_size);
+        let inertia = mass * cell_size * cell_size;
+        let [a, b, c] = self
+            .inverse_inertia
+            .to_cols_array_2d()
+            .map(|column| [0, 1, 2].map(|row| column[row] * inertia));
+        let square = time_step * time_step;
+        let twist = self.twist * square;
+        [
+            wide::<D>(|axis| self.inverse_mass[axis] * mass, 1.0),
+            [a[0], a[1], a[2], 0.0],
+            [b[0], b[1], b[2], 0.0],
+            [c[0], c[1], c[2], 0.0],
+            wide::<D>(|axis| self.pull[axis] * square / cell_size, 0.0),
+            [twist.x, twist.y, twist.z, 0.0],
+        ]
     }
 }
 

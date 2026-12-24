@@ -547,7 +547,8 @@ impl<D: Dim> Smoke<D> {
             source: format!(
                 "{}const THIN = {thin};\n{}{SOURCE}\n// What the caller pushes the air at a face \
                  with.\nfn push_outside(beside: array<UVec, 2>, axis: u32) -> f32 {{\n    \
-                 return {push};\n}}\n",
+                 return {push};\n}}\n\n// Where the sums for a body start.\n\
+                 fn sums_of(body: u32) -> u32 {{\n    return 12u * body;\n}}\n",
                 header::<D>(),
                 include_str!("smoke/shaders/smoke.wgsl")
             ),
