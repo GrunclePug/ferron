@@ -191,8 +191,9 @@ fn a_dam_breaks_like_in_the_experiment() {
 #[ignore = "makes a table for docs/design.md"]
 fn table_of_dam_breaks() {
     for across in [8, 16, 32] {
-        dam_break(across, DEFAULT, 1.0);
-        dam_break(across, DEFAULT, 2.0);
+        for step in [1.0, 1.5, 2.0] {
+            dam_break(across, DEFAULT, step);
+        }
     }
     for rounds in [3, 10, 30] {
         dam_break(16, Pressure::PositionBased { rounds }, 1.0);

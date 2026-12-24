@@ -104,6 +104,9 @@ fn stop(@builtin(global_invocation_id) id: vec3<u32>) {
     if i >= liquid.count {
         return;
     }
+    // Any faster, and it could get from out of reach of a wall right into it.
+    let far = length(speed[i].xyz) * liquid.time_step / (FURTHEST * liquid.spacing);
+    speed[i] /= max(far, 1.0);
     let counts = facts[i].counts;
     let wet = list_end(list_start(i), wet_of(counts));
     let p = position_of(near[i]);
@@ -134,8 +137,51 @@ fn stop(@builtin(global_invocation_id) id: vec3<u32>) {
     let slant = sqrt(squared);
     let inwards = (dot(steep, next + shift) - flux) * liquid.time_step / slant;
     // Right between the samples of a solid there is no telling which way is out, and how far.
-    let back = min(closeness / slant, 0.25 * liquid.spacing) + inwards;
-    push[i] = wide(shift - steep * (max(back, 0.0) / (slant * liquid.time_step)), 0.0);
+    let deep = min(closeness / slant, 0.25 * liquid.spacing);
+    let moved = shift - steep * (max(deep + inwards, 0.0) / (slant * liquid.time_step));
+    var way = (next + moved) * liquid.time_step;
+    // Where two walls meet, one slope can't stop a particle that is fast. If it would end up inside
+    // of them, let it come only so close to each sample or else stay, apart from the way out. In
+    // the next step it is right at the wall, and that takes its speed away.
+    let dry = dry_of(counts);
+    if crowded_at(p, way, wet, dry) > 1.1 * liquid.contact {
+        way = held_back(p, held_back(p, way, wet, dry), wet, dry);
+        if crowded_at(p, way, wet, dry) > 1.3 * liquid.contact {
+            way = Vec();
+        }
+        way -= steep * (max(deep, 0.0) / slant);
+    }
+    push[i] = wide(way / liquid.time_step - next, 0.0);
+}
+
+// How much of the density around a particle would come from solids if it moved: further on the way
+// or at its end, which could be on the other side of a wall.
+fn crowded_at(p: Vec, way_on: Vec, first: u32, samples: u32) -> f32 {
+    var sum = vec2(0.0);
+    for (var n = first; n < list_end(first, samples); n += LANES) {
+        let sample = wall_near[list[n]];
+        let moved = way_on - vec_of(wall_speed[list[n]]) * liquid.time_step;
+        let to = way(p, vec_of(sample));
+        sum += sample.w * vec2(
+            weight(length(0.6 * moved - to) / liquid.reach),
+            weight(length(moved - to) / liquid.reach),
+        );
+    }
+    return max(sum.x, sum.y);
+}
+
+// Keep a particle that moves some distance from all samples of solids.
+fn held_back(p: Vec, way_on: Vec, first: u32, samples: u32) -> Vec {
+    var far = way_on;
+    for (var n = first; n < list_end(first, samples); n += LANES) {
+        let x = -way(p, vec_of(wall_near[list[n]]));
+        let away = length(x);
+        let towards = x / max(away, 1e-6 * liquid.spacing);
+        let moved = far - vec_of(wall_speed[list[n]]) * liquid.time_step;
+        let room = max(away - 0.8 * liquid.spacing, 0.0);
+        far -= towards * min(dot(moved, towards) + room, 0.0);
+    }
+    return far;
 }
 
 // The pressure of the liquid, and what stopped it. The correction of the places is not a force.

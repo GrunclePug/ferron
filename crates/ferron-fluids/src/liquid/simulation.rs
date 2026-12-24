@@ -184,7 +184,7 @@ impl Pass {
             Self::Turn => ("turn", &[1, 17, 21, 22, 24], Particle),
             Self::AimShift => ("aim_shift", &[0, 1, 8, 9, 10, 11, 12, 13, 14, 17], Particle),
             Self::FinishShift => ("finish_shift", &[0, 1, 8, 10, 11, 12, 13, 14, 15], Particle),
-            Self::Stop => ("stop", &[0, 1, 8, 9, 10, 11, 13, 15, 18], Particle),
+            Self::Stop => ("stop", &[0, 1, 8, 9, 10, 11, 13, 15, 18, 19], Particle),
             Self::Bear => ("bear", &[0, 1, 7, 8, 13, 18, 29, 30], Sample),
             Self::Tally => ("tally", &[25, 26, 27, 30, 31, 32], Solid),
             Self::MoveOn => ("move_on", &[0, 1, 2, 3, 4, 5, 8, 9, 10, 15], Particle),
