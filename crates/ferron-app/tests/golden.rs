@@ -2,7 +2,9 @@
 //! `tests/golden/`. `make golden` rewrites them; `make golden-ci RUN=<id>` takes CI's.
 //!
 //! Photon paths amplify rounding, so a different Mesa version moves some noise around. A few
-//! pixels may differ a lot, but the image as a whole has to match closely.
+//! pixels may differ a lot, but the image as a whole has to match closely. Where light goes through
+//! water or many mirrors, rounding changes the whole grain: such an image may match in the averages
+//! of its blocks instead.
 
 use std::fs::File;
 use std::io::BufReader;
@@ -17,6 +19,15 @@ const CHANNEL_TOLERANCE: u8 = 24;
 const MAX_DIFFERING: f64 = 0.01;
 /// Largest mean absolute channel difference over the whole image.
 const MAX_MEAN: f64 = 1.0;
+
+/// Width of the blocks whose averages are compared in images with grain.
+const BLOCK: u32 = 20;
+/// Largest difference of a block's average in a channel, on average and at worst. Two builds of
+/// lavapipe were 0.7 and 6.3 apart in the image with the most grain.
+const MAX_BLOCK_MEAN: f64 = 1.5;
+const MAX_BLOCK: f64 = 12.0;
+/// Largest difference of a channel's average over the whole image, 0.07 between the two builds.
+const MAX_WHOLE: f64 = 0.3;
 
 /// Renders running at once. Lavapipe is already multithreaded within each one.
 const WORKERS: usize = 4;
@@ -47,6 +58,13 @@ struct Case {
     studio: bool,
     /// What happens in the studio before the picture.
     script: Option<String>,
+}
+
+impl Case {
+    /// Whether the image is made of random paths of light that rounding sends elsewhere.
+    fn has_grain(&self) -> bool {
+        self.args.starts_with("light view")
+    }
 }
 
 fn cases() -> Vec<Case> {
@@ -409,12 +427,22 @@ fn read_png(path: &Path) -> Result<(u32, u32, Vec<u8>), String> {
 }
 
 /// Compare two images: a summary when they match, an error when they don't.
-fn compare(actual: &Path, golden: &Path) -> Result<String, String> {
+fn compare(actual: &Path, golden: &Path, grain: bool) -> Result<String, String> {
     let (aw, ah, a) = read_png(actual)?;
     let (gw, gh, g) = read_png(golden)?;
     if (aw, ah) != (gw, gh) {
         return Err(format!("size {aw}x{ah}, expected {gw}x{gh}"));
     }
+    match compare_pixels((aw, ah), &a, &g) {
+        Err(why) if grain => match compare_blocks(aw, &a, &g) {
+            Ok(summary) => Ok(format!("other grain: {why}, but {summary}")),
+            Err(blocks) => Err(format!("{why}, {blocks}")),
+        },
+        result => result,
+    }
+}
+
+fn compare_pixels((aw, ah): (u32, u32), a: &[u8], g: &[u8]) -> Result<String, String> {
     let mut differing = 0_u32;
     let mut total = 0_u32;
     for (pa, pg) in a.as_chunks::<4>().0.iter().zip(g.as_chunks::<4>().0) {
@@ -431,6 +459,46 @@ fn compare(actual: &Path, golden: &Path) -> Result<String, String> {
     let mean = f64::from(total) / (pixels * 4.0);
     let summary = format!("{:.3}% of pixels differ, mean {mean:.4}", share * 100.0);
     if share > MAX_DIFFERING || mean > MAX_MEAN {
+        return Err(summary);
+    }
+    Ok(summary)
+}
+
+/// Compare the averages of blocks, and of the whole image.
+fn compare_blocks(width: u32, a: &[u8], g: &[u8]) -> Result<String, String> {
+    let across = width.div_ceil(BLOCK);
+    // By block: the sum of what each channel differs by, and the number of pixels.
+    let mut blocks: Vec<([i32; 3], u32)> = Vec::new();
+    let pixels = a.as_chunks::<4>().0.iter().zip(g.as_chunks::<4>().0);
+    for ((pa, pg), place) in pixels.zip(0_u32..) {
+        let block = place / width / BLOCK * across + place % width / BLOCK;
+        let block = usize::try_from(block).expect("fits");
+        if blocks.len() <= block {
+            blocks.resize(block + 1, ([0; 3], 0));
+        }
+        let (sums, count) = &mut blocks[block];
+        for (sum, (ca, cg)) in sums.iter_mut().zip(pa.iter().zip(pg)) {
+            *sum += i32::from(*ca) - i32::from(*cg);
+        }
+        *count += 1;
+    }
+    let (mut mean, mut worst) = (0.0_f64, 0.0_f64);
+    let (mut whole, mut all) = ([0; 3], 0);
+    for (sums, count) in &blocks {
+        for (sum, whole) in sums.iter().zip(&mut whole) {
+            let off = (f64::from(*sum) / f64::from(*count)).abs();
+            mean += off;
+            worst = worst.max(off);
+            *whole += sum;
+        }
+        all += count;
+    }
+    mean /= f64::from(u32::try_from(blocks.len() * 3).expect("fits"));
+    let whole = whole.map(|sum| (f64::from(sum) / f64::from(all)).abs());
+    let whole = whole.into_iter().fold(0.0, f64::max);
+    let summary =
+        format!("blocks are {mean:.2} off, {worst:.1} at worst, and the whole {whole:.3}");
+    if mean > MAX_BLOCK_MEAN || worst > MAX_BLOCK || whole > MAX_WHOLE {
         return Err(summary);
     }
     Ok(summary)
@@ -457,7 +525,7 @@ fn scenes_match_reference_images() {
                         .map(|_| "written".to_owned())
                         .map_err(|e| format!("write {}: {e}", golden.display()))
                 } else {
-                    compare(&actual, &golden)
+                    compare(&actual, &golden, case.has_grain())
                 }
             });
             results.push((case.name.as_str(), result));
@@ -489,5 +557,37 @@ fn scenes_match_reference_images() {
         "{failed} of {} images don't match; renders are in {}",
         results.len(),
         out_dir.display()
+    );
+}
+
+/// Other grain passes, as strong as in the image of the pool. Slightly brighter light or a new spot
+/// doesn't.
+#[test]
+fn grain_hides_no_changes() {
+    const WIDTH: u32 = 320;
+    const HEIGHT: u32 = 200;
+    // A number from 0 to 40 for each place.
+    let noise = |place: u32, seed: u32| {
+        let mut x = place.wrapping_mul(0x9e37_79b9) ^ seed.wrapping_mul(0x85eb_ca6b);
+        x = (x ^ (x >> 15)).wrapping_mul(0x2c1b_3c6d);
+        x = (x ^ (x >> 12)).wrapping_mul(0x297a_2d39);
+        u8::try_from((x ^ (x >> 15)) % 41).expect("small")
+    };
+    let image = |seed: u32, change: fn(u32, u32) -> u8| -> Vec<u8> {
+        let pixel = |place| 60 + noise(place, seed) + change(place % WIDTH, place / WIDTH);
+        (0..WIDTH * HEIGHT)
+            .flat_map(|place| [pixel(place), pixel(place), pixel(place), 255])
+            .collect()
+    };
+    let golden = image(1, |_, _| 0);
+    let grain = image(2, |_, _| 0);
+    assert!(compare_pixels((WIDTH, HEIGHT), &grain, &golden).is_err());
+    let same = compare_blocks(WIDTH, &grain, &golden);
+    let brighter = compare_blocks(WIDTH, &image(2, |_, _| 1), &golden);
+    let spot = |x, y| if x < 20 && y < 20 { 20 } else { 0 };
+    let spot = compare_blocks(WIDTH, &image(2, spot), &golden);
+    assert!(
+        same.is_ok() && brighter.is_err() && spot.is_err(),
+        "{same:?} {brighter:?} {spot:?}"
     );
 }
