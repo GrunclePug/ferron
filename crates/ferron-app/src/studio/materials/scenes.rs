@@ -431,7 +431,7 @@ pub fn preset<D: Dim>(scene: usize) -> Preset<D> {
         // Snow is stiff when it is packed, and mud is not much softer, so they need short steps.
         2 => Preset {
             stuff: &[SNOW],
-            count: pick::<D, _>([40_000, 100_000]),
+            count: pick::<D, _>([15_000, 60_000]),
             camera: camera::<D>([-0.12, 1.75], Vec3::new(-0.35, 0.6, 0.0), 4.6, 0.75, 0.22),
             stage: (Vec3::new(0.0, 0.7, 0.0), 2.6),
             plan: snowball::<D>,
@@ -439,7 +439,7 @@ pub fn preset<D: Dim>(scene: usize) -> Preset<D> {
         },
         3 => Preset {
             stuff: &[SNOW],
-            count: pick::<D, _>([30_000, 200_000]),
+            count: pick::<D, _>([20_000, 200_000]),
             measured: Some((0, "The ball")),
             push: false,
             camera: camera::<D>([-0.3, 1.7], Vec3::new(0.0, 0.25, 0.0), 4.4, 0.45, 0.4),
@@ -456,7 +456,7 @@ pub fn preset<D: Dim>(scene: usize) -> Preset<D> {
         },
         5 => Preset {
             stuff: &[MUD],
-            count: pick::<D, _>([40_000, 120_000]),
+            count: pick::<D, _>([25_000, 120_000]),
             camera: camera::<D>([-0.2, 2.0], Vec3::new(-0.35, 0.6, 0.0), 4.4, 0.7, 0.25),
             stage: (Vec3::new(0.0, 0.6, 0.0), 2.6),
             plan: mud::<D>,
@@ -480,6 +480,7 @@ pub fn preset<D: Dim>(scene: usize) -> Preset<D> {
         },
         _ => Preset {
             stuff: &[SAND, WATER, FLOATING],
+            count: pick::<D, _>([30_000, 200_000]),
             act: Some(Act {
                 name: "Tip",
                 first: 0.5,
