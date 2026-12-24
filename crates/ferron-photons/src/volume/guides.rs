@@ -47,7 +47,7 @@ const _: () = {
 };
 
 /// Pictures of what is seen in each pixel, for programs that clean up or enlarge the noisy
-/// pictures of a [`Tracer`], such as DLSS Ray Reconstruction.
+/// pictures of a [`Tracer`], such as `ferron-denoise` or DLSS Ray Reconstruction.
 ///
 /// They show the first surface that isn't smooth, as one sees it in clear mirrors and through
 /// clear glass. At each surface of glass, that follows the stronger part of the light. If 16
@@ -59,7 +59,7 @@ const _: () = {
 /// | [`diffuse`](Guides::diffuse) | `Rgba16Float` | Part of the light that a matte surface reflects, linear Rec. 709 |
 /// | [`specular`](Guides::specular) | `Rgba16Float` | The same for metals and mirrors, at the angle at which one looks |
 /// | [`normal`](Guides::normal) | `Rgba16Float` | Normal in the world, on the side that one sees, and the roughness from 0 to 1 in `w` |
-/// | [`motion`](Guides::motion) | `Rgba32Float` | In `x` and `y` where the same place was in the picture before, minus where it is now, in pixels to the right and down. In `z` the depth: metres along the direction of the camera, or 1e30 for the sky |
+/// | [`motion`](Guides::motion) | `Rgba32Float` | In `x` and `y` where the same place was in the picture before, minus where it is now, in pixels to the right and down. In `z` the depth: metres along the direction of the camera, or 1e30 for the sky. In `w` how much deeper the place was before |
 ///
 /// Lamps and the sky have no colours. Mirrors and coloured glass on the way take their part of the
 /// colours. Things in mirrors are as deep in them as the way of their light is long. Motion doesn't
@@ -67,8 +67,9 @@ const _: () = {
 /// mirrors that are at rest, and close to it behind flat glass. In curved mirrors and lenses, in
 /// moving mirrors, near a mass and on waves it is only a guess.
 ///
-/// The light that goes with them comes from [`Tracer::encode_picture`], in linear units and
-/// without exposure. [`Tracer::next_frame`] keeps it to one pass.
+/// [`LiveFilm`](super::LiveFilm) makes these together with the light that goes with them. The light
+/// can also come from [`Tracer::encode_picture`], in linear units and without exposure, and
+/// [`Tracer::next_frame`] keeps it to one pass, but then the colours of each pass are off.
 pub struct Guides {
     pipeline: wgpu::ComputePipeline,
     settings: wgpu::Buffer,
@@ -146,9 +147,22 @@ impl Guides {
         encoder: &mut wgpu::CommandEncoder,
         tracer: &mut Tracer,
     ) -> Result<(), GpuError> {
-        if self.size != tracer.size() {
-            self.textures = textures(gpu, tracer.size())?;
-            self.size = tracer.size();
+        let (size, jitter) = (tracer.size(), tracer.jitter());
+        self.encode_at(gpu, encoder, tracer, size, jitter)
+    }
+
+    /// The same for pictures of another size than that of the film.
+    pub(super) fn encode_at(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        tracer: &mut Tracer,
+        size: [u32; 2],
+        jitter: Option<[f32; 2]>,
+    ) -> Result<(), GpuError> {
+        if self.size != size {
+            self.textures = textures(gpu, size)?;
+            self.size = size;
         }
         let eye = tracer.eye();
         let count = tracer.things().count();
@@ -174,6 +188,7 @@ impl Guides {
             *row = guide_thing(thing, place, turn);
         }
         let (settings, scene, tables) = tracer.at_wavelength(gpu, encoder, MIDDLE);
+        let settings = settings.with_size(size, jitter);
         gpu.record_write(encoder, &self.settings, &[settings]);
         gpu.record_write(encoder, &self.scene, &[scene]);
         gpu.record_write(encoder, &self.guide, &[row]);

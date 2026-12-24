@@ -56,6 +56,11 @@ impl Spectrum {
         xyz(|nanometres| self.at(nanometres))
     }
 
+    /// The same for any function of the wavelength in nanometres.
+    pub(super) fn seen(light: impl Fn(f64) -> f64) -> DVec3 {
+        xyz(light)
+    }
+
     /// Light of a glowing body at a temperature in kelvin, with a brightness (`Y`) of one.
     pub fn glow(kelvin: f64) -> Self {
         let brightness = xyz(|nanometres| planck_lambda(nanometres * 1e-9, kelvin)).y;

@@ -124,6 +124,18 @@ fn gather(v: Vertex, light: Light, sum: Sum, own: f32, pieces: u32) -> Light {
     return total * light * scale;
 }
 
+// The same somewhere else on the surface. In fog, that would only take time.
+fn strayed(v: Vertex) -> Vertex {
+    if settings.stray == 0.0 || v.thing == NOTHING {
+        return v;
+    }
+    var there = v;
+    let chance = random();
+    let turn = 2.0 * PI * chance.x;
+    there.place += settings.stray * sqrt(chance.y) * (frame(v.normal) * vec3(cos(turn), sin(turn), 0.0));
+    return there;
+}
+
 // Everything that a path does where it stops.
 fn collect(v: Vertex, light: Light, sum: Sum, meeting: f32, pieces: u32, lamp: u32) -> Light {
     var total = Light(0.0);
@@ -134,7 +146,7 @@ fn collect(v: Vertex, light: Light, sum: Sum, meeting: f32, pieces: u32, lamp: u
         total += join(v, light, sum, meeting, pieces);
     }
     if settings.merge > 0.0 && pieces < settings.bounces {
-        total += gather(v, light, sum, meeting, pieces);
+        total += gather(strayed(v), light, sum, meeting, pieces);
     }
     return total;
 }

@@ -1,6 +1,6 @@
 //! What a denoiser gets, against geometry.
 
-use ferron_gpu::{GpuContext, read_buffer};
+use ferron_gpu::{GpuContext, read_float_texture};
 use ferron_photons::volume::Guides;
 use ferron_photons::volume::presets::{clear, facing, matte};
 use ferron_photons::volume::scene::{Colours, Eye, Lamp, Matter, Scene, Sky, Thing};
@@ -15,60 +15,14 @@ fn gpu() -> GpuContext {
     GpuContext::new_headless(true).expect("lavapipe is installed")
 }
 
-/// The values of a texture, with four numbers of 16 or 32 bits for each pixel.
-fn read(gpu: &GpuContext, texture: &wgpu::Texture) -> Vec<[f32; 4]> {
-    let half = texture.format() == wgpu::TextureFormat::Rgba16Float;
-    let bytes = if half { 8 } else { 16 };
-    let row = (SIZE[0] * bytes).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
-    let buffer = gpu.storage_buffer("test-texture", row / 4 * SIZE[1]);
-    let mut encoder = gpu.device.create_command_encoder(&Default::default());
-    encoder.copy_texture_to_buffer(
-        texture.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &buffer,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(row),
-                rows_per_image: None,
-            },
-        },
-        texture.size(),
-    );
-    gpu.queue.submit(Some(encoder.finish()));
-    let words: Vec<u32> =
-        read_buffer(gpu, &buffer, (row / 4 * SIZE[1]) as usize).expect("reads it");
-    let mut values = Vec::new();
-    for y in 0..SIZE[1] {
-        let start = (y * row / 4) as usize;
-        for x in 0..SIZE[0] as usize {
-            values.push(std::array::from_fn(|i| {
-                if half {
-                    let at = 4 * x + i;
-                    from_half((words[start + at / 2] >> (16 * (at % 2))) as u16)
-                } else {
-                    f32::from_bits(words[start + 4 * x + i])
-                }
-            }));
-        }
-    }
-    values
-}
-
-fn from_half(bits: u16) -> f32 {
-    let sign = if bits >> 15 == 1 { -1.0 } else { 1.0 };
-    let (power, rest) = (i32::from(bits >> 10 & 31), f32::from(bits & 1023) / 1024.0);
-    match power {
-        0 => sign * libm::ldexpf(rest, -14),
-        _ => sign * libm::ldexpf(1.0 + rest, power - 15),
-    }
-}
-
 /// Everything that a denoiser gets for a frame.
 struct Frame {
     diffuse: Vec<[f32; 4]>,
     specular: Vec<[f32; 4]>,
     normal: Vec<[f32; 4]>,
     depth: Vec<f32>,
+    /// How much deeper the place was before.
+    deeper: Vec<f32>,
     motion: Vec<[f32; 2]>,
 }
 
@@ -86,12 +40,14 @@ fn second(gpu: &GpuContext, frames: [(&Scene, Eye); 2], jitter: Option<[f32; 2]>
             .expect("fits the limits");
         gpu.queue.submit(Some(encoder.finish()));
     }
-    let motion: Vec<[f32; 4]> = read(gpu, guides.motion());
+    let read = |texture| read_float_texture(gpu, texture).expect("reads it");
+    let motion = read(guides.motion());
     Frame {
-        diffuse: read(gpu, guides.diffuse()),
-        specular: read(gpu, guides.specular()),
-        normal: read(gpu, guides.normal()),
+        diffuse: read(guides.diffuse()),
+        specular: read(guides.specular()),
+        normal: read(guides.normal()),
         depth: motion.iter().map(|[_, _, depth, _]| *depth).collect(),
+        deeper: motion.iter().map(|[_, _, _, deeper]| *deeper).collect(),
         motion: motion.iter().map(|[x, y, _, _]| [*x, *y]).collect(),
     }
 }
@@ -179,7 +135,7 @@ fn motion_and_depth_follow_things_and_the_camera() {
                 count[2] += 1;
                 let was = on_picture(old_eye, old_eye.place.as_dvec3() + along).0;
                 worst = worst.max((was - here - motion).length());
-                assert_eq!(frame.depth[index], 1e30);
+                assert_eq!((frame.depth[index], frame.deeper[index]), (1e30, 0.0));
                 assert_eq!(frame.diffuse[index][..3], [0.0; 3]);
                 continue;
             };
@@ -200,8 +156,11 @@ fn motion_and_depth_follow_things_and_the_camera() {
             }
             count[number] += 1;
             worst = worst.max((on_picture(old_eye, was).0 - here - motion).length());
-            deepest =
-                deepest.max((on_picture(new_eye, place).1 - f64::from(frame.depth[index])).abs());
+            let (depth, deeper) = (frame.depth[index], frame.deeper[index]);
+            let old_depth = on_picture(old_eye, was).1;
+            deepest = deepest
+                .max((on_picture(new_eye, place).1 - f64::from(depth)).abs())
+                .max((old_depth - f64::from(depth) - f64::from(deeper)).abs());
             let colour = [[0.5; 3], [0.8, 0.4, 0.1]][number];
             for (part, wanted) in frame.diffuse[index].iter().zip(colour) {
                 assert!((part - wanted).abs() < 1e-3);

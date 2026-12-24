@@ -76,6 +76,8 @@ struct Settings {
     jittered: u32,
     // One more than the number of the thing with glowing gas that paths aim at, or 0.
     aim_gas: u32,
+    // How far from the end of a path from the eye the paths from the lamps may be that it meets.
+    stray: f32,
 }
 
 struct Thing {

@@ -2,7 +2,8 @@
 //! a camera.
 //!
 //! A [`Tracer`] gathers light on a film, pass by pass. A [`Pacer`] cuts the passes into pieces that
-//! don't keep the graphics card busy for long.
+//! don't keep the graphics card busy for long. When things move, there is no time for many passes: a
+//! [`LiveFilm`] makes a noisy picture of each moment, for a denoiser to clear up.
 //!
 //! ```
 //! use ferron_gpu::GpuContext;
@@ -45,6 +46,7 @@
 
 pub mod drops;
 mod guides;
+mod live;
 mod pacer;
 pub mod presets;
 pub mod ray;
@@ -53,7 +55,9 @@ pub mod scene;
 pub mod shape;
 pub mod spectrum;
 pub mod tracer;
+mod waves;
 
 pub use guides::Guides;
+pub use live::LiveFilm;
 pub use pacer::Pacer;
 pub use tracer::Tracer;
