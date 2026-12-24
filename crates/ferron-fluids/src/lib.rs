@@ -2,5 +2,6 @@
 
 pub mod air;
 pub mod smoke;
+mod solids;
 
 pub use ferron_core::{D2, D3, Dim};

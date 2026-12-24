@@ -26,13 +26,6 @@ struct Fan {
     push: vec4<f32>,
 }
 
-// How something solid moves: velocity, a point that turns with it, and its spin.
-struct Motion {
-    velocity: vec4<f32>,
-    centre: vec4<f32>,
-    spin: vec4<f32>,
-}
-
 struct Totals {
     extra: f32,
     momentum: Vec,
@@ -48,6 +41,14 @@ struct Totals {
 @group(0) @binding(6) var<storage, read_write> flow: array<f32>;
 // What `solids` should become.
 @group(0) @binding(7) var<storage, read_write> shape: array<u32>;
+// Everything solid that stays where it is, and what moves.
+@group(0) @binding(8) var<storage, read_write> still: array<u32>;
+@group(0) @binding(9) var<storage, read_write> shapes: array<Shape>;
+// Forces from outside, for each volume of air.
+@group(0) @binding(10) var<storage, read_write> pushes: array<f32>;
+
+const FORCE_SCALE = 1073741824.0;
+const TORQUE_SCALE = 1048576.0;
 
 // Still air, for the three ways along an axis.
 const STILL = vec3(1.0 / 6.0, 2.0 / 3.0, 1.0 / 6.0);
@@ -75,61 +76,13 @@ fn steps(at: u32, cells: u32, stride: u32) -> vec3<u32> {
     return vec3(below, at, above) * stride;
 }
 
-fn distance_of(solid: u32) -> f32 {
-    return unpack2x16snorm(solid).x * 4.0;
-}
-
-fn is_solid(solid: u32) -> bool {
-    return extractBits(bitcast<i32>(solid), 0u, 16u) <= 0;
-}
-
 // Something solid is in one of the cells around.
 fn near_solid(solid: u32) -> bool {
     return (solid & 0x80000000u) != 0u;
 }
 
-fn body_of(solid: u32) -> u32 {
-    return (solid >> 16u) & 0x7fffu;
-}
-
-// The velocity of something solid at a place.
-fn motion_at(body: u32, place: Vec) -> Vec {
-    let motion = motions[body];
-    var arm = vec3(0.0);
-    for (var axis = 0u; axis < DIM; axis++) {
-        arm[axis] = place[axis] - motion.centre[axis];
-    }
-    let speed = motion.velocity.xyz + cross(motion.spin.xyz, arm);
-    var out: Vec;
-    for (var axis = 0u; axis < DIM; axis++) {
-        out[axis] = speed[axis];
-    }
-    return out;
-}
-
-// Sums of 64 bits don't depend on their order, unlike sums of `f32`.
-fn add(place: u32, value: i32) {
-    let low = bitcast<u32>(value);
-    let old = atomicAdd(&forces[place], low);
-    let carry = select(0u, 1u, old + low < old);
-    let high = select(0u, 0xffffffffu, value < 0) + carry;
-    if high != 0u {
-        atomicAdd(&forces[place + 1u], high);
-    }
-}
-
-fn add_force(body: u32, place: Vec, force: Vec) {
-    var arm = vec3(0.0);
-    var all = vec3(0.0);
-    for (var axis = 0u; axis < DIM; axis++) {
-        arm[axis] = place[axis] - motions[body].centre[axis];
-        all[axis] = force[axis];
-    }
-    let turn = cross(arm, all);
-    for (var axis = 0u; axis < 3u; axis++) {
-        add(12u * body + 2u * axis, i32(round(all[axis] * 1073741824.0)));
-        add(12u * body + 2u * axis + 6u, i32(round(turn[axis] * 1048576.0)));
-    }
+fn goes_around(axis: u32) -> f32 {
+    return select(0.0, f32(air.inner[axis]), side_kind(2u * axis) == WRAP);
 }
 
 // How far the wall is on the way to a solid cell, as a part of that way.
@@ -151,7 +104,7 @@ fn back(
     let wall = motion_at(body_of(there), at + q * way);
     let out = 2.0 * q * sent + (1.0 - 2.0 * q) * along - 6.0 * weight * dot(way, wall);
     if count {
-        add_force(body_of(there), at + q * way, way * (sent + out) - wall * (sent - out));
+        add_force(body_of(there), at + q * way, way * (sent + out));
     }
     return out;
 }
@@ -167,7 +120,7 @@ fn turned(
     }
     let wall = motion_at(body_of(there), at + q * way);
     let out = (to + (2.0 * q - 1.0) * away - 6.0 * weight * dot(way, wall)) / (2.0 * q);
-    add_force(body_of(there), at + q * way, way * (to + out) - wall * (to - out));
+    add_force(body_of(there), at + q * way, way * (to + out));
     return out;
 }
 
@@ -340,10 +293,10 @@ fn slowed(rate: f32, rho: f32, stress: f32) -> f32 {
     return 2.0 / (time + sqrt(time * time + air.more.y * stress / rho));
 }
 
-fn push_at(at: UVec) -> Vec {
-    var push: Vec;
+fn push_at(at: UVec, extra: f32) -> Vec {
+    var push = push_outside(at) / (1.0 + extra);
     for (var axis = 0u; axis < DIM; axis++) {
-        push[axis] = air.push[axis];
+        push[axis] += air.push[axis];
     }
     for (var i = 0u; i < u32(air.units.z); i++) {
         let fan = air.fans[i];
@@ -445,7 +398,7 @@ fn step(@builtin(global_invocation_id) id: vec3<u32>) {
     var next = ahead(at);
     var f = arrived(n, at, &next, solid, true);
     let total = totals(&f);
-    let push = push_at(at);
+    let push = push_at(at, total.extra);
     let u = total.momentum / (1.0 + total.extra) + 0.5 * push;
     f = collide(&f, total.extra, u, push, rate_at(at));
     if near_solid(solid) {
@@ -472,7 +425,7 @@ fn look(@builtin(global_invocation_id) id: vec3<u32>) {
         var f = arrived(n, at, &next, solid, false);
         let total = totals(&f);
         extra = total.extra;
-        velocity = total.momentum / (1.0 + extra) + 0.5 * push_at(at);
+        velocity = total.momentum / (1.0 + extra) + 0.5 * push_at(at, extra);
     }
     let place = flow_place(at);
     for (var axis = 0u; axis < DIM; axis++) {
@@ -537,7 +490,7 @@ fn start(@builtin(global_invocation_id) id: vec3<u32>) {
         }
     }
     // Half of the push comes on top of what the populations hold.
-    var f = sheared(extra, u - 0.5 * push_at(at), shear);
+    var f = sheared(extra, u - 0.5 * push_at(at, extra), shear);
     var next = ahead(at);
     arrive(n, &next, &f);
     // What comes back from walls in the first step looks as if it had been sent there before.
@@ -564,9 +517,182 @@ fn start(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 }
 
-// Look at `shape` and find out which cells have something solid next to them.
+// Put what moves where it is now, on top of what stays.
 @compute @workgroup_size(64)
-fn change(@builtin(global_invocation_id) id: vec3<u32>) {
+fn place_shapes(@builtin(global_invocation_id) id: vec3<u32>) {
+    let at = own_place(id);
+    if any(at >= own_place(air.inner.xyz)) {
+        return;
+    }
+    let n = place_of(IVec(at));
+    var distance = distance_of(still[n]);
+    var body = body_of(still[n]);
+    for (var i = 0u; i < arrayLength(&shapes); i++) {
+        let away = away_from(shapes[i], Vec(at));
+        if away < distance {
+            distance = away;
+            body = u32(shapes[i].half.w);
+        }
+    }
+    shape[n] = solid_word(distance, body);
+}
+
+// Slot and cell of what is on its way in direction `i` from the cell at a place.
+fn flying(i: u32, start: IVec) -> vec2<u32> {
+    let slot = select(Q - 1u - i, i, air.inner.w == 1u);
+    return vec2(slot, place_of(select(start, start + way_of(i), 2u * i > Q)));
+}
+
+// `turned` has already worked out what comes back from `there`. `behind` is on the other side.
+fn is_turned(here: u32, there: u32, behind: u32) -> bool {
+    return is_solid(there) && !is_solid(behind)
+        && part_of_way(distance_of(here), there) >= 0.5;
+}
+
+// What comes back from a wall half-way to the next cell. `sent` can also be on its way back
+// already, and then this is what was sent.
+fn half_back(body: u32, at: Vec, way: Vec, weight: f32, sent: f32, again: bool) -> f32 {
+    let wall = motion_at(body, at + 0.5 * way);
+    let more = 6.0 * weight * dot(way, wall);
+    if again {
+        add_force(body, at + 0.5 * way, -way * (2.0 * sent + more));
+        return sent + more;
+    }
+    add_force(body, at + 0.5 * way, way * (2.0 * sent - more));
+    return sent - more;
+}
+
+// Something solid is about to move from `solids` to `shape`. Whatever air it covers gives it its
+// momentum. What was on its way to a wall that is gone, or that is now on the other side of the
+// middle between two cells, has to look as if it had been like that all the time.
+@compute @workgroup_size(64)
+fn hand_over(@builtin(global_invocation_id) id: vec3<u32>) {
+    let at = own_place(id);
+    if any(at >= own_place(air.inner.xyz)) {
+        return;
+    }
+    let n = place_of(IVec(at));
+    let before = solids[n];
+    let now = shape[n];
+    if is_solid(before) && is_solid(now) {
+        return;
+    }
+    if (before & 0xffffu) == 0x7fffu && (now & 0xffffu) == 0x7fffu && !near_solid(before) {
+        return;
+    }
+    let here = Vec(at);
+    if is_solid(before) {
+        // New air is about as dense as what is on its way here from around it.
+        let wall = motion_at(body_of(before), here);
+        var calm = steady(0.0, wall);
+        var sum = 0.0;
+        var weights = 0.0;
+        for (var i = 0u; i < Q; i++) {
+            let way = way_of(i);
+            let sender = IVec(at) - way;
+            let m = place_of(sender);
+            if 2u * i == Q - 1u || !inside(sender) || is_solid(solids[m]) {
+                continue;
+            }
+            let behind = solids[place_of(sender - way)];
+            let slot = flying(i, sender);
+            let same = select(i, Q - 1u - i, is_turned(solids[m], before, behind));
+            sum += take(slot.x, slot.y) - calm[same];
+            weights += weight_of(way);
+        }
+        let extra = select(0.0, sum / weights, weights > 0.0);
+        shape[n] = (now & 0xffffu) | (pack2x16snorm(vec2(0.0, extra)) & 0xffff0000u);
+        return;
+    }
+    if is_solid(now) {
+        var sum: Vec;
+        for (var i = 0u; i < Q; i++) {
+            let way = way_of(i);
+            let there = solids[place_of(IVec(at) + way)];
+            let behind = solids[place_of(IVec(at) - way)];
+            let slot = flying(i, IVec(at));
+            let sent = take(slot.x, slot.y);
+            sum += Vec(way) * select(sent, -sent, is_turned(before, there, behind));
+        }
+        add_force(body_of(now), here, sum);
+        return;
+    }
+    for (var i = 0u; i < Q; i++) {
+        let way = way_of(i);
+        let next = IVec(at) + way;
+        let there = place_of(next);
+        if 2u * i == Q - 1u || !(is_solid(solids[there]) || is_solid(shape[there])) {
+            continue;
+        }
+        let behind = place_of(IVec(at) - way);
+        let was = is_turned(before, solids[there], solids[behind]);
+        let will = is_turned(now, shape[there], shape[behind]);
+        let slot = flying(i, IVec(at));
+        let sent = take(slot.x, slot.y);
+        if !is_solid(shape[there]) {
+            // The last thing that comes back from the wall that is gone.
+            var last = sent;
+            if !was {
+                last = half_back(body_of(solids[there]), here, Vec(way), weight_of(way), sent, false);
+            }
+            let other = flying(Q - 1u - i, next);
+            give(other.x, other.y, last);
+        } else if was != will {
+            let body = body_of(shape[there]);
+            give(slot.x, slot.y, half_back(body, here, Vec(way), weight_of(way), sent, was));
+        }
+    }
+}
+
+// Where something solid was, the air starts with its velocity.
+@compute @workgroup_size(64)
+fn fill(@builtin(global_invocation_id) id: vec3<u32>) {
+    let at = own_place(id);
+    if any(at >= own_place(air.inner.xyz)) {
+        return;
+    }
+    let n = place_of(IVec(at));
+    if !is_solid(solids[n]) || is_solid(shape[n]) {
+        return;
+    }
+    let body = body_of(solids[n]);
+    let u = motion_at(body, Vec(at));
+    var f = steady(unpack2x16snorm(shape[n]).y, u);
+    var next = ahead(at);
+    arrive(n, &next, &f);
+    var sum = totals(&f).momentum;
+    // It also looks as if the air had been there before and gone to the walls around it.
+    for (var i = 0u; i < Q; i++) {
+        let way = way_of(i);
+        let there = IVec(at) + way;
+        let slot = flying(i, IVec(at));
+        var sent = f[i];
+        if !inside(there) {
+            for (var axis = 0u; axis < DIM; axis++) {
+                let side = 2u * axis + u32(way[axis] > 0);
+                let beyond = there[axis] < 0 || there[axis] >= i32(air.inner[axis]);
+                if beyond && side_kind(side) == WALL {
+                    sent = f[Q - 1u - i] + 6.0 * weight_of(way) * dot(Vec(way), side_speed(side));
+                }
+            }
+        } else if is_solid(shape[place_of(there)]) {
+            // Nothing comes from there but what the wall sends back.
+            sum += Vec(way) * (sent + f[Q - 1u - i]);
+            let wall = shape[place_of(there)];
+            if is_turned(shape[n], wall, shape[place_of(IVec(at) - way)]) {
+                sent = half_back(body_of(wall), Vec(at), Vec(way), weight_of(way), sent, false);
+            }
+        } else {
+            continue;
+        }
+        give(slot.x, slot.y, sent);
+    }
+    add_force(body, Vec(at), -sum);
+}
+
+// `shape` is what is solid now. Find out which cells have something solid next to them.
+@compute @workgroup_size(64)
+fn keep_shape(@builtin(global_invocation_id) id: vec3<u32>) {
     let at = own_place(id);
     if any(at >= own_place(air.inner.xyz)) {
         return;
@@ -574,18 +700,12 @@ fn change(@builtin(global_invocation_id) id: vec3<u32>) {
     let n = place_of(IVec(at));
     var solid = shape[n] & 0x7fffffffu;
     if !is_solid(solid) {
-        for (var i = 0u; i < Q; i++) {
+        solid &= 0xffffu;
+        for (var i = 0u; i < Q && solid != 0x7fffu; i++) {
             let way = way_of(i);
             if inside(IVec(at) + way) && is_solid(shape[place_of(IVec(at) + way)]) {
                 solid |= 0x80000000u;
             }
-        }
-        if is_solid(solids[n]) {
-            // Something solid was here, so the air starts with its velocity.
-            var shear: array<Vec, DIM>;
-            var f = sheared(0.0, motion_at(body_of(solids[n]), Vec(at)), shear);
-            var next = ahead(at);
-            arrive(n, &next, &f);
         }
     }
     solids[n] = solid;

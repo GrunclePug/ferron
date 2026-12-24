@@ -15,6 +15,8 @@ use ferron_gpu::{GpuContext, GpuError, read_buffer};
 
 mod pressure;
 
+use crate::solids::{FORCE_WORDS, GpuShape, MOST_BODIES, NOTHING, SOURCE, forces, no_shape, wide};
+pub use crate::solids::{Force, Form, Motion, Shape, Solid, turned};
 use pressure::{Pressure, group_size, header};
 
 /// How the speed of the air moves with the air.
@@ -81,6 +83,8 @@ pub struct SmokeSettings<D: Dim> {
     pub cells: D::PerAxis<u32>,
     pub cell_size: f32,
     pub time_step: f32,
+    /// The density of the usual air, for pressure and forces.
+    pub density: f32,
     pub sides: D::PerAxis<[Border; 2]>,
     /// Kinematic viscosity, a length squared divided by a time. The grid adds some of its own.
     pub viscosity: f32,
@@ -110,6 +114,8 @@ pub struct SmokeSettings<D: Dim> {
     pub stuff_rounds: u32,
     /// Move smoke and heat the simple way, too, which loses some of them.
     pub simple_stuff: bool,
+    /// Make room for a force on the air in every cell, see [`Smoke::outside_push`].
+    pub outside_push: bool,
 }
 
 /// What can go wrong.
@@ -150,17 +156,14 @@ const _: () = assert!(size_of::<Uniform>() == 608);
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 struct Gap {
-    open: f32,
+    open: u32,
     speed: f32,
 }
 
-/// Fill the axes that a vector doesn't have with zeros.
-fn wide<D: Dim>(value: impl Fn(usize) -> f32, last: f32) -> [f32; 4] {
-    let mut out = [0.0, 0.0, 0.0, last];
-    for (axis, part) in out.iter_mut().enumerate().take(D::AXES) {
-        *part = value(axis);
+impl Gap {
+    fn open_part(self) -> f32 {
+        (self.open & 0xffff) as f32 / 65535.0
     }
-    out
 }
 
 fn wrong(name: &'static str, value: impl fmt::Display, range: &'static str) -> SmokeError {
@@ -178,6 +181,7 @@ impl<D: Dim> SmokeSettings<D> {
             cells,
             cell_size,
             time_step,
+            density: 1.0,
             sides: D::per_axis(|_| {
                 [Border::Wall {
                     heat: None,
@@ -198,6 +202,7 @@ impl<D: Dim> SmokeSettings<D> {
             pressure_rounds: 4,
             stuff_rounds: 2,
             simple_stuff: false,
+            outside_push: false,
         }
     }
 
@@ -223,7 +228,11 @@ impl<D: Dim> SmokeSettings<D> {
     }
 
     fn check(&self) -> Result<(), SmokeError> {
-        for (name, value) in [("cell_size", self.cell_size), ("time_step", self.time_step)] {
+        for (name, value) in [
+            ("cell_size", self.cell_size),
+            ("time_step", self.time_step),
+            ("density", self.density),
+        ] {
             if !(value.is_finite() && value > 0.0) {
                 return Err(wrong(name, value, "positive"));
             }
@@ -360,7 +369,7 @@ impl<D: Dim> SmokeSettings<D> {
             push: wide::<D>(|axis| self.push[axis], self.viscosity * cells),
             lift: wide::<D>(|axis| -self.gravity[axis], self.smoke_weight),
             spread: [smoke, heat, fuel, fuel],
-            fire: [fire.ignition, fire.speed, fire.air, 0.0],
+            fire: [fire.ignition, fire.speed, fire.air, 1.0 / self.density],
             burnt: [fire.heat, fire.smoke, self.glow, self.fading],
             sources,
         }
@@ -413,6 +422,17 @@ pub struct Smoke<D: Dim> {
     settle: Vec<Action>,
     look: Vec<Action>,
     steps: u64,
+    bodies: u32,
+    pushes: Option<wgpu::Buffer>,
+    motions: wgpu::Buffer,
+    forces: wgpu::Buffer,
+    still: wgpu::Buffer,
+    shapes: wgpu::Buffer,
+    /// How many shapes there are, and what puts them where they are.
+    shape_count: usize,
+    place: Vec<Action>,
+    /// How many steps `forces` has the sum of.
+    summed: u32,
 }
 
 /// Creates the parts of a step.
@@ -453,7 +473,8 @@ impl Planner<'_> {
 
 impl<D: Dim> Smoke<D> {
     /// Air with the velocity that `start` gives for each place, and the smoke, heat and fuel. Where
-    /// the velocity would press air together, the pressure changes it.
+    /// the velocity would press air together, the pressure changes it. There is room for the
+    /// motion of `bodies` things in it.
     ///
     /// # Errors
     ///
@@ -461,10 +482,14 @@ impl<D: Dim> Smoke<D> {
     pub fn new(
         gpu: &GpuContext,
         settings: SmokeSettings<D>,
+        bodies: u32,
         start: impl Fn(D::Vec) -> (D::Vec, [f32; 3]),
     ) -> Result<Self, SmokeError> {
         settings.check()?;
         gpu.require_limits(&required_limits(&settings))?;
+        if bodies > MOST_BODIES {
+            return Err(wrong("bodies", bodies, "at most 32767"));
+        }
         let axes = D::AXES as u32;
         let (faces, cells) = (settings.faces() * axes, settings.count());
         let buffer = |label: &str, len: u32| gpu.storage_buffer(label, len);
@@ -494,11 +519,27 @@ impl<D: Dim> Smoke<D> {
         let held = buffer("smoke-held", if halves { settings.faces() } else { 1 });
         let pressure = Pressure::new::<D>(gpu, settings.cells, settings.wraps(), settings.open());
 
+        let pushes = settings
+            .outside_push
+            .then(|| buffer("smoke-pushes", axes * cells));
+        let motions = buffer("smoke-motions", bodies.max(1) * 12);
+        let forces = buffer("smoke-forces", bodies.max(1) * FORCE_WORDS as u32);
+        let still = buffer("smoke-still", faces);
+        let shapes = buffer("smoke-shapes", size_of::<GpuShape>() as u32 / 4);
+
         let thin = settings.thin;
+        let push = if pushes.is_some() {
+            "0.5 * smoke.fire.w * (pushes[cell_of(beside[0]) * DIM + axis] \
+             + pushes[cell_of(beside[1]) * DIM + axis])"
+        } else {
+            "0.0"
+        };
         let mut planner = Planner {
             gpu,
             source: format!(
-                "{}const THIN = {thin};\n{}",
+                "{}const THIN = {thin};\n{}{SOURCE}\n// What the caller pushes the air at a face \
+                 with.\nfn push_outside(beside: array<UVec, 2>, axis: u32) -> f32 {{\n    \
+                 return {push};\n}}\n",
                 header::<D>(),
                 include_str!("smoke/shaders/smoke.wgsl")
             ),
@@ -509,19 +550,17 @@ impl<D: Dim> Smoke<D> {
         };
         let mut step = Vec::new();
         let u = &uniforms[0];
+        let drive = |planner: &mut Planner<'_>,
+                     into: &mut Vec<Action>,
+                     u: &wgpu::Buffer,
+                     from: &wgpu::Buffer,
+                     to: &wgpu::Buffer| {
+            let mut used = vec![(0, u), (1, from), (3, to), (6, &gaps), (7, &stuff)];
+            used.extend(pushes.iter().map(|pushes| (18, pushes)));
+            into.push(planner.pass("drive", true, &used));
+        };
         if halves {
-            let half = &uniforms[1];
-            step.push(planner.pass(
-                "drive",
-                true,
-                &[
-                    (0, half),
-                    (1, &speeds),
-                    (3, &pushed),
-                    (6, &gaps),
-                    (7, &stuff),
-                ],
-            ));
+            drive(&mut planner, &mut step, &uniforms[1], &speeds, &pushed);
             step.push(planner.pass(
                 "press_half",
                 true,
@@ -627,17 +666,6 @@ impl<D: Dim> Smoke<D> {
                 ],
             ));
         };
-        let drive = |planner: &mut Planner<'_>,
-                     into: &mut Vec<Action>,
-                     u: &wgpu::Buffer,
-                     from: &wgpu::Buffer,
-                     to: &wgpu::Buffer| {
-            into.push(planner.pass(
-                "drive",
-                true,
-                &[(0, u), (1, from), (3, to), (6, &gaps), (7, &stuff)],
-            ));
-        };
         step.push(planner.pass(
             "look_ahead",
             true,
@@ -660,6 +688,33 @@ impl<D: Dim> Smoke<D> {
                 &[(0, u), (12, &pressure.pressure), (13, &held)],
             ));
         }
+
+        if bodies > 0 {
+            step.push(planner.pass(
+                "press_solids",
+                true,
+                &[
+                    (0, u),
+                    (6, &gaps),
+                    (12, &pressure.pressure),
+                    (14, &motions),
+                    (15, &forces),
+                ],
+            ));
+        }
+
+        let mut place = vec![planner.pass(
+            "place_shapes",
+            true,
+            &[
+                (0, u),
+                (6, &gaps),
+                (14, &motions),
+                (16, &still),
+                (17, &shapes),
+            ],
+        )];
+        weigh(&mut planner, &mut place);
 
         let mut settle = Vec::new();
         weigh(&mut planner, &mut settle);
@@ -686,10 +741,22 @@ impl<D: Dim> Smoke<D> {
             settle,
             look,
             steps: 0,
+            bodies: bodies.max(1),
+            pushes,
+            motions,
+            forces,
+            still,
+            shapes,
+            shape_count: 0,
+            place,
+            summed: 0,
         };
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         smoke.write_settings(gpu, &mut encoder);
-        smoke.write_gaps(gpu, &mut encoder, |_| (f32::MAX, D::vec(|_| 0.0)));
+        let nothing = vec![NOTHING; faces as usize];
+        gpu.record_write(&mut encoder, &smoke.still, &nothing);
+        gpu.record_write(&mut encoder, &smoke.shapes, &[no_shape()]);
+        smoke.run(&mut encoder, &smoke.place, None);
         smoke.restart(gpu, &mut encoder, start);
         gpu.queue.submit(Some(encoder.finish()));
         Ok(smoke)
@@ -711,13 +778,21 @@ impl<D: Dim> Smoke<D> {
     }
 
     /// Velocity and pressure of every cell after the last [`Smoke::encode_flow`]: `DIM + 1` values
-    /// of `f32` each, the cells along x first. The pressure is for air with a density of 1.
+    /// of `f32` each, the cells along x first.
     pub fn flow(&self) -> &wgpu::Buffer {
         &self.flow
     }
 
+    /// The force on the air for each volume of it, `DIM` values of `f32` for each cell, the cells
+    /// along x first. A shader of the caller can write it, and it acts in every step until it
+    /// is changed. There is one if [`SmokeSettings::outside_push`] is on, with zeros at the start.
+    pub fn outside_push(&self) -> Option<&wgpu::Buffer> {
+        self.pushes.as_ref()
+    }
+
     /// Settings that decide what a step consists of can't change: `cells`, what kind the sides are,
-    /// `thin`, `transport`, `simple_stuff` and the numbers of rounds. All others can
+    /// `thin`, `transport`, `simple_stuff`,
+    /// `outside_push` and the numbers of rounds. All others can
     /// change at any time.
     ///
     /// # Errors
@@ -740,6 +815,7 @@ impl<D: Dim> Smoke<D> {
             (old.thin == settings.thin, "thin"),
             (old.transport == settings.transport, "transport"),
             (old.simple_stuff == settings.simple_stuff, "simple_stuff"),
+            (old.outside_push == settings.outside_push, "outside_push"),
             (
                 old.pressure_rounds == settings.pressure_rounds,
                 "pressure_rounds",
@@ -807,49 +883,109 @@ impl<D: Dim> Smoke<D> {
         gpu.record_write(encoder, &self.stuff, &stuff);
         encoder.clear_buffer(&self.pressure.pressure, 0, None);
         self.steps = 0;
+        self.summed = 0;
+        encoder.clear_buffer(&self.forces, 0, None);
         self.run(encoder, &self.settle, None);
         // What this needed is not the pressure of the air.
         encoder.clear_buffer(&self.pressure.pressure, 0, None);
     }
 
-    /// Say what is solid: the distance to the closest surface, less than 0 inside, and the velocity
-    /// of what is there.
+    /// Say what is solid and stays where it is. `solid` gives the distance to the closest surface
+    /// from the middle of every face of the grid, and whose it is.
     pub fn set_solids(
         &mut self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
-        solid: impl Fn(D::Vec) -> (f32, D::Vec),
+        solid: impl Fn(D::Vec) -> Solid,
     ) {
-        self.write_gaps(gpu, encoder, solid);
+        let faces = self.settings.faces() as usize;
+        let mut words = vec![NOTHING; faces * D::AXES];
+        for place in 0..faces {
+            for axis in 0..D::AXES {
+                if let (at, true) = self.face(place, axis) {
+                    words[place * D::AXES + axis] =
+                        solid(at).word(self.settings.cell_size, self.bodies);
+                }
+            }
+        }
+        gpu.record_write(encoder, &self.still, &words);
+        self.run(encoder, &self.place, None);
         self.run(encoder, &self.settle, None);
     }
 
-    fn write_gaps(
-        &self,
+    /// Say where the solid things that move are now, on top of what [`Smoke::set_solids`] said. It
+    /// is all worked out on the GPU, so this is fast enough for every step. How fast they move is
+    /// in [`Smoke::set_motions`], which must come first. The air they leave behind has their
+    /// velocity. Smoke that they cover stays where it is until they are gone.
+    pub fn set_shapes(
+        &mut self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
-        solid: impl Fn(D::Vec) -> (f32, D::Vec),
+        shapes: &[Shape<D>],
     ) {
-        let settings = &self.settings;
-        let faces = settings.faces() as usize;
-        let mut gaps = vec![Gap::zeroed(); faces * D::AXES];
-        for place in 0..faces {
-            for axis in 0..D::AXES {
-                let (at, there) = self.face(place, axis);
-                let stride: usize = (0..axis).map(|a| settings.stored(a) as usize).product();
-                let along = (place / stride) as u32 % settings.stored(axis);
-                let shut = |end: usize| matches!(settings.sides[axis][end], Border::Wall { .. });
-                if !there || (along == 0 && shut(0)) || (along == settings.cells[axis] && shut(1)) {
-                    continue;
-                }
-                let (distance, velocity) = solid(at);
-                gaps[place * D::AXES + axis] = Gap {
-                    open: (distance / settings.cell_size + 0.5).clamp(0.0, 1.0),
-                    speed: velocity[axis],
-                };
+        let mut list: Vec<GpuShape> = shapes
+            .iter()
+            .map(|shape| shape.gpu(self.settings.cell_size, 0.0, self.bodies))
+            .collect();
+        if list.is_empty() {
+            list.push(no_shape());
+        }
+        if self.shape_count.max(1) != list.len() {
+            let words = list.len() * size_of::<GpuShape>() / 4;
+            self.shapes = gpu.storage_buffer("smoke-shapes", words as u32);
+            if let Action::Pass {
+                pipeline, group, ..
+            } = &mut self.place[0]
+            {
+                *group = gpu.bind_group(
+                    &self.pipelines[*pipeline],
+                    &[
+                        (0, &self.uniforms[0]),
+                        (6, &self.gaps),
+                        (14, &self.motions),
+                        (16, &self.still),
+                        (17, &self.shapes),
+                    ],
+                );
             }
         }
-        gpu.record_write(encoder, &self.gaps, &gaps);
+        self.shape_count = shapes.len();
+        gpu.record_write(encoder, &self.shapes, &list);
+        self.run(encoder, &self.place, None);
+    }
+
+    /// Say how the bodies move, the first one first. Others are at rest. It counts from the next
+    /// [`Smoke::set_solids`] or [`Smoke::set_shapes`].
+    pub fn set_motions(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        motions: &[Motion<D>],
+    ) {
+        let settings = &self.settings;
+        let motions: Vec<_> = motions
+            .iter()
+            .take(self.bodies as usize)
+            .map(|motion| motion.gpu(settings.cell_size, settings.time_step, 0.0))
+            .collect();
+        gpu.record_write(encoder, &self.motions, &motions);
+    }
+
+    /// Wait for the GPU and read the mean force on each body during the last [`Smoke::encode`].
+    /// It is only that of the pressure: how the air rubs on a surface is far too fine for the
+    /// grid. It needs the number of bodies in [`Smoke::new`].
+    ///
+    /// # Errors
+    ///
+    /// If the device is lost.
+    pub fn read_forces(&self, gpu: &GpuContext) -> Result<Vec<Force<D>>, SmokeError> {
+        let words: Vec<u32> = read_buffer(gpu, &self.forces, self.bodies as usize * FORCE_WORDS)?;
+        let size = f64::from(self.settings.cell_size);
+        let speed = size / f64::from(self.settings.time_step);
+        let area = if D::AXES == 2 { size } else { size * size };
+        let unit = f64::from(self.settings.density) * speed * speed * area;
+        let units = [unit / f64::from(1 << 24), unit * size / f64::from(1 << 20)];
+        Ok(forces(&words, self.summed, units))
     }
 
     fn run(
@@ -895,6 +1031,8 @@ impl<D: Dim> Smoke<D> {
         steps: u32,
         timestamp_writes: Option<wgpu::ComputePassTimestampWrites<'_>>,
     ) {
+        encoder.clear_buffer(&self.forces, 0, None);
+        self.summed = steps;
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("smoke"),
             timestamp_writes,
@@ -930,6 +1068,25 @@ impl<D: Dim> Smoke<D> {
             .collect())
     }
 
+    /// Wait for the GPU and read the momentum of all of the air, if none of it is thin.
+    ///
+    /// # Errors
+    ///
+    /// If the device is lost.
+    pub fn read_momentum(&self, gpu: &GpuContext) -> Result<D::DVec, SmokeError> {
+        let settings = &self.settings;
+        let len = settings.faces() as usize * D::AXES;
+        let speeds: Vec<f32> = read_buffer(gpu, &self.speeds, len)?;
+        let gaps: Vec<Gap> = read_buffer(gpu, &self.gaps, len)?;
+        let size = f64::from(settings.cell_size);
+        let mass = f64::from(settings.density) * libm::pow(size, D::AXES as f64);
+        let mut sum = D::dvec(|_| 0.0);
+        for (place, (speed, gap)) in speeds.iter().zip(&gaps).enumerate() {
+            sum[place % D::AXES] += f64::from(*speed) * f64::from(gap.open_part()) * mass;
+        }
+        Ok(sum)
+    }
+
     /// Wait for the GPU and read smoke, heat, fuel and burnt air of every cell.
     ///
     /// # Errors
@@ -956,7 +1113,8 @@ impl<D: Dim> Smoke<D> {
         let gaps: Vec<Gap> = read_buffer(gpu, &self.gaps, len)?;
         let through = |place: usize, axis: usize| {
             let (gap, speed) = (gaps[place * D::AXES + axis], speeds[place * D::AXES + axis]);
-            gap.open * speed + (1.0 - gap.open) * gap.speed
+            let open = gap.open_part();
+            open * speed + (1.0 - open) * gap.speed
         };
         Ok((0..settings.count() as usize)
             .map(|mut cell| {

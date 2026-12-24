@@ -18,7 +18,8 @@ struct Settings {
     lift: vec4<f32>,
     // How far smoke, heat, fuel and burnt air spread by themselves, in cells squared.
     spread: vec4<f32>,
-    // Heat at which fuel burns, how much of it burns in a unit of time, and the air it needs.
+    // Heat at which fuel burns, how much of it burns in a unit of time, the air it needs, and 1
+    // divided by the density.
     fire: vec4<f32>,
     // Heat and smoke from burning, how fast heat and smoke are lost.
     burnt: vec4<f32>,
@@ -35,7 +36,9 @@ struct Source {
 
 // How open a face is, and how fast what closes it moves.
 struct Gap {
-    open: f32,
+    // The open part in 16 bits, the number of the body that closes the rest, and at the top whether
+    // that is a wall of the box instead.
+    open: u32,
     speed: f32,
 }
 
@@ -57,6 +60,16 @@ struct Gap {
 @group(0) @binding(11) var<storage, read_write> task: array<f32>;
 @group(0) @binding(12) var<storage, read_write> pressure: array<f32>;
 @group(0) @binding(13) var<storage, read_write> held: array<f32>;
+@group(0) @binding(14) var<storage, read_write> motions: array<Motion>;
+@group(0) @binding(15) var<storage, read_write> forces: array<atomic<u32>>;
+// Everything solid that stays where it is, for every face, and what moves.
+@group(0) @binding(16) var<storage, read_write> still: array<u32>;
+@group(0) @binding(17) var<storage, read_write> shapes: array<Shape>;
+// Forces from outside, for each volume of air.
+@group(0) @binding(18) var<storage, read_write> pushes: array<f32>;
+
+const FORCE_SCALE = 16777216.0;
+const TORQUE_SCALE = 1048576.0;
 
 const WRAP = 0u;
 const WALL = 1u;
@@ -68,6 +81,18 @@ fn side_kind(side: u32) -> u32 {
 
 fn wraps(axis: u32) -> bool {
     return side_kind(2u * axis) == WRAP;
+}
+
+fn goes_around(axis: u32) -> f32 {
+    return select(0.0, f32(smoke.cells[axis]), wraps(axis));
+}
+
+fn open_part(gap: Gap) -> f32 {
+    return unpack2x16unorm(gap.open).x;
+}
+
+fn is_shut(gap: Gap) -> bool {
+    return (gap.open & 0xffffu) == 0u;
 }
 
 fn place_of(at: UVec) -> u32 {
@@ -298,14 +323,15 @@ fn drive(@builtin(global_invocation_id) id: vec3<u32>) {
         }
         let place = place_of(at) * DIM + axis;
         let gap = gaps[place];
-        if gap.open <= 0.0 {
+        if is_shut(gap) {
             result[place] = gap.speed;
             continue;
         }
         let beside = cells_beside(at, axis);
         let own = speeds[place];
         let inside = stuff[cell_of(beside[0])] + stuff[cell_of(beside[1])];
-        var push = smoke.push[axis] + smoke.lift[axis] * 0.5 * (inside.y - smoke.lift.w * inside.x);
+        var push = push_outside(beside, axis) + smoke.push[axis]
+            + smoke.lift[axis] * 0.5 * (inside.y - smoke.lift.w * inside.x);
         var here = Vec(at) + 0.5;
         here[axis] -= 0.5;
         for (var i = 0u; i < smoke.cells.w; i++) {
@@ -354,7 +380,7 @@ fn weigh(@builtin(global_invocation_id) id: vec3<u32>) {
     for (var axis = 0u; axis < DIM; axis++) {
         if !no_face(at, axis) {
             let place = place_of(at) * DIM + axis;
-            faces[place] = gaps[place].open * ease(at, axis);
+            faces[place] = open_part(gaps[place]) * ease(at, axis);
         }
     }
 }
@@ -375,7 +401,8 @@ fn ease(at: UVec, axis: u32) -> f32 {
 fn flow_through(at: UVec, axis: u32) -> f32 {
     let place = place_of(at) * DIM + axis;
     let gap = gaps[place];
-    return gap.open * speeds[place] + (1.0 - gap.open) * gap.speed;
+    let open = open_part(gap);
+    return open * speeds[place] + (1.0 - open) * gap.speed;
 }
 
 // How much more air should leave each cell than does.
@@ -404,14 +431,12 @@ fn press(@builtin(global_invocation_id) id: vec3<u32>) {
             continue;
         }
         let place = place_of(at) * DIM + axis;
-        if gaps[place].open <= 0.0 {
+        if is_shut(gaps[place]) {
             speeds[place] = gaps[place].speed;
             continue;
         }
-        // The place past the high end is always 0, and past the low end is the same.
-        var low = at;
-        low[axis] = select(at[axis], smoke.stored[axis], at[axis] == 0u) - 1u;
-        speeds[place] -= ease(at, axis) * (pressure[place_of(at)] - pressure[place_of(low)]);
+        speeds[place] -=
+            ease(at, axis) * (pressure[place_of(at)] - pressure[place_of(below(at, axis))]);
     }
 }
 
@@ -421,13 +446,11 @@ fn press_half(@builtin(global_invocation_id) id: vec3<u32>) {
     let at = own_part(id);
     for (var axis = 0u; axis < DIM; axis++) {
         let place = place_of(at) * DIM + axis;
-        if no_face(at, axis) || gaps[place].open <= 0.0 {
+        if no_face(at, axis) || is_shut(gaps[place]) {
             continue;
         }
-        var low = at;
-        low[axis] = select(at[axis], smoke.stored[axis], at[axis] == 0u) - 1u;
         speeds[place] -=
-            0.5 * ease(at, axis) * (pressure[place_of(at)] - pressure[place_of(low)]);
+            0.5 * ease(at, axis) * (pressure[place_of(at)] - pressure[place_of(below(at, axis))]);
     }
 }
 
@@ -450,9 +473,66 @@ fn add_held(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 }
 
+// The low cell beside a face, for the pressure. What is past the high end is always 0, and past the
+// low end is the same.
+fn below(at: UVec, axis: u32) -> UVec {
+    var low = at;
+    low[axis] = select(at[axis], smoke.stored[axis], at[axis] == 0u) - 1u;
+    return low;
+}
+
+// The pressure pushes whatever closes a part of a face.
+@compute @workgroup_size(GX, GY, GZ)
+fn press_solids(@builtin(global_invocation_id) id: vec3<u32>) {
+    let at = own_part(id);
+    for (var axis = 0u; axis < DIM; axis++) {
+        let gap = gaps[place_of(at) * DIM + axis];
+        if no_face(at, axis) || gap.open >= 0x80000000u || (gap.open & 0xffffu) == 0xffffu {
+            continue;
+        }
+        var here = Vec(at) + 0.5;
+        here[axis] -= 0.5;
+        var force: Vec;
+        force[axis] = (1.0 - open_part(gap)) * smoke.time.x
+            * (pressure[place_of(below(at, axis))] - pressure[place_of(at)]);
+        add_force(body_of(gap.open), here, force);
+    }
+}
+
+// Work out from everything solid how open the faces are.
+@compute @workgroup_size(GX, GY, GZ)
+fn place_shapes(@builtin(global_invocation_id) id: vec3<u32>) {
+    let at = own_part(id);
+    for (var axis = 0u; axis < DIM; axis++) {
+        if no_face(at, axis) {
+            continue;
+        }
+        let place = place_of(at) * DIM + axis;
+        let low = at[axis] == 0u && side_kind(2u * axis) == WALL;
+        let high = at[axis] == smoke.cells[axis] && side_kind(2u * axis + 1u) == WALL;
+        if low || high {
+            gaps[place] = Gap(0x80000000u, 0.0);
+            continue;
+        }
+        var here = Vec(at) + 0.5;
+        here[axis] -= 0.5;
+        var distance = distance_of(still[place]);
+        var body = body_of(still[place]);
+        for (var i = 0u; i < arrayLength(&shapes); i++) {
+            let away = away_from(shapes[i], here);
+            if away < distance {
+                distance = away;
+                body = u32(shapes[i].half.w);
+            }
+        }
+        let open = pack2x16unorm(vec2(distance + 0.5, 0.0));
+        gaps[place] = Gap(open | (body << 16u), motion_at(body, here)[axis] / smoke.time.x);
+    }
+}
+
 // What a side of the box or something solid does not let through.
 fn way_through(at: UVec, axis: u32) -> f32 {
-    return gaps[place_of(at) * DIM + axis].open;
+    return open_part(gaps[place_of(at) * DIM + axis]);
 }
 
 // What is in the air when it leaves a cell, a little nearer to the next one if everything
@@ -601,8 +681,9 @@ fn look(@builtin(global_invocation_id) id: vec3<u32>) {
         let high = speeds[place_of(face_along(at, axis, 1)) * DIM + axis];
         result[place + axis] = 0.5 * (low + high);
     }
-    // From the change of speed in a step to a pressure for a density of 1.
-    result[place + DIM] = pressure[place_of(at)] * smoke.time.w / smoke.time.y;
+    // From the change of speed in a step to a pressure.
+    result[place + DIM] =
+        pressure[place_of(at)] * smoke.time.w / (smoke.time.y * smoke.fire.w);
 }
 
 @compute @workgroup_size(GX, GY, GZ)
