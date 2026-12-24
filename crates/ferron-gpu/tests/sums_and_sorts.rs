@@ -1,7 +1,7 @@
 //! Prefix sums and sorts against the same thing done on the CPU.
 
 use ferron_core::Rng;
-use ferron_gpu::{CountingSort, GpuContext, PrefixSum, read_buffer};
+use ferron_gpu::{CountingSort, GpuContext, PrefixSum, RadixSort, read_buffer};
 
 fn lavapipe() -> GpuContext {
     GpuContext::new_headless(true).expect("lavapipe is installed")
@@ -81,6 +81,49 @@ fn sorts_match_the_cpu() {
             let got: Vec<u32> =
                 read_buffer(&gpu, sort.order(), order.len()).expect("read the order");
             assert!(got == order, "order of {len} below {bound}");
+        }
+    }
+}
+
+#[test]
+fn large_keys_sort_like_on_the_cpu() {
+    let gpu = lavapipe();
+    let mut rng = Rng::new(3, 0);
+    for (len, bits) in [
+        (1_u32, 1),
+        (4095, 8),
+        (4097, 9),
+        (10_000, 40),
+        (100_000, 63),
+        (100_000, 64),
+    ] {
+        let mut sort = RadixSort::new(&gpu, 7, bits);
+        sort.resize(&gpu, len);
+        let mut keys: Vec<u64> = (0..len)
+            .map(|_| (u64::from(rng.next_u32()) << 32 | u64::from(rng.next_u32())) >> (64 - bits))
+            .collect();
+        // Some keys are the same.
+        for i in (1..keys.len()).step_by(3) {
+            keys[i] = keys[i / 2];
+        }
+        let mut order: Vec<u32> = (0..len).collect();
+        order.sort_by_key(|i| keys[*i as usize]);
+        let sorted: Vec<u64> = order.iter().map(|i| keys[*i as usize]).collect();
+        gpu.queue
+            .write_buffer(sort.keys(), 0, bytemuck::cast_slice(&keys));
+        for _ in 0..2 {
+            let mut encoder = gpu.device.create_command_encoder(&Default::default());
+            sort.encode(&mut encoder.begin_compute_pass(&Default::default()));
+            gpu.queue.submit(Some(encoder.finish()));
+            let got: Vec<u32> =
+                read_buffer(&gpu, sort.order(), order.len()).expect("read the order");
+            assert!(got == order, "order of {len} by {bits} bits");
+            let got: Vec<u32> =
+                read_buffer(&gpu, sort.sorted_keys(), 2 * order.len()).expect("read the keys");
+            assert!(
+                got == bytemuck::cast_slice::<u64, u32>(&sorted),
+                "keys of {len} by {bits} bits"
+            );
         }
     }
 }

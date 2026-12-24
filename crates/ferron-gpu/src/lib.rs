@@ -7,6 +7,7 @@
 mod context;
 mod error;
 mod prefix_sum;
+mod radix_sort;
 mod readback;
 mod shader;
 mod sort;
@@ -17,6 +18,7 @@ pub use wgpu;
 pub use context::{GpuContext, block_on};
 pub use error::GpuError;
 pub use prefix_sum::PrefixSum;
+pub use radix_sort::RadixSort;
 pub use readback::{read_buffer, read_mapped, read_rgba8_texture};
 pub use shader::{RANDOM, prelude};
 pub use sort::CountingSort;
