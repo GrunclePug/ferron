@@ -1044,16 +1044,22 @@ mod tests {
         }
         println!("{waited} frames until the first clear picture");
         assert!(window.shows_something());
+        // The small film from before may have had time for some.
+        let passes = window.draw().tracer.passes();
         for _ in 0..30 {
             window.change();
             let bench = window.draw();
             assert!(bench.clear_shown, "it stays while things move");
-            assert_eq!(bench.tracer.passes(), 0, "the film waits");
+            assert_eq!(bench.tracer.passes(), passes, "the film waits");
         }
         assert!(window.shows_something());
         // At rest, the clear pictures come to an end, and the film goes on under them.
         let mut frames = 0;
-        while window.draw().tracer.passes() < 2 {
+        loop {
+            let bench = window.draw();
+            if !bench.small && bench.tracer.passes() >= 2 {
+                break;
+            }
             frames += 1;
             assert!(frames < 5000, "the film never goes on");
         }
