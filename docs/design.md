@@ -422,6 +422,8 @@ Flow maps, which follow the air over many steps, keep swirls longer still, by th
 
 **Pictures.** Smoke takes light away, scatters it and gives it off, in steps of half a cell along each ray that count exactly for what is even in them [98]. Light that is scattered many times is guessed by a cheap series [97]. Flames have the colour and brightness of soot at their temperature. In flat flows, streaks smeared along the flow show where it goes [99], and in 3D the places that turn more than they shear show the eddies [100].
 
+That is the quick way. `smoke-3d` and `campfire` start with light that is really followed, by `ferron-photons` through `ferron_coupling::Soot`, and made clear by `ferron-denoise`. White smoke scatters light many times before it leaves, in the light of a low sun and the sky, and it shows up in the ball of polished copper. The flames of the campfire are the only lamp in its clearing but for a bit of sky. The camera is set for what they light up, so the flames are far too bright in the picture, as in a photograph at night. Only the picture differs between the two ways, and the air moves the same. The quick way stays for swirls and for slow graphics cards. The vortex rings and the warm air in 3D have only that: with followed light, the two dyes of the rings became one white shape, and the warm air a white box that hid its plumes.
+
 Results. `cargo test -p ferron-fluids -- --nocapture` and `make air-bench` print them, and the [benchmarks](benchmarks.md#airflow) have full tables:
 
 | Test | Compared with | Off by |
@@ -723,6 +725,8 @@ What else we considered:
 
 **In the studio**, light takes about 8 ms of a frame and the network 12, on any card: both sizes follow from how long the last pictures took. While things move, light is followed for a part of the pixels, and the network makes up for the rest. At rest, after 16 pictures at full size nothing more is gained. From then on, the film goes on under the clear picture and slowly takes over, at half after 512 passes, because it is the one that ends up exactly right. The network gets ready on a thread of its own while the film shows something.
 
+Tabs with a simulation share one helper for this, `studio/follow.rs`. A tab hands it a scene, the buffers that light goes through, where the camera is, and whether something has moved. There, light gets 3.5 ms and the network 5.5 while things move, so that about half of a frame is left for the simulation at 60 pictures per second. Smoke and flames are soft, so the smaller pictures hardly show.
+
 Results. `make test` checks all but the last on lavapipe:
 
 | Test | Result |
@@ -892,7 +896,7 @@ Each stage is finished, tested, benchmarked and usable in the studio before the 
 7. **Light.** Photons and the solar system in 3D.
 8. **Fields.** Heat, sound, water waves, electromagnetism.
 9. **Coupling.** A boat that floats, wind on cloth, hot gas that glows. Momentum and energy are checked across each join, as well as inside each side.
-10. **Ray reconstruction.** Clean pictures from a few paths of light for each pixel. Done for light in 3D and the campfire. Next, liquids, smoke and matter get views that follow light, too.
+10. **Ray reconstruction.** Clean pictures from a few paths of light for each pixel. Done for light in 3D, smoke and fire. Next, liquids and matter get views that follow light, too.
 
 ### Foundation
 

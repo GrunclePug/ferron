@@ -118,7 +118,7 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * **High-FPS stochastic strided spectral splatting**: Accumulates strictly non-negative fixed-point CIE 1931 XYZ with unbiased strided arc-length splatting, smooth temporal EMA for animated orbits, and automatic idle convergence.
 * **Independent verification**: Tests GPU black hole outputs against a CPU `f64` Boyer-Lindquist DOPRI5 oracle, alongside unit tests for NASA radii/Kepler's Third Law/eclipse geometry, Fresnel/prism refraction, Planck/Rayleigh physics, GRIN lensing, and headless `lavapipe` determinism.
 * **Light in 3D with real glass**: Bright patterns behind lenses, gems and waves, spectra, rainbows and beams in haze gather while you watch and come closer to the right picture the longer you wait. The bright patterns and beams have [much less noise](docs/benchmarks.md#light-in-3d) after the same time than with plain path tracing, which gives the same light in every test.
-* **Ray reconstruction**: Light in 3D and the campfire stay clear while things move. A neural network cleans each picture with the help of those before, and enlarges it. An RTX 4080 makes a picture of 1920x1080 clear in 11 ms, and one path of light for each pixel then comes [closer to the right picture](docs/benchmarks.md#ray-reconstruction) than 32 without it. At rest, the exact picture slowly takes over.
+* **Ray reconstruction**: Light in 3D, smoke and campfires stay clear while things move. A neural network cleans each picture with the help of those before, and enlarges it. An RTX 4080 makes a picture of 1920x1080 clear in 11 ms, and one path of light for each pixel then comes [closer to the right picture](docs/benchmarks.md#ray-reconstruction) than 32 without it. At rest, the exact picture slowly takes over.
 * **A sandbox of light in 3D**: Take things, move, turn, raise and scale them, add new ones, and change their glass, metal, haze or lamp, next to [formulas and what the scene shows](docs/design.md#light-in-3d-ferron-photons).
 * **The solar system in 3D on real dates**: Fly from the whole system down to the ground at true scale, with phases, eclipses, ring shadows, the red Moon and the Earth's air. The Moon's shadow falls [within 7 km of where NASA has it](docs/design.md#the-solar-system-in-3d-ferron-space) while the Sun is high, and up to 12 km near sunrise and sunset.
 * **Eclipses from 1900 to 2099**: Go to the next or last one, or to any date, and see it from space or from any place on the ground. The greatest moments of all 44 from 2021 to 2030 are within 8 seconds of NASA's predictions.
@@ -132,7 +132,7 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * **Orbits to the limit of `f64`**: Planets, stars and the three-body problem. A century of the solar system takes 0.44 s, and Mercury ends 10 km from where NASA has it, and Earth 30 km ([comparison](docs/benchmarks.md#gravity)). With relativity on, Mercury's orbit turns by the famous 43 arcseconds a century.
 * **Gravity between a million stars**: Galaxies that grow spiral arms, collide and merge, and a universe that turns into a web. A step with a million stars takes 7 ms on an RTX 4080, and the force on half of them is off by less than 0.06% ([benchmarks](docs/benchmarks.md#many-bodies)). Every star pulls on every other, and what one pulls on another, the other pulls back.
 * **Airflow in 2D and 3D**: A wind tunnel with a cylinder, a car, a wing or walls that you draw, eddies behind wing tips, and dust and streaks that show where the air goes. Drag, lift and the rate at which eddies leave a cylinder [match published values](docs/design.md#fluids-ferron-fluids) to about 1%, and an RTX 4080 moves 4,600 million cells a second in 3D ([benchmarks](docs/benchmarks.md#airflow)).
-* **Smoke, fire and warm air in 2D and 3D**: Smoke that you can stir and push a ball through, a campfire that lights the logs and the floor, rings that leap through each other, and warm air that turns over. Hot air takes up more room, none of the smoke gets lost, and swirls last [much longer](docs/benchmarks.md#smoke-and-fire) than with the usual method.
+* **Smoke, fire and warm air in 2D and 3D**: Smoke in the sun that you can stir and push a ball through, a campfire that lights up a clearing at night, rings that leap through each other, and warm air that turns over. Hot air takes up more room, none of the smoke gets lost, and swirls last [much longer](docs/benchmarks.md#smoke-and-fire) than with the usual method.
 * **Liquids in 2D and 3D**: Dams, drops, waves, honey, oil on water, fountains and droplets that you can push, pull and pour into. Pressure, waves, drag and wobbling drops are checked [against formulas and an experiment](docs/design.md#fluids-ferron-fluids), with a list of what isn't right yet. A step with 95,000 particles takes 2 ms in 3D on an RTX 4080 ([benchmarks](docs/benchmarks.md#liquids)).
 * **Light, radio waves and sound as waves**: Lenses, slits, photonic crystals, antennas, radar, and rooms with echoes, in 2D and 3D. The numbers on screen stand next to [their formulas](docs/design.md#fields-ferron-fields), and a step for light with 17 million cells in 3D takes 2.4 ms on an RTX 4080 ([benchmarks](docs/benchmarks.md#fields)).
 * **Things that push each other, in 2D and 3D**: A barge with a load, a buggy that drives over dunes, cards that flutter through the air and a flag in the wind, all of which you can pull at. However light a thing is for what is around it, both sides move together, and [no momentum gets lost](docs/design.md#coupling-ferron-coupling) between them.
@@ -194,6 +194,7 @@ ferron gravity view --scene passing-star --seed 3
 ferron air view
 ferron air view --scene wing-tips --cells 256
 ferron air view --scene campfire
+ferron air view --scene smoke-3d --quick
 ferron liquids view
 ferron liquids view --scene dam-3d --count 100000
 ferron liquids view --scene drop-3d --viscosity 5
@@ -435,7 +436,7 @@ Scenes with many stars run on the GPU. The panel has their number, how exact the
 
 ### Configuration (Air, smoke and fire)
 
-`ferron air view` also takes `--headless`, `--frames` and `--input` from the first table. The other flags are for the scene it opens with. What is in the wind, the Reynolds number, the heat and what to show are in the controls panel.
+`ferron air view` also takes `--headless`, `--frames` and `--input` from the first table. The other flags are for the scene it opens with. What is in the wind, the Reynolds number, the heat and what to show are in the controls panel. For `smoke-3d` and `campfire` it also has the choice between followed light and the quick way.
 
 | Flag | Default | Description |
 | --- | --- | --- |
@@ -443,6 +444,8 @@ Scenes with many stars run on the GPU. The panel has their number, how exact the
 | `--cells` | see below | Cells along the longest side of the box, from `32` to the most for the scene, in steps of 16. More of them show finer eddies and take longer. If a picture takes too long, time slows down |
 | `--seed` | `1` | Chooses what is random at the start |
 | `--speed` | see below | Simulated time in a second: seconds for smoke and fire, and for the others the time in which the air gets as far as the thing in it is long |
+| `--quick` | off | Draws `smoke-3d` and `campfire` the quick way, without following light through them |
+| `--raw` | off | Shows followed light without ray reconstruction |
 
 | Scene | What it shows | Cells | Most | Speed |
 | --- | --- | --- | --- | --- |
