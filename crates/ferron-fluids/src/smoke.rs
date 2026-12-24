@@ -103,8 +103,10 @@ pub struct SmokeSettings<D: Dim> {
     pub sources: Vec<Source<D>>,
     pub fire: Option<Fire>,
     /// How fast hot air glows its heat away: the heat that air twice as hot as usual loses in a
-    /// unit of time is 15 times this.
+    /// unit of time is 15 times this, and it goes with the fourth power of the temperature.
     pub glow: f32,
+    /// How much faster it does for each unit of smoke.
+    pub smoke_glow: f32,
     /// The part of the smoke that is gone after a unit of time, for small values.
     pub fading: f32,
     /// Hot air is thin: the same pressure moves it more, and it needs more room while it gets
@@ -202,6 +204,7 @@ impl<D: Dim> SmokeSettings<D> {
             sources: Vec::new(),
             fire: None,
             glow: 0.0,
+            smoke_glow: 0.0,
             fading: 0.0,
             thin: false,
             transport: Transport::Halves,
@@ -251,6 +254,7 @@ impl<D: Dim> SmokeSettings<D> {
             ("the spread of fuel", self.spread[2]),
             ("smoke_weight", self.smoke_weight),
             ("glow", self.glow),
+            ("smoke_glow", self.smoke_glow),
             ("fading", self.fading),
         ] {
             if !(value.is_finite() && value >= 0.0) {
@@ -378,7 +382,7 @@ impl<D: Dim> SmokeSettings<D> {
             spread: [smoke, heat, fuel, fuel],
             fire: [fire.ignition, fire.speed, fire.air, 1.0 / self.density],
             burnt: [fire.heat, fire.smoke, self.glow, self.fading],
-            rest: [libm::expf(-self.drag * step), 0.0, 0.0, 0.0],
+            rest: [libm::expf(-self.drag * step), self.smoke_glow, 0.0, 0.0],
             sources,
         }
     }

@@ -23,7 +23,8 @@ struct Settings {
     fire: vec4<f32>,
     // Heat and smoke from burning, how fast heat and smoke are lost.
     burnt: vec4<f32>,
-    // The part of the speed that drag leaves after a step.
+    // The part of the speed that drag leaves after a step, and how much faster heat is lost for
+    // each unit of smoke.
     rest: vec4<f32>,
     sources: array<Source, 8>,
 }
@@ -719,9 +720,14 @@ fn change_stuff(@builtin(global_invocation_id) id: vec3<u32>) {
         own += burns * vec4(smoke.burnt.y, smoke.burnt.x, -1.0, 1.0 + smoke.fire.z);
     }
     // Hot smoke glows, and that takes heat away: as much as the fourth power of the temperature.
-    let warm = 1.0 + max(own.y, 0.0);
-    let lost = smoke.burnt.z * smoke.time.y * (warm * warm * warm * warm - 1.0);
-    own.y = select(own.y, max(own.y - lost, 0.0), own.y > 0.0);
+    // With nothing coming back this is the exact temperature after any time, and what comes back
+    // from the usual air is as much as air loses that is as warm as that.
+    let glow = 3.0 * smoke.time.y * (smoke.burnt.z + smoke.rest.y * max(own.x, 0.0));
+    if glow > 0.0 && own.y > 0.0 {
+        let warm = 1.0 + own.y;
+        let left = warm / pow(1.0 + glow * warm * warm * warm, 1.0 / 3.0);
+        own.y = max(left - 1.0 / pow(1.0 + glow, 1.0 / 3.0), 0.0);
+    }
     own.x *= exp(-smoke.burnt.w * smoke.time.y);
     stuff[cell] = own;
     growth[cell] = (own.y - before) / (1.0 + max(own.y, -0.9));

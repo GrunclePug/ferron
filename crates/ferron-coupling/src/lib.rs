@@ -16,6 +16,8 @@ pub mod dim3;
 
 #[cfg(feature = "cloth")]
 mod sails;
+#[cfg(feature = "light")]
+mod soot;
 #[cfg(any(
     all(
         any(feature = "dim2", feature = "dim3"),
@@ -27,3 +29,5 @@ mod steps;
 
 #[cfg(feature = "cloth")]
 pub use sails::{SailError, Sails, sail_limits};
+#[cfg(feature = "light")]
+pub use soot::Soot;

@@ -109,6 +109,7 @@ fn even_gas_dims_and_glows_by_its_thickness() {
             thickness: 0.7,
             white: 0.0,
             brightness: 2.0,
+            by_mass: false,
         };
         let depth = f64::from(smoke * gas.thickness);
         let cold = cells(&gpu, count, |_| [smoke, 0.0]);
@@ -161,6 +162,38 @@ fn even_gas_dims_and_glows_by_its_thickness() {
     }
 }
 
+/// Smoke that is counted for each kilogram of air is thinner where the air is hot.
+#[test]
+fn smoke_can_be_counted_by_the_mass_of_the_air() {
+    let gpu = gpu();
+    let count = [6, 5, 8];
+    let heat = |at: Vec3| 4.0 * (1.0 - at.length_squared() / 3.0);
+    let [by_room, by_mass] = [false, true].map(|by_mass| {
+        let gas = Gas {
+            cells: count,
+            thickness: 1.5,
+            white: 0.4,
+            brightness: 2.0,
+            by_mass,
+        };
+        let scene = Scene {
+            things: vec![block(gas)],
+            sky: Sky::Even(0.3),
+            ..Default::default()
+        };
+        let fill = |at: Vec3| {
+            let hot = 1.0 + heat(at);
+            [0.8 * if by_mass { hot } else { 1.0 }, heat(at)]
+        };
+        let cells = cells(&gpu, count, fill);
+        mean(&film(&gpu, &scene, along(), Some(&cells), [8, 2, 0], PLAIN))
+    });
+    println!("{by_room:?} by room, {by_mass:?} by mass");
+    for i in 0..3 {
+        assert!((by_mass[i] / by_room[i] - 1.0).abs() < 1e-5);
+    }
+}
+
 /// Thick gas looks like a black body of its temperature: as bright as Planck says, and of the same
 /// colour.
 #[test]
@@ -172,6 +205,7 @@ fn thick_gas_is_a_black_body() {
         thickness: 60.0,
         white: 0.0,
         brightness: 1.0,
+        by_mass: false,
     };
     let scene = Scene {
         things: vec![block(gas)],
@@ -227,6 +261,7 @@ fn hearth() -> (Scene, Eye) {
                     thickness: 6.0,
                     white: 0.6,
                     brightness: 6.0,
+                    by_mass: false,
                 }),
                 Vec3::new(0.1, 0.85, 0.0),
             ),
@@ -285,6 +320,7 @@ fn even_smoke_is_a_cloud() {
         thickness: 4.0,
         white: 1.0,
         brightness: 0.0,
+        by_mass: false,
     });
     let cloud = Matter::Cloud(Haze {
         scatter: 2.0,

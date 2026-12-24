@@ -933,6 +933,7 @@ dependencies = [
  "ferron-grid",
  "ferron-materials",
  "ferron-particles",
+ "ferron-photons",
  "libm",
  "thiserror 2.0.21",
  "wgpu",

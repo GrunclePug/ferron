@@ -1453,6 +1453,7 @@ fn prepare_thing(thing: &super::scene::Thing, shapes: &mut Vec<[f32; 4]>) -> Pre
             row.matter = 4;
             row.scatter = gas.thickness * gas.white;
             row.cells = gas.cells;
+            row.roughness = f32::from(u8::from(gas.by_mass));
             let half = thing.shape.half_block().unwrap_or(Vec3::ONE);
             row.size = half.extend(0.0).to_array();
         }
