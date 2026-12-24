@@ -7,7 +7,7 @@
 
 use bytemuck::{Pod, Zeroable};
 use ferron_core::Dim;
-use ferron_gpu::{GpuContext, read_buffer};
+use ferron_gpu::{GpuContext, read_buffer, write_out_loops};
 
 use crate::error::{check, check_not_negative, check_positive};
 use crate::lattice::{Stage, compute_pass, filled, sizes, uniform_buffer};
@@ -407,7 +407,7 @@ impl<D: Dim> Heat<D> {
         ]
         .concat();
         let totals = [&source, include_str!("shaders/totals.wgsl")].concat();
-        let pipeline = gpu.compute_pipeline(&source, "stage");
+        let pipeline = gpu.compute_pipeline(&write_out_loops(&source), "stage");
         // Only the settings that all stages share matter here, so any of them will do.
         let shared = uniform_buffer(gpu, "stage", &raw[..size_of::<RawStage>()]);
         let rows_buffer = gpu.storage_buffer("rows", rows * 4);

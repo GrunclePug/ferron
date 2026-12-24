@@ -1,7 +1,7 @@
 //! Follows light through a scene on the GPU.
 
 use bytemuck::{Pod, Zeroable};
-use ferron_gpu::{CountingSort, GpuContext, GpuError, RANDOM};
+use ferron_gpu::{CountingSort, GpuContext, GpuError, RANDOM, write_out_loops};
 use ferron_view::agx::AgxPresentPass;
 use glam::{DVec3, Vec3};
 
@@ -397,7 +397,7 @@ impl Kernels {
         let eyes = [&joined, include_str!("../shaders/volume_eye.wgsl")].concat();
         let reference = [&shared, include_str!("../shaders/volume_reference.wgsl")].concat();
         let kernel = |source: &str, entry: &str, bound: &[(u32, &wgpu::Buffer)]| {
-            let pipeline = gpu.compute_pipeline(source, entry);
+            let pipeline = gpu.compute_pipeline(&write_out_loops(source), entry);
             let group = gpu.bind_group(&pipeline, bound);
             Kernel { pipeline, group }
         };
