@@ -1,0 +1,84 @@
+frames: 7
+size: 640x400
+mode: A Wind Tunnel to Draw In [wind-tunnel]
+show_ui: true
+show_inspector: true
+air: Choices { seed: 1, cells: 96, speed: 12.0, reynolds: 20000.0, rayleigh: 10000000.0, obstacle: Car, angle: 0.0, strength: 1.0, look: Speed, streaks: false, dust: true, pointer: Draw }
+strokes: 2
+Time: 1.2
+Reynolds number: 20000
+Cells: 96 x 40
+Steps: 128
+camera: Flat { centre: Vec2(7.7328, 2.7736), height: 9.12 }
+paused: false
+egui: shapes=109 textures_set=7
+frames: 18
+size: 640x400
+mode: A Wind Tunnel to Draw In [wind-tunnel]
+show_ui: true
+show_inspector: true
+air: Choices { seed: 1, cells: 96, speed: 12.0, reynolds: 20000.0, rayleigh: 10000000.0, obstacle: Square, angle: 0.0, strength: 1.0, look: Speed, streaks: false, dust: true, pointer: Draw }
+strokes: 2
+Time: 3.4
+Reynolds number: 20000
+Cells: 96 x 40
+Steps: 362
+camera: Flat { centre: Vec2(7.7328, 2.7736), height: 9.12 }
+paused: false
+egui: shapes=109 textures_set=16
+frames: 20
+size: 640x400
+mode: A Wind Tunnel to Draw In [wind-tunnel]
+show_ui: true
+show_inspector: true
+air: Choices { seed: 1, cells: 96, speed: 12.0, reynolds: 20000.0, rayleigh: 10000000.0, obstacle: Square, angle: 0.0, strength: 1.0, look: Speed, streaks: false, dust: true, pointer: Draw }
+strokes: 2
+Time: 0.2
+Reynolds number: 20000
+Cells: 96 x 40
+Steps: 21
+camera: Flat { centre: Vec2(7.7328, 2.7736), height: 9.12 }
+paused: false
+egui: shapes=101 textures_set=16
+frames: 26
+size: 640x400
+mode: A Wind Tunnel to Draw In [wind-tunnel]
+show_ui: true
+show_inspector: true
+air: Choices { seed: 1, cells: 96, speed: 12.0, reynolds: 20000.0, rayleigh: 10000000.0, obstacle: Square, angle: 0.0, strength: 1.0, look: Speed, streaks: false, dust: true, pointer: Draw }
+strokes: 0
+Time: 1.4
+Reynolds number: 20000
+Cells: 96 x 40
+Steps: 149
+camera: Flat { centre: Vec2(7.7328, 2.7736), height: 9.12 }
+paused: false
+egui: shapes=107 textures_set=17
+frames: 30
+size: 640x400
+mode: A Wind Tunnel to Draw In [wind-tunnel]
+show_ui: true
+show_inspector: true
+air: Choices { seed: 1, cells: 96, speed: 12.0, reynolds: 20000.0, rayleigh: 10000000.0, obstacle: Square, angle: 0.0, strength: 1.0, look: Speed, streaks: false, dust: true, pointer: Draw }
+strokes: 0
+Time: 1.4
+Reynolds number: 20000
+Cells: 96 x 40
+Steps: 149
+camera: Flat { centre: Vec2(7.7328, 2.7736), height: 9.12 }
+paused: true
+egui: shapes=107 textures_set=19
+frames: 34
+size: 640x400
+mode: A Wind Tunnel to Draw In [wind-tunnel]
+show_ui: true
+show_inspector: true
+air: Choices { seed: 1, cells: 96, speed: 12.0, reynolds: 20000.0, rayleigh: 10000000.0, obstacle: Car, angle: 0.0, strength: 1.0, look: Speed, streaks: false, dust: true, pointer: Draw }
+strokes: 0
+Time: 0.6
+Reynolds number: 20000
+Cells: 96 x 40
+Steps: 64
+camera: Flat { centre: Vec2(7.7328, 2.7736), height: 9.12 }
+paused: false
+egui: shapes=107 textures_set=19

@@ -676,6 +676,18 @@ fn move_simply(@builtin(global_invocation_id) id: vec3<u32>) {
     moved[cell_of(at)] = sum;
 }
 
+// Whether nothing gets into a cell or out of it, because it is inside something solid.
+fn is_closed(at: UVec) -> bool {
+    for (var axis = 0u; axis < DIM; axis++) {
+        for (var end = 0; end < 2; end++) {
+            if way_through(face_along(at, axis, end), axis) > 0.0 {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 // Sources, fire, and what is lost.
 @compute @workgroup_size(GX, GY, GZ)
 fn change_stuff(@builtin(global_invocation_id) id: vec3<u32>) {
@@ -684,6 +696,10 @@ fn change_stuff(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
     let cell = cell_of(at);
+    if is_closed(at) {
+        growth[cell] = 0.0;
+        return;
+    }
     var own = stuff[cell];
     let before = own.y;
     var added = vec4(0.0);

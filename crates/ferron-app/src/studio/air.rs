@@ -448,17 +448,14 @@ impl Simulation for Flows {
         (preset.controls)(&mut self.world.now, ui);
         section_label(ui, "VIEW");
         let now = &mut self.world.now;
-        labeled_slider(
-            ui,
-            "Speed",
-            &mut now.speed,
-            preset.start.speed * 0.05..=preset.start.speed * 4.0,
-            true,
-        );
+        // `--speed` may ask for more.
+        let slowest = now.speed.min(preset.start.speed * 0.05);
+        let fastest = now.speed.max(preset.start.speed * 4.0);
+        labeled_slider(ui, "Speed", &mut now.speed, slowest..=fastest, true);
         ui.horizontal(|ui| {
             for (name, share) in [("Coarse", 2), ("Medium", 3), ("Fine", 4), ("Finest", 6)] {
                 // Medium is for a fast graphics card from a few years ago.
-                let cells = preset.start.cells * share / 3 / 32 * 32;
+                let cells = preset.start.cells * share / 3 / 16 * 16;
                 if cells <= preset.most_cells && chip(ui, name, now.cells == cells) {
                     now.cells = cells;
                 }

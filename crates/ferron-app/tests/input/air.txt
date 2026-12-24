@@ -1,0 +1,25 @@
+# Draw a wall that stands on the car.
+4 cursor 150 130
+5 press right
+6 cursor 150 200
+7 release right
+7 dump
+
+# Something else in the wind. What is drawn stays when the air starts over.
+12 cursor 456 275
+13 press left
+14 release left
+18 dump
+19 key KeyC
+20 dump
+
+# Take the wall away again.
+22 cursor 484 230
+23 press left
+24 release left
+26 dump
+
+# Nothing moves in a pause.
+27 key Space
+30 dump
+31 key KeyR
