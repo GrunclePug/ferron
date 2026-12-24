@@ -30,6 +30,8 @@ pub enum FlowLook {
     Heat { cold: f32, hot: f32 },
     /// Heat, from black to white.
     Embers { cold: f32, hot: f32 },
+    /// Smoke and fuel as two dyes in linear sRGB colours. An amount of 1 hides the ground.
+    Dye { colours: [[f32; 3]; 2] },
     /// Smoke and fuel in linear sRGB colours of their own, with the light that gets to them. A
     /// smoke of 1 lets 1/e of the light through after a length of `1 / thickness`. It glows by its
     /// heat, `flame` times as bright as something black does; 0 for none.
@@ -252,7 +254,11 @@ impl FlowRenderer {
             FlowLook::Heat { cold, hot } => (3, 2, [cold, hot]),
             FlowLook::Embers { cold, hot } => (3, 3, [cold, hot]),
             FlowLook::Smoke { .. } => (4, 4, [0.0, 1.0]),
+            FlowLook::Dye { .. } => (5, 0, [0.0, 1.0]),
         };
+        if let FlowLook::Dye { colours } = style.look {
+            uniform.colours = colours.map(four);
+        }
         if let FlowLook::Smoke {
             colours,
             thickness,
@@ -652,6 +658,21 @@ pub(crate) mod tests {
         }
         let [r, g, b, _] = at(&pixels, 7.0, 4.0);
         assert!(g > 100 && r == 0 && b == 0);
+    }
+
+    #[test]
+    fn dyes_mix() {
+        let look = FlowLook::Dye {
+            colours: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+        };
+        let pixels = draw(&style(look), |p| {
+            let part = f32::from(u8::from(p.x > 4.0));
+            ([0.0; 3], [1.0 - 0.5 * part, 9.0, 0.5 * part, 0.0], 1.0)
+        });
+        assert_eq!(at(&pixels, 2.0, 4.0), [255, 0, 0, 255]);
+        // Half of the light is 187.5 of 255 on a screen.
+        let [r, g, b, _] = at(&pixels, 6.0, 4.0);
+        assert!(r.abs_diff(188) <= 1 && g.abs_diff(188) <= 1 && b == 0);
     }
 
     #[test]

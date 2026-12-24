@@ -6,7 +6,7 @@ struct Flow {
     half: vec2<f32>,
     cells: vec2<u32>,
     cell_size: f32,
-    // 0: speed, 1: swirls, 2: pressure, 3: heat, 4: smoke.
+    // 0: speed, 1: swirls, 2: pressure, 3: heat, 4: smoke, 5: dye.
     look: u32,
     // The numbers at both ends of the map.
     range: vec2<f32>,
@@ -252,6 +252,12 @@ fn fill_map(in: Corner) -> @location(0) vec4<f32> {
     }
     let value = smooth_read(shown, seen.cell);
     var colour = colour_of(select(value.x, value.y, flow.look == 3u));
+    if flow.look == 5u {
+        // Both dyes let the ground through where there is less of them.
+        let dyes = clamp(value.xz, vec2(0.0), vec2(1.0));
+        colour = flow.background.rgb * max(1.0 - dyes.x - dyes.y, 0.0)
+            + flow.colours[0].rgb * dyes.x + flow.colours[1].rgb * dyes.y;
+    }
     if flow.streaks > 0.0 {
         let grey = streak(seen.cell * flow.cell_size);
         colour *= mix(1.0, 0.45 + 0.95 * grey, flow.streaks);

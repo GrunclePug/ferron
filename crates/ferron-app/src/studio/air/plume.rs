@@ -49,6 +49,9 @@ const LAYER: f32 = 0.4446 / (3.0 * TAU / 2.0);
 /// The rings: radius, thickness, distance and how much air turns around them.
 const RING: [f32; 4] = [0.27, 0.05, 0.3, 1.0];
 
+/// How high a fire is, in 2D and in 3D.
+const BURNER: [f32; 2] = [0.42, 0.14];
+
 /// Smoke, fire or warm air.
 pub struct Drift<D: Dim> {
     plan: Plan,
@@ -97,7 +100,7 @@ fn settings<D: Dim>(plan: Plan, now: &Choices, touch: Option<Touch>) -> SmokeSet
         Plan::Waves => 0.9,
         Plan::Convection => 0.9,
         Plan::Plume => 2.4,
-        Plan::Fire => 4.0,
+        Plan::Fire => 6.0,
         Plan::Rings => 3.6,
     };
     // As far as smoke can go in four rounds.
@@ -142,33 +145,37 @@ fn settings<D: Dim>(plan: Plan, now: &Choices, touch: Option<Touch>) -> SmokeSet
                 centre: bottom(0.14),
                 radius: 0.2,
                 smoke: 5.0,
-                heat: 0.9 * now.strength,
+                heat: if D::AXES == 2 { 0.3 } else { 0.9 } * now.strength,
                 fuel: 0.0,
                 push: up(0.0),
             }];
         }
         Plan::Fire => {
+            // On the floor a flat fire gets its air from one side at a time and lies down. In 2D it
+            // hangs in a basket, with air from below, and large eddies would never break up.
+            settings.drag = [0.8, 0.0][D::AXES - 2];
+            let floor = if D::AXES == 2 { Border::Open } else { slip };
             settings.sides =
-                D::per_axis(|axis| [if axis == 1 { slip } else { Border::Open }, Border::Open]);
+                D::per_axis(|axis| [if axis == 1 { floor } else { Border::Open }, Border::Open]);
             settings.gravity = up(-9.81);
             settings.viscosity = 1.5e-5;
             settings.spread = [2e-5; 3];
             settings.thin = true;
             settings.fire = Some(Fire {
                 ignition: 0.4,
-                speed: 9.0,
+                speed: 8.0,
                 air: 5.0,
-                heat: 6.5,
-                smoke: 0.9,
+                heat: 30.0,
+                smoke: 1.6,
             });
-            settings.glow = 0.01;
+            settings.glow = 0.002;
             settings.fading = 0.25;
             settings.sources = vec![Source {
-                centre: bottom(0.14),
-                radius: 0.26,
+                centre: bottom(BURNER[D::AXES - 2]),
+                radius: 0.2,
                 smoke: 0.0,
                 heat: 1.5,
-                fuel: 4.0 * now.strength,
+                fuel: [0.7, 0.5][D::AXES - 2] * now.strength,
                 push: up(0.0),
             }];
         }
@@ -244,8 +251,11 @@ impl RingFlow {
     }
 }
 
-/// How a scene starts: velocity, and smoke, heat and fuel.
-fn start<D: Dim>(plan: Plan, seed: u32) -> Box<dyn Fn(D::Vec) -> (D::Vec, [f32; 3])> {
+/// Velocity, and smoke, heat and fuel, at each place.
+type Start<D> = Box<dyn Fn(<D as Dim>::Vec) -> (<D as Dim>::Vec, [f32; 3])>;
+
+/// How a scene starts.
+fn start<D: Dim>(plan: Plan, seed: u32) -> Start<D> {
     let size = size::<D>(plan);
     let mut rng = Rng::new(u64::from(seed), 6);
     match plan {
@@ -335,7 +345,7 @@ fn start<D: Dim>(plan: Plan, seed: u32) -> Box<dyn Fn(D::Vec) -> (D::Vec, [f32; 
                     velocity[1] += turning * away * across[0] / r.max(1e-6);
                     velocity[2] += turning * away * across[1] / r.max(1e-6);
                     let near = libm::hypotf(x, r - radius) / core;
-                    *stuff = 1.0 - smooth(near, 1.2, 1.7);
+                    *stuff = 1.0 - smooth(near, 0.8, 1.3);
                 }
                 (D::vec(|axis| velocity[axis]), [stuff[0], 0.0, stuff[1]])
             })
@@ -429,8 +439,8 @@ impl<D: Dim> Drift<D> {
                 let log = |half| Form::Capsule { half, radius: 0.05 };
                 if D::AXES == 2 {
                     return vec![
-                        shape(log(0.17), at(-0.13, 0.12, 0.0), turned(1.2)),
-                        shape(log(0.17), at(0.13, 0.12, 0.0), turned(-1.2)),
+                        shape(log(0.17), at(-0.13, BURNER[0] - 0.02, 0.0), turned(1.2)),
+                        shape(log(0.17), at(0.13, BURNER[0] - 0.02, 0.0), turned(-1.2)),
                     ];
                 }
                 // Around the middle, and leaning against each other.
@@ -440,7 +450,7 @@ impl<D: Dim> Drift<D> {
                         let (sin, cos) = libm::sincosf(way);
                         shape(
                             log(0.17),
-                            at(0.15 * sin, 0.12, 0.15 * cos),
+                            at(0.15 * sin, BURNER[1] - 0.02, 0.15 * cos),
                             turn_towards(way, -1.05),
                         )
                     })
@@ -511,6 +521,14 @@ impl<D: Dim> Drift<D> {
     /// middle of the air.
     fn carried(&self, total: &Total<D>) -> f64 {
         1.0 + total.heat_flow[1] / f64::from(self.smoke.settings().spread[1])
+    }
+
+    /// The mean of both numbers for the heat, when the air has settled a bit.
+    fn heat(&self) -> Option<[f64; 2]> {
+        let later = || self.history.iter().skip(self.history.len() / 2);
+        let count = later().count() as f64;
+        (count > 20.0)
+            .then(|| [0, 1].map(|i| later().map(|both| f64::from(both[i])).sum::<f64>() / count))
     }
 
     /// How fast the waves grow, from the part of the energy that is up and down, while they are
@@ -648,11 +666,13 @@ impl<D: Dim> Drift<D> {
                 }
                 Plan::Convection => {
                     facts.push(("Rayleigh number", format!("{:.1e}", now.rayleigh)));
-                    facts.push(("Heat carried up", format!("{:.2}", self.carried(last))));
-                    if let Some(floor) = self.floor {
-                        facts.push(("Heat from the floor", format!("{floor:.2}")));
+                    if let Some([middle, floor]) = self.heat() {
+                        facts.push(("Heat carried up", format!("{middle:.2}")));
+                        if D::AXES == 2 {
+                            facts.push(("Heat from the floor", format!("{floor:.2}")));
+                        }
                     }
-                    facts.push(("Still air", "1.00 below 1708".to_owned()));
+                    facts.push(("Air stays still below", "1708".to_owned()));
                 }
                 Plan::Plume | Plan::Fire => {
                     let celsius = KELVIN * (1.0 + last.hottest) - 273.0;
@@ -667,7 +687,7 @@ impl<D: Dim> Drift<D> {
             facts.push(("Fastest", format!("{:.2}{unit}", last.fastest)));
         }
         if self.plan == Plan::Fire {
-            facts.push(("Fuel makes", format!("{:.0} kW", power(settings))));
+            facts.push(("Fuel makes up to", format!("{:.0} kW", power(settings))));
         }
         let shown: Vec<u32> = (0..D::AXES).map(|axis| settings.cells[axis]).collect();
         facts.push(("Cells", cells(&shown)));
@@ -676,7 +696,8 @@ impl<D: Dim> Drift<D> {
     }
 }
 
-/// The power of a fire if all of its fuel burns. In 2D it is a metre deep.
+/// The power of a fire if all of its fuel burns and comes into cold air. Hot air is thinner, so there
+/// is less of it. In 2D the fire is a metre deep.
 fn power<D: Dim>(settings: &SmokeSettings<D>) -> f64 {
     let (Some(fire), Some(source)) = (settings.fire, settings.sources.first()) else {
         return 0.0;
@@ -709,10 +730,10 @@ fn power<D: Dim>(settings: &SmokeSettings<D>) -> f64 {
 /// The colours of the two kinds of smoke, how thick it is, and how bright fire is.
 fn smoke_look(plan: Plan, flat: bool) -> ([[f32; 3]; 2], f32, f32) {
     match plan {
-        Plan::Waves => ([[0.95, 0.42, 0.13], [0.10, 0.34, 0.80]], 9.0, 0.0),
+        Plan::Waves => ([[0.93, 0.36, 0.09], [0.03, 0.13, 0.36]], 1.0, 0.0),
         Plan::Rings => ([[0.95, 0.42, 0.13], [0.12, 0.42, 0.95]], 26.0, 0.0),
-        Plan::Fire if flat => ([[0.16; 3], [0.10, 0.09, 0.08]], 3.0, 2.2),
-        Plan::Fire => ([[0.22; 3], [0.10, 0.09, 0.08]], 6.0, 5.0),
+        Plan::Fire if flat => ([[0.16; 3], [0.10, 0.09, 0.08]], 5.0, 16.0),
+        Plan::Fire => ([[0.22; 3], [0.10, 0.09, 0.08]], 9.0, 70.0),
         _ if flat => ([[0.72, 0.74, 0.78]; 2], 5.0, 0.0),
         _ => ([[0.88, 0.89, 0.92]; 2], 11.0, 0.0),
     }
@@ -761,7 +782,10 @@ impl Stage for Drift<D2> {
             },
             (Look::Heat, _) => FlowLook::Embers {
                 cold: 0.0,
-                hot: 0.25 * now.strength,
+                hot: 0.2 * now.strength.max(0.1),
+            },
+            (_, Plan::Waves) => FlowLook::Dye {
+                colours: smoke_look(self.plan, true).0,
             },
             _ => {
                 let (colours, thickness, flame) = smoke_look(self.plan, true);
@@ -841,14 +865,28 @@ impl Stage for Drift<D3> {
         target: &mut Target<'_>,
         picture: Picture<'_>,
         camera: &Camera,
-        _now: &Choices,
+        now: &Choices,
     ) {
         let settings = self.smoke.settings();
-        let look = if self.plan == Plan::Convection {
+        let swirls = now.look == Look::Swirls;
+        let look = if swirls {
+            // The weakest eddies that show, and what is fast.
+            let [weakest, fastest] = match self.plan {
+                Plan::Plume => [9.0, 3.0],
+                Plan::Fire => [30.0, 7.0],
+                Plan::Rings => [12.0, 3.0],
+                Plan::Waves | Plan::Convection => [2.0, 0.5],
+            };
+            VolumeLook::Eddies {
+                weakest,
+                fastest,
+                thickness: 40.0,
+            }
+        } else if self.plan == Plan::Convection {
             VolumeLook::Heat {
                 cold: -0.5,
                 hot: 0.5,
-                thickness: 30.0,
+                thickness: 24.0,
             }
         } else {
             let (colours, thickness, flame) = smoke_look(self.plan, false);
@@ -858,7 +896,7 @@ impl Stage for Drift<D3> {
                 flame,
             }
         };
-        let night = self.plan == Plan::Fire;
+        let night = self.plan == Plan::Fire && !swirls;
         let colour = if night {
             [0.12, 0.07, 0.045]
         } else {
@@ -882,7 +920,11 @@ impl Stage for Drift<D3> {
                 VolumeGrid {
                     cells: settings.cells,
                     cell_size: settings.cell_size,
-                    values: self.smoke.stuff(),
+                    values: if swirls {
+                        self.smoke.flow()
+                    } else {
+                        self.smoke.stuff()
+                    },
                 },
                 &VolumeStyle {
                     look,

@@ -52,22 +52,12 @@ pub static SCENES: [Scene; 14] = [
     scene("wing", "Wing", "A Wing in the Wind", LATTICE),
     scene("cavity", "Cavity", "A Box with a Moving Lid", LATTICE),
     scene("wind-3d", "Wind 3D", "A Ball in the Wind", LATTICE),
-    scene(
-        "wing-tips",
-        "Wing Tips",
-        "Eddies from the Tips of a Wing",
-        LATTICE,
-    ),
+    scene("wing-tips", "Wing Tips", "Eddies from Wing Tips", LATTICE),
     scene("waves", "Shear Waves", "Kelvin-Helmholtz Waves", GRID),
     scene("convection", "Convection", "Air over a Hot Floor", GRID),
     scene("smoke-2d", "Smoke 2D", "Smoke around a Disc", GRID),
     scene("fire-2d", "Fire 2D", "A Flat Fire", GRID),
-    scene(
-        "rings",
-        "Leaping Rings",
-        "Rings that Leap through Each Other",
-        GRID,
-    ),
+    scene("rings", "Leaping Rings", "Leaping Rings", GRID),
     scene("smoke-3d", "Smoke 3D", "Smoke around a Ball", GRID),
     scene("campfire", "Campfire", "A Campfire", GRID),
     scene(
@@ -112,6 +102,7 @@ const TUNNEL_HINT: &str =
     "Drag Pan · Scroll Zoom · Right-Drag Draw · Space Pause · C Start Over · H Hide UI";
 const DEEP_HINT: &str =
     "Drag Orbit · Scroll Zoom · Right-Drag Blow · Space Pause · C Start Over · H Hide UI";
+const FLAT_BALL_HINT: &str = "Drag Pan · Scroll Zoom · Right-Drag Move the Thing or Blow · Space Pause · C Start Over · H Hide UI";
 const BALL_HINT: &str = "Drag Orbit · Scroll Zoom · Right-Drag Move the Thing or Blow · Space Pause · C Start Over · H Hide UI";
 
 const TUNNEL: Vec2 = Vec2::new(12.0, 5.0);
@@ -130,9 +121,11 @@ fn flat(size: Vec2) -> View {
     View::new(camera, 0.02 * size.y..=4.0 * size.y)
 }
 
+/// Look at a place in a deep box, a bit to the left of the panel.
 fn deep(target: Vec3, distance: f32, azimuth: f32, elevation: f32) -> View {
+    let (sin, cos) = libm::sincosf(azimuth);
     let camera = Camera::Orbit {
-        target,
+        target: target + Vec3::new(cos, 0.0, -sin) * 0.1 * distance,
         distance,
         azimuth,
         elevation,
@@ -289,7 +282,7 @@ pub static PRESETS: [Preset; 14] = [
     },
     Preset {
         build: |gpu, encoder, world| Deep::build(gpu, encoder, world, WINGS),
-        view: || deep(Vec3::new(3.2, 1.7, 2.0), 8.0, 0.95, 0.35),
+        view: || deep(Vec3::new(3.6, 1.6, 2.0), 9.0, 0.95, 0.35),
         start: Choices {
             cells: 192,
             reynolds: 5000.0,
@@ -310,7 +303,7 @@ pub static PRESETS: [Preset; 14] = [
         build: |gpu, encoder, world| drift2(plume::Plan::Waves, gpu, encoder, world),
         view: || flat(Vec2::new(2.0, 1.0)),
         start: Choices {
-            speed: 0.6,
+            speed: 0.9,
             look: Look::Smoke,
             ..PLAIN
         },
@@ -351,7 +344,7 @@ pub static PRESETS: [Preset; 14] = [
         },
         most_cells: 768,
         deep: false,
-        hint: BALL_HINT,
+        hint: FLAT_BALL_HINT,
     },
     Preset {
         build: |gpu, encoder, world| drift2(plume::Plan::Fire, gpu, encoder, world),
@@ -372,35 +365,38 @@ pub static PRESETS: [Preset; 14] = [
     },
     Preset {
         build: |gpu, encoder, world| drift3(plume::Plan::Rings, gpu, encoder, world),
-        view: || deep(Vec3::new(1.5, 0.7, 0.75), 3.3, 0.35, 0.25),
+        view: || deep(Vec3::new(1.5, 0.7, 0.75), 3.9, 0.5, 0.25),
         start: Choices {
             cells: 192,
             speed: 0.4,
             look: Look::Smoke,
             ..PLAIN
         },
-        controls: |_, _| {},
+        controls: |now, ui| show_deep(now, ui, "Smoke", Look::Smoke),
         most_cells: 384,
         deep: true,
         hint: DEEP_HINT,
     },
     Preset {
         build: |gpu, encoder, world| drift3(plume::Plan::Plume, gpu, encoder, world),
-        view: || deep(Vec3::new(0.8, 1.15, 0.8), 3.9, 0.5, 0.14),
+        view: || deep(Vec3::new(0.8, 1.25, 0.8), 4.6, 0.5, 0.14),
         start: Choices {
             cells: 144,
             speed: 1.0,
             look: Look::Smoke,
             ..PLAIN
         },
-        controls: smoke_controls,
+        controls: |now, ui| {
+            smoke_controls(now, ui);
+            show_deep(now, ui, "Smoke", Look::Smoke);
+        },
         most_cells: 288,
         deep: true,
         hint: BALL_HINT,
     },
     Preset {
         build: |gpu, encoder, world| drift3(plume::Plan::Fire, gpu, encoder, world),
-        view: || deep(Vec3::new(0.8, 0.85, 0.8), 3.4, 0.5, 0.2),
+        view: || deep(Vec3::new(0.8, 0.8, 0.8), 3.0, 0.5, 0.2),
         start: Choices {
             cells: 144,
             speed: 0.7,
@@ -409,6 +405,7 @@ pub static PRESETS: [Preset; 14] = [
         },
         controls: |now, ui| {
             labeled_slider(ui, "Fuel", &mut now.strength, 0.0..=2.0, false);
+            show_deep(now, ui, "Fire", Look::Smoke);
         },
         most_cells: 288,
         deep: true,
@@ -416,7 +413,7 @@ pub static PRESETS: [Preset; 14] = [
     },
     Preset {
         build: |gpu, encoder, world| drift3(plume::Plan::Convection, gpu, encoder, world),
-        view: || deep(Vec3::new(1.0, 0.42, 1.0), 3.3, 0.6, 0.45),
+        view: || deep(Vec3::new(1.0, 0.42, 1.0), 4.0, 0.6, 0.3),
         start: Choices {
             cells: 128,
             speed: 1.5,
@@ -426,6 +423,7 @@ pub static PRESETS: [Preset; 14] = [
         },
         controls: |now, ui| {
             labeled_slider(ui, "Rayleigh", &mut now.rayleigh, 1000.0..=1e8, true);
+            show_deep(now, ui, "Heat", Look::Heat);
         },
         most_cells: 256,
         deep: true,
@@ -442,6 +440,12 @@ fn show_air(now: &mut Choices, ui: &mut egui::Ui) {
     ];
     choose(ui, &mut now.look, &all);
     streaks_and_dust(now, ui);
+}
+
+/// The same for a deep box, where speeds can't be seen.
+fn show_deep(now: &mut Choices, ui: &mut egui::Ui, name: &str, look: Look) {
+    section_label(ui, "SHOW");
+    choose(ui, &mut now.look, &[(name, look), ("Swirls", Look::Swirls)]);
 }
 
 fn smoke_controls(now: &mut Choices, ui: &mut egui::Ui) {

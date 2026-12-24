@@ -129,8 +129,8 @@ fn sums_are_right<D: Dim>(cells: D::PerAxis<u32>) {
             "{got} but should be {wanted}"
         );
     };
-    for i in 0..4 {
-        near(total.stuff[i], mean(&|at| stuff(at)[i]));
+    for (i, found) in total.stuff.iter().enumerate() {
+        near(*found, mean(&|at| stuff(at)[i]));
     }
     for axis in 0..D::AXES {
         let along = |at| velocity(at)[axis] * velocity(at)[axis];
