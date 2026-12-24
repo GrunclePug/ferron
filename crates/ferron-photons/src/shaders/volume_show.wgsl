@@ -1,0 +1,87 @@
+// The film as a picture: linear Rec. 709 with the white balance of the camera, and an outline
+// around the chosen thing.
+
+struct Show {
+    // XYZ to Rec. 709, by columns.
+    to_red: vec4<f32>,
+    to_green: vec4<f32>,
+    to_blue: vec4<f32>,
+    size: vec2<f32>,
+    passes: f32,
+    paths: f32,
+    chosen: u32,
+    pad_a: u32,
+    pad_b: u32,
+    pad_c: u32,
+}
+
+@group(0) @binding(0) var<uniform> show: Show;
+@group(0) @binding(1) var<storage, read> film: array<vec4<f32>>;
+@group(0) @binding(2) var<storage, read> splats: array<u32>;
+
+struct Corner {
+    @builtin(position) place: vec4<f32>,
+    @location(0) at: vec2<f32>,
+}
+
+@vertex
+fn corner(@builtin(vertex_index) index: u32) -> Corner {
+    let at = vec2(f32((index << 1u) & 2u), f32(index & 2u));
+    return Corner(vec4(at * vec2(2.0, -2.0) + vec2(-1.0, 1.0), 0.0, 1.0), at);
+}
+
+fn pixel_at(at: vec2<i32>) -> u32 {
+    let size = vec2<i32>(show.size);
+    let inside = clamp(at, vec2(0), size - 1);
+    return u32(inside.y * size.x + inside.x);
+}
+
+fn colour_of(at: vec2<i32>) -> vec3<f32> {
+    let pixel = pixel_at(at);
+    var xyz = film[pixel].xyz;
+    for (var i = 0u; i < 3u; i++) {
+        let slot = 6u * pixel + 2u * i;
+        xyz[i] += (f32(splats[slot + 1u]) * 65536.0 + f32(splats[slot]) / 65536.0);
+    }
+    xyz /= max(show.passes, 1.0);
+    let colour = vec3(dot(show.to_red.xyz, xyz), dot(show.to_green.xyz, xyz), dot(show.to_blue.xyz, xyz));
+    // Pure colours of the spectrum are outside of what a screen can show. Mix in grey of the
+    // same brightness until none is negative.
+    let least = min(colour.x, min(colour.y, colour.z));
+    if least < 0.0 {
+        let grey = max(xyz.y, 0.0);
+        return max(mix(vec3(grey), colour, clamp(grey / max(grey - least, 1e-12), 0.0, 1.0)), vec3(0.0));
+    }
+    return colour;
+}
+
+@fragment
+fn picture(in: Corner) -> @location(0) vec4<f32> {
+    let at = in.at * show.size - 0.5;
+    let low = floor(at);
+    let part = at - low;
+    let base = vec2<i32>(low);
+    var colour = vec3(0.0);
+    if all(part < vec2(0.01)) {
+        colour = colour_of(base);
+    } else {
+        colour = mix(
+            mix(colour_of(base), colour_of(base + vec2(1, 0)), part.x),
+            mix(colour_of(base + vec2(0, 1)), colour_of(base + vec2(1, 1)), part.x),
+            part.y,
+        );
+    }
+    if show.chosen > 0u {
+        let here = vec2<i32>(round(at));
+        var inside = 0;
+        for (var y = -1; y <= 1; y++) {
+            for (var x = -1; x <= 1; x++) {
+                inside += i32(u32(film[pixel_at(here + vec2(x, y))].w) == show.chosen);
+            }
+        }
+        if inside > 0 && inside < 9 {
+            colour = mix(colour, vec3(1.0, 0.55, 0.1), 0.85);
+        }
+    }
+    return vec4(colour, 1.0);
+}

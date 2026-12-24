@@ -1,0 +1,584 @@
+// The scene: things with exact surfaces, what is between them, and where a ray meets them.
+// The same functions as in `volume/shape.rs`, in f32.
+
+const PI: f32 = 3.14159265;
+const FAR: f32 = 1e30;
+const NOTHING: u32 = 0xffffffffu;
+// Most straight pieces of a path, with those that end at a surface that changes nothing. Without
+// this, rounding could keep a path at the edge between two surfaces forever.
+const MOST_STEPS: u32 = 400u;
+// Work that a path can still do. Looking for the next surface takes one, and so does each step
+// along a curve or towards waves. No path may keep the graphics card busy for long.
+const MOST_WORK: i32 = 3000;
+var<private> work_left: i32 = MOST_WORK;
+
+// One number for each of the four wavelengths of this pass.
+alias Light = vec4<f32>;
+
+struct Settings {
+    eye: vec3<f32>,
+    // Bit for each solid that the eye is in.
+    solids: u32,
+    ahead: vec3<f32>,
+    width: u32,
+    // To the right edge and to the upper edge of the picture, one unit ahead.
+    right: vec3<f32>,
+    height: u32,
+    up: vec3<f32>,
+    pass_number: u32,
+    // From light at the four wavelengths to X, Y and Z.
+    to_x: Light,
+    to_y: Light,
+    to_z: Light,
+    seed: u32,
+    things: u32,
+    lamps: u32,
+    bounces: u32,
+    // Light paths in a pass, slots for the places where they stop, and cells of the grid.
+    paths: u32,
+    slots: u32,
+    cells: u32,
+    // How far a ray in endless fog is followed.
+    farthest: f32,
+    // Radius within which light counts as arriving at the same place.
+    radius: f32,
+    // How many samples each way to make a path gets, or 0 if it isn't used: aiming at a lamp,
+    // aiming at the eye, joining two paths by a line, and joining them where they meet.
+    aim_lamp: f32,
+    aim_eye: f32,
+    connect: f32,
+    merge: f32,
+    // Whether paths may meet everywhere, not only where light arrives sharply.
+    merge_all: u32,
+    targets: u32,
+    // First path or first tile of this slice of the pass.
+    first: u32,
+    // Outside of all things.
+    fog_absorb: Light,
+    fog_scatter: f32,
+    fog_lean: f32,
+    sky_kind: u32,
+    // First rows of the tables of a drop and of rough metal.
+    drops: u32,
+    sky_low: Light,
+    sky_high: Light,
+    // Place of the mass, and its Schwarzschild radius.
+    mass: vec4<f32>,
+    // Middle of the scene.
+    middle: vec3<f32>,
+    rough: u32,
+}
+
+struct Thing {
+    // From the thing to the world.
+    turn: vec4<f32>,
+    place: vec3<f32>,
+    reach: f32,
+    size: vec4<f32>,
+    shape: u32,
+    first: u32,
+    count: u32,
+    matter: u32,
+    // Reflected part, or the real part of the index of a metal.
+    colour: Light,
+    // Colour of every other square, or the imaginary part of the index of a metal.
+    other: Light,
+    // Index of refraction of what is inside.
+    index: Light,
+    // Part absorbed for each metre inside.
+    absorb: Light,
+    // Part scattered for each metre inside.
+    scatter: f32,
+    lean: f32,
+    roughness: f32,
+    // Size of the squares.
+    squares: f32,
+    lamp: u32,
+    pad_a: u32,
+    pad_b: u32,
+    pad_c: u32,
+}
+
+struct Lamp {
+    // Radiance.
+    glow: Light,
+    // Towards a distant lamp, or the side that a flat one shines to.
+    facing: vec3<f32>,
+    thing: u32,
+    area: f32,
+    // Cosine of the half angle that light leaves in, or of the radius of a distant lamp.
+    cone: f32,
+    // Chance that a light path starts here, then that a path aims here.
+    start: f32,
+    aim: f32,
+    // Density of the light paths that start here if they go anywhere: chance / (area pi sin² cone).
+    flow: f32,
+    // Bit for each solid that the lamp is in.
+    solids: u32,
+    // Radius of the disc that light from a distant lamp starts on.
+    disc: f32,
+    // Part of the light paths that go towards a target.
+    guided: f32,
+}
+
+struct Scene {
+    things: array<Thing, 48>,
+    lamps: array<Lamp, 16>,
+    // Smooth things, which make sharp patterns. Paths from the lamps aim at them.
+    targets: array<vec4<u32>, 12>,
+}
+
+@group(0) @binding(0) var<uniform> settings: Settings;
+@group(0) @binding(1) var<uniform> scene: Scene;
+@group(0) @binding(2) var<storage, read> tables: array<vec4<f32>>;
+
+const BALL = 0u;
+const CUT = 1u;
+const TURNED = 2u;
+const WATER = 3u;
+const SHEET = 4u;
+const DISC = 5u;
+const TILED = 6u;
+
+const MATTE = 0u;
+const METAL = 1u;
+const MIRROR = 2u;
+const GLASS = 3u;
+const CLOUD = 4u;
+const LAMP = 5u;
+
+struct Crossing {
+    at: f32,
+    normal: vec3<f32>,
+}
+
+const MISS = Crossing(FAR, vec3(0.0));
+
+fn turned(turn: vec4<f32>, v: vec3<f32>) -> vec3<f32> {
+    let t = 2.0 * cross(turn.xyz, v);
+    return v + turn.w * t + cross(turn.xyz, t);
+}
+
+fn turned_back(turn: vec4<f32>, v: vec3<f32>) -> vec3<f32> {
+    return turned(vec4(-turn.xyz, turn.w), v);
+}
+
+fn cross_ball(radius: f32, start: vec3<f32>, along: vec3<f32>, inside: bool) -> Crossing {
+    let middle = -dot(start, along);
+    let nearest = start + middle * along;
+    let square = radius * radius - dot(nearest, nearest);
+    if square < 0.0 && !inside {
+        return MISS;
+    }
+    let half = sqrt(max(square, 0.0));
+    let at = select(middle - half, middle + half, inside);
+    if at < 0.0 && !inside {
+        return MISS;
+    }
+    return Crossing(max(at, 0.0), normalize(nearest + (at - middle) * along));
+}
+
+fn cross_cut(first: u32, count: u32, start: vec3<f32>, along: vec3<f32>, inside: bool) -> Crossing {
+    var enter = Crossing(-FAR, vec3(0.0));
+    var leave = MISS;
+    for (var i = first; i < first + count; i++) {
+        let plane = tables[i];
+        let speed = dot(plane.xyz, along);
+        let room = plane.w - dot(plane.xyz, start);
+        let at = room / speed;
+        if speed > 0.0 {
+            if at < leave.at {
+                leave = Crossing(at, plane.xyz);
+            }
+        } else if speed < 0.0 {
+            if at > enter.at {
+                enter = Crossing(at, plane.xyz);
+            }
+        } else if room < 0.0 && !inside {
+            return MISS;
+        }
+    }
+    if inside {
+        return Crossing(max(leave.at, 0.0), leave.normal);
+    }
+    if enter.at < leave.at && enter.at >= 0.0 {
+        return enter;
+    }
+    return MISS;
+}
+
+fn cross_turned(first: u32, count: u32, start: vec3<f32>, along: vec3<f32>, inside: bool) -> Crossing {
+    var best = MISS;
+    for (var i = 0u; i < count; i++) {
+        let ends = tables[first + 2u * i];
+        let square = tables[first + 2u * i + 1u];
+        if ends.z == 0.0 {
+            // Flat ring.
+            let at = (ends.x - start.y) / along.y;
+            let place = start.xz + at * along.xz;
+            let distance = length(place);
+            let leaves = ends.w * along.y > 0.0;
+            if leaves == inside && at > -1e-6 && at < best.at && distance >= square.x && distance <= square.y {
+                best = Crossing(max(at, 0.0), vec3(0.0, ends.w, 0.0));
+            }
+            continue;
+        }
+        let a = dot(along.xz, along.xz) - square.z * along.y * along.y;
+        let b = dot(start.xz, along.xz) - along.y * (0.5 * square.y + square.z * start.y);
+        let c = dot(start.xz, start.xz) - square.x - start.y * (square.y + square.z * start.y);
+        let under = b * b - a * c;
+        if under < 0.0 {
+            continue;
+        }
+        let q = -(b + select(-1.0, 1.0, b >= 0.0) * sqrt(under));
+        let roots = vec2(q / a, c / q);
+        for (var j = 0u; j < 2u; j++) {
+            let at = roots[j];
+            // This also drops what isn't a number.
+            if !(at > -1e-6 && at < best.at) {
+                continue;
+            }
+            let place = start + at * along;
+            if place.y < ends.x || place.y > ends.y {
+                continue;
+            }
+            let normal = ends.w * normalize(vec3(place.x, -0.5 * square.y - square.z * place.y, place.z));
+            if (dot(normal, along) > 0.0) == inside {
+                best = Crossing(max(at, 0.0), normal);
+            }
+        }
+    }
+    return best;
+}
+
+// Height of the waves, and their slopes along x and z.
+fn swell(first: u32, count: u32, at: vec2<f32>) -> vec3<f32> {
+    var sum = vec3(0.0);
+    for (var i = first; i < first + count; i++) {
+        let wave = tables[i];
+        let angle = dot(wave.xy, at) + wave.w;
+        sum += wave.z * vec3(sin(angle), cos(angle) * wave.xy);
+    }
+    return sum;
+}
+
+fn cross_block(half: vec3<f32>, start: vec3<f32>, along: vec3<f32>, inside: bool) -> Crossing {
+    // A ray along a face never crosses it.
+    let safe = select(along, vec3(1e-20), abs(along) < vec3(1e-20));
+    let near = (-sign(safe) * half - start) / safe;
+    let far = (sign(safe) * half - start) / safe;
+    if inside {
+        let at = min(far.x, min(far.y, far.z));
+        let normal = select(vec3(0.0), sign(safe), vec3(at) == far);
+        return Crossing(max(at, 0.0), normalize(normal));
+    }
+    let at = max(near.x, max(near.y, near.z));
+    if at < 0.0 || at > min(far.x, min(far.y, far.z)) {
+        return MISS;
+    }
+    return Crossing(at, normalize(select(vec3(0.0), -sign(safe), vec3(at) == near)));
+}
+
+// `size` is half the size of the water at rest and the height of all crests together. The row
+// before the waves holds the steepest slope.
+fn cross_water(size: vec4<f32>, first: u32, count: u32, start: vec3<f32>, along: vec3<f32>, inside: bool) -> Crossing {
+    let half = vec3(size.x, size.y + 0.5 * size.w, size.z);
+    let raised = start - vec3(0.0, 0.5 * size.w, 0.0);
+    let holds = all(abs(raised) < half * 1.000001);
+    var begin = Crossing(0.0, vec3(0.0));
+    if !holds {
+        begin = cross_block(half, raised, along, false);
+        if begin.at >= FAR {
+            return MISS;
+        }
+    }
+    let end = cross_block(half, raised + begin.at * along, along, true);
+    let end_at = begin.at + end.at;
+    var place = start + begin.at * along;
+    if !inside && !holds && begin.normal.y != 1.0 && place.y - size.y - swell(first, count, place.xz).x < 0.0 {
+        return begin;
+    }
+    let steepest = tables[first - 1u].x;
+    let speed = abs(along.y) + steepest * length(along.xz);
+    let wanted = select(1.0, -1.0, inside);
+    let shortest = 1e-3 * max(size.x, size.z);
+    var at = begin.at;
+    var before = at;
+    var clear = false;
+    for (var i = 0u; i < 200u && work_left > 0; i++) {
+        work_left--;
+        place = start + at * along;
+        let gap = wanted * (place.y - size.y - swell(first, count, place.xz).x);
+        if gap < 0.0 && clear {
+            var low = before;
+            var high = at;
+            for (var j = 0u; j < 14u; j++) {
+                let middle = 0.5 * (low + high);
+                place = start + middle * along;
+                if wanted * (place.y - size.y - swell(first, count, place.xz).x) < 0.0 {
+                    high = middle;
+                } else {
+                    low = middle;
+                }
+            }
+            at = 0.5 * (low + high);
+            let slope = swell(first, count, (start + at * along).xz).yz;
+            return Crossing(at, normalize(vec3(-slope.x, 1.0, -slope.y)));
+        }
+        if at >= end_at {
+            break;
+        }
+        clear |= gap > 0.0;
+        before = at;
+        at = min(at + max(gap / speed, shortest), end_at);
+    }
+    if inside {
+        return Crossing(end_at, end.normal);
+    }
+    return MISS;
+}
+
+fn tile(direction: vec3<f32>, rows: f32) -> vec3<f32> {
+    let polar = acos(clamp(direction.y, -1.0, 1.0));
+    let row = min(floor(polar / PI * rows), rows - 1.0);
+    let angle = (row + 0.5) / rows * PI;
+    let columns = max(round(2.0 * rows * sin(angle)), 3.0);
+    let around = atan2(direction.z, direction.x);
+    let column = min(floor((around / (2.0 * PI) + 0.5) * columns), columns - 1.0);
+    let turn = ((column + 0.5) / columns - 0.5) * 2.0 * PI;
+    return vec3(sin(angle) * cos(turn), cos(angle), sin(angle) * sin(turn));
+}
+
+// Where a ray in the space of a thing crosses it.
+fn cross_shape(index: u32, start: vec3<f32>, along: vec3<f32>, inside: bool) -> Crossing {
+    let size = scene.things[index].size;
+    let first = scene.things[index].first;
+    let count = scene.things[index].count;
+    switch scene.things[index].shape {
+        case BALL: {
+            return cross_ball(size.x, start, along, inside);
+        }
+        case CUT: {
+            return cross_cut(first, count, start, along, inside);
+        }
+        case TURNED: {
+            return cross_turned(first, count, start, along, inside);
+        }
+        case WATER: {
+            return cross_water(size, first, count, start, along, inside);
+        }
+        case TILED: {
+            var hit = cross_ball(size.x, start, along, inside);
+            if hit.at < FAR {
+                hit.normal = tile(hit.normal, size.y);
+            }
+            return hit;
+        }
+        default: {
+            let at = -start.z / along.z;
+            let place = start.xy + at * along.xy;
+            let sheet = scene.things[index].shape == SHEET;
+            let distance = length(place);
+            let holds = select(distance >= size.y && distance <= size.x, all(abs(place) <= size.xy), sheet);
+            if at > 0.0 && at < FAR && holds {
+                return Crossing(at, vec3(0.0, 0.0, 1.0));
+            }
+            return MISS;
+        }
+    }
+}
+
+struct Hit {
+    at: f32,
+    thing: u32,
+    // Out of a solid, or to the front of a flat thing.
+    normal: vec3<f32>,
+}
+
+// The first thing that a ray meets. Bit i of `solids` says that the ray starts inside thing i.
+// `last` is the thing that the ray starts on.
+fn nearest(start: vec3<f32>, along: vec3<f32>, limit: f32, solids: u32, last: u32) -> Hit {
+    var best = Hit(limit, NOTHING, vec3(0.0));
+    work_left--;
+    for (var i = 0u; i < settings.things; i++) {
+        let offset = start - scene.things[i].place;
+        let reach = scene.things[i].reach;
+        let shape = scene.things[i].shape;
+        let inside = i < 32u && ((solids >> (i & 31u)) & 1u) == 1u;
+        var skipped = 0.0;
+        if !inside {
+            // A ray that leaves a ball, a gem or a flat thing doesn't meet it again.
+            if i == last && shape != TURNED && shape != WATER {
+                continue;
+            }
+            let middle = -dot(offset, along);
+            let apart = offset + middle * along;
+            let square = reach * reach - dot(apart, apart);
+            if square < 0.0 {
+                continue;
+            }
+            let half = sqrt(square);
+            if middle + half < 0.0 {
+                continue;
+            }
+            // Start close to the thing, where numbers are more precise.
+            skipped = max(middle - half - 0.01 * reach, 0.0);
+            if skipped > best.at {
+                continue;
+            }
+        }
+        let turn = scene.things[i].turn;
+        let hit = cross_shape(
+            i,
+            turned_back(turn, offset + skipped * along),
+            turned_back(turn, along),
+            inside,
+        );
+        let at = hit.at + skipped;
+        if at < best.at {
+            best = Hit(at, i, hit.normal);
+        }
+    }
+    if best.thing != NOTHING {
+        best.normal = turned(scene.things[best.thing].turn, best.normal);
+    }
+    return best;
+}
+
+// What fills a place.
+struct Medium {
+    index: Light,
+    absorb: Light,
+    scatter: f32,
+    lean: f32,
+}
+
+// Where solids overlap, the first one in the list counts.
+fn medium_in(solids: u32) -> Medium {
+    if solids == 0u {
+        return Medium(Light(1.0), settings.fog_absorb, settings.fog_scatter, settings.fog_lean);
+    }
+    let i = countTrailingZeros(solids);
+    return Medium(
+        scene.things[i].index,
+        scene.things[i].absorb,
+        scene.things[i].scatter,
+        scene.things[i].lean,
+    );
+}
+
+struct Gap {
+    // What gets through, for each wavelength.
+    light: Light,
+    // The part that isn't scattered, which is the same for all wavelengths.
+    unscattered: f32,
+}
+
+// Light that gets from one place to another in a straight line. Glass blocks it, because light
+// that enters glass turns.
+fn between(start: vec3<f32>, along: vec3<f32>, distance: f32, solids_at_start: u32, last_thing: u32) -> Gap {
+    var place = start;
+    var left = distance * 0.99999;
+    var solids = solids_at_start;
+    var last = last_thing;
+    var depth = Light(0.0);
+    var scattering = 0.0;
+    for (var i = 0u; i < 16u && work_left > 0; i++) {
+        let hit = nearest(place, along, left, solids, last);
+        let medium = medium_in(solids);
+        let length = min(hit.at, left);
+        depth += medium.absorb * length;
+        scattering += medium.scatter * length;
+        if hit.thing == NOTHING {
+            let unscattered = exp(-scattering);
+            return Gap(exp(-depth) * unscattered, unscattered);
+        }
+        let matter = scene.things[hit.thing].matter;
+        if matter != GLASS && matter != CLOUD {
+            break;
+        }
+        let after = solids ^ (1u << hit.thing);
+        if any(medium_in(after).index != medium.index) {
+            break;
+        }
+        solids = after;
+        place += hit.at * along;
+        left -= hit.at;
+        last = hit.thing;
+    }
+    return Gap(Light(0.0), 0.0);
+}
+
+// Curved space around a mass.
+//
+// In isotropic coordinates light around a mass that doesn't turn moves exactly as in glass with
+// the index n = (1 + s)³ / (1 - s), with s = (Schwarzschild radius) / (4 distance). This is what
+// Fermat's principle makes of Schwarzschild's solution. The ray follows dx/dt = p, dp/dt = ∇n²/2
+// with |p| = n, in steps of the fourth order of Runge and Kutta.
+
+// Pull on the ray: ∇n²/2.
+fn bend(place: vec3<f32>) -> vec3<f32> {
+    let offset = place - settings.mass.xyz;
+    let distance = length(offset);
+    let s = min(settings.mass.w / (4.0 * distance), 0.97);
+    let n = (1.0 + s) * (1.0 + s) * (1.0 + s) / (1.0 - s);
+    // dn/ds times ds/dr along the offset.
+    let slope = n * (3.0 / (1.0 + s) + 1.0 / (1.0 - s)) * (-s / distance);
+    return n * slope * offset / distance;
+}
+
+fn bent_index(place: vec3<f32>) -> f32 {
+    let s = min(settings.mass.w / (4.0 * distance(place, settings.mass.xyz)), 0.97);
+    return (1.0 + s) * (1.0 + s) * (1.0 + s) / (1.0 - s);
+}
+
+struct Bent {
+    hit: Hit,
+    // Start of the last straight piece, its direction, and the way up to there.
+    place: vec3<f32>,
+    along: vec3<f32>,
+    travelled: f32,
+    swallowed: bool,
+}
+
+fn nearest_bent(start: vec3<f32>, direction: vec3<f32>, solids: u32, last_thing: u32) -> Bent {
+    var place = start;
+    var motion = direction * bent_index(start);
+    var last = last_thing;
+    var travelled = 0.0;
+    for (var i = 0u; i < 600u && work_left > 0; i++) {
+        let offset = place - settings.mass.xyz;
+        let distance = length(offset);
+        // Past the unstable orbit and close to the horizon, light doesn't come back.
+        if distance < 0.27 * settings.mass.w {
+            return Bent(Hit(FAR, NOTHING, vec3(0.0)), place, normalize(motion), travelled, true);
+        }
+        let n = length(motion);
+        let step = 0.06 * distance / n;
+        let a = bend(place);
+        let half = place + 0.5 * step * (motion + 0.25 * step * a);
+        let b = bend(half);
+        let full = place + step * (motion + 0.5 * step * b);
+        let c = bend(full);
+        let next = place + step * (motion + step * (a + 2.0 * b) / 6.0);
+        let chord = next - place;
+        let length = length(chord);
+        let along = chord / length;
+        let hit = nearest(place, along, length, solids, last);
+        if hit.thing != NOTHING {
+            return Bent(hit, place, along, travelled, false);
+        }
+        motion += step * (a + 4.0 * b + c) / 6.0;
+        // Rounding must not change the energy.
+        motion = normalize(motion) * bent_index(next);
+        place = next;
+        travelled += length;
+        if i > 1u {
+            last = NOTHING;
+        }
+        if distance > settings.farthest && dot(offset, motion) > 0.0 {
+            break;
+        }
+    }
+    return Bent(Hit(FAR, NOTHING, vec3(0.0)), place, normalize(motion), travelled, false);
+}
