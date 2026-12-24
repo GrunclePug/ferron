@@ -1,0 +1,160 @@
+frames: 40
+size: 640x400
+mode: Water on Sand [bucket-3d]
+show_ui: true
+show_inspector: true
+materials: Choices { count: 2000, seed: 1, gravity: 9.81, materials: [Material { density: 1600.0, law: Sand { stiffness: 1000000.0, squeeze: 0.3, friction: 0.57595867, cohesion: 0.0 } }, Material { density: 1000.0, law: Liquid { stiffness: 300000.0, viscosity: 0.001 } }, Material { density: 500.0, law: Elastic { stiffness: 60000.0, squeeze: 0.35, breaks_at: inf } }], pointer: Grab, speed: 1.0, by_speed: false }
+progress: Progress { time: 0.6474068, acts: 1, began: 0.5147674 }
+grains: 1999
+obstacle: [-0.7508, 1.2220, 0.0000] [0.0000, 0.0000, -0.0081, 1.0000]
+camera: Orbit { target: Vec3(0.0, 0.6, 0.0), distance: 5.0, azimuth: 0.45, elevation: 0.3, fov: 0.6 }
+steps: 205
+paused: false
+egui: shapes=104 textures_set=5
+frames: 50
+size: 640x400
+mode: Water on Sand [bucket-3d]
+show_ui: true
+show_inspector: true
+materials: Choices { count: 2000, seed: 1, gravity: 9.81, materials: [Material { density: 1600.0, law: Sand { stiffness: 1000000.0, squeeze: 0.3, friction: 0.57595867, cohesion: 0.0 } }, Material { density: 1000.0, law: Liquid { stiffness: 300000.0, viscosity: 0.001 } }, Material { density: 500.0, law: Elastic { stiffness: 60000.0, squeeze: 0.35, breaks_at: inf } }], pointer: Grab, speed: 1.0, by_speed: false }
+progress: Progress { time: 0.8147851, acts: 2, began: 0.6821457 }
+grains: 1999
+obstacle: [-0.6276, 1.4000, 0.0000] [0.0000, 0.0000, -0.8370, 0.5471]
+camera: Orbit { target: Vec3(0.0, 0.6, 0.0), distance: 5.0, azimuth: 0.45, elevation: 0.3, fov: 0.6 }
+steps: 258
+paused: false
+egui: shapes=104 textures_set=6
+frames: 56
+size: 640x400
+mode: Water on Sand [bucket-3d]
+show_ui: true
+show_inspector: true
+materials: Choices { count: 2000, seed: 1, gravity: 9.81, materials: [Material { density: 1600.0, law: Sand { stiffness: 1000000.0, squeeze: 0.3, friction: 0.57595867, cohesion: 0.0 } }, Material { density: 1000.0, law: Liquid { stiffness: 300000.0, viscosity: 0.001 } }, Material { density: 500.0, law: Elastic { stiffness: 60000.0, squeeze: 0.35, breaks_at: inf } }], pointer: Grab, speed: 1.0, by_speed: false }
+progress: Progress { time: 0.9158437, acts: 2, began: 0.6821457 }
+grains: 1999
+obstacle: [-0.6319, 1.4000, 0.0000] [0.0000, 0.0000, -0.8279, 0.5608]
+hand: 179.4 244.1
+camera: Orbit { target: Vec3(0.0, 0.6, 0.0), distance: 5.0, azimuth: 0.45, elevation: 0.3, fov: 0.6 }
+steps: 290
+paused: false
+egui: shapes=105 textures_set=6
+frames: 58
+size: 640x400
+mode: Water on Sand [bucket-3d]
+show_ui: true
+show_inspector: true
+materials: Choices { count: 2000, seed: 1, gravity: 9.81, materials: [Material { density: 1600.0, law: Sand { stiffness: 1000000.0, squeeze: 0.3, friction: 0.57595867, cohesion: 0.0 } }, Material { density: 1000.0, law: Liquid { stiffness: 300000.0, viscosity: 0.001 } }, Material { density: 500.0, law: Elastic { stiffness: 60000.0, squeeze: 0.35, breaks_at: inf } }], pointer: Grab, speed: 1.0, by_speed: false }
+progress: Progress { time: 0.94742453, acts: 2, began: 0.6821457 }
+grains: 1999
+obstacle: [-0.6337, 1.3999, 0.0000] [0.0000, 0.0000, -0.8241, 0.5664]
+camera: Orbit { target: Vec3(0.0, 0.6, 0.0), distance: 5.0, azimuth: 0.45, elevation: 0.3, fov: 0.6 }
+steps: 300
+paused: false
+egui: shapes=104 textures_set=6
+frames: 63
+size: 640x400
+mode: Water on Sand [bucket-3d]
+show_ui: true
+show_inspector: true
+materials: Choices { count: 2000, seed: 1, gravity: 3.0, materials: [Material { density: 1600.0, law: Sand { stiffness: 1000000.0, squeeze: 0.3, friction: 0.57595867, cohesion: 0.0 } }, Material { density: 1000.0, law: Liquid { stiffness: 300000.0, viscosity: 0.001 } }, Material { density: 500.0, law: Elastic { stiffness: 60000.0, squeeze: 0.35, breaks_at: inf } }], pointer: Grab, speed: 1.0, by_speed: false }
+progress: Progress { time: 1.0326927, acts: 2, began: 0.6821457 }
+grains: 1999
+obstacle: [-0.6394, 1.3997, 0.0000] [0.0000, 0.0000, -0.8114, 0.5845]
+camera: Orbit { target: Vec3(0.0, 0.6, 0.0), distance: 5.0, azimuth: 0.45, elevation: 0.3, fov: 0.6 }
+steps: 327
+paused: false
+egui: shapes=104 textures_set=6
+frames: 65
+size: 640x400
+mode: Water on Sand [bucket-3d]
+show_ui: true
+show_inspector: true
+materials: Choices { count: 2000, seed: 2, gravity: 3.0, materials: [Material { density: 1600.0, law: Sand { stiffness: 1000000.0, squeeze: 0.3, friction: 0.57595867, cohesion: 0.0 } }, Material { density: 1000.0, law: Liquid { stiffness: 300000.0, viscosity: 0.001 } }, Material { density: 500.0, law: Elastic { stiffness: 60000.0, squeeze: 0.35, breaks_at: inf } }], pointer: Grab, speed: 1.0, by_speed: false }
+progress: Progress { time: 0.015790414, acts: 0, began: 0.0 }
+grains: 1999
+obstacle: [-0.7500, 1.2200, 0.0000] [0.0000, 0.0000, 0.0000, 1.0000]
+camera: Orbit { target: Vec3(0.0, 0.6, 0.0), distance: 5.0, azimuth: 0.45, elevation: 0.3, fov: 0.6 }
+steps: 5
+paused: false
+egui: shapes=104 textures_set=6
+frames: 67
+size: 640x400
+mode: Water on Sand [bucket-3d]
+show_ui: true
+show_inspector: true
+materials: Choices { count: 2000, seed: 2, gravity: 3.0, materials: [Material { density: 1600.0, law: Sand { stiffness: 1000000.0, squeeze: 0.3, friction: 0.57595867, cohesion: 0.0 } }, Material { density: 1000.0, law: Liquid { stiffness: 300000.0, viscosity: 0.001 } }, Material { density: 500.0, law: Elastic { stiffness: 60000.0, squeeze: 0.35, breaks_at: inf } }], pointer: Grab, speed: 1.0, by_speed: false }
+progress: Progress { time: 0.015790414, acts: 0, began: 0.0 }
+grains: 1999
+obstacle: [-0.7500, 1.2200, 0.0000] [0.0000, 0.0000, 0.0000, 1.0000]
+camera: Orbit { target: Vec3(0.0, 0.6, 0.0), distance: 5.0, azimuth: 0.45, elevation: 0.3, fov: 0.6 }
+steps: 5
+paused: true
+egui: shapes=104 textures_set=6
+frames: 69
+size: 640x400
+mode: Water on Sand [bucket-3d]
+show_ui: true
+show_inspector: true
+materials: Choices { count: 2000, seed: 2, gravity: 3.0, materials: [Material { density: 1600.0, law: Sand { stiffness: 1000000.0, squeeze: 0.3, friction: 0.57595867, cohesion: 0.0 } }, Material { density: 1000.0, law: Liquid { stiffness: 300000.0, viscosity: 0.001 } }, Material { density: 500.0, law: Elastic { stiffness: 60000.0, squeeze: 0.35, breaks_at: inf } }], pointer: Grab, speed: 1.0, by_speed: false }
+progress: Progress { time: 0.015790414, acts: 0, began: 0.0 }
+grains: 1999
+obstacle: [-0.7500, 1.2200, 0.0000] [0.0000, 0.0000, 0.0000, 1.0000]
+camera: Orbit { target: Vec3(0.0, 0.6, 0.0), distance: 5.0, azimuth: 0.45, elevation: 0.3, fov: 0.6 }
+steps: 5
+paused: true
+egui: shapes=104 textures_set=6
+frames: 72
+size: 640x400
+mode: Water on Sand [bucket-3d]
+show_ui: true
+show_inspector: true
+materials: Choices { count: 2000, seed: 2, gravity: 3.0, materials: [Material { density: 1600.0, law: Sand { stiffness: 1000000.0, squeeze: 0.3, friction: 0.57595867, cohesion: 0.0 } }, Material { density: 1000.0, law: Liquid { stiffness: 300000.0, viscosity: 0.001 } }, Material { density: 500.0, law: Elastic { stiffness: 60000.0, squeeze: 0.35, breaks_at: inf } }], pointer: Grab, speed: 1.0, by_speed: false }
+progress: Progress { time: 0.031580828, acts: 0, began: 0.0 }
+grains: 1999
+obstacle: [-0.7500, 1.2200, 0.0000] [0.0000, 0.0000, 0.0000, 1.0000]
+camera: Orbit { target: Vec3(0.0, 0.6, 0.0), distance: 5.0, azimuth: 0.45, elevation: 0.3, fov: 0.6 }
+steps: 10
+paused: false
+egui: shapes=104 textures_set=6
+frames: 76
+size: 640x400
+mode: Stretched Jelly [stretch-2d]
+show_ui: true
+show_inspector: true
+materials: Choices { count: 20000, seed: 1, gravity: 9.81, materials: [Material { density: 1000.0, law: Elastic { stiffness: 150000.0, squeeze: 0.35, breaks_at: 1.5 } }, Material { density: 1000.0, law: Elastic { stiffness: 300000.0, squeeze: 0.35, breaks_at: inf } }], pointer: Cut, speed: 1.0, by_speed: false }
+progress: Progress { time: 0.016664207, acts: 0, began: 0.0 }
+grains: 20056
+obstacle: [-0.4800, 0.7500, 0.0000] [0.0000, 0.0000, 0.0000, 1.0000]
+obstacle: [0.4800, 0.7500, 0.0000] [0.0000, 0.0000, 0.0000, 1.0000]
+camera: Flat { centre: Vec2(0.0, 0.7), height: 1.6 }
+steps: 63
+paused: false
+egui: shapes=91 textures_set=7
+frames: 83
+size: 640x400
+mode: Stretched Jelly [stretch-2d]
+show_ui: true
+show_inspector: true
+materials: Choices { count: 20000, seed: 1, gravity: 9.81, materials: [Material { density: 1000.0, law: Elastic { stiffness: 150000.0, squeeze: 0.35, breaks_at: 1.5 } }, Material { density: 1000.0, law: Elastic { stiffness: 300000.0, squeeze: 0.35, breaks_at: inf } }], pointer: Grab, speed: 1.0, by_speed: false }
+progress: Progress { time: 0.13331366, acts: 0, began: 0.0 }
+grains: 20056
+obstacle: [-0.4800, 0.7500, 0.0000] [0.0000, 0.0000, 0.0000, 1.0000]
+obstacle: [0.4800, 0.7500, 0.0000] [0.0000, 0.0000, 0.0000, 1.0000]
+camera: Flat { centre: Vec2(0.0, 0.7), height: 1.6 }
+steps: 504
+paused: false
+egui: shapes=57 textures_set=7
+frames: 88
+size: 640x400
+mode: Stretched Jelly [stretch-2d]
+show_ui: true
+show_inspector: true
+materials: Choices { count: 20000, seed: 1, gravity: 9.81, materials: [Material { density: 1000.0, law: Elastic { stiffness: 150000.0, squeeze: 0.35, breaks_at: 1.5 } }, Material { density: 1000.0, law: Elastic { stiffness: 300000.0, squeeze: 0.35, breaks_at: inf } }], pointer: Cut, speed: 1.0, by_speed: false }
+progress: Progress { time: 0.033328414, acts: 0, began: 0.0 }
+grains: 20056
+obstacle: [-0.4800, 0.7500, 0.0000] [0.0000, 0.0000, 0.0000, 1.0000]
+obstacle: [0.4800, 0.7500, 0.0000] [0.0000, 0.0000, 0.0000, 1.0000]
+camera: Flat { centre: Vec2(0.0, 0.7), height: 1.6 }
+steps: 126
+paused: false
+egui: shapes=57 textures_set=7

@@ -285,6 +285,35 @@ fn cases() -> Vec<Case> {
             script: Some("1 key KeyH\n".to_owned()),
         });
     }
+    // Four times as fast, up to where things happen but before rounding decides what does.
+    for (scene, count, frames) in [
+        ("column-2d", 6000, 7),
+        ("column-3d", 12_000, 7),
+        ("hourglass-2d", 5000, 24),
+        ("hourglass-3d", 10_000, 28),
+        ("snowball-2d", 6000, 9),
+        ("snowball-3d", 12_000, 6),
+        ("roller-2d", 5000, 24),
+        ("roller-3d", 12_000, 26),
+        ("sandpit-2d", 6000, 9),
+        ("sandpit-3d", 12_000, 7),
+        ("mud-2d", 6000, 9),
+        ("mud-3d", 12_000, 8),
+        ("stretch-2d", 4000, 30),
+        ("stretch-3d", 10_000, 30),
+        ("bucket-2d", 6000, 26),
+        ("bucket-3d", 15_000, 28),
+    ] {
+        cases.push(Case {
+            name: format!("material-{scene}"),
+            args: format!(
+                "materials view --scene {scene} --count {count} --speed 4 --width 640 \
+                 --height 400 --frames {frames}"
+            ),
+            studio: true,
+            script: Some("1 key KeyH\n".to_string()),
+        });
+    }
     cases
 }
 

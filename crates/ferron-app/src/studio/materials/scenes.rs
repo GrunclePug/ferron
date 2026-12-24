@@ -501,10 +501,10 @@ fn layers(at: Vec3) -> [f32; 3] {
     LAYERS[(at.y / 0.1).max(0.0) as usize % LAYERS.len()]
 }
 
-/// Layers of old and new snow, with the new one on top of what is this deep.
+/// Layers of snow. The fourth one, as deep as the ball rolls, is white.
 fn strata(at: Vec3) -> [f32; 3] {
     const LAYERS: [[f32; 3]; 2] = [[0.42, 0.58, 0.82], [0.80, 0.86, 0.95]];
-    LAYERS[(at.y / 0.085).max(0.0) as usize % LAYERS.len()]
+    LAYERS[(at.y / 0.09).max(0.0) as usize % LAYERS.len()]
 }
 
 /// A column three times as high as its radius, or half its width in 2D.

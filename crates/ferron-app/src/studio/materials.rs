@@ -606,10 +606,14 @@ impl<D: Dim> World<D> {
             ("Time step", format!("{:.3} ms", settings.time_step * 1e3)),
             ("Time", format!("{:.1} s", self.progress.time)),
         ];
-        if let (Some((_, name)), Some(force)) = (preset::<D>(self.scene).measured, self.force) {
+        if let Some((_, name)) = preset::<D>(self.scene).measured {
             // In 2D for a slice one metre deep.
             let unit = if D::AXES == 2 { "N/m" } else { "N" };
-            facts.push((name, format!("{:.0} {unit}", force.length())));
+            // Always there, so that nothing in the panel moves when the first one is known.
+            let force = self
+                .force
+                .map_or("-".to_string(), |force| format!("{:.0}", force.length()));
+            facts.push((name, format!("{force} {unit}")));
         }
         facts
     }
