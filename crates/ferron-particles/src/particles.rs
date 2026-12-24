@@ -8,7 +8,7 @@ use ferron_grid::{Grid, GridError, GridSettings};
 use thiserror::Error;
 use wgpu::util::DeviceExt as _;
 
-use crate::start::{Bond, Start};
+use crate::start::{Bond, Hinge, Start};
 
 /// Most species that a [`Start`] can have. The rules may allow fewer.
 const MAX_LABEL: u32 = 256;
@@ -53,7 +53,8 @@ pub struct Facts {
     pub highest: u32,
     /// The smallest mass.
     pub lightest: f32,
-    /// The stiffness of all bonds of a particle by its mass, where that is the most.
+    /// The stiffness of all bonds of a particle by its mass, where that is the most. For hinges,
+    /// it is that of springs which would swing as fast.
     pub stiffest: f64,
     /// The number of bonds of a particle by its mass, where that is the most.
     pub busiest: f64,
@@ -68,6 +69,14 @@ impl Facts {
                 if let Some((stiffness, count)) = sums.get_mut(end as usize) {
                     *stiffness += f64::from(bond.stiffness);
                     *count += 1.0;
+                }
+            }
+        }
+        for hinge in &start.hinges {
+            // Half the sum of how much each of the three acts on this one.
+            for (end, share) in hinge.row.into_iter().zip([2.0, 4.0, 2.0]) {
+                if let Some((stiffness, _)) = sums.get_mut(end as usize) {
+                    *stiffness += share * f64::from(hinge.stiffness);
                 }
             }
         }
@@ -119,8 +128,8 @@ pub enum ParticleError {
         /// How many species there can be.
         species: u32,
     },
-    /// Only [`Springs`](crate::Springs) has masses and bonds.
-    #[error("these rules don't work with masses and bonds")]
+    /// Only [`Springs`](crate::Springs) has masses, bonds and hinges.
+    #[error("these rules don't work with masses, bonds and hinges")]
     Untied,
     /// A mass isn't above 0.
     #[error("particle {0} has a mass of {1}, but it has to be above 0")]
@@ -128,6 +137,9 @@ pub enum ParticleError {
     /// A bond has the same particle or none at an end, or a bad length or stiffness.
     #[error("bond {0} makes no sense: {1:?}")]
     Bond(usize, Bond),
+    /// A hinge has the same particle twice or none in its row, or a bad length or stiffness.
+    #[error("hinge {0} makes no sense: {1:?}")]
+    Hinge(usize, Hinge),
     /// Some particle would swing faster than the steps can follow.
     #[error("a time step of {time_step} is too long for these springs, which need {longest}")]
     TimeStep {
@@ -175,7 +187,8 @@ pub(crate) fn check_not_negative(name: &'static str, value: f32) -> Result<(), P
     )
 }
 
-/// The limits a device needs for `count` particles with `bonds` bonds, whatever the rules.
+/// The limits a device needs for `count` particles with `bonds` bonds, whatever the rules. A hinge
+/// counts as three bonds.
 pub fn required_limits<D: Dim>(count: u32, bonds: u32) -> wgpu::Limits {
     let base = ferron_grid::required_limits::<D>(count);
     let near = u64::from(count) * 16;
@@ -216,7 +229,8 @@ impl<R: Rules> Particles<R> {
         let facts = Facts::of(start);
         rules.check(&facts)?;
         let count = u32::try_from(start.positions.len()).unwrap_or(u32::MAX);
-        let bonds = u32::try_from(start.bonds.len()).unwrap_or(u32::MAX);
+        let bonds = start.bonds.len() + 3 * start.hinges.len();
+        let bonds = u32::try_from(bonds).unwrap_or(u32::MAX);
         let grid = Grid::new(gpu, rules.grid(), count)?;
         let mut limits = required_limits::<R::Dim>(count, bonds);
         if R::TIED {
@@ -394,7 +408,8 @@ fn check_start<D: Dim>(start: &Start<D>, tied: bool) -> Result<(), ParticleError
             species: MAX_LABEL,
         });
     }
-    if !tied && !(start.masses.is_empty() && start.bonds.is_empty()) {
+    let plain = start.masses.is_empty() && start.bonds.is_empty() && start.hinges.is_empty();
+    if !tied && !plain {
         return Err(ParticleError::Untied);
     }
     for (i, mass) in start.masses.iter().enumerate() {
@@ -402,9 +417,9 @@ fn check_start<D: Dim>(start: &Start<D>, tied: bool) -> Result<(), ParticleError
             return Err(ParticleError::Mass(i, *mass));
         }
     }
+    let number = |value: f32| value.is_finite() && value >= 0.0;
     for (i, bond) in start.bonds.iter().enumerate() {
         let [a, b] = bond.ends;
-        let number = |value: f32| value.is_finite() && value >= 0.0;
         if a == b
             || a.max(b) as usize >= len
             || !number(bond.length)
@@ -414,8 +429,27 @@ fn check_start<D: Dim>(start: &Start<D>, tied: bool) -> Result<(), ParticleError
             return Err(ParticleError::Bond(i, *bond));
         }
     }
+    for (i, hinge) in start.hinges.iter().enumerate() {
+        let [a, b, c] = hinge.row;
+        if a == b
+            || b == c
+            || c == a
+            || a.max(b).max(c) as usize >= len
+            || !number(hinge.length)
+            || hinge.length == 0.0
+            || !number(hinge.stiffness)
+        {
+            return Err(ParticleError::Hinge(i, *hinge));
+        }
+    }
     Ok(())
 }
+
+/// In `springs.wgsl`, with the first of the other two particles of a hinge. No particle has a number
+/// that large.
+const HINGE: u32 = 1 << 31;
+/// The same, for the particle in the middle.
+const MIDDLE: u32 = 1 << 30;
 
 /// The array `ties` in `springs.wgsl`.
 fn ties<D: Dim>(start: &Start<D>) -> Vec<u32> {
@@ -427,7 +461,15 @@ fn ties<D: Dim>(start: &Start<D>) -> Vec<u32> {
             ends[this as usize].extend([other, bond.length.to_bits(), bond.stiffness.to_bits()]);
         }
     }
-    let mut ties = Vec::with_capacity(2 * len + 1 + 6 * start.bonds.len());
+    for hinge in &start.hinges {
+        let [a, b, c] = hinge.row;
+        for (this, first, second) in [(a, b, c), (b, a | MIDDLE, c), (c, b, a)] {
+            let (length, stiffness) = (hinge.length.to_bits(), hinge.stiffness.to_bits());
+            ends[this as usize].extend([first | HINGE, length, stiffness, second, 0, 0]);
+        }
+    }
+    let mut ties =
+        Vec::with_capacity(2 * len + 1 + 6 * start.bonds.len() + 18 * start.hinges.len());
     let mut begin = 2 * len as u32 + 1;
     for (i, ends) in ends.iter().enumerate() {
         let mass = start.masses.get(i).copied().unwrap_or(1.0);

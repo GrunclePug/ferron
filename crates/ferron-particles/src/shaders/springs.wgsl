@@ -25,8 +25,14 @@ struct Springs {
 @group(0) @binding(9) var<storage, read_write> places: array<u32>;
 // For each particle, by number: where its bonds begin in this array, and 1 / mass. One more
 // beginning after the last. Then three values for each end of a bond: the number of the other
-// particle, the length, which is below 0 if the bond is broken, and the stiffness.
+// particle, the length, which is below 0 if the bond is broken, and the stiffness. A hinge has six
+// values for each of its three particles: the first four are the number of one of the others with
+// HINGE, the length, the stiffness, and the number of the last one. For the particle in the middle
+// the first one also has MIDDLE. For the others, the first one is that in the middle.
 @group(0) @binding(10) var<storage, read_write> ties: array<u32>;
+
+const HINGE = 1u << 31u;
+const MIDDLE = 1u << 30u;
 
 fn half_drift(start: Motion) -> Motion {
     var m = moved(start, springs.drift);
@@ -64,6 +70,32 @@ fn pulled(p: Vec, v: Vec) -> Vec {
         * max(1.0 - length(way) / springs.pull_reach, 0.0);
 }
 
+// What the hinge in these ties does to a particle at p.
+fn bent(p: Vec, t: u32) -> Vec {
+    let rest = bitcast<f32>(ties[t + 1u]);
+    if rest < 0.0 {
+        return Vec();
+    }
+    let first = position_of(near[places[ties[t] & ~(HINGE | MIDDLE)]]);
+    let second = position_of(near[places[ties[t + 3u]]]);
+    let to_first = grid_offset(grid, p, first);
+    let in_middle = (ties[t] & MIDDLE) != 0u;
+    // The two parts. All three particles see the same lengths, and break together.
+    var other = grid_offset(grid, first, second);
+    if in_middle {
+        other = grid_offset(grid, p, second);
+    }
+    if max(length(to_first), length(other)) > rest * springs.longest {
+        ties[t + 1u] = bitcast<u32>(-1.0);
+        return Vec();
+    }
+    let stiffness = bitcast<f32>(ties[t + 2u]) * springs.stiffness;
+    if in_middle {
+        return 2.0 * stiffness * (to_first + other);
+    }
+    return stiffness * (to_first - other);
+}
+
 @compute @workgroup_size(256)
 fn interact(@builtin(global_invocation_id) id: vec3<u32>) {
     let i = id.x;
@@ -77,6 +109,11 @@ fn interact(@builtin(global_invocation_id) id: vec3<u32>) {
 
     var force: Vec;
     for (var t = ties[2u * number]; t < ties[2u * number + 2u]; t += 3u) {
+        if (ties[t] & HINGE) != 0u {
+            force += bent(p, t);
+            t += 3u;
+            continue;
+        }
         let rest = bitcast<f32>(ties[t + 1u]);
         if rest < 0.0 {
             continue;

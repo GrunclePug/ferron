@@ -19,6 +19,8 @@ pub struct Start<D: Dim> {
     pub masses: Vec<f32>,
     /// Springs between them. Only for [`Springs`](crate::Springs).
     pub bonds: Vec<Bond>,
+    /// What keeps rows of them straight. Only for [`Springs`](crate::Springs).
+    pub hinges: Vec<Hinge>,
 }
 
 /// A spring between two particles.
@@ -33,6 +35,22 @@ pub struct Bond {
     pub stiffness: f32,
 }
 
+/// Three particles in a row that resist being bent, as in stiff cloth or a wire.
+///
+/// The one in the middle is pushed to halfway between the others, and they are pushed the other
+/// way by half as much each. So neither momentum nor spin changes. Pulling the ends straight apart
+/// is up to bonds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hinge {
+    /// The particles in the order of the row, as places in the lists of the [`Start`].
+    pub row: [u32; 3],
+    /// How far they are apart. This only matters for when it breaks: when one of its two parts is
+    /// stretched as far as a bond of this length could be.
+    pub length: f32,
+    /// The energy is half of this times `(a - 2 b + c)^2`, for particles at `a`, `b` and `c`.
+    pub stiffness: f32,
+}
+
 /// No particles.
 impl<D: Dim> Default for Start<D> {
     fn default() -> Self {
@@ -42,6 +60,7 @@ impl<D: Dim> Default for Start<D> {
             species: Vec::new(),
             masses: Vec::new(),
             bonds: Vec::new(),
+            hinges: Vec::new(),
         }
     }
 }
@@ -174,6 +193,21 @@ impl<D: Dim> Start<D> {
         self
     }
 
+    /// The same particles, with hinges that keep a row of them straight. They are `spacing` apart.
+    ///
+    /// `bending` is the moment that it takes to bend the row to a curvature of 1: Young's modulus
+    /// times the second moment of area for a wire. For cloth, it is the bending stiffness of the
+    /// cloth times the distance between its rows. In 2D, it is for each unit of length across the
+    /// plane.
+    pub fn stiffened(mut self, row: &[u32], spacing: f32, bending: f32) -> Self {
+        self.hinges.extend(row.windows(3).map(|three| Hinge {
+            row: [three[0], three[1], three[2]],
+            length: spacing,
+            stiffness: bending / (spacing * spacing * spacing),
+        }));
+        self
+    }
+
     /// Both groups of particles in one, with these first.
     pub fn with(mut self, mut other: Self) -> Self {
         let before = self.positions.len();
@@ -188,6 +222,10 @@ impl<D: Dim> Start<D> {
         self.bonds.extend(other.bonds.iter().map(|bond| Bond {
             ends: bond.ends.map(|end| end + before as u32),
             ..*bond
+        }));
+        self.hinges.extend(other.hinges.iter().map(|hinge| Hinge {
+            row: hinge.row.map(|end| end + before as u32),
+            ..*hinge
         }));
         self
     }

@@ -16,6 +16,9 @@ use crate::start::Start;
 /// Particles that come too close push each other away, bonded or not, so things can lie on top of
 /// each other. Species don't matter.
 ///
+/// Bonds don't resist bending. That is what a [`Hinge`](crate::Hinge) is for, and
+/// [`Start::stiffened`] makes them for a whole row. They break like bonds.
+///
 /// These are real mechanics. Forces come in pairs, so momentum is conserved, and without damping,
 /// drag or bonds that break, so is energy. How stiff a material is follows from its
 /// bonds. For particles packed as tightly as [`Start::packed`] does, with bonds of stiffness `k`
@@ -30,7 +33,7 @@ pub struct Springs<D: Dim> {
     /// The box, and how close particles come before they push each other away. Walls bounce them
     /// back.
     pub grid: GridSettings<D>,
-    /// Multiplies the stiffness of all bonds, to change it while they are in use.
+    /// Multiplies the stiffness of all bonds and hinges, to change it while they are in use.
     pub stiffness: f32,
     /// How hard particles that are too close push: the force for each unit of distance.
     pub contact: f32,
