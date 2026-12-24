@@ -6,7 +6,7 @@ use glam::{Quat, Vec3};
 
 use super::scene::{Eye, MOST_THINGS, Matter, Thing};
 use super::spectrum::{Metal, SAMPLES, Spectrum, develop};
-use super::tracer::{SceneRows, SettingsRow, Tracer, first_line};
+use super::tracer::{Grids, SceneRows, SettingsRow, Tracer};
 
 /// The wavelength whose way through glass counts, in nanometres.
 const MIDDLE: f64 = 550.0;
@@ -74,8 +74,8 @@ const _: () = {
 /// can also come from [`Tracer::encode_picture`], in linear units and without exposure, and
 /// [`Tracer::next_frame`] keeps it to one pass, but then the colours of each pass are off.
 pub struct Guides {
-    /// Whether the shader knows [`Shape::Level`](super::shape::Shape::Level).
-    levels: bool,
+    /// What the shader knows.
+    grids: Grids,
     pipeline: wgpu::ComputePipeline,
     settings: wgpu::Buffer,
     scene: wgpu::Buffer,
@@ -115,13 +115,13 @@ impl Guides {
     ///
     /// If the device has lower limits than [`Guides::required_limits`].
     pub fn new(gpu: &GpuContext, width: u32, height: u32) -> Result<Self, GpuError> {
-        Self::prepare(gpu, [width, height], false)
+        Self::prepare(gpu, [width, height], Grids::None)
     }
 
     pub(super) fn prepare(
         gpu: &GpuContext,
         size: [u32; 2],
-        levels: bool,
+        grids: Grids,
     ) -> Result<Self, GpuError> {
         let size = size.map(|side| side.max(1));
         let textures = textures(gpu, size)?;
@@ -134,8 +134,8 @@ impl Guides {
             })
         };
         Ok(Self {
-            levels,
-            pipeline: pipeline(gpu, levels),
+            grids,
+            pipeline: pipeline(gpu, grids),
             settings: uniform("volume-guide-settings", size_of::<SettingsRow>()),
             scene: uniform("volume-guide-scene", size_of::<SceneRows>()),
             guide: uniform("volume-guide", size_of::<GuideRow>()),
@@ -175,9 +175,9 @@ impl Guides {
             self.textures = textures(gpu, size)?;
             self.size = size;
         }
-        if self.levels != tracer.knows_levels() {
-            self.levels = tracer.knows_levels();
-            self.pipeline = pipeline(gpu, self.levels);
+        if self.grids != tracer.grids() {
+            self.grids = tracer.grids();
+            self.pipeline = pipeline(gpu, self.grids);
         }
         let eye = tracer.eye();
         let count = tracer.things().count();
@@ -266,9 +266,9 @@ impl Guides {
     }
 }
 
-fn pipeline(gpu: &GpuContext, levels: bool) -> wgpu::ComputePipeline {
+fn pipeline(gpu: &GpuContext, grids: Grids) -> wgpu::ComputePipeline {
     let source = [
-        first_line(levels),
+        grids.first_line(),
         include_str!("../shaders/volume_scene.wgsl"),
         RANDOM,
         include_str!("../shaders/volume_matter.wgsl"),

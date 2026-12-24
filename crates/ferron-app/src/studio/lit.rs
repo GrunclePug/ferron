@@ -10,7 +10,7 @@ use ferron_photons::volume::presets::{facing, matte};
 use ferron_photons::volume::scene::{Colours, Eye, Matter, Scene, Sky, Sun, Thing};
 use ferron_photons::volume::shape::Shape;
 use ferron_photons::volume::tracer::{Joints, Look, Method, TraceSettings};
-use ferron_photons::volume::{Level, LevelBuffers, MOST_NODES};
+use ferron_photons::volume::{Grids, Level, LevelBuffers, MOST_NODES};
 use ferron_view::camera::Camera;
 use ferron_view::solids::Solid;
 
@@ -191,7 +191,7 @@ impl Light {
     /// `raw` to show light as it comes, without ray reconstruction.
     pub fn new(raw: bool) -> Self {
         Self {
-            follower: Follower::with_levels(raw),
+            follower: Follower::with_grids(raw, Grids::Surfaces),
             skins: None,
             seen: None,
         }
@@ -215,6 +215,15 @@ impl Light {
         let Camera::Orbit { fov, .. } = *camera else {
             return Ok(());
         };
+        // All scenes would take longer with what only one needs.
+        let grids = if matters.stained {
+            Grids::Stains
+        } else {
+            Grids::Surfaces
+        };
+        if self.follower.grids != grids {
+            self.follower = Follower::with_grids(self.follower.raw, grids);
+        }
         if self.seen.is_none() {
             self.follower.cut();
         }

@@ -8,7 +8,7 @@ use ferron_photons::volume::scene::{
 use ferron_photons::volume::shape::Shape;
 use ferron_photons::volume::spectrum::Glass;
 use ferron_photons::volume::tracer::{Joints, Look, Method, TraceSettings, Tracer};
-use ferron_photons::volume::{Guides, Level, LevelBuffers, LiveFilm, Pacer};
+use ferron_photons::volume::{Grids, Guides, Level, LevelBuffers, LiveFilm, Pacer};
 use glam::{DVec3, Quat, Vec2, Vec3, vec3};
 use wgpu::util::DeviceExt;
 
@@ -80,7 +80,8 @@ fn trace(
     [size, passes]: [u32; 2],
 ) -> Vec<[f32; 3]> {
     let paths = size * size;
-    let mut tracer = Tracer::with_levels(gpu, size, size, paths).expect("fits the limits");
+    let mut tracer =
+        Tracer::with_grids(gpu, [size; 2], paths, Grids::Surfaces).expect("fits the limits");
     tracer.set_scene(scene).expect("a scene that can be drawn");
     tracer.set_levels(gpu, levels).expect("fits the limits");
     tracer.set_eye(eye);
@@ -418,7 +419,8 @@ fn stained_glass_has_the_colours_of_its_nodes() {
     };
     let [red, blue] = [[0.7, 0.2, 0.15], [0.2, 0.4, 0.8]];
     let mut pacer = Pacer::new(&gpu, 100.0);
-    let mut live = LiveFilm::with_levels(&gpu, [16, 16], 16).expect("fits the limits");
+    let mut live =
+        LiveFilm::with_grids(&gpu, [16, 16], 16, Grids::Surfaces).expect("fits the limits");
     // Half of the depth that the colours are for, the same, and three times as much. Then a tint
     // that is known for each wavelength becomes a bit darker than one of red, green and blue.
     for (depth, bound) in [
@@ -620,7 +622,8 @@ fn paint_has_the_colour_of_matte_things() {
     let distances = buffer(&gpu, &nodes(level, |place| place.z));
     let eye = Eye::looking(vec3(0.0, 0.0, 9.0), Vec3::ZERO, 0.05);
     let mut pacer = Pacer::new(&gpu, 100.0);
-    let mut film = LiveFilm::with_levels(&gpu, [16, 16], 16).expect("fits the limits");
+    let mut film =
+        LiveFilm::with_grids(&gpu, [16, 16], 16, Grids::Surfaces).expect("fits the limits");
     // Sand, snow, mud and a red and a blue that are as strong as paint can be.
     for colour in [
         [0.76, 0.6, 0.42],

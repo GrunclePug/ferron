@@ -132,7 +132,7 @@ fn surface(hit: Hit, place: vec3<f32>, along: vec3<f32>, way: f32) -> Found {
 // Depth of what a clear thing absorbs over a way.
 fn taken(thing: u32, place: vec3<f32>, along: vec3<f32>, length: f32) -> vec3<f32> {
     let deep = -scene.things[thing].squares;
-    if !LEVELS || deep <= 0.0 {
+    if !STAINED || deep <= 0.0 {
         return length * guide.things[thing].absorb;
     }
     // As in `stain`, but at places that stay.

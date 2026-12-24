@@ -6,7 +6,7 @@ use anyhow::{Result, anyhow};
 use ferron_denoise::{Denoiser, Frame};
 use ferron_gpu::{GpuContext, Pace};
 use ferron_photons::volume::tracer::{Clear, Developer, Look, TraceSettings, Tracer};
-use ferron_photons::volume::{LiveFilm, Pacer, scene::Eye};
+use ferron_photons::volume::{Grids, LiveFilm, Pacer, scene::Eye};
 
 use super::simulation::Target;
 
@@ -60,17 +60,17 @@ pub struct Shot {
 #[derive(Default)]
 pub struct ClearLater {
     budget: Budget,
-    /// Whether scenes can have surfaces on a grid.
-    levels: bool,
+    /// What scenes can have on a grid.
+    grids: Grids,
     view: Option<ClearView>,
     thread: Option<JoinHandle<Result<ClearView>>>,
 }
 
 impl ClearLater {
-    pub fn new(budget: Budget, levels: bool) -> Self {
+    pub fn new(budget: Budget, grids: Grids) -> Self {
         Self {
             budget,
-            levels,
+            grids,
             view: None,
             thread: None,
         }
@@ -80,8 +80,8 @@ impl ClearLater {
     pub fn get(&mut self, gpu: &GpuContext, patient: bool) -> Result<Option<&mut ClearView>> {
         if self.view.is_none() {
             let thread = self.thread.take().unwrap_or_else(|| {
-                let (gpu, budget, levels) = (gpu.clone(), self.budget, self.levels);
-                thread::spawn(move || ClearView::new(&gpu, budget, levels))
+                let (gpu, budget, grids) = (gpu.clone(), self.budget, self.grids);
+                thread::spawn(move || ClearView::new(&gpu, budget, grids))
             });
             if !patient && !thread.is_finished() {
                 self.thread = Some(thread);
@@ -173,16 +173,11 @@ fn next_share(share: u32, canvas: [u32; 2], fitting: f64) -> u32 {
 }
 
 impl ClearView {
-    pub fn new(gpu: &GpuContext, budget: Budget, levels: bool) -> Result<Self> {
+    pub fn new(gpu: &GpuContext, budget: Budget, grids: Grids) -> Result<Self> {
         let small = [2; 2];
-        let live = if levels {
-            LiveFilm::with_levels(gpu, small, 64)?
-        } else {
-            LiveFilm::new(gpu, small, 64)?
-        };
         Ok(Self {
             budget,
-            live,
+            live: LiveFilm::with_grids(gpu, small, 64, grids)?,
             denoiser: Denoiser::new(gpu, small, small)?,
             pace: Pace::new(gpu, budget.network, 1, FIRST, u32::MAX),
             detail: 3,
