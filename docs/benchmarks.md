@@ -923,7 +923,7 @@ How long `ferron-denoise` takes to make [a noisy picture clear](design.md#ray-re
 
 Only the size of the result matters. Getting the shaders ready takes 0.7 s once.
 
-How close the pictures come to the right one while the camera goes around the scene, by a quarter of a degree from picture to picture. In `waves`, the water of the pool moves instead. Each number is the root of the mean square of the difference on the screen, of 255, after 40 pictures of 1280x720. The right picture is that of 40 seconds of light. In brackets are the milliseconds for the light and for cleaning it. All rows are from one run of `make denoise-compare` on the same day and card, and the times go up and down by a third from run to run:
+How close the pictures come to the right one while the camera goes around the scene, by a quarter of a degree from picture to picture. In `waves`, the water of the pool moves instead. Each number is the root of the mean square of the difference on the screen, of 255, after 40 pictures of 1280x720. The right picture is that of 40 seconds of light. In brackets are the milliseconds for the light and for cleaning it. The rows are from two runs of `make denoise-compare` with version 0.24.0 on the same day and card, and the times go up and down by a third from run to run:
 
 * **Half the size** follows light for 640x360 pixels, and the network enlarges the picture.
 * **Whole** follows light for all pixels.
@@ -933,18 +933,18 @@ How close the pictures come to the right one while the camera goes around the sc
 
 | Scene | Half the size | Whole | SVGF | Raw | 32 passes |
 | --- | --- | --- | --- | --- | --- |
-| `prism` | 4.2 (4.9 + 5.1) | 4.1 (15.2 + 5.8) | 6.1 (15.0 + 1.7) | 28.3 | 7.6 |
-| `balls` | 2.6 (1.0 + 5.1) | 2.1 (1.8 + 5.5) | 4.0 (2.0 + 1.8) | 21.1 | 6.4 |
-| `wine` | 2.9 (1.7 + 5.6) | 2.4 (2.7 + 5.1) | 4.1 (3.2 + 1.9) | 20.0 | 4.8 |
-| `diamond` | 4.4 (3.6 + 5.0) | 4.0 (6.3 + 5.1) | 5.4 (7.0 + 1.7) | 72.1 | 19.6 |
-| `rainbow` | 2.1 (2.4 + 5.4) | 1.9 (7.3 + 5.1) | 4.2 (7.7 + 2.3) | 18.1 | 7.0 |
-| `pool` | 10.3 (13.5 + 6.2) | 9.8 (36.9 + 5.1) | 12.2 (34.9 + 1.7) | 56.3 | 25.5 |
-| `waves` | 11.3 (11.4 + 5.1) | 10.5 (38.1 + 5.1) | 13.4 (36.0 + 1.8) | 56.3 | 25.6 |
-| `disco` | 5.5 (5.5 + 5.1) | 4.4 (16.3 + 5.3) | 9.4 (18.8 + 1.7) | 37.6 | 11.1 |
-| `telescope` | 3.3 (5.1 + 5.5) | 3.1 (15.2 + 5.2) | 5.1 (15.8 + 1.7) | 20.6 | 12.2 |
-| `room` | 2.6 (2.5 + 5.4) | 2.0 (5.9 + 5.1) | 5.6 (5.8 + 1.7) | 18.0 | 5.0 |
-| `metals` | 3.6 (1.7 + 5.2) | 2.8 (3.8 + 6.3) | 13.1 (4.2 + 1.8) | 19.0 | 5.7 |
-| `ring` | 11.5 (1.5 + 5.3) | 8.0 (3.4 + 5.6) | 17.3 (3.4 + 1.7) | 7.4 | 3.9 |
+| `prism` | 4.3 (5.3 + 5.4) | 4.2 (19.7 + 5.1) | 6.1 (17.5 + 2.0) | 22.3 | 7.6 |
+| `balls` | 2.6 (1.0 + 5.4) | 2.1 (2.1 + 5.1) | 4.0 (2.0 + 1.7) | 16.7 | 6.4 |
+| `wine` | 2.8 (2.0 + 5.7) | 2.4 (3.2 + 5.1) | 4.1 (3.2 + 1.7) | 14.3 | 4.5 |
+| `diamond` | 4.5 (4.3 + 5.6) | 4.1 (7.6 + 5.1) | 5.5 (9.0 + 1.8) | 83.4 | 19.6 |
+| `rainbow` | 2.2 (2.4 + 5.0) | 1.9 (8.3 + 5.1) | 4.2 (9.3 + 1.8) | 18.1 | 7.0 |
+| `pool` | 10.4 (12.9 + 6.5) | 10.1 (36.1 + 5.2) | 11.4 (43.3 + 2.0) | 77.3 | 25.5 |
+| `waves` | 11.4 (13.8 + 5.3) | 10.8 (36.3 + 5.1) | 12.8 (46.1 + 1.8) | 56.2 | 25.5 |
+| `disco` | 5.5 (6.1 + 5.2) | 4.4 (19.2 + 5.3) | 9.4 (18.2 + 1.7) | 37.6 | 11.1 |
+| `telescope` | 3.4 (5.1 + 5.3) | 3.2 (16.6 + 5.2) | 5.1 (18.0 + 2.0) | 20.6 | 12.2 |
+| `room` | 2.6 (2.7 + 5.4) | 2.0 (7.5 + 5.5) | 5.6 (7.8 + 1.7) | 18.0 | 5.1 |
+| `metals` | 3.4 (1.8 + 5.4) | 2.6 (3.8 + 5.6) | 5.5 (4.2 + 1.7) | 17.4 | 5.2 |
+| `ring` | 11.5 (1.6 + 5.1) | 8.0 (3.5 + 5.1) | 17.3 (3.8 + 1.7) | 7.4 | 3.9 |
 
 One path for each pixel with the network is 1.2 to 5 times closer to the right picture than 32 paths without it, except in `ring`, where a mass bends the light. There the film alone is better, so the studio leaves the network out. Half the pixels on each side are nearly as good as all of them. SVGF loses everywhere, also because it doesn't smooth edges.
 
@@ -952,16 +952,16 @@ The same with everything at rest, on the left after some live pictures of the wh
 
 | Scene | 4 pictures | 16 | 64 | 16 passes | 32 | 64 | 128 | 256 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `prism` | 4.1 | 4.0 | 4.0 | 9.9 | 7.6 | 6.1 | 5.2 | 4.5 |
-| `balls` | 2.0 | 1.7 | 1.6 | 8.3 | 6.4 | 4.8 | 3.8 | 3.0 |
-| `wine` | 2.2 | 2.3 | 2.2 | 6.3 | 4.8 | 3.6 | 2.8 | 2.2 |
-| `diamond` | 4.9 | 3.7 | 3.5 | 29.0 | 19.6 | 13.6 | 9.6 | 6.9 |
+| `prism` | 4.2 | 4.0 | 4.0 | 9.9 | 7.6 | 6.1 | 5.2 | 4.6 |
+| `balls` | 2.0 | 1.7 | 1.7 | 8.3 | 6.4 | 4.8 | 3.8 | 3.0 |
+| `wine` | 2.2 | 2.3 | 2.2 | 5.8 | 4.5 | 3.3 | 2.6 | 2.0 |
+| `diamond` | 4.9 | 3.8 | 3.6 | 29.0 | 19.6 | 13.6 | 9.7 | 6.9 |
 | `rainbow` | 1.9 | 2.1 | 1.9 | 9.0 | 7.0 | 5.3 | 3.9 | 2.9 |
-| `pool` | 10.3 | 9.9 | 9.8 | 28.9 | 25.5 | 21.1 | 18.6 | 16.0 |
-| `disco` | 4.2 | 3.7 | 3.9 | 14.3 | 11.1 | 8.5 | 6.6 | 5.1 |
-| `telescope` | 3.1 | 2.9 | 3.0 | 15.3 | 12.2 | 9.6 | 7.4 | 5.7 |
-| `room` | 1.9 | 1.8 | 2.0 | 7.1 | 5.0 | 3.6 | 2.7 | 1.9 |
-| `metals` | 2.7 | 2.1 | 2.0 | 8.0 | 5.7 | 4.1 | 2.9 | 2.1 |
+| `pool` | 10.4 | 10.1 | 9.9 | 28.8 | 25.5 | 21.1 | 18.5 | 16.0 |
+| `disco` | 4.2 | 3.7 | 3.9 | 14.3 | 11.1 | 8.6 | 6.6 | 5.2 |
+| `telescope` | 3.2 | 3.0 | 3.1 | 15.4 | 12.2 | 9.6 | 7.4 | 5.8 |
+| `room` | 1.9 | 1.8 | 2.0 | 7.1 | 5.1 | 3.6 | 2.7 | 1.9 |
+| `metals` | 2.5 | 2.0 | 2.0 | 7.3 | 5.2 | 3.7 | 2.7 | 1.9 |
 | `ring` | 6.3 | 5.8 | 6.0 | 4.7 | 3.9 | 3.2 | 2.7 | 2.2 |
 
 More than 16 pictures gain nothing, while the film goes on getting better and passes them after 250 to 1,000 passes. That is why the studio stops after 16 and lets the film take over.
