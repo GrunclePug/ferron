@@ -3,7 +3,9 @@
 use ferron_gpu::{GpuContext, read_float_texture};
 use ferron_photons::volume::Guides;
 use ferron_photons::volume::presets::{clear, facing, matte};
-use ferron_photons::volume::scene::{Colours, Eye, Lamp, Matter, Scene, Sky, Thing};
+use ferron_photons::volume::scene::{
+    Colours, Eye, Gas, Haze, Lamp, Matter, Scene, Sky, Thing, Toward,
+};
 use ferron_photons::volume::shape::Shape;
 use ferron_photons::volume::spectrum::Glass;
 use ferron_photons::volume::tracer::{Method, TraceSettings, Tracer};
@@ -286,6 +288,119 @@ fn glass_is_looked_through_and_rough_metal_is_not() {
     // This one shows the dark sky behind the camera.
     let polished = look(vec![wall, ball(0.0)]);
     assert_eq!(polished.depth[middle], 1e30);
+}
+
+/// Fog, haze and smoke hide what is behind them, bit by bit.
+#[test]
+fn smoke_covers_what_is_behind_it() {
+    const CELLS: u32 = 4;
+    let gpu = gpu();
+    let wall = Thing::new(
+        Shape::block(vec3(3.0, 3.0, 0.1)),
+        matte([0.6, 0.3, 0.0]),
+        -2.0 * Vec3::Z,
+    );
+    let block = |matter| Thing::new(Shape::block(Vec3::splat(0.5)), matter, Vec3::ZERO);
+    // Twice as much smoke in the cells of the far half, and an eighth of it is black.
+    let smoke = gpu.storage_buffer("smoke", 4 * CELLS.pow(3));
+    let cells: Vec<[f32; 4]> = (0..CELLS.pow(3))
+        .map(|cell| {
+            [
+                if cell / CELLS.pow(2) < CELLS / 2 {
+                    2.0
+                } else {
+                    1.0
+                },
+                0.0,
+                0.0,
+                0.0,
+            ]
+        })
+        .collect();
+    gpu.queue
+        .write_buffer(&smoke, 0, bytemuck::cast_slice(&cells));
+    let gas = |thickness| {
+        Matter::Gas(Gas {
+            cells: [CELLS; 3],
+            thickness,
+            white: 0.875,
+            brightness: 0.0,
+            by_mass: false,
+        })
+    };
+    let haze = |scatter| Haze {
+        scatter,
+        toward: Toward::Ahead(0.0),
+    };
+    let eye = Eye::looking(3.0 * Vec3::Z, Vec3::ZERO, 0.6);
+    let middle = (SIZE[1] / 2 * SIZE[0] + SIZE[0] / 2) as usize;
+    let look = |fog, things| {
+        let scene = Scene {
+            things,
+            air: fog,
+            ..Default::default()
+        };
+        let mut tracer = Tracer::new(&gpu, SIZE[0], SIZE[1], 64).expect("fits the limits");
+        let mut guides = Guides::new(&gpu, SIZE[0], SIZE[1]).expect("enough textures");
+        tracer.set_scene(&scene).expect("a scene that can be drawn");
+        tracer.set_gas(&gpu, &smoke);
+        tracer.set_eye(eye);
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        guides
+            .encode(&gpu, &mut encoder, &mut tracer)
+            .expect("fits the limits");
+        gpu.queue.submit(Some(encoder.finish()));
+        let read = |texture| read_float_texture(&gpu, texture).expect("reads it")[middle];
+        (
+            read(guides.diffuse()),
+            read(guides.normal()),
+            read(guides.motion())[2],
+        )
+    };
+    let clear = |optical: f32| libm::expf(-optical);
+    let half = std::f32::consts::LN_2;
+    // The depth of what is in front of the wall, how white it is, and where a place in it is.
+    let cases = [
+        ("fog", haze(0.1), None, 0.49, 1.0, None),
+        ("thick fog", haze(1.0), None, 4.9, 1.0, Some(half)),
+        (
+            "haze",
+            Haze::NONE,
+            Some(Matter::Cloud(haze(0.4))),
+            0.4,
+            1.0,
+            None,
+        ),
+        (
+            "thick haze",
+            Haze::NONE,
+            Some(Matter::Cloud(haze(4.0))),
+            4.0,
+            1.0,
+            Some(2.5 + half / 4.0),
+        ),
+        ("smoke", Haze::NONE, Some(gas(0.4)), 0.6, 0.875, None),
+        // The near half stops 0.5, and the rest is in the far one.
+        (
+            "thick smoke",
+            Haze::NONE,
+            Some(gas(1.0)),
+            1.5,
+            0.875,
+            Some(3.0 + (half - 0.5) / 2.0),
+        ),
+    ];
+    for (name, fog, matter, optical, white, place) in cases {
+        let things = [Some(wall.clone()), matter.map(block)];
+        let (diffuse, normal, depth) = look(fog, things.into_iter().flatten().collect());
+        println!("{name}: {diffuse:.4?}, {normal:.4?}, {depth} m");
+        for (found, behind) in diffuse.into_iter().zip([0.6, 0.3, 0.0]) {
+            let wanted = behind * clear(optical) + white * (1.0 - clear(optical));
+            assert!((found - wanted).abs() < 3e-3, "{name}: {found}, {wanted}");
+        }
+        assert!((normal[2] - 1.0).abs() < 1e-3, "{name}");
+        assert!((depth - place.unwrap_or(4.9)).abs() < 5e-3, "{name}");
+    }
 }
 
 /// Frames of one pass each differ, and their mean is the picture that a long run gets.
