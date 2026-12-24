@@ -4,8 +4,8 @@
 // For a row in its slice and for a slice in the whole, `x` is such a sum as well, and `y` is the sum
 // of the squares. The first number of all is the whole light, and the second one a length.
 //
-// Each pass has its own sums, because the cells move and the wavelengths change. At the edge of a
-// flame, the light of two cells side by side can differ by a factor of thousands.
+// Each pass has its own sums, because the gas moves and the wavelengths change. They are for cells
+// that aren't shifted: which block a path aims at only has to be about right.
 
 @group(0) @binding(3) var<storage, read_write> sums: array<vec2<f32>>;
 

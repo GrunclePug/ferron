@@ -330,6 +330,7 @@ fn eye_paths(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_
     random_key = vec2(settings.seed, pixel);
     random_group = group.x + settings.first;
     random_count = 0u;
+    move_grid();
     split = split_for(at);
     var first = NOTHING;
     let light = follow(at, &first);

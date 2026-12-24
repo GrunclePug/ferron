@@ -1551,12 +1551,12 @@ impl Prepared {
     }
 }
 
-/// How far the cells of gas are moved in a pass, evenly over the passes (Roberts' sequence, after
-/// the golden ratio in three dimensions).
+/// Where the choice of how far the cells of gas are moved starts in a pass, evenly over the passes
+/// (Roberts' sequence, after the golden ratio in three dimensions).
 fn shift_in(pass: u32) -> Vec3 {
     let part = |step: f64| {
         let at = 0.5 + step * f64::from(pass);
-        (at - libm::floor(at) - 0.5) as f32
+        (at - libm::floor(at)) as f32
     };
     Vec3::new(
         part(0.819_172_513_396_164_4),
