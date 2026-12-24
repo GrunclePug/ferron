@@ -6,7 +6,7 @@ use std::f64::consts::TAU;
 use std::time::Instant;
 
 use ferron_core::Rng;
-use ferron_fluids::smoke::{Border, Smoke, SmokeSettings, Transport};
+use ferron_fluids::smoke::{Border, Form, Shape, Smoke, SmokeSettings, Source, Transport, turned};
 use ferron_fluids::{D2, D3, Dim};
 use ferron_gpu::{GpuContext, GpuTimers};
 
@@ -137,19 +137,19 @@ fn off<D: Dim>(a: &[D::DVec], b: &[D::DVec]) -> f64 {
 fn compare<D: Dim>(gpu: &GpuContext, fine: u32, grids: &[u32], end: f32) {
     let mut right = swirls::<D>(gpu, fine, 2.0, Transport::Halves, 4);
     run(gpu, &mut right, (2.0 * fine as f32 * end) as u32);
-    println!("\n{}D, against {fine} cells along each axis", D::AXES);
-    println!("cells  steps for a cell  method                       off  energy  ms for a step");
+    println!("\n{}D, against {fine} cells along each axis:\n", D::AXES);
+    println!("| Cells | Steps for a cell | Method | Off by | Energy | Milliseconds for a step |");
+    println!("|--:|--:|---|--:|--:|--:|");
     for n in grids {
         let right = coarse(gpu, &right, *n);
-        println!("{n:5}  {:48} {:7.4}", "the finer grid", energy::<D>(&right));
+        println!("| {n} | | The finer one | | {:.4} | |", energy::<D>(&right));
         for per in [1.0, 2.0] {
             for kind in KINDS {
                 let mut own = swirls::<D>(gpu, *n, per, kind, 4);
                 run(gpu, &mut own, (per * *n as f32 * end) as u32);
                 let found = coarse(gpu, &own, *n);
                 println!(
-                    "{n:5}  {per:16}  {:22} {:9.4} {:7.4}  {:.3}",
-                    format!("{kind:?}"),
+                    "| {n} | {per} | {kind:?} | {:.4} | {:.4} | {:.2} |",
                     off::<D>(&found, &right),
                     energy::<D>(&found),
                     time(gpu, &mut own)
@@ -159,17 +159,128 @@ fn compare<D: Dim>(gpu: &GpuContext, fine: u32, grids: &[u32], end: f32) {
     }
 }
 
+/// Every method in both boxes.
+fn swirl_tables(gpu: &GpuContext) {
+    compare::<D2>(gpu, 1024, &[128, 256], 0.5);
+    compare::<D3>(gpu, 160, &[40, 80], 0.25);
+}
+
+/// Milliseconds for a step with smoke that rises, as in the scenes.
+fn speed_table(gpu: &GpuContext) {
+    fn step<D: Dim>(gpu: &GpuContext, cells: u32, thin: bool) -> f64 {
+        let mut settings = SmokeSettings::<D>::new(D::per_axis(|_| cells), 1.0, 0.5);
+        settings.sides = D::per_axis(|axis| {
+            let wall = Border::Wall {
+                heat: None,
+                sticky: false,
+            };
+            [wall, if axis == 1 { Border::Open } else { wall }]
+        });
+        settings.gravity = D::vec(|axis| if axis == 1 { -0.1 } else { 0.0 });
+        settings.thin = thin;
+        let start = |at: D::Vec| {
+            let warm = if at[1] < 0.2 * cells as f32 { 1.0 } else { 0.0 };
+            (D::vec(|_| 0.0), [warm, warm, 0.0])
+        };
+        let mut smoke = Smoke::new(gpu, settings, 0, start).expect("it fits");
+        run(gpu, &mut smoke, 10);
+        time(gpu, &mut smoke)
+    }
+    println!("\nMilliseconds for a step:\n");
+    println!("| Cells | Usual | Thin where it is hot |");
+    println!("|---|--:|--:|");
+    for n in [256, 512, 1024] {
+        let [usual, thin] = [false, true].map(|thin| step::<D2>(gpu, n, thin));
+        println!("| {n} x {n} | {usual:.2} | {thin:.2} |");
+    }
+    for n in [64, 128, 192] {
+        let [usual, thin] = [false, true].map(|thin| step::<D3>(gpu, n, thin));
+        println!("| {n} x {n} x {n} | {usual:.2} | {thin:.2} |");
+    }
+}
+
+/// How much air each round leaves unaccounted for.
+fn pressure_table(gpu: &GpuContext) {
+    fn row<D: Dim>(gpu: &GpuContext, cells: u32, ball: bool) {
+        print!(
+            "| {}D, {cells} cells{} ",
+            D::AXES,
+            if ball { ", a ball" } else { "" }
+        );
+        for rounds in [1, 2, 4, 8] {
+            let mut settings = SmokeSettings::<D>::new(D::per_axis(|_| cells), 1.0, 0.5);
+            settings.pressure_rounds = rounds;
+            settings.sides = D::per_axis(|_| [Border::Open; 2]);
+            let still = |_| (D::vec(|_| 0.0), [0.0; 3]);
+            let mut smoke = Smoke::new(gpu, settings, 1, still).expect("it fits");
+            // One push out of nothing is all the pressure has to deal with.
+            let mut settings = smoke.settings().clone();
+            settings.sources = vec![Source {
+                centre: D::vec(|_| 0.3 * cells as f32),
+                radius: 0.1 * cells as f32,
+                smoke: 0.0,
+                heat: 0.0,
+                fuel: 0.0,
+                push: D::vec(|_| 2.0),
+            }];
+            let mut encoder = gpu.device.create_command_encoder(&Default::default());
+            if ball {
+                smoke.set_shapes(
+                    gpu,
+                    &mut encoder,
+                    &[Shape {
+                        form: Form::Ball {
+                            radius: 0.2 * cells as f32,
+                        },
+                        place: D::vec(|_| 0.5 * cells as f32 + 0.3),
+                        turn: turned(0.0),
+                        body: 0,
+                    }],
+                );
+            }
+            smoke
+                .change(gpu, &mut encoder, settings)
+                .expect("the settings are fine");
+            smoke.encode(&mut encoder, 1);
+            gpu.queue.submit(Some(encoder.finish()));
+            let leaks = smoke.read_leaks(gpu).expect("the device works");
+            let most = leaks
+                .iter()
+                .fold(0.0_f32, |most, leak| most.max(leak.abs()));
+            print!("| {most:.1e} ");
+        }
+        println!("|");
+    }
+    println!("\nThe most air that is missing in a cell after a push that gives a speed of 1:\n");
+    println!("| Box | 1 round | 2 | 4 | 8 |");
+    println!("|---|--:|--:|--:|--:|");
+    for ball in [false, true] {
+        for cells in [128, 512] {
+            row::<D2>(gpu, cells, ball);
+        }
+        for cells in [64, 128] {
+            row::<D3>(gpu, cells, ball);
+        }
+    }
+}
+
 fn main() {
     let words: Vec<String> = std::env::args().skip(1).collect();
     let has = |name: &str| words.iter().any(|word| word == name);
-    let all = !words.iter().any(|word| !word.starts_with("--"));
     let gpu = GpuContext::new_headless(has("--software")).expect("there is a GPU");
     println!(
         "{} ({})",
         gpu.adapter_info.name, gpu.adapter_info.driver_info
     );
-    if all || has("swirls") {
-        compare::<D2>(&gpu, 1024, &[128, 256], 0.5);
-        compare::<D3>(&gpu, 160, &[40, 80], 0.25);
+    let parts = [
+        ("swirls", swirl_tables as fn(&GpuContext)),
+        ("speed", speed_table),
+        ("pressure", pressure_table),
+    ];
+    let all = !parts.iter().any(|(name, _)| has(name));
+    for (name, part) in parts {
+        if all || has(name) {
+            part(&gpu);
+        }
     }
 }
