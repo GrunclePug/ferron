@@ -167,6 +167,7 @@ fn main() -> Result<()> {
     }
     exactness::<D2>(&gpu, 131_072)?;
     exactness::<D3>(&gpu, 131_072)?;
-    speed::<D2>(&gpu, &shapes, &[10_000, 100_000, 1_000_000, 4_000_000])?;
-    speed::<D3>(&gpu, &shapes, &[10_000, 100_000, 1_000_000, 4_000_000])
+    let counts = [10_000, 30_000, 100_000, 1_000_000, 4_000_000];
+    speed::<D2>(&gpu, &shapes, &counts)?;
+    speed::<D3>(&gpu, &shapes, &counts)
 }

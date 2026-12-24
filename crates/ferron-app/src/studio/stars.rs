@@ -363,7 +363,7 @@ impl<D: Scenes> Simulation for ManyStars<D> {
 
         section_label(ui, "VIEW");
         let (slow, fast) = (preset.speed * 0.1, preset.speed * 10.0);
-        labeled_slider(ui, preset.pace, &mut self.now.speed, slow..=fast, true);
+        labeled_slider(ui, "Speed", &mut self.now.speed, slow..=fast, true);
         labeled_slider(ui, "Exposure", &mut self.now.exposure, -4.0..=4.0, false);
         if preset.dark.is_some() {
             checkbox(ui, &mut self.now.dark, "Dark matter");

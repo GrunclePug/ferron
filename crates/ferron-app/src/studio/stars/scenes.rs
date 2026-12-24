@@ -86,8 +86,7 @@ pub struct Preset<D: Dim> {
     /// What the time is called, and the unit it has for the user.
     pub clock: &'static str,
     pub units: f64,
-    /// What the slider for the speed says, and how much of that unit goes by in a second.
-    pub pace: &'static str,
+    /// How much of that unit goes by in a second.
     pub speed: f32,
     /// Whether dark matter shows at first, if there is any.
     pub dark: Option<bool>,
@@ -135,7 +134,6 @@ impl Scenes for D3 {
             facts: |_, _| vec![],
             clock: "Million years",
             units: MILLION_YEARS,
-            pace: "Speed",
             speed: 60.0,
             dark: Some(false),
             camera: orbit(0.9, 42.0),
@@ -155,7 +153,6 @@ impl Scenes for D3 {
             facts: |_, _| vec![],
             clock: "Million years",
             units: MILLION_YEARS,
-            pace: "Speed",
             speed: 90.0,
             dark: Some(false),
             camera: orbit(0.8, 130.0),
@@ -175,7 +172,6 @@ impl Scenes for D3 {
             facts: |_, _| vec![],
             clock: "Million years",
             units: MILLION_YEARS,
-            pace: "Speed",
             speed: 50.0,
             dark: Some(false),
             camera: orbit(0.6, 85.0),
@@ -203,7 +199,6 @@ impl Scenes for D3 {
             },
             clock: "Million years",
             units: MILLION_YEARS,
-            pace: "Speed",
             speed: 600.0,
             dark: None,
             camera: orbit(0.3, 2.9),
@@ -223,7 +218,6 @@ impl Scenes for D3 {
             facts: |_, _| vec![],
             clock: "Million years",
             units: 1.0,
-            pace: "Speed",
             speed: 0.15,
             dark: None,
             camera: orbit(0.3, 14.0),
@@ -253,7 +247,6 @@ impl Scenes for D2 {
         facts: |_, _| vec![],
         clock: "Time",
         units: 1.0,
-        pace: "Speed",
         speed: 0.15,
         dark: None,
         camera: Camera::Flat {

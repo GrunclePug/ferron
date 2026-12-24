@@ -17,6 +17,9 @@
 //! # Ok::<(), ferron_gravity::OrbitsError>(())
 //! ```
 //!
+//! With the feature `gpu`, `ManyBodies` moves up to millions of them on a `wgpu` device, fast
+//! rather than to the last digit. [`starts`] has star clusters, galaxies and a universe for it.
+//!
 //! In 2D bodies attract each other as they do in space, with the square of the distance. They just
 //! stay in one plane.
 

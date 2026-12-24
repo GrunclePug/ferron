@@ -200,6 +200,70 @@ The same bodies start where JPL Horizons has them on 1 January 2000 at noon. The
 
 What is left is what we leave out and NASA counts, such as asteroids, small worlds beyond Neptune, and that Earth isn't a perfect ball and has tides. For the Moon, that matters more than relativity, so it isn't closer to its place with it.
 
+### Many bodies
+
+Steps of `ManyBodies` on the GPU, with the [fast multipole method](design.md#gravity-ferron-gravity) and by adding up each pair. `make gravity-bench`, 23 December 2026, version 0.16.0, on an RTX 4080. Each time is the median of 7 times 3 steps, and the shortest of four runs, because other programs used the card now and then. The two shortest runs differ by a few percent.
+
+How exact the forces are on 131,072 bodies that are spread like a normal distribution, compared with adding up each pair. Half of the bodies are off by less than the number under `Half`, and 99 in 100 by less than the one under `99%`. The opening says how large two groups can be for their distance:
+
+|  | Order | Opening | Time (ms) | Half | 99% |
+| --- | --- | --- | --- | --- | --- |
+| 2D | each pair | | 14.53 | | |
+| 2D | 3 | 0.6 | 0.78 | 1.0% | 9.3% |
+| 2D | 3 | 0.8 | 0.63 | 2.1% | 22% |
+| 2D | 4 | 0.6 | 0.81 | 0.18% | 1.7% |
+| 2D | 4 | 0.8 | 0.65 | 0.49% | 4.3% |
+| 2D | 5 | 0.6 | 0.83 | 0.099% | 0.93% |
+| 2D | **5** | **0.8** | 0.66 | 0.32% | 3.2% |
+| 2D | 6 | 0.6 | 0.88 | 0.023% | 0.26% |
+| 2D | 6 | 0.8 | 0.71 | 0.11% | 1.0% |
+| 3D | each pair | | 16.53 | | |
+| 3D | 3 | 0.6 | 2.32 | 0.15% | 1.7% |
+| 3D | 3 | 0.8 | 1.29 | 0.44% | 4.5% |
+| 3D | 4 | 0.6 | 2.49 | 0.038% | 0.45% |
+| 3D | 4 | 0.8 | 1.38 | 0.14% | 1.6% |
+| 3D | 5 | 0.6 | 3.04 | 0.012% | 0.13% |
+| 3D | **5** | **0.8** | 1.67 | 0.058% | 0.62% |
+| 3D | 6 | 0.6 | 3.87 | 0.0039% | 0.041% |
+| 3D | 6 | 0.8 | 2.04 | 0.027% | 0.27% |
+
+The time for a step in ms, with an opening of 0.8. `Even` is a ball that is the same everywhere, `Normal` is the one from above, and `Steep` has ever more bodies towards the middle, as an elliptical galaxy does:
+
+|  | Bodies |  | Each pair | Order 3 | Order 4 | Order 5 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2D | 10,000 | Even | 0.24 | 0.37 | 0.39 | 0.40 |
+| 2D | 10,000 | Normal | 0.24 | 0.40 | 0.40 | 0.41 |
+| 2D | 10,000 | Steep | 0.23 | 0.39 | 0.41 | 0.42 |
+| 2D | 30,000 | Even | 1.00 | 0.48 | 0.50 | 0.50 |
+| 2D | 30,000 | Normal | 1.01 | 0.52 | 0.52 | 0.54 |
+| 2D | 30,000 | Steep | 1.00 | 0.51 | 0.50 | 0.51 |
+| 2D | 100,000 | Even | 9.38 | 0.58 | 0.60 | 0.62 |
+| 2D | 100,000 | Normal | 9.44 | 0.65 | 0.68 | 0.67 |
+| 2D | 100,000 | Steep | 9.46 | 0.62 | 0.65 | 0.66 |
+| 2D | 1,000,000 | Even |  | 2.29 | 2.34 | 2.41 |
+| 2D | 1,000,000 | Normal |  | 2.48 | 2.51 | 2.63 |
+| 2D | 1,000,000 | Steep |  | 2.23 | 2.28 | 2.37 |
+| 2D | 4,000,000 | Even |  | 12.12 | 12.37 | 12.64 |
+| 2D | 4,000,000 | Normal |  | 12.27 | 13.02 | 12.62 |
+| 2D | 4,000,000 | Steep |  | 11.83 | 12.65 | 12.38 |
+| 3D | 10,000 | Even | 0.26 | 0.57 | 0.61 | 0.65 |
+| 3D | 10,000 | Normal | 0.26 | 0.60 | 0.61 | 0.72 |
+| 3D | 10,000 | Steep | 0.26 | 0.91 | 0.89 | 1.04 |
+| 3D | 30,000 | Even | 1.12 | 0.79 | 0.80 | 0.84 |
+| 3D | 30,000 | Normal | 1.18 | 0.86 | 0.91 | 1.00 |
+| 3D | 30,000 | Steep | 1.12 | 1.14 | 1.23 | 1.52 |
+| 3D | 100,000 | Even | 10.72 | 1.05 | 1.12 | 1.29 |
+| 3D | 100,000 | Normal | 10.75 | 1.25 | 1.29 | 1.49 |
+| 3D | 100,000 | Steep | 10.76 | 1.65 | 1.74 | 2.09 |
+| 3D | 1,000,000 | Even |  | 5.07 | 5.76 | 6.46 |
+| 3D | 1,000,000 | Normal |  | 5.41 | 6.06 | 6.82 |
+| 3D | 1,000,000 | Steep |  | 4.89 | 5.43 | 6.54 |
+| 3D | 4,000,000 | Even |  | 20.06 | 22.29 | 27.83 |
+| 3D | 4,000,000 | Normal |  | 21.68 | 24.04 | 29.75 |
+| 3D | 4,000,000 | Steep |  | 20.72 | 23.28 | 28.74 |
+
+Up to about 20,000 bodies it is faster to add up each pair, and up to 40,000 if most of them are in the middle. With a million that would take more than a second for a step. How a million bodies are spread hardly matters, because the tree follows them.
+
 ## Counting sort against radix sort
 
 Why `ferron-grid` uses a counting sort. Both sorts were stable and gave the same buffers. The radix sort took 8 bits at a time, which was as fast as 4 bits or faster in most cases. The last column compares building and searching together: below zero, the counting sort is faster. Its time includes finding the cell of each particle, which the radix sort was given for free.

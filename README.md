@@ -14,6 +14,12 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 
 ![A star of 0.8 suns flew past the Sun, 15 times as far away as Earth, and flung the outer planets off their orbits](docs/passing-star.png)
 
+![Two galaxies with a million stars and bodies of dark matter that passed each other, with a bridge between them and long tails](docs/galaxies.png)
+
+![A galaxy with a million stars and bodies of dark matter that has grown spiral arms](docs/galaxy.png)
+
+![A ball of a million pieces of the universe, which gravity has pulled into threads and clumps](docs/cosmic-web.png)
+
 ![The Pythagorean problem, where three bodies that start at rest fall past each other in chaos](docs/three-bodies.png)
 
 ![60 double pendulums in 2D that started almost the same and end up all over the place](docs/pendulums.png)
@@ -56,7 +62,7 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * **ferron-grid**: Finds which particles are near each other in 2D and 3D, the base for the particle simulations.
 * **ferron-particles**: Particle life, where species attract, repel and chase each other, flocks, the Vicsek model, Particle Lenia, and springs for jelly, cloth and ropes.
 * **ferron-bodies**: Rigid and soft bodies, joints and contacts. Uses Rapier, and Nexus for tens of thousands of rigid bodies on the GPU. Adds free spin that keeps its energy, and the energy and momentum of a whole world.
-* **ferron-gravity**: Orbits of a few bodies to the limit of `f64`, with general relativity if you like, the solar system on 1 January 2000, and eight orbits of three bodies that repeat.
+* **ferron-gravity**: Orbits of a few bodies to the limit of `f64`, with general relativity if you like, and gravity between millions of stars on the GPU. Has the solar system on 1 January 2000, eight orbits of three bodies that repeat, star clusters, galaxies and a young universe to start with.
 * **ferron-blackhole**: Backward-traced 3D rotating Kerr black hole renderer verified against an independent Boyer-Lindquist CPU `f64` oracle.
 * **ferron-photons**: Real-time forward-in-time spectral (`380..780 nm`) photon engine for optical sandboxes with many light sources, continuous GRIN eikonal fields, and curved equatorial Ingoing Kerr-Schild spacetime.
 * **ferron-space**: The solar system at its true scale, moved by `ferron-gravity`, with planet pictures, and drawn by `ferron-photons`.
@@ -81,6 +87,7 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * **Rigid and soft bodies in 2D and 3D**: Piles, chains, bridges, ragdolls, cloth and balloons that you can grab and throw things at. A step with 10,000 bodies in a pile takes 10 ms in 3D and 3.7 ms in 2D on a Ryzen 9 5950X ([benchmarks](docs/benchmarks.md#bodies)). Sliding, rolling, bouncing, swinging and spinning [match their formulas](docs/design.md#bodies-ferron-bodies), and a pile falls the same way to the last bit with any number of threads.
 * **50,000 bodies on the GPU**: Piles and pyramids that you can still grab and throw things at. A step with 50,000 bodies in a 3D pile takes 9 ms on an RTX 4080, and 107 ms on a Ryzen 9 5950X.
 * **Orbits to the limit of `f64`**: Planets, stars and the three-body problem. A century of the solar system takes 0.44 s, and Mercury ends 10 km from where NASA has it, and Earth 30 km ([comparison](docs/benchmarks.md#gravity)). With relativity on, Mercury's orbit turns by the famous 43 arcseconds a century.
+* **Gravity between a million stars**: Galaxies that grow spiral arms, collide and merge, and a universe that turns into a web. A step with a million stars takes 7 ms on an RTX 4080, and the force on half of them is off by less than 0.06% ([benchmarks](docs/benchmarks.md#many-bodies)). Every star pulls on every other, and what one pulls on another, the other pulls back.
 * **Fast neighbour search**: Sorts a million particles into a 2D or 3D grid in 0.07 ms on an RTX 4080 ([benchmarks](docs/benchmarks.md)), in boxes with walls or wrap-around, and is checked against brute force.
 * **Same input, same result**: `clippy.toml` bans hash maps, wall-clock reads and platform float functions in every crate, which use `libm` instead.
 * **Safe Rust**: Compiles with `unsafe_code = "forbid"` and embedded shaders. Only the shader compiler for bodies on the GPU, which `make tools` installs, needs C++.
@@ -130,6 +137,8 @@ ferron bodies view --scene pendulums-2d
 ferron gravity view
 ferron gravity view --scene planets --speed 30
 ferron gravity view --scene passing-star --seed 3
+ferron gravity view --scene collision --count 1000000
+ferron gravity view --scene cosmic-web
 ```
 
 Tabs & built-in presets:
@@ -138,7 +147,7 @@ Tabs & built-in presets:
 * **Sandbox**: `Prism` (`1`, default), `Cavity` (`2`), `Lens` (`3`), `Multi-Lab` (`5`), `Luneburg` (`6`), `Optical BH` (`7`), `Mirage` (`8`)
 * **Particles**: `Life 2D` (`L`, default), `Life 3D` (`K`), `Flock 2D` (`B`), `Flock 3D` (`F`), `Vicsek 2D` (`V`), `Vicsek 3D` (`X`), `Lenia 2D` (`U`), `Lenia 3D` (`I`), `Jelly 2D` (`J`), `Jelly 3D` (`G`), `Cloth 2D` (`T`), `Cloth 3D` (`Y`)
 * **Bodies**: `Pyramid 2D` (default), `Pile 2D`, `Bridge 2D`, `Soft 2D`, `Cradle`, `Pendulums`, `Pyramid 3D`, `Pile 3D`, `Bridge 3D`, `Soft 3D`, `Wrecking Ball`, `Ragdolls`, `Free Spin`
-* **Gravity**: `Three Bodies` (default), `Pythagorean`, `Relativity`, `Planets`, `Passing Star`, `Tilted Triple`, `Trojans`
+* **Gravity**: `Three Bodies` (default), `Pythagorean`, `Relativity`, `Planets`, `Passing Star`, `Tilted Triple`, `Trojans`, `Galaxy`, `Collision`, `Cartwheel`, `Cosmic Web`, `Star Cluster`, `Flat Collapse`
 
 ### Headless Rendering, Benchmarks & Verification
 
@@ -254,8 +263,9 @@ The box is 1.6 x 1 in 2D and 1 x 1 x 1 in 3D. `ferron particles view` also takes
 
 | Flag | Default | Description |
 | --- | --- | --- |
-| `--scene` | `three-bodies` | `three-bodies`, `pythagorean`, `relativity`, `planets`, `passing-star`, `tilted-triple` or `trojans` |
-| `--seed` | `1` | Chooses what is random at the start, in the Pythagorean problem, for the passing star and for the asteroids |
+| `--scene` | `three-bodies` | One of the scenes below |
+| `--count` | `100000`, `60000` for `cluster` | How many stars there are, up to 4,000,000, from `galaxy` on |
+| `--seed` | `1` | Chooses what is random at the start, in the Pythagorean problem, for the passing star, for the asteroids and for the stars |
 | `--speed` | see below | How much time goes by in a second |
 
 | Scene | What it shows | Speed |
@@ -267,6 +277,14 @@ The box is 1.6 x 1 in 2D and 1 x 1 x 1 in 3D. `ferron particles view` also takes
 | `passing-star` | What a star does to the planets when it comes too close | `10` years |
 | `tilted-triple` | A planet whose orbit stretches and tilts because of a second sun | `20` |
 | `trojans` | Asteroids that share Jupiter's orbit, seen from a turning camera | `1.5` of Jupiter's years |
+| `galaxy` | A galaxy like ours that grows spiral arms, inside a halo of dark matter that you can show | `60` million years |
+| `collision` | Two galaxies that pull tails out of each other and merge | `90` million years |
+| `cartwheel` | A small galaxy that falls through a large one and leaves a ring that spreads | `50` million years |
+| `cosmic-web` | Part of the universe, from smooth to threads and clumps | `600` million years |
+| `cluster` | Clumps of young stars that fall together | `0.15` million years |
+| `flat-collapse` | A disc in 2D that turns too slowly to hold itself up | `0.15` |
+
+Scenes with many stars run on the GPU. The panel has their number, how exact the forces are, and one thing about the start, such as how close two galaxies pass each other.
 
 ## Using the Crates
 
@@ -331,6 +349,19 @@ let comet = Body { mass: 0.0, ..comet.body(gravity * sun.mass) };
 let mut orbits = Orbits::new(gravity, &[sun, comet]);
 orbits.advance_to(75.0)?;
 println!("{:?}", orbits.bodies()[1].place);
+```
+
+With the feature `gpu`, it moves millions of bodies on the GPU:
+
+```rust
+use ferron_gravity::{D3, ManyBodies, ManySettings, Method, starts};
+
+let cluster = starts::plummer(1_000_000, 1.0, 1.0, 1.0, &mut Rng::new(1, 0));
+let settings = ManySettings { gravity: 1.0, softening: 0.01, time_step: 0.01, method: Method::default() };
+let mut many = ManyBodies::<D3>::new(&gpu, settings, &cluster)?;
+many.encode(&gpu, &mut encoder, 1);
+// Once in a while, after submitting: go on if the stars crowded together more than there was room for.
+many.make_room(&gpu)?;
 ```
 
 ## Development
