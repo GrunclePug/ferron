@@ -372,7 +372,8 @@ The studio shows the numbers of its scenes next to formulas, where there are any
 
 | Scene | Ahead | What | Measured | Formula |
 | --- | --- | --- | --- | --- |
-| `slits-2d` | 20 | Distance between stripes | 3.61 µm | 3.55 µm |
+| `slits-2d` | 20 | Distance between stripes | 3.61 µm | 3.59 µm |
+| `slits-2d`, one slit | 230 fs after the click | Width of the stripe | 13.96 µm | 13.95 µm |
 | `lens-2d` | 20 | Width of the bright spot | 0.92 µm | 0.91 µm |
 | `film-2d` | 20 | Light that comes back | 98.2% | 98.2% |
 | `antenna-3d` | 8 | Strength in the best direction, by the mean | 1.63 | 1.64 |
@@ -385,6 +386,8 @@ The studio shows the numbers of its scenes next to formulas, where there are any
 | `group-2d` | 30 | Speed of the group | 1.98 m/s | 1.98 m/s |
 | `tsunami-3d` | 8 | Speed of the wave | 217 km/h | 215 km/h |
 | `boat-3d` | 40 | From crest to crest | 16.1 m | 16.0 m |
+
+A slit about as wide as the wave isn't lit evenly, because the metal holds the electric field at 0 on both sides of it. An even opening would make a stripe 11.2 µm wide. The studio's formula adds up the waves that fit between the two sides instead, with the strengths that make field and slope match at both ends of the slit. In a narrow crack it gives Rayleigh's field [73]. Each slit counts by itself.
 
 Where a ship's wake ends on water that isn't deep follows Havelock [68], and which waves fit into a disc Lam, Leung and Young [69]. That a crystal can lead light around a sharp corner was shown by Mekis et al. [70].
 
@@ -499,3 +502,4 @@ Each stage is finished, tested, benchmarked and usable in the studio before the 
 70. Mekis et al. 1996, High transmission through sharp bends in photonic crystal waveguides, Physical Review Letters 77, 3787.
 71. Harper and Brown 1922, Mathematical equations for heat conduction in the fins of air-cooled engines, NACA report 158.
 72. Lee, Song, Au and Moran 1995, Constriction/spreading resistance model for electronics packaging, ASME/JSME Thermal Engineering Conference 4, 199.
+73. Rayleigh 1897, On the passage of waves through apertures in plane screens, and allied problems, Philosophical Magazine 43, 259. Kashyap and Hamid 1971, Diffraction characteristics of a slit in a thick conducting screen, IEEE Transactions on Antennas and Propagation 19, 499, solve the same problem in another way.

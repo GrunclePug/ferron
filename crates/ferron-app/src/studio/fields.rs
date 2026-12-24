@@ -11,6 +11,7 @@ mod measure;
 mod radio;
 mod scenes;
 mod seas;
+mod slit;
 mod sound;
 mod water;
 
