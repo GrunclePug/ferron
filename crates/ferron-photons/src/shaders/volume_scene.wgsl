@@ -69,7 +69,8 @@ struct Settings {
     rough: u32,
     // How far the cells of the gas are moved in this pass, in cells.
     shift: vec3<f32>,
-    pad: u32,
+    // Where the choice between the four wavelengths starts in this pass, from 0 to 1.
+    split: f32,
 }
 
 struct Thing {

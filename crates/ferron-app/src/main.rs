@@ -30,9 +30,9 @@ use ferron_view::image::write_rgba8_png;
 
 use crate::studio::{
     AirSetup, BlackHoleView, BodySetup, FEWEST_PARTICLES, FieldSetup, GRAINS, GravitySetup,
-    LiquidSetup, MAX_PARTICLES, MAX_STARS, MOST_PARTICLES, MaterialSetup, PARTICLE_RADIUS,
-    ParticleSetup, Setup, StarSetup, StudioConfig, build_elements, is_many, most_things,
-    run_studio, run_studio_headless,
+    LightSetup, LiquidSetup, MAX_PARTICLES, MAX_STARS, MOST_PARTICLES, MaterialSetup,
+    PARTICLE_RADIUS, ParticleSetup, Setup, StarSetup, StudioConfig, build_elements, is_many,
+    most_things, run_studio, run_studio_headless,
 };
 
 #[derive(Debug, Parser)]
@@ -1025,6 +1025,68 @@ enum MaterialCommand {
     },
 }
 
+/// Light in 3D.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum LightScene {
+    Prism,
+    Balls,
+    Wine,
+    Diamond,
+    Rainbow,
+    Pool,
+    Disco,
+    Telescope,
+    Ring,
+    Room,
+    Metals,
+}
+
+impl LightScene {
+    fn slug(self) -> &'static str {
+        match self {
+            Self::Prism => "light-prism",
+            Self::Balls => "light-balls",
+            Self::Wine => "light-wine",
+            Self::Diamond => "light-diamond",
+            Self::Rainbow => "light-rainbow",
+            Self::Pool => "light-pool",
+            Self::Disco => "light-disco",
+            Self::Telescope => "light-telescope",
+            Self::Ring => "light-ring",
+            Self::Room => "light-room",
+            Self::Metals => "light-metals",
+        }
+    }
+}
+
+#[derive(Debug, Subcommand)]
+enum LightCommand {
+    /// Open the studio on one of the scenes with light in 3D.
+    View {
+        #[arg(long, value_enum, default_value = "prism")]
+        scene: LightScene,
+        /// Start of the random numbers.
+        #[arg(long)]
+        seed: Option<u32>,
+        /// Follow light from the eye only. This is slower, and what the other way is checked
+        /// against.
+        #[arg(long)]
+        plain: bool,
+        /// Most straight pieces from a lamp to the eye. Each scene has its own default.
+        #[arg(long, value_parser = clap::value_parser!(u32).range(1..=250))]
+        bounces: Option<u32>,
+        /// Initial window width in pixels.
+        #[arg(long, default_value_t = 1280)]
+        width: u32,
+        /// Initial window height in pixels.
+        #[arg(long, default_value_t = 720)]
+        height: u32,
+        /// Without a window, each frame follows light for one more pass.
+        #[command(flatten)]
+        headless: HeadlessArgs,
+    },
+}
+
 #[derive(Debug, Subcommand)]
 enum Command {
     /// Launch the interactive windowed Kerr black hole orbit viewer.
@@ -1109,6 +1171,11 @@ enum Command {
     Materials {
         #[command(subcommand)]
         command: MaterialCommand,
+    },
+    /// Lamps, glass and mirrors in 3D, with every colour and all reflections.
+    Light {
+        #[command(subcommand)]
+        command: LightCommand,
     },
     /// Particles that attract, repel and follow each other, in 2D and 3D.
     Particles {
@@ -1748,6 +1815,36 @@ fn main() -> Result<()> {
                             count,
                             seed,
                             speed,
+                        },
+                        ..Setup::default()
+                    },
+                    width,
+                    height,
+                    force_fallback: cli.software,
+                },
+                &headless,
+            )
+        }
+        Command::Light { command } => {
+            let LightCommand::View {
+                scene,
+                seed,
+                plain,
+                bounces,
+                width,
+                height,
+                headless,
+            } = command;
+            let scene = Some(scene.slug());
+            launch_studio(
+                StudioConfig {
+                    scene,
+                    setup: Setup {
+                        light: LightSetup {
+                            scene,
+                            seed,
+                            plain,
+                            bounces,
                         },
                         ..Setup::default()
                     },

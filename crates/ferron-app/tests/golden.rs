@@ -34,6 +34,9 @@ const ORBITING: u32 = 420;
 /// Frames before the pictures of very many stars.
 const CROWDED: u32 = 60;
 
+/// Times that light is followed before the pictures of light in 3D: enough for little noise.
+const PASSES: u32 = 48;
+
 struct Case {
     name: String,
     args: String,
@@ -312,6 +315,26 @@ fn cases() -> Vec<Case> {
             ),
             studio: true,
             script: Some("1 key KeyH\n".to_string()),
+        });
+    }
+    for scene in [
+        "prism",
+        "balls",
+        "wine",
+        "diamond",
+        "rainbow",
+        "pool",
+        "disco",
+        "telescope",
+        "ring",
+        "room",
+        "metals",
+    ] {
+        cases.push(Case {
+            name: format!("light-{scene}"),
+            args: format!("light view --scene {scene} --width 320 --height 200 --frames {PASSES}"),
+            studio: true,
+            script: Some("1 key KeyH\n".to_owned()),
         });
     }
     cases

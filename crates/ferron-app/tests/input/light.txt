@@ -1,0 +1,132 @@
+# Take the blue ball, put it in front of the clear one, and make it a diamond.
+2 skip
+2 cursor 165 175
+3 skip
+3 press left
+4 skip
+4 cursor 180 240
+5 skip
+5 release left
+6 dump
+7 skip
+7 cursor 523 332
+8 skip
+8 press left
+9 skip
+9 release left
+10 skip
+10 dump
+
+# Turn it by hand and with a key, lift it, make it larger, and take it away.
+11 skip
+11 cursor 180 240
+12 skip
+12 shift on
+13 skip
+13 press left
+14 skip
+14 cursor 220 250
+15 skip
+15 release left
+16 skip
+16 scroll 5
+17 skip
+17 shift off
+18 skip
+18 key KeyQ
+19 skip
+19 key BracketRight
+20 skip
+20 dump
+21 skip
+21 key Delete
+22 skip
+22 dump
+
+# The floor can be chosen, but dragging over it moves the camera, as the right button does.
+23 skip
+23 cursor 60 300
+24 skip
+24 press left
+25 skip
+25 release left
+26 skip
+26 dump
+27 skip
+27 press left
+28 skip
+28 cursor 90 290
+29 skip
+29 release left
+30 skip
+30 press right
+31 skip
+31 cursor 60 300
+32 skip
+32 cursor 40 310
+33 skip
+33 release right
+34 skip
+34 scroll 3
+35 skip
+35 key Equal
+36 skip
+36 dump
+
+# Start over, and add a prism to the scene.
+37 skip
+37 key KeyR
+38 skip
+38 cursor 390 247
+39 skip
+39 press left
+40 release left
+41 skip
+41 dump
+
+# Waves on the pool, which stop where they are.
+42 skip
+42 key KeyR
+43 skip
+43 cursor 509 170
+44 skip
+44 press left
+45 skip
+45 release left
+46 skip
+46 key Space
+47 skip
+48 skip
+49 skip
+50 skip
+51 skip
+52 skip
+53 skip
+54 skip
+55 skip
+56 skip
+57 skip
+58 skip
+59 skip
+60 skip
+61 skip
+62 skip
+63 skip
+64 skip
+65 skip
+66 skip
+67 skip
+68 skip
+69 skip
+70 skip
+71 skip
+72 skip
+73 skip
+74 skip
+75 skip
+76 skip
+76 key Space
+77 skip
+78 skip
+79 skip
+80 dump
