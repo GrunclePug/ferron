@@ -11,7 +11,9 @@ const FULL: u32 = 0xffffffffu;
 // Light for one slice waits here, because the next one often belongs to the same.
 var<private> held: vec3<f32>;
 var<private> held_for: u32 = NOTHING;
-var<private> times_kept: u32;
+var<private> times_held: u32;
+// Which of two slices light goes into, or less than 0 at the start of a path.
+var<private> turn_to_slice: f32 = -1.0;
 
 fn is_too_late() -> bool {
     return false;
@@ -19,7 +21,14 @@ fn is_too_late() -> bool {
 
 fn keep_at(pixel: u32, light: Light, factor: Light, when: Light) -> Light {
     let value = light * factor;
-    let slice = floor((when - clock.start) / clock.step);
+    // Light between the middles of two slices goes into either of them, more often into the closer
+    // one. Without this, a flash would have steps. The golden ratio spreads the choices evenly.
+    if turn_to_slice < 0.0 {
+        turn_to_slice = fraction(random_at(random_key, vec2(settings.pass_number, 0xc0000000u))).x;
+    }
+    turn_to_slice = fract(turn_to_slice + 0.618034);
+    let at = (when - clock.start) / clock.step;
+    let slice = select(floor(at), max(floor(at - 0.5 + turn_to_slice), Light(0.0)), at >= Light(0.0));
     if all(slice == Light(slice.x)) {
         hold(pixel, slice.x, vec3(dot(value, settings.to_x), dot(value, settings.to_y), dot(value, settings.to_z)));
     } else {
@@ -47,9 +56,9 @@ fn stop_way() {
     if held_for == NOTHING {
         return;
     }
-    times_kept += 1u;
+    times_held += 1u;
     // Round up or down by chance, so that small amounts aren't lost.
-    let chance = fraction(random_at(random_key, vec2(settings.pass_number, 0x80000000u + times_kept))).x;
+    let chance = fraction(random_at(random_key, vec2(settings.pass_number, 0x80000000u + times_held))).x;
     let amount = vec3<u32>(min(held * clock.unit + chance, vec3(4e9)));
     // A full slice stays full.
     if amount.x > 0u && atomicAdd(&slices_x[held_for], amount.x) > FULL - amount.x {
