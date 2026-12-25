@@ -824,6 +824,28 @@ What it can't do or gets wrong:
 * The pictures of the planets are 2,048 pixels around, 20 km for each pixel on the Earth, so the ground looks blurred from close up. The weather never changes.
 * Ganymede, Callisto, Titan and all other moons are missing.
 
+### Light, taken further
+
+This is the plan for stages 11 to 17. Everything in it is a *candidate* until its stage is done, and then its text moves to the part of its crate.
+
+**Light in slow motion.** Every path also carries the time that its light took, with the group index of the glass. The film gets a slice for each moment, so a flash is followed once and can then be watched forwards, backwards and from the same place at any speed. What it is checked against: a flash in a room must add up to the picture that the same lamp gives when it stays on, echoes arrive after their length over the speed of light, and blue falls behind red in glass by the measured index. Three things follow from it:
+
+* An observer who moves at almost the speed of light sees places at the time when their light left, brighter and bluer ahead. A ball still has a round outline, and a cube looks turned (Terrell and Penrose, photographed in 2025).
+* A camera that measures when light comes back from a wall can find what is around the corner. Migration in the frequency domain (Lindell, Wetzstein and O'Toole 2019) turns the echoes into a shape.
+* A flash that moves is the wrong thing for a denoiser that keeps its last picture. Slices are cleaned by gathering more light, and ray reconstruction stays for pictures that move without a flash.
+
+**Black holes with gas.** Light is gathered along each ray through gas that glows and absorbs, with its polarisation carried along the ray. The published tests between the codes of the Event Horizon Telescope are the known answers. Two black holes use the metric of Combi and Ressler (2024), which adds two boosted black holes and joins them to the one that is left. The gas itself needs magnetohydrodynamics in the metric of Kerr. That is a crate of its own, `ferron-plasma`, whose cells the renderer reads.
+
+**Waves in 3D light.** Following waves through a whole scene (Steinberg and Pharr 2026) takes minutes to hours for a picture. Formulas for each thing are exact enough where the waves only matter in a small place: the layers of a film, the lines of a grating, a drop, a crystal. Light then carries its polarisation between them.
+
+**Single photons.** A photon in a set of mirrors and glass is a sum of ways with an amplitude each. Which detector clicks is drawn from the exact chances. ferron never draws a path that a photon took, because there is none.
+
+**Strong and fast light.** `ferron-fields` follows the field itself, so it can also follow atoms that give light more energy, glass whose index grows with the light in it, and an index that jumps while a wave is inside.
+
+**Radiation.** Particles that are faster than light in water make light. A detector is a large tank or a block with thousands of sensors, and each photon is followed until one of them sees it. X-rays go through matter by measured tables. This stage needs far more things in a scene than light in 3D has today, so it is the first to use ray tracing hardware through `wgpu`'s ray queries. They also run on lavapipe, so the tests need no graphics card.
+
+**Light in large scenes.** Then light in 3D gets the same hardware, which lifts its limit of 48 things. Whether paths that are used again (ReSTIR with paths from both ends, 2025) beat ours at the same time is measured first.
+
 ### Coupling (`ferron-coupling`)
 
 Each kind of physics runs on its own. This crate carries what one does to another back and forth, and every pairing is a cargo feature:
@@ -928,6 +950,16 @@ Each stage is finished, tested, benchmarked and usable in the studio before the 
 8. **Fields.** Heat, sound, water waves, electromagnetism.
 9. **Coupling.** A boat that floats, wind on cloth, hot gas that glows. Momentum and energy are checked across each join, as well as inside each side.
 10. **Ray reconstruction.** Clean pictures from a few paths of light for each pixel. Done for light in 3D, smoke, fire, liquids and matter.
+
+Stages 1 to 10 are done. The next ones take light further. What they build on is in [Light, taken further](#light-taken-further).
+
+11. **Light in slow motion.** The time that light takes, in `ferron-photons`.
+12. **Black holes with gas.** `ferron-blackhole` gets glowing gas with depth, polarised light, two black holes that merge, and an observer who falls in. Then the magnetised gas itself, in `ferron-plasma`.
+13. **Waves in 3D light.** Polarised light, thin films, crystals, gratings, small drops and ice, in `ferron-photons`.
+14. **Single photons.** `ferron-quantum`.
+15. **Strong and fast light.** Lasers, light that changes what it goes through, and matter that changes while light is in it, in `ferron-fields`.
+16. **Radiation.** Cherenkov light, X-rays, and what detects them, in `ferron-radiation`.
+17. **Light in large scenes.** The ray tracing hardware of graphics cards, and paths that are used again in the next picture.
 
 ### Foundation
 
