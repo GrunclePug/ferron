@@ -26,7 +26,8 @@ fn aim(v: Vertex, light: Light, sum: Sum, lamp: u32) -> Light {
     let others = gap.unscattered / at.density
         * (turn.ahead + at.flow * lean * (sum.fixed + turn.back * sum.turning));
     let cosine = select(lean, 1.0, v.thing == NOTHING);
-    return light * arriving * gap.light * (cosine / at.density / (1.0 + others));
+    let found = light * arriving * gap.light * (cosine / at.density / (1.0 + others));
+    return keep(found, Light(1.0), way_to_lamp(v, lamp, at));
 }
 
 fn join(v: Vertex, light: Light, sum: Sum, meeting: f32, pieces: u32) -> Light {
@@ -34,7 +35,8 @@ fn join(v: Vertex, light: Light, sum: Sum, meeting: f32, pieces: u32) -> Light {
     if count == 0u {
         return Light(0.0);
     }
-    let mark = marks[order[min(u32(random().x * f32(count)), count - 1u)]];
+    let slot = order[min(u32(random().x * f32(count)), count - 1u)];
+    let mark = marks[slot];
     if pieces + ((mark.about >> 8u) & 0xffu) + 1u > settings.bounces {
         return Light(0.0);
     }
@@ -74,8 +76,9 @@ fn join(v: Vertex, light: Light, sum: Sum, meeting: f32, pieces: u32) -> Light {
         * (from_eye.ahead * lean_there * (mark.fixed + from_lamp.back * mark.turning)
             + from_lamp.ahead * lean * here);
     let cosines = select(lean, 1.0, v.thing == NOTHING) * select(lean_there, 1.0, there.thing == NOTHING);
-    return light * from_eye.light * from_lamp.light * mark.light * gap.light
+    let found = light * from_eye.light * from_lamp.light * mark.light * gap.light
         * (cosines / square * f32(count) / f32(settings.paths) * settings.connect / (settings.connect + others));
+    return keep(found, Light(1.0), way_of_mark(slot) + way_in(v, sqrt(square)));
 }
 
 fn gather(v: Vertex, light: Light, sum: Sum, own: f32, pieces: u32) -> Light {
@@ -84,6 +87,7 @@ fn gather(v: Vertex, light: Light, sum: Sum, own: f32, pieces: u32) -> Light {
     let more = own - LATER * settings.merge * kernel(in_fog);
     let corner = cell_of(v.place - settings.radius);
     let r2 = settings.radius * settings.radius;
+    let scale = select(1.0, 1.0 / v.scatter, in_fog) / (f32(settings.paths) * kernel(in_fog));
     var total = Light(0.0);
     for (var i = 0u; i < 8u; i++) {
         let cell = corner + vec3<i32>(vec3(i & 1u, (i >> 1u) & 1u, i >> 2u));
@@ -117,10 +121,10 @@ fn gather(v: Vertex, light: Light, sum: Sum, own: f32, pieces: u32) -> Light {
             }
             let turn = lobe(v, unpack_direction(mark.back));
             let sums = mark.fixed + more + turn.ahead * mark.turning + sum.fixed + turn.back * sum.turning;
-            total += turn.light * mark.light * (f32(stride << (mark.about >> 24u)) * own / sums);
+            let found = turn.light * mark.light * (f32(stride << (mark.about >> 24u)) * own / sums);
+            total += keep(found, light * scale, way_of_mark(index));
         }
     }
-    let scale = select(1.0, 1.0 / v.scatter, in_fog) / (f32(settings.paths) * kernel(in_fog));
     return total * light * scale;
 }
 
@@ -198,7 +202,10 @@ fn collect_fog(walk: Walk, medium: Medium, reach: f32) -> Light {
         place, NOTHING, vec3(0.0), -walk.along, Light(0.0), scatter, medium.lean, walk.solids,
     );
     let light = walk.light * exp(-(medium.absorb + medium.scatter) * amount) * scatter / density;
-    return collect(v, light, arrive(here, scatter, false), meeting_at(walk, true), walk.bounces + 1u, lamp);
+    tick(walk, at);
+    let found = collect(v, light, arrive(here, scatter, false), meeting_at(walk, true), walk.bounces + 1u, lamp);
+    tick(walk, -at);
+    return found;
 }
 
 // The lamp that a direction out of the scene meets, and its light.
@@ -225,7 +232,7 @@ fn follow(pixel: vec2<u32>, first: ptr<function, u32>) -> Light {
     );
     var total = Light(0.0);
     for (var step = 0u; step < MOST_STEPS && work_left > 0; step++) {
-        if walk.bounces >= settings.bounces || largest(walk.light) <= 0.0 {
+        if walk.bounces >= settings.bounces || largest(walk.light) <= 0.0 || is_too_late() {
             return total;
         }
         let medium = medium_in(walk.solids);
@@ -236,6 +243,7 @@ fn follow(pixel: vec2<u32>, first: ptr<function, u32>) -> Light {
             walk.place = bent.place;
             walk.along = bent.along;
             walk.travelled += bent.travelled;
+            tick_bent(walk, bent.slowed);
             if bent.swallowed {
                 return total;
             }
@@ -251,7 +259,9 @@ fn follow(pixel: vec2<u32>, first: ptr<function, u32>) -> Light {
         if medium.scatter > 0.0 {
             let weight = weight_in_fog(medium, reach, step);
             if settings.lamps > 0u && weight > 0.0 {
+                weigh_kept(weight);
                 total += weight * collect_fog(walk, medium, reach);
+                weigh_kept(1.0);
             }
         }
         let wanted = select(FAR, -log(1.0 - random().x) / medium.scatter, medium.scatter > 0.0);
@@ -260,13 +270,16 @@ fn follow(pixel: vec2<u32>, first: ptr<function, u32>) -> Light {
         walk.travelled += way.at;
         walk.unscattered *= exp(-medium.scatter * way.amount);
         let in_fog = way.at < reach;
+        if in_fog || hit.thing != NOTHING {
+            tick(walk, way.at);
+        }
         var v = Vertex(
             walk.place + way.at * walk.along, NOTHING, vec3(0.0), -walk.along,
             Light(0.0), medium.scatter * way.density, medium.lean, walk.solids,
         );
         if !in_fog {
             if hit.thing == NOTHING {
-                return total + walk.light * distant_light(walk);
+                return total + keep(walk.light * distant_light(walk), Light(1.0), way_to_sky(walk, walk.place));
             }
             walk.place += reach * walk.along;
             let thing = hit.thing;
@@ -278,7 +291,7 @@ fn follow(pixel: vec2<u32>, first: ptr<function, u32>) -> Light {
                 let glow = glow_of(lamp, -facing);
                 if largest(glow) > 0.0 {
                     walk.place -= walk.travelled * walk.along;
-                    total += walk.light * glow * weigh_hit(walk, lamp, -facing);
+                    total += keep(walk.light * glow * weigh_hit(walk, lamp, -facing), Light(1.0), Light(0.0));
                 }
                 return total;
             }
@@ -333,7 +346,9 @@ fn eye_paths(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_
     move_grid();
     split = split_for(at);
     var first = NOTHING;
+    start_way(pixel, 0.0, false);
     let light = follow(at, &first);
+    stop_way();
     let seen = vec3(dot(light, settings.to_x), dot(light, settings.to_y), dot(light, settings.to_z));
     film[pixel] += vec4(seen, 0.0);
     // A path that stops in fog doesn't get to it, so keep what an earlier one found.

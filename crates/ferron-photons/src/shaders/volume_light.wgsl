@@ -59,11 +59,14 @@ fn show(v: Vertex, light: Light, sum: Sum) {
     let cosine = select(lean, 1.0, v.thing == NOTHING);
     let value = light * turn.light * gap.light * (density * cosine / (distance * distance) / (paths + others));
     let at = vec2<u32>((vec2(across, down) * 0.5 + 0.5) * size);
-    let slot = 6u * (min(at.y, settings.height - 1u) * settings.width + min(at.x, settings.width - 1u));
+    let there = min(at.y, settings.height - 1u) * settings.width + min(at.x, settings.width - 1u);
+    let slot = 6u * there;
     let chance = random();
-    add_splat(slot, dot(value, settings.to_x), chance.x);
-    add_splat(slot + 2u, dot(value, settings.to_y), chance.y);
-    add_splat(slot + 4u, dot(value, settings.to_z), random().x);
+    let kept = keep_splat(there, value, v, distance);
+    stop_way();
+    add_splat(slot, dot(kept, settings.to_x), chance.x);
+    add_splat(slot + 2u, dot(kept, settings.to_y), chance.y);
+    add_splat(slot + 4u, dot(kept, settings.to_z), random().x);
 }
 
 // Aim at the eye from somewhere on a straight piece through fog, whether the path stops there
@@ -126,7 +129,9 @@ fn show_fog(walk: Walk, medium: Medium, reach: f32) {
         return;
     }
     let light = walk.light * exp(-(medium.absorb + medium.scatter) * amount) * scatter / density;
+    tick(walk, at);
     show(v, light, with_meeting(arrive_from_lamp(here, v.scatter, v.place), here, true, 1.0));
+    tick(walk, -at);
 }
 
 // The lamp where the path starts, the cosine there, and the density of such paths.
@@ -163,6 +168,7 @@ fn leave_mark(slot: u32, walk: Walk, v: Vertex, sum: Sum) {
         sum.turning,
         walk.light,
     );
+    leave_way(slot);
     // Marks where light arrives sharply are sorted by the cell of the grid. After them come the
     // other marks, then the slots that nothing used. Each of those gets one key for 64 slots,
     // because sorting takes longer when many share a key.
@@ -247,10 +253,11 @@ fn light_paths(@builtin(global_invocation_id) id: vec3<u32>) {
         place, along, l.glow / start_flow, solids_at(place, l.solids), l.thing, 0.0, 1.0,
         1.0 / start_flow, 0.0, 1.0, 1.0, 0.0, false, false, false, 0u,
     );
+    start_way(0u, from_afar(lamp), true);
     var slot = 0u;
     for (var step = 0u; step < MOST_STEPS && work_left > 0; step++) {
         // A path that this pass adds light with has one piece more than up to here.
-        if walk.bounces + 1u >= settings.bounces || largest(walk.light) <= 0.0 {
+        if walk.bounces + 1u >= settings.bounces || largest(walk.light) <= 0.0 || is_too_late() {
             return;
         }
         let medium = medium_in(walk.solids);
@@ -261,6 +268,7 @@ fn light_paths(@builtin(global_invocation_id) id: vec3<u32>) {
             walk.place = bent.place;
             walk.along = bent.along;
             walk.travelled += bent.travelled;
+            tick_bent(walk, bent.slowed);
             if hit.thing == NOTHING {
                 return;
             }
@@ -280,6 +288,7 @@ fn light_paths(@builtin(global_invocation_id) id: vec3<u32>) {
         let way = march(medium, walk.place, walk.along, reach, wanted);
         walk.light *= exp(-absorbed(medium, walk.place, walk.along, way));
         walk.travelled += way.at;
+        tick(walk, way.at);
         walk.unscattered *= exp(-medium.scatter * way.amount);
         if way.at < reach {
             let v = Vertex(

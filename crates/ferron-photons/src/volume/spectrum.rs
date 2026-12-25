@@ -269,6 +269,20 @@ impl Glass {
             .sum();
         (self.scale() * (1.0 + sum)).sqrt()
     }
+
+    /// How much longer a short pulse takes than in a vacuum, `n - λ dn/dλ`. It is larger than the
+    /// index, and more so for blue light.
+    pub fn group_index(self, nanometres: f64) -> f64 {
+        let square = nanometres * nanometres * 1e-6;
+        // Half the slope of n² over the logarithm of the wavelength.
+        let slope: f64 = self
+            .terms()
+            .iter()
+            .map(|[b, c]| -b * c * square / ((square - c) * (square - c)))
+            .sum();
+        let index = self.index(nanometres);
+        index - self.scale() * slope / index
+    }
 }
 
 /// A metal, with its measured complex index of refraction.
