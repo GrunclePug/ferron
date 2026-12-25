@@ -1,0 +1,23 @@
+[package]
+name = "ferron-quantum"
+description = "Single photons, atoms with light, and matter waves in 2D and 3D"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# Waves in space on the GPU. Photons on a table, and atoms with light, work without it.
+gpu = ["dep:bytemuck", "dep:ferron-gpu", "dep:wgpu"]
+
+[dependencies]
+bytemuck = { workspace = true, optional = true }
+ferron-core.workspace = true
+ferron-gpu = { workspace = true, optional = true }
+libm.workspace = true
+thiserror.workspace = true
+wgpu = { workspace = true, optional = true }

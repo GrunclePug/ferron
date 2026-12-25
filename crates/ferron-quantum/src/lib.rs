@@ -1,0 +1,24 @@
+//! Light and matter where it matters that they come in single pieces.
+//!
+//! * [`Table`] is an optical table with single photons, lasers, pairs of photons, and detectors that
+//!   click with exactly the right chances. [`Fock`] writes the same states out in full.
+
+mod complex;
+mod fock;
+mod permanent;
+mod table;
+
+use ferron_core::Rng;
+
+pub use complex::Complex;
+pub use fock::Fock;
+pub use permanent::{loose_permanent, permanent, slow_permanent};
+pub use table::*;
+
+/// A random number from 0 to just below 1, with all bits that an `f64` has room for.
+pub fn fraction(rng: &mut Rng) -> f64 {
+    let high = u64::from(rng.next_u32()) << 21;
+    let low = u64::from(rng.next_u32() >> 11);
+    // At most 2^53, so nothing is rounded.
+    (high | low) as f64 / (1_u64 << 53) as f64
+}

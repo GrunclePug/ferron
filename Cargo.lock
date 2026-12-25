@@ -1114,6 +1114,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ferron-quantum"
+version = "0.26.0"
+dependencies = [
+ "bytemuck",
+ "ferron-core",
+ "ferron-gpu",
+ "libm",
+ "thiserror 2.0.21",
+ "wgpu",
+]
+
+[[package]]
 name = "ferron-space"
 version = "0.26.0"
 dependencies = [
