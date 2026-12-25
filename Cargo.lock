@@ -1042,6 +1042,7 @@ version = "0.27.0"
 dependencies = [
  "bytemuck",
  "ferron-core",
+ "khal",
  "log",
  "thiserror 2.0.21",
  "wgpu",

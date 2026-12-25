@@ -17,7 +17,7 @@ use crate::GpuError;
 /// Vulkan drivers (lavapipe included) are not robust against concurrent instance and
 /// device creation, which parallel `cargo test` threads would otherwise perform.
 /// `Mutex::new` is `const`, so a plain `static` needs no `LazyLock`.
-static GPU_INIT_LOCK: Mutex<()> = Mutex::new(());
+pub(crate) static GPU_INIT_LOCK: Mutex<()> = Mutex::new(());
 
 /// How long [`GpuContext::wait_idle`] waits before it reports an error.
 ///
