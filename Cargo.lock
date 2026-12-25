@@ -952,6 +952,7 @@ dependencies = [
  "ferron-view",
  "glam 0.34.3",
  "libm",
+ "thiserror 2.0.21",
  "wgpu",
 ]
 
