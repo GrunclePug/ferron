@@ -16,7 +16,7 @@ pub struct Curve {
 }
 
 impl Curve {
-    fn read<'a>(words: impl Iterator<Item = &'a str>) -> Self {
+    pub fn read<'a>(words: impl Iterator<Item = &'a str>) -> Self {
         let points = words
             .map(|word| {
                 let (x, y) = word.split_once(':').expect("a point has two numbers");

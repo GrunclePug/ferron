@@ -294,7 +294,7 @@ impl<'a, W: Watcher> Flight<'a, W> {
             if !met {
                 self.watcher.step(&step);
                 left -= far * whole;
-                photon.at = self.across(photon.at, photon.along);
+                photon.at = across(photon.at, photon.along);
                 continue;
             }
             let mut choice = self.dice.roll() * whole;
@@ -381,12 +381,6 @@ impl<'a, W: Watcher> Flight<'a, W> {
                 return;
             }
         }
-    }
-
-    /// A bit beyond a border, so that the other side counts.
-    fn across(&self, at: Vec3, direction: Vec3) -> Vec3 {
-        let size = at.iter().fold(1e-3, |a: f64, v| a.max(v.abs()));
-        along(at, direction, 1e-11 * size + 1e-13)
     }
 
     /// Turn a direction as the magnetic field does on a length.
@@ -511,7 +505,7 @@ impl<'a, W: Watcher> Flight<'a, W> {
                     });
                 }
                 if border < part {
-                    p.at = self.across(p.at, direction);
+                    p.at = across(p.at, direction);
                     reached = false;
                     break;
                 }
@@ -735,6 +729,40 @@ impl<'a, W: Watcher> Flight<'a, W> {
     }
 }
 
+/// A point just behind a border, for one that is on it.
+pub(crate) fn across(at: Vec3, direction: Vec3) -> Vec3 {
+    let size = at.iter().fold(1e-3, |a: f64, v| a.max(v.abs()));
+    along(at, direction, 1e-11 * size + 1e-13)
+}
+
+/// Do some pieces of work on all processors. The answers are in order.
+pub(crate) fn side_by_side<T: Send>(count: u64, work: impl Fn(u64) -> T + Sync) -> Vec<T> {
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get() as u64);
+    let next = std::sync::atomic::AtomicU64::new(0);
+    let own = || {
+        let mut done = vec![];
+        loop {
+            let piece = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            if piece >= count {
+                return done;
+            }
+            done.push((piece, work(piece)));
+        }
+    };
+    let mut all: Vec<(u64, T)> = vec![];
+    std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..threads.min(count)).map(|_| scope.spawn(own)).collect();
+        for worker in workers {
+            match worker.join() {
+                Ok(done) => all.extend(done),
+                Err(panic) => std::panic::resume_unwind(panic),
+            }
+        }
+    });
+    all.sort_by_key(|(piece, _)| *piece);
+    all.into_iter().map(|(_, answer)| answer).collect()
+}
+
 /// Follow many histories on all processors. `source` says what each begins with, from random numbers
 /// that the flight itself doesn't use, and `watcher` makes what watches the next `together` histories,
 /// from the number of the first one. The answers are in order, and don't depend on the number of
@@ -753,41 +781,15 @@ pub fn histories<W: Watcher + Send>(
     seed: u64,
 ) -> Result<Vec<(W, Ledger)>, RadiationError> {
     let together = together.max(1);
-    let groups = count.div_ceil(together);
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get() as u64);
-    let next = std::sync::atomic::AtomicU64::new(0);
-    let work = || {
-        let mut done = vec![];
-        loop {
-            let group = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            if group >= groups {
-                return Ok::<_, RadiationError>(done);
-            }
-            let (mut watcher, mut ledger) = (watcher(group * together), Ledger::default());
-            for history in group * together..((group + 1) * together).min(count) {
-                let particles = source(history, &mut Dice::new(seed, 2 * history + 1));
-                let own = Flight::run(space, cuts, &particles, [seed, 2 * history], &mut watcher)?;
-                ledger.add(&own);
-            }
-            done.push((group, watcher, ledger));
+    side_by_side(count.div_ceil(together), |group| {
+        let (mut watcher, mut ledger) = (watcher(group * together), Ledger::default());
+        for history in group * together..((group + 1) * together).min(count) {
+            let particles = source(history, &mut Dice::new(seed, 2 * history + 1));
+            let own = Flight::run(space, cuts, &particles, [seed, 2 * history], &mut watcher)?;
+            ledger.add(&own);
         }
-    };
-    let mut all: Vec<(u64, W, Ledger)> = vec![];
-    std::thread::scope(|scope| {
-        let workers: Vec<_> = (0..threads.min(groups))
-            .map(|_| scope.spawn(work))
-            .collect();
-        for worker in workers {
-            match worker.join() {
-                Ok(done) => all.extend(done?),
-                Err(panic) => std::panic::resume_unwind(panic),
-            }
-        }
-        Ok::<(), RadiationError>(())
-    })?;
-    all.sort_by_key(|(group, ..)| *group);
-    Ok(all
-        .into_iter()
-        .map(|(_, watcher, ledger)| (watcher, ledger))
-        .collect())
+        Ok((watcher, ledger))
+    })
+    .into_iter()
+    .collect()
 }

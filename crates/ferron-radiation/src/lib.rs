@@ -35,6 +35,9 @@
 //! # Ok::<(), ferron_radiation::RadiationError>(())
 //! ```
 //!
+//! [`Neutrons`] follows neutrons instead, from fission down to the warmth of water, where a nucleus catches
+//! them.
+//!
 //! With the feature `gpu`, `Light` follows each photon that [`Sparks`] made on the graphics card until a
 //! sensor of a [`Detector`] sees it, `Xrays` takes pictures of a space, `Scanner` makes slices of them,
 //! `Pet` lets an [`Uptake`] of a [`Tracer`] decay in a [`Ring`] of crystals, `PetPicture` finds out from
@@ -53,6 +56,8 @@ mod flight;
 mod light;
 mod matter;
 mod nearby;
+mod neutrons;
+mod nuclei;
 mod optics;
 mod panel;
 #[cfg(feature = "gpu")]
@@ -80,6 +85,7 @@ pub use flight::{Cuts, Flight, Ledger, Particle, Shower, Step, Watcher, historie
 #[cfg(feature = "gpu")]
 pub use light::{End, Fate, Light, LightSettings, Order, Tally, required_limits};
 pub use matter::{Matter, PHOTON_FATES, Screening};
+pub use neutrons::{Follower, Hop, Met, NEUTRON, Neutron, Neutrons, as_warm_as_water};
 pub use optics::{Flash, Optics, Row, WAVELENGTHS, air, clean_water, clear, deep_ice, quartz};
 pub use panel::{Channel, Scatter, View, scatter, water_curve};
 #[cfg(feature = "gpu")]
