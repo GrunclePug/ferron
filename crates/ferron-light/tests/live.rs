@@ -230,6 +230,66 @@ fn light_follows_what_changes() {
     assert!(after < 0.01 * lit, "{after} of {lit} stays without a lamp");
 }
 
+/// The bright spot under a glass ball goes along when the ball moves, and is as bright as at rest.
+#[test]
+fn light_through_glass_that_moves_is_there_at_once() {
+    let mut world = World::new();
+    let place = |x: f32, y: f32| Affine3A::from_translation(Vec3::new(x, y, 0.0));
+    let floor = Mesh::block(Vec3::new(4.0, 0.1, 4.0), 1.0);
+    world
+        .add(floor, Matter::matte(Bands([0.5; 4])), place(0.0, -0.05))
+        .expect("a block is fine");
+    let bulb = Mesh::ball(0.03, 16);
+    let light = Matter::lamp(Bands::ALL, 800.0, bulb.area());
+    world
+        .add(bulb, light, place(0.0, 2.0))
+        .expect("a ball is fine");
+    let ball = world
+        .add(Mesh::ball(0.1, 48), Matter::glass(), place(0.0, 0.2))
+        .expect("a ball is fine");
+    let gpu = gpu();
+    let mut stage = Stage::new(&gpu, &mut world, Way::Tree).expect("it fits");
+    let effort = Effort {
+        photons: 1 << 15,
+        ..EFFORT
+    };
+    let mut live = Live::new(&gpu, &stage, SIZE, effort).expect("it fits");
+    // Eight by eight pixels in the middle, which are 5 cm wide, on average over the last pictures.
+    let mut spot = |world: &mut World, stage: &mut Stage, x: &dyn Fn(u32) -> f32, count: u32| {
+        let mut sum = 0.0;
+        for picture in 0..count {
+            let x = x(picture);
+            world.move_thing(ball, place(x, 0.2));
+            let mut encoder = gpu.device.create_command_encoder(&Default::default());
+            stage
+                .update(&gpu, &mut encoder, world)
+                .expect("the device works");
+            gpu.queue.submit(Some(encoder.finish()));
+            // It goes along, and looks at the floor under the ball from the side, where the line from the lamp
+            // through the ball ends.
+            let below = Vec3::new(x / 0.9, 0.0, 0.0);
+            let eye = Eye {
+                fov: 0.35,
+                ..Eye::towards(below + Vec3::new(0.0, 0.3, 0.9), below)
+            };
+            let film = next(&gpu, &mut live, stage, eye);
+            if picture + 8 >= count {
+                let width = SIZE[0] as usize;
+                let middle = (SIZE[1] as usize / 2 - 4) * width + width / 2 - 4;
+                sum += (0..64)
+                    .map(|i| f64::from(film[middle + i / 8 * width + i % 8][1]))
+                    .sum::<f64>()
+                    / 512.0;
+            }
+        }
+        sum
+    };
+    let rest = spot(&mut world, &mut stage, &|_| 0.0, 60);
+    let moving = spot(&mut world, &mut stage, &|i| 0.01 * (i as f32 - 39.0), 40);
+    println!("{moving} while it moves, {rest} at rest");
+    assert!((moving / rest - 1.0).abs() < 0.1, "{moving} for {rest}");
+}
+
 /// Threads and tables on the graphics card do things in any order. That mustn't change the picture.
 #[test]
 fn every_run_is_the_same() {

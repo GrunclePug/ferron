@@ -76,6 +76,8 @@ pub struct Stage {
     sun_shines: Shines,
     /// What has changed since the last picture, as `cut` in `live.wgsl`.
     changed: u32,
+    /// Whether something else than a lamp moves.
+    moving: bool,
     /// The mean luminance of the sky.
     sky_light: f32,
 }
@@ -217,6 +219,7 @@ impl Stage {
             },
             sun_shines,
             changed: 0,
+            moving: false,
             sky_light: f32::NAN,
         };
         let mut encoder = device.create_command_encoder(&Default::default());
@@ -269,6 +272,7 @@ impl Stage {
             }
         }
         let news = self.crowd.follow(world, &self.parts, &changes.things);
+        self.moving = !(bent.is_empty() && news.placed.is_empty());
         if world.things.len() > self.rays.copies() {
             let room = world.things.len().next_power_of_two();
             self.rays.grow(gpu, encoder, room)?;
@@ -530,9 +534,10 @@ impl Stage {
         self.changed
     }
 
-    /// Whether some lamps move or flicker.
-    pub(crate) fn any_quick(&self) -> bool {
-        self.sun_shines.quick != 0 || self.crowd.any_quick()
+    /// Whether some lamps move or flicker (1), and whether other things move (2).
+    pub(crate) fn any_quick(&self) -> u32 {
+        u32::from(self.sun_shines.quick != 0 || self.crowd.any_quick())
+            | u32::from(self.moving) << 1
     }
 
     /// The light of the Sun now and in the picture before.

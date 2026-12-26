@@ -1430,7 +1430,7 @@ After that, a denoiser turns one noisy picture of 960x540 into a clear one of 19
 
 **Guides** know from which of 256 directions light comes to a part of the world a few cells wide, and which of its lamps send photons straight there. Rays go there more often [195, 196], and most shadow rays go to those lamps. In a hall with 120 lamps, that is what keeps the noise low.
 
-**Changes.** What cells remember must not stay behind when a lamp goes out. So each photon of a lamp that changed carries what it brings now and what it would have brought before. The part by which that differs has little noise, and corrects the memory at once (after Schied and others, who do this for pictures [201]). Lamps that flicker all the time have a short memory of their own. Where a thing moves or a door opens, a cell notices that its last six pictures differ from the rest by more than the noise explains, and forgets.
+**Changes.** What cells remember must not stay behind when a lamp goes out. So each photon of a lamp that changed carries what it brings now and what it would have brought before. The part by which that differs has little noise, and corrects the memory at once (after Schied and others, who do this for pictures [201]). Lamps that flicker all the time have a short memory of their own, and so has all light that came off or through something that moves. When that thing stops, its light goes over into the long memory at once. Where a door opens or a shadow falls, a cell notices that its last six pictures differ from the rest by more than the noise explains, and forgets.
 
 **Rays** go through [`ferron-gpu`](#sharing-a-gpu-device), in one of two ways with the same results: by the hardware for ray tracing, or by a tree of our own [211] that works on every card. Leaves and fences are pictures with holes, and both ways see through them.
 
@@ -1450,6 +1450,7 @@ After that, a denoiser turns one noisy picture of 960x540 into a clear one of 19
 | A room with every kind of surface and lamp, against the exact tracer (live, on lavapipe) | 0.5% less light as a whole, squares of 8 pixels off by 2.4% on average and 14% at most |
 | A lamp that is turned down to a tenth (live) | there is 9% of the light in the next picture, and 11% on average in the eight after it |
 | A box that is put around the lamp, without telling anyone that this changes the light (live) | less than 0.1% of the light is left after 30 pictures |
+| The light under a glass ball that moves with 0.6 m/s (live) | 4% less than at rest, 5 cm around its bright spot. With one memory for all light it was 81% less |
 | Two runs (live) | the same bytes |
 
 What else we considered:
