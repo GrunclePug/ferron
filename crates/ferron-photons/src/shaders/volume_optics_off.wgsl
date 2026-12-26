@@ -1,0 +1,24 @@
+// What `volume_optics.wgsl` has, for scenes that don't need it. Nothing calls these.
+
+fn start_polar(along: vec3<f32>, eye: bool) -> f32 {
+    return 1.0;
+}
+
+fn carry_polar(before: vec3<f32>, after: vec3<f32>) {
+}
+
+fn cross_optic(walk: ptr<function, Walk>, hit: Hit, eye: bool) -> bool {
+    return false;
+}
+
+fn polar_turn(v: Vertex, out: vec3<f32>, light: Light) -> Light {
+    return Light(1.0);
+}
+
+fn polar_aim(v: Vertex, out: vec3<f32>, light: Light) -> Light {
+    return Light(1.0);
+}
+
+fn polar_sky(along: vec3<f32>) -> Light {
+    return Light(1.0);
+}

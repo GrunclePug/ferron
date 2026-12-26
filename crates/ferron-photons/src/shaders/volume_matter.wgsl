@@ -534,6 +534,9 @@ fn split_for(pixel: vec2<u32>) -> f32 {
 // Reflect at a mirror or go through the surface of glass. Returns false if the path ends.
 // `eye` says that the path comes from the eye.
 fn cross_smooth(walk: ptr<function, Walk>, hit: Hit, eye: bool) -> bool {
+    if OPTICS {
+        return cross_optic(walk, hit, eye);
+    }
     let along = (*walk).along;
     let glass = scene.things[hit.thing].matter == GLASS;
     var after = (*walk).solids;
@@ -615,6 +618,9 @@ fn go_on(walk: ptr<function, Walk>, v: Vertex, sum: Sum) -> bool {
     var part = turn.light / turn.ahead;
     if v.thing != NOTHING {
         part *= lean;
+    }
+    if OPTICS {
+        part *= polar_turn(v, out, turn.light);
     }
     // Paths that carry little end by chance, and the others carry more instead.
     if (*walk).bounces > 2u {

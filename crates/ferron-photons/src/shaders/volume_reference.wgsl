@@ -13,6 +13,9 @@ fn follow(pixel: vec2<u32>, first: ptr<function, u32>) -> Light {
         settings.eye, along, Light(1.0), solids_at(settings.eye, settings.solids), NOTHING, 0.0, 1.0,
         0.0, 0.0, 1.0, 1.0, 0.0, false, false, false, 0u,
     );
+    if OPTICS {
+        walk.light *= start_polar(along, true);
+    }
     var total = Light(0.0);
     for (var step = 0u; step < MOST_STEPS && work_left > 0; step++) {
         if walk.bounces >= settings.bounces || largest(walk.light) <= 0.0 {
@@ -22,6 +25,9 @@ fn follow(pixel: vec2<u32>, first: ptr<function, u32>) -> Light {
         var hit: Hit;
         if settings.mass.w > 0.0 {
             let bent = nearest_bent(walk.place, walk.along, walk.solids, walk.last);
+            if OPTICS {
+                carry_polar(walk.along, bent.along);
+            }
             hit = bent.hit;
             walk.place = bent.place;
             walk.along = bent.along;
@@ -52,7 +58,11 @@ fn follow(pixel: vec2<u32>, first: ptr<function, u32>) -> Light {
         if !in_fog {
             // Light that this path could have aimed at counts by the balance of both ways.
             if hit.thing == NOTHING {
-                total += walk.light * sky(walk.along);
+                var above = sky(walk.along);
+                if OPTICS {
+                    above *= polar_sky(walk.along);
+                }
+                total += walk.light * above;
                 for (var i = 0u; i < settings.lamps; i++) {
                     let lamp = scene.lamps[i];
                     if lamp.disc > 0.0 && dot(walk.along, lamp.facing) >= lamp.cone {
@@ -98,7 +108,10 @@ fn follow(pixel: vec2<u32>, first: ptr<function, u32>) -> Light {
             let at = aim_at_lamp(v.place, pick_lamp());
             let turn = lobe(v, at.along);
             let cosine = select(abs(dot(v.normal, at.along)), 1.0, in_fog);
-            let arriving = turn.light * at.glow * cosine;
+            var arriving = turn.light * at.glow * cosine;
+            if OPTICS {
+                arriving *= polar_aim(v, at.along, turn.light);
+            }
             if largest(arriving) > 0.0 {
                 let gap = between(v.place, at.along, at.distance, v.solids, v.thing);
                 total += walk.light * arriving * gap.light / (at.density + turn.ahead);

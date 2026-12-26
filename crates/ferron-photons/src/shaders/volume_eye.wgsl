@@ -26,7 +26,11 @@ fn aim(v: Vertex, light: Light, sum: Sum, lamp: u32) -> Light {
     let others = gap.unscattered / at.density
         * (turn.ahead + at.flow * lean * (sum.fixed + turn.back * sum.turning));
     let cosine = select(lean, 1.0, v.thing == NOTHING);
-    return light * arriving * gap.light * (cosine / at.density / (1.0 + others));
+    var seen = light;
+    if OPTICS {
+        seen *= polar_aim(v, at.along, turn.light);
+    }
+    return seen * arriving * gap.light * (cosine / at.density / (1.0 + others));
 }
 
 fn join(v: Vertex, light: Light, sum: Sum, meeting: f32, pieces: u32) -> Light {
@@ -34,7 +38,8 @@ fn join(v: Vertex, light: Light, sum: Sum, meeting: f32, pieces: u32) -> Light {
     if count == 0u {
         return Light(0.0);
     }
-    let mark = marks[order[min(u32(random().x * f32(count)), count - 1u)]];
+    let index = order[min(u32(random().x * f32(count)), count - 1u)];
+    let mark = marks[index];
     if pieces + ((mark.about >> 8u) & 0xffu) + 1u > settings.bounces {
         return Light(0.0);
     }
@@ -74,7 +79,11 @@ fn join(v: Vertex, light: Light, sum: Sum, meeting: f32, pieces: u32) -> Light {
         * (from_eye.ahead * lean_there * (mark.fixed + from_lamp.back * mark.turning)
             + from_lamp.ahead * lean * here);
     let cosines = select(lean, 1.0, v.thing == NOTHING) * select(lean_there, 1.0, there.thing == NOTHING);
-    return light * from_eye.light * from_lamp.light * mark.light * gap.light
+    var seen = light;
+    if OPTICS {
+        seen *= polar_join(v, there, index, along, from_eye.light, from_lamp.light);
+    }
+    return seen * from_eye.light * from_lamp.light * mark.light * gap.light
         * (cosines / square * f32(count) / f32(settings.paths) * settings.connect / (settings.connect + others));
 }
 
@@ -117,7 +126,11 @@ fn gather(v: Vertex, light: Light, sum: Sum, own: f32, pieces: u32) -> Light {
             }
             let turn = lobe(v, unpack_direction(mark.back));
             let sums = mark.fixed + more + turn.ahead * mark.turning + sum.fixed + turn.back * sum.turning;
-            total += turn.light * mark.light * (f32(stride << (mark.about >> 24u)) * own / sums);
+            var met = turn.light * mark.light;
+            if OPTICS {
+                met *= polar_meet(v, index, unpack_direction(mark.back), turn.light);
+            }
+            total += met * (f32(stride << (mark.about >> 24u)) * own / sums);
         }
     }
     let scale = select(1.0, 1.0 / v.scatter, in_fog) / (f32(settings.paths) * kernel(in_fog));
@@ -204,6 +217,9 @@ fn collect_fog(walk: Walk, medium: Medium, reach: f32) -> Light {
 // The lamp that a direction out of the scene meets, and its light.
 fn distant_light(walk: Walk) -> Light {
     var total = sky(walk.along);
+    if OPTICS {
+        total *= polar_sky(walk.along);
+    }
     for (var i = 0u; i < settings.lamps; i++) {
         if scene.lamps[i].disc > 0.0 && dot(walk.along, scene.lamps[i].facing) >= scene.lamps[i].cone {
             total += scene.lamps[i].glow * weigh_hit(walk, i, 1.0);
@@ -223,6 +239,9 @@ fn follow(pixel: vec2<u32>, first: ptr<function, u32>) -> Light {
         settings.eye, on_plane * depth, Light(1.0), solids_at(settings.eye, settings.solids), NOTHING, 0.0, 1.0,
         0.0, 0.0, 1.0 / (pixel_size * depth * depth * depth), 1.0, settings.aim_eye, false, false, false, 0u,
     );
+    if OPTICS {
+        walk.light *= start_polar(walk.along, true);
+    }
     var total = Light(0.0);
     for (var step = 0u; step < MOST_STEPS && work_left > 0; step++) {
         if walk.bounces >= settings.bounces || largest(walk.light) <= 0.0 {
@@ -232,6 +251,9 @@ fn follow(pixel: vec2<u32>, first: ptr<function, u32>) -> Light {
         var hit: Hit;
         if settings.mass.w > 0.0 {
             let bent = nearest_bent(walk.place, walk.along, walk.solids, walk.last);
+            if OPTICS {
+                carry_polar(walk.along, bent.along);
+            }
             hit = bent.hit;
             walk.place = bent.place;
             walk.along = bent.along;

@@ -3,6 +3,7 @@
 use glam::{DQuat, DVec3, Mat4, Quat, Vec3};
 
 use super::level::MOST_NODES;
+use super::optics::Optic;
 use super::shape::Shape;
 use super::spectrum::{Glass, Metal, Spectrum};
 
@@ -76,6 +77,8 @@ pub enum Matter {
     Gas(Gas),
     /// Sends light. Only balls, sheets and discs can.
     Lamp(Lamp),
+    /// Something whose effect comes from light being a wave.
+    Optic(Optic),
 }
 
 /// Smoke that takes away and scatters light, and that glows when it is hot. What is in each cell
@@ -187,6 +190,17 @@ pub enum Sky {
         /// Radiance straight up.
         high: Rgb,
     },
+    /// The same with the polarisation of a real sky: strongest at right angles to the Sun, whose
+    /// direction this takes from [`Scene::sun`], and across the plane through the Sun (Rayleigh). The
+    /// brightness is still that of the two colours.
+    Clear {
+        /// Radiance at the horizon.
+        low: Rgb,
+        /// Radiance straight up.
+        high: Rgb,
+        /// Part of the light that is polarised where that is strongest: about 0.75 on a clear day.
+        most: f32,
+    },
     /// Night with made-up stars.
     Stars(f32),
 }
@@ -261,6 +275,9 @@ pub enum SceneError {
     /// The outlines of all shapes together are too long.
     #[error("the shapes of a scene can have {most} rows in total, not {0}", most = super::tracer::MOST_ROWS)]
     TooManyRows(usize),
+    /// An optic with a shape that it can't have.
+    #[error("thing {0} can't be made of this and have such a shape")]
+    OpticShape(usize),
     /// Haze around a mass.
     #[error("a scene with a mass can't have haze in the air")]
     HazeAroundMass,
@@ -302,10 +319,13 @@ impl Thing {
 
     /// Whether light goes through it.
     pub fn is_clear(&self) -> bool {
-        matches!(
-            self.matter,
-            Matter::Glass { .. } | Matter::Stained { .. } | Matter::Cloud(_) | Matter::Gas(_)
-        )
+        match self.matter {
+            Matter::Optic(optic) => optic.is_clear(),
+            _ => matches!(
+                self.matter,
+                Matter::Glass { .. } | Matter::Stained { .. } | Matter::Cloud(_) | Matter::Gas(_)
+            ),
+        }
     }
 
     fn inward(&self, place: DVec3) -> DVec3 {
@@ -373,6 +393,11 @@ impl Scene {
                 }
             } else if matches!(thing.matter, Matter::Painted | Matter::Stained { .. }) {
                 return Err(SceneError::PaintedShape(index));
+            }
+            if let Matter::Optic(optic) = &thing.matter
+                && !optic.fits(&thing.shape)
+            {
+                return Err(SceneError::OpticShape(index));
             }
             if thing.is_clear() && !thing.shape.is_solid() {
                 return Err(SceneError::FlatGlass(index));

@@ -2,10 +2,12 @@
 //!
 //! `check` as an argument compares the plain way with the fast one instead, scene by scene, and
 //! names of scenes limit the run to those. `levels` measures water whose surface is given by numbers
-//! on a grid.
+//! on a grid. `times` measures the time for a pass alone, also with paths that carry the polarisation
+//! of their light, and prints a number made from every bit of the light, to see whether a change made a
+//! scene slower or different.
 
 use ferron_gpu::{GpuContext, Pace};
-use ferron_photons::volume::presets::PresetId;
+use ferron_photons::volume::presets::{Preset, PresetId};
 use ferron_photons::volume::scene::{Matter, Scene};
 use ferron_photons::volume::shape::{Shape, Wave};
 use ferron_photons::volume::tracer::{Joints, Method, TraceSettings, Tracer};
@@ -32,6 +34,18 @@ fn gather(
     if soft {
         soften(&mut preset.scene);
     }
+    gather_from(gpu, &preset, method, seed, passes, false)
+}
+
+/// The same for a scene that is there, and with polarised light.
+fn gather_from(
+    gpu: &GpuContext,
+    preset: &Preset,
+    method: Method,
+    seed: u32,
+    passes: u32,
+    polarised: bool,
+) -> Result<(Film, f64), Failed> {
     let mut tracer = Tracer::new(gpu, WIDTH, HEIGHT, PIXELS as u32)?;
     tracer.set_scene(&preset.scene)?;
     tracer.set_eye(preset.eye());
@@ -41,6 +55,7 @@ fn gather(
         radius: preset.radius,
         seed,
     });
+    tracer.set_polarised(polarised);
     let mut pacer = Pacer::new(gpu, 6.0);
     let mut times = Vec::new();
     for _ in 0..passes {
@@ -130,6 +145,9 @@ fn main() -> Result<(), Failed> {
     if has("levels") {
         return levels(&gpu);
     }
+    if has("times") {
+        return times(&gpu, &scenes, has("--software"));
+    }
     println!("{} | {WIDTH}x{HEIGHT}", gpu.adapter_info.name);
     println!("Error after 250 ms on the GPU (milliseconds for a pass), and the milliseconds that");
     println!("`Guides` take at 1920x1080");
@@ -147,6 +165,28 @@ fn main() -> Result<(), Failed> {
             print!(" {:.3} ({time:.2}) |", error(&film, &right));
         }
         println!(" {:.2} |", guides(&gpu, id)?);
+    }
+    Ok(())
+}
+
+/// The time for a pass, and a number from the bits of the light after a few.
+fn times(gpu: &GpuContext, scenes: &[PresetId], software: bool) -> Result<(), Failed> {
+    let passes = if software { 3 } else { 200 };
+    println!("{} | {WIDTH}x{HEIGHT}", gpu.adapter_info.name);
+    println!("| scene | plain | all | all, polarised | light |");
+    for id in scenes {
+        let (first, plain) = gather(gpu, *id, METHODS[0].1, 1, false, passes)?;
+        let (second, all) = gather(gpu, *id, METHODS[5].1, 1, false, passes)?;
+        let (_, polar) = gather_from(gpu, &id.build(), METHODS[5].1, 1, passes, true)?;
+        // FNV-1a.
+        let bits = (first.iter().chain(&second).flatten())
+            .fold(0xcbf2_9ce4_8422_2325_u64, |sum, part| {
+                (sum ^ u64::from(part.to_bits())).wrapping_mul(0x0100_0000_01b3)
+            });
+        println!(
+            "| {} | {plain:.3} | {all:.3} | {polar:.3} | {bits:016x} |",
+            id.slug()
+        );
     }
     Ok(())
 }
