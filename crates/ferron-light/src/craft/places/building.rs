@@ -150,8 +150,13 @@ impl Room {
         Ok(())
     }
 
-    /// Boxes for people: walls between doors. Windows are closed for them.
+    /// Boxes for people: walls between doors. Windows are closed for them, so an opening counts only if it
+    /// begins at one of the floors. Doors can lie above each other.
     pub(super) fn solids(&self, site: &mut Site, gaps: &[Gap]) {
+        const FLOORS: [f32; 2] = [0.0, super::house::UP];
+        let is_door = |gap: &Gap| {
+            gap.size.y > 1.4 && FLOORS.iter().any(|floor| (gap.sill - floor).abs() < 0.4)
+        };
         let [north, east, south, west] = self.walls;
         for side in Side::ALL {
             let (from, to, thick) = match side {
@@ -162,15 +167,20 @@ impl Room {
             };
             let mut doors: Vec<&Gap> = gaps
                 .iter()
-                .filter(|gap| gap.side == side && gap.size.y + gap.sill > 1.8 && gap.sill < 0.4)
+                .filter(|gap| gap.side == side && is_door(gap))
                 .collect();
-            doors.sort_by(|a, b| a.middle.total_cmp(&b.middle));
+            doors.sort_by(|a, b| {
+                a.middle
+                    .total_cmp(&b.middle)
+                    .then(a.sill.total_cmp(&b.sill))
+            });
             let mut start = from;
-            let mut piece = |a: f32, b: f32, low: f32| {
-                if b - a < 1e-3 {
+            let top = self.high.y - self.low.y;
+            let mut piece = |a: f32, b: f32, low: f32, high: f32| {
+                if b - a < 1e-3 || high - low < 1e-3 {
                     return;
                 }
-                let (y0, y1) = (self.low.y + low, self.high.y);
+                let (y0, y1) = (self.low.y + low, self.low.y + high);
                 let (low, high) = match side {
                     Side::North => (
                         Vec3::new(a, y0, self.low.z - thick),
@@ -191,13 +201,19 @@ impl Room {
                 };
                 site.solid(low, high);
             };
-            for gap in doors {
-                let (a, b) = (gap.middle - gap.size.x / 2.0, gap.middle + gap.size.x / 2.0);
-                piece(start, a, 0.0);
-                piece(a, b, gap.sill + gap.size.y);
+            for above in doors.chunk_by(|a, b| a.middle == b.middle) {
+                let half = above[0].size.x / 2.0;
+                let (a, b) = (above[0].middle - half, above[0].middle + half);
+                piece(start, a, 0.0, top);
+                let mut low = 0.0;
+                for gap in above {
+                    piece(a, b, low, gap.sill);
+                    low = gap.sill + gap.size.y;
+                }
+                piece(a, b, low, top);
                 start = b;
             }
-            piece(start, to, 0.0);
+            piece(start, to, 0.0, top);
         }
     }
 
@@ -587,6 +603,42 @@ pub(super) fn window(
         }
     }
     Ok(())
+}
+
+/// A window that is only there from outside, as old houses have them: a frame of stone in front of the
+/// wall at `z = 0`, with closed shutters. Outside is where `z` is negative.
+pub(super) fn closed_window(size: Vec2, skins: &OpeningSkins) -> Assembly {
+    let mut all = Assembly::new();
+    all.add(
+        skins.stone,
+        rounded_between(
+            Vec3::new(-size.x / 2.0 - 0.13, -0.09, -0.075),
+            Vec3::new(size.x / 2.0 + 0.13, 0.012, 0.03),
+            0.008,
+        ),
+    );
+    let flat = [
+        [0.0, 0.0],
+        [0.0, 0.028],
+        [0.004, 0.032],
+        [0.128, 0.032],
+        [0.132, 0.028],
+        [0.132, 0.0],
+    ]
+    .map(Vec2::from);
+    all.add(
+        skins.stone,
+        around(size, &flat, false).placed(turned(0.0, -0.001, 0.001, 180.0)),
+    );
+    let one = Vec2::new(size.x / 2.0 - 0.003, size.y - 0.02);
+    for (x, turn) in [(-size.x / 2.0 + 0.001, 0.0), (size.x / 2.0 - 0.001, 180.0)] {
+        let place = turned(x, 0.012, -0.054, turn);
+        all.include(shutter(one, skins.shutter, skins.iron), place);
+        let places = slat_places(one, if turn > 0.0 { -66.0 } else { 66.0 });
+        let places = places.into_iter().map(|slat| place * slat).collect();
+        all.copies(skins.shutter, slat(one.x - 0.116, 0.046, 0.007), places);
+    }
+    all
 }
 
 /// A door between two rooms, with its frame. `place` is that of the opening on one side of the wall,

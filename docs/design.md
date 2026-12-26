@@ -1555,6 +1555,56 @@ The reader is our own, with `serde_json` for the text. A file is untrusted: ever
 
 One thing looks worse. Bumps painted on a smooth metal have a dark rim, because a mirrored ray there would have to go into the surface, and its light is lost. Turning the bump's surface together with a second one that faces the other way keeps all light [560]. This belongs into the shader for all surfaces.
 
+### Places made in code (`ferron-light`)
+
+The feature `craft` makes whole places from a seed, with nothing to download: a `house` by day, at sunset and at night, a `street` at night after the rain, and a `hall`, the church of an abbey, by day, in the evening and by candlelight. Each gives back a `Place`: the `World`, where the eye begins, where a person of 1.7 m can walk, and by name everything that one can switch, open, turn or take. A game can also use only the surfaces, the shapes, the lamps or the plants, and build its own place from them.
+
+**Why from code.** Light that is followed shows every mistake of a world: walls without thickness leak, holes in glass break it, and a lamp of "10" is neither dim nor bright. Here everything has its size in metres, its light in lumens and kelvins, and a share of light that it reflects, and tests can check all of it.
+
+**Surfaces.** There are 67, such as parquet, plaster, brick, marble, leather, rust, wet asphalt, bark, book spines and leaded windows. Each comes from one function that says how high, how rough and which colour a point is. So a joint between two bricks is deeper, rougher and paler at the same place. Bumps are the slopes of these heights in metres. The patterns are waves of random slopes [451], cells around random points [452] and random numbers [453], which all begin again after a whole number of steps, so that a surface goes on without a seam. A picture knows how large it is in metres, and shapes lay it out in metres, too.
+
+At the end, the colour is scaled until the whole surface reflects what it should. Only pictures, print, metals, brocade and windows are what their inks, threads and pieces add up to. That matters more than it seems, because light bounces around in a room: with walls that reflect 80% instead of 70%, the light that has bounced off them is up to 1.7 times as bright. Where we have values of others, these are:
+
+| Surface | Reflects here | Elsewhere |
+| --- | ---: | --- |
+| White plaster | 80% | 70 to 85% [440] |
+| Concrete | 32% | 30 to 50% [440], 18 to 35% on roads [441] |
+| Granite | 22% | 10 to 30% [440] |
+| Red bricks | 17% | 10 to 20% [440] |
+| Dry asphalt | 11% | 5% fresh, about 12% old [441] |
+| Wet asphalt | 5% | what is rough gets about half as bright when it is wet [442] |
+| Limestone, two kinds | 45% and 54% | 45 to 58% of all sunlight, from a quarry in Indiana [443] |
+| Leaves | 8%, and 6% go through | the same, for trees that lose their leaves [444] |
+
+**Shapes.** What is solid is closed, with edges that are rounded by millimetres, since these catch the light. Legs, glasses and balusters are turned, mouldings and railings follow a path, and walls get openings with their reveals. What flows, such as cars, statues and an eagle, is a function of the distance to its surface. One corner in each cell that this surface goes through gives the triangles [454]. Everything that is there more than once, from a chair to a twig, is stored once: the house shows 45 million triangles, and has 2.1 million in memory.
+
+**Lamps** are what they are in life: a filament in clear glass, a tube behind a shade, a flame. A candle gives 12 lm at 1,850 K. A measured flame that was a bit smaller than usual had 0.7 cd [445], which is 9 lm if it shines evenly, and a tea light 1,879 K [446]. Neon has 100 to 800 lm in each metre, and makers name 73 to 798 [447]. The prism in the study is of the glass SF10 [448].
+
+**The places:**
+
+| | House | Street | Church |
+| --- | --- | --- | --- |
+| What is there | living room, kitchen, hall with stairs, study, bathroom, a terrace with a pool, a garden, and hills all around | a cinema, a hotel, a bar, six shops, cars, a bus stop, an alley and a railway bridge | a nave 36 m long and 19 m high with ribs and vaults, aisles, choir, organ, and windows of coloured glass |
+| Its light | the Sun 36° or 7° high under the [real sky](#the-sky-ferron-light), or the Moon and lamps | neon, shop windows and street lamps on wet asphalt | the Sun through the windows from the south or from the west, or candles and the Moon |
+| To change by name | 107 parts: lamps, doors, windows, shutters and their slats, curtains, things to take | 134 parts | 51 parts |
+
+The pool has waves of many lengths, each with the speed that its length has in deep water [449]. A smaller `room` with one of everything is ready in milliseconds, for tests.
+
+**What tests check.**
+
+* The same seed makes the same place to the last bit, and another seed another one.
+* Every shape is closed and faces outwards, or is a thin sheet on purpose. No two faces that look the same way are closer than 0.04 mm, because one would flicker through the other.
+* Every surface reflects what it should within 6%. The step over its edges is at most 1.2 times as large as the largest step inside.
+* A picture of a leaded window lets through as much light in all as the glass between the bars of stone does, within 3%. A ray of the live light that is wider than a window sees the average of the picture. Glass that nobody sees was up to 29% brighter at first, and made the light in the church up to 17% too strong instead of 9%.
+* A walker of 1.7 m starts where the eye begins, with all doors open, and has to get into each room of the house, into the bar and the hotel, and to the choir and both aisles of the church. This found that nobody could enter the rooms upstairs in the house, which no picture had shown.
+* Every part moves, and goes back to exactly where it was.
+
+`make light-places` writes pictures of a place, and `make light-places-compare` says how close the light of a game comes to the exact one there. The results are in the [benchmarks](benchmarks.md#places-made-in-code).
+
+**What is a guess.** We found no measured value for how much light woods, marbles, fields, bark and petals reflect, and for how bright light boxes, televisions and traffic lights are, so these are what looks right next to the things above. Coloured windows let through 5% of the light where they are blue or red, and 70% where they are white. Such windows were measured [450], but we couldn't read the values.
+
+**What it can't do.** Making a place takes 5 to 10 seconds with 32 threads, and 4 to 6 more until it is on the card, so a game does it while it shows something else. Copies are as fine in the distance as nearby. Nobody lives there: the only people are of stone. Things that can be taken know their mass and size, but moving them is up to the program.
+
 ### Coupling (`ferron-coupling`)
 
 Each kind of physics runs on its own. This crate carries what one does to another back and forth, and every pairing is a cargo feature:
@@ -2093,6 +2143,21 @@ Stages 1 to 10 and 14 are done, light in slow motion from stage 11, and black ho
 423. Cranberg, Frye, Nereson and Rosen 1956, [Fission neutron spectrum of U-235](https://doi.org/10.1103/PhysRev.103.662), Physical Review 103(3), 662.
 424. DeJuren and Rosenwasser 1953, [Diffusion length of thermal neutrons in water](https://doi.org/10.6028/jres.051.027), Journal of Research of the National Bureau of Standards 51(4), 203.
 425. Lombard and Blanchard 1960, [Fission-to-indium age in water](https://doi.org/10.13182/nse60-a25743), Nuclear Science and Engineering 7(5), 448. We only read its summary.
+440. Ganslandt and Hofmann 1992, Handbook of Lighting Design, ERCO and Vieweg. Its table of what materials reflect.
+441. Pomerantz et al. 2003, [Examples of cooler reflective streets for urban heat-island mitigation: Portland cement concrete and chip seals](https://eta-publications.lbl.gov/sites/default/files/lbnl-49283.pdf), Lawrence Berkeley National Laboratory, LBNL-49283.
+442. Lekner and Dorf 1988, [Why some things are darker when wet](https://www.wgtn.ac.nz/scps/staff/pdf/darkerwhenwet.pdf), Applied Optics 27(7), 1278.
+443. Indiana Limestone Company, solar reflectance of its stones, as in [Stone World, February 2017](https://www.stoneworld.com/articles/89318-fact-sheet-shows-sri-advantages-of-indiana-limestone).
+444. Majasalmi and Bright 2019, [Evaluation of leaf-level optical properties employed in land surface models](https://doi.org/10.5194/gmd-12-3923-2019), Geoscientific Model Development 12, 3923.
+445. Masaryk University, [Luminances of a flame of a candle](https://amper.ped.muni.cz/light/luminance/candle/).
+446. FH Münster, [Light sources: candle](https://en.fh-muenster.de/ciw/downloads/personal/juestel/juestel/Light_sources_Information_Leaflet_Candle.pdf), information leaflet.
+447. Sygns, [Neon tube lights](https://sygns.com/blogs/magazine/neon-tube-lights), a maker of signs.
+448. SCHOTT, [optical glass, data sheets](https://uio.no/studier/emner/matnat/fys/FYS2150/v17/kursmateriell/datablader-og-brukermanualer/schott-optical-glass-collection-datasheets-english-17012017.pdf), 2017. SF10 has an index of 1.72825 and an Abbe number of 28.41.
+449. Lamb 1932, Hydrodynamics, chapter 9.
+450. Simmons and Mysak 2010, [Transmissive properties of Medieval and Renaissance stained glass in European churches](https://doi.org/10.3763/asre.2009.0073), Architectural Science Review 53, 251.
+451. Perlin 2002, [Improving noise](https://doi.org/10.1145/566654.566636), ACM Transactions on Graphics 21(3), 681.
+452. Worley 1996, [A cellular texture basis function](https://doi.org/10.1145/237170.237267), SIGGRAPH 1996, 291.
+453. Jarzynski and Olano 2020, [Hash functions for GPU rendering](https://www.jcgt.org/published/0009/03/02/paper.pdf), Journal of Computer Graphics Techniques 9(3).
+454. Gibson 1998, [Constrained elastic surface nets](https://doi.org/10.1007/BFb0056277), MICCAI 1998, 888.
 610. Nagra and York 1998, FDTD analysis of wave propagation in nonlinear absorbing and gain media, IEEE Transactions on Antennas and Propagation 46, 334.
 611. Andreasen and Cao 2009, Finite-difference time-domain formulation of stochastic noise in macroscopic atomic systems, Journal of Lightwave Technology 27, 4530, [arXiv:0901.0430](https://arxiv.org/abs/0901.0430).
 612. Andreasen and Cao 2010, Numerical study of amplified spontaneous emission and lasing in random media, Physical Review A 82, 063835, [arXiv:1008.3993](https://arxiv.org/abs/1008.3993).

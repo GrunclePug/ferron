@@ -1,6 +1,6 @@
 include config.mk
 
-.PHONY: all tools dlss-sdk build run test dlss-test card-test test-app test-fluids test-rest fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench surface-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench materials-transfer-bench materials-accuracy materials-answers light-bench light-look light-compare light-crowd light-sky-report light-assets denoise-bench denoise-compare space-bench coupling-bench render golden golden-ci hole-bench quantum-bench radiation-bench
+.PHONY: all tools dlss-sdk build run test dlss-test card-test test-app test-fluids test-rest fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench surface-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench materials-transfer-bench materials-accuracy materials-answers light-bench light-look light-compare light-crowd light-places light-places-compare light-sky-report light-assets denoise-bench denoise-compare space-bench coupling-bench render golden golden-ci hole-bench quantum-bench radiation-bench
 
 all: build
 
@@ -51,7 +51,7 @@ test-fluids: sweep
 	$(CARGO) test -p ferron-fluids --all-targets --locked --no-fail-fast
 
 test-rest: sweep
-	$(CARGO) test --workspace --exclude ferron-app --exclude ferron-fluids --all-targets --locked --no-fail-fast
+	$(CARGO) test --workspace --exclude ferron-app --exclude ferron-fluids --features ferron-light/craft --all-targets --locked --no-fail-fast
 	$(CARGO) test -p ferron-bodies --no-default-features --features dim2,dim3 --all-targets --locked
 	$(CARGO) test -p ferron-gravity --all-targets --locked
 	$(CARGO) test -p ferron-quantum --all-targets --locked
@@ -79,6 +79,7 @@ lint: sweep
 	$(CARGO) clippy -p ferron-gravity --all-targets --locked -- -D warnings
 	$(CARGO) clippy -p ferron-quantum --all-targets --locked -- -D warnings
 	$(CARGO) clippy -p ferron-radiation --all-targets --locked -- -D warnings
+	$(CARGO) clippy -p ferron-light --all-targets --locked -- -D warnings
 	for pair in "dim2 air" "dim3 air" "dim2 liquids" "dim3 liquids" "dim2 materials" "dim3 materials" cloth light; do \
 		$(CARGO) clippy -p ferron-coupling --no-default-features --features "$$pair" --all-targets --locked -- -D warnings || exit 1; \
 	done
@@ -197,6 +198,15 @@ light-assets:
 		mv "$$file.part" "$$file"; \
 	done
 	@echo "They are in $(LIGHT_WORLDS)."
+
+# Pictures of a place that is made in code: day, evening or night for the house, street, hall, hall-evening
+# or hall-night. ARGS names one of them, and views of it.
+light-places: sweep
+	$(CARGO) run --release -p ferron-light --features craft --example places --locked -- walks target/places 256 $(or $(ARGS),day)
+
+# How well the light of a game agrees with the exact one there, and how long it takes.
+light-places-compare: sweep
+	$(CARGO) run --release -p ferron-light --features craft --example places --locked -- compare target/places 192 $(or $(ARGS),day)
 
 # Everything that the docs say about the sky: speed, light on the ground, and others that computed or measured
 # it. With SKY_MEASURED, it also compares with the folders of Kider and others (2014).

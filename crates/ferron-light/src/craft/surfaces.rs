@@ -5,6 +5,7 @@
 //! what is indoors and for walls, and the Lawrence Berkeley National Laboratory for asphalt.
 
 pub(crate) mod cloth;
+pub(crate) mod glass;
 pub(crate) mod ground;
 pub(crate) mod metal;
 pub(crate) mod paper;
@@ -12,10 +13,11 @@ pub(crate) mod stone;
 pub(crate) mod wood;
 
 pub use cloth::{Rug, cloth, leather, rug};
-pub use ground::{Asphalt, asphalt, bark, earth, foliage, gravel, lawn, petals};
-pub use metal::{brushed, enamel, hammered, polished, rust};
+pub use glass::{ROSE, Window, leaded};
+pub use ground::{Asphalt, Cover, asphalt, bark, country, earth, foliage, gravel, lawn, petals};
+pub use metal::{beaded, brocade, brushed, enamel, hammered, polished, rust, starry};
 pub(crate) use paper::BOOKS;
-pub use paper::{GLASS, Scene, books, globe_map, painting, paper, stained, writing};
+pub use paper::{GLASS, Scene, Word, books, globe_map, painting, paper, printed, stained, writing};
 pub use stone::{
     Marble, Stone, Tiles, ashlar, bricks, concrete, marble, plaster, roof, star_pattern, stone,
     terrazzo, tiles,
