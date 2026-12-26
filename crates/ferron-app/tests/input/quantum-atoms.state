@@ -1,6 +1,6 @@
 frames: 20
 size: 640x400
-mode: ONE ATOM, ONE PHOTON [swing]
+mode: One Atom, One Photon [swing]
 show_ui: true
 show_inspector: true
 quantum: Choices { seed: 2, cells: 64, knobs: [0.0, 0.0, 0.0, 0.0, 0.0], pick: 0, on: false, speed: 1.0, bright: 1.0, tool: 0 }
@@ -14,7 +14,7 @@ paused: false
 egui: shapes=122 textures_set=6
 frames: 31
 size: 640x400
-mode: ONE ATOM, ONE PHOTON [swing]
+mode: One Atom, One Photon [swing]
 show_ui: true
 show_inspector: true
 quantum: Choices { seed: 2, cells: 64, knobs: [0.0, 0.0, 0.0, 0.0, 0.0], pick: 0, on: false, speed: 1.0, bright: 1.0, tool: 1 }
@@ -28,7 +28,7 @@ paused: false
 egui: shapes=74 textures_set=7
 frames: 50
 size: 640x400
-mode: ONE ATOM, ONE PHOTON [swing]
+mode: One Atom, One Photon [swing]
 show_ui: true
 show_inspector: true
 quantum: Choices { seed: 2, cells: 64, knobs: [0.0, 0.0, 0.0, 0.0, 0.0], pick: 0, on: false, speed: 1.0, bright: 1.0, tool: 0 }
@@ -42,7 +42,7 @@ paused: false
 egui: shapes=76 textures_set=7
 frames: 60
 size: 640x400
-mode: ELECTRONS IN A CORRAL [corral-3d]
+mode: Electrons in a Corral [corral-3d]
 show_ui: true
 show_inspector: true
 quantum: Choices { seed: 1, cells: 128, knobs: [0.44, 0.0, 0.0, 0.0, 0.0], pick: 0, on: true, speed: 1.0, bright: 1.0, tool: 0 }
@@ -61,7 +61,7 @@ paused: false
 egui: shapes=132 textures_set=8
 frames: 70
 size: 640x400
-mode: ELECTRONS IN A CORRAL [corral-3d]
+mode: Electrons in a Corral [corral-3d]
 show_ui: true
 show_inspector: true
 quantum: Choices { seed: 1, cells: 128, knobs: [0.44, 0.0, 0.0, 0.0, 0.0], pick: 0, on: true, speed: 1.0, bright: 1.0, tool: 0 }
@@ -80,7 +80,7 @@ paused: false
 egui: shapes=126 textures_set=9
 frames: 84
 size: 640x400
-mode: ELECTRONS IN A CORRAL [corral-3d]
+mode: Electrons in a Corral [corral-3d]
 show_ui: true
 show_inspector: true
 quantum: Choices { seed: 1, cells: 128, knobs: [0.44, 0.0, 0.0, 0.0, 0.0], pick: 0, on: true, speed: 1.0, bright: 1.0, tool: 2 }
@@ -99,7 +99,7 @@ paused: false
 egui: shapes=81 textures_set=9
 frames: 100
 size: 640x400
-mode: ONE PHOTON AT A TIME [fluorescence-3d]
+mode: One Photon at a Time [fluorescence-3d]
 show_ui: true
 show_inspector: true
 quantum: Choices { seed: 1, cells: 128, knobs: [3.0, 0.0, 3000.0, 0.0, 0.0], pick: 0, on: false, speed: 1.0, bright: 1.0, tool: 0 }
@@ -111,7 +111,7 @@ paused: false
 egui: shapes=488 textures_set=13
 frames: 130
 size: 640x400
-mode: ONE PHOTON AT A TIME [fluorescence-3d]
+mode: One Photon at a Time [fluorescence-3d]
 show_ui: true
 show_inspector: true
 quantum: Choices { seed: 2, cells: 128, knobs: [3.0, 0.0, 3000.0, 0.0, 0.0], pick: 0, on: false, speed: 1.0, bright: 1.0, tool: 0 }

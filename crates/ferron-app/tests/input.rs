@@ -74,7 +74,7 @@ const SCRIPTS: [(&str, &str, u32); 37] = [
     ("light", "light view --scene balls", 80),
     ("light-panel", "light view --scene metals", 30),
     ("light-slow", "light view --scene bottle", 40),
-    ("modes", "view", 52),
+    ("modes", "view", 56),
     ("particles", "particles view --count 2000", 39),
     ("quantum", "quantum view --scene your-table --seed 3", 100),
     (

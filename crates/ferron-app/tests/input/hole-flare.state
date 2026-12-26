@@ -6,7 +6,7 @@ show_inspector: true
 radio: Choices { spin: 0.0, seen_from: 151.0, roll: 0.0, field: 170.0, frequency: 136000000000000.0, flow: HotFlow { density: 10000.0, heat: 1.0, height: 0.5, magnetism: 1000.0, infall: 0.0, lines: FieldLines { radial: 0.0, vertical: 1.0, around: 0.0 } }, jet: Jet { density: 100.0, heat: 30.0, field: 5.0, opening: 2.0, thickness: 0.3, speed: 3.0, still: 5.0 }, spot: Blob { radius: 9.0, phase: 0.0, size: 0.9, density: 100000.0, heat: 1000.0, shear: 0.0 }, lines: None, beam: 20.0, slow: true, exposure: 1.0, contrast: 0.5, speed: 14.0 }
 time: 0.9333333820104599
 paused: false
-egui: shapes=139 textures_set=2
+egui: shapes=141 textures_set=2
 frames: 12
 size: 640x400
 mode: A Hot Spot at Sgr A* [hole-flare]
@@ -15,7 +15,7 @@ show_inspector: true
 radio: Choices { spin: 0.0, seen_from: 138.5, roll: 352.5, field: 139.1842280232569, frequency: 136000000000000.0, flow: HotFlow { density: 10000.0, heat: 1.0, height: 0.5, magnetism: 1000.0, infall: 0.0, lines: FieldLines { radial: 0.0, vertical: 1.0, around: 0.0 } }, jet: Jet { density: 100.0, heat: 30.0, field: 5.0, opening: 2.0, thickness: 0.3, speed: 3.0, still: 5.0 }, spot: Blob { radius: 9.0, phase: 0.0, size: 0.9, density: 100000.0, heat: 1000.0, shear: 0.0 }, lines: None, beam: 20.0, slow: true, exposure: 1.0, contrast: 0.5, speed: 14.0 }
 time: 2.8000001460313797
 paused: false
-egui: shapes=139 textures_set=4
+egui: shapes=141 textures_set=4
 frames: 16
 size: 640x400
 mode: A Hot Spot at Sgr A* [hole-flare]
@@ -24,7 +24,7 @@ show_inspector: true
 radio: Choices { spin: 0.0, seen_from: 138.5, roll: 352.5, field: 139.1842280232569, frequency: 136000000000000.0, flow: HotFlow { density: 10000.0, heat: 1.0, height: 0.5, magnetism: 1000.0, infall: 0.0, lines: FieldLines { radial: 0.0, vertical: 1.0, around: 0.0 } }, jet: Jet { density: 100.0, heat: 30.0, field: 5.0, opening: 2.0, thickness: 0.3, speed: 3.0, still: 5.0 }, spot: Blob { radius: 9.0, phase: 0.0, size: 0.9, density: 100000.0, heat: 1000.0, shear: 0.0 }, lines: None, beam: 20.0, slow: true, exposure: 1.0, contrast: 0.5, speed: 14.0 }
 time: 2.8000001460313797
 paused: true
-egui: shapes=139 textures_set=5
+egui: shapes=141 textures_set=5
 frames: 22
 size: 640x400
 mode: A Hot Spot at Sgr A* [hole-flare]
@@ -33,7 +33,7 @@ show_inspector: true
 radio: Choices { spin: 0.0, seen_from: 138.5, roll: 352.5, field: 139.1842280232569, frequency: 136000000000000.0, flow: HotFlow { density: 10000.0, heat: 1.0, height: 0.5, magnetism: 1000.0, infall: 0.0, lines: FieldLines { radial: 0.0, vertical: 1.0, around: 0.0 } }, jet: Jet { density: 100.0, heat: 30.0, field: 5.0, opening: 2.0, thickness: 0.3, speed: 3.0, still: 5.0 }, spot: Blob { radius: 9.0, phase: 0.0, size: 0.9, density: 100000.0, heat: 1000.0, shear: 0.0 }, lines: None, beam: 20.0, slow: true, exposure: 1.0, contrast: 0.5, speed: 14.0 }
 time: 1.1666667275130749
 paused: false
-egui: shapes=139 textures_set=5
+egui: shapes=141 textures_set=5
 frames: 24
 size: 640x400
 mode: A Hot Spot at Sgr A* [hole-flare]
@@ -42,4 +42,4 @@ show_inspector: true
 radio: Choices { spin: 0.0, seen_from: 138.5, roll: 352.5, field: 139.1842280232569, frequency: 136000000000000.0, flow: HotFlow { density: 10000.0, heat: 1.0, height: 0.5, magnetism: 1000.0, infall: 0.0, lines: FieldLines { radial: 0.0, vertical: 1.0, around: 0.0 } }, jet: Jet { density: 100.0, heat: 30.0, field: 5.0, opening: 2.0, thickness: 0.3, speed: 3.0, still: 5.0 }, spot: Blob { radius: 9.0, phase: 0.0, size: 0.9, density: 100000.0, heat: 1000.0, shear: 0.0 }, lines: None, beam: 20.0, slow: true, exposure: 1.0, contrast: 0.5, speed: 14.0 }
 time: 1.6333334185183048
 paused: false
-egui: shapes=139 textures_set=5
+egui: shapes=141 textures_set=5

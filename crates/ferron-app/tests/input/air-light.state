@@ -13,7 +13,7 @@ Steps: 12
 quick: true, raw: false
 camera: Orbit { target: Vec3(1.203688, 1.25, 0.57946426), distance: 4.6, azimuth: 0.5, elevation: 0.14, fov: 0.7 }
 paused: false
-egui: shapes=96 textures_set=7
+egui: shapes=98 textures_set=7
 frames: 14
 size: 640x400
 mode: Smoke around a Ball [smoke-3d]
@@ -32,7 +32,7 @@ Passes: 0
 quick: false, raw: false
 camera: Orbit { target: Vec3(1.203688, 1.25, 0.57946426), distance: 4.6, azimuth: 0.5, elevation: 0.14, fov: 0.7 }
 paused: false
-egui: shapes=92 textures_set=8
+egui: shapes=94 textures_set=8
 frames: 16
 size: 640x400
 mode: Smoke around a Ball [smoke-3d]
@@ -50,7 +50,7 @@ Passes: 8
 quick: false, raw: true
 camera: Orbit { target: Vec3(1.203688, 1.25, 0.57946426), distance: 4.6, azimuth: 0.5, elevation: 0.14, fov: 0.7 }
 paused: false
-egui: shapes=91 textures_set=9
+egui: shapes=93 textures_set=9
 frames: 21
 size: 640x400
 mode: Smoke around a Ball [smoke-3d]
@@ -66,7 +66,7 @@ Steps: 22
 quick: false, raw: false
 camera: Orbit { target: Vec3(1.203688, 1.25, 0.57946426), distance: 4.6, azimuth: 0.5, elevation: 0.14, fov: 0.7 }
 paused: false
-egui: shapes=96 textures_set=9
+egui: shapes=98 textures_set=9
 frames: 23
 size: 640x400
 mode: Smoke around a Ball [smoke-3d]
@@ -85,7 +85,7 @@ Passes: 0
 quick: false, raw: false
 camera: Orbit { target: Vec3(1.203688, 1.25, 0.57946426), distance: 4.6, azimuth: 0.5, elevation: 0.14, fov: 0.7 }
 paused: false
-egui: shapes=92 textures_set=9
+egui: shapes=94 textures_set=9
 frames: 28
 size: 640x400
 mode: Smoke around a Ball [smoke-3d]
@@ -105,7 +105,7 @@ Passes: 0
 quick: false, raw: false
 camera: Orbit { target: Vec3(1.1159297, 1.02, 0.62740684), distance: 3.6, azimuth: 0.5, elevation: 0.25, fov: 0.7 }
 paused: false
-egui: shapes=92 textures_set=9
+egui: shapes=94 textures_set=9
 frames: 30
 size: 640x400
 mode: Smoke around a Ball [smoke-3d]
@@ -124,7 +124,7 @@ Passes: 0
 quick: false, raw: false
 camera: Orbit { target: Vec3(1.1159297, 1.02, 0.62740684), distance: 3.6, azimuth: 0.5, elevation: 0.25, fov: 0.7 }
 paused: true
-egui: shapes=92 textures_set=10
+egui: shapes=94 textures_set=10
 frames: 33
 size: 640x400
 mode: Smoke around a Ball [smoke-3d]
@@ -140,4 +140,4 @@ Steps: 4
 quick: true, raw: false
 camera: Orbit { target: Vec3(1.1159297, 1.02, 0.62740684), distance: 3.6, azimuth: 0.5, elevation: 0.25, fov: 0.7 }
 paused: true
-egui: shapes=96 textures_set=10
+egui: shapes=98 textures_set=10

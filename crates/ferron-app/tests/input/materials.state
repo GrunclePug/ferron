@@ -11,7 +11,7 @@ quick: true, raw: false
 camera: Orbit { target: Vec3(0.0, 0.6, 0.0), distance: 5.0, azimuth: 0.45, elevation: 0.3, fov: 0.6 }
 steps: 205
 paused: false
-egui: shapes=112 textures_set=3
+egui: shapes=114 textures_set=3
 frames: 50
 size: 640x400
 mode: Water on Sand [bucket-3d]
@@ -25,7 +25,7 @@ quick: true, raw: false
 camera: Orbit { target: Vec3(0.0, 0.6, 0.0), distance: 5.0, azimuth: 0.45, elevation: 0.3, fov: 0.6 }
 steps: 258
 paused: false
-egui: shapes=112 textures_set=4
+egui: shapes=114 textures_set=4
 frames: 56
 size: 640x400
 mode: Water on Sand [bucket-3d]
@@ -40,7 +40,7 @@ quick: true, raw: false
 camera: Orbit { target: Vec3(0.0, 0.6, 0.0), distance: 5.0, azimuth: 0.45, elevation: 0.3, fov: 0.6 }
 steps: 290
 paused: false
-egui: shapes=113 textures_set=4
+egui: shapes=115 textures_set=4
 frames: 58
 size: 640x400
 mode: Water on Sand [bucket-3d]
@@ -54,7 +54,7 @@ quick: true, raw: false
 camera: Orbit { target: Vec3(0.0, 0.6, 0.0), distance: 5.0, azimuth: 0.45, elevation: 0.3, fov: 0.6 }
 steps: 300
 paused: false
-egui: shapes=112 textures_set=4
+egui: shapes=114 textures_set=4
 frames: 63
 size: 640x400
 mode: Water on Sand [bucket-3d]
@@ -68,7 +68,7 @@ quick: true, raw: false
 camera: Orbit { target: Vec3(0.0, 0.6, 0.0), distance: 5.0, azimuth: 0.45, elevation: 0.3, fov: 0.6 }
 steps: 327
 paused: false
-egui: shapes=112 textures_set=4
+egui: shapes=114 textures_set=4
 frames: 65
 size: 640x400
 mode: Water on Sand [bucket-3d]
@@ -82,7 +82,7 @@ quick: true, raw: false
 camera: Orbit { target: Vec3(0.0, 0.6, 0.0), distance: 5.0, azimuth: 0.45, elevation: 0.3, fov: 0.6 }
 steps: 5
 paused: false
-egui: shapes=112 textures_set=4
+egui: shapes=114 textures_set=4
 frames: 67
 size: 640x400
 mode: Water on Sand [bucket-3d]
@@ -96,7 +96,7 @@ quick: true, raw: false
 camera: Orbit { target: Vec3(0.0, 0.6, 0.0), distance: 5.0, azimuth: 0.45, elevation: 0.3, fov: 0.6 }
 steps: 5
 paused: true
-egui: shapes=112 textures_set=4
+egui: shapes=114 textures_set=4
 frames: 69
 size: 640x400
 mode: Water on Sand [bucket-3d]
@@ -110,7 +110,7 @@ quick: true, raw: false
 camera: Orbit { target: Vec3(0.0, 0.6, 0.0), distance: 5.0, azimuth: 0.45, elevation: 0.3, fov: 0.6 }
 steps: 5
 paused: true
-egui: shapes=112 textures_set=4
+egui: shapes=114 textures_set=4
 frames: 72
 size: 640x400
 mode: Water on Sand [bucket-3d]
@@ -124,7 +124,7 @@ quick: true, raw: false
 camera: Orbit { target: Vec3(0.0, 0.6, 0.0), distance: 5.0, azimuth: 0.45, elevation: 0.3, fov: 0.6 }
 steps: 10
 paused: false
-egui: shapes=112 textures_set=4
+egui: shapes=114 textures_set=4
 frames: 76
 size: 640x400
 mode: Stretched Jelly [stretch-2d]
@@ -138,7 +138,7 @@ obstacle: [0.4800, 0.7500, 0.0000] [0.0000, 0.0000, 0.0000, 1.0000]
 camera: Flat { centre: Vec2(0.0, 0.7), height: 1.6 }
 steps: 63
 paused: false
-egui: shapes=99 textures_set=5
+egui: shapes=101 textures_set=5
 frames: 83
 size: 640x400
 mode: Stretched Jelly [stretch-2d]
@@ -152,7 +152,7 @@ obstacle: [0.4800, 0.7500, 0.0000] [0.0000, 0.0000, 0.0000, 1.0000]
 camera: Flat { centre: Vec2(0.0, 0.7), height: 1.6 }
 steps: 504
 paused: false
-egui: shapes=65 textures_set=5
+egui: shapes=67 textures_set=5
 frames: 88
 size: 640x400
 mode: Stretched Jelly [stretch-2d]
@@ -166,4 +166,4 @@ obstacle: [0.4800, 0.7500, 0.0000] [0.0000, 0.0000, 0.0000, 1.0000]
 camera: Flat { centre: Vec2(0.0, 0.7), height: 1.6 }
 steps: 126
 paused: false
-egui: shapes=65 textures_set=5
+egui: shapes=67 textures_set=5

@@ -1,6 +1,6 @@
 frames: 16
 size: 640x400
-mode: ONE PHOTON, TWO SLITS [photon-slits-2d]
+mode: One Photon, Two Slits [photon-slits-2d]
 show_ui: true
 show_inspector: true
 quantum: Choices { seed: 1, cells: 256, knobs: [0.5, 8.0, 1.5, 0.0, 0.0], pick: 0, on: false, speed: 1.0, bright: 1.0, tool: 0 }
@@ -15,7 +15,7 @@ paused: false
 egui: shapes=253 textures_set=4
 frames: 36
 size: 640x400
-mode: ONE PHOTON, TWO SLITS [photon-slits-2d]
+mode: One Photon, Two Slits [photon-slits-2d]
 show_ui: true
 show_inspector: true
 quantum: Choices { seed: 1, cells: 256, knobs: [0.5, 8.0, 1.5, 0.0, 0.0], pick: 0, on: false, speed: 1.0, bright: 1.0, tool: 1 }
@@ -30,7 +30,7 @@ paused: false
 egui: shapes=204 textures_set=5
 frames: 50
 size: 640x400
-mode: THROUGH THE HILL [tunnel-2d]
+mode: Through the Hill [tunnel-2d]
 show_ui: true
 show_inspector: true
 quantum: Choices { seed: 1, cells: 512, knobs: [3.0, 4.0, 0.1, 0.0, 0.0], pick: 0, on: false, speed: 1.0, bright: 1.0, tool: 0 }
@@ -45,7 +45,7 @@ paused: false
 egui: shapes=124 textures_set=8
 frames: 60
 size: 640x400
-mode: THROUGH THE HILL [tunnel-2d]
+mode: Through the Hill [tunnel-2d]
 show_ui: true
 show_inspector: true
 quantum: Choices { seed: 1, cells: 512, knobs: [3.0, 4.0, 0.1, 0.0, 0.0], pick: 0, on: false, speed: 1.0, bright: 1.0, tool: 0 }
@@ -60,7 +60,7 @@ paused: false
 egui: shapes=125 textures_set=9
 frames: 70
 size: 640x400
-mode: THROUGH THE HILL [tunnel-2d]
+mode: Through the Hill [tunnel-2d]
 show_ui: true
 show_inspector: true
 quantum: Choices { seed: 1, cells: 512, knobs: [3.0, 4.0, 0.1, 0.0, 0.0], pick: 0, on: false, speed: 1.0, bright: 1.0, tool: 0 }
@@ -75,7 +75,7 @@ paused: false
 egui: shapes=124 textures_set=11
 frames: 80
 size: 640x400
-mode: THROUGH THE HILL [tunnel-2d]
+mode: Through the Hill [tunnel-2d]
 show_ui: true
 show_inspector: true
 quantum: Choices { seed: 1, cells: 512, knobs: [3.0, 4.0, 0.1, 0.0, 0.0], pick: 0, on: false, speed: 2.7, bright: 1.0, tool: 0 }
@@ -90,7 +90,7 @@ paused: false
 egui: shapes=78 textures_set=13
 frames: 84
 size: 640x400
-mode: THROUGH THE HILL [tunnel-2d]
+mode: Through the Hill [tunnel-2d]
 show_ui: true
 show_inspector: true
 quantum: Choices { seed: 1, cells: 512, knobs: [3.0, 4.0, 0.1, 0.0, 0.0], pick: 0, on: false, speed: 2.7, bright: 1.0, tool: 0 }
@@ -105,7 +105,7 @@ paused: false
 egui: shapes=89 textures_set=13
 frames: 100
 size: 640x400
-mode: HYDROGEN [hydrogen-3d]
+mode: Hydrogen [hydrogen-3d]
 show_ui: true
 show_inspector: true
 quantum: Choices { seed: 1, cells: 128, knobs: [12.0, 0.0, 0.0, 0.0, 0.0], pick: 3, on: false, speed: 1.0, bright: 1.0, tool: 0 }

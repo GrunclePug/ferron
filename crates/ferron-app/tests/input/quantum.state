@@ -1,6 +1,6 @@
 frames: 20
 size: 640x400
-mode: YOUR OWN TABLE [your-table]
+mode: Your Own Table [your-table]
 show_ui: true
 show_inspector: true
 quantum: Choices { seed: 3, cells: 0, knobs: [100.0, 0.0, 0.0, 0.0, 0.0], pick: 0, on: false, speed: 1.0, bright: 1.0, tool: 0 }
@@ -18,7 +18,7 @@ paused: false
 egui: shapes=119 textures_set=8
 frames: 40
 size: 640x400
-mode: YOUR OWN TABLE [your-table]
+mode: Your Own Table [your-table]
 show_ui: true
 show_inspector: true
 quantum: Choices { seed: 3, cells: 0, knobs: [100.0, 0.0, 0.0, 0.0, 0.0], pick: 0, on: false, speed: 1.0, bright: 1.0, tool: 1 }
@@ -36,7 +36,7 @@ paused: false
 egui: shapes=91 textures_set=11
 frames: 56
 size: 640x400
-mode: YOUR OWN TABLE [your-table]
+mode: Your Own Table [your-table]
 show_ui: true
 show_inspector: true
 quantum: Choices { seed: 3, cells: 0, knobs: [100.0, 0.0, 0.0, 0.0, 0.0], pick: 0, on: false, speed: 1.0, bright: 1.0, tool: 2 }
@@ -53,7 +53,7 @@ paused: false
 egui: shapes=89 textures_set=16
 frames: 72
 size: 640x400
-mode: YOUR OWN TABLE [your-table]
+mode: Your Own Table [your-table]
 show_ui: true
 show_inspector: true
 quantum: Choices { seed: 3, cells: 0, knobs: [100.0, 0.0, 0.0, 0.0, 0.0], pick: 0, on: false, speed: 1.0, bright: 1.0, tool: 3 }
@@ -71,7 +71,7 @@ paused: false
 egui: shapes=107 textures_set=18
 frames: 80
 size: 640x400
-mode: YOUR OWN TABLE [your-table]
+mode: Your Own Table [your-table]
 show_ui: true
 show_inspector: true
 quantum: Choices { seed: 4, cells: 0, knobs: [100.0, 0.0, 0.0, 0.0, 0.0], pick: 0, on: false, speed: 1.0, bright: 1.0, tool: 3 }
@@ -89,7 +89,7 @@ paused: false
 egui: shapes=107 textures_set=18
 frames: 84
 size: 640x400
-mode: YOUR OWN TABLE [your-table]
+mode: Your Own Table [your-table]
 show_ui: true
 show_inspector: true
 quantum: Choices { seed: 4, cells: 0, knobs: [100.0, 0.0, 0.0, 0.0, 0.0], pick: 0, on: false, speed: 1.0, bright: 1.0, tool: 3 }
@@ -109,7 +109,7 @@ paused: false
 egui: shapes=100 textures_set=18
 frames: 100
 size: 640x400
-mode: BELL'S TEST [bell]
+mode: Bell's Test [bell]
 show_ui: true
 show_inspector: true
 quantum: Choices { seed: 1, cells: 0, knobs: [300.0, 0.0, 0.0, 0.0, 0.0], pick: 0, on: false, speed: 1.0, bright: 1.0, tool: 0 }

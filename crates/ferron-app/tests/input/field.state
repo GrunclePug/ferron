@@ -9,7 +9,7 @@ time: 0.28142720460891724
 strokes: 0
 camera: Flat { centre: Vec2(16.0, 9.0), height: 16.8 }
 paused: false
-egui: shapes=114 textures_set=5
+egui: shapes=116 textures_set=5
 frames: 16
 size: 640x400
 mode: Light through Slits [slits-2d]
@@ -21,7 +21,7 @@ time: 0.28142720460891724
 strokes: 0
 camera: Flat { centre: Vec2(16.0, 9.0), height: 16.8 }
 paused: false
-egui: shapes=114 textures_set=7
+egui: shapes=116 textures_set=7
 frames: 22
 size: 640x400
 mode: Light through Slits [slits-2d]
@@ -33,7 +33,7 @@ time: 0.8442816138267517
 strokes: 3
 camera: Flat { centre: Vec2(16.0, 9.0), height: 16.8 }
 paused: false
-egui: shapes=114 textures_set=7
+egui: shapes=116 textures_set=7
 frames: 51
 size: 640x400
 mode: Light through Slits [slits-2d]
@@ -45,7 +45,7 @@ time: 3.7992672622203827
 strokes: 6
 camera: Flat { centre: Vec2(16.0, 9.0), height: 16.8 }
 paused: false
-egui: shapes=75 textures_set=9
+egui: shapes=77 textures_set=9
 frames: 57
 size: 640x400
 mode: Light through Slits [slits-2d]
@@ -57,7 +57,7 @@ time: 4.362121671438217
 strokes: 6
 camera: Flat { centre: Vec2(12.360585, 11.021995), height: 12.445745 }
 paused: false
-egui: shapes=75 textures_set=9
+egui: shapes=77 textures_set=9
 frames: 60
 size: 640x400
 mode: Light through Slits [slits-2d]
@@ -69,7 +69,7 @@ time: 4.362121671438217
 strokes: 6
 camera: Flat { centre: Vec2(12.360585, 11.021995), height: 12.445745 }
 paused: true
-egui: shapes=75 textures_set=10
+egui: shapes=77 textures_set=10
 frames: 64
 size: 640x400
 mode: Light through Slits [slits-2d]
@@ -81,7 +81,7 @@ time: 0.14071360230445862
 strokes: 0
 camera: Flat { centre: Vec2(12.360585, 11.021995), height: 12.445745 }
 paused: false
-egui: shapes=78 textures_set=10
+egui: shapes=80 textures_set=10
 frames: 68
 size: 640x400
 mode: Light through Slits [slits-2d]
@@ -93,4 +93,4 @@ time: 0.28142720460891724
 strokes: 0
 camera: Flat { centre: Vec2(16.0, 9.0), height: 16.8 }
 paused: false
-egui: shapes=78 textures_set=10
+egui: shapes=80 textures_set=10
