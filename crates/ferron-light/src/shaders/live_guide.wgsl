@@ -32,8 +32,8 @@ struct Guide {
 @group(0) @binding(14) var<storage, read_write> guides: array<Guide>;
 
 // The guide for a place, if there is one.
-fn guide_of(number: u32, at: vec3<f32>, flat: vec3<f32>) -> u32 {
-    let h = hash_of(where_is(number, at, flat, false, GUIDE_LARGER));
+fn guide_of(number: u32, at: vec3<f32>, flat: vec3<f32>, front: bool) -> u32 {
+    let h = hash_of(where_is(number, at, flat, face_of(front), GUIDE_LARGER));
     let first = (h.x / SLOTS) % (arrayLength(&guides) / GUIDE_SLOTS) * GUIDE_SLOTS;
     for (var i = 0u; i < GUIDE_SLOTS; i++) {
         if atomicLoad(&guides[first + i].key) == h.y {
@@ -44,8 +44,8 @@ fn guide_of(number: u32, at: vec3<f32>, flat: vec3<f32>) -> u32 {
 }
 
 // The same, but it gets made if there is none.
-fn guide_at(number: u32, at: vec3<f32>, flat: vec3<f32>) -> u32 {
-    let h = hash_of(where_is(number, at, flat, false, GUIDE_LARGER));
+fn guide_at(number: u32, at: vec3<f32>, flat: vec3<f32>, front: bool) -> u32 {
+    let h = hash_of(where_is(number, at, flat, face_of(front), GUIDE_LARGER));
     let first = (h.x / SLOTS) % (arrayLength(&guides) / GUIDE_SLOTS) * GUIDE_SLOTS;
     for (var i = 0u; i < GUIDE_SLOTS; i++) {
         let g = first + i;

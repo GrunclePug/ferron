@@ -217,18 +217,18 @@ fn photons(@builtin(global_invocation_id) id: vec3<u32>) {
             // Those that go through a surface with holes or glass in it miss here, so the others bring more.
             let look = look_of(spot, -along);
             let brings = left * taken(look) / (1.0 - spot.clear * (1.0 - spot.metal));
-            let c = seek(where_is(spot.thing, spot.at, spot.flat, false, 0));
+            let c = seek(where_is(spot.thing, spot.at, spot.flat, face_of(spot.front), 0));
             if c != NONE {
                 useful += land(c, brings, photon, &dice);
             }
             if !bent && !dull_before && photon.thing != NONE {
-                let g = guide_of(spot.thing, spot.at, spot.flat);
+                let g = guide_of(spot.thing, spot.at, spot.flat, spot.front);
                 if g != NONE {
                     meet_lamp(g, photon.thing, bright(left * (photon.now + photon.quick)));
                 }
             }
             if bent && !dull_before && live.caustics != 0u {
-                let f = seek(where_is(spot.thing, spot.at, spot.flat, true, 0));
+                let f = seek(where_is(spot.thing, spot.at, spot.flat, FINE | face_of(spot.front), 0));
                 if f != NONE {
                     useful += land(f, brings, photon, &dice);
                 }

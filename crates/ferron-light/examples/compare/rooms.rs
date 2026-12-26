@@ -1,7 +1,7 @@
 //! Places to try light in.
 
 use ferron_light::glam::{Affine3A, Quat, Vec2, Vec3};
-use ferron_light::{Bands, Eye, Matter, Mesh, Metal, Sky, Sun, World, daylight};
+use ferron_light::{Bands, Eye, Matter, Mesh, Metal, Sky, Sun, ThingId, World, daylight};
 
 pub struct Room {
     pub world: World,
@@ -10,7 +10,7 @@ pub struct Room {
     pub white: f32,
 }
 
-pub const NAMES: [&str; 5] = ["evening", "morning", "glass", "hall", "corner"];
+pub const NAMES: [&str; 6] = ["evening", "morning", "glass", "hall", "corner", "small"];
 
 pub fn room(name: &str) -> Option<Room> {
     Some(match name {
@@ -19,6 +19,14 @@ pub fn room(name: &str) -> Option<Room> {
         "glass" => glass(),
         "hall" => hall(),
         "corner" => corner(),
+        "small" => {
+            let (world, _, eye) = small();
+            Room {
+                world,
+                eye,
+                white: 200.0,
+            }
+        }
         _ => return None,
     })
 }
@@ -323,4 +331,70 @@ fn corner() -> Room {
         eye: Eye::towards(Vec3::new(-2.0, 1.5, 2.8), Vec3::new(1.0, 1.2, -0.5)),
         white: 60.0,
     }
+}
+
+const LAMP: f32 = 0.12;
+
+/// A room with a window, and one thing of each kind in it. Returns the lamp, too.
+pub fn small() -> (World, ThingId, Eye) {
+    let mut world = World::new();
+    let mut put = |mesh, matter, at: [f32; 3]| {
+        world
+            .add(mesh, matter, Affine3A::from_translation(Vec3::from(at)))
+            .expect("the shapes are fine")
+    };
+    let block = |x, y, z| Mesh::block(Vec3::new(x, y, z), 1.0);
+    let paint = |r, g, b| Matter::matte(Bands::of_srgb([r, g, b]));
+    let varnish = Matter::glossy(Bands::of_srgb([150, 100, 60]), 0.35);
+    put(block(4.4, 0.2, 4.4), varnish, [0.0, -0.1, 0.0]);
+    put(block(4.4, 0.2, 4.4), paint(240, 240, 235), [0.0, 2.6, 0.0]);
+    put(block(4.4, 2.5, 0.2), paint(200, 90, 60), [0.0, 1.25, -2.1]);
+    put(block(4.4, 2.5, 0.2), paint(230, 225, 215), [0.0, 1.25, 2.1]);
+    put(block(0.2, 2.5, 4.0), paint(90, 130, 110), [-2.1, 1.25, 0.0]);
+    // The wall with the window, which is open.
+    put(block(0.2, 0.8, 4.0), paint(230, 225, 215), [2.1, 0.4, 0.0]);
+    put(block(0.2, 0.4, 4.0), paint(230, 225, 215), [2.1, 2.3, 0.0]);
+    put(
+        block(0.2, 1.3, 1.3),
+        paint(230, 225, 215),
+        [2.1, 1.45, 1.35],
+    );
+    put(
+        block(0.2, 1.3, 1.3),
+        paint(230, 225, 215),
+        [2.1, 1.45, -1.35],
+    );
+    let sheet = Matter {
+        thin: true,
+        colour: Bands::of_srgb([200, 190, 170]),
+        through: Bands([0.35; 4]),
+        ..Matter::matte(Bands::ALL)
+    };
+    put(block(0.7, 0.7, 0.002), sheet, [-0.9, 0.36, -1.2]);
+    put(Mesh::ball(0.3, 48), Matter::glass(), [0.75, 0.3, -0.3]);
+    put(
+        Mesh::ball(0.3, 48),
+        Matter::metal(Metal::Copper, 0.2),
+        [0.0, 0.3, -1.2],
+    );
+    put(
+        Mesh::ball(0.3, 48),
+        Matter::metal(Metal::Silver, 0.0),
+        [1.2, 0.3, -1.3],
+    );
+    let area = Mesh::ball(LAMP, 24).area();
+    let lamp = put(
+        Mesh::ball(LAMP, 24),
+        Matter::lamp(Bands::of_heat(2700.0), 900.0, area),
+        [-0.8, 1.9, -0.6],
+    );
+    let mut sky = Sky::even(Bands::of_heat(9000.0) * 200.0);
+    sky.sun = Some(Sun {
+        towards: Vec3::new(0.8, 0.6, 0.2),
+        light: Bands::of_heat(5500.0) * 1500.0,
+        radius: 0.03,
+    });
+    world.set_sky(sky);
+    let eye = Eye::towards(Vec3::new(-0.3, 1.3, 1.9), Vec3::new(0.1, 0.7, -1.0));
+    (world, lamp, eye)
 }

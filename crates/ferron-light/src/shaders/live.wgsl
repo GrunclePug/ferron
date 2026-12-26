@@ -156,8 +156,18 @@ fn size_of(code: u32) -> f32 {
     return exp2(f32(code & 0xffu) - 64.0);
 }
 
+// Kinds of cells: for light that glass and mirrors bring together, and for the backs of surfaces. A
+// sheet of paper that is a thin block has both backs and fronts in the same place.
+const FINE = 0x1000u;
+const BACK = 0x2000u;
+
+fn face_of(front: bool) -> u32 {
+    return select(BACK, 0u, front);
+}
+
 // The cell of a place in the world on the side of a surface with the normal `flat`.
-fn where_is(number: u32, at: vec3<f32>, flat: vec3<f32>, is_fine: bool, larger: i32) -> Where {
+fn where_is(number: u32, at: vec3<f32>, flat: vec3<f32>, kind: u32, larger: i32) -> Where {
+    let is_fine = (kind & FINE) != 0u;
     let thing = things[number];
     let c = columns(thing);
     let long = vec3(length(c[0]), length(c[1]), length(c[2]));
@@ -176,7 +186,7 @@ fn where_is(number: u32, at: vec3<f32>, flat: vec3<f32>, is_fine: bool, larger: 
     let size = max(distance(at, live.eye) * select(live.coarse, live.fine, is_fine),
         select(0.01, 0.002, is_fine));
     let level = u32(clamp(i32(ceil(log2(size))) + larger, -60, 60) + 64);
-    let code = level | side << 8u | select(0u, 1u << 12u, is_fine);
+    let code = level | side << 8u | kind;
     return Where(vec3<i32>(floor(own / size_of(level) + GRID)), code, number);
 }
 
@@ -275,13 +285,15 @@ struct Lobe {
     along: vec3<f32>,
     light: Light,
     chance: f32,        // of the direction, or 0 if there was no other
-    sharp: bool,        // whether it is the shine of a smooth thing
+    shines: bool,       // whether it is the shine
+    sharp: bool,        // and that of a smooth thing
     base: bool,         // whether it is the matte part, on this side
 }
 
 fn choose_lobe(look: Look, rough: f32, dice: vec4<f32>) -> Lobe {
     var lobe: Lobe;
     if dice.x < look.chances.x {
+        lobe.shines = true;
         lobe.sharp = rough < SHARP;
         if look.mirror {
             lobe.along = reflect(-look.eye, look.normal);

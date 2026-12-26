@@ -29,7 +29,6 @@ fn measure(note: Note, dice: vec2<f32>, found: ptr<function, Spot>) -> f32 {
     let start = vec3(thing.x.w, thing.y.w, thing.z.w) + u * (place * size);
     let down = u[axis] * select(-1.0, 1.0, is_low);
     let across = size * size * abs(dot(u[0], cross(u[1], u[2])));
-    let is_fine = (note.code & 1u << 12u) != 0u;
     var area = 0.0;
     var from_here = 0.0;
     for (var i = 0u; i < 6u; i++) {
@@ -42,10 +41,10 @@ fn measure(note: Note, dice: vec2<f32>, found: ptr<function, Spot>) -> f32 {
             continue;
         }
         let spot = look_at(met, down, 0.0);
-        if !spot.front && thing.closed == 1u || spot.solid <= 0.0 {
+        if spot.solid <= 0.0 {
             continue;
         }
-        let there = where_is(note.thing, spot.at, spot.flat, is_fine, 0);
+        let there = where_is(note.thing, spot.at, spot.flat, note.code & FINE | face_of(spot.front), 0);
         if all(there.at == note.at) && there.code == note.code {
             area += across / max(abs(dot(spot.flat, down)), 0.05);
             *found = spot;
@@ -56,7 +55,7 @@ fn measure(note: Note, dice: vec2<f32>, found: ptr<function, Spot>) -> f32 {
 
 // Light from the sky on a place. Where a ray meets something else, it looks up what falls there.
 fn sky_on(spot: Spot, dice: ptr<function, vec4<u32>>) -> Light {
-    let guide = guide_at(spot.thing, spot.at, spot.flat);
+    let guide = guide_at(spot.thing, spot.at, spot.flat, spot.front);
     let first = guided_way(guide, spot.flat, roll(dice));
     let cosine = dot(spot.flat, first);
     if cosine <= 0.0 {
@@ -92,7 +91,7 @@ fn sky_from(spot: Spot, first: vec3<f32>, dice: ptr<function, vec4<u32>>) -> Lig
             let look = look_of(met, -along);
             let lobe = choose_lobe(look, met.rough, roll(dice));
             if lobe.base {
-                let c = seek(where_is(met.thing, met.at, met.flat, false, 0));
+                let c = seek(where_is(met.thing, met.at, met.flat, face_of(met.front), 0));
                 if c != NONE && notes[c].sky_shown.x >= 0.0 {
                     return left * dull(look) / look.chances.y * notes[c].sky_shown;
                 }
@@ -133,10 +132,14 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     var note = notes[c];
     let light = vec4(take_light(c, 0u), take_light(c, 1u), take_light(c, 2u), take_light(c, 3u));
     let is_new = note.frames == 0.0;
-    let is_fine = (note.code & 1u << 12u) != 0u;
+    let is_fine = (note.code & FINE) != 0u;
 
     // One that nobody has asked for, for a while, may be wrong by now.
     shorten(&note, max(live.most - f32(live.frame - note.last), 8.0));
+    if live.frame < 24u {
+        // Until photons know where to go, single ones bring far too much.
+        shorten(&note, 3.0);
+    }
     if (live.cut & LAMPS_CHANGED) != 0u {
         // Each photon brought the light that its lamp has now, and what it had before. The part by which
         // that changed is less noisy than either (Schied and others 2018 use this for pictures).
