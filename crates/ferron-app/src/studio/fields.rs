@@ -4,6 +4,7 @@
 
 mod bends;
 mod canals;
+mod changing;
 mod grid;
 mod guides;
 mod heat;

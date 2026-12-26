@@ -44,7 +44,7 @@ const PUMPED: Look = Look {
 /// Steps for which the light is written down to find out its colour.
 const EAR: u32 = 16_384;
 
-fn femtoseconds(time: f32) -> String {
+pub fn femtoseconds(time: f32) -> String {
     format!("{:.0} fs", FEMTOSECONDS.size * f64::from(time))
 }
 
@@ -752,7 +752,7 @@ pub fn powder(gpu: &GpuContext, now: &Choices) -> Result<Box<dyn Stage>> {
 }
 
 /// A number from 0 to 1.
-fn fraction(bits: u32) -> f32 {
+pub fn fraction(bits: u32) -> f32 {
     (bits >> 8) as f32 / 16_777_216.0
 }
 

@@ -29,14 +29,14 @@ pub const MIXING: [f32; 2] = [48.0, 27.0];
 pub const RING: [f32; 2] = [40.0, 22.5];
 
 /// Colours of light, from long waves to short ones.
-const DARK_RED: [f32; 3] = [0.75, 0.02, 0.05];
-const RED: [f32; 3] = [1.0, 0.07, 0.02];
-const ORANGE: [f32; 3] = [1.0, 0.30, 0.02];
-const GREEN: [f32; 3] = [0.05, 0.85, 0.12];
-const BLUE: [f32; 3] = [0.10, 0.28, 1.0];
+pub const DARK_RED: [f32; 3] = [0.75, 0.02, 0.05];
+pub const RED: [f32; 3] = [1.0, 0.07, 0.02];
+pub const ORANGE: [f32; 3] = [1.0, 0.30, 0.02];
+pub const GREEN: [f32; 3] = [0.05, 0.85, 0.12];
+pub const BLUE: [f32; 3] = [0.10, 0.28, 1.0];
 
 /// Two kinds of glass that differ only by the way they are turned.
-const CRYSTAL: [Look; 2] = [
+pub const CRYSTAL: [Look; 2] = [
     Look {
         colour: [0.05, 0.08, 0.13],
         cover: 0.12,
@@ -53,7 +53,7 @@ fn index_of(matter: &Matter, frequency: f64) -> f64 {
 }
 
 /// How strong a tone is in a cell, and its phase.
-fn tone_at(map: &Map<D2>, tones: &[f32], tone: usize, at: Vec2) -> Option<[f64; 2]> {
+pub fn tone_at(map: &Map<D2>, tones: &[f32], tone: usize, at: Vec2) -> Option<[f64; 2]> {
     let count = map.cells().len();
     let i = map.index(map.cell_at(at)?);
     let get = |i: usize| tones.get(i).map(|x| f64::from(*x));
@@ -61,8 +61,26 @@ fn tone_at(map: &Map<D2>, tones: &[f32], tone: usize, at: Vec2) -> Option<[f64; 
     Some([libm::hypot(re, im), libm::atan2(im, re)])
 }
 
+/// The angle in which a tone goes to the right around a place, in degrees: across its crests.
+pub fn heading(map: &Map<D2>, tones: &[f32], tone: usize, place: Vec2) -> Option<f64> {
+    let step = map.spacing();
+    let mut slopes = [0.0; 2];
+    // Where the light is, all over the beam.
+    for i in -20..=20 {
+        let at = place + 0.5 * step + Vec2::Y * (0.05 * i as f32);
+        for (axis, slope) in slopes.iter_mut().enumerate() {
+            let next = at + [Vec2::X, Vec2::Y][axis] * step;
+            let [a, b] = [at, next].map(|at| tone_at(map, tones, tone, at));
+            let ([size, a], [_, b]) = (a?, b?);
+            let turns = (b - a) / TAU;
+            *slope += size * size * (turns - turns.round());
+        }
+    }
+    (slopes[0] > 1e-9).then(|| libm::atan(slopes[1] / slopes[0]).to_degrees())
+}
+
 /// A beam that goes to the right, and up by an angle.
-fn beam(at: Vec2, angle: f32, width: f32, amplitude: f32, frequency: f32) -> MaxwellSource<D2> {
+pub fn beam(at: Vec2, angle: f32, width: f32, amplitude: f32, frequency: f32) -> MaxwellSource<D2> {
     let (sin, cos) = libm::sincosf(angle.to_radians());
     MaxwellSource::Beam {
         beam: Beam {
@@ -378,23 +396,9 @@ impl Mixing {
         self.crossing() + Vec2::new(x, 0.5 * self.thick * within + far * slope)
     }
 
-    /// The angle in which one goes, in degrees: across its crests.
+    /// The angle in which one goes, in degrees.
     fn angle(&self, seen: &Seen, now: &Choices, tone: usize) -> Option<f64> {
-        let step = self.map.spacing();
-        let middle = self.behind(now, tone, 4.0) + 0.5 * step;
-        let mut slopes = [0.0; 2];
-        // Where the light is, all over the beam.
-        for i in -20..=20 {
-            let at = middle + Vec2::Y * (0.05 * i as f32);
-            for (axis, slope) in slopes.iter_mut().enumerate() {
-                let next = at + [Vec2::X, Vec2::Y][axis] * step;
-                let [a, b] = [at, next].map(|at| tone_at(&self.map, &seen.tones, tone, at));
-                let ([size, a], [_, b]) = (a?, b?);
-                let turns = (b - a) / TAU;
-                *slope += size * size * (turns - turns.round());
-            }
-        }
-        (slopes[0] > 1e-9).then(|| libm::atan(slopes[1] / slopes[0]).to_degrees())
+        heading(&self.map, &seen.tones, tone, self.behind(now, tone, 4.0))
     }
 
     /// The highest amplitude of one behind the glass.

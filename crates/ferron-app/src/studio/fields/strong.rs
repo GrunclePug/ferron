@@ -1,12 +1,12 @@
 //! What there is to see of strong and fast light.
 
 use super::scenes::{Knob, LIGHT, Preset, WAVES, flat, scene};
-use super::{bends, lasers};
+use super::{bends, changing, lasers};
 use crate::studio::simulation::Scene;
 
 const LOOK_ONLY: &[(super::Tool, &str)] = &[(super::Tool::Push, "Make waves")];
 
-pub const SCENES: [Scene; 8] = [
+pub const SCENES: [Scene; 12] = [
     scene("laser-2d", "Laser", "Two Mirrors and Atoms", "MAXWELL 2D"),
     scene("pulses-2d", "Pulses", "A Laser That Ticks", "MAXWELL 2D"),
     scene(
@@ -35,9 +35,33 @@ pub const SCENES: [Scene; 8] = [
         "A Pulse That Keeps Its Shape",
         "MAXWELL 2D",
     ),
+    scene(
+        "timemirror-2d",
+        "Mirror in Time",
+        "Light That Turns Around",
+        "MAXWELL 2D",
+    ),
+    scene(
+        "timeslits-2d",
+        "Slits in Time",
+        "Two Slits in Time",
+        "MAXWELL 2D",
+    ),
+    scene(
+        "timecrystal-2d",
+        "Crystal in Time",
+        "Light That Grows by Itself",
+        "MAXWELL 2D",
+    ),
+    scene(
+        "grating-2d",
+        "Moving Waves",
+        "A Grating on the Move",
+        "MAXWELL 2D",
+    ),
 ];
 
-pub const PRESETS: [Preset; 8] = [
+pub const PRESETS: [Preset; 12] = [
     Preset {
         build: lasers::laser,
         camera: flat(lasers::LASER, 0.6),
@@ -139,6 +163,50 @@ pub const PRESETS: [Preset; 8] = [
         pace: 40.0,
         steps: 96,
         tools: LOOK_ONLY,
+        ..LIGHT
+    },
+    Preset {
+        build: changing::mirror,
+        camera: flat(changing::MIRROR, 0.6),
+        knobs: &[Knob::new("Waits for (µm)", [3.0, 14.0], 8.4)],
+        cells: [320, 960, 1920],
+        pace: 4.0,
+        tools: LOOK_ONLY,
+        ..LIGHT
+    },
+    Preset {
+        build: changing::slits,
+        camera: flat(changing::SLITS, 0.6),
+        picks: &["Two moments", "One moment"],
+        knobs: &[
+            Knob::new("Apart (fs)", [8.0, 40.0], 20.0),
+            Knob::new("Each lasts (fs)", [2.0, 10.0], 4.0),
+        ],
+        cells: [320, 960, 1920],
+        pace: 6.0,
+        ..LIGHT
+    },
+    Preset {
+        build: changing::crystal,
+        camera: flat(changing::CRYSTAL_ROOM, 0.0),
+        knobs: &[
+            Knob::new("Swings by (%)", [1.0, 30.0], 15.0),
+            Knob::new("How often (per µm)", [0.6, 1.6], 1.1),
+        ],
+        cells: [320, 720, 1440],
+        pace: 8.0,
+        random: true,
+        ..LIGHT
+    },
+    Preset {
+        build: changing::grating,
+        camera: flat(changing::GRATING, 0.6),
+        knobs: &[
+            Knob::new("Speed (of light's)", [0.1, 0.6], 0.35),
+            Knob::new("Angle (°)", [-15.0, 15.0], 0.0).live(),
+        ],
+        cells: [320, 960, 1920],
+        pace: 6.0,
         ..LIGHT
     },
 ];
