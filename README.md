@@ -157,9 +157,9 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * **Light as a wave in 3D**: Turn a polarising filter in front of the camera, stir the film of a soap bubble, and see oil on a wet road, the layers of a beetle, stress in plastic, two pictures through calcite, the colours of a CD, a white bow in fog, and halos around the Sun at any height. Each is checked against [its formula or published tables](docs/design.md#light-as-a-wave-ferron-photons), and scenes that don't need it [don't pay for it](docs/benchmarks.md#light-in-3d).
 * **Stars and grains of a camera**: Small bright lights get spikes or rings from the true shape of the camera's opening, and the light of a laser gets its grains.
 * **Lighting for games, made of photons**: Lamps, the Sun and the sky send photons into a world, and what they do is all the light there is: shadows, light from wall to wall, bright patterns behind glass. Nothing is baked and everything can move. Rooms get within 0.5% of the light of [an exact tracer](docs/benchmarks.md#lighting-for-games).
-* **A house to walk through**: In first person, by day and by night. Open doors and shutters, switch lamps, take things and throw them, carry a torch, and let the Sun go down a thousand times as fast. Your eye gets used to the dark, and glare spreads around lamps as it does in an eye.
+* **A house, a church and a street to walk through**: In first person, by day and by night. Open doors and shutters, switch lamps, take things and throw them, carry a torch, and let the Sun go down a thousand times as fast. Your eye gets used to the dark, and glare spreads around lamps as it does in an eye.
 * **A sky from what the air is made of**: The blue of noon, the red Sun and the blue hour are worked out from molecules, ozone and haze, for any place and time, with the Moon, and with clouds that throw shadows over the land. They are [compared with measurements](docs/design.md#the-sky-ferron-light).
-* **Worlds from files**: Walk through any glTF scene, with its materials, lamps, skins and motions.
+* **Worlds from files**: Walk through any glTF scene, with its materials, lamps, skins and motions. Shapes and pictures can be packed (meshopt, KTX2).
 * **Ray reconstruction**: Light in 3D, water, sand, jelly, smoke and campfires stay clear while things move. A neural network cleans each picture with the help of those before, and enlarges it. An RTX 4080 makes a picture of 1920x1080 clear in 11 ms, and one path of light for each pixel then comes [closer to the right picture](docs/benchmarks.md#ray-reconstruction) than 32 without it. At rest, the exact picture slowly takes over.
 * **DLSS on RTX cards**: A build with NVIDIA's DLSS Ray Reconstruction makes the same pictures clear in 1.2 ms instead of 11. Water, sand and glass look sharper with it, and fire looks better with ferron's own network. A switch in the studio changes between them while things move ([comparison](docs/benchmarks.md#ray-reconstruction)).
 * **A sandbox of light in 3D**: Take things, move, turn, raise and scale them, add new ones, and change their glass, metal, haze or lamp, next to [formulas and what the scene shows](docs/design.md#light-in-3d-ferron-photons).
@@ -244,6 +244,8 @@ ferron light view --scene pool
 ferron light view --scene bubble
 ferron lighting view
 ferron lighting view --hour 21 --view kitchen
+ferron lighting view --scene church
+ferron lighting view --scene street
 ferron lighting view --file world.glb
 ferron space view --scene shadow
 ferron space view --scene totality --date 2026-08-12T18:28 --place 43.36 -8.41
@@ -300,7 +302,7 @@ Tabs & built-in presets:
 * **Space**: `Solar System` (`Orrery` & `Real (1:1)`, `4`), `Black Hole 3D` (`0`), `Kerr Beam` (`9`), `Kerr Pulsar`, and in 3D `Planets 3D`, `Earthrise`, `Eclipse 1999`, `Eclipse 2026`, `Red Moon`, `Ring of Sunsets`, `Earthshine`, `Venus Transit`, `Jupiter and Io`, `Saturn's Rings`, and black holes in `Glowing Disk`, `Bent Stars`, `Falling In`, `M87*`, `Sgr A*`, `Flare`, `Jet`, `Merger`
 * **Sandbox**: `Prism` (`1`, default), `Cavity` (`2`), `Lens` (`3`), `Multi-Lab` (`5`), `Luneburg` (`6`), `Optical BH` (`7`), `Mirage` (`8`)
 * **Light 3D**: `Prism 3D`, `Glass Balls`, `Wine`, `Diamond`, `Rainbow`, `Pool`, `Disco Ball`, `Telescope`, `Einstein Ring`, `Room`, `Metals`, `Bottle`, `Race`, `Polarisers`, `Pond`, `Soap Bubble`, `Oil`, `Newton's Rings`, `Beetle`, `Coated Lens`, `Stress`, `Ruler`, `Calcite`, `Crystal Rings`, `CD and DVD`, `Fog Bow`, `Corona`, `Ice Halos`, `Night Lamps`, `Laser Light`
-* **Lighting**: `House` (default) and `Room`, or a file with `--file`
+* **Lighting**: `House` (default), `Church`, `Street` and `Room`, or a file with `--file`
 * **Particles**: `Life 2D` (`L`, default), `Life 3D` (`K`), `Flock 2D` (`B`), `Flock 3D` (`F`), `Vicsek 2D` (`V`), `Vicsek 3D` (`X`), `Lenia 2D` (`U`), `Lenia 3D` (`I`), `Jelly 2D` (`J`), `Jelly 3D` (`G`), `Cloth 2D` (`T`), `Cloth 3D` (`Y`)
 * **Bodies**: `Pyramid 2D` (default), `Pile 2D`, `Bridge 2D`, `Soft 2D`, `Cradle`, `Pendulums`, `Pyramid 3D`, `Pile 3D`, `Bridge 3D`, `Soft 3D`, `Wrecking Ball`, `Ragdolls`, `Free Spin`
 * **Air**: `Wind Tunnel` (default), `Vortex Street`, `Wing`, `Cavity`, `Wind 3D`, `Wing Tips`, `Shear Waves`, `Convection`, `Smoke 2D`, `Fire 2D`, `Leaping Rings`, `Smoke 3D`, `Campfire`, `Convection 3D`
@@ -399,10 +401,10 @@ Drag things to move them, or the floor and the background to turn the camera. `S
 
 | Flag | Default | Description |
 | --- | --- | --- |
-| `--scene` | `house` | `house`, `room` or `file` |
+| `--scene` | `house` | `house`, `church`, `street`, `room` or `file` |
 | `--file` | | A glTF file (`.gltf` or `.glb`) to walk through |
 | `--view` | the first one | Where to stand at the start, such as `kitchen`. The panel lists the names |
-| `--hour` | `14.2` | Hour of the day, `0` to `24` |
+| `--hour` | `14.2` | Hour of the day, `0` to `24`. The church begins at `10.6` and the street at `21` |
 | `--clouds` | `0.15` | The part of the sky with clouds, `0` to `1` |
 | `--raw` | off | Shows light as it comes, without ray reconstruction |
 | `--exact` | off | Follows every path from the eye, without cells. This is slower, and what the light of a game is checked against |

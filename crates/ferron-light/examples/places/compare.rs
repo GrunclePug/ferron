@@ -69,8 +69,9 @@ fn live(
         gpu.queue.submit(Some(encoder.finish()));
         gpu.wait_idle()?;
         times.push(since(start));
-        // Reading takes longer than making them.
-        if picture >= pictures / 3 && picture % 4 == 0 {
+        // Reading takes longer than making them. Every fifth, because every second or third would see only
+        // some parts of each pixel, and miss the wires of bulbs.
+        if picture >= pictures / 3 && picture % 5 == 0 {
             count += 1.0;
             for (all, one) in sum.iter_mut().zip(read_float_texture(gpu, live.light())?) {
                 *all += one[1];

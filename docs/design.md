@@ -1426,6 +1426,14 @@ After that, a denoiser turns one noisy picture of 960x540 into a clear one of 19
 
 **Cells.** Surfaces are cut into small squares, 2% of their distance wide, that belong to a thing and move with it. They live in a table that finds a place by its hash, as in the work of Binder and others [216] and of GI-1.0 [217], and only exist while someone asks for them. So the cost follows from what is in view, not from the size of the world. A cell adds up photons for up to 64 pictures. It holds only matte light, because rays follow all shine, however rough. Each lookup takes a random step to the side, so that no edges show.
 
+Three things about cells took the light in a furnished house from up to 16% off in places to within about 2% nearly everywhere:
+
+* **Only surface that light can reach counts.** Where a table leg stands on a floor, or a book in a shelf, a cell also holds surface that is buried in something else. It would make the rest look darker. So each place that measures a cell looks a short way up, and doesn't count if it is inside of another thing.
+* **A cell knows from where its light comes.** Rough wood and stone send more light back to where it came from. With a mean direction and how much the directions differ, a cell counts as part light from one side and part light from everywhere, and the matte base is worked out for both.
+* **Wet and dry are apart.** What is under water or inside of glass has cells of its own. Otherwise the bright bottom of a pool would leak over the waterline. Rays, photons and shadow rays all know what they are in, and lose light on the way through it, also after they have bounced.
+
+**Sparks.** Now and then a ray finds something very bright that few others find. One such pixel can't be told from a lamp by what makes the picture clear, and flashes. So a ray may bring no more than eight times what looks white and what its place gets straight from lamps (`Effort::brightest`). In the house, this leaves out less light than we can measure. In the church, where a few patches of sunlight light everything, it is up to 4%.
+
 **Light that glass and mirrors bring together** can't be found by rays from the eye, because the way back to the lamp is too narrow. Only photons find it, and that is why lighting with photons looks different from lighting with rays. It lands in cells of its own that are 2.5 pixels wide, each inside one that is eight times as wide. The small one counts as much as it has photons, and the large one for the rest, so that no light is lost where few of them fall. One heavy photon doesn't make a bright spot by itself: a cell is believed from about six of them on, in the spirit of [203]. Each cell also knows from where this light came and how much the directions differ [202], so rough varnish shines in it.
 
 **Guides** know from which of 256 directions light comes to a part of the world a few cells wide, and which of its lamps send photons straight there. Rays go there more often [195, 196], and most shadow rays go to those lamps. In a hall with 120 lamps, that is what keeps the noise low.
@@ -1438,6 +1446,8 @@ After that, a denoiser turns one noisy picture of 960x540 into a clear one of 19
 
 **The eye** (`Sight`) makes a picture for a screen from light that spans a factor of a billion. It gets used to how bright it is, by the luminance of what light falls on. It gets used to the colour of the light by as much as people do [215], so that a room with warm lamps stays a little warm. Light spreads in it by the equation of the CIE for an eye of 30 years [212], so lamps at night have the glow that they have for us. Denoisers hold no more than 65,504 cd/m², and the wires in bulbs and the Sun are up to 20,000 times brighter. What is cut off there glows, too, because the glare also reads the light from before the denoiser. Below a few cd/m², colours fade and turn blue as rods take over [213, 214], but not those of a lamp that is bright by itself. AgX [218] brings the rest to what a screen can show.
 
+**Pictures on surfaces.** Rays of the live light see them as sharp as a pixel does, however rough the surface is that they left. Wider rays had less noise, but they saw the mean colour of a whole window at once, and behind it, all light had the wrong brightness.
+
 **The exact tracer** (`Reference`) lives in the same crate, with the same world, materials and lamps, and none of the shortcuts: it follows paths from the eye and takes light wherever they find it. Everything above is measured against it, in a room at a time, as a part of `make test` and in the [benchmark](benchmarks.md#lighting-for-games).
 
 | Test | Result |
@@ -1446,6 +1456,7 @@ After that, a denoiser turns one noisy picture of 960x540 into a clear one of 19
 | A ball of 10 cm that shines, at 0.1, 0.4 and 2 m (exact) | 0.9%, 0.3% and 0.04% off |
 | The Sun and the sky on a floor (exact) | 0.01% off |
 | Light that goes straight through coloured glass (exact) | 0.04% off |
+| Light of the sky to the ground under 1 m of coloured water and back up, against a formula (exact and live) | 0.1% off |
 | A closed box whose walls all shine and reflect 20%, 50% or 80%, against the sum of a series (live) | 0.02%, 0.7% and 1% off |
 | A room with every kind of surface and lamp, against the exact tracer (live, on lavapipe) | 0.5% less light as a whole, squares of 8 pixels off by 2.4% on average and 14% at most |
 | A lamp that is turned down to a tenth (live) | there is 9% of the light in the next picture, and 11% on average in the eight after it |
@@ -1462,6 +1473,7 @@ What else we considered:
 What it can't do or gets wrong:
 
 * Cells blur what is finer than they are: the edge of a bright spot on a wall that one sees in a mirror, or a thin shadow in light that already came back from something.
+* Where a pane divides a surface, such as the opening of a window, a large cell can hold a bit of both sides. In the church, the stone around windows 30 m away is up to a third too bright.
 * The sky counts for cells through one ray for each of them, so its light in dark corners takes some tenths of a second to come to rest.
 * Four bands can't tell apart two lamps that look the same but have other spectra, such as sodium light and an orange LED.
 * Light isn't polarised, and doesn't interfere. `ferron-photons` [has scenes for that](#light-as-a-wave-ferron-photons).
@@ -1735,7 +1747,7 @@ The pool has waves of many lengths, each with the speed that its length has in d
 * The same seed makes the same place to the last bit, and another seed another one.
 * Every shape is closed and faces outwards, or is a thin sheet on purpose. No two faces that look the same way are closer than 0.04 mm, because one would flicker through the other.
 * Every surface reflects what it should within 6%. The step over its edges is at most 1.2 times as large as the largest step inside.
-* A picture of a leaded window lets through as much light in all as the glass between the bars of stone does, within 3%. A ray of the live light that is wider than a window sees the average of the picture. Glass that nobody sees was up to 29% brighter at first, and made the light in the church up to 17% too strong instead of 9%.
+* A picture of a leaded window lets through as much light in all as the glass between the bars of stone does, within 3%. So a ray that is wider than a window gets the right mean colour, too.
 * A walker of 1.7 m starts where the eye begins, with all doors open, and has to get into each room of the house, into the bar and the hotel, and to the choir and both aisles of the church. This found that nobody could enter the rooms upstairs in the house, which no picture had shown.
 * Every part moves, and goes back to exactly where it was.
 
