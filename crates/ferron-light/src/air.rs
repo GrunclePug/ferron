@@ -48,7 +48,8 @@ pub struct AirKind {
     /// Heights of the eye above the sea in metres, growing, for which to make tables. Between them, the sky is
     /// mixed.
     pub heights: Vec<f32>,
-    /// How many pixels the map of the sky has on each side.
+    /// How many pixels the map of the sky has on each side. The map is folded along its middle lines, so an odd
+    /// number is better: then the folds go through the middles of pixels, and don't show.
     pub side: u32,
     /// How many threads may work on the tables. All, if there is no number.
     pub threads: Option<NonZero<usize>>,
@@ -63,7 +64,7 @@ impl Default for AirKind {
             // Grass and fields.
             ground: Bands::of_colour([0.11, 0.13, 0.06]),
             heights: vec![0.0],
-            side: 64,
+            side: 65,
             threads: None,
         }
     }

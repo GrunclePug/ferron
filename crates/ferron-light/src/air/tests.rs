@@ -166,11 +166,7 @@ fn directions_agree_with_the_map() {
                     air.light_from(&moment, 0.0, towards),
                 );
                 let off = map.luminance() / one.luminance() - 1.0;
-                // The square is folded along its middle lines, and pixels on both sides of a fold are lower on
-                // the sky than what is between them.
-                let on_fold = towards.x.abs().min(towards.z.abs()) < 0.06;
-                let within = if on_fold { 0.07 } else { 0.03 };
-                assert!(off.abs() < within, "{degrees}°, {towards}: {off}");
+                assert!(off.abs() < 0.03, "{degrees}°, {towards}: {off}");
             }
         }
     }
@@ -602,7 +598,7 @@ fn report_colours() {
 /// How large the map has to be.
 fn report_map() {
     println!("\n## Size of the map");
-    let airs: Vec<Air> = [64, 128, 256]
+    let airs: Vec<Air> = [65, 129, 257]
         .into_iter()
         .map(|side| {
             Air::new(AirKind {

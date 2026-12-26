@@ -1,0 +1,234 @@
+//! Writes pictures to look at, the exact way and live.
+//!
+//!     look sky <folder> <passes of the exact way> <names of times ...>
+//!
+//! This is a place outdoors on the 6th of October 2025 in the middle of Europe, with the sky as `Air` works it
+//! out: at noon, in the golden hour, in the blue hour, at full moon, and with clouds. `make light-look` runs it.
+
+mod outdoors;
+
+use std::path::{Path, PathBuf};
+
+use ferron_denoise::{Denoiser, Frame};
+use ferron_gpu::{GpuContext, read_float_texture};
+use ferron_light::{
+    Air, AirKind, Bands, Clouds, Effort, Eye, Live, Moment, Place, Reference, Sky, Stage, Way,
+};
+
+const SIZE: [u32; 2] = [1280, 720];
+type Failed = Box<dyn std::error::Error>;
+type Film = Vec<[f32; 3]>;
+
+/// XYZ over that of daylight.
+fn to_xyz(film: Vec<Bands>) -> Film {
+    film.into_iter()
+        .map(|light| {
+            let [x, y, z] = light.to_xyz();
+            [x / 0.95047, y, z / 1.08883]
+        })
+        .collect()
+}
+
+/// The luminance that looks white when a camera chooses by itself: `bright` times the usual brightness of the
+/// picture.
+fn white_of(film: &Film, bright: f32) -> f32 {
+    let sum: f32 = film.iter().map(|p| libm::logf(p[1].max(1e-6))).sum();
+    bright * libm::expf(sum / film.len() as f32)
+}
+
+/// What a screen shows, with a simple curve for bright light.
+fn shown(film: &Film, white: f32) -> Vec<u8> {
+    let curve = |v: f32| {
+        let v = (v / white).max(0.0);
+        let v = (v * (1.0 + v / 16.0) / (1.0 + v) * 1.4).min(1.0);
+        let v = if v < 0.003_130_8 {
+            12.92 * v
+        } else {
+            1.055 * libm::powf(v, 1.0 / 2.4) - 0.055
+        };
+        (v * 255.0 + 0.5) as u8
+    };
+    let mut bytes = vec![];
+    for [x, y, z] in film {
+        let (x, z) = (x * 0.95047, z * 1.08883);
+        bytes.extend([
+            curve(3.2404542 * x - 1.5371385 * y - 0.4985314 * z),
+            curve(-0.969266 * x + 1.8760108 * y + 0.041556 * z),
+            curve(0.0556434 * x - 0.2040259 * y + 1.0572252 * z),
+            255,
+        ]);
+    }
+    bytes
+}
+
+fn write(path: &Path, film: &Film, white: f32) -> Result<(), Failed> {
+    let bytes = shown(film, white);
+    Ok(ferron_view::image::write_rgba8_png(
+        path, SIZE[0], SIZE[1], &bytes,
+    )?)
+}
+
+/// Halton's points, which cover a pixel evenly.
+fn halton(index: u32) -> [f32; 2] {
+    [2, 3].map(|base| {
+        let (mut part, mut left, mut at) = (1.0, index % 64 + 1, 0.0);
+        while left > 0 {
+            part /= base as f32;
+            at += part * (left % base) as f32;
+            left /= base;
+        }
+        at
+    })
+}
+
+/// Both pictures of a world: `<name>-exact.png`, and `<name>-live.png`, which is what a game shows after half a
+/// second.
+fn look(
+    gpu: &GpuContext,
+    stage: &Stage,
+    eye: Eye,
+    passes: u32,
+    bright: f32,
+    path: &Path,
+) -> Result<(), Failed> {
+    let mut reference = Reference::new(gpu, stage, SIZE, eye, 1)?;
+    reference.run(gpu, stage, passes)?;
+    let film = to_xyz(reference.read(gpu)?);
+    let white = white_of(&film, bright);
+    let name = path.display();
+    write(&PathBuf::from(format!("{name}-exact.png")), &film, white)?;
+    // Without the disc of the Sun, which would be most of it.
+    let mean =
+        |film: &Film| film.iter().map(|p| p[1].min(20.0 * white)).sum::<f32>() / film.len() as f32;
+    let exact = mean(&film);
+
+    let mut live = Live::new(gpu, stage, SIZE, Effort::default())?;
+    let mut denoiser = Denoiser::new(gpu, SIZE, SIZE)?;
+    for picture in 0..40 {
+        let jitter = halton(picture);
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        live.encode(gpu, &mut encoder, stage, eye, jitter, 1.0 / white)?;
+        let view = |texture: &wgpu::Texture| texture.create_view(&Default::default());
+        let frame = Frame {
+            light: &view(live.light()),
+            diffuse: &view(live.diffuse()),
+            specular: &view(live.specular()),
+            normal: &view(live.normal()),
+            motion: &view(live.motion()),
+            jitter,
+            exposure: 1.0 / white,
+        };
+        denoiser.encode(gpu, &mut encoder, &frame);
+        gpu.queue.submit(Some(encoder.finish()));
+        gpu.wait_idle()?;
+    }
+    let film: Film = read_float_texture(gpu, denoiser.picture())?
+        .into_iter()
+        .map(|[x, y, z, _]| [x, y, z])
+        .collect();
+    write(&PathBuf::from(format!("{name}-live.png")), &film, white)?;
+    println!(
+        "{name}: {exact:.4} cd/m² on average, live {:+.1} %, white is {white:.4} cd/m²",
+        100.0 * (mean(&film) / exact - 1.0)
+    );
+    Ok(())
+}
+
+/// When the Sun is so high in degrees, going down. The day begins at noon.
+fn when(place: &Place, noon: f64, over: f32) -> f64 {
+    let sine = libm::sinf(over.to_radians());
+    let (mut from, mut to) = (noon, noon + 12.0 * 3600.0);
+    for _ in 0..40 {
+        let middle = (from + to) / 2.0;
+        if Moment::at(place, middle).sun.y > sine {
+            from = middle;
+        } else {
+            to = middle;
+        }
+    }
+    from
+}
+
+fn sky(mut args: impl Iterator<Item = String>) -> Result<(), Failed> {
+    let folder = PathBuf::from(args.next().ok_or("where should the pictures go?")?);
+    let passes: u32 = args.next().map_or(Ok(256), |a| a.parse())?;
+    let names: Vec<String> = args.collect();
+    std::fs::create_dir_all(&folder)?;
+    let gpu = gpu()?;
+    let (mut world, eye) = outdoors::world();
+    let air = Air::new(AirKind {
+        side: 257,
+        ..AirKind::default()
+    });
+    let place = Place {
+        north: 47.5,
+        east: 11.0,
+    };
+    // Noon there on the 6th of October 2025.
+    let noon = 1_759_752_000.0 - 2640.0 - 720.0;
+    let few = Clouds::default();
+    let many = Clouds {
+        cover: 0.95,
+        depth: 18.0,
+        height: 1200.0,
+        ..few
+    };
+    let high = Clouds {
+        cover: 0.6,
+        depth: 1.5,
+        height: 7000.0,
+        size: 6000.0,
+        ..few
+    };
+    let mut stage: Option<Stage> = None;
+    for (name, time, clouds, bright) in [
+        ("noon", noon, None, 5.0),
+        ("golden", when(&place, noon, 4.0), None, 5.0),
+        ("sunset", when(&place, noon, 0.3), None, 5.0),
+        ("blue", when(&place, noon, -5.0), None, 7.0),
+        ("moon", noon + 11.0 * 3600.0, None, 9.0),
+        ("clouds", noon + 1.5 * 3600.0, Some(few), 5.0),
+        ("grey", noon, Some(many), 5.0),
+        ("red", when(&place, noon, -0.5), Some(high), 6.0),
+    ] {
+        if !names.is_empty() && !names.iter().any(|n| n == name) {
+            continue;
+        }
+        let moment = Moment::at(&place, time);
+        let sky = air.sky_with(&moment, 0.0, clouds.as_ref());
+        describe(name, &moment, &sky);
+        world.set_sky(sky);
+        let stage = match &mut stage {
+            None => stage.insert(Stage::new(&gpu, &mut world, Way::best(&gpu))?),
+            Some(stage) => {
+                let mut encoder = gpu.device.create_command_encoder(&Default::default());
+                stage.update(&gpu, &mut encoder, &mut world)?;
+                gpu.queue.submit(Some(encoder.finish()));
+                stage
+            }
+        };
+        look(&gpu, stage, eye, passes, bright, &folder.join(name))?;
+    }
+    Ok(())
+}
+
+fn describe(name: &str, moment: &Moment, sky: &Sky) {
+    let over = libm::asinf(moment.sun.y).to_degrees();
+    let sun = sky.sun.map_or(0.0, |sun| sun.light.luminance());
+    println!("{name}: the Sun is {over:.1}° high, and the lamp in the sky gives {sun:.3} lux");
+}
+
+fn gpu() -> Result<GpuContext, Failed> {
+    let gpu = GpuContext::new_headless_with_rays().or_else(|_| GpuContext::new_headless(false))?;
+    println!("{} with {:?}", gpu.adapter_info.name, Way::best(&gpu));
+    Ok(gpu)
+}
+
+fn main() -> Result<(), Failed> {
+    env_logger::init();
+    let mut args = std::env::args().skip(1);
+    match args.next().as_deref() {
+        Some("sky") => sky(args),
+        _ => Err("say `look sky <folder>`".into()),
+    }
+}
