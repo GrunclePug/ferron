@@ -349,6 +349,7 @@ pub(crate) struct Special {
     varnish: bool,
     under: bool,
     pub haze: bool,
+    pub smoke: bool,
 }
 
 impl Special {
@@ -361,6 +362,7 @@ impl Special {
             varnish: self.varnish || matter.varnish > 0.0,
             under: self.under || matter.under != Bands::NONE,
             haze: self.haze,
+            smoke: self.smoke,
         }
     }
 
@@ -373,6 +375,7 @@ impl Special {
             ("HAS_VARNISH", self.varnish),
             ("HAS_UNDER", self.under),
             ("HAS_HAZE", self.haze),
+            ("HAS_SMOKE", self.smoke),
         ]
         .map(|(name, there)| format!("const {name} = {there};\n"))
         .concat()

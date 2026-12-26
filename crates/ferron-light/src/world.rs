@@ -8,7 +8,7 @@ use glam::{Affine3A, Vec3, Vec4};
 
 use crate::air::{Fine, between, square};
 use crate::picture::Shown;
-use crate::{Bands, Haze, LightError, Matter, Mesh, Picture};
+use crate::{Bands, Haze, LightError, Matter, Mesh, Picture, Smoke};
 
 /// A shape in a [`World`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -139,6 +139,8 @@ pub(crate) struct Changes {
     pub sky: bool,
     /// The haze.
     pub haze: bool,
+    /// The smoke.
+    pub smoke: bool,
 }
 
 /// Numbers of things, each once.
@@ -180,6 +182,7 @@ pub struct World {
     free: Vec<u32>,
     pub(crate) sky: Sky,
     pub(crate) haze: Option<Haze>,
+    pub(crate) smoke: Option<Smoke>,
     pub(crate) changes: Changes,
 }
 
@@ -345,6 +348,20 @@ impl World {
             self.haze = haze;
             self.changes.haze = true;
         }
+    }
+
+    /// Give haze a shape. What it is made of, and how much of it there is where the smoke has 1, says
+    /// [`World::set_haze`], and without that there is none.
+    pub fn set_smoke(&mut self, smoke: Option<Smoke>) {
+        if self.smoke != smoke {
+            self.smoke = smoke;
+            self.changes.smoke = true;
+        }
+    }
+
+    /// The haze that has a shape.
+    pub fn smoke(&self) -> Option<&Smoke> {
+        self.smoke.as_ref()
     }
 
     /// What is in the air.

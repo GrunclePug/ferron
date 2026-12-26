@@ -64,7 +64,8 @@ fn look_along(towards: vec3<f32>, dice: ptr<function, vec4<u32>>, by_chance: boo
         seen.along = along;
         seen.spot = spot;
         let far = way_in_haze(spot, seen.inside, way_out(start, along));
-        if far > 0.0 {
+        let hazy_way = way_of_haze(start, along, far);
+        if hazy_way.y > hazy_way.x {
             let lets = haze_lets(start, along, far, FULL);
             let from_haze = seen.left * world.haze_keeps * (1.0 - lets);
             seen.hidden += from_haze;
@@ -73,7 +74,7 @@ fn look_along(towards: vec3<f32>, dice: ptr<function, vec4<u32>>, by_chance: boo
                 veils_all += much;
                 if roll(dice).x * veils_all < much {
                     veil_here = much;
-                    seen.veil = Veil(start, far, along, NONE, seen.left, NONE, NONE, 0u, 0u, Light(0.0), Light(0.0), Light(0.0));
+                    seen.veil = Veil(start + hazy_way.x * along, hazy_way.y - hazy_way.x, along, NONE, seen.left, NONE, NONE, 0u, 0u, Light(0.0), Light(0.0), Light(0.0));
                 }
                 seen.veil_chance = veil_here / max(veils_all, 1e-30);
             }
@@ -169,6 +170,7 @@ fn see(@builtin(global_invocation_id) id: vec3<u32>) {
     if id.x >= live.width || id.y >= live.height {
         return;
     }
+    smoke_pace = 1.0;
     var dice = vec4(id.xy, live.frame, live.seed << 16u);
     let at = (vec2<f32>(id.xy) + live.jitter) / vec2(f32(live.width), f32(live.height)) * 2.0 - 1.0;
     let along = normalize(live.ahead + at.x * live.right - at.y * live.up);

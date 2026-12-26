@@ -21,12 +21,19 @@ struct World {
     haze_top: f32,      // up to there, it is the same everywhere
     haze_fade: f32,     // above, there is less by a factor of e for each time so many metres
     hazy: u32,          // whether there is haze
-    pad: u32,
+    everywhere: u32,    // whether it is also where there is no smoke
     // The same if light that nearly goes straight on counts as if it did.
     haze_soft: vec4<f32>,
     haze_soft_keeps: vec4<f32>,
     haze_soft_lobes: vec4<f32>,
     haze_soft_means: vec4<f32>,     // of the first four polynomials of Legendre of the cosine
+    // Smoke: haze on a grid. Rows of the matrix from the world to its cells, how many there are along each side,
+    // and about how much is in the thickest ones, or 0 if there is no smoke.
+    smoke_x: vec4<f32>,
+    smoke_y: vec4<f32>,
+    smoke_z: vec4<f32>,
+    smoke_cells: vec3<f32>,
+    smoke_most: f32,
     // The same if it is sent to all sides equally.
 }
 

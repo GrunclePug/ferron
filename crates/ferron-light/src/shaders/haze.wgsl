@@ -1,5 +1,11 @@
 // Fog, dust and smoke in the air. Up to some height they are the same everywhere, and above it they get
-// thinner. Depths here are metres of the thickest haze that take away as much light.
+// thinner. Smoke is more of the same, or all of it, and has a shape. Depths here are metres of the thickest haze
+// that take away as much light, where smoke counts as many times as it has cells say.
+
+@group(1) @binding(27) var smoke: texture_3d<f32>;
+
+// Cells of smoke for each step of a ray through it, 1 or 2. Rays from the eye take every cell.
+var<private> smoke_pace: f32 = 2.0;
 
 fn has_haze() -> bool {
     return HAS_HAZE && world.hazy != 0u;
@@ -10,7 +16,10 @@ fn haze_sum(height: f32) -> f32 {
     return min(height, 0.0) + world.haze_fade * (1.0 - exp(-max(height, 0.0) / world.haze_fade));
 }
 
-fn haze_depth(start: vec3<f32>, along: vec3<f32>, far: f32) -> f32 {
+fn layer_depth(start: vec3<f32>, along: vec3<f32>, far: f32) -> f32 {
+    if world.everywhere == 0u {
+        return 0.0;
+    }
     let height = start.y - world.haze_top;
     let up = along.y * far;
     if abs(up) < 1e-3 * world.haze_fade {
@@ -20,7 +29,10 @@ fn haze_depth(start: vec3<f32>, along: vec3<f32>, far: f32) -> f32 {
 }
 
 // The way back: where a ray has gone through so much haze. More than FAR if it never does.
-fn haze_far(start: vec3<f32>, along: vec3<f32>, depth: f32) -> f32 {
+fn layer_far(start: vec3<f32>, along: vec3<f32>, depth: f32) -> f32 {
+    if world.everywhere == 0u {
+        return 2.0 * FAR;
+    }
     let height = start.y - world.haze_top;
     let straight = depth * exp(max(height, 0.0) / world.haze_fade);
     if abs(along.y * straight) < 1e-3 * world.haze_fade {
@@ -32,6 +44,103 @@ fn haze_far(start: vec3<f32>, along: vec3<f32>, depth: f32) -> f32 {
     }
     let end = select(-world.haze_fade * log(1.0 - sum / world.haze_fade), sum, sum < 0.0);
     return (end - height) / along.y;
+}
+
+// The way of a ray through the box of the smoke, in cells.
+struct Through {
+    from_there: f32,    // metres on the ray
+    to: f32,            // not more than the other if it misses the box
+    step: f32,
+    at: vec3<f32>,
+    along: vec3<f32>,
+}
+
+fn into_smoke(at: vec3<f32>) -> vec3<f32> {
+    return vec3(dot(world.smoke_x.xyz, at), dot(world.smoke_y.xyz, at), dot(world.smoke_z.xyz, at))
+        + vec3(world.smoke_x.w, world.smoke_y.w, world.smoke_z.w);
+}
+
+fn has_smoke() -> bool {
+    return HAS_SMOKE && world.smoke_most > 0.0;
+}
+
+fn through_smoke(start: vec3<f32>, along: vec3<f32>, far: f32) -> Through {
+    let at = into_smoke(start);
+    let way = vec3(dot(world.smoke_x.xyz, along), dot(world.smoke_y.xyz, along), dot(world.smoke_z.xyz, along));
+    let inverse = 1.0 / select(way, vec3(1e-12), abs(way) < vec3(1e-12));
+    let a = -at * inverse;
+    let b = (world.smoke_cells - at) * inverse;
+    let low = min(a, b);
+    let high = max(a, b);
+    return Through(max(max(low.x, low.y), max(low.z, 0.0)), min(min(high.x, high.y), min(high.z, far)),
+        smoke_pace / length(way), at, way);
+}
+
+// How much smoke is at a place, as a multiple of the thickest haze.
+fn smoke_in(way: Through, far: f32) -> f32 {
+    return textureSampleLevel(smoke, smooth_table, (way.at + far * way.along) / world.smoke_cells, smoke_pace - 1.0).x;
+}
+
+fn haze_depth(start: vec3<f32>, along: vec3<f32>, far: f32) -> f32 {
+    var sum = layer_depth(start, along, far);
+    if has_smoke() {
+        let way = through_smoke(start, along, far);
+        // The middle of each step stands for all of it. The same steps come out for each `far`.
+        for (var at = way.from_there; at < way.to; at += way.step) {
+            sum += smoke_in(way, at + 0.5 * way.step) * min(way.step, way.to - at);
+        }
+    }
+    return sum;
+}
+
+fn haze_far(start: vec3<f32>, along: vec3<f32>, depth: f32) -> f32 {
+    if !has_smoke() {
+        return layer_far(start, along, depth);
+    }
+    let way = through_smoke(start, along, FAR);
+    if way.to <= way.from_there {
+        return layer_far(start, along, depth);
+    }
+    var sum = layer_depth(start, along, way.from_there);
+    if sum >= depth {
+        return layer_far(start, along, depth);
+    }
+    for (var at = way.from_there; at < way.to; at += way.step) {
+        let long = min(way.step, way.to - at);
+        let more = smoke_in(way, at + 0.5 * way.step) * long + layer_depth(start + at * along, along, long);
+        if sum + more >= depth {
+            return at + long * (depth - sum) / more;
+        }
+        sum += more;
+    }
+    return way.to + layer_far(start + way.to * along, along, depth - sum);
+}
+
+// How much haze there is at a place, as a part of where the layer is thickest.
+fn haze_at(at: vec3<f32>) -> f32 {
+    var much = 0.0;
+    if world.everywhere != 0u {
+        much = exp(-max(at.y - world.haze_top, 0.0) / world.haze_fade);
+    }
+    if has_smoke() {
+        let place = into_smoke(at);
+        if all(place >= vec3(0.0)) && all(place <= world.smoke_cells) {
+            much += textureSampleLevel(smoke, smooth_table, place / world.smoke_cells, smoke_pace - 1.0).x;
+        }
+    }
+    return much;
+}
+
+// The part of a ray on which there is haze: from where, and to where.
+fn way_of_haze(start: vec3<f32>, along: vec3<f32>, far: f32) -> vec2<f32> {
+    if world.everywhere != 0u {
+        return vec2(0.0, far);
+    }
+    if !has_smoke() {
+        return vec2(0.0);
+    }
+    let way = through_smoke(start, along, far);
+    return vec2(way.from_there, max(way.to, way.from_there));
 }
 
 // Haze counts in two ways. FULL is what an eye sees. SOFT is for its light on other things: what large drops

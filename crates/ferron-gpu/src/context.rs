@@ -181,7 +181,7 @@ impl GpuContext {
         const LARGEST: u64 = 1 << 30;
         // For light in games, which comes with twenty buffers, and pictures in fifteen sizes and formats.
         const BUFFERS: u32 = 21;
-        const PICTURES: u32 = 24;
+        const PICTURES: u32 = 25;
         let adapter_limits = adapter.limits();
         let required_limits = wgpu::Limits {
             max_buffer_size: adapter_limits.max_buffer_size.min(LARGEST),

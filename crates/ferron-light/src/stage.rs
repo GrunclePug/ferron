@@ -15,6 +15,7 @@ use crate::matter::{Matter, MatterPictures, MatterRow, Special, tables};
 use crate::mesh::Mesh;
 use crate::mist::{self, Mist};
 use crate::picture::{Layers, STACKS};
+use crate::smoke::{self, Grid, Smoke, SmokeRow};
 use crate::world::{CornerRow, World};
 use crate::{Bands, LightError, daylight};
 
@@ -32,9 +33,10 @@ struct WorldRow {
     sheets: u32,
     shiners: u32,
     haze: HazeRow,
+    smoke: SmokeRow,
 }
 
-const _: () = assert!(size_of::<WorldRow>() == 1456);
+const _: () = assert!(size_of::<WorldRow>() == 1520);
 
 /// How shaders find the world.
 #[derive(Clone)]
@@ -116,6 +118,12 @@ pub struct Stage {
     clouds: Option<(Cloudscape, Option<LightMap>)>,
     /// The light of haze far away, if there is some, with its lowest height and how far apart they are.
     mist: Option<(Mist, f32, f32)>,
+    /// The cells of the smoke, if there is some.
+    smoke: Option<Grid>,
+    /// A ball around it.
+    smoke_ball: Option<(Vec3, f32)>,
+    /// What shaders find where there is none.
+    no_smoke: wgpu::TextureView,
 }
 
 struct Buffers {
@@ -150,7 +158,7 @@ impl Stage {
     pub fn required_limits() -> wgpu::Limits {
         wgpu::Limits {
             max_storage_buffers_per_shader_stage: 21,
-            max_sampled_textures_per_shader_stage: 24,
+            max_sampled_textures_per_shader_stage: 25,
             ..wgpu::Limits::default()
         }
     }
@@ -223,6 +231,7 @@ impl Stage {
         let views = layers.views();
         let shine = tables::tables(gpu);
         let layout = layout(gpu);
+        let no_smoke = smoke::nothing(gpu);
         let group = group(
             gpu,
             &layout,
@@ -231,6 +240,7 @@ impl Stage {
             &shine,
             &samplers,
             &buffers.no_clouds,
+            &no_smoke,
         );
         let rays_layout = rays.layout(gpu);
         let rays_group = rays.group(gpu, &rays_layout);
@@ -241,6 +251,7 @@ impl Stage {
             world.changes.things.add(number, true);
         }
         world.changes.sky = true;
+        world.changes.smoke = true;
         let sun_shines = crowd.shine_sun(world);
         let mut stage = Self {
             way,
@@ -277,6 +288,9 @@ impl Stage {
             sky_tables: None,
             clouds: None,
             mist: None,
+            smoke: None,
+            smoke_ball: None,
+            no_smoke,
         };
         let mut encoder = device.create_command_encoder(&Default::default());
         stage.update(gpu, &mut encoder, world)?;
@@ -300,7 +314,7 @@ impl Stage {
         self.updates += 1;
         let mut is_calm = changes.meshes.is_empty()
             && changes.things.list.is_empty()
-            && !changes.haze
+            && !(changes.haze || changes.smoke)
             && changes
                 .matters
                 .iter()
@@ -310,6 +324,9 @@ impl Stage {
             self.special.haze = true;
             self.layouts.haze = true;
             anew = true;
+        }
+        if changes.smoke {
+            anew |= self.bring_smoke(gpu, encoder, world.smoke.as_ref())?;
         }
         // Shapes that bend, and then the new ones.
         let had = self.parts.len();
@@ -370,6 +387,7 @@ impl Stage {
         let sun = world.sky.sun;
         let row = WorldRow {
             haze: haze.unwrap_or_default(),
+            smoke: world.smoke.as_ref().map(Smoke::row).unwrap_or_default(),
             sun: sun.map_or(Bands::NONE, |sun| sun.light),
             sun_towards: sun.map_or(Vec3::Y, |sun| sun.towards.normalize_or(Vec3::Y)),
             sun_radius: sun.map_or(0.0, |sun| sun.radius.clamp(1e-3, 1.0)),
@@ -402,6 +420,7 @@ impl Stage {
                 &self.shine,
                 &self.samplers,
                 clouds.map_or(&self.buffers.no_clouds, |(clouds, _)| clouds.buffer()),
+                self.smoke.as_ref().map_or(&self.no_smoke, Grid::view),
             );
         }
         if new_rays {
@@ -424,7 +443,11 @@ impl Stage {
 
     /// Get ready for the light of haze that is far away. Returns whether its light has to be worked out again.
     fn follow_haze(&mut self, world: &World) -> bool {
-        let Some(haze) = world.haze.as_ref().filter(|haze| haze.row().on != 0) else {
+        let Some(haze) = world
+            .haze
+            .as_ref()
+            .filter(|haze| haze.everywhere && haze.row().on != 0)
+        else {
             self.mist = None;
             return false;
         };
@@ -445,6 +468,61 @@ impl Stage {
                 true
             }
         }
+    }
+
+    /// Bring new smoke. Returns whether the bind group has to be made again.
+    fn bring_smoke(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        smoke: Option<&Smoke>,
+    ) -> Result<bool, LightError> {
+        self.smoke_ball = smoke.map(Smoke::ball);
+        let Some(smoke) = smoke else {
+            return Ok(self.smoke.take().is_some());
+        };
+        let anew = self
+            .smoke
+            .as_ref()
+            .is_none_or(|grid| grid.cells() != smoke.cells);
+        if anew {
+            self.smoke = Some(Grid::new(gpu, smoke)?);
+        }
+        if let Some(grid) = &mut self.smoke {
+            grid.bring(gpu, encoder, smoke)?;
+        }
+        let is_known = std::mem::replace(&mut self.special.smoke, true);
+        Ok(anew || !is_known)
+    }
+
+    /// Fill the smoke of the world from a buffer on the graphics card, in the order of [`Smoke::much`]. Each
+    /// cell has `stride` numbers there, and the first one says how much smoke it has: 4 for the cells of a
+    /// simulation that are `vec4<f32>`. The world needs smoke with as many cells, whose `much` is empty.
+    ///
+    /// # Errors
+    ///
+    /// If there is no smoke, or the buffer is too small.
+    pub fn pour_smoke(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        from: &wgpu::Buffer,
+        stride: u32,
+    ) -> Result<(), LightError> {
+        let Some(grid) = &self.smoke else {
+            return Err(LightError::Smoke("the world has none".to_owned()));
+        };
+        let count: u64 = grid.cells().iter().map(|n| u64::from(*n)).product();
+        let bytes = 4 * count * u64::from(stride);
+        if stride == 0 || from.size() < bytes {
+            return Err(LightError::Smoke(format!(
+                "a buffer with {} bytes doesn't have {count} cells",
+                from.size()
+            )));
+        }
+        grid.pour(gpu, encoder, from, stride);
+        self.turns += 1;
+        Ok(())
     }
 
     /// Write the sky: `Heavens` in `sky.wgsl`, then tables that stay the same, the map, and tables for this
@@ -758,7 +836,21 @@ impl Stage {
 
     /// The middle and the radius of a ball around everything.
     pub(crate) fn ball(&self) -> (Vec3, f32) {
-        self.crowd.ball
+        let (middle, radius) = self.crowd.ball;
+        let Some((other, wide)) = self.smoke_ball else {
+            return self.crowd.ball;
+        };
+        // Around both.
+        let way = other - middle;
+        let far = way.length();
+        if far + wide <= radius {
+            return (middle, radius);
+        }
+        if far + radius <= wide {
+            return (other, wide);
+        }
+        let whole = 0.5 * (radius + far + wide);
+        (middle + way * ((whole - radius) / far), whole)
     }
 
     /// How often it was updated.
@@ -848,6 +940,7 @@ fn layout(gpu: &GpuContext) -> wgpu::BindGroupLayout {
             buffer(wgpu::BufferBindingType::Storage { read_only: true }),
         )
     }));
+    entries.push(entry(27, texture(wgpu::TextureViewDimension::D3)));
     gpu.device
         .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("light-world"),
@@ -863,6 +956,7 @@ fn group(
     shine: &wgpu::TextureView,
     samplers: &[wgpu::Sampler; 2],
     clouds: &wgpu::Buffer,
+    smoke: &wgpu::TextureView,
 ) -> wgpu::BindGroup {
     let all = [
         &buffers.world,
@@ -880,6 +974,7 @@ fn group(
     resources.push(wgpu::BindingResource::Sampler(&samplers[1]));
     resources.push(buffers.shiners.as_entire_binding());
     resources.push(clouds.as_entire_binding());
+    resources.push(wgpu::BindingResource::TextureView(smoke));
     let entries: Vec<_> = (0..)
         .zip(resources)
         .map(|(binding, resource)| wgpu::BindGroupEntry { binding, resource })

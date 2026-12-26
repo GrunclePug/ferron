@@ -24,6 +24,8 @@ pub struct Haze {
     pub top: f32,
     /// How fast it does, in metres.
     pub fade: f32,
+    /// Whether it is everywhere like this, or only where [`Smoke`](crate::Smoke) puts some.
+    pub everywhere: bool,
 }
 
 impl Default for Haze {
@@ -46,6 +48,7 @@ impl Haze {
             drops: 15.0,
             top: 20.0,
             fade: 20.0,
+            everywhere: true,
         }
     }
 
@@ -60,12 +63,21 @@ impl Haze {
             drops,
             top: 100.0,
             fade: 1000.0 * kind.height() as f32,
+            everywhere: true,
         }
     }
 
     /// The same up to another height, above which it gets thinner over `fade` metres.
     pub fn up_to(self, top: f32, fade: f32) -> Self {
         Self { top, fade, ..self }
+    }
+
+    /// The same, but only where [`Smoke`](crate::Smoke) puts some.
+    pub fn only_as_smoke(self) -> Self {
+        Self {
+            everywhere: false,
+            ..self
+        }
     }
 
     pub(crate) fn row(&self) -> HazeRow {
@@ -81,7 +93,7 @@ impl Haze {
             top: if self.top.is_finite() { self.top } else { 0.0 },
             fade: self.fade.clamp(0.01, 1e5),
             on: (out != [0.0; 4]).into(),
-            pad: 0,
+            everywhere: self.everywhere.into(),
             ..HazeRow::default()
         }
         .for_light(&self.split())
@@ -163,7 +175,8 @@ pub(crate) struct HazeRow {
     pub fade: f32,
     /// Whether there is any.
     pub on: u32,
-    pub pad: u32,
+    /// Whether it is there without smoke.
+    pub everywhere: u32,
     /// The same for [`Split`].
     pub soft: Bands,
     pub soft_keeps: Bands,

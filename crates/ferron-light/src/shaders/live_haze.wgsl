@@ -35,11 +35,14 @@ fn is_far(at: vec3<f32>) -> bool {
     let way = at - live.eye;
     let far = length(way);
     let thin = min(min(world.haze_soft.x, world.haze_soft.y), min(world.haze_soft.z, world.haze_soft.w));
-    return far > 1e-3 && haze_depth(live.eye, way / far, far) * thin > 6.0;
+    return far > 1e-3 && layer_depth(live.eye, way / far, far) * thin > 6.0;
 }
 
 // What haze far away sends along a ray that comes from its middle: see `mist.rs`.
 fn mist_light(at: vec3<f32>, along: vec3<f32>) -> Light {
+    if world.everywhere == 0u {
+        return Light(0.0);
+    }
     const TALL = 12u;
     const UPS = 32u;
     const AROUNDS = 32u;
@@ -75,7 +78,7 @@ fn halo_at(at: vec3<f32>) -> Halo {
 
 // Light of the Sun that drops in the haze far away have turned.
 fn sun_ahead(at: vec3<f32>, along: vec3<f32>) -> Light {
-    if world.sun_radius <= 0.0 || world.sun_towards.y <= 1e-3 {
+    if world.sun_radius <= 0.0 || world.sun_towards.y <= 1e-3 || world.everywhere == 0u {
         return Light(0.0);
     }
     let halo = halo_at(at);
@@ -149,12 +152,21 @@ fn where_in_air(at: vec3<f32>, kind: u32, turn: u32, larger: i32) -> Where {
     // Less than a tenth of the way between two drops, or cells would mix up light from above and below. Far away
     // there is more fog in front of them, and they can be larger.
     let dense = max(dot(world.haze_soft, vec4(0.25)), 1e-6);
-    let longest = i32(floor(log2(0.1 / dense * exp(min(0.5 * dense * distance(at, live.eye), 20.0)))));
-    let level = u32(clamp(min(i32(ceil(log2(size))) + more, longest), -60, 60) + 64);
-    let place = at / size_of(level) + GRID;
+    let everywhere = f32(world.everywhere);
+    var level = i32(ceil(log2(size)));
+    var longest = i32(floor(log2(0.1 / dense * exp(min(everywhere * 0.5 * dense * distance(at, live.eye), 20.0)))));
+    if has_smoke() {
+        let place = into_smoke(at);
+        if all(place >= vec3(0.0)) && all(place <= world.smoke_cells) {
+            // Thick smoke is like a surface, and its cells don't have to be smaller than those of one.
+            longest = max(min(longest, i32(floor(log2(0.1 / (dense * (everywhere + world.smoke_most)))))), level);
+        }
+    }
+    level = clamp(min(level + more, longest), -60, 60) + 64;
+    let place = at / size_of(u32(level)) + GRID;
     let low = floor(place);
     let part = vec3<u32>(clamp((place - low) * 1024.0, vec3(0.0), vec3(1023.0)));
-    return Where(vec3<i32>(low), level | turn << 8u | kind | AIR, NONE,
+    return Where(vec3<i32>(low), u32(level) | turn << 8u | kind | AIR, NONE,
         0x80000000u | part.x | part.y << 10u | part.z << 20u);
 }
 
@@ -388,6 +400,9 @@ struct Place {
 // same. `part` is from 0 to 1.
 fn haze_place(start: vec3<f32>, along: vec3<f32>, far: f32, part: f32) -> Place {
     let whole = haze_depth(start, along, far);
+    if whole <= 0.0 {
+        return Place(0.0, 0.0, 0.0);
+    }
     let mean = dot(world.haze_soft, vec4(0.25));
     let all = 1.0 - exp(-mean * whole);
     // Thin haze is the same everywhere, and has no numbers left for the formula.

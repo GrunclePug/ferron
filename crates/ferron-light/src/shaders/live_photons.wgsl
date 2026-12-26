@@ -204,17 +204,21 @@ fn light_the_air(start: vec3<f32>, along: vec3<f32>, far: f32, left: Light, bent
         // Rays find that.
         return 0.0;
     }
+    let part_with = way_of_haze(start, along, far);
+    if part_with.y <= part_with.x {
+        return 0.0;
+    }
     let to = live.eye - start;
     let middle = dot(to, along);
     let beside = max(length(to - middle * along), 0.5);
-    let low = -long_sine(middle / beside);
-    let high = long_sine((far - middle) / beside);
+    let low = long_sine((part_with.x - middle) / beside);
+    let high = long_sine((part_with.y - middle) / beside);
     const PLACES = 4u;
     let turn = roll(dice).x;
     var useful = 0.0;
     for (var i = 0u; i < PLACES; i++) {
         let part = mix(low, high, (f32(i) + turn) / f32(PLACES));
-        let at_far = clamp(middle + beside * sinh(part), 0.0, far);
+        let at_far = clamp(middle + beside * sinh(part), part_with.x, part_with.y);
         let at = start + at_far * along;
         // Metres that this place stands for.
         let long = beside * cosh(part) * (high - low) / f32(PLACES);
