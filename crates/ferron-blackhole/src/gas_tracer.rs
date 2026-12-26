@@ -7,49 +7,16 @@
 
 use std::f64::consts::{PI, TAU};
 
-use bytemuck::{Pod, Zeroable};
 use ferron_gpu::{GpuContext, GpuError};
-use glam::{DMat4, DVec4};
 
 use crate::cells::{CellGrid, Plasma};
 use crate::gas::{Blob, MAX_BLOBS, Radio, Shape};
 use crate::kerr::r_isco;
-use crate::observer::Observer;
-use crate::rays::{Kerr, Place, compass};
+use crate::rays::Kerr;
+pub use crate::settings::Eye;
+use crate::settings::Uniforms;
 use crate::synchrotron::{
     CHARGE, ELECTRON, Electrons, LIGHT, PLANCK, PROTON, bessel, faraday, planck,
-};
-
-/// `struct Settings` in `shaders/settings.wgsl`.
-#[repr(C)]
-#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
-struct Uniforms {
-    hole: [f32; 4],
-    eye: [f32; 4],
-    velocity: [f32; 4],
-    right: [f32; 4],
-    up: [f32; 4],
-    ahead: [f32; 4],
-    view: [f32; 4],
-    /// Over a gauss and for a temperature of one, how many critical frequencies the frequency at
-    /// the eye is; light of one electron in a cm³ on one unit of length; `hν / (m c²)`; and
-    /// `2 h ν³ / c²`.
-    light: [f32; 4],
-    /// How fast one electron in a cm³ and one gauss turn polarisation, and the frequency of an
-    /// electron around one gauss over that at the eye.
-    turn: [f32; 4],
-    steps: [f32; 4],
-    size: [u32; 4],
-    gas: [[f32; 4]; 6],
-    blobs: [[f32; 4]; 2 * MAX_BLOBS],
-}
-
-const _: () = {
-    assert!(size_of::<Uniforms>() == 16 * (11 + 6 + 8));
-    assert!(std::mem::offset_of!(Uniforms, light) == 112);
-    assert!(std::mem::offset_of!(Uniforms, size) == 160);
-    assert!(std::mem::offset_of!(Uniforms, gas) == 176);
-    assert!(std::mem::offset_of!(Uniforms, blobs) == 272);
 };
 
 /// Rows of the table for `θ` in cells, for the temperature of electrons, and for the frequency.
@@ -104,23 +71,6 @@ pub enum GasKind {
     Cells,
 }
 
-/// Who looks, and in which direction.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Eye {
-    /// A telescope that is very far away, at the angle `theta` to the axis and `phi` around it.
-    /// The shorter side of the picture is `width` wide, in units of the mass of the hole at its
-    /// distance.
-    Afar {
-        theta: f64,
-        phi: f64,
-        width: f64,
-        /// When the light arrives, as `t - r*`.
-        time: f64,
-    },
-    /// Somebody near the hole. The shorter side of the picture shows this angle in radians.
-    Near { observer: Observer, field: f64 },
-}
-
 /// Gas in a buffer that somebody else fills. See [`cells`](crate::cells) for what is in it.
 #[derive(Debug, Clone, Copy)]
 pub struct CellSource<'a> {
@@ -167,9 +117,6 @@ pub struct GasTracer {
     /// What the table for `θ` was made for.
     squeeze: Option<f64>,
 }
-
-/// The longest path in steps.
-const MAX_STEPS: u32 = 1200;
 
 impl GasTracer {
     /// What a device has to allow for pictures of this size, and for cells of this many bytes.
@@ -309,42 +256,8 @@ impl GasTracer {
 
     fn uniforms(&self, view: &GasView) -> Uniforms {
         let kerr = view.kerr;
-        let short = |vector: DVec4| vector.as_vec4().to_array();
-        let [width, height] = self.size.map(f64::from);
-        let least = width.min(height);
-        let mut uniforms = Uniforms::zeroed();
-        uniforms.hole = [
-            kerr.spin as f32,
-            kerr.horizon() as f32,
-            kerr.inner_horizon() as f32,
-            (1.0 / view.reach.max(20.0)) as f32,
-        ];
-        let middle = [0.5 * width, 0.5 * height].map(|at| at as f32);
-        let pixel = match view.eye {
-            Eye::Afar {
-                theta, phi, width, ..
-            } => {
-                let eye = Place::new(0.0, 1.0, theta, phi).direction;
-                let (south, east) = compass(eye);
-                uniforms.eye = short(eye.extend(0.0));
-                uniforms.right = short(east.extend(0.0));
-                uniforms.up = short((-south).extend(0.0));
-                width / least
-            }
-            Eye::Near { observer, field } => {
-                let place = &observer.place;
-                let metric: DMat4 = kerr.metric(place.radius, place.direction.z);
-                uniforms.eye = short(place.direction.extend(1.0 / place.radius));
-                uniforms.velocity = short(metric * observer.velocity);
-                uniforms.right = short(metric * observer.right);
-                uniforms.up = short(metric * observer.up);
-                uniforms.ahead = short(metric * observer.ahead);
-                2.0 * libm::tan(0.5 * field) / least
-            }
-        };
-        // Times are counted from that of the eye.
-        uniforms.view = [0.0, pixel as f32, middle[0], middle[1]];
-
+        let mut uniforms =
+            Uniforms::seen_from(kerr, &view.eye, self.size, view.reach, view.fineness);
         let Radio { frequency, .. } = view.radio;
         let length = view.radio.length();
         let turns = CHARGE / (TAU * ELECTRON * LIGHT);
@@ -362,10 +275,8 @@ impl GasTracer {
             0.0,
         ]
         .map(|part| part as f32);
-        let fineness = view.fineness.max(0.05);
-        uniforms.steps = [(0.25 / fineness) as f32, (1.0 / fineness) as f32, 1e-3, 0.0];
         let blobs = &view.blobs[..view.blobs.len().min(MAX_BLOBS)];
-        uniforms.size = [self.size[0], self.size[1], MAX_STEPS, blobs.len() as u32];
+        uniforms.size[3] = blobs.len() as u32;
         let last = r_isco(kerr.spin);
         uniforms.gas = view.gas.numbers(last);
         let now = view.eye.time();
@@ -375,16 +286,6 @@ impl GasTracer {
             rows[1] = [blob.density, blob.heat, last, now].map(|part| part as f32);
         }
         uniforms
-    }
-}
-
-impl Eye {
-    /// The time at the eye.
-    pub fn time(&self) -> f64 {
-        match self {
-            Self::Afar { time, .. } => *time,
-            Self::Near { observer, .. } => observer.place.time,
-        }
     }
 }
 

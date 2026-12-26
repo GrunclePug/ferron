@@ -425,13 +425,17 @@ impl SoftDisk {
     /// Temperature in kelvin: at the surface that which belongs to the light, and more below it
     /// (Eddington 1926).
     pub fn kelvin(&self, kerr: Kerr, place: &Place) -> f64 {
-        let inner = r_isco(kerr.spin);
-        let flux = |r: f64| page_thorne_flux(r, kerr.spin) / r;
-        // Inside of the last orbit no more heat is made. The gas keeps what it had a little outside.
-        let bright = flux(place.radius.max(1.1 * inner));
-        let warm = self.kelvin * libm::pow(bright / hottest(kerr), 0.25);
         let above = libm::erfc(place.direction.z.abs() / (self.height * std::f64::consts::SQRT_2));
-        warm * libm::pow(0.75 * (0.5 * self.depth * above + 2.0 / 3.0), 0.25)
+        self.effective(kerr, hottest(kerr), place.radius)
+            * libm::pow(0.75 * (0.5 * self.depth * above + 2.0 / 3.0), 0.25)
+    }
+
+    /// Temperature in kelvin of a black body that gives off as much light as the disk at a radius.
+    pub(crate) fn effective(&self, kerr: Kerr, hottest: f64, radius: f64) -> f64 {
+        // Inside of the last orbit no more heat is made. The gas keeps what it had a little outside.
+        let radius = radius.max(1.1 * r_isco(kerr.spin));
+        let bright = page_thorne_flux(radius, kerr.spin) / radius;
+        self.kelvin * libm::pow(bright / hottest, 0.25)
     }
 }
 
