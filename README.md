@@ -4,6 +4,12 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 
 ![Exaggerated Orrery Solar System with 5778K Sun, all 8 planets, moons, Rayleigh skies, and Saturn rings](docs/solar-system.png)
 
+![A street at night after the rain, whose neon signs shine on the wet road. All light in it is photons, at about 60 pictures a second](docs/place-street.png)
+
+![The church of an abbey in the morning, with the Sun through its coloured windows, also live](docs/place-church.png)
+
+![A kitchen in the light of three bulbs, with a laid table, copper pots and a radio, also live](docs/place-kitchen.png)
+
 ![A dam broke, and 300,000 particles of water hit a block and splash up, with sunlight on the floor below](docs/dam-break.png)
 
 ![A drop of water fell into a pool, and a jet shoots up where it went in. The waves gather sunlight in bright lines](docs/water-drop.png)
@@ -21,12 +27,6 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 ![The same pool while its water moves, on the left with one path of light for each pixel, and on the right after ray reconstruction](docs/ray-reconstruction.png)
 
 ![The shadow of the Moon on Romania on 11 August 1999 at 11:03 UT, in the solar system in 3D](docs/eclipse-1999.png)
-
-![The church of an abbey in the evening, with the Sun through its coloured windows, all made in code](docs/place-church.png)
-
-![A street at night after the rain, whose neon signs shine on the wet asphalt](docs/place-street.png)
-
-![A kitchen with a laid table in the sun, with glasses, wine and copper pots](docs/place-kitchen.png)
 
 ![Saturn in 3D with the shadow that it throws on its rings](docs/saturn-3d.png)
 
@@ -181,7 +181,7 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * **Lasers, solitons and cloaks**: Atoms that make light stronger, red light that turns blue, a mirror and slits in time, a cloak, a flat lens, and a bead that a beam holds and you drag. What a laser needs to start, how fast colours change and how hard light pushes is checked [against theory](docs/design.md#strong-and-fast-light-ferron-fields).
 * **Fluids of light**: Beams that flow like a superfluid, without drag below a critical speed, with vortices that leapfrog and braid, and an edge that sound can't leave, as at a black hole.
 * **Things that push each other, in 2D and 3D**: A barge with a load, a buggy that drives over dunes, cards that flutter through the air and a flag in the wind, all of which you can pull at. However light a thing is for what is around it, both sides move together, and [no momentum gets lost](docs/design.md#coupling-ferron-coupling) between them.
-* **Places lit by photons**: A house by day, at sunset and at night, a street after the rain, and the church of an abbey, for programs that use `ferron-light`. All of it is [made in code](docs/design.md#places-made-in-code-ferron-light) from a seed, with nothing to download: wood, marble, cloth and glass that reflect as much light as real ones, lamps with real lumens, and doors, shutters and switches that move. An RTX 4080 follows the light of a picture in 15 to 20 ms, before it is made clear, and in 57 of 72 views it is within 5% [of the exact one](docs/benchmarks.md#places-made-in-code).
+* **Places lit by photons**: A house by day, at sunset and at night, a street after the rain, and the church of an abbey, for programs that use `ferron-light`. All of it is [made in code](docs/design.md#places-made-in-code-ferron-light) from a seed, with nothing to download: wood, marble, cloth and glass that reflect as much light as real ones, lamps with real lumens, and doors, shutters and switches that move. On an RTX 4080 with DLSS, whole pictures of 1920x1080 take 11 to 17 ms, and in 115 of 124 views the light is within 5% [of the exact one](docs/benchmarks.md#places-made-in-code).
 * **Firelight**: A campfire whose flames are the only lamp. The light that they send is the heat that they lose.
 * **Fast particles and what sees them, in 2D and 3D**: Shoot muons and electrons into a tank of water or a cubic kilometre of ice with thousands of sensors, flash a crystal with gamma rays, watch a shower grow, and look into a reactor's pool. The numbers match [published tables and measurements](docs/design.md#radiation-ferron-radiation), and an RTX 4080 follows [about 500 million photons a second](docs/benchmarks.md#radiation) in the tank, one by one.
 * **X-rays and CT**: Take pictures of a hand or a shell, look into suitcases on a belt with colours by the kind of matter, and turn a scanner around things until the slices appear. All of it comes from the light of a tube and measured tables, with noise and scattered light.
