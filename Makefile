@@ -173,10 +173,10 @@ light-bench: sweep
 light-look: sweep
 	$(CARGO) run --release -p ferron-light --example look --locked -- sky target/look 256
 
-# The light for games against the exact tracer in six rooms: how right, how noisy, and how long each step takes.
+# The light for games against the exact tracer in six rooms and three places of a house: how right, how noisy, and how long each step takes.
 # Name some rooms with ROOMS.
 light-compare: sweep
-	$(CARGO) run --release -p ferron-light --example compare --locked -- target/light 64 4096 $(ROOMS)
+	$(CARGO) run --release -p ferron-light --example compare --features craft --locked -- target/light 64 4096 $(ROOMS)
 
 # How long a world with many things takes that move, with ray tracing hardware and without.
 light-crowd: sweep

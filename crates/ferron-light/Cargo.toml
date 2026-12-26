@@ -38,6 +38,7 @@ ferron-gpu = { workspace = true, features = ["ray-device"] }
 
 [[example]]
 name = "compare"
+required-features = ["craft"]
 
 [[example]]
 name = "places"
