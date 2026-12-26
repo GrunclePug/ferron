@@ -1,6 +1,6 @@
 include config.mk
 
-.PHONY: all tools dlss-sdk build run test dlss-test test-app test-fluids test-rest fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench surface-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench materials-transfer-bench materials-accuracy materials-answers light-bench light-look light-sky-report light-assets denoise-bench denoise-compare space-bench coupling-bench render golden golden-ci hole-bench quantum-bench radiation-bench
+.PHONY: all tools dlss-sdk build run test dlss-test test-app test-fluids test-rest fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench surface-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench materials-transfer-bench materials-accuracy materials-answers light-bench light-look light-compare light-crowd light-sky-report light-assets denoise-bench denoise-compare space-bench coupling-bench render golden golden-ci hole-bench quantum-bench radiation-bench
 
 all: build
 
@@ -168,6 +168,18 @@ light-bench: sweep
 # crates/ferron-light/examples/look.
 light-look: sweep
 	$(CARGO) run --release -p ferron-light --example look --locked -- sky target/look 256
+
+# The light for games against the exact tracer in six rooms: how right, how noisy, and how long each step takes.
+# Name some rooms with ROOMS.
+light-compare: sweep
+	$(CARGO) run --release -p ferron-light --example compare --locked -- target/light 64 4096 $(ROOMS)
+
+# How long a world with many things takes that move, with ray tracing hardware and without.
+light-crowd: sweep
+	$(CARGO) build --release -p ferron-light --example crowd --locked
+	for way in hardware tree; do for size in "1000 100 8" "10000 1000 64" "100000 1000 64"; do \
+		target/release/examples/crowd $$size $$way || exit 1; \
+	done; done
 
 # Worlds and models to look at. crates/ferron-light/data/worlds.txt says who made them, and their licences.
 light-assets:
