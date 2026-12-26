@@ -59,7 +59,7 @@ fn sky_on(spot: Spot, dice: ptr<function, vec4<u32>>) -> Light {
     if guide != NONE {
         teach_guide(guide, way_of(first), bright(light) * cosine / sqrt(chance), roll(dice).x);
     }
-    return light * cosine / chance * taken(look_of(spot, first), spot.rough);
+    return light * cosine / chance * taken(look_of(spot, first));
 }
 
 fn sky_from(spot: Spot, first: vec3<f32>, dice: ptr<function, vec4<u32>>) -> Light {
@@ -83,11 +83,10 @@ fn sky_from(spot: Spot, first: vec3<f32>, dice: ptr<function, vec4<u32>>) -> Lig
         } else {
             let look = look_of(met, -along);
             let lobe = choose_lobe(look, met.rough, roll(dice));
-            if !lobe.sharp {
+            if lobe.base {
                 let c = seek(where_is(met.thing, met.at, met.flat, false, 0));
                 if c != NONE && notes[c].rays > 0.0 {
-                    let share = select(1.0, 1.0 - look.chances.x, met.rough < SHARP);
-                    return left * dull(look, met.rough) / share * notes[c].sky / notes[c].rays;
+                    return left * dull(look) / look.chances.y * notes[c].sky / notes[c].rays;
                 }
             }
             left *= lobe.light;

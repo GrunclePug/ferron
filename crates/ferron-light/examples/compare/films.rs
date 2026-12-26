@@ -31,11 +31,25 @@ fn walk(last: Eye, left: u32) -> Eye {
     }
 }
 
+/// Means of squares of so many pixels, because even the exact picture has a little noise.
+const SQUARE: usize = 4;
+
 /// Root of the mean square of how far two pictures are apart, of 255.
 fn apart(a: &[u8], b: &[u8]) -> f64 {
-    let square = |(a, b): (&u8, &u8)| f64::from(u32::from(a.abs_diff(*b)).pow(2));
-    let sum: f64 = a.iter().zip(b).map(square).sum();
-    (sum / (0.75 * a.len() as f64)).sqrt()
+    let [width, height] = OUTPUT.map(|side| side as usize / SQUARE);
+    let mut sum = 0.0;
+    for place in 0..width * height {
+        let (x, y) = (place % width * SQUARE, place / width * SQUARE);
+        for band in 0..3 {
+            let mut off = 0;
+            for i in 0..SQUARE * SQUARE {
+                let at = (y + i / SQUARE) * OUTPUT[0] as usize + x + i % SQUARE;
+                off += i32::from(a[at * 4 + band]) - i32::from(b[at * 4 + band]);
+            }
+            sum += (f64::from(off) / (SQUARE * SQUARE) as f64).powf(2.0);
+        }
+    }
+    (sum / (3 * width * height) as f64).sqrt()
 }
 
 struct Shot {

@@ -186,7 +186,7 @@ fn photons(@builtin(global_invocation_id) id: vec3<u32>) {
         } else {
             // Those that go through a surface with holes or glass in it miss here, so the others bring more.
             let look = look_of(spot, -along);
-            let brings = left * taken(look, spot.rough) / (1.0 - spot.clear * (1.0 - spot.metal));
+            let brings = left * taken(look) / (1.0 - spot.clear * (1.0 - spot.metal));
             let c = seek(where_is(spot.thing, spot.at, spot.flat, false, 0));
             if c != NONE {
                 useful += land(c, brings, &dice);

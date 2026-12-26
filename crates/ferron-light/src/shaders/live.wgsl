@@ -106,7 +106,8 @@ const SLOTS = 8u;
 // Where the grid of cells begins, in cells. Walls and floors are at round numbers, and shouldn't be on
 // the border between two.
 const GRID = vec3(0.3819660, 0.2763932, 0.4270510);
-// Smoother things than this mirror their surroundings, rougher ones only shine.
+// Photons follow the shine of smoother things than this from the lamps to where it falls. For rougher
+// ones, rays from the eye find the lamps.
 const SHARP = 0.3;
 
 fn hash(p: vec4<u32>) -> vec4<u32> {
@@ -225,25 +226,16 @@ fn is_sound(c: u32) -> bool {
     return notes[c].area > 0.3 * size * size * notes[c].frames;
 }
 
-// What a surface sends to the eye of the light that its cell took in, apart from what it mirrors.
-fn dull(look: Look, rough: f32) -> Light {
-    var part = look.matte * (1.0 - look.kept);
-    if rough >= SHARP {
-        part += look.kept;
-    }
-    return part / PI;
+// What a surface sends to the eye of the light that its cell took in, without its shine.
+fn dull(look: Look) -> Light {
+    return look.matte * (1.0 - look.kept) / PI;
 }
 
 // How much light from the direction `look.eye` a surface takes in, compared with light from everywhere:
 // at a grazing angle, varnish sends most of it away. With this, `dull` of what a cell took in is the
 // same in both directions, and nothing gets lost.
-fn taken(look: Look, rough: f32) -> Light {
-    if rough < SHARP {
-        return (1.0 - look.kept) / (1.0 - look.kept_mean);
-    }
-    let one = look.matte * (1.0 - look.kept) + look.kept;
-    let mean = look.matte * (1.0 - look.kept_mean) + look.kept_mean;
-    return select(Light(1.0), one / mean, mean > vec4(1e-4));
+fn taken(look: Look) -> Light {
+    return (1.0 - look.kept) / (1.0 - look.kept_mean);
 }
 
 // A step to the side by up to half a cell, so that no edges of cells show.

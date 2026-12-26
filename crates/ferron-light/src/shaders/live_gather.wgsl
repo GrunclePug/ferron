@@ -47,14 +47,23 @@ fn weigh(chance: f32, other: f32) -> f32 {
     return select(a / (a + other * other), 1.0, other <= 0.0 || a > 1e30);
 }
 
-// What of a beam goes on to the eye. The two parts of the surface also find lamps by themselves.
-fn worth(look: Look, beam: Beam, guide: u32, alone: bool) -> Light {
+// What to count of the light of lamps: everything that a surface sends on, only its matte part, or only
+// its shine. The parts also find lamps by themselves, unless it is only the matte one.
+const WHOLE = 0u;
+const BASE = 1u;
+const SHINE = 2u;
+
+// What of a beam goes on to the eye.
+fn worth(look: Look, beam: Beam, guide: u32, part: u32) -> Light {
     if beam.chance <= 0.0 {
         return Light(0.0);
     }
     let parts = parts_of(look, beam.along);
-    if alone {
+    if part == BASE {
         return parts.matte * beam.light;
+    }
+    if part == SHINE {
+        return parts.shine * beam.light * weigh(beam.chance, parts.shine_chance);
     }
     var base = look.chances.z * parts.matte_chance;
     if dot(look.flat, beam.along) > 0.0 {
@@ -66,7 +75,7 @@ fn worth(look: Look, beam: Beam, guide: u32, alone: bool) -> Light {
 
 // Light that comes straight from lamps and the Sun. Of a few places on lamps, one gets a ray, more
 // often a bright one (Talbot and others 2005).
-fn straight_light(look: Look, at: vec3<f32>, guide: u32, alone: bool, dice: ptr<function, vec4<u32>>) -> Light {
+fn straight_light(look: Look, at: vec3<f32>, guide: u32, part: u32, dice: ptr<function, vec4<u32>>) -> Light {
     var light = Light(0.0);
     if world.shiners > 0u {
         const TRIES = 6u;
@@ -78,7 +87,7 @@ fn straight_light(look: Look, at: vec3<f32>, guide: u32, alone: bool, dice: ptr<
         for (var i = 0u; i < TRIES; i++) {
             // Places that are spread evenly over all lamps.
             let beam = from_known_lamp(guide, at, (f32(i) + turn) / f32(TRIES), dice);
-            let value = worth(look, beam, guide, alone);
+            let value = worth(look, beam, guide, part);
             let much = max(max(value.x, value.y), max(value.z, value.w));
             sum += much;
             if much > 0.0 && roll(dice).x * sum < much {
@@ -93,7 +102,7 @@ fn straight_light(look: Look, at: vec3<f32>, guide: u32, alone: bool, dice: ptr<
     }
     if world.sun_radius > 0.0 {
         let beam = from_sun(roll(dice).xy);
-        let value = worth(look, beam, guide, alone);
+        let value = worth(look, beam, guide, part);
         if any(value > vec4(0.0)) {
             light += value * lets_through(at, look.flat, beam);
         }
@@ -121,7 +130,7 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     let wide = where_is(spot.thing, spot.at, spot.flat, false, GUIDE_LARGER);
     let guide = guide_at(spot.thing, beside(spot.at, spot.flat, wide.code, roll(&dice).xy), spot.flat);
-    pixel.light += pixel.left * straight_light(look, spot.at, guide, false, &dice);
+    pixel.light += pixel.left * straight_light(look, spot.at, guide, WHOLE, &dice);
 
     var lobe = choose_lobe(look, spot.rough, roll(&dice));
     if lobe.base && guide != NONE {
@@ -142,25 +151,35 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
     var chance = lobe.chance;
     var start = off(spot.at, spot.flat * select(-1.0, 1.0, dot(along, spot.flat) > 0.0));
     var cone = pixel.cone;
-    let spread = live.spread + spread_for(select(1.0, spot.rough, lobe.sharp));
+    var spread = live.spread + spread_for(select(1.0, spot.rough, lobe.sharp));
+    // The last surface whose light from lamps was found without this ray: its guide, how far away it is,
+    // whether only that light counts, and whether photons have brought what mirrors and glass send there.
+    var known_by = guide;
     var gone = 0.0;
-    // Whether a mirror or glass changed the way, and whether lamps were asked again on it.
+    var all_found = false;
+    var all_brought = !lobe.sharp;
+    // Whether a mirror or glass changed the way since then.
     var bent = false;
-    var again = false;
+    var stepped = false;
     var hue = NONE;
-    for (var i = 0u; i < 10u; i++) {
+    for (var i = 0u; i < 12u; i++) {
         if all(left <= vec4(0.0)) {
             break;
         }
         let met = find(start, along, cone, spread);
-        // Photons have brought what lamps send through glass to matte surfaces.
-        let counts = !bent || lobe.sharp || again;
+        // How much a lamp counts whose chance to be found otherwise is `other`.
+        var counts = 1.0;
+        if bent {
+            counts = select(1.0, 0.0, all_brought);
+        } else if all_found {
+            counts = 0.0;
+        }
+        let shares = !bent && !all_found && chance > 0.0;
         if met.distance < 0.0 {
             pixel.ray += left * sky_light(along);
-            if world.sun_radius > 0.0 && counts && dot(along, world.sun_towards) > cos(world.sun_radius) {
+            if world.sun_radius > 0.0 && counts > 0.0 && dot(along, world.sun_towards) > cos(world.sun_radius) {
                 let share = sun_share();
-                let weight = select(weigh(chance, 1.0 / share), select(1.0, 0.0, again), bent || again);
-                pixel.ray += left * world.sun / share * weight;
+                pixel.ray += left * world.sun / share * select(1.0, weigh(chance, 1.0 / share), shares);
             }
             break;
         }
@@ -169,12 +188,9 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
             left *= deep(met.matter, met.distance);
         }
         gone += met.distance;
-        if any(met.glow > vec4(0.0)) && counts {
-            var weight = 1.0;
-            if !bent {
-                weight = select(weigh(chance, met_lamp_chance(guide, met, along, gone)), 0.0, again);
-            }
-            pixel.ray += left * met.glow * weight;
+        if any(met.glow > vec4(0.0)) && counts > 0.0 {
+            let other = met_lamp_chance(known_by, met, along, gone);
+            pixel.ray += left * met.glow * select(1.0, weigh(chance, other), shares);
         }
         let what = roll(&dice);
         if what.x < met.clear * (1.0 - met.metal) {
@@ -188,52 +204,55 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
             continue;
         }
         let there = look_of(met, -along);
-        var bounce = roll(&dice);
-        var keep = 1.0;
-        if met.rough < SHARP {
-            if bounce.x < there.chances.x {
-                let next = choose_lobe(there, met.rough, bounce);
-                left *= next.light;
-                along = next.along;
+        let bounce = roll(&dice);
+        if bounce.x < there.chances.x {
+            let next = choose_lobe(there, met.rough, bounce);
+            if next.sharp {
                 bent = true;
-                start = off(met.at, met.flat);
-                continue;
+            } else {
+                known_by = guide_at(met.thing, met.at, met.flat);
+                pixel.ray += left / there.chances.x * straight_light(there, met.at, known_by, SHINE, &dice);
+                chance = next.chance / there.chances.x;
+                gone = 0.0;
+                bent = false;
+                all_found = false;
+                all_brought = false;
             }
-            keep = 1.0 - there.chances.x;
-        }
-        if keep <= 0.0 {
-            break;
+            left *= next.light;
+            along = next.along;
+            start = off(met.at, met.flat);
+            spread = max(spread, live.spread + spread_for(met.rough));
+            continue;
         }
         // Light that shines through a sheet falls on its other side.
-        let base = there.chances.y + select(there.chances.x, 0.0, met.rough < SHARP);
-        let behind = what.y * (base + there.chances.z) >= base;
-        var part = dull(there, met.rough);
+        let keep = 1.0 - there.chances.x;
+        let behind = what.y * keep >= there.chances.y;
+        var part = dull(there) / there.chances.y;
         var side = met.flat;
         if behind {
-            part = there.through * (1.0 - there.kept) / PI * ((base + there.chances.z) / there.chances.z);
+            part = there.through * (1.0 - there.kept) / PI / there.chances.z;
             side = -met.flat;
-        } else if there.chances.z > 0.0 {
-            part *= (base + there.chances.z) / base;
         }
         let here = where_is(met.thing, met.at, side, false, 0);
-        let size = size_of(here.code);
-        if i == 0u && !lobe.sharp && !behind && met.distance < 1.5 * size {
+        if !stepped && !lobe.sharp && !behind && gone < 1.5 * size_of(here.code) {
             // So close, the light on a cell isn't the light on this place. Take one more step.
-            again = true;
-            let guide_there = guide_at(met.thing, met.at, met.flat);
-            pixel.ray += left / keep * straight_light(there, met.at, guide_there, true, &dice);
-            along = guided_way(guide_there, met.normal, roll(&dice));
+            stepped = true;
+            known_by = guide_at(met.thing, met.at, met.flat);
+            pixel.ray += left / there.chances.y * straight_light(there, met.at, known_by, BASE, &dice);
+            along = guided_way(known_by, met.normal, roll(&dice));
             let cosine = dot(met.normal, along);
             if cosine <= 0.0 || dot(along, met.flat) <= 0.0 {
                 break;
             }
-            left *= part / keep * taken(look_of(met, along), met.rough) * cosine
-                / guided_chance(guide_there, cosine, along);
+            left *= part * taken(look_of(met, along)) * cosine / guided_chance(known_by, cosine, along);
             start = off(met.at, met.flat);
             gone = 0.0;
+            bent = false;
+            all_found = true;
+            all_brought = false;
             continue;
         }
-        pixel.share = left * part / keep;
+        pixel.share = left * part;
         pixel.plain = touch(here, 1u);
         pixel.cell = touch(where_is(met.thing, beside(met.at, met.flat, here.code, what.zw), side, false, 0), 16u);
         break;
