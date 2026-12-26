@@ -71,21 +71,30 @@ struct Poke {
     _pad: [u32; 2],
 }
 
+/// A function in a shader, and the bindings it uses.
+pub(crate) type Step = (&'static str, &'static [u32]);
+
 /// Shader names for a kind of wave, and which buffers its functions use.
 pub(crate) struct Kind {
-    /// WGSL after `slopes.wgsl`, with the functions `push`, `pull`, `measure`, `flow` and
-    /// `brightness`.
+    /// WGSL after `slopes.wgsl`, with the functions `flow` and `brightness`.
     pub shader: &'static str,
-    /// Constants for it, and for `survey.wgsl`.
+    /// WGSL after that, with the functions in `halves`.
+    pub steps: String,
+    /// Constants for both, and for `survey.wgsl`.
     pub names: String,
-    /// Bindings that `push`, `pull` and `measure` use.
-    pub bindings: [&'static [u32]; 3],
+    /// What to run for both halves of a step.
+    pub halves: [Vec<Step>; 2],
+    /// WGSL after `steps` with a function `measure`, if that isn't there yet, and the bindings it
+    /// uses. The first gives the energy, and the second one something to count, if there is any.
+    pub measures: Vec<Step>,
     /// Values for each cell.
     pub parts: u32,
     /// Values for the poles of each cell.
     pub poles: u32,
     /// Slopes across an axis that need their own memory in open edges.
     pub slots: u32,
+    /// How many storage buffers one of its functions uses at most.
+    pub storage: u32,
 }
 
 /// What a simulation tells the grid about its settings.
@@ -99,6 +108,8 @@ pub(crate) struct Rules {
     pub sides: [[f32; 4]; 2],
     /// Three factors for the middle and the lower face of each cell in an open edge.
     pub layers: Vec<[f32; 4]>,
+    /// What materials follow in time.
+    pub changes: Vec<Signal>,
 }
 
 /// The factors for open edges, for waves that go `courant` cells in a step at most.
@@ -214,6 +225,9 @@ pub(crate) fn required_limits<D: Dim>(size: D::PerAxis<u32>, kind: &Kind) -> wgp
         max_compute_workgroups_per_dimension: base
             .max_compute_workgroups_per_dimension
             .max(longest),
+        max_storage_buffers_per_shader_stage: base
+            .max_storage_buffers_per_shader_stage
+            .max(kind.storage),
         ..base
     }
 }
@@ -300,8 +314,12 @@ pub(crate) struct Lattice {
     steps: u64,
     buffers: Buffers,
     survey: [Stage; 2],
-    halves: [Stage; 2],
+    halves: [Vec<Stage>; 2],
     totals: [Stage; 2],
+    /// The same for what else there is to count.
+    counts: Option<[Stage; 2]>,
+    /// What materials follow in time.
+    changes: Vec<Signal>,
     poke: Stage,
     sources: Sources,
     listen: Stage,
@@ -336,6 +354,8 @@ struct Buffers {
     poles: wgpu::Buffer,
     rows: wgpu::Buffer,
     total: wgpu::Buffer,
+    counted: wgpu::Buffer,
+    moments: wgpu::Buffer,
     clock: wgpu::Buffer,
     ears: wgpu::Buffer,
     heard: wgpu::Buffer,
@@ -347,19 +367,21 @@ struct Buffers {
 impl Buffers {
     /// The ones with these binding numbers.
     fn pick(&self, bindings: &[u32]) -> Vec<(u32, &wgpu::Buffer)> {
-        let all = [
-            &self.uniform,
-            &self.waves,
-            &self.cells,
-            &self.marks,
-            &self.memory,
-            &self.layers,
-            &self.materials,
-            &self.poles,
-            &self.rows,
-            &self.total,
-        ];
-        bindings.iter().map(|&i| (i, all[i as usize])).collect()
+        let find = |i| match i {
+            0 => &self.uniform,
+            1 => &self.waves,
+            2 => &self.cells,
+            3 => &self.marks,
+            4 => &self.memory,
+            5 => &self.layers,
+            6 => &self.materials,
+            7 => &self.poles,
+            8 => &self.rows,
+            14 => &self.clock,
+            21 => &self.moments,
+            _ => unreachable!("no kind of wave uses binding {i}"),
+        };
+        bindings.iter().map(|&i| (i, find(i))).collect()
     }
 }
 
@@ -434,6 +456,18 @@ impl Lattice {
             poles: gpu.storage_buffer("poles", (count * kind.poles).max(1)),
             rows: gpu.storage_buffer("rows", rows * 4),
             total: gpu.storage_buffer("total", 4),
+            counted: gpu.storage_buffer("counted", 4),
+            moments: if rules.changes.is_empty() {
+                gpu.storage_buffer("moments", 4)
+            } else {
+                // One more than the steps, for what is measured after the last one.
+                let most = 4 * (BEATS + 1) * rules.changes.len() as u32;
+                let moments = gpu.storage_buffer("moments", most);
+                let first = moments_from(&rules.changes, 0, 1, time_step);
+                gpu.queue
+                    .write_buffer(&moments, 0, bytemuck::cast_slice(&first));
+                moments
+            },
             clock: gpu.storage_buffer("clock", 2),
             ears: gpu.storage_buffer("ears", 1),
             heard: gpu.storage_buffer("heard", 1),
@@ -449,29 +483,50 @@ impl Lattice {
         );
         let base = [&names, include_str!("shaders/lattice.wgsl")].concat();
         let survey = [&base, include_str!("shaders/survey.wgsl")].concat();
-        let source = [&base, include_str!("shaders/slopes.wgsl"), kind.shader].concat();
-        let totals = [&source, include_str!("shaders/totals.wgsl")].concat();
+        let shared = [&base, include_str!("shaders/slopes.wgsl"), kind.shader].concat();
+        let source = [&shared[..], &kind.steps].concat();
         let poke = [&base, include_str!("shaders/poke.wgsl")].concat();
         let all = [size[0].div_ceil(64), size[1], size[2]];
         let stage = |source: &str, entry, bindings: &[u32], groups| {
             Stage::new(gpu, source, entry, &buffers.pick(bindings), groups)
         };
-        let [push, pull, measure] = kind.bindings;
-        let add_rows = [measure, &[8]].concat();
+        let halves = [0, 1].map(|half: usize| {
+            let steps = kind.halves[half].iter();
+            steps
+                .map(|(entry, bindings)| stage(&source, entry, bindings, all))
+                .collect()
+        });
+        let add_up = |(measure, bindings): &Step, total: &wgpu::Buffer| {
+            let source = [&source[..], measure, include_str!("shaders/totals.wgsl")].concat();
+            let bindings = [bindings, &[8][..]].concat();
+            let rows = [rows.div_ceil(64), 1, 1];
+            let each = buffers.pick(&[0, 8]);
+            [
+                stage(&source, "add_rows", &bindings, rows),
+                Stage::new(
+                    gpu,
+                    &source,
+                    "add_all",
+                    &[&each[..], &[(9, total)]].concat(),
+                    [1; 3],
+                ),
+            ]
+        };
+        let totals = add_up(&kind.measures[0], &buffers.total);
+        let counts = kind
+            .measures
+            .get(1)
+            .map(|measure| add_up(measure, &buffers.counted));
         let sources = include_str!("shaders/sources.wgsl").to_owned();
         Ok(Self {
             survey: [
                 stage(&survey, "touch", &[0, 1, 2, 3], all),
                 stage(&survey, "look", &[0, 3], all),
             ],
-            halves: [
-                stage(&source, "push", push, all),
-                stage(&source, "pull", pull, all),
-            ],
-            totals: [
-                stage(&totals, "add_rows", &add_rows, [rows.div_ceil(64), 1, 1]),
-                stage(&totals, "add_all", &[0, 8, 9], [1; 3]),
-            ],
+            halves,
+            totals,
+            counts,
+            changes: rules.changes,
             poke: Stage::new(
                 gpu,
                 &poke,
@@ -500,7 +555,7 @@ impl Lattice {
             blend: None,
             shaders: Shaders {
                 sources,
-                gauge: [&source, include_str!("shaders/gauge.wgsl")].concat(),
+                gauge: [&shared, include_str!("shaders/gauge.wgsl")].concat(),
             },
             size,
             parts: kind.parts,
@@ -717,6 +772,9 @@ impl Lattice {
             gpu.record_write(encoder, &self.buffers.uniform, &[self.uniform]);
             gpu.record_write(encoder, &self.buffers.layers, &rules.layers);
             gpu.record_write(encoder, &self.buffers.materials, &rules.materials);
+            self.changes.clone_from(&rules.changes);
+            // For what is measured before the next step.
+            self.encode_moments(gpu, encoder, 0);
         }
         if let Some(cells) = &news.cells {
             gpu.record_write(encoder, &self.buffers.cells, cells);
@@ -743,11 +801,13 @@ impl Lattice {
                 }
             }
             gpu.record_write(encoder, &self.sources.beats, &beats);
-            encoder.clear_buffer(&self.buffers.clock, 0, Some(4));
+            self.encode_moments(gpu, encoder, some);
             let mut pass = compute_pass(encoder, "waves");
             for _ in 0..some {
                 for half in 0..2 {
-                    self.halves[half].encode(&mut pass);
+                    self.halves[half]
+                        .iter()
+                        .for_each(|stage| stage.encode(&mut pass));
                     if let Some(source) = &self.sources.stages[half] {
                         source.encode(&mut pass);
                     }
@@ -765,6 +825,15 @@ impl Lattice {
         }
     }
 
+    /// Record starting the short clock again, and what materials follow in the next `steps`.
+    fn encode_moments(&self, gpu: &GpuContext, encoder: &mut wgpu::CommandEncoder, steps: u32) {
+        encoder.clear_buffer(&self.buffers.clock, 0, Some(4));
+        if !self.changes.is_empty() {
+            let moments = moments_from(&self.changes, self.steps, steps + 1, self.time_step);
+            gpu.record_write(encoder, &self.buffers.moments, &moments);
+        }
+    }
+
     /// Record adding up what the grid holds, into [`Lattice::total`].
     pub(crate) fn encode_totals(&self, encoder: &mut wgpu::CommandEncoder) {
         let mut pass = compute_pass(encoder, "totals");
@@ -773,6 +842,45 @@ impl Lattice {
 
     pub(crate) fn total(&self) -> &wgpu::Buffer {
         &self.buffers.total
+    }
+
+    /// Record counting what else there is, into [`Lattice::counted`].
+    pub(crate) fn encode_counts(&self, encoder: &mut wgpu::CommandEncoder) {
+        if let Some(counts) = &self.counts {
+            let mut pass = compute_pass(encoder, "counts");
+            counts.iter().for_each(|stage| stage.encode(&mut pass));
+        }
+    }
+
+    pub(crate) fn counted(&self) -> &wgpu::Buffer {
+        &self.buffers.counted
+    }
+
+    /// Count, and wait for the result.
+    pub(crate) fn read_counts(&self, gpu: &GpuContext) -> Result<[f32; 4], FieldError> {
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        self.encode_counts(&mut encoder);
+        gpu.queue.submit(Some(encoder.finish()));
+        let counted: Vec<f32> = read_buffer(gpu, self.counted(), 4)?;
+        Ok(std::array::from_fn(|i| counted[i]))
+    }
+
+    pub(crate) fn poles(&self) -> &wgpu::Buffer {
+        &self.buffers.poles
+    }
+
+    /// Record replacing what matter remembers, from the values with the number `first` on.
+    pub(crate) fn encode_poles(
+        &self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        first: u32,
+        values: &[f32],
+    ) {
+        let staging = filled(gpu, "new poles", bytemuck::cast_slice(values));
+        let start = u64::from(self.first(first)) * 4;
+        let size = values.len() as u64 * 4;
+        encoder.copy_buffer_to_buffer(&staging, 0, &self.buffers.poles, start, size);
     }
 
     /// Add up, and wait for the result.
@@ -808,6 +916,21 @@ fn with_rules(uniform: Uniform, rules: &Rules) -> Uniform {
         solid: rules.solid,
         ..uniform
     }
+}
+
+/// `moments` in `rich.wgsl`: for each of these steps and each signal, its turns and the time since it
+/// began, before the step and after it.
+fn moments_from(signals: &[Signal], first: u64, steps: u32, time_step: f64) -> Vec<[f32; 4]> {
+    let beat = |signal: &Signal, step: u64| signal.beat(step as f64 * time_step).map(|x| x as f32);
+    (first..first + u64::from(steps))
+        .flat_map(|step| {
+            signals.iter().map(move |signal| {
+                let [turns, since] = beat(signal, step);
+                let [next, later] = beat(signal, step + 1);
+                [turns, since, next, later]
+            })
+        })
+        .collect()
 }
 
 /// `Signal` in `sources.wgsl`.
