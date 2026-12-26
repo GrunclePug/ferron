@@ -118,16 +118,14 @@ fn straight_light(look: Look, at: vec3<f32>, own: u32, alone: bool, dice: ptr<fu
             }
         }
         if bright_best > 0.0 {
-            let from_here = off(at, look.flat * select(-1.0, 1.0, dot(best.along, look.flat) > 0.0));
-            light += worth_best * (sum / (f32(TRIES) * bright_best)) * lets_through(from_here, best);
+            light += worth_best * (sum / (f32(TRIES) * bright_best)) * lets_through(at, look.flat, best);
         }
     }
     if world.sun_radius > 0.0 {
         let beam = from_sun(roll(dice).xy);
         let value = worth(look, beam, alone);
         if any(value > vec4(0.0)) {
-            let from_here = off(at, look.flat * select(-1.0, 1.0, dot(beam.along, look.flat) > 0.0));
-            light += value * lets_through(from_here, beam);
+            light += value * lets_through(at, look.flat, beam);
         }
     }
     return light;
@@ -241,7 +239,8 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
             let own_there = seek(here);
             pixel.light += left / keep * straight_light(there, met.at, own_there, true, &dice);
             along = around(met.normal, roll(&dice).xy);
-            left *= part * PI / keep * select(0.0, 1.0, dot(along, met.flat) > 0.0);
+            left *= part * PI / keep * taken(look_of(met, along), met.rough)
+                * select(0.0, 1.0, dot(along, met.flat) > 0.0);
             start = off(met.at, met.flat);
             gone = 0.0;
             continue;

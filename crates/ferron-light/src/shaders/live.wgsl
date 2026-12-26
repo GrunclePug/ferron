@@ -226,13 +226,25 @@ fn is_sound(c: u32) -> bool {
     return notes[c].area > 0.3 * size * size * notes[c].frames;
 }
 
-// What a surface sends to the eye of the light on its cell, apart from what it mirrors.
+// What a surface sends to the eye of the light that its cell took in, apart from what it mirrors.
 fn dull(look: Look, rough: f32) -> Light {
     var part = look.matte * (1.0 - look.kept);
     if rough >= SHARP {
         part += look.kept;
     }
     return part / PI;
+}
+
+// How much light from the direction `look.eye` a surface takes in, compared with light from everywhere:
+// at a grazing angle, varnish sends most of it away. With this, `dull` of what a cell took in is the
+// same in both directions, and nothing gets lost.
+fn taken(look: Look, rough: f32) -> Light {
+    if rough < SHARP {
+        return (1.0 - look.kept) / (1.0 - look.kept_mean);
+    }
+    let one = look.matte * (1.0 - look.kept) + look.kept;
+    let mean = look.matte * (1.0 - look.kept_mean) + look.kept_mean;
+    return select(Light(1.0), one / mean, mean > vec4(1e-4));
 }
 
 // A step to the side by up to half a cell, so that no edges of cells show.

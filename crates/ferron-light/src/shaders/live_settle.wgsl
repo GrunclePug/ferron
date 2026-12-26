@@ -50,7 +50,7 @@ fn measure(note: Note, dice: vec2<f32>, found: ptr<function, Spot>) -> f32 {
 fn sky_on(spot: Spot, dice: ptr<function, vec4<u32>>) -> Light {
     var along = around(spot.flat, roll(dice).xy);
     var start = off(spot.at, spot.flat);
-    var left = Light(PI);
+    var left = PI * taken(look_of(spot, along), spot.rough);
     var hue = NONE;
     for (var i = 0u; i < 6u; i++) {
         let met = find(start, along, 0.0, 0.05);

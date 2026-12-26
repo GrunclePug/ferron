@@ -202,11 +202,21 @@ fn sky_direction(place: vec2<f32>) -> vec3<f32> {
     return vec3(s.x * flat * cos(turn), up, s.y * flat * sin(turn));
 }
 
-// What comes through from a lamp: nothing behind solid things and glass that bends light, and a part
+// What comes through from a lamp to a place on a surface: nothing behind solid things and glass that bends light, and a part
 // behind clear sheets.
-fn lets_through(start: vec3<f32>, beam: Beam) -> Light {
-    let most = beam.distance * 0.9999;
-    if anything_met_of(SOLID | CLEAR, start, beam.along, 0.0, most) {
+fn lets_through(at: vec3<f32>, flat: vec3<f32>, beam: Beam) -> Light {
+    let start = off(at, flat * select(-1.0, 1.0, dot(beam.along, flat) > 0.0));
+    var along = beam.along;
+    var most = FAR;
+    if beam.distance < FAR {
+        // From a little off the surface, it is less far. Rays of the same length would end inside of
+        // a lamp that is close.
+        let to = at + beam.along * beam.distance - start;
+        most = length(to);
+        along = to / most;
+        most *= 0.9999;
+    }
+    if anything_met_of(SOLID | CLEAR, start, along, 0.0, most) {
         return Light(0.0);
     }
     var left = Light(1.0);
@@ -215,18 +225,18 @@ fn lets_through(start: vec3<f32>, beam: Beam) -> Light {
     }
     var from_here = 0.0;
     for (var i = 0u; i < 16u; i++) {
-        let met = first_met_of(SHEET, start, beam.along, from_here, most);
+        let met = first_met_of(SHEET, start, along, from_here, most);
         if met.distance < 0.0 {
             return left;
         }
-        let spot = look_at(met, beam.along, 0.0);
+        let spot = look_at(met, along, 0.0);
         if spot.solid > 0.0 {
             let matter = matters[spot.matter];
             // Frosted glass sends light somewhere else.
             if spot.clear * (1.0 - spot.metal) < 1.0 || matter.thin == 0u || spot.rough >= MIRROR {
                 return Light(0.0);
             }
-            left *= sheet_lets(spot, beam.along);
+            left *= sheet_lets(spot, along);
         }
         from_here = met.distance * 1.000001 + 1e-6;
     }

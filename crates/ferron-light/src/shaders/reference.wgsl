@@ -84,12 +84,8 @@ fn follow(start_at: vec3<f32>, towards: vec3<f32>, dice: ptr<function, vec4<u32>
                 if all(value.light <= vec4(0.0)) || all(beam.light <= vec4(0.0)) {
                     continue;
                 }
-                var from_here = outside;
-                if dot(beam.along, spot.flat) < 0.0 {
-                    from_here = off(spot.at, -spot.flat);
-                }
                 light += left * value.light * beam.light * weight(beam.chance, value.chance)
-                    * lets_through(from_here, beam);
+                    * lets_through(spot.at, spot.flat, beam);
             }
             let way = scatter(look, roll(dice));
             left *= way.light;

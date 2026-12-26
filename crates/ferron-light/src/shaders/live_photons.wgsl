@@ -184,9 +184,12 @@ fn photons(@builtin(global_invocation_id) id: vec3<u32>) {
             }
             along = way.along;
         } else {
+            // Those that go through a surface with holes or glass in it miss here, so the others bring more.
+            let look = look_of(spot, -along);
+            let brings = left * taken(look, spot.rough) / (1.0 - spot.clear * (1.0 - spot.metal));
             let c = seek(where_is(spot.thing, spot.at, spot.flat, false, 0));
             if c != NONE {
-                let worth = land(c, left, &dice);
+                let worth = land(c, brings, &dice);
                 useful += worth;
                 if worth > 0.0 && !bent && !dull_before && photon.thing != NONE {
                     remember(c, photon.thing, bright(left));
@@ -195,10 +198,9 @@ fn photons(@builtin(global_invocation_id) id: vec3<u32>) {
             if bent && !dull_before && live.caustics != 0u {
                 let f = seek(where_is(spot.thing, spot.at, spot.flat, true, 0));
                 if f != NONE {
-                    useful += land(f, left, &dice);
+                    useful += land(f, brings, &dice);
                 }
             }
-            let look = look_of(spot, -along);
             let lobe = choose_lobe(look, spot.rough, roll(&dice));
             // Normals from pictures and between corners treat light on its way from a lamp otherwise
             // than light on its way to the eye (Veach 1997).

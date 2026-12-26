@@ -159,6 +159,49 @@ fn a_lamp_lights_a_floor_as_the_formula_says() {
 
 /// In a closed box whose walls all shine and reflect, every ray is as bright as the sum of a series.
 #[test]
+fn a_small_lamp_lights_what_is_close_to_it() {
+    // Around a ball, light gets weaker with the square of the distance from its middle.
+    let radius = 0.05;
+    for far in [0.1, 0.4, 2.0] {
+        let mut world = World::new();
+        // Far from the origin of the world, where numbers are less exact.
+        let floor = Affine3A::from_translation(Vec3::new(3.0, 2.7, -5.0));
+        world
+            .add(
+                Mesh::block(Vec3::new(0.2, 0.02, 0.2), 1.0),
+                Matter::matte(Bands([0.5; 4])),
+                floor * Affine3A::from_translation(Vec3::new(0.0, -0.01, 0.0)),
+            )
+            .expect("a block is fine");
+        let mesh = Mesh::ball(radius, 96);
+        let area = mesh.area();
+        world
+            .add(
+                mesh,
+                Matter::lamp(Bands::ALL, 800.0, area),
+                floor * Affine3A::from_translation(Vec3::new(0.0, far, 0.0)),
+            )
+            .expect("a ball is fine");
+        let eye = Eye {
+            fov: 0.002 / far,
+            ..Eye::towards(
+                Vec3::new(3.0 + far, 2.7 + 0.2 * far, -5.0),
+                Vec3::new(3.0, 2.7, -5.0),
+            )
+        };
+        let seen = look(&mut world, [16, 16], eye, 256);
+        let right = 800.0 / (4.0 * PI * far * far) * 0.5 / PI;
+        println!("{far} m: {:?} for {right}", seen.mean);
+        for band in seen.mean.0 {
+            assert!(
+                (band / right - 1.0).abs() < 0.02,
+                "{far} m: {band} for {right}"
+            );
+        }
+    }
+}
+
+#[test]
 fn light_adds_up_in_a_closed_box() {
     let mut world = World::new();
     let walls = Matter {

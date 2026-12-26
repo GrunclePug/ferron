@@ -172,6 +172,10 @@ fn main() -> Result<(), Failed> {
                 }
             }
         }
+        std::fs::write(
+            folder.join(format!("{name}-live.f32")),
+            bytemuck::cast_slice::<[f32; 3], u8>(&sum),
+        )?;
         write(&folder.join(format!("{name}-live.png")), &sum, room.white)?;
         // Red where the live light is too strong, blue where it is too weak: full at 20%.
         let off: Film = sum

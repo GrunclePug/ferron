@@ -142,7 +142,7 @@ fn parts_of(look: Look, along: vec3<f32>) -> Parts {
     if dot(look.flat, along) <= 0.0 {
         // The other side of a sheet.
         let c = max(-cosine, 0.0);
-        parts.matte = look.through * (1.0 - look.kept) * c / PI;
+        parts.matte = look.through * (1.0 - look.kept) * (1.0 - kept_from(look, c)) / (1.0 - look.kept_mean) * c / PI;
         parts.matte_chance = c / PI;
         return parts;
     }
