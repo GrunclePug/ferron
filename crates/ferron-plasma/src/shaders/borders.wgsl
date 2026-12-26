@@ -59,11 +59,21 @@ fn border(@builtin(global_invocation_id) id: vec3u) {
         origin.z = (at.z + CELLS.z / 2) % CELLS.z;
     }
     let source = index_of(origin);
+    // Below the ground the field goes on as it changes above it: this many times the change between
+    // the last two cells.
+    var last = at;
+    last[AXIS] = select(0, count - 1, upper);
+    var before = last;
+    before[AXIS] += select(1, -1, upper);
+    let far = abs(at[AXIS] - last[AXIS]);
     let to = 3u * (SLOT * COUNT + own);
     for (var k = 0u; k < 3u; k += 1u) {
         if k != AXIS {
-            let sign = select(i32(signs[k]), 1, kind == EDGE_ROOTED);
-            faces[to + k] = sign * face(origin, k);
+            var along = i32(signs[k]) * face(origin, k);
+            if kind == EDGE_ROOTED {
+                along = face(last, k) + far * (face(last, k) - face(before, k));
+            }
+            faces[to + k] = along;
         }
     }
     // The face at the upper edge belongs to the grid.
@@ -85,8 +95,9 @@ fn border(@builtin(global_invocation_id) id: vec3u) {
     q.speed *= signs;
     q.field *= signs;
     if kind == EDGE_ROOTED {
-        // The field goes on, and at the edge the gas moves with the ground.
-        q.field = near.field;
+        // At the edge the gas moves with the ground.
+        let field = gas_in(index_of(last)).field;
+        q.field = field + f32(far) * (field - gas_in(index_of(before)).field);
         q.speed = 2.0 * drive_in(at) - near.speed;
         q.speed[AXIS] = -near.speed[AXIS];
         if FALLS {

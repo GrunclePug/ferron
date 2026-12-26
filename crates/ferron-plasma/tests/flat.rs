@@ -260,6 +260,34 @@ fn waves_from_the_ground() {
     assert!(libm::fabs(low.speed[2] - 0.01) < 1e-4 && libm::fabs(low.field[2] + 0.01) < 1e-4);
 }
 
+/// Arches of field above the ground, whose tension and pressure are in balance, hold thin gas where
+/// it is.
+#[test]
+fn arches_stay() {
+    let gpu = gpu();
+    let still = |_: [f64; 3]| State {
+        density: 1.0,
+        pressure: 0.01,
+        ..State::default()
+    };
+    let arches = |[x, y, _]: [f64; 3]| [0.0, 0.0, libm::cos(TAU * x) * libm::exp(-TAU * y) / TAU];
+    let moved = [32, 64].map(|n| {
+        let settings = Settings::slow([n, n, 1], 1.0 / f64::from(n));
+        let settings = settings.between([WRAP, [Edge::Rooted, Edge::Open], WRAP]);
+        let begin = Start::new(&still).potential(&arches);
+        let mut plasma = start(&gpu, settings, &begin);
+        until(&gpu, &mut plasma, 2.0);
+        let gas = gas(&gpu, &plasma);
+        let motion = gas.iter().map(|q| {
+            let [x, y, _] = q.speed;
+            q.density * (x * x + y * y)
+        });
+        libm::sqrt(motion.sum::<f64>() / gas.len() as f64)
+    });
+    println!("moves by {moved:.5?} of the speed of Alfvén at the ground");
+    assert!(moved[1] < 0.004 && moved[1] < 0.5 * moved[0]);
+}
+
 /// The vortices of Orszag and Tang (1979): nothing gets lost, both halves stay the same, and a finer
 /// grid comes closer to a very fine one.
 #[test]

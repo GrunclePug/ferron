@@ -340,15 +340,21 @@ impl<R: Real> Plain<R> {
         if mirrored == from[axis] && !matches!(kind, Border::Edge(Edge::Wrap)) {
             across[axis] += 1;
         }
+        // Below the ground the field goes on as it changes above it: this many times the change
+        // between the last two cells.
+        let far = R::of(f64::from((at[axis] - end).abs()));
+        let [last, before] = [end, if upper == 0 { 1 } else { end - 1 }].map(|place| {
+            let mut near = at;
+            near[axis] = place;
+            plan.index(near)
+        });
         let mut faces = self.faces[slot][own];
         if !held {
-            let copied = self.faces[slot][source];
+            let [copied, last, before] = [source, last, before].map(|cell| self.faces[slot][cell]);
             for (k, face) in faces.iter_mut().enumerate() {
                 if k != axis {
-                    let rooted = kind == Border::Edge(Edge::Rooted);
-                    *face = if rooted {
-                        // The field goes on as it is.
-                        copied[k]
+                    *face = if kind == Border::Edge(Edge::Rooted) {
+                        last[k] + far * (last[k] - before[k])
                     } else {
                         signs[k] * copied[k]
                     };
@@ -381,8 +387,11 @@ impl<R: Real> Plain<R> {
         }
         match kind {
             Border::Edge(Edge::Rooted) => {
-                // The field goes on, and at the edge the gas moves with the ground.
-                q.field = near.field;
+                // At the edge the gas moves with the ground.
+                let [last, before] = [last, before].map(|cell| self.prims[cell].field);
+                for k in 0..3 {
+                    q.field[k] = last[k] + far * (last[k] - before[k]);
+                }
                 let drive = self.drive_at(axis, at);
                 for k in 0..3 {
                     q.speed[k] = if k == axis {
