@@ -1178,6 +1178,17 @@ What [varnish, velvet, brushed metal and thin films](design.md#surfaces-ferron-l
 
 In `surfaces`, the live picture has 0.9998 of the light of the exact one after 64 pictures. Half of its pixels are off by less than 1.3%, 90% by less than 4.0%, and 99% by less than 11.5% (`compare <folder> 64 1024 surfaces`).
 
+**Light under a surface** (`Matter::under`). In the room `soft`, a tenth of the picture is marble, skin and wax. In the other rows, a block of one of them fills all of it, which is the most that it can cost. The numbers are the milliseconds for the paths of light (`gather`), of which each pixel has one:
+
+| Picture | Matte | Formula and rays through the surface nearby | **Eight steps and a leap** | The exact walk |
+| --- | ---: | ---: | ---: | ---: |
+| `soft` | 2.08 | 2.26 | **2.67** | 2.68 |
+| Marble | 1.28 | 2.03 | **2.52** | 13.36 |
+| Skin | 1.38 | 2.08 | **2.56** | 2.81 |
+| Milk | 1.43 | 2.26 | **2.54** | 31.07 |
+
+After 64 pictures, the live picture of `soft` has 1.0003 of the exact light. Half of its pixels are off by less than 0.5%, 90% by less than 10.3%, and 99% by less than 36.6%. With the exact walk in its place, these numbers are the same but for 0.1% (`compare <folder> 64 1500 soft`).
+
 **Compiling.** When a world gets its first thing of a new kind, the graphics driver has to translate the programs again. Once it has them in its cache, the first picture is there after 0.5 s. Without the cache, it took 71 s on a desktop that was busy with other work. These surfaces are 11% of what there is to translate, as counted in instructions of the processor.
 
 ## Worlds from files

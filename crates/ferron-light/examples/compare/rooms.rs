@@ -1,7 +1,9 @@
 //! Places to try light in.
 
 use ferron_light::glam::{Affine3A, Quat, Vec2, Vec3};
-use ferron_light::{Bands, Eye, Film, Matter, Mesh, Metal, Sky, Sun, ThingId, World, daylight};
+use ferron_light::{
+    Bands, Eye, Film, Matter, Mesh, Metal, Sky, Soft, Sun, ThingId, World, daylight,
+};
 
 pub struct Room {
     pub world: World,
@@ -10,8 +12,8 @@ pub struct Room {
     pub white: f32,
 }
 
-pub const NAMES: [&str; 7] = [
-    "evening", "morning", "glass", "hall", "corner", "surfaces", "small",
+pub const NAMES: [&str; 8] = [
+    "evening", "morning", "glass", "hall", "corner", "surfaces", "soft", "small",
 ];
 
 pub fn room(name: &str) -> Option<Room> {
@@ -22,6 +24,7 @@ pub fn room(name: &str) -> Option<Room> {
         "hall" => hall(),
         "corner" => corner(),
         "surfaces" => surfaces(),
+        "soft" => soft(),
         "small" => {
             let (world, _, eye) = small();
             Room {
@@ -333,6 +336,85 @@ fn corner() -> Room {
         world,
         eye: Eye::towards(Vec3::new(-2.0, 1.5, 2.8), Vec3::new(1.0, 1.2, -0.5)),
         white: 60.0,
+    }
+}
+
+/// Things on a table under whose surface light goes: marble and the same without that, a piece of skin 4 mm thick with
+/// a lamp behind it, and a ball of wax. A narrow beam falls on both blocks.
+fn soft() -> Room {
+    let mut world = World::new();
+    block(
+        &mut world,
+        [0.6, 0.02, 0.4],
+        [0.0, -0.01, 0.0],
+        paint(70, 66, 62),
+    );
+    block(
+        &mut world,
+        [0.6, 0.3, 0.02],
+        [0.0, 0.15, -0.2],
+        paint(60, 66, 76),
+    );
+    let marble = Matter::soft(Soft::Marble, 0.4);
+    let hard = Matter {
+        under: Bands::NONE,
+        ..marble
+    };
+    for (x, matter) in [(-0.075, marble), (-0.025, hard)] {
+        block(&mut world, [0.03, 0.03, 0.03], [x, 0.0151, 0.0], matter);
+        let beam = Matter::beaming(Bands::of_heat(3000.0), 4.0, 1e-6, 4000.0);
+        put(
+            &mut world,
+            Mesh::floor(Vec2::splat(0.001), 1.0),
+            beam,
+            Affine3A::from_rotation_translation(
+                Quat::from_rotation_x(std::f32::consts::PI * 1.25),
+                Vec3::new(x, 0.13, 0.1301),
+            ),
+        );
+    }
+    block(
+        &mut world,
+        [0.03, 0.04, 0.004],
+        [0.03, 0.0201, 0.0],
+        Matter::soft(Soft::Skin, 0.5),
+    );
+    put(
+        &mut world,
+        Mesh::ball(0.004, 24),
+        Matter::lamp(
+            Bands::of_heat(2700.0),
+            12.0,
+            4.0 * std::f32::consts::PI * 0.004 * 0.004,
+        ),
+        at(0.03, 0.02, -0.025),
+    );
+    let wax = Matter {
+        under: Bands([0.0012, 0.0015, 0.0025, 0.003]),
+        ..Matter::glossy(Bands::of_srgb([236, 214, 170]), 0.35)
+    };
+    put(
+        &mut world,
+        Mesh::ball(0.016, 96),
+        wax,
+        at(0.078, 0.0161, 0.0),
+    );
+    put(
+        &mut world,
+        Mesh::floor(Vec2::splat(0.05), 1.0),
+        Matter::lamp(Bands::of_heat(5000.0), 60.0, 0.0025),
+        Affine3A::from_rotation_translation(
+            Quat::from_rotation_x(std::f32::consts::PI),
+            Vec3::new(0.12, 0.2, 0.02),
+        ),
+    );
+    Room {
+        world,
+        eye: Eye {
+            fov: 0.45,
+            ..Eye::towards(Vec3::new(0.0, 0.09, 0.3), Vec3::new(0.0, 0.015, 0.0))
+        },
+        white: 1500.0,
     }
 }
 

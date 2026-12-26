@@ -32,6 +32,11 @@ pub struct Matter {
     /// How rough a matte surface is, from 0 for paper to 1 for clay or the Moon. It is brighter at its
     /// edges then.
     pub grain: f32,
+    /// How far light goes under the surface before it meets something, in metres: 0 for a matte surface, and a few
+    /// tenths of a millimetre to a few millimetres for skin, wax, marble and milk ([`Matter::soft`]). It comes out
+    /// again nearby, with the same colour as from a matte surface. The thing has to be closed, as large as in reality,
+    /// and not [`Matter::thin`].
+    pub under: Bands,
     /// Part of the light that goes through instead of being matte: 1 for glass and water.
     pub clear: f32,
     /// How well glass keeps colours together (the Abbe number): 64 for window glass, 55 for water, 25
@@ -112,6 +117,7 @@ impl Default for Matter {
             edge: Bands::ALL,
             bend: 1.5,
             grain: 0.0,
+            under: Bands::NONE,
             clear: 0.0,
             abbe: 0.0,
             deep: Bands::NONE,
@@ -161,6 +167,15 @@ impl Matter {
             rough,
             metal: 1.0,
             ..Self::default()
+        }
+    }
+
+    /// Something into which light goes a bit, with a shine on it.
+    pub fn soft(soft: Soft, rough: f32) -> Self {
+        let (colour, under) = soft.numbers();
+        Self {
+            under,
+            ..Self::glossy(colour, rough)
         }
     }
 
@@ -289,6 +304,41 @@ impl Metal {
     }
 }
 
+/// Things under whose surface light goes a bit, as it was measured (Jensen and others 2001).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Soft {
+    /// Light skin, the same everywhere. Real skin has layers, and blood in some places.
+    Skin,
+    /// White marble.
+    Marble,
+    /// Whole milk.
+    Milk,
+}
+
+impl Soft {
+    /// Every kind.
+    pub const ALL: [Self; 3] = [Self::Skin, Self::Marble, Self::Milk];
+
+    /// The colour of a flat surface, and how far light goes in metres.
+    fn numbers(self) -> (Bands, Bands) {
+        let millimetres = |bands: [f32; 4]| Bands(bands.map(|v| v / 1000.0));
+        match self {
+            Self::Skin => (
+                Bands::of_colour([0.44, 0.22, 0.13]),
+                millimetres([0.734, 0.80, 1.14, 1.20]),
+            ),
+            Self::Marble => (
+                Bands::of_colour([0.83, 0.79, 0.75]),
+                millimetres([0.342, 0.354, 0.421, 0.435]),
+            ),
+            Self::Milk => (
+                Bands::of_colour([0.91, 0.88, 0.76]),
+                millimetres([0.272, 0.284, 0.353, 0.368]),
+            ),
+        }
+    }
+}
+
 /// Kinds of surfaces that few worlds have. Shaders for a world without them are made without them, too, because even
 /// the way around them takes time.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -297,6 +347,7 @@ pub(crate) struct Special {
     velvet: bool,
     brushed: bool,
     varnish: bool,
+    under: bool,
 }
 
 impl Special {
@@ -307,6 +358,7 @@ impl Special {
             velvet: self.velvet || matter.fuzz != Bands::NONE,
             brushed: self.brushed || matter.brushed > 0.0,
             varnish: self.varnish || matter.varnish > 0.0,
+            under: self.under || matter.under != Bands::NONE,
         }
     }
 
@@ -317,6 +369,7 @@ impl Special {
             ("HAS_VELVET", self.velvet),
             ("HAS_BRUSHED", self.brushed),
             ("HAS_VARNISH", self.varnish),
+            ("HAS_UNDER", self.under),
         ]
         .map(|(name, there)| format!("const {name} = {there};\n"))
         .concat()
@@ -390,7 +443,7 @@ impl MatterRow {
             },
             glow: matter.glow,
             fuzz: Bands(matter.fuzz.0.map(part)),
-            under: Bands::NONE,
+            under: Bands(matter.under.0.map(|v| v.max(0.0))),
             rough: matter.rough.clamp(0.0, 1.0),
             metal: matter.metal.clamp(0.0, 1.0),
             bend: matter.bend.max(1.0),

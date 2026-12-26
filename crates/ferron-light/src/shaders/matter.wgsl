@@ -18,6 +18,7 @@ struct Look {
     normal: vec3<f32>,
     flat: vec3<f32>,        // the normal of the triangle, below which no light goes out
     up: vec3<f32>,          // the normal without bumps
+    is_door: bool,          // whether light only goes in or out here, on its way under the surface (`under.wgsl`)
     eye: vec3<f32>,         // where the path came from
     facing: f32,            // cosine between the normal and that
     matte: Light,           // what the base reflects
@@ -396,7 +397,7 @@ fn shines_of(look: Look, along: vec3<f32>) -> Shines {
     const VARNISHED = 6u;
     var shines: Shines;
     let has_shine = look.chances.x > 0.0 && !look.mirror;
-    let has_coat = HAS_VARNISH && look.coat.much > 0.0;
+    let has_coat = HAS_VARNISH && look.chances.w > 0.0;
     let is_tilted = look.tilt.is_on;
     var once = along;
     var shares = vec3(1.0, 0.0, 0.0);
@@ -601,6 +602,9 @@ fn dull_of(look: Look, along: vec3<f32>) -> Dull {
     }
     let c = abs(select(min(cosine, 0.0), cosine, is_above));
     let even = select(c, max(dot(look.coat.normal, along), 0.0), is_above);
+    if HAS_UNDER && look.is_door {
+        return Dull(lets_from(look, c, even) / look.lets_mean * select(0.0, c / PI, is_above), c / PI);
+    }
     var light = look.through / PI;
     if is_above {
         light = matte(look, along, c);

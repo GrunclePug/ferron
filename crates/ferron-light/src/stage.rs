@@ -506,6 +506,7 @@ impl Stage {
             + include_str!("shaders/velvet.wgsl")
             + include_str!("shaders/world.wgsl")
             + include_str!("shaders/matter.wgsl")
+            + include_str!("shaders/under.wgsl")
             + include_str!("shaders/lamps.wgsl")
             + include_str!("shaders/sky.wgsl")
     }

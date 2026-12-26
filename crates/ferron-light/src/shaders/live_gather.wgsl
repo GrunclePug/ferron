@@ -120,8 +120,8 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
     var dice = vec4(id.xy, live.frame, (live.seed << 16u) + 1000u);
-    let spot = look_at(Met(0.0, pixel.thing, pixel.part, pixel.across), pixel.along, pixel.cone);
-    let look = look_of(spot, -pixel.along);
+    var spot = look_at(Met(0.0, pixel.thing, pixel.part, pixel.across), pixel.along, pixel.cone);
+    var look = look_of(spot, -pixel.along);
     let face = face_of(spot.front);
     if live.caustics != 0u && (look.chances.y > 0.0 || is_hazy(look) || is_coat_hazy(look)) {
         let here = where_is(spot.thing, spot.at, spot.flat, FINE | face, 0);
@@ -132,10 +132,39 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
             spot.flat, FINE | WIDE | face, 0), 16u);
     }
     let wide = where_is(spot.thing, spot.at, spot.flat, face, GUIDE_LARGER);
-    let guide = guide_at(spot.thing, beside(spot.at, spot.flat, wide.code, roll(&dice).xy), spot.flat, spot.front);
+    var guide = guide_at(spot.thing, beside(spot.at, spot.flat, wide.code, roll(&dice).xy), spot.flat, spot.front);
+    let is_deep = goes_under(spot, pixel.cone);
+    var first_left = pixel.left;
+    if is_deep {
+        look = without_base(look);
+    }
     pixel.light += pixel.left * straight_light(look, spot.at, guide, WHOLE, &dice);
 
-    var lobe = choose_lobe(look, roll(&dice));
+    var chosen = roll(&dice);
+    var is_door = false;
+    if is_deep {
+        // Light of the base comes from another place nearby.
+        let door = walk_under(spot, 8u, &dice);
+        let left = pixel.left * door.light * look.lets * (1.0 - spot.metal);
+        if any(left > vec4(0.0)) {
+            let out = door_of(door.spot);
+            let wide_there = where_is(door.spot.thing, door.spot.at, door.spot.flat, face, GUIDE_LARGER);
+            let guide_there = guide_at(door.spot.thing, beside(door.spot.at, door.spot.flat, wide_there.code,
+                roll(&dice).xy), door.spot.flat, door.spot.front);
+            pixel.light += left * straight_light(out, door.spot.at, guide_there, BASE, &dice);
+            if chosen.x >= 1.0 - look.chances.z {
+                is_door = true;
+                first_left = left / look.chances.z;
+                look = out;
+                spot = door.spot;
+                guide = guide_there;
+                chosen = vec4(0.5, roll(&dice).yzw);
+            }
+        } else if chosen.x >= 1.0 - look.chances.z {
+            first_left = Light(0.0);
+        }
+    }
+    var lobe = choose_lobe(look, chosen);
     if lobe.base && guide != NONE {
         lobe.along = guided_way(guide, spot.normal, roll(&dice));
         let cosine = dot(spot.normal, lobe.along);
@@ -145,11 +174,11 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
         if dot(lobe.along, spot.flat) > 0.0 && cosine > 0.0 {
             lobe.light = dull_of(look, lobe.along).light / lobe.chance;
             pixel.lesson = guide * WAYS + way_of(lobe.along);
-            let first = pixel.left * lobe.light * sqrt(chance);
+            let first = first_left * lobe.light * sqrt(chance);
             pixel.worth = select(Light(0.0), cosine / first, first > vec4(1e-6));
         }
     }
-    var left = pixel.left * lobe.light;
+    var left = first_left * lobe.light;
     var along = lobe.along;
     var chance = lobe.chance;
     var start = off(spot.at, spot.flat * select(-1.0, 1.0, dot(along, spot.flat) > 0.0));
@@ -159,7 +188,7 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
     // whether only that light counts, and whether photons have brought what mirrors and glass send there.
     var known_by = guide;
     var gone = 0.0;
-    var all_found = false;
+    var all_found = is_door;
     var all_brought = lobe.base || lobe.shines && lobe.hazy;
     // Whether a mirror or glass changed the way since then.
     var bent = false;

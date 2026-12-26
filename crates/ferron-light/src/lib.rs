@@ -29,7 +29,7 @@ pub use ferron_gpu::Way;
 pub use file::{FileError, Model, Motion, NodeId, Placed, Pose, Reading};
 pub use glam;
 pub use live::{Effort, Live, News};
-pub use matter::{Film, Matter, Metal, Pictures};
+pub use matter::{Film, Matter, Metal, Pictures, Soft};
 pub use mesh::Mesh;
 pub use picture::Picture;
 pub use reference::Reference;

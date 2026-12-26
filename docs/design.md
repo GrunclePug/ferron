@@ -1423,6 +1423,11 @@ So the picture and smooth mirrors don't use it. What they do costs 0.04 ms to 0.
 
 **Layers without a loss.** A layer lets a part of the light in and a part of it out again. For the matte base, the product of both over their mean is exact. For the shine, light leaves close to where a mirror would send it, so the mean has to be one between that of all directions and that of the mirror. Our rule for it is a fit: 1.8% off on average over a white surface, and 6% at worst.
 
+**Light under a surface** (`Matter::under`). In skin, wax, marble and milk, light goes in, is thrown about, and comes out somewhere else. `under` says for each band how far it goes on average before something throws it another way. `Matter::soft` has the numbers of skin, marble and milk from measurements [474]. Only the matte base does this. Light goes through the layers above it on the way in and again on the way out.
+
+* **Exact.** The tracer follows light from one grain to the next until it comes out, as a random walk [475]. `Matter::colour` stays the colour of a flat surface: a formula turns it into how much light each grain takes [471]. The chance to go one way is the same as to come back.
+* **Live.** A long walk is too much for a picture in real time: milk that fills it takes 49 steps for its brightest band. So after eight steps, the light leaps out. We draw a line in a random direction through the place where it is, up to the surface on both sides, and light comes out at one of the two ends. In a thick flat thing, the ends of such lines lie exactly where diffusion brings light. In a flat layer of any thickness, as much light as by diffusion comes out on each side. We have not found this described elsewhere; a way from 2025 also follows the first steps, but then uses a formula [478]. A usual way is a formula for how much light comes out at which distance [476], found with rays through the surface nearby [477]. We built that first. It costs a bit less, but only knows flat and thick things: just 0.37 of the light came through a sheet of skin.
+
 **How good it is.** White surfaces have to give back all light, and light has to go both ways alike. `matter::tests` asks for this on lavapipe, with light from everywhere and an eye 6°, 24° and 64° over the surface:
 
 | White surface | Light that comes back | The way there against the way back, on average |
@@ -1442,7 +1447,17 @@ That rough metal isn't quite alike both ways comes from Turquin's rule, which on
 
 **Films against the whole spectrum.** The test sums up the same waves at every nanometre. For soap, oil on water and a coat on glass, from 100 to 1,900 nm thick and at all angles, the four bands are off by 0.0015 or less on average, as a part of all light. The worst place is soap of 700 nm at a grazing angle, with 0.053.
 
-**What it can't do.** Metals under a film count as if they bent light without taking any, which shifts the colours of films on metal a bit. Films don't get thicker by themselves where a liquid runs down. Varnish has no colour of its own, and no bumps. It isn't there on clear matter. Fibres have no direction, so one can't stroke velvet, and hair is something else.
+**Light under a surface, exact and live.** `tests/under.rs` checks that a flat block has the colour of its material (off by 0.003 at most), that a white ball can't be seen before a white sky (within 0.3%), and that the live picture of a thin sheet has as much light as the exact one (within 0.8%). The room `soft` of `examples/compare` has a beam on marble, skin with a lamp behind it, and a ball of wax:
+
+| Place | Live light against exact light | With the formula [476] instead |
+| --- | ---: | ---: |
+| The whole picture | 1.000 | 0.989 |
+| Where the beam meets marble | 0.998 | 1.000 |
+| Marble next to the beam, with 1/100 of the light and less | 0.92 | 0.72 |
+| Skin, 4 mm thick, with the lamp behind | 1.01 | 0.37 |
+| Wax, a ball of 32 mm | 1.06 | 0.83 |
+
+**What it can't do.** Metals under a film count as if they bent light without taking any, which shifts the colours of films on metal a bit. Films don't get thicker by themselves where a liquid runs down. Varnish has no colour of its own, and no bumps. It isn't there on clear matter. Fibres have no direction, so one can't stroke velvet, and hair is something else. Light under a surface is right for closed things in their true size, made of one material all through. Real skin has layers with blood in one of them. In a thin sheet (`Matter::thin`) there is no such light. Photons, and the live picture where it looks at a thing by way of others, take it as matte, so the light that a glass gathers on marble stays sharp. glTF files can't ask for it yet.
 
 **What a kind of surface costs.** The shader only has the parts that the world needs. When the first thing with velvet, varnish, a film or brushed metal comes into a world, its programs are compiled anew, and that stops the picture for half a second, or for much longer when the driver sees them for the first time. So a game puts one such thing into the world from the start. See [the numbers](benchmarks.md#surfaces).
 
@@ -2014,3 +2029,8 @@ Stages 1 to 10 and 14 are done, light in slow motion from stage 11, and black ho
 471. Academy Software Foundation 2024, [OpenPBR surface specification](https://academysoftwarefoundation.github.io/OpenPBR/).
 472. Zeltner, Burley and Chiang 2022, [Practical multiple-scattering sheen using linearly transformed cosines](https://tizianzeltner.com/projects/Zeltner2022Practical/), SIGGRAPH Talks. The formulas are from their [code](https://github.com/tizian/ltc-sheen) and from [MaterialX](https://github.com/AcademySoftwareFoundation/MaterialX), both under the Apache License 2.0.
 473. Estevez and Kulla 2017, [Production friendly microfacet sheen BRDF](https://blog.selfshadow.com/publications/s2017-shading-course/imageworks/s2017_pbs_imageworks_sheen.pdf), SIGGRAPH course on physically based shading.
+474. Jensen, Marschner, Levoy and Hanrahan 2001, [A practical model for subsurface light transport](https://graphics.stanford.edu/papers/bssrdf/), SIGGRAPH.
+475. Chiang, Kutz and Burley 2016, [Practical and controllable subsurface scattering for production path tracing](https://doi.org/10.1145/2897839.2927433), SIGGRAPH Talks.
+476. Christensen and Burley 2015, [Approximate reflectance profiles for efficient subsurface scattering](https://graphics.pixar.com/library/ApproxBSSRDF/), Pixar Technical Memo 15-04.
+477. King, Kulla, Conty and Fajardo 2013, [BSSRDF importance sampling](https://doi.org/10.1145/2504459.2504520), SIGGRAPH Talks.
+478. Zhang and d'Eon 2025, [Real-time subsurface scattering via hybrid ReSTIR path tracing and diffusion](https://www.advances.realtimerendering.com/s2025/content/sss-siggraph-2025-advances-published.pdf), SIGGRAPH course on advances in real-time rendering in games.
