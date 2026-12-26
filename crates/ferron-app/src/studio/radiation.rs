@@ -1,17 +1,21 @@
 //! Fast particles, the light they make, X-rays, and what detects them.
 
 mod chamber;
+mod crystal;
 mod events;
+mod plot;
 mod reactor;
 mod scenes;
+mod shower;
 
 use std::fmt::Write as _;
 
 use anyhow::Result;
 use egui::{Color32, FontId, Painter, RichText};
 use ferron_core::glam::DVec2;
+use ferron_gpu::GpuContext;
 use ferron_radiation::Kind;
-use ferron_view::flights::SensorColours;
+use ferron_view::flights::{Disc, SensorColours};
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
@@ -61,6 +65,8 @@ struct Choices {
     power: f64,
     pulse: f64,
     exposure: f32,
+    /// What a shower goes through.
+    block: shower::Block,
 }
 
 /// Names and values.
@@ -340,6 +346,17 @@ fn many(value: f64) -> String {
 /// How much slower than in reality, if a scene shows `speed` ns in a second.
 fn slowed(speed: f64) -> String {
     format!("slowed down {} times", many(1e9 / speed))
+}
+
+fn small(v: [f64; 3]) -> [f32; 3] {
+    v.map(|v| v as f32)
+}
+
+/// Sensors on the graphics card.
+fn stored(gpu: &GpuContext, encoder: &mut wgpu::CommandEncoder, discs: &[Disc]) -> wgpu::Buffer {
+    let buffer = gpu.storage_buffer("discs", size_of_val(discs) as u32 / 4);
+    gpu.record_write(encoder, &buffer, discs);
+    buffer
 }
 
 #[cfg(test)]

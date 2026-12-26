@@ -632,6 +632,8 @@ pub struct Light {
     rounds: Option<[wgpu::Buffer; 2]>,
     source: String,
     started: Vec<Source>,
+    /// Which of the matters light can enter.
+    clear: Vec<bool>,
     photons: u32,
     next: u32,
 }
@@ -834,6 +836,11 @@ impl Light {
             rounds,
             source,
             started: vec![],
+            clear: scenery
+                .matters
+                .iter()
+                .map(|matter| matter.optics.is_some())
+                .collect(),
             photons: 0,
             next: 0,
             settings,
@@ -901,6 +908,12 @@ impl Light {
         encoder: &mut wgpu::CommandEncoder,
         sources: &[Source],
     ) -> Result<(), RadiationError> {
+        let clear = |medium: u32| self.clear.get(medium as usize) == Some(&true);
+        if !sources.iter().all(|source| clear(source.medium)) {
+            return Err(RadiationError::Settings(
+                "light starts in something that it can't enter",
+            ));
+        }
         let mut photons = 0_u32;
         self.started.clear();
         for source in sources.iter().filter(|source| source.count > 0) {

@@ -522,4 +522,10 @@ fn wrong_sceneries_are_refused() {
         })
         .is_err()
     );
+
+    // Light can't start in matter that isn't there.
+    let mut light = Light::new(&gpu, Way::Tree, &good, settings).expect("the scenery is fine");
+    let start = |medium| Source::lamp(medium, [0.0; 3], 0.0, 500.0, 10);
+    assert!(light.follow(&gpu, &[start(0), start(2)]).is_err());
+    assert!(light.follow(&gpu, &[start(0)]).is_ok());
 }

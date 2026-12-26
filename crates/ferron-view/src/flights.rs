@@ -11,7 +11,7 @@ use crate::camera::{Camera, Picture};
 use crate::spectrum::{cie_1931_xyz, xyz_to_rec709_soft};
 
 /// Light adds up here before it is turned into the colours of a screen.
-const LIGHT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+pub const LIGHT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 /// Wavelengths with a colour \[nm\]: the first, and the step to the next.
 const WAVES: [f64; 2] = [250.0, 4.0];
@@ -258,15 +258,37 @@ impl FlightRenderer {
         exposure: f32,
         parts: &[Part<'_>],
     ) {
-        let Picture {
-            view,
-            width,
-            height,
-        } = target;
+        let light = self.light(gpu, [target.width, target.height]);
+        let nothing = wgpu::LoadOp::Clear(wgpu::Color::BLACK);
+        self.add(gpu, encoder, (target, exposure), parts, &light, nothing);
+    }
+
+    /// Record a picture on top of the light that something else has drawn to
+    /// [`light`](Self::light) since the last one. All of that has to be there.
+    pub fn encode_over(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        target: Picture<'_>,
+        exposure: f32,
+        parts: &[Part<'_>],
+    ) {
+        let light = self.light(gpu, [target.width, target.height]);
+        self.add(
+            gpu,
+            encoder,
+            (target, exposure),
+            parts,
+            &light,
+            wgpu::LoadOp::Load,
+        );
+    }
+
+    /// Where the light is before it becomes a picture, as [`LIGHT`].
+    pub fn light(&mut self, gpu: &GpuContext, [width, height]: [u32; 2]) -> wgpu::TextureView {
         self.light
             .take_if(|light| (light.width(), light.height()) != (width, height));
-        let light = self
-            .light
+        self.light
             .get_or_insert_with(|| {
                 gpu.device.create_texture(&wgpu::TextureDescriptor {
                     label: Some("light of flights"),
@@ -284,15 +306,31 @@ impl FlightRenderer {
                     view_formats: &[],
                 })
             })
-            .create_view(&wgpu::TextureViewDescriptor::default());
+            .create_view(&wgpu::TextureViewDescriptor::default())
+    }
+
+    fn add(
+        &self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        (target, exposure): (Picture<'_>, f32),
+        parts: &[Part<'_>],
+        light: &wgpu::TextureView,
+        load: wgpu::LoadOp<wgpu::Color>,
+    ) {
+        let Picture {
+            view,
+            width,
+            height,
+        } = target;
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("flights"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &light,
+                view: light,
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    load,
                     store: wgpu::StoreOp::Store,
                 },
             })],
@@ -310,7 +348,7 @@ impl FlightRenderer {
             self.draw(gpu, &mut pass, part, size, whole[1]);
         }
         drop(pass);
-        let light = self.present.create_bind_group(gpu, &light);
+        let light = self.present.create_bind_group(gpu, light);
         self.present
             .encode(gpu, encoder, &light, view, exposure, None);
     }

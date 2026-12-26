@@ -6,8 +6,10 @@ use ferron_view::camera::Camera;
 use ferron_view::flights::SensorColours;
 
 use super::chamber::Chamber;
+use super::crystal::Crystal;
 use super::events::{Events, Place};
 use super::reactor::Reactor;
+use super::shower::{Block, Shower};
 use super::{Choices, Show};
 use crate::studio::simulation::Scene;
 use crate::studio::view::View;
@@ -28,9 +30,11 @@ const fn scene(
     }
 }
 
-pub static SCENES: [Scene; 5] = [
+pub static SCENES: [Scene; 7] = [
     scene("tank", "Water Tank", "A Tank for Neutrinos", "3D PHOTONS"),
     scene("ice", "Deep Ice", "A Cubic Kilometre of Ice", "3D PHOTONS"),
+    scene("crystal", "Crystal", "A Crystal That Flashes", "3D PHOTONS"),
+    scene("shower", "Shower", "A Shower in Crystals", "3D PARTICLES"),
     scene("pool", "Reactor Pool", "The Glow of a Reactor", "3D LIGHT"),
     scene(
         "chamber-2d",
@@ -93,14 +97,16 @@ const PLAIN: Choices = Choices {
     power: 250e3,
     pulse: 0.0,
     exposure: 1.0,
+    block: Block::LeadTungstate,
 };
 
 const SHOOT: &str =
     "Drag Orbit · Scroll Zoom · Click Shoot There · N Another One · Space Pause · H Hide UI";
+const LOOK: &str = "Drag Orbit · Scroll Zoom · N Another One · Space Pause · H Hide UI";
 const DRAW: &str =
     "Drag Shoot · Right Drag Move · Scroll Zoom · N Another One · Space Pause · H Hide UI";
 
-pub static PRESETS: [Preset; 5] = [
+pub static PRESETS: [Preset; 7] = [
     Preset {
         camera: from_far(58.0, 0.9, 0.32),
         zoom: [6.0, 200.0],
@@ -131,6 +137,48 @@ pub static PRESETS: [Preset; 5] = [
         },
         show: || Box::new(Events::new(Place::Ice)),
         hint: SHOOT,
+    },
+    Preset {
+        camera: Camera::Orbit {
+            target: Vec3::new(-0.015, 0.0, 0.0),
+            distance: 0.24,
+            azimuth: 5.6,
+            elevation: 0.3,
+            fov: 0.75,
+        },
+        zoom: [0.05, 1.0],
+        flat: false,
+        random: true,
+        choices: Choices {
+            particle: Kind::Photon,
+            energy: 0.661_66,
+            speed: 30.0,
+            colours: SensorColours::Count,
+            ..PLAIN
+        },
+        show: || Box::new(Crystal::new()),
+        hint: LOOK,
+    },
+    Preset {
+        camera: Camera::Orbit {
+            target: Vec3::new(0.15, 0.0, 0.0),
+            distance: 0.42,
+            azimuth: 0.62,
+            elevation: 0.3,
+            fov: 0.75,
+        },
+        zoom: [0.05, 2.0],
+        flat: false,
+        random: true,
+        choices: Choices {
+            particle: Kind::Electron,
+            energy: 2e4,
+            start: [-0.05, 0.0, 0.0],
+            speed: 0.25,
+            ..PLAIN
+        },
+        show: || Box::new(Shower::new()),
+        hint: "Drag Orbit · Scroll Zoom · Click Aim · N Another One · Space Pause · H Hide UI",
     },
     Preset {
         camera: Camera::Orbit {

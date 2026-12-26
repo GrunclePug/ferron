@@ -690,6 +690,8 @@ enum GravityCommand {
 enum RadiationScene {
     Tank,
     Ice,
+    Crystal,
+    Shower,
     Pool,
     #[value(name = "chamber-2d")]
     Chamber2d,
@@ -702,6 +704,8 @@ impl RadiationScene {
         match self {
             Self::Tank => "tank",
             Self::Ice => "ice",
+            Self::Crystal => "crystal",
+            Self::Shower => "shower",
             Self::Pool => "pool",
             Self::Chamber2d => "chamber-2d",
             Self::Tank2d => "tank-2d",

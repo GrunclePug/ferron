@@ -17,7 +17,7 @@ use ferron_view::flights::{
     Disc, FlightRenderer, FlightStyle, Part, SensorColours, Sensors, Track, Ways,
 };
 
-use super::{Choices, Facts, Show, colour, energy, many, name, slowed};
+use super::{Choices, Facts, Show, colour, energy, many, name, slowed, small, stored};
 use crate::studio::simulation::{Canvas, Target};
 use crate::studio::view::{Hand, View};
 use crate::studio::widgets::{checkbox, chip, exact_slider, section_label, short};
@@ -261,10 +261,6 @@ fn outlines(tank: &Tank) -> Vec<Track> {
     lines
 }
 
-fn small(v: [f64; 3]) -> [f32; 3] {
-    v.map(|v| v as f32)
-}
-
 /// Collects the light, and lines for the picture.
 struct Seen<'a> {
     sparks: Sparks<'a>,
@@ -495,12 +491,6 @@ impl Stage {
             unrolled: None,
         })
     }
-}
-
-fn stored(gpu: &GpuContext, encoder: &mut wgpu::CommandEncoder, discs: &[Disc]) -> wgpu::Buffer {
-    let buffer = gpu.storage_buffer("discs", size_of_val(discs) as u32 / 4);
-    gpu.record_write(encoder, &buffer, discs);
-    buffer
 }
 
 /// Events in a detector.
