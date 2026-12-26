@@ -664,6 +664,13 @@ impl Stage for Bench {
         Ok(())
     }
 
+    /// What the user built stays.
+    fn reseed(&mut self, seed: u32) -> bool {
+        self.rng = Rng::new(seed.into(), 14);
+        self.changed();
+        true
+    }
+
     fn touch(&mut self, touch: Touch, tool: Tool, _now: &Choices) {
         if touch.last {
             self.dragging = false;
@@ -860,8 +867,9 @@ impl Stage for Bench {
             let exact = sum(&|s| chances.runs(s).collect()) / f64::from(chances.settings);
             facts.push(Fact::known(
                 format!("{name} clicks"),
-                format!("{counted:.4}"),
-                format!("{exact:.4}"),
+                // Without a sign for a zero.
+                format!("{:.4}", counted + 0.0),
+                format!("{:.4}", exact + 0.0),
             ));
         }
         facts

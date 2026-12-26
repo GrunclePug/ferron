@@ -177,6 +177,11 @@ trait Stage {
 
     fn touch(&mut self, touch: Touch, tool: Tool, now: &Choices);
 
+    /// Go on with other random numbers, if that is better than a new start.
+    fn reseed(&mut self, _seed: u32) -> bool {
+        false
+    }
+
     fn encode(
         &mut self,
         gpu: &GpuContext,
@@ -294,6 +299,15 @@ impl Quantum {
         self.clock.owed = 0.0;
         self.touches.clear();
         self.touched = 0;
+    }
+
+    /// The same again with other random numbers.
+    fn luck(&mut self) {
+        self.now.seed = self.now.seed.wrapping_add(1);
+        let seed = self.now.seed;
+        if !self.stage.as_mut().is_some_and(|stage| stage.reseed(seed)) {
+            self.restart();
+        }
     }
 
     /// Set the scene up, and let time pass that should have passed when it opens.
@@ -501,8 +515,7 @@ impl Simulation for Quantum {
             } => self.down[0] = pressed && canvas.cursor.is_some(),
             Input::Key(KeyCode::Space | KeyCode::KeyP) => self.clock.paused = !self.clock.paused,
             Input::Key(KeyCode::KeyN) => {
-                self.now.seed = self.now.seed.wrapping_add(1);
-                self.restart();
+                self.luck();
             }
             Input::Key(KeyCode::KeyC) => self.restart(),
             _ => self.view.input(input, canvas),
@@ -593,8 +606,7 @@ impl Simulation for Quantum {
             }
             restart |= ui.button("Start over").clicked();
             if preset.random && ui.button("New luck").clicked() {
-                self.now.seed = self.now.seed.wrapping_add(1);
-                restart = true;
+                self.luck();
             }
         });
         if !preset.picks.is_empty() {

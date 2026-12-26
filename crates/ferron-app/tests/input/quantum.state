@@ -1,0 +1,152 @@
+frames: 20
+size: 640x400
+mode: YOUR OWN TABLE [your-table]
+show_ui: true
+show_inspector: true
+quantum: Choices { seed: 3, cells: 0, knobs: [100.0, 0.0, 0.0, 0.0, 0.0], pick: 0, on: false, speed: 1.0, bright: 1.0, tool: 0 }
+time: 0.31666666666666665
+part: [2, 5] 0 Laser { mean: 1.0, angle: 45.0 }
+part: [6, 5] 2 PolarisingSplitter
+part: [16, 5] 0 Detector { efficiency: 0.9, dark: 0.0 }
+part: [9, 9] 0 Detector { efficiency: 0.9, dark: 0.0 }
+pulses: 16
+clicks: 0 nothing 9
+clicks: 0 A 7
+strokes: 8
+camera: Orbit { target: Vec3(2.6, 0.0, 0.48), distance: 24.18, azimuth: 0.0, elevation: 1.02, fov: 0.6 }
+paused: false
+egui: shapes=117 textures_set=8
+frames: 40
+size: 640x400
+mode: YOUR OWN TABLE [your-table]
+show_ui: true
+show_inspector: true
+quantum: Choices { seed: 3, cells: 0, knobs: [100.0, 0.0, 0.0, 0.0, 0.0], pick: 0, on: false, speed: 1.0, bright: 1.0, tool: 1 }
+time: 0.65
+part: [2, 5] 0 Laser { mean: 1.0, angle: 45.0 }
+part: [6, 5] 3 PolarisingSplitter
+part: [16, 5] 0 Detector { efficiency: 0.9, dark: 0.0 }
+part: [9, 9] 0 Detector { efficiency: 0.9, dark: 0.0 }
+pulses: 20
+clicks: 0 nothing 9
+clicks: 0 A 11
+strokes: 10
+camera: Orbit { target: Vec3(2.6, 0.0, 0.48), distance: 24.18, azimuth: 0.0, elevation: 1.02, fov: 0.6 }
+paused: false
+egui: shapes=91 textures_set=11
+frames: 56
+size: 640x400
+mode: YOUR OWN TABLE [your-table]
+show_ui: true
+show_inspector: true
+quantum: Choices { seed: 3, cells: 0, knobs: [100.0, 0.0, 0.0, 0.0, 0.0], pick: 0, on: false, speed: 1.0, bright: 1.0, tool: 2 }
+time: 0.9166666666666666
+part: [2, 5] 0 Laser { mean: 1.0, angle: 45.0 }
+part: [6, 5] 3 PolarisingSplitter
+part: [16, 5] 0 Detector { efficiency: 0.9, dark: 0.0 }
+pulses: 18
+clicks: 0 nothing 10
+clicks: 0 A 8
+strokes: 12
+camera: Orbit { target: Vec3(2.6, 0.0, 0.48), distance: 24.18, azimuth: 0.0, elevation: 1.02, fov: 0.6 }
+paused: false
+egui: shapes=89 textures_set=16
+frames: 72
+size: 640x400
+mode: YOUR OWN TABLE [your-table]
+show_ui: true
+show_inspector: true
+quantum: Choices { seed: 3, cells: 0, knobs: [100.0, 0.0, 0.0, 0.0, 0.0], pick: 0, on: false, speed: 1.0, bright: 1.0, tool: 3 }
+time: 1.1833333333333333
+part: [2, 5] 0 Laser { mean: 1.0, angle: 45.0 }
+part: [6, 5] 3 PolarisingSplitter
+part: [16, 5] 0 Detector { efficiency: 0.9, dark: 0.0 }
+part: [5, 9] 2 Mirror
+pulses: 18
+clicks: 0 nothing 13
+clicks: 0 A 5
+strokes: 14
+camera: Orbit { target: Vec3(2.6, 0.0, 0.48), distance: 24.18, azimuth: 0.0, elevation: 1.02, fov: 0.6 }
+paused: false
+egui: shapes=107 textures_set=18
+frames: 80
+size: 640x400
+mode: YOUR OWN TABLE [your-table]
+show_ui: true
+show_inspector: true
+quantum: Choices { seed: 4, cells: 0, knobs: [100.0, 0.0, 0.0, 0.0, 0.0], pick: 0, on: false, speed: 1.0, bright: 1.0, tool: 3 }
+time: 1.3166666666666667
+part: [2, 5] 0 Laser { mean: 1.0, angle: 45.0 }
+part: [6, 5] 3 PolarisingSplitter
+part: [16, 5] 0 Detector { efficiency: 0.9, dark: 0.0 }
+part: [5, 9] 2 Mirror
+pulses: 13
+clicks: 0 nothing 9
+clicks: 0 A 4
+strokes: 14
+camera: Orbit { target: Vec3(2.6, 0.0, 0.48), distance: 24.18, azimuth: 0.0, elevation: 1.02, fov: 0.6 }
+paused: false
+egui: shapes=107 textures_set=18
+frames: 84
+size: 640x400
+mode: YOUR OWN TABLE [your-table]
+show_ui: true
+show_inspector: true
+quantum: Choices { seed: 4, cells: 0, knobs: [100.0, 0.0, 0.0, 0.0, 0.0], pick: 0, on: false, speed: 1.0, bright: 1.0, tool: 3 }
+time: 0.05
+part: [2, 5] 0 Laser { mean: 1.0, angle: 45.0 }
+part: [9, 5] 2 PolarisingSplitter
+part: [16, 5] 0 Detector { efficiency: 0.9, dark: 0.0 }
+part: [9, 9] 0 Detector { efficiency: 0.9, dark: 0.0 }
+pulses: 6
+clicks: 0 nothing 2
+clicks: 0 A 1
+clicks: 0 B 2
+clicks: 0 AB 1
+strokes: 0
+camera: Orbit { target: Vec3(2.6, 0.0, 0.48), distance: 24.18, azimuth: 0.0, elevation: 1.02, fov: 0.6 }
+paused: false
+egui: shapes=98 textures_set=18
+frames: 100
+size: 640x400
+mode: BELL'S TEST [bell]
+show_ui: true
+show_inspector: true
+quantum: Choices { seed: 1, cells: 0, knobs: [300.0, 0.0, 0.0, 0.0, 0.0], pick: 0, on: false, speed: 1.0, bright: 1.0, tool: 0 }
+time: 0.16666666666666666
+part: [12, 4] 8 Crystal { pair: Same(0.0), apart: 4, gain: 0.0 }
+part: [7, 4] 0 HalfWave { angle: 0.0 }
+part: [17, 4] 0 HalfWave { angle: 11.25 }
+part: [4, 4] 6 PolarisingSplitter
+part: [20, 4] 2 PolarisingSplitter
+part: [1, 4] 0 Detector { efficiency: 0.9, dark: 0.0 }
+part: [4, 7] 0 Detector { efficiency: 0.9, dark: 0.0 }
+part: [23, 4] 0 Detector { efficiency: 0.9, dark: 0.0 }
+part: [20, 7] 0 Detector { efficiency: 0.9, dark: 0.0 }
+pulses: 51
+clicks: 0 C 1
+clicks: 0 AC 2
+clicks: 0 BC 2
+clicks: 0 AD 1
+clicks: 0 BD 6
+clicks: 1 A 1
+clicks: 1 AC 5
+clicks: 1 BC 1
+clicks: 1 D 1
+clicks: 1 AD 3
+clicks: 1 BD 6
+clicks: 2 nothing 1
+clicks: 2 A 1
+clicks: 2 B 2
+clicks: 2 AC 1
+clicks: 2 BC 6
+clicks: 2 D 1
+clicks: 2 AD 3
+clicks: 2 BD 1
+clicks: 3 C 1
+clicks: 3 AC 4
+clicks: 3 BD 1
+strokes: 0
+camera: Orbit { target: Vec3(3.25, 0.0, 0.44), distance: 30.225, azimuth: 0.0, elevation: 1.02, fov: 0.6 }
+paused: false
+egui: shapes=146 textures_set=27

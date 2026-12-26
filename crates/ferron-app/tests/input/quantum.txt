@@ -1,0 +1,48 @@
+# Move the splitter on the table, and turn it.
+4 cursor 235 192
+5 press right
+8 cursor 190 192
+11 cursor 150 192
+12 release right
+20 dump
+21 cursor 450 300
+22 scroll -30
+24 cursor 398 160
+25 press left
+26 release left
+28 cursor 150 192
+29 press right
+30 release right
+40 dump
+
+# Take a detector away, and put something else there.
+41 cursor 445 160
+42 press left
+43 release left
+45 cursor 241 104
+46 press right
+47 release right
+56 dump
+57 cursor 489 252
+58 press left
+59 release left
+61 cursor 150 104
+62 press right
+63 release right
+72 dump
+
+# Other luck for the same table, and then the table from the start.
+73 key KeyN
+80 dump
+81 key KeyC
+84 dump
+
+# A test of Bell's inequality, from the panel, with more pulses.
+85 cursor 450 300
+86 scroll 60
+88 cursor 476 147
+89 press left
+90 release left
+92 cursor 560 349
+93 press left
+94 release left

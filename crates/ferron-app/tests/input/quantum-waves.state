@@ -1,0 +1,120 @@
+frames: 16
+size: 640x400
+mode: ONE PHOTON, TWO SLITS [photon-slits-2d]
+show_ui: true
+show_inspector: true
+quantum: Choices { seed: 1, cells: 256, knobs: [0.5, 8.0, 1.5, 0.0, 0.0], pick: 0, on: false, speed: 1.0, bright: 1.0, tool: 0 }
+time: 0.25
+photons: 0
+bins: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+through the plate: 0.035712
+open cells: 2.50
+strokes: 8
+camera: Flat { centre: Vec2(44.5, 0.0), height: 66.0 }
+paused: false
+egui: shapes=251 textures_set=4
+frames: 36
+size: 640x400
+mode: ONE PHOTON, TWO SLITS [photon-slits-2d]
+show_ui: true
+show_inspector: true
+quantum: Choices { seed: 1, cells: 256, knobs: [0.5, 8.0, 1.5, 0.0, 0.0], pick: 0, on: false, speed: 1.0, bright: 1.0, tool: 1 }
+time: 0.5833333333333334
+photons: 0
+bins: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+through the plate: 0.178875
+open cells: 12.50
+strokes: 16
+camera: Flat { centre: Vec2(44.5, 0.0), height: 66.0 }
+paused: false
+egui: shapes=204 textures_set=5
+frames: 50
+size: 640x400
+mode: THROUGH THE HILL [tunnel-2d]
+show_ui: true
+show_inspector: true
+quantum: Choices { seed: 1, cells: 512, knobs: [3.0, 4.0, 0.1, 0.0, 0.0], pick: 0, on: false, speed: 1.0, bright: 1.0, tool: 0 }
+time: 7.9030523241023465
+electron: 0, steps: 65
+chance: 1.0000 + 0.0000
+place: -58.746 -0.000 0.000
+touched: [false, false]
+strokes: 0
+camera: Flat { centre: Vec2(20.0, 0.0), height: 128.0 }
+paused: false
+egui: shapes=122 textures_set=8
+frames: 60
+size: 640x400
+mode: THROUGH THE HILL [tunnel-2d]
+show_ui: true
+show_inspector: true
+quantum: Choices { seed: 1, cells: 512, knobs: [3.0, 4.0, 0.1, 0.0, 0.0], pick: 0, on: false, speed: 1.0, bright: 1.0, tool: 0 }
+time: 17.99464221487919
+electron: 0, steps: 148
+chance: 0.9999 + 0.0001
+place: -54.154 -0.000 0.000
+touched: [true, false]
+strokes: 9
+camera: Flat { centre: Vec2(20.0, 0.0), height: 128.0 }
+paused: false
+egui: shapes=123 textures_set=9
+frames: 70
+size: 640x400
+mode: THROUGH THE HILL [tunnel-2d]
+show_ui: true
+show_inspector: true
+quantum: Choices { seed: 1, cells: 512, knobs: [3.0, 4.0, 0.1, 0.0, 0.0], pick: 0, on: false, speed: 1.0, bright: 1.0, tool: 0 }
+time: 27.964646685285224
+electron: 0, steps: 230
+chance: 0.9999 + 0.0001
+place: -49.664 0.073 0.000
+touched: [true, false]
+strokes: 13
+camera: Flat { centre: Vec2(20.0, 0.0), height: 128.0 }
+paused: false
+egui: shapes=122 textures_set=11
+frames: 80
+size: 640x400
+mode: THROUGH THE HILL [tunnel-2d]
+show_ui: true
+show_inspector: true
+quantum: Choices { seed: 1, cells: 512, knobs: [3.0, 4.0, 0.1, 0.0, 0.0], pick: 0, on: false, speed: 2.7, bright: 1.0, tool: 0 }
+time: 46.445630581647634
+electron: 0, steps: 382
+chance: 0.9999 + 0.0001
+place: -42.207 0.236 0.000
+touched: [true, false]
+strokes: 13
+camera: Flat { centre: Vec2(20.0, 0.0), height: 128.0 }
+paused: false
+egui: shapes=78 textures_set=13
+frames: 84
+size: 640x400
+mode: THROUGH THE HILL [tunnel-2d]
+show_ui: true
+show_inspector: true
+quantum: Choices { seed: 1, cells: 512, knobs: [3.0, 4.0, 0.1, 0.0, 0.0], pick: 0, on: false, speed: 2.7, bright: 1.0, tool: 0 }
+time: 8.024637744473152
+electron: 0, steps: 66
+chance: 1.0000 + 0.0000
+place: -59.488 -0.000 0.000
+touched: [false, false]
+strokes: 0
+camera: Flat { centre: Vec2(20.0, 0.0), height: 128.0 }
+paused: false
+egui: shapes=89 textures_set=13
+frames: 100
+size: 640x400
+mode: HYDROGEN [hydrogen-3d]
+show_ui: true
+show_inspector: true
+quantum: Choices { seed: 1, cells: 128, knobs: [12.0, 0.0, 0.0, 0.0, 0.0], pick: 3, on: false, speed: 1.0, bright: 1.0, tool: 0 }
+time: 0.5673986283970915
+electron: 0, steps: 14
+chance: 1.0000 + 0.0000
+place: -0.000 0.003 -0.000
+touched: [false, false]
+strokes: 0
+camera: Orbit { target: Vec3(5.0, 0.0, 0.0), distance: 56.0, azimuth: 0.6, elevation: 0.3, fov: 0.6 }
+paused: false
+egui: shapes=120 textures_set=17
