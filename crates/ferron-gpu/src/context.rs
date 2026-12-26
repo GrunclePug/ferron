@@ -1,6 +1,7 @@
 //! Creating a GPU device, or wrapping one that already exists.
 
 use std::future::Future;
+use std::ops::Range;
 use std::pin::pin;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll, Wake, Waker};
@@ -10,7 +11,7 @@ use std::time::Duration;
 use bytemuck::Pod;
 use wgpu::util::DeviceExt as _;
 
-use crate::GpuError;
+use crate::{GpuError, Rays};
 
 /// Serializes Vulkan instance, adapter, and device creation across the process.
 ///
@@ -50,12 +51,17 @@ pub fn block_on<F: Future>(future: F) -> F::Output {
     }
 }
 
-/// A device as `wgpu` makes it.
+/// A device as `wgpu` makes it. That is without ray tracing hardware, which it counts as an experiment
+/// and only gives to `unsafe` code.
 pub fn plain_device(
     adapter: &wgpu::Adapter,
     descriptor: &wgpu::DeviceDescriptor<'_>,
 ) -> Result<(wgpu::Device, wgpu::Queue), GpuError> {
-    Ok(block_on(adapter.request_device(descriptor))?)
+    let descriptor = wgpu::DeviceDescriptor {
+        required_features: descriptor.required_features - Rays::FEATURES,
+        ..descriptor.clone()
+    };
+    Ok(block_on(adapter.request_device(&descriptor))?)
 }
 
 /// Shared GPU device, queue, and adapter capability metadata. Clones share all of it.
@@ -79,6 +85,10 @@ impl GpuContext {
         let _guard = GPU_INIT_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
         let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
         desc.backends = wgpu::Backends::VULKAN;
+        // Without a window, no debugger shows the names of command buffers. For each of them, the Vulkan loader looks
+        // through the devices of all threads, and version 1.4.341 (Ubuntu 26.04) crashes if another thread drops its
+        // own meanwhile, as tests do. KhronosGroup/Vulkan-Loader#1866 fixed that.
+        desc.flags.remove(wgpu::InstanceFlags::DEBUG);
         let instance = wgpu::Instance::new(desc);
         Self::from_instance(instance, None, force_fallback, plain_device)
     }
@@ -97,7 +107,8 @@ impl GpuContext {
     }
 
     /// The same with a device that `request` makes from the description, for libraries that turn on
-    /// more of the driver than `wgpu` does. Without a `surface` it can't draw to windows.
+    /// more of the driver than `wgpu` does. If the card has ray tracing hardware, the description asks
+    /// for it, and [`plain_device`] leaves it out. Without a `surface` it can't draw to windows.
     pub fn new_with_device(
         instance: wgpu::Instance,
         surface: Option<&wgpu::Surface<'_>>,
@@ -159,13 +170,18 @@ impl GpuContext {
             }))?
         };
 
-        // Timestamps are only used for profiling, so take them if they're there.
-        let required_features = adapter.features() & wgpu::Features::TIMESTAMP_QUERY;
+        // Timestamps are only used for profiling, rays also work without hardware, and pictures without
+        // being packed, so take them if they're there.
+        let required_features = adapter.features()
+            & (wgpu::Features::TIMESTAMP_QUERY
+                | wgpu::Features::TEXTURE_COMPRESSION_BC
+                | Rays::FEATURES);
 
         // Up to 1 GiB, for the rays of a picture in 4K and the contacts of 50,000 bodies.
         const LARGEST: u64 = 1 << 30;
-        // For light in slices of time, which comes with twelve.
-        const BUFFERS: u32 = 16;
+        // For light in games, which comes with twenty buffers, and pictures in fifteen sizes and formats.
+        const BUFFERS: u32 = 21;
+        const PICTURES: u32 = 24;
         let adapter_limits = adapter.limits();
         let required_limits = wgpu::Limits {
             max_buffer_size: adapter_limits.max_buffer_size.min(LARGEST),
@@ -176,7 +192,18 @@ impl GpuContext {
             max_storage_buffers_per_shader_stage: adapter_limits
                 .max_storage_buffers_per_shader_stage
                 .min(BUFFERS),
+            max_sampled_textures_per_shader_stage: adapter_limits
+                .max_sampled_textures_per_shader_stage
+                .min(PICTURES),
+            max_storage_textures_per_shader_stage: adapter_limits
+                .max_storage_textures_per_shader_stage
+                .min(8),
             ..Default::default()
+        };
+        let required_limits = if required_features.contains(Rays::FEATURES) {
+            Rays::hardware_limits(required_limits)
+        } else {
+            required_limits
         };
 
         let descriptor = wgpu::DeviceDescriptor {
@@ -270,6 +297,107 @@ impl GpuContext {
             });
         let start = (first * size_of::<T>()) as u64;
         encoder.copy_buffer_to_buffer(&upload, 0, target, start, bytes.len() as u64);
+    }
+
+    /// Record that some of the values in `target` get what `all` has at the same places. `changed` has
+    /// the numbers of these, in any order. Those that are close to each other go in one piece, so a few
+    /// changes among many values stay cheap.
+    ///
+    /// # Panics
+    ///
+    /// If `all` doesn't have one of them.
+    pub fn record_write_some<T: Pod>(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::Buffer,
+        all: &[T],
+        changed: &mut Vec<u32>,
+    ) {
+        /// A copy costs about as much time as so many bytes.
+        const GAP: usize = 4096;
+        changed.sort_unstable();
+        changed.dedup();
+        let gap = (GAP / size_of::<T>()).max(1);
+        let mut pieces: Vec<Range<usize>> = vec![];
+        for &number in changed.iter() {
+            let number = number as usize;
+            match pieces.last_mut() {
+                Some(last) if number < last.end + gap => last.end = number + 1,
+                _ => pieces.push(number..number + 1),
+            }
+        }
+        let count: usize = pieces.iter().map(Range::len).sum();
+        if count == 0 {
+            return;
+        }
+        let upload = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("upload"),
+            size: (count * size_of::<T>()) as u64,
+            usage: wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: true,
+        });
+        let mut from = 0;
+        {
+            let mut bytes = upload
+                .slice(..)
+                .get_mapped_range_mut()
+                .expect("it was made mapped");
+            for piece in &pieces {
+                let part: &[u8] = bytemuck::cast_slice(&all[piece.clone()]);
+                bytes.slice(from..from + part.len()).copy_from_slice(part);
+                from += part.len();
+            }
+        }
+        upload.unmap();
+        from = 0;
+        for piece in pieces {
+            let length = piece.len() * size_of::<T>();
+            encoder.copy_buffer_to_buffer(
+                &upload,
+                from as u64,
+                target,
+                (piece.start * size_of::<T>()) as u64,
+                length as u64,
+            );
+            from += length;
+        }
+    }
+
+    /// Make room for `bytes` in a storage buffer. If it is too small, this records a copy into a new one
+    /// that takes its place, and returns `true`: bind groups with the old one have to be made again. The
+    /// buffer needs `COPY_SRC` and `COPY_DST`.
+    ///
+    /// # Errors
+    ///
+    /// If shaders on this device can't use so many bytes at once.
+    pub fn make_room(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        buffer: &mut wgpu::Buffer,
+        bytes: u64,
+    ) -> Result<bool, GpuError> {
+        if bytes <= buffer.size() {
+            return Ok(false);
+        }
+        let limits = self.device.limits();
+        let most = limits
+            .max_storage_buffer_binding_size
+            .min(limits.max_buffer_size);
+        if bytes > most {
+            return Err(GpuError::Unsupported(format!(
+                "a buffer needs {bytes} bytes, but its shaders can use up to {most}"
+            )));
+        }
+        // Some more, so that this doesn't happen again soon.
+        let new = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("larger"),
+            size: (bytes + bytes / 2).next_multiple_of(256).min(most / 4 * 4),
+            usage: buffer.usage(),
+            mapped_at_creation: false,
+        });
+        encoder.copy_buffer_to_buffer(buffer, 0, &new, 0, buffer.size());
+        *buffer = new;
+        Ok(true)
     }
 
     /// Block until all submitted GPU work on this device has finished.

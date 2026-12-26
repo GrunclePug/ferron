@@ -911,7 +911,7 @@ checksum = "b97b65636e5b9ef369943878ac74335ba1c55c1cb6adbf1e2c293c624248d693"
 
 [[package]]
 name = "ferron-app"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -929,6 +929,7 @@ dependencies = [
  "ferron-gpu",
  "ferron-gravity",
  "ferron-grid",
+ "ferron-light",
  "ferron-materials",
  "ferron-particles",
  "ferron-photons",
@@ -947,7 +948,7 @@ dependencies = [
 
 [[package]]
 name = "ferron-blackhole"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "bytemuck",
  "ferron-gpu",
@@ -960,7 +961,7 @@ dependencies = [
 
 [[package]]
 name = "ferron-bodies"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "bytemuck",
  "ferron-gpu",
@@ -975,7 +976,7 @@ dependencies = [
 
 [[package]]
 name = "ferron-core"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "bytemuck",
  "glam 0.34.3",
@@ -983,7 +984,7 @@ dependencies = [
 
 [[package]]
 name = "ferron-coupling"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "bytemuck",
  "ferron-bodies",
@@ -1001,7 +1002,7 @@ dependencies = [
 
 [[package]]
 name = "ferron-denoise"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "bytemuck",
  "dlss_wgpu",
@@ -1016,7 +1017,7 @@ dependencies = [
 
 [[package]]
 name = "ferron-fields"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "bytemuck",
  "ferron-core",
@@ -1028,7 +1029,7 @@ dependencies = [
 
 [[package]]
 name = "ferron-fluids"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "bytemuck",
  "ferron-core",
@@ -1041,7 +1042,7 @@ dependencies = [
 
 [[package]]
 name = "ferron-gpu"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "bytemuck",
  "ferron-core",
@@ -1054,7 +1055,7 @@ dependencies = [
 
 [[package]]
 name = "ferron-gravity"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "bytemuck",
  "ferron-core",
@@ -1066,7 +1067,7 @@ dependencies = [
 
 [[package]]
 name = "ferron-grid"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "bytemuck",
  "ferron-core",
@@ -1079,8 +1080,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "ferron-light"
+version = "0.31.0"
+dependencies = [
+ "bytemuck",
+ "env_logger",
+ "ferron-denoise",
+ "ferron-gpu",
+ "ferron-photons",
+ "ferron-view",
+ "glam 0.34.3",
+ "libm",
+ "png",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "wgpu",
+ "zune-jpeg",
+]
+
+[[package]]
 name = "ferron-materials"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "bytemuck",
  "ferron-core",
@@ -1092,7 +1114,7 @@ dependencies = [
 
 [[package]]
 name = "ferron-particles"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "bytemuck",
  "ferron-core",
@@ -1105,7 +1127,7 @@ dependencies = [
 
 [[package]]
 name = "ferron-photons"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "bytemuck",
  "ferron-blackhole",
@@ -1120,7 +1142,7 @@ dependencies = [
 
 [[package]]
 name = "ferron-quantum"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "bytemuck",
  "ferron-core",
@@ -1132,7 +1154,7 @@ dependencies = [
 
 [[package]]
 name = "ferron-radiation"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "bytemuck",
  "ferron-core",
@@ -1144,7 +1166,7 @@ dependencies = [
 
 [[package]]
 name = "ferron-space"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "bytemuck",
  "ferron-core",
@@ -1162,7 +1184,7 @@ dependencies = [
 
 [[package]]
 name = "ferron-view"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "bytemuck",
  "ferron-core",
@@ -1651,6 +1673,12 @@ checksum = "8b4baf93f58d4425749ca49a51c50ebab072c5df6994d08fed93541c331481dc"
 dependencies = [
  "either",
 ]
+
+[[package]]
+name = "itoa"
+version = "1.0.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
 name = "jiff"
@@ -3284,6 +3312,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "serde_json"
+version = "1.0.157"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
+dependencies = [
+ "itoa",
+ "memchr",
+ "serde",
+ "serde_core",
+ "zmij",
+]
+
+[[package]]
 name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4531,6 +4572,12 @@ name = "zlib-rs"
 version = "0.6.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b268e58e7c693d7c271f93ffc4ba3b380412554231c85bf61ca7af91042a4112"
+
+[[package]]
+name = "zmij"
+version = "1.0.23"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 
 [[package]]
 name = "zune-core"

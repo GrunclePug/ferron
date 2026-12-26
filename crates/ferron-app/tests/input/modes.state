@@ -192,6 +192,14 @@ camera: Orbit { target: Vec3(0.1, 0.42, 1.0), distance: 5.4, azimuth: 3.4208453,
 egui: shapes=108 textures_set=13
 frames: 44
 size: 640x400
+mode: A House in the South [lighting-house]
+show_ui: true
+show_inspector: true
+walks: false
+picture: Choices { raw: false, way: Live, mouse: 0.0022, glare: true, night: true, brighter: 0.0 }
+egui: shapes=58 textures_set=14
+frames: 52
+size: 640x400
 mode: Particle Life [life-2d]
 show_ui: true
 show_inspector: true
@@ -199,8 +207,8 @@ particles: Choices { model: ParticleLife { grid: GridSettings { lower: Vec2(0.0,
 camera: Flat { centre: Vec2(0.8, 0.5), height: 1.08 }
 steps: 1
 paused: false
-egui: shapes=121 textures_set=14
-frames: 52
+egui: shapes=121 textures_set=15
+frames: 60
 size: 640x400
 mode: Pyramid [pyramid-2d]
 show_ui: true
@@ -212,8 +220,8 @@ state: dde0cd9852312bf7
 camera: Flat { centre: Vec2(0.0, 5.3), height: 13.0 }
 steps: 1
 paused: false
-egui: shapes=86 textures_set=15
-frames: 60
+egui: shapes=86 textures_set=16
+frames: 68
 size: 640x400
 mode: A Wind Tunnel to Draw In [wind-tunnel]
 show_ui: true
@@ -226,8 +234,8 @@ Cells: 768 x 320
 Steps: 42
 camera: Flat { centre: Vec2(7.7328, 2.7736), height: 9.12 }
 paused: false
-egui: shapes=89 textures_set=21
-frames: 68
+egui: shapes=89 textures_set=22
+frames: 76
 size: 640x400
 mode: A Dam Breaks [dam-2d]
 show_ui: true
@@ -241,8 +249,8 @@ taps: []
 camera: Flat { centre: Vec2(0.92800003, 0.45), height: 1.2800001 }
 steps: 13
 paused: false
-egui: shapes=79 textures_set=28
-frames: 76
+egui: shapes=79 textures_set=29
+frames: 84
 size: 640x400
 mode: Sand Column [column-2d]
 show_ui: true
@@ -253,8 +261,8 @@ grains: 39935
 camera: Flat { centre: Vec2(0.0, 0.715), height: 1.67 }
 steps: 100
 paused: false
-egui: shapes=80 textures_set=29
-frames: 84
+egui: shapes=80 textures_set=30
+frames: 92
 size: 640x400
 mode: Three Bodies in Step [three-bodies]
 show_ui: true
@@ -269,8 +277,8 @@ body: DVec3(-0.022433598949622074, -0.03437539339109218, 0.0) DVec3(-0.696401058
 trails: [1, 1, 8]
 camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 5.0, azimuth: 0.0, elevation: 1.5, fov: 0.8 }
 paused: false
-egui: shapes=81 textures_set=30
-frames: 92
+egui: shapes=81 textures_set=31
+frames: 100
 size: 640x400
 mode: Light through Slits [slits-2d]
 show_ui: true
@@ -281,8 +289,8 @@ time: 0.08794600144028664
 strokes: 0
 camera: Flat { centre: Vec2(16.0, 9.0), height: 16.8 }
 paused: false
-egui: shapes=86 textures_set=32
-frames: 100
+egui: shapes=86 textures_set=33
+frames: 108
 size: 640x400
 mode: What Floats [float-2d]
 show_ui: true
@@ -293,8 +301,8 @@ held: None
 camera: Flat { centre: Vec2(1.0439999, 0.4), height: 1.4399999 }
 steps: 8
 paused: false
-egui: shapes=68 textures_set=33
-frames: 108
+egui: shapes=68 textures_set=34
+frames: 116
 size: 640x400
 mode: One Photon, Two Ways [one-photon]
 show_ui: true
@@ -313,8 +321,8 @@ pulses: 0
 strokes: 0
 camera: Orbit { target: Vec3(3.12, 0.0, 0.56), distance: 29.016, azimuth: 0.0, elevation: 1.02, fov: 0.6 }
 paused: false
-egui: shapes=74 textures_set=34
-frames: 116
+egui: shapes=74 textures_set=35
+frames: 124
 size: 640x400
 mode: A Tank for Neutrinos [tank]
 show_ui: true
@@ -329,8 +337,8 @@ tracks: 6733
 photons: 122529
 camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 58.0, azimuth: 0.9, elevation: 0.32, fov: 0.75 }
 paused: false
-egui: shapes=88 textures_set=35
-frames: 117
+egui: shapes=88 textures_set=36
+frames: 125
 size: 640x400
 mode: A Tank for Neutrinos [tank]
 show_ui: true
@@ -354,4 +362,4 @@ photons: 122529
 fates: [38283, 50979, 4435, 28832, 0, 0]
 camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 58.0, azimuth: 0.9, elevation: 0.32, fov: 0.75 }
 paused: false
-egui: shapes=88 textures_set=35
+egui: shapes=88 textures_set=36

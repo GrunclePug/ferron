@@ -1,0 +1,186 @@
+frames: 24
+size: 640x400
+mode: A Small Room [lighting-room]
+show_ui: true
+show_inspector: true
+walks: true
+picture: Choices { raw: false, way: Live, mouse: 0.0022, glare: true, night: true, brighter: 0.0 }
+eye: [-1.900, 1.600, 1.400] looks [0.508, -0.825, -0.247]
+time: day 297 hour 14.2001 after 0.383 s, 1 times as fast
+clouds: 0.150
+hands: torch true holds true balls 0
+door: 0.000
+shutters: 1.000
+ceiling lamp: 1.000
+desk lamp: 1.000
+glass ball: at [1.250, 0.740, -1.250]
+mirror ball: at [-1.508, 0.754, 1.209]
+crate: at [1.900, -0.000, 1.350]
+book: at [1.620, 0.740, -1.200]
+egui: shapes=3 textures_set=3
+frames: 70
+size: 640x400
+mode: A Small Room [lighting-room]
+show_ui: true
+show_inspector: true
+walks: true
+picture: Choices { raw: false, way: Live, mouse: 0.0022, glare: true, night: true, brighter: 0.0 }
+eye: [-1.900, 1.600, 1.400] looks [0.895, -0.092, -0.436]
+time: day 297 hour 14.2003 after 1.150 s, 1 times as fast
+clouds: 0.150
+hands: torch true holds false balls 1
+door: 0.000
+shutters: 1.000
+ceiling lamp: 1.000
+desk lamp: 1.000
+glass ball: at [1.250, 0.740, -1.250]
+mirror ball: at [2.314, 0.026, -1.676]
+crate: at [1.900, -0.000, 1.350]
+book: at [1.620, 0.740, -1.200]
+ball: at [2.163, 0.433, -0.446]
+egui: shapes=3 textures_set=3
+frames: 76
+size: 640x400
+mode: A Small Room [lighting-room]
+show_ui: true
+show_inspector: true
+walks: true
+picture: Choices { raw: false, way: Live, mouse: 0.0022, glare: true, night: true, brighter: 0.0 }
+eye: [-1.900, 1.600, 1.400] looks [0.860, 0.172, -0.480]
+time: day 297 hour 14.2004 after 1.250 s, 1 times as fast
+clouds: 0.150
+hands: torch true holds false balls 1
+door: 0.000
+shutters: 1.000
+ceiling lamp: 0.200
+desk lamp: 1.000
+glass ball: at [1.250, 0.740, -1.250]
+mirror ball: at [2.150, 0.118, -1.977]
+crate: at [1.900, -0.000, 1.350]
+book: at [1.620, 0.740, -1.200]
+ball: at [2.204, 0.054, -0.726]
+egui: shapes=5 textures_set=5
+frames: 170
+size: 640x400
+mode: A Small Room [lighting-room]
+show_ui: true
+show_inspector: true
+walks: true
+picture: Choices { raw: false, way: Live, mouse: 0.0022, glare: true, night: true, brighter: 0.0 }
+eye: [-1.961, 1.600, -0.065] looks [-0.437, -0.192, -0.879]
+time: day 297 hour 14.2008 after 2.817 s, 1 times as fast
+clouds: 0.150
+hands: torch true holds false balls 1
+door: 0.750
+shutters: 1.000
+ceiling lamp: 0.000
+desk lamp: 1.000
+glass ball: at [1.250, 0.740, -1.250]
+mirror ball: at [1.420, 0.177, -1.891]
+crate: at [1.900, -0.000, 1.350]
+book: at [1.620, 0.740, -1.200]
+ball: at [-2.355, 0.075, -1.409]
+egui: shapes=3 textures_set=7
+frames: 275
+size: 640x400
+mode: A Small Room [lighting-room]
+show_ui: true
+show_inspector: true
+walks: true
+picture: Choices { raw: false, way: Live, mouse: 0.0022, glare: true, night: true, brighter: 0.0 }
+eye: [-3.649, 1.982, -2.818] looks [-0.437, -0.192, -0.879]
+time: day 297 hour 14.2013 after 4.567 s, 1 times as fast
+clouds: 0.150
+hands: torch true holds false balls 1
+door: 1.000
+shutters: 1.000
+ceiling lamp: 0.000
+desk lamp: 1.000
+glass ball: at [1.250, 0.740, -1.250]
+mirror ball: at [1.129, 0.044, -1.859]
+crate: at [1.900, -0.000, 1.350]
+book: at [1.620, 0.740, -1.200]
+ball: at [-5.813, 0.004, -0.767]
+egui: shapes=3 textures_set=7
+frames: 304
+size: 640x400
+mode: A Small Room [lighting-room]
+show_ui: true
+show_inspector: true
+walks: false
+picture: Choices { raw: false, way: Live, mouse: 0.0022, glare: true, night: true, brighter: 0.0 }
+eye: [-3.931, 1.551, -3.384] looks [-0.437, -0.192, -0.879]
+time: day 297 hour 17.4500 after 5.050 s, 1 times as fast
+clouds: 0.150
+hands: torch true holds false balls 1
+door: 1.000
+shutters: 1.000
+ceiling lamp: 0.000
+desk lamp: 1.000
+glass ball: at [1.250, 0.740, -1.250]
+mirror ball: at [1.123, 0.032, -1.857]
+crate: at [1.900, -0.000, 1.350]
+book: at [1.620, 0.740, -1.200]
+ball: at [-6.668, 0.004, -0.609]
+egui: shapes=93 textures_set=9
+frames: 330
+size: 640x400
+mode: A Small Room [lighting-room]
+show_ui: true
+show_inspector: true
+walks: false
+picture: Choices { raw: false, way: Live, mouse: 0.0022, glare: true, night: true, brighter: 0.0 }
+eye: [-3.935, 1.550, -3.393] looks [-0.437, -0.192, -0.879]
+time: day 297 hour 17.5380 after 5.483 s, 1000 times as fast
+clouds: 0.550
+hands: torch true holds false balls 1
+door: 1.000
+shutters: 1.000
+ceiling lamp: 0.000
+desk lamp: 1.000
+glass ball: at [1.250, 0.740, -1.250]
+mirror ball: at [1.123, 0.032, -1.857]
+crate: at [1.900, -0.000, 1.350]
+book: at [1.620, 0.740, -1.200]
+ball: at [-7.399, 0.004, -0.473]
+egui: shapes=93 textures_set=15
+frames: 333
+size: 640x400
+mode: A Small Room [lighting-room]
+show_ui: true
+show_inspector: true
+walks: false
+picture: Choices { raw: false, way: Live, mouse: 0.0022, glare: true, night: true, brighter: 0.0 }
+eye: [-1.900, 1.600, 1.400] looks [0.732, -0.165, -0.661]
+time: day 297 hour 14.2000 after 5.533 s, 1 times as fast
+clouds: 0.150
+hands: torch false holds false balls 0
+door: 0.000
+shutters: 1.000
+ceiling lamp: 1.000
+desk lamp: 1.000
+glass ball: at [1.250, 0.740, -1.250]
+mirror ball: at [-0.900, -0.000, 0.900]
+crate: at [1.900, -0.000, 1.350]
+book: at [1.620, 0.740, -1.200]
+egui: shapes=93 textures_set=16
+frames: 334
+size: 640x400
+mode: A Small Room [lighting-room]
+show_ui: true
+show_inspector: true
+walks: false
+picture: Choices { raw: false, way: Live, mouse: 0.0022, glare: true, night: true, brighter: 0.0 }
+eye: [-1.900, 1.600, 1.400] looks [0.732, -0.165, -0.661]
+time: day 297 hour 14.2000 after 5.550 s, 1 times as fast
+clouds: 0.150
+hands: torch false holds false balls 0
+door: 0.000
+shutters: 1.000
+ceiling lamp: 1.000
+desk lamp: 1.000
+glass ball: at [1.250, 0.740, -1.250]
+mirror ball: at [-0.900, -0.000, 0.900]
+crate: at [1.900, -0.000, 1.350]
+book: at [1.620, 0.740, -1.200]
+egui: shapes=93 textures_set=17

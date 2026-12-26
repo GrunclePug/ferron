@@ -45,8 +45,10 @@ fn meet(placed: u32, part: u32, start: vec3<f32>, along: vec3<f32>, nearest: f32
 @compute @workgroup_size(64) fn search(@builtin(global_invocation_id) id: vec3<u32>) {
     let start = rays[2u * id.x];
     let along = rays[2u * id.x + 1u].xyz;
-    let met = first_met(start.xyz, along, 0.001, start.w);
-    let blocked = anything_met(start.xyz, along, 0.001, start.w);
+    // Every third ray looks for one kind only.
+    let kinds = select(0xffu, 2u, id.x % 3u == 1u);
+    let met = first_met_of(kinds, start.xyz, along, 0.001, start.w);
+    let blocked = anything_met_of(kinds, start.xyz, along, 0.001, start.w);
     mets[id.x] = Met4(met.distance, met.placed, met.part, u32(blocked), met.across, vec2(0.0));
 }
 ";
@@ -108,7 +110,9 @@ impl Scene {
         for row in 0..3 {
             place[4 * row..4 * row + 4].copy_from_slice(&[x[row], y[row], z[row], at[row]]);
         }
-        Placed { form, place }
+        // Some are of one kind, and some aren't there at all.
+        let kinds = [0xff, 1, 2, 0][rng.below(4) as usize];
+        Placed { form, place, kinds }
     }
 
     fn boxes(&self) -> Vec<Bounds> {
@@ -184,15 +188,23 @@ fn scenes() -> [(&'static str, Scene); 5] {
     [
         ("balls", Scene::new(2000, 0, 1)),
         ("triangles", Scene::new(0, 1500, 1)),
-        ("copies of balls", Scene::new(60, 0, 80)),
-        ("copies of both", Scene::new(40, 50, 70)),
-        ("one of each", Scene::new(300, 300, 2)),
+        ("copies of balls", Scene::new(60, 0, 110)),
+        ("copies of both", Scene::new(40, 50, 160)),
+        ("a few of each", Scene::new(300, 300, 8)),
     ]
 }
 
 /// Compare a way with trying everything. Triangles that the hardware meets may round otherwise.
 fn compare(gpu: &GpuContext, way: Way, name: &str, scene: &Scene) {
     let plain = scene.search(gpu, &scene.rays(gpu, Way::Plain));
+    for (i, met) in plain
+        .iter()
+        .enumerate()
+        .filter(|(_, met)| met.distance >= 0.0)
+    {
+        let wanted = if i % 3 == 1 { 2 } else { 0xff };
+        assert!(scene.placed[met.placed as usize].kinds & wanted != 0);
+    }
     let found = scene.search(gpu, &scene.rays(gpu, way));
     agree(way, name, &plain, &found);
 }
@@ -213,7 +225,7 @@ fn agree(way: Way, name: &str, plain: &[Met], found: &[Met]) {
         "{way:?}, {name}: {hits} of {RAYS} met something, {others} something else, distances within {furthest:e}"
     );
     assert!(
-        hits > RAYS as usize / 20,
+        hits > RAYS as usize / 40,
         "{name}: only {hits} rays meet something"
     );
     if way == Way::Tree {
@@ -229,7 +241,7 @@ fn agree(way: Way, name: &str, plain: &[Met], found: &[Met]) {
 
 /// Move everything, and compare with a scene that began like that.
 fn compare_moved(gpu: &GpuContext, way: Way) {
-    let mut scene = Scene::new(40, 50, 70);
+    let mut scene = Scene::new(40, 50, 160);
     let mut rays = scene.rays(gpu, way);
     let mut rng = Rng::new(5, 5);
     for ball in &mut scene.balls {
@@ -256,6 +268,35 @@ fn compare_moved(gpu: &GpuContext, way: Way) {
     agree(way, "moved", &plain, &scene.search(gpu, &rays));
 }
 
+/// Begin with some copies, add more forms and copies, and compare with a scene that had all of them.
+fn compare_grown(gpu: &GpuContext, way: Way) {
+    let scene = Scene::new(40, 50, 160);
+    let boxes = scene.boxes();
+    let forms = scene.forms(&boxes);
+    // The later copies are of the forms that come later, which look the same.
+    let placed: Vec<Placed> = (0..)
+        .zip(&scene.placed)
+        .map(|(i, copy)| Placed {
+            form: copy.form + if i < 20 { 0 } else { 2 },
+            ..*copy
+        })
+        .collect();
+    let mut rays = Rays::new(gpu, way, &forms, &placed[..20]).expect("the scene is fine");
+    let mut encoder = gpu.device.create_command_encoder(&Default::default());
+    rays.add(gpu, &mut encoder, &forms)
+        .expect("there is enough room");
+    rays.grow(gpu, &mut encoder, placed.len())
+        .expect("there is enough room");
+    // One by one, as things come into a world.
+    for number in (20..placed.len()).rev() {
+        rays.update(gpu, &mut encoder, &[], &[(number as u32, placed[number])])
+            .expect("the form is there");
+    }
+    gpu.queue.submit(Some(encoder.finish()));
+    let plain = scene.search(gpu, &scene.rays(gpu, Way::Plain));
+    agree(way, "grown", &plain, &scene.search(gpu, &rays));
+}
+
 #[test]
 fn a_tree_finds_what_trying_everything_finds() {
     let gpu = GpuContext::new_headless(true).expect("lavapipe is installed");
@@ -263,6 +304,8 @@ fn a_tree_finds_what_trying_everything_finds() {
         compare(&gpu, Way::Tree, name, &scene);
     }
     compare_moved(&gpu, Way::Tree);
+    compare_grown(&gpu, Way::Tree);
+    compare_grown(&gpu, Way::Plain);
 }
 
 /// The plain way on the graphics card against the same in `f64` on the processor.
@@ -316,8 +359,8 @@ fn wrong_scenes_are_refused() {
     assert!(new(Form::Boxes(&good), &[]).is_err());
     assert!(new(Form::Boxes(&good), &[Placed::still(1)]).is_err());
     let flat = Placed {
-        form: 0,
         place: [0.0; 12],
+        ..still[0]
     };
     assert!(new(Form::Boxes(&good), &[flat]).is_err());
     let faces = Form::Triangles {
@@ -340,8 +383,8 @@ fn wrong_scenes_are_refused() {
     );
     assert!(rays.place(&gpu, &mut encoder, &[still[0]; 2]).is_err());
     let moved = Placed {
-        form: 0,
         place: [1.0, 0.0, 0.0, 5.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+        ..still[0]
     };
     assert!(rays.place(&gpu, &mut encoder, &[moved]).is_err());
     assert!(rays.place(&gpu, &mut encoder, &still).is_ok());
@@ -365,4 +408,5 @@ fn the_hardware_finds_what_trying_everything_finds() {
         compare(&gpu, Way::Hardware, name, &scene);
     }
     compare_moved(&gpu, Way::Hardware);
+    compare_grown(&gpu, Way::Hardware);
 }

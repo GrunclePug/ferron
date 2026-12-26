@@ -1,0 +1,578 @@
+// What all steps of the live light share: the settings, what each pixel sees, and the cells.
+//
+// Photons can only land somewhere if there is a place that keeps them. The surfaces are cut into cells,
+// larger ones further away, and a cell exists only while some pixel wants to know how much light falls
+// on it. It belongs to a thing and moves with it.
+
+struct Live {
+    eye: vec3<f32>,
+    frame: u32,
+    right: vec3<f32>,       // to the edge of the picture
+    width: u32,
+    up: vec3<f32>,
+    height: u32,
+    ahead: vec3<f32>,
+    spread: f32,            // width of a pixel at a distance of 1
+    old_eye: vec3<f32>,
+    seed: u32,
+    old_right: vec3<f32>,
+    paths: u32,             // of photons in each picture
+    old_up: vec3<f32>,
+    bins: u32,              // in `plan`
+    old_ahead: vec3<f32>,
+    shiners: u32,           // that have bins
+    sun_right: vec3<f32>,
+    coarse: f32,            // size of cells at a distance of 1
+    sun_up: vec3<f32>,
+    fine: f32,
+    middle: vec3<f32>,      // of a ball around the world
+    radius: f32,
+    jitter: vec2<f32>,
+    unit: f32,              // lumens for each 1 that photons add to a cell
+    buckets: u32,           // less one
+    lamps_share: f32,       // of the photons that don't follow what is known
+    sun_part: f32,
+    lamps_sum: f32,
+    learned: f32,           // share of those that do
+    most: f32,              // pictures that cells remember
+    sky: u32,               // whether there is light from it
+    caustics: u32,          // whether anything bends light
+    cut: u32,               // what has changed: some of the following
+    white: f32,             // the luminance that looks white
+    any_quick: u32,         // whether lamps move or flicker (1), and whether other things move (2)
+    sun_quick: u32,         // the same as `quick` of a lamp, for the Sun
+    brightest: f32,         // light that a ray may bring to a matte surface, over white and what it has already
+    sun_most: vec4<f32>,
+    sun_now: vec4<f32>,
+    sun_was: vec4<f32>,
+}
+
+// Lamps that rest have another light, the sky has, or a lamp is gone.
+const LAMPS_CHANGED = 1u;
+const SKY_CHANGED = 2u;
+const LAMP_GONE = 4u;
+
+
+// What a pixel sees, and what it wants to know.
+struct Pixel {
+    across: vec2<f32>,
+    thing: u32,             // or NONE
+    part: u32,
+    along: vec3<f32>,
+    cone: f32,
+    left: vec4<f32>,        // of the light from there on its way to the eye
+    light: vec4<f32>,       // that is known already
+    share: vec4<f32>,       // of the light on a cell
+    cell: u32,
+    plain: u32,             // the same without a random step to the side
+    fine: u32,              // for light that glass and mirrors bring together
+    lesson: u32,            // for whom the ray is one: the number of a guide * 256 + the way
+    ray: vec4<f32>,         // light that the ray found itself
+    worth: vec4<f32>,       // what a guide learns from the light of the ray
+    mirrored: vec4<f32>,    // share of the light on the next one
+    mirrored_fine: u32,     // like `fine`, for what a smooth surface shows
+    wide: u32,              // larger ones around both
+    mirrored_wide: u32,
+    inside: u32,            // the clear matter that the eye sees it through at last, or NONE
+}
+
+struct Cell {
+    key: atomic<u32>,                   // 0 if it is free
+    wants: atomic<u32>,                 // how much this picture needs it
+    // Lumens on it in this picture: from lamps that rest, from those that move or flicker, and from the
+    // first ones as they were in the picture before.
+    light: array<atomic<u32>, 4>,
+    quick: array<atomic<u32>, 4>,
+    was: array<atomic<u32>, 4>,
+    hits: atomic<u32>,      // photons, and maybe FROM_MOVING
+    heaviest: atomic<u32>,  // the most lumens that one of them brought, as the bits of an f32
+    towards: array<atomic<i32>, 3>, // where light came from that glass and mirrors sent, times its lumens
+    // Only for the first one of a bucket: how many that belong into it found no room.
+    away: atomic<u32>,
+}
+
+// Which cell a place belongs to.
+struct Where {
+    at: vec3<i32>,
+    code: u32,              // power of two of its size, side of the thing, and kind of cell
+    thing: u32,
+}
+
+// What a cell remembers. `light` and `area` are sums over `frames` pictures.
+struct Note {
+    light: vec4<f32>,       // lumens on it, from lamps that rest
+    quick: vec4<f32>,       // lux, from the others
+    sky: vec4<f32>,         // lux, over `rays`
+    sky_shown: vec4<f32>,   // the mean before this picture, for other cells, or below 0
+    at: vec3<i32>,
+    code: u32,
+    towards: vec3<f32>,     // where the light comes from, times its lumens, of all lamps
+    brought: f32,           // the same lumens
+    thing: u32,
+    last: u32,              // the picture that wanted it
+    area: f32,
+    frames: f32,
+    rays: f32,
+    quick_light: f32,       // the same for the last few pictures, as luminous flux
+    probes: f32,            // rays that measured the area
+    noise: f32,
+    hits: f32,              // photons, over `frames`
+    heaviest: f32,          // the most that one of them brought, faded like `light`
+    quiet: f32,             // pictures since the last one
+    moving: f32,            // pictures since something that moves sent light here, or below 0 if nothing did
+}
+
+const FROM_MOVING = 0x80000000u;
+
+fn moves(thing: Thing) -> bool {
+    return any(thing.x != thing.old_x) || any(thing.y != thing.old_y) || any(thing.z != thing.old_z)
+        || thing.old_corner != thing.first_corner;
+}
+
+@group(0) @binding(0) var<uniform> live: Live;
+@group(0) @binding(1) var<storage, read_write> pixels: array<Pixel>;
+@group(0) @binding(2) var<storage, read_write> cells: array<Cell>;
+@group(0) @binding(3) var<storage, read_write> notes: array<Note>;
+// The number of cells that are wanted, then the cells. After them, how many are in use, and for how many
+// pictures they stay if nothing wants them.
+@group(0) @binding(4) var<storage, read_write> wanted: array<atomic<u32>>;
+@group(0) @binding(5) var<storage, read_write> plan: array<u32>;
+@group(0) @binding(6) var<storage, read_write> scores: array<atomic<u32>>;
+@group(0) @binding(7) var<storage, read_write> known: array<f32>;
+
+const SLOTS = 8u;
+// Where the grid of cells begins, in cells. Walls and floors are at round numbers, and shouldn't be on
+// the border between two.
+const GRID = vec3(0.3819660, 0.2763932, 0.4270510);
+// Photons follow the shine of smoother things than this from the lamps to where it falls. For rougher
+// ones, rays from the eye find the lamps.
+const SHARP = 0.3;
+const HAZY = 0.15;
+
+fn hash(p: vec4<u32>) -> vec4<u32> {
+    var v = p * 1664525u + 1013904223u;
+    v.x += v.y * v.w;
+    v.y += v.z * v.x;
+    v.z += v.x * v.y;
+    v.w += v.y * v.z;
+    v ^= v >> vec4(16u);
+    v.x += v.y * v.w;
+    v.y += v.z * v.x;
+    v.z += v.x * v.y;
+    v.w += v.y * v.z;
+    return v;
+}
+
+fn columns(thing: Thing) -> mat3x3<f32> {
+    return mat3x3(
+        vec3(thing.x.x, thing.y.x, thing.z.x),
+        vec3(thing.x.y, thing.y.y, thing.z.y),
+        vec3(thing.x.z, thing.y.z, thing.z.z),
+    );
+}
+
+fn size_of(code: u32) -> f32 {
+    return exp2(f32(code & 0xffu) - 64.0);
+}
+
+// Kinds of cells: for light that glass and mirrors bring together, and for the backs of surfaces. A
+// sheet of paper that is a thin block has both backs and fronts in the same place.
+const FINE = 0x1000u;
+const BACK = 0x2000u;
+// Larger ones of the first kind, for places where few photons fall.
+const WIDE = 0x4000u;
+const WIDE_LARGER = 3;
+
+// What is in water or glass has cells of its own: along the edge of a pool, it is bright on one side and dark
+// on the other.
+const WET = 0x10000u;
+
+fn face_of(front: bool) -> u32 {
+    return select(BACK, 0u, front);
+}
+
+fn kind_of(front: bool, inside: vec2<u32>) -> u32 {
+    return face_of(front) | select(WET, 0u, inside.x == NONE);
+}
+
+// The cell of a place in the world on the side of a surface with the normal `flat`.
+fn where_is(number: u32, at: vec3<f32>, flat: vec3<f32>, kind: u32, larger: i32) -> Where {
+    let is_fine = (kind & FINE) != 0u;
+    let thing = things[number];
+    let c = columns(thing);
+    let long = vec3(length(c[0]), length(c[1]), length(c[2]));
+    let p = at - vec3(thing.x.w, thing.y.w, thing.z.w);
+    let c12 = cross(c[1], c[2]);
+    let c20 = cross(c[2], c[0]);
+    let c01 = cross(c[0], c[1]);
+    // In metres along the three directions of the shape.
+    let own = vec3(dot(c12, p), dot(c20, p), dot(c01, p)) * long / dot(c[0], c12);
+    let facing = (flat * c) / long;
+    let a = abs(facing);
+    var side = 0u;
+    if a.y > a.x && a.y >= a.z { side = 1u; }
+    if a.z > a.x && a.z > a.y { side = 2u; }
+    if facing[side] < 0.0 { side += 3u; }
+    let size = max(distance(at, live.eye) * select(live.coarse, live.fine, is_fine),
+        select(0.01, 0.002, is_fine));
+    let more = larger + select(0, WIDE_LARGER, (kind & WIDE) != 0u);
+    let level = u32(clamp(i32(ceil(log2(size))) + more, -60, 60) + 64);
+    let code = level | side << 8u | kind;
+    return Where(vec3<i32>(floor(own / size_of(level) + GRID)), code, number);
+}
+
+fn hash_of(w: Where) -> vec2<u32> {
+    let h = hash(vec4(bitcast<vec3<u32>>(w.at), w.code ^ w.thing * 0x20000u ^ w.thing >> 15u));
+    return vec2((h.x & live.buckets) * SLOTS, h.y | 1u);
+}
+
+// Where cells go that find no room in their first bucket.
+const BUCKETS = 4u;
+fn other_bucket(h: vec2<u32>, i: u32) -> u32 {
+    return ((h.x / SLOTS + i * (h.y >> 7u | 1u)) & live.buckets) * SLOTS;
+}
+
+// The number of a cell, or NONE.
+fn seek(w: Where) -> u32 {
+    return seek_hash(hash_of(w));
+}
+
+fn seek_hash(h: vec2<u32>) -> u32 {
+    var is_full = true;
+    for (var i = 0u; i < SLOTS; i++) {
+        let key = atomicLoad(&cells[h.x + i].key);
+        if key == h.y {
+            return h.x + i;
+        }
+        is_full = is_full && key != 0u;
+    }
+    if is_full || atomicLoad(&cells[h.x].away) > 0u {
+        for (var j = 1u; j < BUCKETS; j++) {
+            let other = other_bucket(h, j);
+            for (var i = 0u; i < SLOTS; i++) {
+                if atomicLoad(&cells[other + i].key) == h.y {
+                    return other + i;
+                }
+            }
+        }
+    }
+    return NONE;
+}
+
+// The same for a cell that this picture wants. It gets made if there is none.
+fn touch(w: Where, wants: u32) -> u32 {
+    let h = hash_of(w);
+    var c = seek_hash(h);
+    if c == NONE {
+        c = h.x;
+    }
+    for (var i = 0u; i < BUCKETS * SLOTS; i++) {
+        if i > 0u && i % SLOTS == 0u {
+            c = other_bucket(h, i / SLOTS);
+        }
+        var key = atomicLoad(&cells[c].key);
+        for (var again = 0u; key == 0u && again < 8u; again++) {
+            let tried = atomicCompareExchangeWeak(&cells[c].key, 0u, h.y);
+            key = tried.old_value;
+            if tried.exchanged {
+                var note: Note;
+                note.at = w.at;
+                note.code = w.code;
+                note.thing = w.thing;
+                note.last = live.frame;
+                note.sky_shown = vec4(-1.0);
+                note.moving = -1.0;
+                notes[c] = note;
+                key = h.y;
+                if i >= SLOTS {
+                    atomicAdd(&cells[h.x].away, 1u);
+                }
+            }
+        }
+        if key == h.y {
+            if atomicAdd(&cells[c].wants, wants) == 0u {
+                atomicStore(&wanted[1u + atomicAdd(&wanted[0], 1u)], c);
+            }
+            return c;
+        }
+        c++;
+    }
+    return NONE;
+}
+
+// Light on a cell in lux from lamps that rest.
+fn light_at_rest(c: u32) -> Light {
+    let note = &notes[c];
+    let size = size_of((*note).code);
+    let area = max((*note).area, 0.02 * size * size * (*note).frames);
+    return select(Light(0.0), (*note).light / area, (*note).frames > 0.0);
+}
+
+// All light on a cell.
+fn light_on(c: u32) -> Light {
+    if c == NONE {
+        return Light(0.0);
+    }
+    return light_at_rest(c) + notes[c].quick + notes[c].sky / max(notes[c].rays, 1.0);
+}
+
+fn all_of(light: Light) -> f32 {
+    return light.x + light.y + light.z + light.w;
+}
+
+// How much a small cell counts of the light that glass and mirrors bring together: as much as it should
+// have photons. The larger one around it counts for the rest. All small ones in that count the same, so
+// that no light gets lost. Where one photon brought more than all others together, there are too few,
+// however many: what counts is how many as heavy as that one would bring the same light. The second
+// number is for lamps that move or flicker, for which the memory is three pictures long, or one if the light
+// won't be there any more in the next.
+fn small_share(fine: u32, wide: u32) -> vec2<f32> {
+    const ENOUGH = 10.0;
+    if wide == NONE {
+        return vec2(1.0);
+    }
+    if fine == NONE {
+        return vec2(0.0);
+    }
+    let around = &notes[wide];
+    let part = exp2(-2.0 * f32(WIDE_LARGER)) / max((*around).frames, 1.0);
+    let equal = min(all_of((*around).light) / max((*around).heaviest, 1e-20), (*around).hits)
+        * part * notes[fine].frames;
+    let few = (*around).hits * part * select(3.0, 1.0, (*around).moving >= 0.0);
+    return vec2(equal / (equal + ENOUGH), few / (few + ENOUGH));
+}
+
+// How much to believe a large cell: not at all where a single photon brought its light, which would be a
+// bright spot that comes and goes, and all of it from a few on (in the spirit of Zirr and others 2018).
+fn trust(c: u32) -> f32 {
+    if c == NONE {
+        return 0.0;
+    }
+    return smoothstep(1.0, TRUSTED, min(all_of(notes[c].light) / max(notes[c].heaviest, 1e-20), notes[c].hits));
+}
+const TRUSTED = 6.0;
+
+// The part of a small cell's light to show. Where it is much brighter than the large one around it, a focus
+// does that, with many photons, or one heavy photon by chance.
+fn sharp(fine: u32, wide: u32) -> f32 {
+    let own = all_of(light_at_rest(fine));
+    let around = 2.0 * all_of(light_at_rest(wide));
+    if wide == NONE || own <= around {
+        return 1.0;
+    }
+    return mix(around / own, 1.0, trust(fine));
+}
+
+// That light in lux.
+fn bent_light_on(fine: u32, wide: u32) -> Light {
+    let share = small_share(fine, wide);
+    var light = Light(0.0);
+    if any(share > vec2(0.0)) && fine != NONE {
+        light += share.x * sharp(fine, wide) * light_at_rest(fine) + share.y * notes[fine].quick;
+    }
+    if any(share < vec2(1.0)) {
+        light += (1.0 - share.x) * trust(wide) * light_at_rest(wide) + (1.0 - share.y) * notes[wide].quick;
+    }
+    return light;
+}
+
+// And what a surface sends to the eye of it.
+fn bent_light_from(look: Look, fine: u32, wide: u32) -> Light {
+    let share = small_share(fine, wide);
+    var light = Light(0.0);
+    if any(share > vec2(0.0)) && fine != NONE {
+        let worth = bent_worth(look, fine);
+        light += (share.x * sharp(fine, wide) * light_at_rest(fine) + share.y * notes[fine].quick)
+            * (worth.matte + worth.shine + worth.coat);
+    }
+    if any(share < vec2(1.0)) {
+        let worth = bent_worth(look, wide);
+        light += ((1.0 - share.x) * trust(wide) * light_at_rest(wide) + (1.0 - share.y) * notes[wide].quick)
+            * (worth.matte + worth.shine + worth.coat);
+    }
+    return light;
+}
+
+// What a surface sends to the eye of each lux that glass and mirrors bring to a cell. The cell knows from
+// where that comes on average, and how much the directions differ. That difference makes the shine wider,
+// as if the surface was rougher.
+struct Worth {
+    matte: Light,
+    shine: Light,       // nothing for smooth surfaces, whose rays find such light
+    coat: Light,        // the same for varnish
+}
+
+fn bent_worth(look: Look, c: u32) -> Worth {
+    var worth: Worth;
+    worth.matte = dull(look);
+    let hazy = is_hazy(look);
+    let hazy_coat = is_coat_hazy(look);
+    if hazy {
+        worth.shine = look.kept / PI;
+    }
+    if hazy_coat {
+        worth.coat = Light(look.coat.kept / PI);
+    }
+    if c == NONE {
+        return worth;
+    }
+    let sum = length(notes[c].towards);
+    let same = min(sum / max(notes[c].brought, 1e-20), 0.99999);
+    if same < 0.05 {
+        return worth;
+    }
+    let along = notes[c].towards / sum;
+    let straight = max(dot(look.flat, along), 0.05);
+    worth.matte = mix(worth.matte, dull_of(look, along).light / straight, same);
+    if hazy || hazy_coat {
+        // The sharpness of a von Mises-Fisher distribution with this mean (Banerjee and others 2005). A
+        // facet turns half as much as the light.
+        let sharp = same * (3.0 - same * same) / (1.0 - same * same);
+        let parts = shines_of(wider(look, 0.5 / sharp), along);
+        if hazy {
+            worth.shine = parts.shine / straight;
+        }
+        if hazy_coat {
+            worth.coat = parts.coat / straight;
+        }
+    }
+    return worth;
+}
+
+// The same surface with rougher shine. `more` adds to the squares of its alphas.
+fn wider(look: Look, more: f32) -> Look {
+    var wide = look;
+    wide.alpha = min(sqrt(look.alpha * look.alpha + more), 1.0);
+    wide.along = min(sqrt(look.along * look.along + more), 1.0);
+    wide.stretch = square(wide.along) - square(wide.alpha);
+    wide.squeeze = square(wide.alpha / wide.along) - 1.0;
+    wide.coat.alpha = min(sqrt(look.coat.alpha * look.coat.alpha + more), 1.0);
+    return wide;
+}
+
+// The same for all other light, of which the matte part is left. Rough surfaces like wood and stone send more
+// of it back to where it came from. A cell knows the mean of the directions. That gets split into light
+// from one direction, like the Sun, and light from everywhere, whose mean is 2/3 of the normal.
+fn worth_there(look: Look, c: u32) -> Light {
+    if look.grain <= 0.0 || c == NONE || notes[c].brought <= 0.0 {
+        return dull(look);
+    }
+    let mean = notes[c].towards / notes[c].brought;
+    var along = mean;
+    var one = 0.0;
+    for (var i = 0u; i < 2u; i++) {
+        let far = length(along);
+        if far < 1e-3 {
+            return dull(look);
+        }
+        along /= far;
+        // |one * along + (1 - one) * 2/3 * flat| is the length of the mean.
+        let straight = dot(look.flat, along);
+        let a = 13.0 / 9.0 - 4.0 / 3.0 * straight;
+        let b = 2.0 / 3.0 * straight - 4.0 / 9.0;
+        one = saturate((sqrt(max(b * b - a * (4.0 / 9.0 - dot(mean, mean)), 0.0)) - b) / a);
+        if one < 0.02 {
+            return dull(look);
+        }
+        along = mean - (1.0 - one) * 2.0 / 3.0 * look.flat;
+    }
+    along = normalize(along);
+    return mix(dull(look), dull_of(look, along).light / max(dot(look.flat, along), 0.05), one);
+}
+
+// Whether shine is so rough that cells know enough about light that glass and mirrors bring together.
+// Rays from there would find a lamp behind them too seldom.
+fn is_hazy(look: Look) -> bool {
+    return look.chances.x > 0.0 && look.rough >= HAZY;
+}
+
+fn is_coat_hazy(look: Look) -> bool {
+    return look.chances.w > 0.0 && look.coat.alpha >= HAZY * HAZY;
+}
+
+// Whether there is enough surface in a cell to believe it.
+fn is_sound(c: u32) -> bool {
+    if c == NONE {
+        return false;
+    }
+    let size = size_of(notes[c].code);
+    return notes[c].area > 0.3 * size * size * notes[c].frames;
+}
+
+// What a surface sends to the eye of the light that its cell took in, without its shine.
+fn dull(look: Look) -> Light {
+    return look.dull / PI;
+}
+
+// How much light from the direction `look.eye` a surface takes in, compared with light from everywhere:
+// at a grazing angle, varnish sends most of it away. With this, `dull` of what a cell took in is the
+// same in both directions, and nothing gets lost.
+fn taken(look: Look) -> Light {
+    return look.lets / look.lets_mean;
+}
+
+// A step to the side by up to half a cell, so that no edges of cells show.
+fn beside(at: vec3<f32>, flat: vec3<f32>, code: u32, dice: vec2<f32>) -> vec3<f32> {
+    let f = frame(flat);
+    let step = (dice - 0.5) * size_of(code);
+    return at + f[0] * step.x + f[1] * step.y;
+}
+
+// How wide the rays are that shine sends into the sky.
+fn spread_for(rough: f32) -> f32 {
+    return 0.25 * rough * rough;
+}
+
+// One of the ways in which light goes on from an opaque surface.
+struct Lobe {
+    along: vec3<f32>,
+    light: Light,
+    chance: f32,        // of the direction, or 0 if there was no other
+    shines: bool,       // whether it is the shine
+    coat: bool,         // of varnish
+    sharp: bool,        // and that of a smooth thing
+    hazy: bool,         // or of a rough one
+    rough: f32,
+    base: bool,         // whether it is the matte part, on this side
+}
+
+fn choose_lobe(look: Look, dice: vec4<f32>) -> Lobe {
+    var lobe: Lobe;
+    lobe.rough = 1.0;
+    if dice.x < look.chances.x + look.chances.w {
+        lobe.shines = true;
+        lobe.coat = dice.x >= look.chances.x;
+        lobe.rough = select(look.rough, sqrt(look.coat.alpha), lobe.coat);
+        lobe.sharp = lobe.rough < SHARP;
+        lobe.hazy = lobe.rough >= HAZY;
+        if look.mirror && !lobe.coat {
+            let shown = mirrored(look, dice.w);
+            lobe.along = shown.along;
+            lobe.light = shown.light / look.chances.x;
+            return lobe;
+        }
+        if lobe.coat {
+            lobe.along = varnish_way(look, dice.yz);
+        } else {
+            lobe.along = shine_way(look, dice.yzw);
+        }
+        if dot(lobe.along, look.flat) <= 0.0 {
+            return lobe;
+        }
+        let parts = shines_of(look, lobe.along);
+        lobe.chance = select(look.chances.x * parts.shine_chance, look.chances.w * parts.coat_chance, lobe.coat);
+        if lobe.chance > 0.0 {
+            lobe.light = select(parts.shine, parts.coat, lobe.coat) / lobe.chance;
+        }
+        return lobe;
+    }
+    let through = dice.x >= 1.0 - look.chances.z;
+    lobe.base = !through;
+    lobe.along = around(select(look.normal, -look.normal, through), dice.yz);
+    let part = dull_of(look, lobe.along);
+    lobe.chance = select(look.chances.y, look.chances.z, through) * part.chance;
+    if lobe.chance > 0.0 && (dot(lobe.along, look.flat) < 0.0) == through {
+        lobe.light = part.light / lobe.chance;
+    }
+    return lobe;
+}

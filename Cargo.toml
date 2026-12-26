@@ -14,6 +14,7 @@ members = [
     "crates/ferron-materials",
     "crates/ferron-blackhole",
     "crates/ferron-photons",
+    "crates/ferron-light",
     "crates/ferron-quantum",
     "crates/ferron-space",
     "crates/ferron-radiation",
@@ -22,7 +23,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.30.0"
+version = "0.31.0"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT"
@@ -54,6 +55,8 @@ nexus_rbd3d = "0.7.0"
 png = "0.18.1"
 rapier2d = { version = "0.36.1", default-features = false, features = ["dim2", "f32", "std", "block-solver", "enhanced-determinism"] }
 rapier3d = { version = "0.36.1", default-features = false, features = ["dim3", "f32", "std", "enhanced-determinism"] }
+serde = { version = "1.0.229", default-features = false, features = ["derive", "std"] }
+serde_json = "1.0.151"
 tempfile = "3.27.0"
 thiserror = "2.0.21"
 uuid = { version = "1.29.3", default-features = false }
@@ -70,6 +73,7 @@ ferron-fields = { path = "crates/ferron-fields" }
 ferron-fluids = { path = "crates/ferron-fluids" }
 ferron-gravity = { path = "crates/ferron-gravity" }
 ferron-grid = { path = "crates/ferron-grid" }
+ferron-light = { path = "crates/ferron-light" }
 ferron-materials = { path = "crates/ferron-materials" }
 ferron-particles = { path = "crates/ferron-particles" }
 ferron-view = { path = "crates/ferron-view" }
@@ -106,6 +110,10 @@ opt-level = 2
 opt-level = 2
 
 [profile.dev.package.ferron-fluids]
+opt-level = 2
+
+# The sky is light at 16 wavelengths on many paths.
+[profile.dev.package.ferron-light]
 opt-level = 2
 
 # Soap films that flow, and tables for drops and gratings, are worked out on the processor.

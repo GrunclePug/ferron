@@ -8,7 +8,8 @@ on:
 jobs:
   ci:
     name: ${{ matrix.part }}
-    runs-on: ubuntu-24.04
+    # Mesa 25.2, which Ubuntu 24.04 has, crashes in the live lighting's shaders.
+    runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix:

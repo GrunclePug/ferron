@@ -21,14 +21,15 @@ use ferron_space::solar::SolarSystem;
 use ferron_view::image::write_rgba8_png;
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
-use winit::event::{ElementState, MouseScrollDelta, WindowEvent};
+use winit::event::{DeviceEvent, DeviceId, ElementState, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
-use winit::window::{Window, WindowId};
+use winit::window::{CursorGrabMode, Window, WindowId};
 
 mod air;
 mod black_hole;
 mod bodies;
+mod cleaner;
 mod clear;
 mod clock;
 mod coupling;
@@ -38,6 +39,7 @@ mod gravity;
 mod headless;
 mod light;
 mod light3d;
+mod lighting;
 mod liquids;
 mod lit;
 mod materials;
@@ -52,6 +54,7 @@ mod space3d;
 mod stars;
 mod view;
 mod widgets;
+mod worker;
 
 pub use air::AirSetup;
 pub use black_hole::{APART as HOLES_APART, BlackHoleView, HoleSetup, SPEED as HOLE_SPEED};
@@ -61,6 +64,7 @@ pub use fields::FieldSetup;
 pub use gravity::GravitySetup;
 pub use headless::run_studio_headless;
 pub use light3d::LightSetup;
+pub use lighting::LightingSetup;
 pub use liquids::{FEWEST_PARTICLES, LiquidSetup, MOST_PARTICLES};
 pub use materials::{GRAINS, MaterialSetup};
 pub use particles::{MAX_PARTICLES, PARTICLE_RADIUS, ParticleSetup};
@@ -76,6 +80,7 @@ use coupling::Joins;
 use fields::Fields;
 use gravity::Gravity;
 use light3d::Light3d;
+use lighting::Lighting;
 use quantum::Quantum;
 use radiation::Radiation;
 use sandbox::Sandbox;
@@ -94,6 +99,7 @@ fn simulations(setup: Setup, aspect: f64) -> Vec<Box<dyn Simulation>> {
         Box::new(BlackHole::new(setup.black_hole)),
         Box::new(Sandbox::new(setup.photon_scene, setup.photon_settings)),
         Box::new(Light3d::new(setup.light)),
+        Box::new(Lighting::new(setup.lighting)),
         Box::new(Space3d::new(setup.sky)),
     ];
     simulations.extend(black_hole::worlds(setup.holes));
@@ -132,6 +138,7 @@ pub struct Setup {
     pub coupling: CouplingSetup,
     pub quantum: QuantumSetup,
     pub radiation: RadiationSetup,
+    pub lighting: LightingSetup,
 }
 
 impl Default for Setup {
@@ -155,6 +162,7 @@ impl Default for Setup {
             coupling: CouplingSetup::default(),
             quantum: QuantumSetup::default(),
             radiation: RadiationSetup::default(),
+            lighting: LightingSetup::default(),
         }
     }
 }
@@ -301,6 +309,8 @@ struct StudioApp {
     error: Option<anyhow::Error>,
     /// Set by the quit key; the window closes after the current event.
     quit: bool,
+    /// Whether the window hides the pointer and keeps it.
+    holds_pointer: bool,
     /// Whether every run has to do the same, however long it takes.
     patient: bool,
 }
@@ -350,6 +360,7 @@ impl StudioApp {
             status_toast: None,
             error: None,
             quit: false,
+            holds_pointer: false,
             patient: false,
         };
         app.remember(open.tab);
@@ -473,6 +484,14 @@ impl StudioApp {
     /// Give an input to the UI, the studio or the simulation, in that order.
     fn handle_input(&mut self, input: Input, ui: UiClaims) {
         let canvas = self.canvas();
+        if self.simulation().holds_pointer() && !matches!(input, Input::Modifiers(_)) {
+            match input {
+                Input::Key(KeyCode::KeyH) => self.show_ui = !self.show_ui,
+                Input::Key(KeyCode::KeyP) => self.save_screenshot(),
+                _ => self.simulation().input(input, &canvas),
+            }
+            return;
+        }
         match input {
             Input::Modifiers(modifiers) => {
                 self.modifiers = modifiers;
@@ -495,6 +514,8 @@ impl StudioApp {
                     return;
                 }
             }
+            // Those always get through as well.
+            Input::KeyUp(_) | Input::Turn(..) | Input::Away => {}
         }
         self.simulation().input(input, &canvas);
     }
@@ -520,6 +541,43 @@ impl StudioApp {
         true
     }
 
+    /// Hints, and what was just saved, in the bottom left corner. In one line, or in a small box.
+    fn show_hints(&self, ctx: &egui::Context, hint: &'static str, in_line: bool) {
+        let hint_frame = Frame::new()
+            .fill(Color32::from_rgba_unmultiplied(11, 13, 18, 220))
+            .stroke(Stroke::new(
+                1.0,
+                Color32::from_rgba_unmultiplied(255, 255, 255, 16),
+            ))
+            .corner_radius(CornerRadius::same(8))
+            .inner_margin(Margin::symmetric(10, 5));
+        egui::Area::new(Id::unique("ferron_hint"))
+            .anchor(Align2::LEFT_BOTTOM, Vec2::new(14.0, -12.0))
+            .interactable(false)
+            .fade_in(false)
+            .show(ctx, |ui| {
+                hint_frame.show(ui, |ui| {
+                    if let Some((msg, t)) = &self.status_toast
+                        && self.frame_now.saturating_duration_since(*t) < Duration::from_secs(3)
+                    {
+                        ui.label(
+                            RichText::new(msg)
+                                .size(11.0)
+                                .color(Color32::from_rgb(138, 198, 255)),
+                        );
+                    }
+                    let hint = RichText::new(hint)
+                        .size(10.5)
+                        .color(Color32::from_rgba_unmultiplied(186, 198, 216, 190));
+                    if in_line {
+                        ui.add(egui::Label::new(hint).extend());
+                    } else {
+                        ui.label(hint);
+                    }
+                });
+            });
+    }
+
     /// Lay out the panels and the current simulation's controls.
     fn build_ui(&mut self, ui: &mut egui::Ui, canvas: &Canvas) -> UiActions {
         let mut actions = UiActions::default();
@@ -536,6 +594,12 @@ impl StudioApp {
 
         // 1. Handles and labels on the canvas.
         simulation.paint(&ctx.layer_painter(LayerId::background()), canvas);
+        if simulation.holds_pointer() {
+            // Nothing else can be clicked.
+            let hint = simulation.hint();
+            self.show_hints(&ctx, hint, true);
+            return actions;
+        }
 
         let glass_frame = Frame::new()
             .fill(Color32::from_rgba_unmultiplied(11, 13, 18, 238))
@@ -698,38 +762,9 @@ impl StudioApp {
                 });
         }
 
-        // 4. Hints, and what was just saved, in the bottom left corner.
-        let hint_frame = Frame::new()
-            .fill(Color32::from_rgba_unmultiplied(11, 13, 18, 220))
-            .stroke(Stroke::new(
-                1.0,
-                Color32::from_rgba_unmultiplied(255, 255, 255, 16),
-            ))
-            .corner_radius(CornerRadius::same(8))
-            .inner_margin(Margin::symmetric(10, 5));
-        egui::Area::new(Id::unique("ferron_hint"))
-            .anchor(Align2::LEFT_BOTTOM, Vec2::new(14.0, -12.0))
-            .interactable(false)
-            .fade_in(false)
-            .show(&ctx, |ui| {
-                hint_frame.show(ui, |ui| {
-                    if let Some((msg, t)) = &self.status_toast
-                        && self.frame_now.saturating_duration_since(*t) < Duration::from_secs(3)
-                    {
-                        ui.label(
-                            RichText::new(msg)
-                                .size(11.0)
-                                .color(Color32::from_rgb(138, 198, 255)),
-                        );
-                    }
-                    ui.label(
-                        RichText::new(simulation.hint())
-                            .size(10.5)
-                            .color(Color32::from_rgba_unmultiplied(186, 198, 216, 190)),
-                    );
-                });
-            });
-
+        // 4. Hints.
+        let hint = simulation.hint();
+        self.show_hints(&ctx, hint, false);
         actions
     }
 
@@ -888,9 +923,33 @@ impl StudioApp {
         })
     }
 
+    /// Hide and keep the pointer if the simulation wants that, and let it go if it doesn't any more.
+    fn hold_pointer(&mut self) {
+        let wanted = self.simulation().holds_pointer();
+        if wanted == self.holds_pointer {
+            return;
+        }
+        let Some(win) = self.gfx.as_ref().and_then(|g| g.win.as_ref()) else {
+            return;
+        };
+        self.holds_pointer = wanted;
+        let grab = |mode| win.window.set_cursor_grab(mode);
+        let done = if wanted {
+            // X11 can only keep it in the window.
+            grab(CursorGrabMode::Locked).or_else(|_| grab(CursorGrabMode::Confined))
+        } else {
+            grab(CursorGrabMode::None)
+        };
+        if let Err(err) = done {
+            log::warn!("can't hold the pointer: {err}");
+        }
+        win.window.set_cursor_visible(!wanted);
+    }
+
     /// Run one frame in the window and present it.
     fn render_frame(&mut self) -> Result<()> {
         let now = wall_now();
+        self.hold_pointer();
         let Some(win) = self.gfx.as_mut().and_then(|g| g.win.as_mut()) else {
             return Ok(());
         };
@@ -1080,7 +1139,16 @@ impl ApplicationHandler for StudioApp {
         event: WindowEvent,
     ) {
         let mut ui = UiClaims::default();
-        if let Some(gfx) = &mut self.gfx
+        // The panels don't get what is for the simulation alone.
+        let is_input = matches!(
+            event,
+            WindowEvent::MouseInput { .. }
+                | WindowEvent::MouseWheel { .. }
+                | WindowEvent::CursorMoved { .. }
+                | WindowEvent::KeyboardInput { .. }
+        );
+        if !(is_input && self.simulation().holds_pointer())
+            && let Some(gfx) = &mut self.gfx
             && let Some(win) = &mut gfx.win
         {
             let resp = win.egui_state.on_window_event(&win.window, &event);
@@ -1121,12 +1189,15 @@ impl ApplicationHandler for StudioApp {
                 self.handle_input(Input::Scroll(lines), ui);
             }
             WindowEvent::KeyboardInput { event, .. } => {
-                if event.state == ElementState::Pressed
-                    && let PhysicalKey::Code(code) = event.physical_key
-                {
-                    self.handle_input(Input::Key(code), ui);
+                if let PhysicalKey::Code(code) = event.physical_key {
+                    let input = match event.state {
+                        ElementState::Pressed => Input::Key(code),
+                        ElementState::Released => Input::KeyUp(code),
+                    };
+                    self.handle_input(input, ui);
                 }
             }
+            WindowEvent::Focused(false) => self.handle_input(Input::Away, ui),
             WindowEvent::RedrawRequested => {
                 if let Err(err) = self.render_frame() {
                     self.error = Some(err);
@@ -1136,6 +1207,14 @@ impl ApplicationHandler for StudioApp {
         }
         if self.quit || self.error.is_some() {
             event_loop.exit();
+        }
+    }
+
+    fn device_event(&mut self, _event_loop: &ActiveEventLoop, _id: DeviceId, event: DeviceEvent) {
+        if let DeviceEvent::MouseMotion { delta: (x, y) } = event
+            && self.holds_pointer
+        {
+            self.handle_input(Input::Turn(x, y), UiClaims::default());
         }
     }
 

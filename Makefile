@@ -1,6 +1,6 @@
 include config.mk
 
-.PHONY: all tools dlss-sdk build run test dlss-test test-app test-fluids test-rest fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench surface-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench materials-transfer-bench materials-accuracy materials-answers light-bench denoise-bench denoise-compare space-bench coupling-bench hole-bench quantum-bench render golden golden-ci radiation-bench
+.PHONY: all tools dlss-sdk build run test dlss-test card-test test-app test-fluids test-rest fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench surface-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench materials-transfer-bench materials-accuracy materials-answers light-bench light-look light-compare light-crowd light-places light-places-compare light-sky-report light-sky-speed light-clouds-report light-assets denoise-bench denoise-compare space-bench coupling-bench render golden golden-ci hole-bench quantum-bench radiation-bench
 
 all: build
 
@@ -51,7 +51,7 @@ test-fluids: sweep
 	$(CARGO) test -p ferron-fluids --all-targets --locked --no-fail-fast
 
 test-rest: sweep
-	$(CARGO) test --workspace --exclude ferron-app --exclude ferron-fluids --all-targets --locked --no-fail-fast
+	$(CARGO) test --workspace --exclude ferron-app --exclude ferron-fluids --features ferron-light/craft --all-targets --locked --no-fail-fast
 	$(CARGO) test -p ferron-bodies --no-default-features --features dim2,dim3 --all-targets --locked
 	$(CARGO) test -p ferron-gravity --all-targets --locked
 	$(CARGO) test -p ferron-quantum --all-targets --locked
@@ -60,6 +60,10 @@ test-rest: sweep
 # DLSS itself, which needs an RTX card.
 dlss-test: sweep
 	$(CARGO) test -p ferron-denoise --features dlss --lib --test dlss --locked
+
+# What only shows on a card with ray tracing hardware, which is less exact than lavapipe.
+card-test: sweep
+	$(CARGO) test --release -p ferron-light --test known --locked -- --ignored on_a_card
 
 fmt:
 	$(CARGO) fmt --all
@@ -75,6 +79,7 @@ lint: sweep
 	$(CARGO) clippy -p ferron-gravity --all-targets --locked -- -D warnings
 	$(CARGO) clippy -p ferron-quantum --all-targets --locked -- -D warnings
 	$(CARGO) clippy -p ferron-radiation --all-targets --locked -- -D warnings
+	$(CARGO) clippy -p ferron-light --all-targets --locked -- -D warnings
 	for pair in "dim2 air" "dim3 air" "dim2 liquids" "dim3 liquids" "dim2 materials" "dim3 materials" cloth light; do \
 		$(CARGO) clippy -p ferron-coupling --no-default-features --features "$$pair" --all-targets --locked -- -D warnings || exit 1; \
 	done
@@ -163,6 +168,58 @@ materials-answers: sweep
 # Measure how fast light in 3D settles, for each way to join paths.
 light-bench: sweep
 	$(CARGO) run --release -p ferron-photons --example bench -- $(ARGS)
+
+# Pictures of a place outdoors under the sky from noon to full moon. For those of a file, see
+# crates/ferron-light/examples/look.
+light-look: sweep
+	$(CARGO) run --release -p ferron-light --example look --locked -- sky target/look 256
+
+# The light for games against the exact tracer in six rooms and three places of a house: how right, how noisy, and how long each step takes.
+# Name some rooms with ROOMS.
+light-compare: sweep
+	$(CARGO) run --release -p ferron-light --example compare --features craft --locked -- target/light 64 4096 $(ROOMS)
+
+# How long a world with many things takes that move, with ray tracing hardware and without.
+light-crowd: sweep
+	$(CARGO) build --release -p ferron-light --example crowd --locked
+	for way in hardware tree; do for size in "1000 100 8" "10000 1000 64" "100000 1000 64"; do \
+		target/release/examples/crowd $$size $$way || exit 1; \
+	done; done
+
+# Worlds and models to look at. crates/ferron-light/data/worlds.txt says who made them, and their licences.
+light-assets:
+	@set -e; grep -v '^#' crates/ferron-light/data/worlds.txt | while read -r sum name from; do \
+		test -n "$$sum" || continue; \
+		file="$(LIGHT_WORLDS)/$$name"; \
+		if echo "$$sum  $$file" | sha256sum --check --status 2>/dev/null; then continue; fi; \
+		echo "$$name"; mkdir -p "$$(dirname "$$file")"; \
+		curl --fail --silent --show-error --location --retry 3 --output "$$file.part" "$$from"; \
+		echo "$$sum  $$file.part" | sha256sum --check --quiet; \
+		mv "$$file.part" "$$file"; \
+	done
+	@echo "They are in $(LIGHT_WORLDS)."
+
+# Pictures of a place that is made in code: day, evening or night for the house, street, hall, hall-evening
+# or hall-night. ARGS names one of them, and views of it.
+light-places: sweep
+	$(CARGO) run --release -p ferron-light --features craft --example places --locked -- walks target/places 256 $(or $(ARGS),day)
+
+# How well the light of a game agrees with the exact one there, and how long it takes.
+light-places-compare: sweep
+	$(CARGO) run --release -p ferron-light --features craft --example places --locked -- compare target/places 192 $(or $(ARGS),day)
+
+# Everything that the docs say about the sky: speed, light on the ground, and others that computed or measured
+# it. With SKY_MEASURED, it also compares with the folders of Kider and others (2014).
+light-sky-report: sweep
+	$(CARGO) test --release -p ferron-light --lib --locked -- --ignored --nocapture air::tests::report
+
+# How long the graphics card takes for pixels that see the sky.
+light-sky-speed: sweep
+	$(CARGO) test --release -p ferron-light --lib --locked -- --ignored --nocapture air::look_tests::report_speed
+
+# Clouds with a depth against random walks, what they cost, and how fast their light settles, on the graphics card.
+light-clouds-report: sweep
+	$(CARGO) test --release -p ferron-light --lib --locked -- --ignored --nocapture --test-threads 1 cloudscape::tests::report
 
 # Measure how long it takes to make noisy pictures clear.
 denoise-bench: sweep

@@ -1,0 +1,363 @@
+//! The live light compared with formulas and with the exact tracer.
+
+use ferron_gpu::{GpuContext, read_float_texture};
+use ferron_light::glam::{Affine3A, Quat, Vec3};
+use ferron_light::{
+    Bands, Effort, Eye, Live, Matter, Mesh, Reference, Sky, Stage, Thing, Way, World,
+};
+
+fn gpu() -> GpuContext {
+    GpuContext::new_headless(true).expect("lavapipe is installed")
+}
+
+/// Less work than for a game, for a processor that draws in place of a graphics card.
+const EFFORT: Effort = Effort {
+    photons: 1 << 16,
+    coarse: 0.04,
+    fine: 0.25,
+    remember: 64,
+    cells: 1 << 16,
+    learned: 0.8,
+    brightest: 8.0,
+};
+
+/// The next picture: X, Y and Z of each pixel.
+fn next(gpu: &GpuContext, live: &mut Live, stage: &Stage, eye: Eye) -> Vec<[f32; 4]> {
+    let mut encoder = gpu.device.create_command_encoder(&Default::default());
+    let number = live.frames() as f32;
+    let jitter = [number * 0.754_877_7, number * 0.569_840_3].map(|v| v - libm::floorf(v));
+    live.encode(gpu, &mut encoder, stage, eye, jitter, 0.01)
+        .expect("the stage is the same");
+    gpu.queue.submit(Some(encoder.finish()));
+    read_float_texture(gpu, live.light()).expect("the device works")
+}
+
+fn mean(light: &[[f32; 4]]) -> f64 {
+    light.iter().map(|p| f64::from(p[1])).sum::<f64>() / light.len() as f64
+}
+
+/// In a closed box whose walls all shine and reflect, every ray is as bright as the sum of a series.
+#[test]
+fn light_adds_up_in_a_closed_box() {
+    std::thread::scope(|scope| {
+        for part in [0.2_f32, 0.5, 0.8] {
+            scope.spawn(move || {
+                let mut world = World::new();
+                let walls = Matter {
+                    glow: Bands::ALL,
+                    ..Matter::matte(Bands([part; 4]))
+                };
+                world
+                    .add(
+                        Mesh::block(Vec3::new(4.0, 3.0, 5.0), 1.0).inside_out(),
+                        walls,
+                        Affine3A::IDENTITY,
+                    )
+                    .expect("a box is fine");
+                let gpu = gpu();
+                let stage = Stage::new(&gpu, &mut world, Way::Tree).expect("it fits");
+                let mut live = Live::new(&gpu, &stage, [48, 48], EFFORT).expect("it fits");
+                let eye = Eye::towards(Vec3::ZERO, Vec3::new(1.0, 0.2, 0.3));
+                let mut sum = 0.0;
+                for picture in 0..40 {
+                    let light = next(&gpu, &mut live, &stage, eye);
+                    if picture >= 16 {
+                        sum += mean(&light) / 24.0;
+                    }
+                }
+                let found = sum / f64::from(Bands::ALL.luminance());
+                let want = f64::from(1.0 / (1.0 - part));
+                println!("{part}: {found} instead of {want}");
+                assert!((found / want - 1.0).abs() < 0.01, "{found} for {want}");
+            });
+        }
+    });
+}
+
+/// The ground below a metre of water that doesn't bend light, under an even sky: from above the water, and
+/// from inside it.
+#[test]
+fn water_takes_light_on_its_way_to_the_ground_and_back() {
+    const DEEP: f64 = 0.5;
+    let water = Matter {
+        deep: Bands([DEEP as f32; 4]),
+        abbe: 0.0,
+        bend: 1.0,
+        ..Matter::water()
+    };
+    let ground = Matter::matte(Bands([0.5; 4]));
+    let mut world = World::new();
+    for (matter, thick, middle) in [(water, 2.0, -1.0), (ground, 0.2, -1.1)] {
+        let place = Affine3A::from_translation(Vec3::Y * middle);
+        world
+            .add(
+                Mesh::block(Vec3::new(400.0, thick, 400.0), 1.0),
+                matter,
+                place,
+            )
+            .expect("a block is fine");
+    }
+    world.set_sky(Sky::even(Bands::ALL));
+    let gpu = gpu();
+    let stage = Stage::new(&gpu, &mut world, Way::Tree).expect("it fits");
+    // From all directions, each through its own length of water.
+    let steps = 1000;
+    let falls: f64 = (0..steps)
+        .map(|i| (f64::from(i) + 0.5) / f64::from(steps))
+        .map(|cosine| 2.0 * cosine * libm::exp(-DEEP / cosine) / f64::from(steps))
+        .sum();
+    for (high, way) in [(1.0, 1.0), (-0.75, 0.25)] {
+        let mut live = Live::new(&gpu, &stage, [48, 48], EFFORT).expect("it fits");
+        let eye = Eye {
+            fov: 0.1,
+            ..Eye::towards(Vec3::Y * high, Vec3::new(0.0, -1.0, 0.001))
+        };
+        let mut sum = 0.0;
+        for picture in 0..40 {
+            let light = next(&gpu, &mut live, &stage, eye);
+            if picture >= 16 {
+                sum += mean(&light) / 24.0;
+            }
+        }
+        let found = sum / f64::from(Bands::ALL.luminance());
+        let want = 0.5 * falls * libm::exp(-DEEP * way);
+        println!("{found} instead of {want}");
+        assert!((found / want - 1.0).abs() < 0.01, "{found} for {want}");
+    }
+}
+
+#[path = "../examples/compare/rooms.rs"]
+#[expect(dead_code, reason = "the example needs more rooms than the tests")]
+mod rooms;
+use rooms::small as room;
+
+const SIZE: [u32; 2] = [64, 48];
+const TILE: usize = 8;
+
+/// The mean luminance of squares of pixels. A glint that is smaller than a pixel is as bright as it happens
+/// to hit the pixel, so no pixel counts for more than this.
+fn tiles(light: &[f64]) -> Vec<f64> {
+    const MOST: f64 = 200.0;
+    let width = SIZE[0] as usize;
+    (0..light.len() / (TILE * TILE))
+        .map(|tile| {
+            let (x, y) = (tile % (width / TILE) * TILE, tile / (width / TILE) * TILE);
+            let sum: f64 = (0..TILE * TILE)
+                .map(|i| light[(y + i / TILE) * width + x + i % TILE].min(MOST))
+                .sum();
+            sum / (TILE * TILE) as f64
+        })
+        .collect()
+}
+
+/// The exact light in the room, a number for each tile. The tracer needs so many passes for it that a
+/// graphics card has to make it: `FERRON_BLESS=1 cargo test --release -p ferron-light --test live room`.
+fn exact_room() -> Vec<f64> {
+    const FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/room.txt");
+    if std::env::var_os("FERRON_BLESS").is_some() {
+        let (mut world, _, eye) = room();
+        let gpu = GpuContext::new_headless(false).expect("there is a graphics card");
+        let stage = Stage::new(&gpu, &mut world, Way::Tree).expect("it fits");
+        let mut exact = Reference::new(&gpu, &stage, SIZE, eye, 1).expect("it fits");
+        for _ in 0..200 {
+            exact.run(&gpu, &stage, 512).expect("the device works");
+        }
+        let exact = exact.read(&gpu).expect("the device works");
+        let exact: Vec<f64> = exact.iter().map(|l| f64::from(l.luminance())).collect();
+        let lines: Vec<String> = tiles(&exact).iter().map(|v| format!("{v:.4}\n")).collect();
+        std::fs::write(FILE, lines.concat()).expect("the folder is there");
+    }
+    std::fs::read_to_string(FILE)
+        .expect("the file is in the repository")
+        .lines()
+        .map(|line| line.parse().expect("each line is a number"))
+        .collect()
+}
+
+/// Every kind of surface and lamp in one picture, against the exact tracer.
+#[test]
+fn a_room_gets_the_light_that_it_should() {
+    let exact = exact_room();
+    let (mut world, _, eye) = room();
+    let gpu = gpu();
+    let stage = Stage::new(&gpu, &mut world, Way::Tree).expect("it fits");
+    let mut live = Live::new(&gpu, &stage, SIZE, EFFORT).expect("it fits");
+    let mut found = vec![0.0_f64; (SIZE[0] * SIZE[1]) as usize];
+    for picture in 0..160 {
+        let light = next(&gpu, &mut live, &stage, eye);
+        if picture >= 64 {
+            for (sum, light) in found.iter_mut().zip(&light) {
+                *sum += f64::from(light[1]) / 96.0;
+            }
+        }
+    }
+    let found = tiles(&found);
+    let whole = found.iter().sum::<f64>() / exact.iter().sum::<f64>();
+    println!("whole: {whole}");
+    for (one, other) in found.chunks(8).zip(exact.chunks(8)) {
+        let off = one.iter().zip(other).map(|(a, b)| 100.0 * (a / b - 1.0));
+        println!("{}", off.map(|v| format!("{v:7.1}")).collect::<String>());
+    }
+    let off: Vec<f64> = found
+        .iter()
+        .zip(&exact)
+        .map(|(found, exact)| (found / exact - 1.0).abs())
+        .collect();
+    let mean = off.iter().sum::<f64>() / off.len() as f64;
+    let worst = off.iter().copied().fold(0.0, f64::max);
+    println!("tiles are off by {mean} on average, and by {worst} at most");
+    assert!((whole - 1.0).abs() < 0.02, "{whole} of the right light");
+    // Cells are half a tile wide here, so the edges of shadows and bright spots get blurred.
+    assert!(mean < 0.05 && worst < 0.2, "{mean} and {worst}");
+}
+
+/// What changes is seen at once, and light that it left on the walls doesn't stay.
+#[test]
+fn light_follows_what_changes() {
+    let (mut world, lamp, eye) = room();
+    world.set_sky(Sky::even(Bands::NONE));
+    let gpu = gpu();
+    let mut stage = Stage::new(&gpu, &mut world, Way::Tree).expect("it fits");
+    let mut live = Live::new(&gpu, &stage, SIZE, EFFORT).expect("it fits");
+    let mut several = |stage: &Stage, count: u32| {
+        let pictures: Vec<f64> = (0..count)
+            .map(|_| mean(&next(&gpu, &mut live, stage, eye)))
+            .collect();
+        pictures.iter().sum::<f64>() / f64::from(count)
+    };
+    several(&stage, 40);
+    let lit = several(&stage, 24);
+    let change = |stage: &mut Stage, world: &mut World| {
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        stage
+            .update(&gpu, &mut encoder, world)
+            .expect("the device works");
+        gpu.queue.submit(Some(encoder.finish()));
+    };
+
+    // Turn the lamp down to a tenth.
+    let id = world.thing(lamp).expect("it is there").matter;
+    let bright = *world.matter(id);
+    let dim = Matter {
+        glow: bright.glow * 0.1,
+        ..bright
+    };
+    world.set_matter(id, dim);
+    change(&mut stage, &mut world);
+    let first = several(&stage, 1);
+    let after = several(&stage, 8);
+    println!("{lit} to {first}, then {after}");
+    assert!(first < 0.45 * lit, "{first} is still there of {lit}");
+    assert!((after / lit - 0.1).abs() < 0.02, "{after} for {lit}");
+
+    // Turn it up again.
+    world.set_matter(id, bright);
+    change(&mut stage, &mut world);
+    several(&stage, 4);
+    let after = several(&stage, 16);
+    println!("back to {after}");
+    assert!((after / lit - 1.0).abs() < 0.05, "{after} for {lit}");
+
+    // A box around the lamp. Nobody says that this changes the light.
+    let shade = world
+        .add_mesh(Mesh::block(Vec3::splat(0.5), 1.0))
+        .expect("a block is fine");
+    let paint = world.add_matter(Matter::matte(Bands([0.5; 4])));
+    world.add_thing(Thing {
+        mesh: shade,
+        matter: paint,
+        place: Affine3A::from_rotation_translation(
+            Quat::from_rotation_y(0.3),
+            world
+                .thing(lamp)
+                .expect("it is there")
+                .place
+                .translation
+                .into(),
+        ),
+    });
+    change(&mut stage, &mut world);
+    several(&stage, 30);
+    let after = several(&stage, 4);
+    println!("{after} in a box");
+    assert!(after < 0.01 * lit, "{after} of {lit} stays without a lamp");
+}
+
+/// The bright spot under a glass ball goes along when the ball moves, and is as bright as at rest.
+#[test]
+fn light_through_glass_that_moves_is_there_at_once() {
+    let mut world = World::new();
+    let place = |x: f32, y: f32| Affine3A::from_translation(Vec3::new(x, y, 0.0));
+    let floor = Mesh::block(Vec3::new(4.0, 0.1, 4.0), 1.0);
+    world
+        .add(floor, Matter::matte(Bands([0.5; 4])), place(0.0, -0.05))
+        .expect("a block is fine");
+    let bulb = Mesh::ball(0.03, 16);
+    let light = Matter::lamp(Bands::ALL, 800.0, bulb.area());
+    world
+        .add(bulb, light, place(0.0, 2.0))
+        .expect("a ball is fine");
+    let ball = world
+        .add(Mesh::ball(0.1, 48), Matter::glass(), place(0.0, 0.2))
+        .expect("a ball is fine");
+    let gpu = gpu();
+    let mut stage = Stage::new(&gpu, &mut world, Way::Tree).expect("it fits");
+    let effort = Effort {
+        photons: 1 << 15,
+        ..EFFORT
+    };
+    let mut live = Live::new(&gpu, &stage, SIZE, effort).expect("it fits");
+    // Eight by eight pixels in the middle, which are 5 cm wide, on average over the last pictures.
+    let mut spot = |world: &mut World, stage: &mut Stage, x: &dyn Fn(u32) -> f32, count: u32| {
+        let mut sum = 0.0;
+        for picture in 0..count {
+            let x = x(picture);
+            world.move_thing(ball, place(x, 0.2));
+            let mut encoder = gpu.device.create_command_encoder(&Default::default());
+            stage
+                .update(&gpu, &mut encoder, world)
+                .expect("the device works");
+            gpu.queue.submit(Some(encoder.finish()));
+            // It goes along, and looks at the floor under the ball from the side, where the line from the lamp
+            // through the ball ends.
+            let below = Vec3::new(x / 0.9, 0.0, 0.0);
+            let eye = Eye {
+                fov: 0.35,
+                ..Eye::towards(below + Vec3::new(0.0, 0.3, 0.9), below)
+            };
+            let film = next(&gpu, &mut live, stage, eye);
+            if picture + 8 >= count {
+                let width = SIZE[0] as usize;
+                let middle = (SIZE[1] as usize / 2 - 4) * width + width / 2 - 4;
+                sum += (0..64)
+                    .map(|i| f64::from(film[middle + i / 8 * width + i % 8][1]))
+                    .sum::<f64>()
+                    / 512.0;
+            }
+        }
+        sum
+    };
+    let rest = spot(&mut world, &mut stage, &|_| 0.0, 60);
+    let moving = spot(&mut world, &mut stage, &|i| 0.01 * (i as f32 - 39.0), 40);
+    println!("{moving} while it moves, {rest} at rest");
+    assert!((moving / rest - 1.0).abs() < 0.1, "{moving} for {rest}");
+}
+
+/// Threads and tables on the graphics card do things in any order. That mustn't change the picture.
+#[test]
+fn every_run_is_the_same() {
+    let run = || {
+        let (mut world, _, eye) = room();
+        let gpu = gpu();
+        let stage = Stage::new(&gpu, &mut world, Way::Tree).expect("it fits");
+        let mut live = Live::new(&gpu, &stage, [48, 32], EFFORT).expect("it fits");
+        (0..40)
+            .map(|_| next(&gpu, &mut live, &stage, eye))
+            .collect::<Vec<_>>()
+    };
+    let (one, other) = (run(), run());
+    for (i, (a, b)) in one.iter().zip(&other).enumerate() {
+        let off = a.iter().zip(b).filter(|(a, b)| a != b).count();
+        assert_eq!(off, 0, "pixels that differ in picture {i}");
+    }
+}

@@ -108,14 +108,24 @@ pub struct Placed {
     pub form: u32,
     /// Three rows of a matrix that turns, stretches and moves the form to its place in the world.
     pub place: [f32; 12],
+    /// A bit for each kind of thing that this is. A ray can look for some kinds only.
+    pub kinds: u8,
 }
 
 impl Placed {
-    /// A form that stays where it is.
+    /// No copy at all. It keeps a number for one that may come later.
+    pub const NOWHERE: Self = Self {
+        form: 0,
+        place: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+        kinds: 0,
+    };
+
+    /// A form that stays where it is, of all kinds.
     pub fn still(form: u32) -> Self {
         Self {
             form,
-            place: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+            kinds: u8::MAX,
+            ..Self::NOWHERE
         }
     }
 
@@ -123,6 +133,20 @@ impl Placed {
     fn point(&self, [x, y, z]: [f32; 3]) -> [f32; 3] {
         let row = |r: usize| &self.place[4 * r..4 * r + 4];
         std::array::from_fn(|r| row(r)[0] * x + row(r)[1] * y + row(r)[2] * z + row(r)[3])
+    }
+
+    /// A box in the world around the copy of a form with these bounds.
+    fn bounds(&self, form: &Bounds) -> Bounds {
+        let corner = |i: usize| {
+            std::array::from_fn(|axis| {
+                if i >> axis & 1 == 1 {
+                    form.high[axis]
+                } else {
+                    form.low[axis]
+                }
+            })
+        };
+        Bounds::around((0..8).map(|i| self.point(corner(i)))).padded()
     }
 
     /// The matrix that takes the world to the form, by rows.
@@ -165,8 +189,8 @@ struct Placing {
     /// Where its parts are in the order.
     parts: u32,
     count: u32,
-    /// 1 for triangles.
-    triangles: u32,
+    /// The first bit is set for triangles. The kinds of the copy come from bit 8 on.
+    flags: u32,
 }
 
 const _: () = assert!(size_of::<Placing>() == 64);
@@ -235,6 +259,64 @@ impl Tree {
             };
         }
         tree
+    }
+
+    /// One leaf with everything.
+    fn flat(parts: &[Bounds]) -> Self {
+        let whole = parts
+            .iter()
+            .fold(Bounds::NOTHING, |all, &part| all.with(part));
+        Self {
+            branches: vec![Branch {
+                low: whole.low,
+                first: 0,
+                high: whole.high,
+                count: parts.len() as u32,
+            }],
+            order: (0..parts.len() as u32).collect(),
+        }
+    }
+
+    /// Over the copies that are somewhere. The order is as long as `placed`, however many there are.
+    /// `around` has a box around each of them.
+    fn over(placed: &[Placed], around: &[Bounds]) -> Self {
+        let mut there: Vec<u32> = (0..placed.len() as u32)
+            .filter(|&i| placed[i as usize].kinds != 0)
+            .collect();
+        if there.is_empty() {
+            // A tree can't be empty, but this one is out of reach, and its copy is of no kind.
+            there.push(0);
+        }
+        let bounds: Vec<Bounds> = there.iter().map(|&i| around[i as usize]).collect();
+        let mut tree = Self::new(&bounds);
+        for number in &mut tree.order {
+            *number = there[*number as usize];
+        }
+        tree.order.resize(placed.len(), 0);
+        tree
+    }
+
+    /// The box around everything.
+    fn whole(&self) -> Bounds {
+        Bounds {
+            low: self.branches[0].low,
+            high: self.branches[0].high,
+        }
+    }
+
+    /// Grows with the time that a search takes: the surface of all boxes, and of what is in them.
+    fn cost(&self) -> f32 {
+        self.branches
+            .iter()
+            .skip(1)
+            .map(|branch| {
+                let bounds = Bounds {
+                    low: branch.low,
+                    high: branch.high,
+                };
+                bounds.surface() * branch.count.max(1) as f32
+            })
+            .sum()
     }
 
     /// Sort the parts into two sides, and say where the second one starts.
@@ -323,6 +405,36 @@ struct Grown {
     parts: usize,
 }
 
+impl Grown {
+    /// `root` and `parts` say how many there are already.
+    fn new(way: Way, form: &Form<'_>, root: usize, parts: usize) -> Result<Self, GpuError> {
+        let bounds = parts_of(form)?;
+        Ok(Self {
+            triangles: match form {
+                Form::Boxes(_) => None,
+                Form::Triangles { faces, .. } => Some(faces.to_vec()),
+            },
+            root,
+            parts,
+            tree: if way == Way::Hardware {
+                // It makes a tree of its own.
+                Tree::flat(&bounds)
+            } else {
+                Tree::new(&bounds)
+            },
+        })
+    }
+
+    /// Its triangles in the order of the tree. Boxes have room for them, too.
+    fn faces(&self, form: &Form<'_>) -> Vec<Face> {
+        let mut rows = vec![Face::zeroed(); self.tree.order.len()];
+        if let Form::Triangles { corners, faces } = form {
+            fill_faces(&mut rows, corners, faces, &self.tree.order);
+        }
+        rows
+    }
+}
+
 /// What the hardware needs.
 struct Hardware {
     top: wgpu::Tlas,
@@ -347,6 +459,9 @@ struct Bottom {
 /// fn first_met(start: vec3<f32>, along: vec3<f32>, nearest: f32, furthest: f32) -> Met
 /// // Whether there is anything at all.
 /// fn anything_met(start: vec3<f32>, along: vec3<f32>, nearest: f32, furthest: f32) -> bool
+/// // The same among copies that have at least one of some `kinds`.
+/// fn first_met_of(kinds: u32, start: vec3<f32>, along: vec3<f32>, nearest: f32, furthest: f32) -> Met
+/// fn anything_met_of(kinds: u32, start: vec3<f32>, along: vec3<f32>, nearest: f32, furthest: f32) -> bool
 ///
 /// struct Met { distance: f32, placed: u32, part: u32, across: vec2<f32> }
 /// ```
@@ -370,10 +485,16 @@ pub struct Rays {
     single: bool,
     forms: Vec<Grown>,
     placed: Vec<Placed>,
+    /// What the shader knows of each copy.
+    rows: Vec<Placing>,
     /// Of each form in its own coordinates.
     bounds: Vec<Bounds>,
-    /// The tree over the copies, which comes first in the buffer.
+    /// Of each copy in the world.
+    around: Vec<Bounds>,
+    /// The tree over the copies, which comes first in the buffer. The hardware has its own.
     top: Tree,
+    /// Its cost when it was made.
+    top_cost: f32,
     branches: wgpu::Buffer,
     order: wgpu::Buffer,
     faces: wgpu::Buffer,
@@ -414,65 +535,62 @@ impl Rays {
                 "it was made without ray queries".to_owned(),
             ));
         }
-        let mut grown = vec![];
-        let (mut branches, mut order, mut faces) = (vec![], vec![], vec![]);
-        let mut bounds = vec![];
+        if placed.is_empty() {
+            return Err(GpuError::Unsupported("there are no copies".to_owned()));
+        }
+        let copies = placed.len();
+        let mut grown: Vec<Grown> = vec![];
+        // The tree over the copies comes first. It can have another number of branches after they moved.
+        let mut branches = vec![Branch::zeroed(); 2 * copies];
+        let mut order = vec![0; copies];
+        let mut faces = vec![];
         for form in forms {
-            let parts = parts_of(form)?;
-            let tree = Tree::new(&parts);
-            bounds.push(Bounds {
-                low: tree.branches[0].low,
-                high: tree.branches[0].high,
-            });
-            grown.push(Grown {
-                triangles: match form {
-                    Form::Boxes(_) => None,
-                    Form::Triangles { faces, .. } => Some(faces.to_vec()),
-                },
-                root: branches.len(),
-                parts: order.len(),
-                tree,
-            });
-            let tree = &grown[grown.len() - 1].tree;
-            branches.extend_from_slice(&tree.branches);
-            order.extend_from_slice(&tree.order);
-            faces.resize(order.len(), Face::zeroed());
-            if let Form::Triangles { corners, faces: by } = form {
-                let first = order.len() - by.len();
-                fill_faces(&mut faces[first..], corners, by, &tree.order);
-            }
+            let next = Grown::new(way, form, branches.len() - 2 * copies, faces.len())?;
+            branches.extend_from_slice(&next.tree.branches);
+            order.extend_from_slice(&next.tree.order);
+            faces.extend(next.faces(form));
+            grown.push(next);
         }
-        check_placed(placed, grown.len())?;
-        let top = Tree::new(&bounds_of(placed, &bounds));
-        // The tree over the copies can have another number of branches after they moved.
-        let room = 2 * placed.len();
-        for form in &mut grown {
-            form.root += room;
+        let bounds: Vec<Bounds> = grown.iter().map(|form| form.tree.whole()).collect();
+        let around: Vec<Bounds> = placed.iter().map(|copy| around(copy, &bounds)).collect();
+        let rows: Vec<Placing> = placed
+            .iter()
+            .map(|copy| placing(copy, &grown, copies))
+            .collect::<Result<_, _>>()?;
+        let mut top = Tree::default();
+        if way == Way::Hardware {
+            // Its shaders have no use for these.
+            branches.truncate(1);
+            order.truncate(1);
+            faces.truncate(1);
+        } else {
+            top = Tree::over(placed, &around);
+            branches[..top.branches.len()].copy_from_slice(&top.branches);
+            order[..copies].copy_from_slice(&top.order);
         }
-        let mut all = vec![Branch::zeroed(); room];
-        all[..top.branches.len()].copy_from_slice(&top.branches);
-        all.extend(branches);
-        let mut all_order = top.order.clone();
-        all_order.extend(order);
         let buffer = |label, contents: &[u8]| {
             gpu.device
                 .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some(label),
                     contents,
-                    usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                    usage: wgpu::BufferUsages::STORAGE
+                        | wgpu::BufferUsages::COPY_DST
+                        | wgpu::BufferUsages::COPY_SRC,
                 })
         };
-        let placings = placings_of(placed, &grown);
         let mut rays = Self {
             way,
             single: placed == [Placed::still(0)],
-            branches: buffer("rays-branches", bytemuck::cast_slice(&all)),
-            order: buffer("rays-order", bytemuck::cast_slice(&all_order)),
+            branches: buffer("rays-branches", bytemuck::cast_slice(&branches)),
+            order: buffer("rays-order", bytemuck::cast_slice(&order)),
             faces: buffer("rays-faces", bytemuck::cast_slice(&faces)),
-            placings: buffer("rays-placings", bytemuck::cast_slice(&placings)),
+            placings: buffer("rays-placings", bytemuck::cast_slice(&rows)),
             forms: grown,
             placed: placed.to_vec(),
+            rows,
             bounds,
+            around,
+            top_cost: top.cost(),
             top,
             hardware: None,
         };
@@ -487,9 +605,145 @@ impl Rays {
         Ok(rays)
     }
 
+    /// Record that there are more forms, which get the next numbers. Returns whether bind groups have to
+    /// be made again.
+    ///
+    /// # Errors
+    ///
+    /// The same as for [`Rays::new`], and if they are of a kind that no form had before: shaders are made
+    /// for boxes, triangles or both.
+    pub fn add(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        forms: &[Form<'_>],
+    ) -> Result<bool, GpuError> {
+        let has_boxes = self.forms.iter().any(|form| form.triangles.is_none());
+        let fits = |form: &Form<'_>| match form {
+            Form::Boxes(_) => has_boxes,
+            Form::Triangles { .. } => self.has_triangles(),
+        };
+        if self.single || !forms.iter().all(fits) {
+            return Err(GpuError::Unsupported(
+                "the shaders weren't made for such forms".to_owned(),
+            ));
+        }
+        let [first_branch, first_part] = self.forms.last().map_or([0; 2], |last| {
+            [
+                last.root + last.tree.branches.len(),
+                last.parts + last.tree.order.len(),
+            ]
+        });
+        let (mut branches, mut order, mut faces) = (vec![], vec![], vec![]);
+        let mut grown = vec![];
+        for form in forms {
+            let next = Grown::new(
+                self.way,
+                form,
+                first_branch + branches.len(),
+                first_part + order.len(),
+            )?;
+            branches.extend_from_slice(&next.tree.branches);
+            order.extend_from_slice(&next.tree.order);
+            faces.extend(next.faces(form));
+            grown.push(next);
+        }
+        let mut anew = false;
+        if let Some(hardware) = &mut self.hardware {
+            hardware.add(gpu, forms)?;
+            let numbers: Vec<usize> = (self.forms.len()..self.forms.len() + forms.len()).collect();
+            hardware.build_forms(encoder, &numbers);
+        } else {
+            let copies = self.placed.len();
+            let mut write = |buffer: &mut wgpu::Buffer, first: usize, bytes: &[u8]| {
+                let length = (first + bytes.len()) as u64;
+                anew |= gpu.make_room(encoder, buffer, length)?;
+                gpu.record_write_at(encoder, buffer, first, bytes);
+                Ok::<(), GpuError>(())
+            };
+            let first = (2 * copies + first_branch) * size_of::<Branch>();
+            write(&mut self.branches, first, bytemuck::cast_slice(&branches))?;
+            let first = (copies + first_part) * size_of::<u32>();
+            write(&mut self.order, first, bytemuck::cast_slice(&order))?;
+            let first = first_part * size_of::<Face>();
+            write(&mut self.faces, first, bytemuck::cast_slice(&faces))?;
+        }
+        self.bounds
+            .extend(grown.iter().map(|form| form.tree.whole()));
+        self.forms.extend(grown);
+        Ok(anew)
+    }
+
+    /// Record that there can be more copies: `copies` of them. The new ones are nowhere until
+    /// [`Rays::update`] places them. Bind groups have to be made again.
+    ///
+    /// # Errors
+    ///
+    /// If there would be fewer, or more than the device takes.
+    pub fn grow(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        copies: usize,
+    ) -> Result<(), GpuError> {
+        let old = self.placed.len();
+        if copies < old || self.single {
+            return Err(GpuError::Unsupported(
+                "there can only be more copies".to_owned(),
+            ));
+        }
+        self.placed.resize(copies, Placed::NOWHERE);
+        self.around
+            .resize(copies, around(&Placed::NOWHERE, &self.bounds));
+        self.rows = self
+            .placed
+            .iter()
+            .map(|copy| placing(copy, &self.forms, copies))
+            .collect::<Result<_, _>>()?;
+        self.placings = gpu
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("rays-placings"),
+                contents: bytemuck::cast_slice(&self.rows),
+                usage: self.placings.usage(),
+            });
+        if let Some(hardware) = &mut self.hardware {
+            return hardware.grow(gpu, encoder, &self.placed);
+        }
+        // The forms move to make room for the copies.
+        let mut shift = |buffer: &mut wgpu::Buffer, by: usize, size: usize| {
+            let [from, to] = [by * old * size, by * copies * size].map(|bytes| bytes as u64);
+            let kept = buffer.size() - from;
+            let mut new = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("rays"),
+                size: 16,
+                usage: buffer.usage(),
+                mapped_at_creation: false,
+            });
+            gpu.make_room(encoder, &mut new, to + kept)?;
+            encoder.copy_buffer_to_buffer(buffer, from, &new, to, kept);
+            *buffer = new;
+            Ok::<(), GpuError>(())
+        };
+        shift(&mut self.branches, 2, size_of::<Branch>())?;
+        shift(&mut self.order, 1, size_of::<u32>())?;
+        self.write_top(gpu, encoder, false);
+        Ok(())
+    }
+
     /// How it searches.
     pub fn way(&self) -> Way {
         self.way
+    }
+
+    /// How many forms there are.
+    pub fn forms(&self) -> usize {
+        self.forms.len()
+    }
+
+    /// How many copies there can be.
+    pub fn copies(&self) -> usize {
+        self.placed.len()
     }
 
     fn has_triangles(&self) -> bool {
@@ -537,6 +791,50 @@ impl Rays {
         source.replace("RAYS_GROUP", &group.to_string())
     }
 
+    /// The bindings that [`Rays::source`] uses, for programs that describe the layout of their pipelines.
+    pub fn layout(&self, gpu: &GpuContext) -> wgpu::BindGroupLayout {
+        let mut entries: Vec<_> = self
+            .buffers()
+            .map(|(binding, _)| wgpu::BindGroupLayoutEntry {
+                binding,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Storage { read_only: true },
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            })
+            .collect();
+        if self.hardware.is_some() {
+            entries.push(wgpu::BindGroupLayoutEntry {
+                binding: 4,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::AccelerationStructure {
+                    vertex_return: false,
+                },
+                count: None,
+            });
+        }
+        gpu.device
+            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("rays"),
+                entries: &entries,
+            })
+    }
+
+    /// The buffers that the shader sees, with their numbers.
+    fn buffers(&self) -> impl Iterator<Item = (u32, &wgpu::Buffer)> {
+        let all = [&self.placings, &self.branches, &self.order, &self.faces];
+        (0..).zip(all).filter(|(binding, _)| match binding {
+            0 => !self.single,
+            1 => self.way == Way::Tree,
+            // The hardware has its own tree.
+            2 => self.way != Way::Hardware,
+            _ => self.way != Way::Hardware && self.has_triangles(),
+        })
+    }
+
     /// The buffers of [`Rays::source`] for a pipeline whose shader has one of the two functions.
     pub fn bind_group(
         &self,
@@ -544,16 +842,13 @@ impl Rays {
         pipeline: &wgpu::ComputePipeline,
         group: u32,
     ) -> wgpu::BindGroup {
-        let buffers = [&self.placings, &self.branches, &self.order, &self.faces];
-        let mut entries: Vec<_> = (0..)
-            .zip(buffers)
-            .filter(|(binding, _)| match binding {
-                0 => !self.single,
-                1 => self.way == Way::Tree,
-                // The hardware has its own tree.
-                2 => self.way != Way::Hardware,
-                _ => self.way != Way::Hardware && self.has_triangles(),
-            })
+        self.group(gpu, &pipeline.get_bind_group_layout(group))
+    }
+
+    /// The same for a layout from [`Rays::layout`].
+    pub fn group(&self, gpu: &GpuContext, layout: &wgpu::BindGroupLayout) -> wgpu::BindGroup {
+        let mut entries: Vec<_> = self
+            .buffers()
             .map(|(binding, buffer)| wgpu::BindGroupEntry {
                 binding,
                 resource: buffer.as_entire_binding(),
@@ -567,18 +862,16 @@ impl Rays {
         }
         gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("rays"),
-            layout: &pipeline.get_bind_group_layout(group),
+            layout,
             entries: &entries,
         })
     }
 
-    /// Record that a form has changed its shape. It must have as many parts as before, and triangles
-    /// have to have the same corners. Searching gets slower if parts move far from their neighbours,
-    /// because those stay together. Bind groups stay valid.
+    /// Record that a form has changed its shape: see [`Rays::update`].
     ///
     /// # Errors
     ///
-    /// If the form isn't there or has changed too much, or a number isn't finite.
+    /// The same.
     pub fn refit(
         &mut self,
         gpu: &GpuContext,
@@ -586,76 +879,151 @@ impl Rays {
         number: usize,
         form: &Form<'_>,
     ) -> Result<(), GpuError> {
-        let parts = parts_of(form)?;
-        let wrong = |what: &str| Err(GpuError::Unsupported(what.to_owned()));
-        let Some(grown) = self.forms.get_mut(number) else {
-            return wrong("there is no such form");
-        };
-        if grown.tree.order.len() != parts.len() {
-            return wrong("a form can't get more or fewer parts");
-        }
-        match (form, &grown.triangles) {
-            (Form::Boxes(_), None) => {}
-            (Form::Triangles { faces, corners }, Some(old)) if *faces == old.as_slice() => {
-                let mut changed = vec![Face::zeroed(); faces.len()];
-                fill_faces(&mut changed, corners, faces, &grown.tree.order);
-                gpu.record_write_at(encoder, &self.faces, grown.parts, &changed);
-            }
-            _ => return wrong("a form has to keep its triangles"),
-        }
-        grown.tree.refit(&parts);
-        gpu.record_write_at(encoder, &self.branches, grown.root, &grown.tree.branches);
-        self.bounds[number] = Bounds {
-            low: grown.tree.branches[0].low,
-            high: grown.tree.branches[0].high,
-        };
-        self.write_top(gpu, encoder);
-        if let Some(hardware) = &self.hardware {
-            hardware.write(gpu, encoder, number, form);
-            hardware.build(encoder, &[number]);
-        }
-        Ok(())
+        self.update(gpu, encoder, &[(number, *form)], &[])
     }
 
-    /// Record that the copies are somewhere else now. There must be as many as before. Bind groups
-    /// stay valid.
+    /// Record that the copies are somewhere else now. There must be as many as before.
     ///
     /// # Errors
     ///
-    /// If there are more or fewer, or one names a form that isn't there. A single form that began as
-    /// [`Placed::still`] has to stay, because the shader doesn't look where it is.
+    /// If there are more or fewer, and the same as for [`Rays::update`].
     pub fn place(
         &mut self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
         placed: &[Placed],
     ) -> Result<(), GpuError> {
-        check_placed(placed, self.forms.len())?;
         if placed.len() != self.placed.len() {
             return Err(GpuError::Unsupported(
                 "the number of copies can't change".to_owned(),
             ));
         }
-        if self.single && placed != self.placed.as_slice() {
-            return Err(GpuError::Unsupported(
-                "a single form that began at its own place stays there".to_owned(),
-            ));
+        let moved: Vec<(u32, Placed)> = (0..)
+            .zip(placed)
+            .zip(&self.placed)
+            .filter(|((_, new), old)| new != old)
+            .map(|((number, new), _)| (number, *new))
+            .collect();
+        self.update(gpu, encoder, &[], &moved)
+    }
+
+    /// Record that some forms have changed their shapes, and that some copies are somewhere else.
+    ///
+    /// A form must have as many parts as before, and triangles have to have the same corners. Searching
+    /// gets slower if parts move far from their neighbours, because those stay together. Bind groups
+    /// stay valid.
+    ///
+    /// # Errors
+    ///
+    /// If a form or a copy isn't there or has changed too much, or a number isn't finite. A single form
+    /// that began as [`Placed::still`] has to stay, because the shader doesn't look where it is.
+    pub fn update(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        forms: &[(usize, Form<'_>)],
+        moved: &[(u32, Placed)],
+    ) -> Result<(), GpuError> {
+        let wrong = |what: &str| Err(GpuError::Unsupported(what.to_owned()));
+        // Look at everything first, so that nothing changes if something is wrong.
+        let mut parts = vec![];
+        for (number, form) in forms {
+            parts.push(parts_of(form)?);
+            let Some(grown) = self.forms.get(*number) else {
+                return wrong("there is no such form");
+            };
+            if grown.tree.order.len() != parts[parts.len() - 1].len() {
+                return wrong("a form can't get more or fewer parts");
+            }
+            match (form, &grown.triangles) {
+                (Form::Boxes(_), None) => {}
+                (Form::Triangles { faces, .. }, Some(old)) if *faces == old.as_slice() => {}
+                _ => return wrong("a form has to keep its triangles"),
+            }
         }
-        self.placed.copy_from_slice(placed);
-        gpu.record_write(encoder, &self.placings, &placings_of(placed, &self.forms));
-        self.write_top(gpu, encoder);
+        let mut rows = vec![];
+        for (number, copy) in moved {
+            let Some(old) = self.placed.get(*number as usize) else {
+                return wrong("there is no such copy");
+            };
+            if self.single && copy != old {
+                return wrong("a single form that began at its own place stays there");
+            }
+            rows.push(placing(copy, &self.forms, self.placed.len())?);
+        }
+
+        for ((number, form), parts) in forms.iter().zip(&parts) {
+            let grown = &mut self.forms[*number];
+            grown.tree.refit(parts);
+            self.bounds[*number] = grown.tree.whole();
+            if let Some(hardware) = &self.hardware {
+                hardware.write(gpu, encoder, *number, form);
+                continue;
+            }
+            let root = 2 * self.placed.len() + grown.root;
+            gpu.record_write_at(encoder, &self.branches, root, &grown.tree.branches);
+            if grown.triangles.is_some() {
+                gpu.record_write_at(encoder, &self.faces, grown.parts, &grown.faces(form));
+            }
+        }
+        // Whether the same copies are there as before.
+        let mut same = true;
+        for ((number, copy), row) in moved.iter().zip(rows) {
+            let number = *number as usize;
+            same &= (copy.kinds != 0) == (self.placed[number].kinds != 0);
+            self.placed[number] = *copy;
+            self.rows[number] = row;
+            self.around[number] = around(copy, &self.bounds);
+        }
+        if !forms.is_empty() {
+            for (copy, bounds) in self.placed.iter().zip(&mut self.around) {
+                *bounds = around(copy, &self.bounds);
+            }
+        }
+        let mut changed: Vec<u32> = moved.iter().map(|(number, _)| *number).collect();
         if let Some(hardware) = &mut self.hardware {
-            hardware.place(placed);
-            hardware.build(encoder, &[]);
+            hardware.place(moved);
+            let numbers: Vec<usize> = forms.iter().map(|(number, _)| *number).collect();
+            if !(numbers.is_empty() && moved.is_empty()) {
+                hardware.build(encoder, &numbers);
+            }
+            // Only the shapes in boxes are met by the shader.
+            if self.forms.iter().any(|form| form.triangles.is_none()) {
+                gpu.record_write_some(encoder, &self.placings, &self.rows, &mut changed);
+            }
+        } else {
+            gpu.record_write_some(encoder, &self.placings, &self.rows, &mut changed);
+            self.write_top(gpu, encoder, same);
         }
         Ok(())
     }
 
-    /// Make the tree over the copies again.
-    fn write_top(&mut self, gpu: &GpuContext, encoder: &mut wgpu::CommandEncoder) {
-        self.top = Tree::new(&bounds_of(&self.placed, &self.bounds));
+    /// Bring the tree over the copies up to date.
+    fn write_top(&mut self, gpu: &GpuContext, encoder: &mut wgpu::CommandEncoder, same: bool) {
+        /// A tree that has become so much worse is made again.
+        const WORSE: f32 = 1.3;
+        let mut fits = same;
+        if same {
+            self.top.refit(&self.around);
+            fits = self.top.cost() <= WORSE * self.top_cost;
+        }
+        if !fits {
+            self.top = Tree::over(&self.placed, &self.around);
+            self.top_cost = self.top.cost();
+            gpu.record_write(encoder, &self.order, &self.top.order);
+        }
         gpu.record_write(encoder, &self.branches, &self.top.branches);
-        gpu.record_write(encoder, &self.order, &self.top.order);
+    }
+}
+
+/// A box in the world around a copy. One that isn't there is out of reach.
+fn around(copy: &Placed, forms: &[Bounds]) -> Bounds {
+    match forms.get(copy.form as usize) {
+        Some(form) if copy.kinds != 0 => copy.bounds(form),
+        _ => Bounds {
+            low: [1e30; 3],
+            high: [1e30; 3],
+        },
     }
 }
 
@@ -688,54 +1056,28 @@ fn parts_of(form: &Form<'_>) -> Result<Vec<Bounds>, GpuError> {
     Ok(parts)
 }
 
-fn check_placed(placed: &[Placed], forms: usize) -> Result<(), GpuError> {
-    let good = |copy: &Placed| {
-        (copy.form as usize) < forms
-            && copy.inverse().iter().flatten().all(|v| v.is_finite())
-            && copy.place.iter().all(|v| v.is_finite())
+/// What the shader has to know of one of `copies`.
+fn placing(copy: &Placed, forms: &[Grown], copies: usize) -> Result<Placing, GpuError> {
+    let wrong = || {
+        GpuError::Unsupported("there have to be copies of forms that exist, with a size".to_owned())
     };
-    if placed.is_empty() || !placed.iter().all(good) {
-        return Err(GpuError::Unsupported(
-            "there have to be copies of forms that exist, with a size".to_owned(),
-        ));
+    if copy.kinds == 0 {
+        return Ok(Placing::zeroed());
     }
-    Ok(())
-}
-
-/// A box in the world around each copy.
-fn bounds_of(placed: &[Placed], forms: &[Bounds]) -> Vec<Bounds> {
-    placed
-        .iter()
-        .map(|copy| {
-            let Bounds { low, high } = forms[copy.form as usize];
-            let corner = |i: usize| {
-                std::array::from_fn(|axis| {
-                    if i >> axis & 1 == 1 {
-                        high[axis]
-                    } else {
-                        low[axis]
-                    }
-                })
-            };
-            Bounds::around((0..8).map(|i| copy.point(corner(i)))).padded()
-        })
-        .collect()
-}
-
-fn placings_of(placed: &[Placed], forms: &[Grown]) -> Vec<Placing> {
-    placed
-        .iter()
-        .map(|copy| {
-            let form = &forms[copy.form as usize];
-            Placing {
-                to_form: copy.inverse(),
-                root: form.root as u32,
-                parts: form.parts as u32,
-                count: form.tree.order.len() as u32,
-                triangles: u32::from(form.triangles.is_some()),
-            }
-        })
-        .collect()
+    let form = forms.get(copy.form as usize).ok_or_else(wrong)?;
+    let to_form = copy.inverse();
+    let finite = to_form.iter().flatten().chain(&copy.place);
+    if !finite.into_iter().all(|v| v.is_finite()) {
+        return Err(wrong());
+    }
+    Ok(Placing {
+        to_form,
+        // The tree over the copies comes first.
+        root: (2 * copies + form.root) as u32,
+        parts: form.parts as u32,
+        count: form.tree.order.len() as u32,
+        flags: u32::from(form.triangles.is_some()) | u32::from(copy.kinds) << 8,
+    })
 }
 
 /// Write triangles in the order of a tree.
@@ -755,39 +1097,74 @@ fn fill_faces(faces: &mut [Face], corners: &[[f32; 3]], by: &[[u32; 3]], order: 
 
 impl Hardware {
     fn new(gpu: &GpuContext, forms: &[Form<'_>], placed: &[Placed]) -> Result<Self, GpuError> {
-        let limits = gpu.device.limits();
-        let most = forms
-            .iter()
-            .map(|form| match form {
-                Form::Boxes(boxes) => boxes.len(),
-                Form::Triangles { faces, .. } => faces.len(),
-            })
-            .max()
-            .unwrap_or(0);
-        if most > limits.max_blas_primitive_count as usize
-            || placed.len() > limits.max_tlas_instance_count as usize
-        {
-            return Err(GpuError::Unsupported(format!(
-                "its hardware takes up to {} parts in a form and {} copies",
-                limits.max_blas_primitive_count, limits.max_tlas_instance_count
-            )));
-        }
-        let forms: Vec<Bottom> = forms.iter().map(|form| Bottom::new(gpu, form)).collect();
-        let top = gpu.device.create_tlas(&wgpu::CreateTlasDescriptor {
-            label: Some("rays"),
-            max_instances: placed.len() as u32,
-            flags: wgpu::AccelerationStructureFlags::PREFER_FAST_TRACE,
-            update_mode: wgpu::AccelerationStructureUpdateMode::Build,
-        });
-        let mut hardware = Self { top, forms };
-        hardware.place(placed);
+        let mut hardware = Self {
+            top: Self::top(gpu, placed.len())?,
+            forms: vec![],
+        };
+        hardware.add(gpu, forms)?;
+        hardware.place_all(placed);
         Ok(hardware)
     }
 
-    fn place(&mut self, placed: &[Placed]) {
-        for (i, copy) in placed.iter().enumerate() {
-            let form = &self.forms[copy.form as usize].blas;
-            self.top[i] = Some(wgpu::TlasInstance::new(form, copy.place, 0, 0xff));
+    fn top(gpu: &GpuContext, copies: usize) -> Result<wgpu::Tlas, GpuError> {
+        /// A copy has 24 bits for its number.
+        const NUMBERS: u32 = 1 << 24;
+        let most = gpu.device.limits().max_tlas_instance_count.min(NUMBERS);
+        if copies > most as usize {
+            return Err(GpuError::Unsupported(format!(
+                "its hardware takes up to {most} copies"
+            )));
+        }
+        Ok(gpu.device.create_tlas(&wgpu::CreateTlasDescriptor {
+            label: Some("rays"),
+            max_instances: copies as u32,
+            flags: wgpu::AccelerationStructureFlags::PREFER_FAST_TRACE,
+            update_mode: wgpu::AccelerationStructureUpdateMode::Build,
+        }))
+    }
+
+    fn add(&mut self, gpu: &GpuContext, forms: &[Form<'_>]) -> Result<(), GpuError> {
+        let most = gpu.device.limits().max_blas_primitive_count;
+        let too_large = |form: &Form<'_>| {
+            let parts = match form {
+                Form::Boxes(boxes) => boxes.len(),
+                Form::Triangles { faces, .. } => faces.len(),
+            };
+            parts > most as usize
+        };
+        if forms.iter().any(too_large) {
+            return Err(GpuError::Unsupported(format!(
+                "its hardware takes up to {most} parts in a form"
+            )));
+        }
+        self.forms
+            .extend(forms.iter().map(|form| Bottom::new(gpu, form)));
+        Ok(())
+    }
+
+    fn grow(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        placed: &[Placed],
+    ) -> Result<(), GpuError> {
+        self.top = Self::top(gpu, placed.len())?;
+        self.place_all(placed);
+        self.build(encoder, &[]);
+        Ok(())
+    }
+
+    fn place_all(&mut self, placed: &[Placed]) {
+        let all: Vec<(u32, Placed)> = (0..).zip(placed.iter().copied()).collect();
+        self.place(&all);
+    }
+
+    fn place(&mut self, moved: &[(u32, Placed)]) {
+        for (number, copy) in moved {
+            self.top[*number as usize] = (copy.kinds != 0).then(|| {
+                let form = &self.forms[copy.form as usize].blas;
+                wgpu::TlasInstance::new(form, copy.place, *number, copy.kinds)
+            });
         }
     }
 
@@ -811,6 +1188,20 @@ impl Hardware {
 
     /// Build some of the forms and then the tree over all copies.
     fn build(&self, encoder: &mut wgpu::CommandEncoder, forms: &[usize]) {
+        self.build_with(encoder, forms, Some(&self.top));
+    }
+
+    /// Build only some of the forms.
+    fn build_forms(&self, encoder: &mut wgpu::CommandEncoder, forms: &[usize]) {
+        self.build_with(encoder, forms, None);
+    }
+
+    fn build_with(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        forms: &[usize],
+        top: Option<&wgpu::Tlas>,
+    ) {
         let sizes: Vec<_> = forms.iter().map(|&i| self.forms[i].size()).collect();
         let entries: Vec<_> = forms
             .iter()
@@ -820,7 +1211,7 @@ impl Hardware {
                 geometry: self.forms[i].geometry(size),
             })
             .collect();
-        encoder.build_acceleration_structures(&entries, [&self.top]);
+        encoder.build_acceleration_structures(&entries, top);
     }
 }
 

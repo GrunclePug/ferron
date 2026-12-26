@@ -47,17 +47,31 @@
 35 release left
 36 dump
 37 cursor 319 29
+38 skip
 38 press left
+39 skip
 39 release left
+40 skip
+41 skip
 41 cursor 326 120
+42 skip
 42 press left
+43 skip
 43 release left
+44 skip
 44 dump
+45 skip
 45 cursor 319 29
+46 skip
 46 press left
+47 skip
 47 release left
+48 skip
+49 skip
 49 cursor 326 141
+50 skip
 50 press left
+51 skip
 51 release left
 52 dump
 53 cursor 319 29
@@ -116,3 +130,10 @@
 114 press left
 115 release left
 116 dump
+117 cursor 319 29
+118 press left
+119 release left
+121 cursor 326 330
+122 press left
+123 release left
+124 dump

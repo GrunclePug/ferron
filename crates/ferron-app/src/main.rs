@@ -31,10 +31,10 @@ use ferron_view::image::write_rgba8_png;
 
 use crate::studio::{
     AirSetup, BlackHoleView, BodySetup, CouplingSetup, FEWEST_PARTICLES, FieldSetup, GRAINS,
-    GravitySetup, HOLE_SPEED, HOLES_APART, HoleSetup, LightSetup, LiquidSetup, MAX_PARTICLES,
-    MAX_STARS, MOST_PARTICLES, MaterialSetup, PARTICLE_RADIUS, ParticleSetup, QuantumSetup,
-    RadiationSetup, Setup, SkySetup, StarSetup, StudioConfig, build_elements, is_many, most_things,
-    run_studio, run_studio_headless,
+    GravitySetup, HOLE_SPEED, HOLES_APART, HoleSetup, LightSetup, LightingSetup, LiquidSetup,
+    MAX_PARTICLES, MAX_STARS, MOST_PARTICLES, MaterialSetup, PARTICLE_RADIUS, ParticleSetup,
+    QuantumSetup, RadiationSetup, Setup, SkySetup, StarSetup, StudioConfig, build_elements,
+    is_many, most_things, run_studio, run_studio_headless,
 };
 
 #[derive(Debug, Parser)]
@@ -1624,6 +1624,65 @@ enum LightCommand {
     },
 }
 
+/// Places lit by photons, to walk through.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum LightingScene {
+    House,
+    Church,
+    Street,
+    Room,
+    File,
+}
+
+impl LightingScene {
+    fn slug(self) -> &'static str {
+        match self {
+            Self::House => "lighting-house",
+            Self::Church => "lighting-church",
+            Self::Street => "lighting-street",
+            Self::Room => "lighting-room",
+            Self::File => "lighting-file",
+        }
+    }
+}
+
+#[derive(Debug, Subcommand)]
+enum LightingCommand {
+    /// Open the studio in one of the places.
+    View {
+        /// With a file, the place in it.
+        #[arg(long, value_enum)]
+        scene: Option<LightingScene>,
+        /// A glTF file (.gltf or .glb) to walk through.
+        #[arg(long)]
+        file: Option<PathBuf>,
+        /// Hour of the day, from 0 to 24.
+        #[arg(long)]
+        hour: Option<f32>,
+        /// The part of the sky with clouds, from 0 to 1.
+        #[arg(long)]
+        clouds: Option<f32>,
+        /// Where to stand at the start, such as "kitchen". The panel lists the names.
+        #[arg(long)]
+        view: Option<String>,
+        /// Show light as it comes, without ray reconstruction.
+        #[arg(long)]
+        raw: bool,
+        /// Follow every photon from the eye, without cells. This is slower, and what the light
+        /// of a game is checked against.
+        #[arg(long)]
+        exact: bool,
+        /// Initial window width in pixels.
+        #[arg(long, default_value_t = 1280)]
+        width: u32,
+        /// Initial window height in pixels.
+        #[arg(long, default_value_t = 720)]
+        height: u32,
+        #[command(flatten)]
+        headless: HeadlessArgs,
+    },
+}
+
 /// The solar system in 3D.
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum SkyScene {
@@ -1795,6 +1854,11 @@ enum Command {
     Light {
         #[command(subcommand)]
         command: LightCommand,
+    },
+    /// Places to walk through, lit by photons while everything moves.
+    Lighting {
+        #[command(subcommand)]
+        command: LightingCommand,
     },
     /// The solar system in 3D at its true scale, on any date from 1900 to 2099.
     Space {
@@ -2699,6 +2763,59 @@ fn main() -> Result<()> {
                             raw,
                             bounces,
                             moment: moment.map(|time| time * 1e-9),
+                        },
+                        ..Setup::default()
+                    },
+                    width,
+                    height,
+                    force_fallback: cli.software,
+                    dlss: !cli.no_dlss,
+                },
+                &headless,
+            )
+        }
+        Command::Lighting { command } => {
+            let LightingCommand::View {
+                scene,
+                file,
+                hour,
+                clouds,
+                view,
+                raw,
+                exact,
+                width,
+                height,
+                headless,
+            } = command;
+            ensure!(
+                hour.is_none_or(|hour| (0.0..=24.0).contains(&hour)),
+                "--hour needs a number from 0 to 24"
+            );
+            ensure!(
+                clouds.is_none_or(|part| (0.0..=1.0).contains(&part)),
+                "--clouds needs a number from 0 to 1"
+            );
+            let scene = scene.unwrap_or(match file {
+                Some(_) => LightingScene::File,
+                None => LightingScene::House,
+            });
+            ensure!(
+                file.is_some() == matches!(scene, LightingScene::File),
+                "--file and the scene \"file\" go together"
+            );
+            let scene = Some(scene.slug());
+            launch_studio(
+                StudioConfig {
+                    scene,
+                    setup: Setup {
+                        lighting: LightingSetup {
+                            scene,
+                            file,
+                            hour,
+                            cover: clouds,
+                            view,
+                            raw,
+                            exact,
                         },
                         ..Setup::default()
                     },

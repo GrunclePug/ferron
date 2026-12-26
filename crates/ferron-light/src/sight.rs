@@ -1,0 +1,796 @@
+//! From light to what someone sees.
+
+use std::f64::consts::PI;
+
+use bytemuck::{Pod, Zeroable};
+use ferron_gpu::{GpuContext, GpuError, Later};
+
+use crate::layout::module;
+use crate::{Bands, daylight};
+
+/// Most sizes on which light spreads in the eye.
+const LEVELS: usize = 8;
+/// The glare holds its light as a part of this, as in `sight.wgsl`.
+const GLARE: f32 = 256.0;
+/// Bins for brightness, and three sums for colours, as in `sight.wgsl`.
+const COUNTS: u64 = 131;
+
+/// How someone sees.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SightKind {
+    /// The luminance in cd/m² that looks white. `None` for an eye that gets used to what it sees.
+    pub white: Option<f32>,
+    /// The colour of light that looks white. `None` for an eye that gets used to it, for the most part.
+    pub tint: Option<Bands>,
+    /// How many seconds that takes when it gets brighter, and when it gets darker. Our eyes take a second or
+    /// two for bright light, but up to half an hour for the night: few want to wait that long.
+    pub seconds: [f32; 2],
+    /// How much light spreads in the eye, over what is usual: lamps at night have a glow around them.
+    pub glare: f32,
+    /// Whether colours fade in the dark, as they do for us below a few cd/m².
+    pub night: bool,
+}
+
+impl Default for SightKind {
+    fn default() -> Self {
+        Self {
+            white: None,
+            tint: None,
+            seconds: [0.4, 1.2],
+            glare: 1.0,
+            night: true,
+        }
+    }
+}
+
+/// What comes into an eye, for [`Sight::encode`].
+#[derive(Clone, Copy, Debug)]
+pub struct Look<'a> {
+    /// What [`Live`](crate::Live), [`Reference`](crate::Reference) or a denoiser made: CIE X, Y and Z, each 1
+    /// for white light with 1 cd/m².
+    pub light: &'a wgpu::Texture,
+    /// The light before a denoiser, in any number of pixels, if that has made `light`. Denoisers hold no more
+    /// than 65,504 cd/m², and the Sun and the wires in bulbs are much brighter. With this, all of their light
+    /// spreads in the eye.
+    pub uncut: Option<&'a wgpu::Texture>,
+    /// The colour of matte surfaces ([`Live::diffuse`](crate::Live::diffuse)), in any number of pixels. With
+    /// it, the eye gets used to the colour of the light that falls on things. Without it, a lawn looks grey
+    /// after a while.
+    pub matte: Option<&'a wgpu::Texture>,
+    /// The angle that fits in the picture from top to bottom in radians.
+    pub fov: f32,
+    /// Seconds since the picture before.
+    pub dt: f32,
+}
+
+/// `Sight` in `sight.wgsl`.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct Settings {
+    size: [u32; 2],
+    canvas: [u32; 2],
+    seconds: [f32; 2],
+    dt: f32,
+    white: f32,
+    tint: [f32; 4],
+    day: [f32; 4],
+    night: f32,
+    fresh: u32,
+    frame: u32,
+    levels: u32,
+    glare: [f32; LEVELS],
+}
+
+const _: () = assert!(size_of::<Settings>() == 112);
+
+/// Makes the picture for a screen from the light that comes into an eye.
+///
+/// It gets used to how bright it is and to the colour of the light, as we do: a lit room at night looks as
+/// bright as a garden in the Sun, which has a thousand times as much light. Lamps that are brighter than a
+/// screen can be get the glow around them that they have in an eye.
+pub struct Sight {
+    kind: SightKind,
+    fresh: bool,
+    frame: u32,
+    settings: wgpu::Buffer,
+    counts: wgpu::Buffer,
+    used: wgpu::Buffer,
+    measures: wgpu::BindGroupLayout,
+    makes: wgpu::BindGroupLayout,
+    shows: [wgpu::BindGroupLayout; 2],
+    count: wgpu::ComputePipeline,
+    adapt: wgpu::ComputePipeline,
+    begin: wgpu::ComputePipeline,
+    shrink: wgpu::ComputePipeline,
+    show: wgpu::RenderPipeline,
+    sampler: wgpu::Sampler,
+    spread: Option<(wgpu::Texture, [u32; 2])>,
+    /// A single white pixel.
+    blank: wgpu::Texture,
+    later: Later<f32>,
+    white: Option<f32>,
+}
+
+/// How much of the light from a point the eye of someone of 30 years with brown eyes scatters into an angle in
+/// degrees, for each steradian: the equation of the CIE (Vos and van den Berg 1999).
+fn scattered(degrees: f64) -> f64 {
+    const AGE: f64 = 30.0;
+    const PIGMENT: f64 = 0.5;
+    let old = (AGE / 70.0) * (AGE / 70.0) * (AGE / 70.0) * (AGE / 70.0);
+    let over = |scale: f64| 1.0 + (degrees / scale) * (degrees / scale);
+    let sharp = |scale: f64| 1.0 / (over(scale) * libm::sqrt(over(scale)));
+    (1.0 - 0.08 * old) * (9.2e6 * sharp(0.0046) + 1.5e5 * sharp(0.045))
+        + (1.0 + 1.6 * old)
+            * (400.0 / over(0.1)
+                + 3e-8 * degrees * degrees
+                + PIGMENT * (1300.0 * sharp(0.1) + 0.8 / libm::sqrt(over(0.1))))
+        + 2.5e-3 * PIGMENT
+}
+
+/// The part of the light that is scattered between two angles in degrees.
+fn part_between(from: f64, to: f64) -> f64 {
+    // The angle grows by the same factor in each step.
+    const STEPS: u32 = 64;
+    let factor = libm::pow(to / from, 1.0 / f64::from(STEPS));
+    let mut sum = 0.0;
+    let mut near = from;
+    for _ in 0..STEPS {
+        let far = near * factor;
+        let middle = libm::sqrt(near * far);
+        let ring = 2.0 * PI * (libm::cos(near.to_radians()) - libm::cos(far.to_radians()));
+        sum += ring * scattered(middle);
+        near = far;
+    }
+    sum
+}
+
+/// Pixels of a level of the glare.
+fn level_size(size: [u32; 2], level: usize) -> [u32; 2] {
+    size.map(|side| (side >> (level + 1)).max(1))
+}
+
+impl Sight {
+    /// Prepare to draw to textures of `format`.
+    pub fn new(gpu: &GpuContext, kind: SightKind, format: wgpu::TextureFormat) -> Self {
+        use wgpu::{BufferBindingType, ShaderStages};
+        let buffer = |binding, visibility, ty| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility,
+            ty: wgpu::BindingType::Buffer {
+                ty,
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        };
+        let picture = |binding, visibility, filterable| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        };
+        let sampler = |visibility| wgpu::BindGroupLayoutEntry {
+            binding: 4,
+            visibility,
+            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+            count: None,
+        };
+        let into = wgpu::BindGroupLayoutEntry {
+            binding: 5,
+            visibility: ShaderStages::COMPUTE,
+            ty: wgpu::BindingType::StorageTexture {
+                access: wgpu::StorageTextureAccess::WriteOnly,
+                format: wgpu::TextureFormat::Rgba16Float,
+                view_dimension: wgpu::TextureViewDimension::D2,
+            },
+            count: None,
+        };
+        let layout = |entries: &[wgpu::BindGroupLayoutEntry]| {
+            gpu.device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("sight"),
+                    entries,
+                })
+        };
+        let (compute, fragment) = (ShaderStages::COMPUTE, ShaderStages::FRAGMENT);
+        let write = BufferBindingType::Storage { read_only: false };
+        let measures = layout(&[
+            buffer(0, compute, BufferBindingType::Uniform),
+            picture(1, compute, false),
+            buffer(2, compute, write),
+            buffer(3, compute, write),
+            picture(7, compute, false),
+        ]);
+        let makes = layout(&[
+            buffer(0, compute, BufferBindingType::Uniform),
+            picture(1, compute, false),
+            buffer(3, compute, write),
+            sampler(compute),
+            into,
+            picture(6, compute, true),
+            picture(8, compute, false),
+        ]);
+        let shows = [
+            layout(&[
+                buffer(0, fragment, BufferBindingType::Uniform),
+                picture(1, fragment, false),
+                sampler(fragment),
+            ]),
+            layout(&[
+                buffer(0, fragment, BufferBindingType::Storage { read_only: true }),
+                picture(1, fragment, true),
+            ]),
+        ];
+        let module = module(gpu, "sight", include_str!("shaders/sight.wgsl").to_owned());
+        let pipeline_layout = |groups: &[&wgpu::BindGroupLayout]| {
+            let groups: Vec<_> = groups.iter().map(|group| Some(*group)).collect();
+            gpu.device
+                .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("sight"),
+                    bind_group_layouts: &groups,
+                    immediate_size: 0,
+                })
+        };
+        let step = |layout: &wgpu::BindGroupLayout, entry: &'static str| {
+            gpu.device
+                .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                    label: Some(entry),
+                    layout: Some(&pipeline_layout(&[layout])),
+                    module: &module,
+                    entry_point: Some(entry),
+                    compilation_options: Default::default(),
+                    cache: None,
+                })
+        };
+        let show = gpu
+            .device
+            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("sight-show"),
+                layout: Some(&pipeline_layout(&[&shows[0], &shows[1]])),
+                vertex: wgpu::VertexState {
+                    module: &module,
+                    entry_point: Some("cover"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some("show"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(format.into())],
+                }),
+                primitive: Default::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+            });
+        let made = |label, size, usage| {
+            gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size,
+                usage: usage | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
+                mapped_at_creation: false,
+            })
+        };
+        let blank = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("sight-blank"),
+            size: wgpu::Extent3d::default(),
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        gpu.queue.write_texture(
+            blank.as_image_copy(),
+            &[255; 4],
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(4),
+                rows_per_image: None,
+            },
+            blank.size(),
+        );
+        Self {
+            blank,
+            kind,
+            fresh: true,
+            frame: 0,
+            settings: made(
+                "sight-settings",
+                size_of::<Settings>() as u64,
+                wgpu::BufferUsages::UNIFORM,
+            ),
+            counts: made("sight-counts", 4 * COUNTS, wgpu::BufferUsages::STORAGE),
+            used: made("sight-used", 32, wgpu::BufferUsages::STORAGE),
+            count: step(&measures, "count"),
+            adapt: step(&measures, "adapt"),
+            begin: step(&makes, "begin"),
+            shrink: step(&makes, "shrink"),
+            measures,
+            makes,
+            shows,
+            show,
+            sampler: gpu.device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("sight"),
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                ..Default::default()
+            }),
+            spread: None,
+            later: Later::new(),
+            white: kind.white,
+        }
+    }
+
+    /// See in another way from now on.
+    pub fn set_kind(&mut self, kind: SightKind) {
+        self.kind = kind;
+    }
+
+    /// Get used to the next picture at once, after a cut.
+    pub fn cut(&mut self) {
+        self.fresh = true;
+    }
+
+    /// The luminance in cd/m² that looks white now, as far as the program knows: the graphics card says it a
+    /// few pictures later. `None` before the first one. One over it is the `exposure` of
+    /// [`Live::encode`](crate::Live::encode).
+    ///
+    /// Call this once for each picture. If it is `patient`, it waits for the last picture, so that every run
+    /// does the same.
+    ///
+    /// # Errors
+    ///
+    /// If the device is lost.
+    pub fn white(&mut self, gpu: &GpuContext, patient: bool) -> Result<Option<f32>, GpuError> {
+        if let Some(used) = self.later.take(gpu, patient)? {
+            self.white = Some(used[0]);
+        }
+        Ok(self.kind.white.or(self.white))
+    }
+
+    /// Record a picture of what someone sees who has this `look`, on a canvas of so many pixels.
+    pub fn encode(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        look: Look<'_>,
+        (target, canvas): (&wgpu::TextureView, [u32; 2]),
+    ) {
+        let Look { light, fov, dt, .. } = look;
+        let size = [light.width(), light.height()];
+        let levels = (1..LEVELS)
+            .take_while(|level| level_size(size, *level).into_iter().min() >= Some(4))
+            .count()
+            + 1;
+        let day = Bands::of_light(daylight).to_xyz();
+        let as_white = |xyz: [f32; 3], w| {
+            let [x, y, z] = xyz.map(|v| v / xyz[1].max(f32::MIN_POSITIVE));
+            [x, y, z, w]
+        };
+        let pixel = f64::from(fov).to_degrees() / f64::from(size[1]);
+        let glare = std::array::from_fn(|level| {
+            if level >= levels {
+                return 0.0;
+            }
+            // What is sharper than a pixel spreads in the eye of those who look at the screen.
+            let wide = pixel * f64::from(2_u32 << level);
+            let from = if level == 0 {
+                pixel
+            } else {
+                wide * std::f64::consts::FRAC_1_SQRT_2
+            };
+            let to = if level + 1 == levels {
+                60.0
+            } else {
+                wide * std::f64::consts::SQRT_2
+            };
+            if from >= to {
+                return 0.0;
+            }
+            GLARE * self.kind.glare * part_between(from, to) as f32
+        });
+        let settings = Settings {
+            size,
+            canvas,
+            seconds: self.kind.seconds,
+            dt,
+            white: self.kind.white.unwrap_or(0.0),
+            tint: self
+                .kind
+                .tint
+                .map_or([0.0; 4], |tint| as_white(tint.to_xyz(), 1.0)),
+            day: as_white(day, 1.0),
+            night: f32::from(u8::from(self.kind.night)),
+            fresh: u32::from(self.fresh),
+            frame: self.frame,
+            levels: levels as u32,
+            glare,
+        };
+        self.fresh = false;
+        self.frame = self.frame.wrapping_add(1);
+        gpu.record_write(encoder, &self.settings, &[settings]);
+
+        let spread = match self.spread.take() {
+            Some((spread, of)) if of == size => spread,
+            _ => gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("sight-spread"),
+                size: wgpu::Extent3d {
+                    width: level_size(size, 0)[0],
+                    height: level_size(size, 0)[1],
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: levels as u32,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba16Float,
+                usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            }),
+        };
+        let steps: Vec<_> = (0..levels as u32)
+            .map(|level| {
+                spread.create_view(&wgpu::TextureViewDescriptor {
+                    base_mip_level: level,
+                    mip_level_count: Some(1),
+                    ..Default::default()
+                })
+            })
+            .collect();
+        let whole = spread.create_view(&Default::default());
+        let light = light.create_view(&Default::default());
+        let matte = look.matte.unwrap_or(&self.blank);
+        let matte = matte.create_view(&Default::default());
+        let uncut = look.uncut.unwrap_or(&self.blank);
+        let uncut = uncut.create_view(&Default::default());
+        let group = |layout, entries: &[(u32, wgpu::BindingResource<'_>)]| {
+            let entries: Vec<_> = entries
+                .iter()
+                .map(|(binding, resource)| wgpu::BindGroupEntry {
+                    binding: *binding,
+                    resource: resource.clone(),
+                })
+                .collect();
+            gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("sight"),
+                layout,
+                entries: &entries,
+            })
+        };
+        let picture = wgpu::BindingResource::TextureView;
+        let sampler = wgpu::BindingResource::Sampler(&self.sampler);
+        let settings = self.settings.as_entire_binding();
+        let used = self.used.as_entire_binding();
+        let measures = group(
+            &self.measures,
+            &[
+                (0, settings.clone()),
+                (1, picture(&light)),
+                (2, self.counts.as_entire_binding()),
+                (3, used.clone()),
+                (7, picture(&matte)),
+            ],
+        );
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("sight"),
+            timestamp_writes: None,
+        });
+        pass.set_bind_group(0, &measures, &[]);
+        pass.set_pipeline(&self.count);
+        pass.dispatch_workgroups(size[0].div_ceil(16), size[1].div_ceil(16), 1);
+        pass.set_pipeline(&self.adapt);
+        pass.dispatch_workgroups(1, 1, 1);
+        for (at, into) in steps.iter().enumerate() {
+            // The first one doesn't read a wider one, but something else has to be there.
+            let wider = if at == 0 {
+                steps.last()
+            } else {
+                steps.get(at - 1)
+            };
+            let Some(wider) = wider.filter(|_| levels > 1) else {
+                break;
+            };
+            let makes = group(
+                &self.makes,
+                &[
+                    (0, settings.clone()),
+                    (1, picture(&light)),
+                    (3, used.clone()),
+                    (4, sampler.clone()),
+                    (5, picture(into)),
+                    (6, picture(wider)),
+                    (8, picture(&uncut)),
+                ],
+            );
+            pass.set_bind_group(0, &makes, &[]);
+            pass.set_pipeline(if at == 0 { &self.begin } else { &self.shrink });
+            let [width, height] = level_size(size, at);
+            pass.dispatch_workgroups(width.div_ceil(8), height.div_ceil(8), 1);
+        }
+        drop(pass);
+
+        let shows = [
+            group(
+                &self.shows[0],
+                &[(0, settings), (1, picture(&light)), (4, sampler)],
+            ),
+            group(&self.shows[1], &[(0, used), (1, picture(&whole))]),
+        ];
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("sight"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: target,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        });
+        pass.set_pipeline(&self.show);
+        for (i, group) in (0..).zip(&shows) {
+            pass.set_bind_group(i, group, &[]);
+        }
+        pass.draw(0..3, 0..1);
+        drop(pass);
+        self.spread = Some((spread, size));
+        self.later.encode(gpu, encoder, &self.used, 0, 1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ferron_gpu::read_rgba8_texture;
+
+    use super::*;
+
+    #[test]
+    fn the_eye_scatters_all_light_once() {
+        let all = part_between(1e-5, 90.0);
+        assert!((all - 1.0).abs() < 0.05, "{all}");
+        // Lines of Stiles and Holladay: about 10 / angle² between a degree and 30.
+        for degrees in [3.0, 10.0, 25.0] {
+            let old = 10.0 / (degrees * degrees);
+            let part = scattered(degrees) / old;
+            assert!((0.5..1.6).contains(&part), "{degrees}° {part}");
+        }
+    }
+
+    const SIZE: [u32; 2] = [96, 64];
+
+    fn made(
+        gpu: &GpuContext,
+        format: wgpu::TextureFormat,
+        usage: wgpu::TextureUsages,
+    ) -> wgpu::Texture {
+        gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width: SIZE[0],
+                height: SIZE[1],
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage,
+            view_formats: &[],
+        })
+    }
+
+    /// A picture with this X, Y and Z in each pixel.
+    fn light_of(gpu: &GpuContext, light: impl Fn(u32, u32) -> [f32; 3]) -> wgpu::Texture {
+        let from = made(
+            gpu,
+            wgpu::TextureFormat::Rgba32Float,
+            wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        );
+        let pixels: Vec<[f32; 4]> = (0..SIZE[0] * SIZE[1])
+            .map(|i| {
+                let [x, y, z] = light(i % SIZE[0], i / SIZE[0]);
+                [x / 0.95047, y, z / 1.08883, 0.0]
+            })
+            .collect();
+        gpu.queue.write_texture(
+            from.as_image_copy(),
+            bytemuck::cast_slice(&pixels),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(16 * SIZE[0]),
+                rows_per_image: None,
+            },
+            from.size(),
+        );
+        from
+    }
+
+    /// What a picture of light looks like after so many pictures of 0.1 s.
+    fn seen(
+        gpu: &GpuContext,
+        sight: &mut Sight,
+        light: impl Fn(u32, u32) -> [f32; 3],
+        pictures: u32,
+    ) -> Vec<[u8; 4]> {
+        let light = light_of(gpu, light);
+        let look = Look {
+            light: &light,
+            uncut: None,
+            matte: None,
+            fov: 1.0,
+            dt: 0.1,
+        };
+        see(gpu, sight, look, pictures)
+    }
+
+    fn see(gpu: &GpuContext, sight: &mut Sight, look: Look<'_>, pictures: u32) -> Vec<[u8; 4]> {
+        let to = made(
+            gpu,
+            wgpu::TextureFormat::Rgba8UnormSrgb,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        );
+        let view = to.create_view(&Default::default());
+        for _ in 0..pictures {
+            let mut encoder = gpu.device.create_command_encoder(&Default::default());
+            sight.encode(gpu, &mut encoder, look, (&view, SIZE));
+            gpu.queue.submit(Some(encoder.finish()));
+            sight.white(gpu, true).expect("the device works");
+        }
+        let bytes = read_rgba8_texture(gpu, &to, SIZE[0], SIZE[1]).expect("the device works");
+        bytes.as_chunks().0.to_vec()
+    }
+
+    fn middle(picture: &[[u8; 4]]) -> [u8; 4] {
+        picture[(SIZE[1] / 2 * SIZE[0] + SIZE[0] / 2) as usize]
+    }
+
+    #[test]
+    fn eyes_get_used_to_the_light() {
+        let gpu = GpuContext::new_headless(true).expect("lavapipe is installed");
+        let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+        let day = Bands::of_light(daylight);
+        let grey = |bands: Bands, luminance: f32| {
+            let xyz = (bands * (luminance / bands.luminance())).to_xyz();
+            move |_, _| xyz
+        };
+        // Two evenly grey pictures look nearly the same, however bright they are.
+        let kind = SightKind {
+            night: false,
+            ..SightKind::default()
+        };
+        let mut looks = vec![];
+        for luminance in [2_000.0, 20_000.0] {
+            let mut sight = Sight::new(&gpu, kind, format);
+            looks.push(middle(&seen(&gpu, &mut sight, grey(day, luminance), 1)));
+            let white = sight.white(&gpu, true).expect("the device works");
+            let white = white.expect("there was a picture");
+            assert!((white / luminance - 4.8).abs() < 0.8, "{white}");
+        }
+        for (a, b) in looks[0].iter().zip(&looks[1]) {
+            assert!(a <= b && b - a <= 16, "{looks:?}");
+        }
+        let [r, g, b, _] = looks[0];
+        assert!(r.abs_diff(g) <= 2 && b.abs_diff(g) <= 2, "{looks:?}");
+
+        // Out of a room into the Sun, it is bright at first.
+        let mut sight = Sight::new(&gpu, kind, format);
+        seen(&gpu, &mut sight, grey(day, 50.0), 1);
+        let first = middle(&seen(&gpu, &mut sight, grey(day, 5_000.0), 1));
+        let later = middle(&seen(&gpu, &mut sight, grey(day, 5_000.0), 30));
+        assert!(first[1] > 230 && later[1] < 150, "{first:?} {later:?}");
+
+        // The light of a bulb is yellow by day, and looks nearly white after a while. If that is what looks
+        // white, it is white.
+        let bulb = Bands::of_heat(2_700.0);
+        let yellow = |[r, _, b, _]: [u8; 4]| i32::from(r) - i32::from(b);
+        let fixed = |tint| SightKind {
+            tint: Some(tint),
+            ..kind
+        };
+        let mut sight = Sight::new(&gpu, fixed(day), format);
+        let by_day = yellow(middle(&seen(&gpu, &mut sight, grey(bulb, 100.0), 1)));
+        let mut sight = Sight::new(&gpu, kind, format);
+        let used = yellow(middle(&seen(&gpu, &mut sight, grey(bulb, 100.0), 1)));
+        let mut sight = Sight::new(&gpu, fixed(bulb), format);
+        let white = yellow(middle(&seen(&gpu, &mut sight, grey(bulb, 100.0), 1)));
+        assert!(
+            by_day > 60 && used < by_day / 2 && used > 5 && white.abs() <= 2,
+            "{by_day} {used} {white}"
+        );
+    }
+
+    #[test]
+    fn lamps_glow_and_colours_fade_at_night() {
+        let gpu = GpuContext::new_headless(true).expect("lavapipe is installed");
+        let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+        let day = Bands::of_light(daylight).to_xyz();
+        // A lamp in the dark.
+        let lamp = |x: u32, y: u32| {
+            let is_lamp = x.abs_diff(48) < 2 && y.abs_diff(32) < 2;
+            day.map(|v| v * if is_lamp { 1e5 } else { 0.01 })
+        };
+        let near = |glare| {
+            let kind = SightKind {
+                white: Some(100.0),
+                glare,
+                ..SightKind::default()
+            };
+            let mut sight = Sight::new(&gpu, kind, format);
+            let picture = seen(&gpu, &mut sight, lamp, 1);
+            [54, 64, 90].map(|x| picture[(32 * SIZE[0] + x) as usize][1])
+        };
+        let (with, without) = (near(1.0), near(0.0));
+        assert!(with[0] > with[1] && with[1] > with[2], "{with:?}");
+        assert!(without.iter().all(|v| *v < 8), "{without:?}");
+        assert!(with[1] > 20, "{with:?}");
+        // Red paper by moonlight, and by day.
+        let red = |luminance: f32| {
+            let bands = Bands::of_srgb([200, 30, 30]) * Bands::of_light(daylight);
+            let xyz = (bands * (luminance / bands.luminance())).to_xyz();
+            move |_, _| xyz
+        };
+        let colour = |[r, g, _, _]: [u8; 4]| i32::from(r) - i32::from(g);
+        let kind = SightKind {
+            tint: Some(Bands::of_light(daylight)),
+            ..SightKind::default()
+        };
+        let looks = [100.0, 1e-3].map(|luminance| {
+            let mut sight = Sight::new(&gpu, kind, format);
+            colour(middle(&seen(&gpu, &mut sight, red(luminance), 1)))
+        });
+        assert!(looks[0] > 60 && looks[1].abs() < 12, "{looks:?}");
+    }
+
+    /// A denoiser cuts the light of the wire in a bulb, but all of it glows.
+    #[test]
+    fn light_that_was_cut_glows_as_much() {
+        let gpu = GpuContext::new_headless(true).expect("lavapipe is installed");
+        let warm = Bands::of_heat(2_700.0);
+        let warm = (warm * (1.0 / warm.luminance())).to_xyz();
+        let bulb = |most: f32| {
+            let light = move |x: u32, y: u32| {
+                let is_wire = x.abs_diff(48) < 2 && y.abs_diff(32) < 2;
+                warm.map(|v| v * if is_wire { most } else { 0.01 })
+            };
+            light_of(&gpu, light)
+        };
+        // The brightest of X, Y and Z decides where it is cut.
+        let (whole, cut) = (bulb(1e6), bulb(65_504.0 / (warm[0] / 0.95047)));
+        let kind = SightKind {
+            white: Some(1_000.0),
+            tint: Some(Bands::of_heat(2_700.0)),
+            ..SightKind::default()
+        };
+        let looks = [(&whole, None), (&cut, Some(&whole)), (&cut, None)].map(|(light, uncut)| {
+            let mut sight = Sight::new(&gpu, kind, wgpu::TextureFormat::Rgba8UnormSrgb);
+            let look = Look {
+                light,
+                uncut,
+                matte: None,
+                fov: 1.0,
+                dt: 0.1,
+            };
+            let picture = see(&gpu, &mut sight, look, 1);
+            [54, 60, 70].map(|x| picture[(32 * SIZE[0] + x) as usize])
+        });
+        println!("{looks:?}");
+        for (a, b) in looks[0].iter().zip(&looks[1]) {
+            assert!(
+                a.iter().zip(b).all(|(a, b)| a.abs_diff(*b) <= 3),
+                "{looks:?}"
+            );
+            // For an eye that is used to such light, it is white.
+            assert!(a[0].abs_diff(a[2]) <= 6, "{looks:?}");
+        }
+        assert!(looks[2][0][1] + 40 < looks[0][0][1], "{looks:?}");
+    }
+}
