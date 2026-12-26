@@ -1,17 +1,13 @@
-# Scroll past the scenes, which are more than fit.
-2 cursor 480 300
-3 scroll -3.45
-
 # Five slits instead of two, which starts the light again.
-19 cursor 442 257
+19 cursor 442 279
 20 press left
 21 release left
 24 dump
 
 # Another distance between them.
-25 cursor 555 284
+25 cursor 555 306
 26 press left
-27 cursor 590 284
+27 cursor 590 306
 28 release left
 30 dump
 

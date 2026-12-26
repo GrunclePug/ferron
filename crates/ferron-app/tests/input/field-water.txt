@@ -1,9 +1,5 @@
-# Scroll past the scenes, which are more than fit.
-2 cursor 480 300
-3 scroll -3.45
-
 # Another island.
-19 cursor 493 230
+19 cursor 493 275
 20 press left
 21 release left
 23 dump

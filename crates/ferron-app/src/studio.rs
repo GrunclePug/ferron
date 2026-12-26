@@ -43,6 +43,7 @@ mod lit;
 mod materials;
 mod particles;
 mod quantum;
+mod radiation;
 mod sandbox;
 mod script;
 mod simulation;
@@ -64,6 +65,7 @@ pub use liquids::{FEWEST_PARTICLES, LiquidSetup, MOST_PARTICLES};
 pub use materials::{GRAINS, MaterialSetup};
 pub use particles::{MAX_PARTICLES, PARTICLE_RADIUS, ParticleSetup};
 pub use quantum::QuantumSetup;
+pub use radiation::RadiationSetup;
 pub use sandbox::build_elements;
 pub use space3d::SkySetup;
 pub use stars::{MAX_STARS, StarSetup, is_many};
@@ -75,6 +77,7 @@ use fields::Fields;
 use gravity::Gravity;
 use light3d::Light3d;
 use quantum::Quantum;
+use radiation::Radiation;
 use sandbox::Sandbox;
 use simulation::{Canvas, Input, Scene, Simulation, Target};
 use space::Space;
@@ -104,6 +107,7 @@ fn simulations(setup: Setup, aspect: f64) -> Vec<Box<dyn Simulation>> {
     simulations.push(Box::new(Fields::new(setup.fields)));
     simulations.push(Box::new(Joins::new(setup.coupling)));
     simulations.push(Box::new(Quantum::new(setup.quantum)));
+    simulations.push(Box::new(Radiation::new(setup.radiation)));
     simulations
 }
 
@@ -127,6 +131,7 @@ pub struct Setup {
     pub fields: FieldSetup,
     pub coupling: CouplingSetup,
     pub quantum: QuantumSetup,
+    pub radiation: RadiationSetup,
 }
 
 impl Default for Setup {
@@ -149,6 +154,7 @@ impl Default for Setup {
             fields: FieldSetup::default(),
             coupling: CouplingSetup::default(),
             quantum: QuantumSetup::default(),
+            radiation: RadiationSetup::default(),
         }
     }
 }
@@ -525,6 +531,8 @@ impl StudioApp {
         let menu = menu(&self.simulations);
         let scene = self.scene();
         let simulation = self.simulations[self.current.simulation].as_mut();
+        let (scenes, parts) = (simulation.scenes(), simulation.parts());
+        let part = |scene: usize| part_of(scenes, parts, scene);
 
         // 1. Handles and labels on the canvas.
         simulation.paint(&ctx.layer_painter(LayerId::background()), canvas);
@@ -538,7 +546,8 @@ impl StudioApp {
             .corner_radius(CornerRadius::same(11))
             .inner_margin(Margin::symmetric(10, 6));
 
-        // 2. Top bar: tabs, frame rate and the inspector toggle.
+        // 2. Top bar: tabs, frame rate and the inspector toggle. In a narrow window, the tabs are in a menu.
+        let is_wide = canvas.width as f32 / ctx.pixels_per_point() >= 1000.0;
         egui::Area::new(Id::unique("ferron_top_bar"))
             .anchor(Align2::CENTER_TOP, Vec2::new(0.0, 12.0))
             .fade_in(false)
@@ -554,15 +563,16 @@ impl StudioApp {
                         );
                         pill_divider(ui);
 
-                        for tab in &self.tabs {
-                            let active = tab.name == scene.tab;
-                            if chip(ui, tab.name, active) && !active {
-                                actions.open = Some((tab.last, false));
+                        let mut tabs = |ui: &mut egui::Ui| {
+                            for tab in &self.tabs {
+                                let active = tab.name == scene.tab;
+                                if chip(ui, tab.name, active) && !active {
+                                    actions.open = Some((tab.last, false));
+                                }
                             }
-                        }
-
-                        // A narrow window only has room for the tabs.
-                        if canvas.width as f32 / ctx.pixels_per_point() >= 900.0 {
+                        };
+                        if is_wide {
+                            tabs(ui);
                             pill_divider(ui);
                             ui.label(
                                 RichText::new(format!(
@@ -573,6 +583,11 @@ impl StudioApp {
                                 .size(10.5)
                                 .color(Color32::from_rgb(138, 150, 170)),
                             );
+                        } else {
+                            ui.menu_button(RichText::new(scene.tab).size(11.0), |ui| {
+                                ui.spacing_mut().item_spacing.y = 1.0;
+                                tabs(ui);
+                            });
                         }
                         pill_divider(ui);
                         let toggle_lbl = if self.show_inspector {
@@ -632,6 +647,23 @@ impl StudioApp {
                                     );
                                 });
 
+                                if !parts.is_empty() {
+                                    section_label(ui, "ABOUT");
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.spacing_mut().item_spacing = Vec2::new(3.0, 3.0);
+                                        ui.spacing_mut().button_padding = Vec2::new(5.5, 2.5);
+                                        for (at, &(name, first)) in parts.iter().enumerate() {
+                                            let active = Some(at) == part(self.current.scene);
+                                            if chip(ui, name, active)
+                                                && !active
+                                                && let Some(&(first, _)) =
+                                                    menu.iter().find(|(_, s)| s.slug == first)
+                                            {
+                                                actions.open = Some((first, true));
+                                            }
+                                        }
+                                    });
+                                }
                                 section_label(ui, "PRESETS");
                                 ui.horizontal_wrapped(|ui| {
                                     ui.spacing_mut().item_spacing = Vec2::new(3.0, 3.0);
@@ -639,6 +671,8 @@ impl StudioApp {
                                     for &(at, entry) in &menu {
                                         let active = at == self.current;
                                         if entry.tab == scene.tab
+                                            && (parts.is_empty()
+                                                || part(at.scene) == part(self.current.scene))
                                             && chip(ui, entry.label, active)
                                             && !active
                                         {
@@ -925,6 +959,14 @@ fn menu(simulations: &[Box<dyn Simulation>]) -> Vec<(SceneRef, &'static Scene)> 
         .collect()
 }
 
+/// The part of the menu that `scenes[scene]` is in.
+fn part_of(scenes: &[Scene], parts: &[(&str, &str)], scene: usize) -> Option<usize> {
+    scenes[..=scene]
+        .iter()
+        .rev()
+        .find_map(|s| parts.iter().position(|(_, first)| *first == s.slug))
+}
+
 /// What the user clicked in the studio's own panels.
 #[derive(Default)]
 struct UiActions {
@@ -1124,4 +1166,27 @@ pub fn run_studio(cfg: StudioConfig) -> Result<()> {
         return Err(err);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every part of a menu starts with a scene that exists, and no scene is without a part.
+    #[test]
+    fn parts_of_menus_cover_all_scenes() {
+        for simulation in simulations(Setup::default(), 1.6) {
+            let (scenes, parts) = (simulation.scenes(), simulation.parts());
+            let firsts = parts.iter().map(|(name, first)| {
+                let at = scenes.iter().position(|s| s.slug == *first);
+                at.unwrap_or_else(|| panic!("{name} starts with {first}, which isn't a scene"))
+            });
+            let firsts: Vec<usize> = firsts.collect();
+            assert!(firsts.is_sorted(), "{parts:?} are out of order");
+            assert!(
+                firsts.first().is_none_or(|first| *first == 0),
+                "{parts:?} leave out the first scene"
+            );
+        }
+    }
 }

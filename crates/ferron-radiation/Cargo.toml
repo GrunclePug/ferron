@@ -1,0 +1,54 @@
+[package]
+name = "ferron-radiation"
+description = "Fast particles, the light they make, X-rays and gamma rays, and what detects them"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# Light, X-ray pictures and scans on the GPU. Fast particles and matter work without it.
+gpu = ["dep:bytemuck", "dep:ferron-gpu", "dep:wgpu"]
+
+[dependencies]
+bytemuck = { workspace = true, optional = true }
+ferron-core.workspace = true
+ferron-gpu = { workspace = true, optional = true }
+libm.workspace = true
+thiserror.workspace = true
+wgpu = { workspace = true, optional = true }
+
+[dev-dependencies]
+ferron-gpu = { workspace = true, features = ["ray-device"] }
+
+[[example]]
+name = "bench"
+required-features = ["gpu"]
+
+[[test]]
+name = "detectors"
+required-features = ["gpu"]
+
+[[test]]
+name = "light"
+required-features = ["gpu"]
+
+[[test]]
+name = "pet"
+required-features = ["gpu"]
+
+[[test]]
+name = "pool"
+required-features = ["gpu"]
+
+[[test]]
+name = "shared_device"
+required-features = ["gpu"]
+
+[[test]]
+name = "xrays"
+required-features = ["gpu"]

@@ -32,9 +32,9 @@ use ferron_view::image::write_rgba8_png;
 use crate::studio::{
     AirSetup, BlackHoleView, BodySetup, CouplingSetup, FEWEST_PARTICLES, FieldSetup, GRAINS,
     GravitySetup, HOLE_SPEED, HOLES_APART, HoleSetup, LightSetup, LiquidSetup, MAX_PARTICLES,
-    MAX_STARS, MOST_PARTICLES, MaterialSetup, PARTICLE_RADIUS, ParticleSetup, QuantumSetup, Setup,
-    SkySetup, StarSetup, StudioConfig, build_elements, is_many, most_things, run_studio,
-    run_studio_headless,
+    MAX_STARS, MOST_PARTICLES, MaterialSetup, PARTICLE_RADIUS, ParticleSetup, QuantumSetup,
+    RadiationSetup, Setup, SkySetup, StarSetup, StudioConfig, build_elements, is_many, most_things,
+    run_studio, run_studio_headless,
 };
 
 #[derive(Debug, Parser)]
@@ -864,6 +864,152 @@ enum QuantumCommand {
     },
 }
 
+/// What fast particles do.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum RadiationScene {
+    Tank,
+    Ice,
+    Crystal,
+    Shower,
+    Pool,
+    #[value(name = "x-ray")]
+    Xray,
+    Luggage,
+    Scanner,
+    Pet,
+    Neutrons,
+    #[value(name = "chamber-2d")]
+    Chamber2d,
+    #[value(name = "tank-2d")]
+    Tank2d,
+    #[value(name = "scanner-2d")]
+    Scanner2d,
+    #[value(name = "pet-2d")]
+    Pet2d,
+    #[value(name = "neutrons-2d")]
+    Neutrons2d,
+}
+
+impl RadiationScene {
+    fn slug(self) -> &'static str {
+        match self {
+            Self::Tank => "tank",
+            Self::Ice => "ice",
+            Self::Crystal => "crystal",
+            Self::Shower => "shower",
+            Self::Pool => "pool",
+            Self::Xray => "x-ray",
+            Self::Luggage => "luggage",
+            Self::Scanner => "scanner",
+            Self::Pet => "pet",
+            Self::Neutrons => "neutrons",
+            Self::Chamber2d => "chamber-2d",
+            Self::Tank2d => "tank-2d",
+            Self::Scanner2d => "scanner-2d",
+            Self::Pet2d => "pet-2d",
+            Self::Neutrons2d => "neutrons-2d",
+        }
+    }
+}
+
+/// What decays in a PET scanner.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum PetTracer {
+    /// F-18
+    Fluorine,
+    /// C-11
+    Carbon,
+    /// O-15
+    Oxygen,
+    /// Ga-68
+    Gallium,
+}
+
+impl From<PetTracer> for ferron_radiation::Tracer {
+    fn from(tracer: PetTracer) -> Self {
+        match tracer {
+            PetTracer::Fluorine => Self::FLUORINE,
+            PetTracer::Carbon => Self::CARBON,
+            PetTracer::Oxygen => Self::OXYGEN,
+            PetTracer::Gallium => Self::GALLIUM,
+        }
+    }
+}
+
+/// What flies.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum FastParticle {
+    Gamma,
+    Electron,
+    Positron,
+    Muon,
+    Antimuon,
+    Pion,
+    Antipion,
+    Proton,
+}
+
+impl From<FastParticle> for ferron_radiation::Kind {
+    fn from(particle: FastParticle) -> Self {
+        match particle {
+            FastParticle::Gamma => Self::Photon,
+            FastParticle::Electron => Self::Electron,
+            FastParticle::Positron => Self::Positron,
+            FastParticle::Muon => Self::Muon,
+            FastParticle::Antimuon => Self::AntiMuon,
+            FastParticle::Pion => Self::Pion,
+            FastParticle::Antipion => Self::AntiPion,
+            FastParticle::Proton => Self::Proton,
+        }
+    }
+}
+
+#[derive(Debug, Subcommand)]
+enum RadiationCommand {
+    /// Open the studio on one of the scenes with fast particles, X-rays and their detectors. Each has
+    /// its own defaults.
+    View {
+        #[arg(long, value_enum, default_value = "tank")]
+        scene: RadiationScene,
+        /// Chooses all that is random.
+        #[arg(long)]
+        seed: Option<u32>,
+        /// What flies, where that can be chosen.
+        #[arg(long, value_enum)]
+        particle: Option<FastParticle>,
+        /// Energy of its motion in MeV, up to 10 for neutrons, or the voltage of an X-ray tube in kV.
+        #[arg(long)]
+        energy: Option<f64>,
+        /// Time that a scene shows in a second, in nanoseconds. For neutrons, how many times it grows
+        /// tenfold.
+        #[arg(long)]
+        speed: Option<f64>,
+        /// How long a CT scanner takes to go around, in seconds.
+        #[arg(long)]
+        turn: Option<f64>,
+        /// How many cells a scan has from top to bottom.
+        #[arg(long, value_parser = clap::value_parser!(u32).range(32..=640))]
+        cells: Option<u32>,
+        /// What decays in a PET scanner.
+        #[arg(long, value_enum)]
+        tracer: Option<PetTracer>,
+        /// How many seconds of a PET scan pass in one.
+        #[arg(long)]
+        quick: Option<f64>,
+        /// Boron in the water around neutrons, in millionths of its mass.
+        #[arg(long)]
+        boron: Option<f64>,
+        /// Initial window width in pixels.
+        #[arg(long, default_value_t = 1280)]
+        width: u32,
+        /// Initial window height in pixels.
+        #[arg(long, default_value_t = 720)]
+        height: u32,
+        #[command(flatten)]
+        headless: HeadlessArgs,
+    },
+}
+
 /// What waves and heat do.
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum FieldScene {
@@ -1591,6 +1737,11 @@ enum Command {
         #[command(subcommand)]
         command: GravityCommand,
     },
+    /// Fast particles and the light they make, X-rays, and what detects them.
+    Radiation {
+        #[command(subcommand)]
+        command: RadiationCommand,
+    },
     /// Fields on grids: light, sound, heat and water waves.
     Fields {
         #[command(subcommand)]
@@ -2221,6 +2372,65 @@ fn main() -> Result<()> {
                             count,
                             seed,
                             speed: speed.map(|speed| speed as f32),
+                        },
+                        ..Setup::default()
+                    },
+                    width,
+                    height,
+                    force_fallback: cli.software,
+                    dlss: !cli.no_dlss,
+                },
+                &headless,
+            )
+        }
+        Command::Radiation { command } => {
+            let RadiationCommand::View {
+                scene,
+                seed,
+                particle,
+                energy,
+                speed,
+                cells,
+                turn,
+                tracer,
+                quick,
+                boron,
+                width,
+                height,
+                headless,
+            } = command;
+            anyhow::ensure!(
+                [energy, speed, turn, quick]
+                    .iter()
+                    .flatten()
+                    .all(|v| v.is_finite() && *v > 0.0),
+                "--energy, --speed, --turn and --quick have to be above 0"
+            );
+            let other = !matches!(scene, RadiationScene::Neutrons | RadiationScene::Neutrons2d);
+            anyhow::ensure!(
+                other || energy.is_none_or(|energy| energy <= 10.0),
+                "neutrons have up to 10 MeV"
+            );
+            anyhow::ensure!(
+                boron.is_none_or(|boron| (0.0..=100_000.0).contains(&boron)),
+                "--boron has to be from 0 to 100000"
+            );
+            let scene = Some(scene.slug());
+            launch_studio(
+                StudioConfig {
+                    scene,
+                    setup: Setup {
+                        radiation: RadiationSetup {
+                            scene,
+                            seed,
+                            particle: particle.map(Into::into),
+                            energy,
+                            speed,
+                            cells,
+                            turn,
+                            tracer: tracer.map(Into::into),
+                            quick,
+                            boron,
                         },
                         ..Setup::default()
                     },

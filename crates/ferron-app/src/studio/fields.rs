@@ -37,7 +37,7 @@ use super::clock::Clock;
 use super::simulation::{Canvas, Input, Scene, Simulation, Target};
 use super::view::{Grab, Hand, View};
 use super::widgets::{card_frame, checkbox, chip, labeled_slider, section_label};
-use scenes::{PRESETS, Preset, SCENES};
+use scenes::{PARTS, PRESETS, Preset, SCENES};
 
 /// Most sliders that a scene has of its own.
 const KNOBS: usize = 4;
@@ -468,6 +468,10 @@ fn show_plot(ui: &mut egui::Ui, plot: &Plot) {
 impl Simulation for Fields {
     fn scenes(&self) -> &'static [Scene] {
         &SCENES
+    }
+
+    fn parts(&self) -> &'static [(&'static str, &'static str)] {
+        &PARTS
     }
 
     fn open(&mut self, scene: usize, fresh: bool, canvas: &Canvas) {

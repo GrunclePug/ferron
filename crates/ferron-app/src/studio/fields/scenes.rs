@@ -286,6 +286,20 @@ const fn joined<T: Copy, const A: usize, const B: usize, const N: usize>(
     all
 }
 
+/// Parts of the menu, each with its first scene.
+pub const PARTS: [(&str, &str); 10] = [
+    ("Light", "slits-2d"),
+    ("Radio", "array-2d"),
+    ("Sound", "flat-2d"),
+    ("Heat", "cooler-2d"),
+    ("Water", "flood-2d"),
+    ("Lasers", "laser-2d"),
+    ("Strong light", "doubler-2d"),
+    ("Light in time", "timemirror-2d"),
+    ("Fluids of light", "stir-2d"),
+    ("Cloaks and tweezers", "cloak-2d"),
+];
+
 /// How many scenes there are.
 const COUNT: usize = 20 + strong::SCENES.len();
 

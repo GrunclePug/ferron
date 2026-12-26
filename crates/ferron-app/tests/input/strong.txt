@@ -7,9 +7,7 @@
 15 dump
 
 # A bubble instead of glass, which starts the light again.
-16 cursor 480 300
-17 scroll -8
-27 cursor 470 82
+27 cursor 470 279
 28 press left
 29 release left
 31 dump

@@ -521,6 +521,32 @@ fn cases() -> Vec<Case> {
             script: Some(format!("1 key KeyH\n{script}")),
         });
     }
+    for (scene, frames, more) in [
+        ("tank", 60, "--speed 105"),
+        ("ice", 40, "--speed 4000 --energy 1e7"),
+        ("crystal", 48, ""),
+        ("shower", 50, "--speed 1.6 --energy 5000"),
+        ("pool", 6, ""),
+        ("x-ray", 30, ""),
+        ("luggage", 4, ""),
+        ("scanner", 64, "--cells 96 --turn 1"),
+        ("chamber-2d", 50, "--speed 9"),
+        ("tank-2d", 50, "--speed 60"),
+        ("scanner-2d", 64, "--cells 128 --turn 1"),
+        ("pet", 40, "--cells 64 --quick 1"),
+        ("pet-2d", 30, "--cells 106 --quick 2"),
+        ("neutrons", 160, "--speed 2"),
+        ("neutrons-2d", 150, "--speed 2"),
+    ] {
+        cases.push(Case {
+            name: format!("radiation-{scene}"),
+            args: format!(
+                "radiation view --scene {scene} {more} --width 640 --height 400 --frames {frames}"
+            ),
+            studio: true,
+            script: Some("1 key KeyH\n".to_owned()),
+        });
+    }
     for scene in [
         "system",
         "earthrise",

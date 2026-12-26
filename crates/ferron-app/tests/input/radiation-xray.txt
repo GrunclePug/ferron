@@ -1,0 +1,37 @@
+# What is on the way to the pointer.
+3 cursor 200 230
+8 dump
+
+# A drag turns the hand, and the wheel goes closer. The picture begins again.
+9 press left
+10 cursor 230 220
+11 release left
+12 scroll 2
+16 dump
+
+# Without the ring, and with harder light.
+20 cursor 350 280
+21 press left
+22 release left
+24 cursor 519 325
+25 press left
+26 cursor 560 325
+27 release left
+31 dump
+
+# The shell.
+32 cursor 426 252
+33 press left
+34 release left
+37 dump
+
+# The belt goes on, until a click stops it.
+38 cursor 369 147
+39 press left
+40 release left
+46 cursor 90 130
+48 dump
+49 press left
+50 release left
+51 dump
+54 dump

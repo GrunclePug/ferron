@@ -15,7 +15,7 @@ clicks: 0 A 7
 strokes: 8
 camera: Orbit { target: Vec3(2.6, 0.0, 0.48), distance: 24.18, azimuth: 0.0, elevation: 1.02, fov: 0.6 }
 paused: false
-egui: shapes=119 textures_set=8
+egui: shapes=70 textures_set=8
 frames: 40
 size: 640x400
 mode: Your Own Table [your-table]
@@ -33,7 +33,7 @@ clicks: 0 A 11
 strokes: 10
 camera: Orbit { target: Vec3(2.6, 0.0, 0.48), distance: 24.18, azimuth: 0.0, elevation: 1.02, fov: 0.6 }
 paused: false
-egui: shapes=91 textures_set=11
+egui: shapes=71 textures_set=11
 frames: 56
 size: 640x400
 mode: Your Own Table [your-table]
@@ -50,7 +50,7 @@ clicks: 0 A 8
 strokes: 12
 camera: Orbit { target: Vec3(2.6, 0.0, 0.48), distance: 24.18, azimuth: 0.0, elevation: 1.02, fov: 0.6 }
 paused: false
-egui: shapes=89 textures_set=16
+egui: shapes=69 textures_set=16
 frames: 72
 size: 640x400
 mode: Your Own Table [your-table]
@@ -68,7 +68,7 @@ clicks: 0 A 5
 strokes: 14
 camera: Orbit { target: Vec3(2.6, 0.0, 0.48), distance: 24.18, azimuth: 0.0, elevation: 1.02, fov: 0.6 }
 paused: false
-egui: shapes=107 textures_set=18
+egui: shapes=87 textures_set=18
 frames: 80
 size: 640x400
 mode: Your Own Table [your-table]
@@ -86,7 +86,7 @@ clicks: 0 A 4
 strokes: 14
 camera: Orbit { target: Vec3(2.6, 0.0, 0.48), distance: 24.18, azimuth: 0.0, elevation: 1.02, fov: 0.6 }
 paused: false
-egui: shapes=107 textures_set=18
+egui: shapes=87 textures_set=18
 frames: 84
 size: 640x400
 mode: Your Own Table [your-table]
@@ -106,7 +106,7 @@ clicks: 0 AB 1
 strokes: 0
 camera: Orbit { target: Vec3(2.6, 0.0, 0.48), distance: 24.18, azimuth: 0.0, elevation: 1.02, fov: 0.6 }
 paused: false
-egui: shapes=100 textures_set=18
+egui: shapes=72 textures_set=18
 frames: 100
 size: 640x400
 mode: Bell's Test [bell]
@@ -149,4 +149,4 @@ clicks: 3 BD 1
 strokes: 0
 camera: Orbit { target: Vec3(3.25, 0.0, 0.44), distance: 30.225, azimuth: 0.0, elevation: 1.02, fov: 0.6 }
 paused: false
-egui: shapes=148 textures_set=27
+egui: shapes=100 textures_set=27

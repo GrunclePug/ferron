@@ -1,6 +1,6 @@
 include config.mk
 
-.PHONY: all tools dlss-sdk build run test dlss-test test-app test-fluids test-rest fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench surface-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench materials-transfer-bench materials-accuracy materials-answers light-bench denoise-bench denoise-compare space-bench coupling-bench hole-bench quantum-bench render golden golden-ci
+.PHONY: all tools dlss-sdk build run test dlss-test test-app test-fluids test-rest fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench surface-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench materials-transfer-bench materials-accuracy materials-answers light-bench denoise-bench denoise-compare space-bench coupling-bench hole-bench quantum-bench render golden golden-ci radiation-bench
 
 all: build
 
@@ -74,6 +74,7 @@ lint: sweep
 	done
 	$(CARGO) clippy -p ferron-gravity --all-targets --locked -- -D warnings
 	$(CARGO) clippy -p ferron-quantum --all-targets --locked -- -D warnings
+	$(CARGO) clippy -p ferron-radiation --all-targets --locked -- -D warnings
 	for pair in "dim2 air" "dim3 air" "dim2 liquids" "dim3 liquids" "dim2 materials" "dim3 materials" cloth light; do \
 		$(CARGO) clippy -p ferron-coupling --no-default-features --features "$$pair" --all-targets --locked -- -D warnings || exit 1; \
 	done
@@ -96,7 +97,7 @@ golden-ci:
 	done
 
 # Run every benchmark on the active Vulkan adapter, or on lavapipe with ARGS=--software.
-bench: blackhole-bench photons-bench grid-bench surface-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench light-bench denoise-bench space-bench coupling-bench hole-bench quantum-bench
+bench: blackhole-bench photons-bench grid-bench surface-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench light-bench denoise-bench space-bench coupling-bench hole-bench quantum-bench radiation-bench
 
 # Run the headless black hole benchmark gate.
 blackhole-bench: sweep
@@ -189,6 +190,11 @@ hole-bench: sweep
 quantum-bench: sweep
 	$(CARGO) run --release -p ferron-quantum --example bench
 	$(CARGO) run --release -p ferron-quantum --features gpu --example bench_waves -- $(ARGS)
+
+# How fast particles and photons are followed, and X-ray and PET pictures are taken. Its parts: particles
+# neutrons pictures pet rays orders.
+radiation-bench: sweep
+	$(CARGO) run --release -p ferron-radiation --features gpu --example bench -- $(ARGS)
 
 # Render a headless Kerr black hole PNG.
 render: sweep

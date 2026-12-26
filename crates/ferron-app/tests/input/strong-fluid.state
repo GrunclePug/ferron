@@ -9,7 +9,7 @@ time: 34658.46350097656
 strokes: 8
 camera: Flat { centre: Vec2(1024.0, 512.0), height: 904.0 }
 paused: false
-egui: shapes=141 textures_set=3
+egui: shapes=83 textures_set=3
 frames: 35
 size: 640x400
 mode: Vortices That Leapfrog [leapfrog-2d]
@@ -21,7 +21,7 @@ time: 84545.64581298828
 strokes: 8
 camera: Flat { centre: Vec2(1024.0, 512.0), height: 904.0 }
 paused: false
-egui: shapes=86 textures_set=5
+egui: shapes=66 textures_set=5
 frames: 41
 size: 640x400
 mode: Vortices That Leapfrog [leapfrog-2d]
@@ -33,7 +33,7 @@ time: 99774.36462402344
 strokes: 8
 camera: Flat { centre: Vec2(828.1648, 503.65237), height: 669.69965 }
 paused: false
-egui: shapes=86 textures_set=6
+egui: shapes=66 textures_set=6
 frames: 44
 size: 640x400
 mode: Vortices That Leapfrog [leapfrog-2d]
@@ -45,7 +45,7 @@ time: 4726.154113769531
 strokes: 0
 camera: Flat { centre: Vec2(828.1648, 503.65237), height: 669.69965 }
 paused: false
-egui: shapes=90 textures_set=6
+egui: shapes=70 textures_set=6
 frames: 46
 size: 640x400
 mode: Vortices That Leapfrog [leapfrog-2d]
@@ -57,4 +57,4 @@ time: 9977.436462402344
 strokes: 0
 camera: Flat { centre: Vec2(828.1648, 503.65237), height: 669.69965 }
 paused: false
-egui: shapes=90 textures_set=6
+egui: shapes=70 textures_set=6
