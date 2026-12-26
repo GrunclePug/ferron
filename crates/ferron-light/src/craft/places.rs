@@ -513,6 +513,8 @@ fn leaning(at: Vec3, turn: f32, lean: f32) -> Affine3A {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::*;
     use crate::craft::check::{gains, world_faults};
 
@@ -549,18 +551,122 @@ mod tests {
         assert!(walk(&place).x < -3.0, "{}", walk(&place));
     }
 
-    #[test]
-    fn the_house_is_whole() {
-        is_whole(&house(Hour::Day, 1).unwrap());
+    /// Whether two places are the same, except for what the graphics card has to know.
+    fn same(a: &World, b: &World) -> bool {
+        a.meshes == b.meshes
+            && a.matters == b.matters
+            && a.things == b.things
+            && a.pictures == b.pictures
+            && a.sky() == b.sky()
+    }
+
+    /// Where someone gets to who tries all ways from the start: squares of 25 cm.
+    fn reached(place: &Place) -> BTreeSet<[i32; 3]> {
+        let square = |p: Vec3| (p * Vec3::new(4.0, 2.0, 4.0)).round().as_ivec3().to_array();
+        let start = place.eye.at - Vec3::Y * EYES;
+        let mut seen = BTreeSet::from([square(start)]);
+        let mut open = vec![start];
+        while let Some(at) = open.pop() {
+            for (x, z) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+                let next = place.walk.step(at, Vec2::new(x, z) * 0.25);
+                if next.abs().max_element() < 40.0 && seen.insert(square(next)) {
+                    open.push(next);
+                }
+            }
+        }
+        seen
+    }
+
+    /// Everything that has to be true for a place that someone visits. With all doors open, one has to get
+    /// to these spots.
+    fn is_ready(make: impl Fn(u32) -> Place + Sync, spots: &[(&str, [f32; 3])]) {
+        let (mut place, again, other) = std::thread::scope(|scope| {
+            let again = scope.spawn(|| make(1));
+            let other = scope.spawn(|| make(2));
+            (make(1), again.join().unwrap(), other.join().unwrap())
+        });
+        is_whole(&place);
+        assert!(same(&place.world, &again.world), "the seed isn't all");
+        assert!(place.world.meshes != other.world.meshes);
+        assert!(place.world.pictures != other.world.pictures);
+        let names: BTreeSet<&String> = place.parts.iter().map(|part| &part.name).collect();
+        assert_eq!(names.len(), place.parts.len(), "two parts have one name");
+        // Everything moves or glows, and goes back.
+        let first: Vec<f32> = place.parts.iter().map(|part| part.amount).collect();
+        for (i, amount) in first.iter().enumerate() {
+            if place.parts[i].kind == Kind::Loose {
+                continue;
+            }
+            place.set(i, if *amount > 0.5 { 0.0 } else { 1.0 });
+            assert!(
+                place.world.things != again.world.things
+                    || place.world.matters != again.world.matters,
+                "nothing happens with {}",
+                place.parts[i].name
+            );
+            place.set(i, *amount);
+            assert!(place.world.things == again.world.things);
+            assert!(place.world.matters == again.world.matters);
+        }
+        for i in 0..place.parts.len() {
+            if place.parts[i].kind == Kind::Door {
+                place.set(i, 1.0);
+            }
+        }
+        let reached = reached(&place);
+        for (name, [x, y, z]) in spots {
+            let near = reached.iter().any(|p| {
+                let p = Vec3::from(p.map(|v| v as f32)) / Vec3::new(4.0, 2.0, 4.0);
+                p.distance(Vec3::new(*x, *y, *z)) < 0.6
+            });
+            assert!(near, "one doesn't get to {name}");
+        }
+        for part in &place.parts {
+            let far = part.at.abs().max_element();
+            assert!(far < 60.0, "{} is far away", part.name);
+        }
     }
 
     #[test]
-    fn the_hall_is_whole() {
-        is_whole(&hall(Hour::Day, 1).unwrap());
+    fn the_house_is_ready() {
+        is_ready(
+            |seed| house(Hour::Day, seed).unwrap(),
+            &[
+                ("the fireplace", [-5.2, 0.0, 2.6]),
+                ("the stove", [4.0, 0.0, 1.4]),
+                ("the front door", [-1.2, 0.0, -4.2]),
+                ("the study", [-3.0, 3.15, 1.8]),
+                ("the bathroom", [3.0, 3.15, 1.6]),
+                ("the terrace", [2.5, 0.0, 6.5]),
+                ("the other side of the pool", [-3.0, 0.0, 11.5]),
+                ("the way to the house", [-1.2, 0.0, -12.0]),
+            ],
+        );
     }
 
     #[test]
-    fn the_street_is_whole() {
-        is_whole(&street(1).unwrap());
+    fn the_hall_is_ready() {
+        is_ready(
+            |seed| hall(Hour::Day, seed).unwrap(),
+            &[
+                ("the north aisle", [-7.8, 0.0, -18.0]),
+                ("the south aisle", [7.8, 0.0, -18.0]),
+                ("the choir", [0.0, 0.5, -28.0]),
+                ("the outside", [0.0, 0.0, 6.0]),
+            ],
+        );
+    }
+
+    #[test]
+    fn the_street_is_ready() {
+        is_ready(
+            |seed| street(seed).unwrap(),
+            &[
+                ("the bar", [-8.0, 0.0, 7.0]),
+                ("the lobby", [-8.0, 0.0, -4.0]),
+                ("the bridge", [0.0, 0.0, 20.0]),
+                ("the cinema", [0.0, 0.0, -14.0]),
+            ],
+        );
     }
 }

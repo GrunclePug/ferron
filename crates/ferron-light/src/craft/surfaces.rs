@@ -14,7 +14,7 @@ pub(crate) mod wood;
 
 pub use cloth::{Rug, cloth, leather, rug};
 pub use glass::{ROSE, Window, leaded};
-pub use ground::{Asphalt, asphalt, bark, earth, foliage, gravel, lawn, petals};
+pub use ground::{Asphalt, Cover, asphalt, bark, country, earth, foliage, gravel, lawn, petals};
 pub use metal::{beaded, brocade, brushed, enamel, hammered, polished, rust, starry};
 pub(crate) use paper::BOOKS;
 pub use paper::{GLASS, Scene, Word, books, globe_map, painting, paper, printed, stained, writing};

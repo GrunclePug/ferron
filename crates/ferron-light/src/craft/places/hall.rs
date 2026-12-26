@@ -11,7 +11,7 @@ mod shell;
 
 use glam::{IVec2, Vec2, Vec3};
 
-use super::{EYES, Hour, Place, Site, clear_sky, moonlit_sky, skins};
+use super::{EYES, Hour, Place, Site, moonlit_sky, skies, skins};
 use crate::craft::kit::Kit;
 use crate::craft::noise::layers;
 use crate::craft::paint::{Canvas, Dot, Skin, Surface, srgb};
@@ -337,8 +337,8 @@ pub fn hall(hour: Hour, seed: u32) -> Result<Place, LightError> {
         _ => &[],
     };
     let (sky, white) = match hour {
-        Hour::Day => (clear_sky(towards(-20.0, 35.0), 0.30, 1024, seed), 160.0),
-        Hour::Evening => (clear_sky(towards(86.0, 17.0), 0.35, 1024, seed), 60.0),
+        Hour::Day => (skies::day(towards(-20.0, 35.0), 0.25, 1025, seed), 160.0),
+        Hour::Evening => (skies::day(towards(86.0, 17.0), 0.25, 1025, seed), 60.0),
         Hour::Night => (moonlit_sky(towards(-30.0, 40.0), 0.04, 512, seed), 8.0),
     };
     site.kit.world.set_sky(sky);

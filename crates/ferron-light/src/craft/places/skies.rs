@@ -5,7 +5,7 @@ use std::f32::consts::{FRAC_PI_2, PI};
 use glam::{IVec2, Vec2, Vec3};
 
 use crate::craft::noise::{layers, mix, smooth, waves};
-use crate::{Bands, Sky, Sun};
+use crate::{Air, AirKind, Bands, Clouds, Moment, Sky, Sun};
 
 /// `n` colours of heat between two temperatures, because each takes a while to work out. They are even
 /// in steps of 1 / kelvins, which is how the eye sees them.
@@ -66,7 +66,25 @@ fn made(side: u32, light: impl Fn(Vec3) -> Bands + Sync) -> Sky {
     sky
 }
 
-/// A day without mist. `towards` is where the Sun is. `clouds` goes from 0 for none to 1 for many.
+/// The sky of [`Air`] with some haze and with clouds, on a map with `side` pixels on each side. `towards`
+/// is where the Sun is, and `cover` the part of the sky with clouds. This takes about half a second.
+pub(super) fn day(towards: Vec3, cover: f32, side: u32, seed: u32) -> Sky {
+    let air = Air::new(AirKind {
+        side,
+        ..AirKind::default()
+    });
+    let sun = towards.normalize();
+    let moment = Moment::sun_at(libm::asinf(sun.y), libm::atan2f(sun.x, -sun.z));
+    let clouds = Clouds {
+        cover,
+        depth: 9.0,
+        drift: Vec2::new(3_100.0, 1_700.0) * (seed % 97) as f32,
+        ..Clouds::default()
+    };
+    air.sky_with(&moment, 0.0, Some(&clouds))
+}
+
+/// A day without mist, made in a few milliseconds. `towards` is where the Sun is. `clouds` goes from 0 for none to 1 for many.
 ///
 /// The Sun gives `127,500 exp(-0.21 m)` lux through `m` times the air above, and the sky
 /// `800 + 15,500 √sin h` lux on the ground (Gillette and Treado 1985). The sky's colour follows its

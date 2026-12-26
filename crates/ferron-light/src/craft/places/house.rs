@@ -17,9 +17,10 @@ use upstairs::{bath, study};
 use glam::{Affine3A, Vec2, Vec3};
 
 use super::building::{
-    Extras, Gap, Laid, OpeningSkins, Room, Side, inner_door, laid, opening, threshold, window,
+    Extras, Gap, Laid, OpeningSkins, Room, Side, closed_window, inner_door, laid, opening,
+    threshold, window,
 };
-use super::{EYES, Kind, Place, Site, Slope, Water, clear_sky, leaning, moonlit_sky, skins};
+use super::{EYES, Kind, Place, Site, Slope, Water, leaning, moonlit_sky, skies, skins};
 use crate::craft::*;
 use crate::{Bands, Eye, LightError, Matter, Mesh, Metal, Thing};
 
@@ -35,7 +36,7 @@ pub enum Hour {
 }
 
 /// Height of the upper floor.
-const UP: f32 = 3.15;
+pub(super) const UP: f32 = 3.15;
 /// The living room.
 const LIVING: Room = Room {
     low: Vec3::new(-6.5, 0.0, 0.0),
@@ -406,6 +407,9 @@ fn all_skins(kit: &mut Kit, seed: u32) -> Result<Skins, LightError> {
         gravel_,
         rose,
         lilac,
+        meadow,
+        wood,
+        haze,
     ] = skins(
         kit,
         [
@@ -424,6 +428,9 @@ fn all_skins(kit: &mut Kit, seed: u32) -> Result<Skins, LightError> {
             Box::new(move || gravel(s(62), 1024)),
             Box::new(move || petals(s(63), [[222, 140, 140], [176, 60, 74]], 0.24, 512)),
             Box::new(move || petals(s(64), [[158, 136, 186], [112, 88, 150]], 0.2, 512)),
+            Box::new(move || country(s(65), Cover::Meadow, 1024)),
+            Box::new(move || country(s(66), Cover::Woods, 1024)),
+            Box::new(move || country(s(67), Cover::Hills, 1024)),
         ],
     )?;
     let [sea, hills, lake, shapes, flowers_, earth_map] = skins(
@@ -470,18 +477,9 @@ fn all_skins(kit: &mut Kit, seed: u32) -> Result<Skins, LightError> {
             ..Matter::glass()
         }),
         earth_map,
-        meadow: kit.plain(Matter {
-            grain: 1.0,
-            ..Matter::matte(srgb([112, 118, 72]))
-        }),
-        wood: kit.plain(Matter {
-            grain: 1.0,
-            ..Matter::matte(srgb([72, 88, 62]))
-        }),
-        haze: kit.plain(Matter {
-            grain: 1.0,
-            ..Matter::matte(srgb([118, 134, 148]))
-        }),
+        meadow,
+        wood,
+        haze,
         olive: kit.plain(Matter {
             deep: Bands([320.0, 70.0, 90.0, 170.0]),
             ..Matter::glass()
@@ -591,8 +589,8 @@ pub fn house(hour: Hour, seed: u32) -> Result<Place, LightError> {
         Vec3::new(-sin * flat, up, cos * flat)
     };
     let (sky, white) = match hour {
-        Hour::Day => (clear_sky(direction(14.0, 36.0), 0.32, 1024, seed), 5_000.0),
-        Hour::Evening => (clear_sky(direction(48.0, 7.0), 0.42, 1024, seed), 900.0),
+        Hour::Day => (skies::day(direction(14.0, 36.0), 0.30, 1025, seed), 5_000.0),
+        Hour::Evening => (skies::day(direction(48.0, 7.0), 0.40, 1025, seed), 900.0),
         Hour::Night => (moonlit_sky(direction(-28.0, 38.0), 0.04, 512, seed), 45.0),
     };
     site.kit.world.set_sky(sky);
