@@ -11,6 +11,8 @@ repository.workspace = true
 workspace = true
 
 [features]
+# Surfaces, shapes and whole places that are made in code, to build worlds from.
+craft = []
 # To compare pictures that DLSS made clear, too: see `ferron-denoise`.
 dlss = ["ferron-denoise/dlss"]
 
@@ -36,3 +38,7 @@ ferron-gpu = { workspace = true, features = ["ray-device"] }
 
 [[example]]
 name = "compare"
+
+[[example]]
+name = "places"
+required-features = ["craft"]
