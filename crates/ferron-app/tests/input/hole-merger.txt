@@ -1,0 +1,29 @@
+# Drag along the wave to another time.
+4 dump
+5 cursor 60 325
+6 press left
+7 cursor 200 325
+8 cursor 300 325
+9 release left
+11 dump
+
+# Look from above without the disks, and closer.
+12 key KeyD
+13 cursor 100 150
+14 press left
+15 cursor 130 220
+16 release left
+17 scroll 2
+19 dump
+
+# Heavier holes take longer.
+20 key Space
+21 cursor 413 303
+22 press left
+23 release left
+25 dump
+
+# Start over.
+26 key KeyC
+27 key Space
+38 dump

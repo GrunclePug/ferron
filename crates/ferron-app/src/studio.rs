@@ -52,7 +52,7 @@ mod view;
 mod widgets;
 
 pub use air::AirSetup;
-pub use black_hole::BlackHoleView;
+pub use black_hole::{APART as HOLES_APART, BlackHoleView, HoleSetup, SPEED as HOLE_SPEED};
 pub use bodies::{BodySetup, most_things};
 pub use coupling::CouplingSetup;
 pub use fields::FieldSetup;
@@ -90,6 +90,7 @@ fn simulations(setup: Setup, aspect: f64) -> Vec<Box<dyn Simulation>> {
         Box::new(Light3d::new(setup.light)),
         Box::new(Space3d::new(setup.sky)),
     ];
+    simulations.extend(black_hole::worlds(setup.holes));
     simulations.extend(particles::worlds(setup.particles));
     simulations.extend(bodies::worlds(setup.bodies));
     simulations.push(Box::new(Flows::new(setup.air)));
@@ -105,6 +106,7 @@ fn simulations(setup: Setup, aspect: f64) -> Vec<Box<dyn Simulation>> {
 /// Starting state of the simulations that have options on the command line.
 pub struct Setup {
     pub black_hole: BlackHoleView,
+    pub holes: HoleSetup,
     pub solar: SolarSystem,
     pub photon_scene: PhotonScene,
     /// For the solar system and the sandbox.
@@ -126,6 +128,7 @@ impl Default for Setup {
     fn default() -> Self {
         Self {
             black_hole: BlackHoleView::default(),
+            holes: HoleSetup::default(),
             solar: SolarSystem::new(),
             air: AirSetup::default(),
             liquids: LiquidSetup::default(),

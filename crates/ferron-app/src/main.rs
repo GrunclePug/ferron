@@ -31,9 +31,9 @@ use ferron_view::image::write_rgba8_png;
 
 use crate::studio::{
     AirSetup, BlackHoleView, BodySetup, CouplingSetup, FEWEST_PARTICLES, FieldSetup, GRAINS,
-    GravitySetup, LightSetup, LiquidSetup, MAX_PARTICLES, MAX_STARS, MOST_PARTICLES, MaterialSetup,
-    PARTICLE_RADIUS, ParticleSetup, Setup, SkySetup, StarSetup, StudioConfig, build_elements,
-    is_many, most_things, run_studio, run_studio_headless,
+    GravitySetup, HOLE_SPEED, HOLES_APART, HoleSetup, LightSetup, LiquidSetup, MAX_PARTICLES,
+    MAX_STARS, MOST_PARTICLES, MaterialSetup, PARTICLE_RADIUS, ParticleSetup, Setup, SkySetup,
+    StarSetup, StudioConfig, build_elements, is_many, most_things, run_studio, run_studio_headless,
 };
 
 #[derive(Debug, Parser)]
@@ -674,6 +674,69 @@ enum GravityCommand {
         /// scenes with many stars.
         #[arg(long)]
         speed: Option<f64>,
+        /// Initial window width in pixels.
+        #[arg(long, default_value_t = 1280)]
+        width: u32,
+        /// Initial window height in pixels.
+        #[arg(long, default_value_t = 720)]
+        height: u32,
+        #[command(flatten)]
+        headless: HeadlessArgs,
+    },
+}
+
+/// What there is to see of black holes.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum HoleScene {
+    Disk,
+    Stars,
+    Fall,
+    M87,
+    SgrA,
+    Flare,
+    Jet,
+    Merger,
+}
+
+impl HoleScene {
+    fn slug(self) -> &'static str {
+        match self {
+            Self::Disk => "hole-disk",
+            Self::Stars => "hole-stars",
+            Self::Fall => "hole-fall",
+            Self::M87 => "hole-m87",
+            Self::SgrA => "hole-sgr-a",
+            Self::Flare => "hole-flare",
+            Self::Jet => "hole-jet",
+            Self::Merger => "hole-merger",
+        }
+    }
+}
+
+#[derive(Debug, Subcommand)]
+enum HoleCommand {
+    /// Open the studio on one of the scenes with black holes. Each has its own defaults.
+    View {
+        #[arg(long, value_enum, default_value = "disk")]
+        scene: HoleScene,
+        /// Chooses the faint stars, and the clouds in the gas.
+        #[arg(long)]
+        seed: Option<u32>,
+        /// Spin of the hole, or of both, from -0.998 to 0.998. Two holes take up to 0.95.
+        #[arg(long, allow_hyphen_values = true)]
+        spin: Option<f64>,
+        /// Simulated time in a second, in units of the mass, from 0.02 to 400: 1 is 21 s for Sgr A*.
+        #[arg(long)]
+        speed: Option<f64>,
+        /// When to start, in the same units.
+        #[arg(long)]
+        at: Option<f64>,
+        /// Mass of the lighter one of two holes over that of the heavier one, from 0.1 to 1.
+        #[arg(long)]
+        ratio: Option<f64>,
+        /// How far apart two holes start, from 6 to 30 times their mass.
+        #[arg(long)]
+        apart: Option<f64>,
         /// Initial window width in pixels.
         #[arg(long, default_value_t = 1280)]
         width: u32,
@@ -1332,6 +1395,12 @@ enum Command {
         #[command(subcommand)]
         command: AirCommand,
     },
+    /// Black holes: glowing gas, bent stars, the way in, what radio telescopes see, and two that
+    /// merge.
+    Blackhole {
+        #[command(subcommand)]
+        command: HoleCommand,
+    },
     /// Orbits of planets and stars, colliding galaxies, and how the universe got its shape.
     Gravity {
         #[command(subcommand)]
@@ -1855,6 +1924,73 @@ fn main() -> Result<()> {
                             speed,
                             quick,
                             raw,
+                        },
+                        ..Setup::default()
+                    },
+                    width,
+                    height,
+                    force_fallback: cli.software,
+                    dlss: !cli.no_dlss,
+                },
+                &headless,
+            )
+        }
+        Command::Blackhole { command } => {
+            let HoleCommand::View {
+                scene,
+                seed,
+                spin,
+                speed,
+                at,
+                ratio,
+                apart,
+                width,
+                height,
+                headless,
+            } = command;
+            let within = |value: Option<f64>, range: std::ops::RangeInclusive<f64>| {
+                value.is_none_or(|value| range.contains(&value))
+            };
+            let merger = matches!(scene, HoleScene::Merger);
+            let most = if merger { 0.95 } else { 0.998 };
+            anyhow::ensure!(
+                within(spin, -most..=most),
+                "--spin has to be from -{most} to {most}"
+            );
+            anyhow::ensure!(
+                within(speed, HOLE_SPEED),
+                "--speed has to be from {} to {}",
+                HOLE_SPEED.start(),
+                HOLE_SPEED.end()
+            );
+            anyhow::ensure!(
+                at.is_none_or(|at| at.is_finite() && at >= 0.0),
+                "--at has to be 0 or more"
+            );
+            anyhow::ensure!(
+                merger || (ratio.is_none() && apart.is_none()),
+                "--ratio and --apart are for two holes"
+            );
+            anyhow::ensure!(within(ratio, 0.1..=1.0), "--ratio has to be from 0.1 to 1");
+            anyhow::ensure!(
+                within(apart, HOLES_APART),
+                "--apart has to be from {} to {}",
+                HOLES_APART.start(),
+                HOLES_APART.end()
+            );
+            let scene = Some(scene.slug());
+            launch_studio(
+                StudioConfig {
+                    scene,
+                    setup: Setup {
+                        holes: HoleSetup {
+                            scene,
+                            seed,
+                            spin,
+                            speed,
+                            at,
+                            ratio,
+                            apart,
                         },
                         ..Setup::default()
                     },

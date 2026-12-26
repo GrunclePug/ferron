@@ -1079,6 +1079,49 @@ Pictures of the solar system by `ferron-space` at 1920x1080. A sample is one ray
 
 Dates are times on one thread of a Ryzen 9 5950X. Going to a date means to follow the planets from the closest date for which NASA's places are built in, at most two years away. Finding the next eclipse of the Sun takes 27 ms.
 
+## Black holes
+
+Pictures of black holes by `ferron-blackhole`, live and without anything from the picture before. A picture at 60 a second has 16.7 ms.
+
+`make hole-bench`, 25 December 2026, version 0.26.0, on the RTX 4080. The numbers are the median of five runs during which no other program used the card, apart from the desktop. They differed by up to 3%, by up to 13% for a few with a blob, a jet or one hole that is left, and by up to 17% on the clock. Next to a program that keeps the card busy, what takes longer than a few milliseconds took twice as long.
+
+What an eye would see, at 1920x1080. Rays are one for each pixel with all of their gas. Edges are the pixels that get 16 or 64 more:
+
+| Scene | All (ms) | Rays | Edges | Stars and Milky Way |
+| --- | --- | --- | --- | --- |
+| Stars behind one hole | 0.77 | 0.41 | 0.00 | 0.36 |
+| Smooth disk, seen from 36 `M` | 2.51 | 1.29 | 1.01 | 0.20 |
+| Disk with clouds, from 36 `M` | 6.53 | 3.33 | 3.00 | 0.20 |
+| Disk with clouds, from 12 `M` | 10.69 | 6.86 | 3.71 | 0.13 |
+| Falling, at 6 `M` | 0.75 | 0.39 | 0.00 | 0.36 |
+| Falling, at the horizon | 0.63 | 0.44 | 0.00 | 0.19 |
+| The same with a disk | 7.89 | 5.01 | 2.74 | 0.14 |
+| Two holes 13 `M` apart | 6.79 | 4.40 | 2.06 | 0.34 |
+| The same with a disk around each | 10.67 | 5.00 | 5.34 | 0.34 |
+| Two holes as they merge | 7.79 | 4.63 | 2.81 | 0.35 |
+| The hole that is left | 7.12 | 5.26 | 1.48 | 0.36 |
+
+Radio waves at 1920x1080 with one ray for each pixel, in ms. Coarse steps are twice as long as those of the studio:
+
+| Gas | Steps | Only light | With polarisation | And its turning in the gas |
+| --- | --- | --- | --- | --- |
+| Hot flow | coarse | 1.13 | 1.67 | 2.18 |
+| Hot flow | as in the studio | 2.24 | 3.30 | 4.33 |
+| Hot flow with a blob | coarse | 2.21 | 2.79 | 3.32 |
+| Hot flow with a blob | as in the studio | 4.00 | 5.49 | 6.73 |
+| Jet | coarse | 1.48 | 2.09 | 2.37 |
+| Jet | as in the studio | 2.87 | 4.17 | 4.69 |
+
+A picture as in the scene for M87\*, with 1080x1080 pixels, takes 1.32 ms for its rays and 0.36 ms for its thin rings. Blurring it and drawing the streaks takes 2.3 ms on the clock. The curves of a flare are 72 small pictures, which take 28 ms on the clock. They are made again only when something about the flare changes.
+
+`make blackhole-bench ARGS="--spin 0.9"` has the oldest renderer, with its flat disk. Pixels on its thin ring now get 64 rays, which is most of the second pass:
+
+| Pixels | Rays (ms) | Light and edges (ms) |
+| --- | --- | --- |
+| 1280x720 | 1.67 | 2.33 |
+| 2560x1440 | 6.58 | 4.30 |
+| 3840x2160 | 14.78 | 6.58 |
+
 ## Counting sort against radix sort
 
 Why `ferron-grid` uses a counting sort. Both sorts were stable and gave the same buffers. The radix sort took 8 bits at a time, which was as fast as 4 bits or faster in most cases. The last column compares building and searching together: below zero, the counting sort is faster. Its time includes finding the cell of each particle, which the radix sort was given for free.
