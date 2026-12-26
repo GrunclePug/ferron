@@ -2,18 +2,25 @@
 //!
 //! * [`Table`] is an optical table with single photons, lasers, pairs of photons, and detectors that
 //!   click with exactly the right chances. [`Fock`] writes the same states out in full.
+//! * [`PlainWave`] is one particle with its wave on a grid, in a potential and in magnetic fields.
 
 mod complex;
+mod corral;
 mod fock;
+mod fourier;
+pub mod known;
 mod permanent;
 mod table;
+mod wave;
 
 use ferron_core::Rng;
 
 pub use complex::Complex;
+pub use corral::Corral;
 pub use fock::Fock;
 pub use permanent::{loose_permanent, permanent, slow_permanent};
 pub use table::*;
+pub use wave::*;
 
 /// A random number from 0 to just below 1, with all bits that an `f64` has room for.
 pub fn fraction(rng: &mut Rng) -> f64 {
