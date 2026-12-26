@@ -19,26 +19,26 @@ const BETWEEN = array<f32, 4>(-0.0625, 0.5625, 0.5625, -0.0625);
 // A part of a field in the middle of the lower face of a cell across `axis`. `middle` says along
 // which axes that part sits in the middle of cells, and not on their lower faces.
 fn seen(part: u32, middle: vec3<bool>, id: vec3<u32>, axis: u32) -> f32 {
+    var many = vec3(1u);
+    for (var a = 0u; a < AXES; a++) {
+        many[a] = select(4u, 1u, middle[a] == (a != axis));
+    }
     var sum = 0.0;
-    for (var k = 0u; k < 64u; k++) {
+    for (var k = 0u; k < many.x * many.y * many.z; k++) {
+        let digits = vec3(k % many.x, k / many.x % many.y, k / (many.x * many.y));
         var at = id;
         var weight = 1.0;
-        var skip = false;
         for (var a = 0u; a < 3u; a++) {
-            let digit = k >> (2u * a) & 3u;
-            if a >= AXES || middle[a] == (a != axis) {
-                skip |= digit > 0u;
+            if many[a] == 1u {
                 continue;
             }
-            weight *= BETWEEN[digit];
+            weight *= BETWEEN[digits[a]];
             // From two below on if the part is in the middles, and else from one below on.
             let size = lattice.size[a];
-            let place = id[a] + digit + size - select(1u, 2u, middle[a]);
+            let place = id[a] + digits[a] + size - select(1u, 2u, middle[a]);
             at[a] = select(clamp(place, size, 2u * size - 1u) - size, place % size, wraps(a));
         }
-        if !skip {
-            sum += weight * waves[part * count() + index(at)];
-        }
+        sum += weight * waves[part * count() + index(at)];
     }
     return sum;
 }
@@ -61,9 +61,10 @@ fn stress(id: vec3<u32>, axis: u32, permittivity: f32) -> vec3<f32> {
     return force;
 }
 
-var<workgroup> shares: array<vec4<f32>, 64>;
+const THREADS = 256u;
+var<workgroup> shares: array<vec4<f32>, THREADS>;
 
-@compute @workgroup_size(64)
+@compute @workgroup_size(THREADS)
 fn weigh(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index) k: u32) {
     let cage = cages[group.x];
     let size = cage.upper - cage.lower;
@@ -73,7 +74,7 @@ fn weigh(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_inde
         let b = (axis + 1u) % 3u;
         let c = (axis + 2u) % 3u;
         let many = size[b] * size[c];
-        let each = (many + 63u) / 64u;
+        let each = (many + THREADS - 1u) / THREADS;
         for (var n = k * each; n < min((k + 1u) * each, many); n++) {
             var id: vec3<u32>;
             id[b] = cage.lower[b] + n % size[b];
@@ -92,7 +93,7 @@ fn weigh(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_inde
     if k != 0u {
         return;
     }
-    for (var n = 1u; n < 64u; n++) {
+    for (var n = 1u; n < THREADS; n++) {
         sum += shares[n];
     }
     let boxes = arrayLength(&cages);
