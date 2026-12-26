@@ -170,7 +170,7 @@ impl Shine {
 /// The cosine of the angle of Cherenkov light at a wavelength \[nm\], if there is any.
 pub fn cherenkov_cosine(matter: &Matter, beta: f64, wavelength: f64) -> Option<f64> {
     let speed = beta * matter.optics.as_ref()?.at(wavelength).index;
-    (speed > 1.0).then(|| 1.0 / speed)
+    (speed > 1.0).then_some(1.0 / speed)
 }
 
 /// Watches particles, and collects the light that they make.

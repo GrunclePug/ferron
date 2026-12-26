@@ -576,9 +576,10 @@ impl Visit {
         let mut lines = vec![
             format!("eye: {:.3} looks {:.3}", eye.at, self.person.ahead()),
             format!(
-                "time: day {} hour {:.4} after {:.3} s",
-                self.weather.day, self.weather.hour, self.seconds
+                "time: day {} hour {:.4} after {:.3} s, {} times as fast",
+                self.weather.day, self.weather.hour, self.seconds, self.weather.speed
             ),
+            format!("clouds: {:.3}", self.weather.cover),
             format!(
                 "hands: torch {} holds {} balls {}",
                 self.has_torch(),

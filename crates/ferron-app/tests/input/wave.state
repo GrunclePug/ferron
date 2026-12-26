@@ -1,0 +1,232 @@
+frames: 9
+size: 640x400
+mode: A Soap Bubble that Flows [light-bubble]
+show_ui: true
+show_inspector: true
+light: Choices { seed: 0, plain: false, raw: false, ways: Joints { aim_eye: true, connect: true, merge: true }, bounces: 24, exposure: 3.2, moving: true, rays: false }
+thing: Ball, thin film at [0, 0.004, 0] turned [0, 0, 0, 1] size 0.0300
+thing: Turned piece, silver at [0, 0.0325, 0] turned [0, 0, 0, 1] size 0.0126
+thing: Turned piece, silver at [0.013, 0.062, 0] turned [0, 0, 0, 1] size 0.0302
+thing: Sheet, matte at [0, 0, -0.2] turned [0, 0, 0, 1] size 0.4243
+thing: Sheet, lamp at [-0.3, 0.1, 0.12] turned [0.15702868, 0.7851434, -0, 0.5990758] size 0.2720
+thing: Sheet, lamp at [0.3, 0.12, 0.16] turned [0.16202733, -0.8101367, 0, 0.56340545] size 0.2720
+thing: Sheet, lamp at [0, 0.32, 0.12] turned [0.80229294, 0, -0, 0.5969305] size 0.3231
+chosen: None
+time: 0.1
+air: Haze { scatter: 0.0, toward: Ahead(0.0) }
+film: 2.1000 s, 635.1957 nm, 0.109482 m/s, bubble 3, gravity 9.81
+optic: Skin(Film { layers: [Layer { index: Glass(Water), thickness: 1.0 }, Layer { index: Even(1.0, 0.0), thickness: 0.0 }, Layer { index: Even(1.0, 0.0), thickness: 0.0 }, Layer { index: Even(1.0, 0.0), thickness: 0.0 }], times: 1, map: Some(0) })
+Mean thickness: 635 nm
+Fastest flow: 0.11 m/s
+It has flowed for: 2.1 s
+passes: 0
+camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 0.17, azimuth: 0.0, elevation: 0.06981317, fov: 0.4886922 }
+egui: shapes=108 textures_set=5
+frames: 15
+size: 640x400
+mode: A Soap Bubble that Flows [light-bubble]
+show_ui: true
+show_inspector: true
+light: Choices { seed: 0, plain: false, raw: false, ways: Joints { aim_eye: true, connect: true, merge: true }, bounces: 24, exposure: 3.2, moving: false, rays: false }
+thing: Ball, thin film at [0, 0.004, 0] turned [0, 0, 0, 1] size 0.0300
+thing: Turned piece, silver at [0, 0.0325, 0] turned [0, 0, 0, 1] size 0.0126
+thing: Turned piece, silver at [0.013, 0.062, 0] turned [0, 0, 0, 1] size 0.0302
+thing: Sheet, matte at [0, 0, -0.2] turned [0, 0, 0, 1] size 0.4243
+thing: Sheet, lamp at [-0.3, 0.1, 0.12] turned [0.15702868, 0.7851434, -0, 0.5990758] size 0.2720
+thing: Sheet, lamp at [0.3, 0.12, 0.16] turned [0.16202733, -0.8101367, 0, 0.56340545] size 0.2720
+thing: Sheet, lamp at [0, 0.32, 0.12] turned [0.80229294, 0, -0, 0.5969305] size 0.3231
+chosen: None
+time: 0.18333334
+air: Haze { scatter: 0.0, toward: Ahead(0.0) }
+film: 2.1833 s, 633.8039 nm, 0.104622 m/s, bubble 3, gravity 9.81
+optic: Skin(Film { layers: [Layer { index: Glass(Water), thickness: 1.0 }, Layer { index: Even(1.0, 0.0), thickness: 0.0 }, Layer { index: Even(1.0, 0.0), thickness: 0.0 }, Layer { index: Even(1.0, 0.0), thickness: 0.0 }], times: 1, map: Some(0) })
+Mean thickness: 634 nm
+Fastest flow: 0.10 m/s
+It has flowed for: 2.2 s
+passes: 0
+camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 0.17, azimuth: 0.0, elevation: 0.06981317, fov: 0.4886922 }
+egui: shapes=108 textures_set=5
+frames: 39
+size: 640x400
+mode: A Soap Bubble that Flows [light-bubble]
+show_ui: true
+show_inspector: true
+light: Choices { seed: 0, plain: false, raw: false, ways: Joints { aim_eye: true, connect: true, merge: true }, bounces: 24, exposure: 3.2, moving: false, rays: false }
+thing: Ball, thin film at [0, 0.004, 0] turned [0, 0, 0, 1] size 0.0300
+thing: Turned piece, silver at [0, 0.0325, 0] turned [0, 0, 0, 1] size 0.0126
+thing: Turned piece, silver at [0.013, 0.062, 0] turned [0, 0, 0, 1] size 0.0302
+thing: Sheet, matte at [0, 0, -0.2] turned [0, 0, 0, 1] size 0.4243
+thing: Sheet, lamp at [-0.3, 0.1, 0.12] turned [0.15702868, 0.7851434, -0, 0.5990758] size 0.2720
+thing: Sheet, lamp at [0.3, 0.12, 0.16] turned [0.16202733, -0.8101367, 0, 0.56340545] size 0.2720
+thing: Sheet, lamp at [0, 0.32, 0.12] turned [0.80229294, 0, -0, 0.5969305] size 0.3231
+chosen: None
+time: 0.18333334
+air: Haze { scatter: 0.0, toward: Ahead(0.0) }
+film: 2.0000 s, 667.0774 nm, 0.099013 m/s, bubble 4, gravity 9.81
+optic: Skin(Film { layers: [Layer { index: Glass(Water), thickness: 1.0 }, Layer { index: Even(1.0, 0.0), thickness: 0.0 }, Layer { index: Even(1.0, 0.0), thickness: 0.0 }, Layer { index: Even(1.0, 0.0), thickness: 0.0 }], times: 1, map: Some(0) })
+Mean thickness: 667 nm
+Fastest flow: 0.10 m/s
+It has flowed for: 2.0 s
+passes: 0
+camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 0.17, azimuth: 0.0, elevation: 0.06981317, fov: 0.4886922 }
+egui: shapes=89 textures_set=5
+frames: 45
+size: 640x400
+mode: A Soap Bubble that Flows [light-bubble]
+show_ui: true
+show_inspector: true
+light: Choices { seed: 0, plain: false, raw: false, ways: Joints { aim_eye: true, connect: true, merge: true }, bounces: 24, exposure: 3.2, moving: false, rays: false }
+thing: Ball, thin film at [0, 0.004, 0] turned [0, 0, 0, 1] size 0.0300
+thing: Turned piece, silver at [0, 0.0325, 0] turned [0, 0, 0, 1] size 0.0126
+thing: Turned piece, silver at [0.013, 0.062, 0] turned [0, 0, 0, 1] size 0.0302
+thing: Sheet, matte at [0, 0, -0.2] turned [0, 0, 0, 1] size 0.4243
+thing: Sheet, lamp at [-0.3, 0.1, 0.12] turned [0.15702868, 0.7851434, -0, 0.5990758] size 0.2720
+thing: Sheet, lamp at [0.3, 0.12, 0.16] turned [0.16202733, -0.8101367, 0, 0.56340545] size 0.2720
+thing: Sheet, lamp at [0, 0.32, 0.12] turned [0.80229294, 0, -0, 0.5969305] size 0.3231
+chosen: None
+time: 0.18333334
+air: Haze { scatter: 0.0, toward: Ahead(0.0) }
+film: 2.0000 s, 667.0774 nm, 0.099013 m/s, bubble 4, gravity 0
+optic: Skin(Film { layers: [Layer { index: Glass(Water), thickness: 1.0 }, Layer { index: Even(1.0, 0.0), thickness: 0.0 }, Layer { index: Even(1.0, 0.0), thickness: 0.0 }, Layer { index: Even(1.0, 0.0), thickness: 0.0 }], times: 1, map: Some(0) })
+Mean thickness: 667 nm
+Fastest flow: 0.10 m/s
+It has flowed for: 2.0 s
+passes: 0
+camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 0.17, azimuth: 0.0, elevation: 0.06981317, fov: 0.4886922 }
+egui: shapes=89 textures_set=6
+frames: 69
+size: 640x400
+mode: A Soap Bubble that Flows [light-bubble]
+show_ui: true
+show_inspector: true
+light: Choices { seed: 0, plain: false, raw: false, ways: Joints { aim_eye: true, connect: true, merge: true }, bounces: 24, exposure: 3.2, moving: false, rays: false }
+thing: Ball, thin film at [0, 0.004, 0] turned [0, 0, 0, 1] size 0.0300
+thing: Turned piece, silver at [0, 0.0325, 0] turned [0, 0, 0, 1] size 0.0126
+thing: Turned piece, silver at [0.013, 0.062, 0] turned [0, 0, 0, 1] size 0.0302
+thing: Sheet, matte at [0, 0, -0.2] turned [0, 0, 0, 1] size 0.4243
+thing: Sheet, lamp at [-0.3, 0.1, 0.12] turned [0.15702868, 0.7851434, -0, 0.5990758] size 0.2720
+thing: Sheet, lamp at [0.3, 0.12, 0.16] turned [0.16202733, -0.8101367, 0, 0.56340545] size 0.2720
+thing: Sheet, lamp at [0, 0.32, 0.12] turned [0.80229294, 0, -0, 0.5969305] size 0.3231
+chosen: None
+time: 0.18333334
+air: Haze { scatter: 0.0, toward: Ahead(0.0) }
+film: 2.0000 s, 667.0774 nm, 0.099013 m/s, bubble 4, gravity 0
+optic: Skin(Film { layers: [Layer { index: Glass(Water), thickness: 1.0 }, Layer { index: Even(1.0, 0.0), thickness: 0.0 }, Layer { index: Even(1.0, 0.0), thickness: 0.0 }, Layer { index: Even(1.0, 0.0), thickness: 0.0 }], times: 1, map: Some(0) })
+filter: Filter { angle: 1.5707964, kind: Line }
+Mean thickness: 667 nm
+Fastest flow: 0.10 m/s
+It has flowed for: 2.0 s
+passes: 0
+camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 0.17, azimuth: 0.0, elevation: 0.06981317, fov: 0.4886922 }
+egui: shapes=80 textures_set=7
+frames: 73
+size: 640x400
+mode: A Soap Bubble that Flows [light-bubble]
+show_ui: true
+show_inspector: true
+light: Choices { seed: 0, plain: false, raw: false, ways: Joints { aim_eye: true, connect: true, merge: true }, bounces: 24, exposure: 3.2, moving: false, rays: false }
+thing: Ball, thin film at [0, 0.004, 0] turned [0, 0, 0, 1] size 0.0300
+thing: Turned piece, silver at [0, 0.0325, 0] turned [0, 0, 0, 1] size 0.0126
+thing: Turned piece, silver at [0.013, 0.062, 0] turned [0, 0, 0, 1] size 0.0302
+thing: Sheet, matte at [0, 0, -0.2] turned [0, 0, 0, 1] size 0.4243
+thing: Sheet, lamp at [-0.3, 0.1, 0.12] turned [0.15702868, 0.7851434, -0, 0.5990758] size 0.2720
+thing: Sheet, lamp at [0.3, 0.12, 0.16] turned [0.16202733, -0.8101367, 0, 0.56340545] size 0.2720
+thing: Sheet, lamp at [0, 0.32, 0.12] turned [0.80229294, 0, -0, 0.5969305] size 0.3231
+chosen: None
+time: 0.18333334
+air: Haze { scatter: 0.0, toward: Ahead(0.0) }
+film: 2.0000 s, 667.0774 nm, 0.099013 m/s, bubble 4, gravity 0
+optic: Skin(Film { layers: [Layer { index: Glass(Water), thickness: 1.0 }, Layer { index: Even(1.0, 0.0), thickness: 0.0 }, Layer { index: Even(1.0, 0.0), thickness: 0.0 }, Layer { index: Even(1.0, 0.0), thickness: 0.0 }], times: 1, map: Some(0) })
+filter: Filter { angle: 1.5707964, kind: RightHand }
+Mean thickness: 667 nm
+Fastest flow: 0.10 m/s
+It has flowed for: 2.0 s
+passes: 0
+camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 0.17, azimuth: 0.0, elevation: 0.06981317, fov: 0.4886922 }
+egui: shapes=80 textures_set=7
+frames: 77
+size: 640x400
+mode: A Soap Bubble that Flows [light-bubble]
+show_ui: true
+show_inspector: true
+light: Choices { seed: 0, plain: false, raw: false, ways: Joints { aim_eye: true, connect: true, merge: true }, bounces: 24, exposure: 3.2, moving: false, rays: false }
+thing: Ball, thin film at [0, 0.004, 0] turned [0, 0, 0, 1] size 0.0300
+thing: Turned piece, silver at [0, 0.0325, 0] turned [0, 0, 0, 1] size 0.0126
+thing: Turned piece, silver at [0.013, 0.062, 0] turned [0, 0, 0, 1] size 0.0302
+thing: Sheet, matte at [0, 0, -0.2] turned [0, 0, 0, 1] size 0.4243
+thing: Sheet, lamp at [-0.3, 0.1, 0.12] turned [0.15702868, 0.7851434, -0, 0.5990758] size 0.2720
+thing: Sheet, lamp at [0.3, 0.12, 0.16] turned [0.16202733, -0.8101367, 0, 0.56340545] size 0.2720
+thing: Sheet, lamp at [0, 0.32, 0.12] turned [0.80229294, 0, -0, 0.5969305] size 0.3231
+chosen: None
+time: 0.18333334
+air: Haze { scatter: 0.0, toward: Ahead(0.0) }
+film: 2.0000 s, 667.0774 nm, 0.099013 m/s, bubble 4, gravity 0
+optic: Skin(Film { layers: [Layer { index: Glass(Water), thickness: 1.0 }, Layer { index: Even(1.0, 0.0), thickness: 0.0 }, Layer { index: Even(1.0, 0.0), thickness: 0.0 }, Layer { index: Even(1.0, 0.0), thickness: 0.0 }], times: 1, map: Some(0) })
+filter: Filter { angle: 1.5707964, kind: RightHand }
+opening: Opening { width: 0.002, blades: 6, turn: 0.0 }
+Mean thickness: 667 nm
+Fastest flow: 0.10 m/s
+It has flowed for: 2.0 s
+Spikes of a star: 6
+Light beyond 1 degree: 0.38%
+passes: 0
+camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 0.17, azimuth: 0.0, elevation: 0.06981317, fov: 0.4886922 }
+egui: shapes=82 textures_set=8
+frames: 85
+size: 640x400
+mode: A Soap Bubble that Flows [light-bubble]
+show_ui: true
+show_inspector: true
+light: Choices { seed: 0, plain: false, raw: false, ways: Joints { aim_eye: true, connect: true, merge: true }, bounces: 24, exposure: 3.2, moving: false, rays: false }
+thing: Ball, thin film at [0, 0.004, 0] turned [0, 0, 0, 1] size 0.0300
+thing: Turned piece, silver at [0, 0.0325, 0] turned [0, 0, 0, 1] size 0.0126
+thing: Turned piece, silver at [0.013, 0.062, 0] turned [0, 0, 0, 1] size 0.0302
+thing: Sheet, matte at [0, 0, -0.2] turned [0, 0, 0, 1] size 0.4243
+thing: Sheet, lamp at [-0.3, 0.1, 0.12] turned [0.15702868, 0.7851434, -0, 0.5990758] size 0.2720
+thing: Sheet, lamp at [0.3, 0.12, 0.16] turned [0.16202733, -0.8101367, 0, 0.56340545] size 0.2720
+thing: Sheet, lamp at [0, 0.32, 0.12] turned [0.80229294, 0, -0, 0.5969305] size 0.3231
+chosen: None
+time: 0.18333334
+air: Haze { scatter: 0.0, toward: Ahead(0.0) }
+film: 2.0000 s, 667.0774 nm, 0.099013 m/s, bubble 4, gravity 0
+optic: Skin(Film { layers: [Layer { index: Glass(Water), thickness: 1.0 }, Layer { index: Even(1.0, 0.0), thickness: 0.0 }, Layer { index: Even(1.0, 0.0), thickness: 0.0 }, Layer { index: Even(1.0, 0.0), thickness: 0.0 }], times: 1, map: Some(0) })
+filter: Filter { angle: 1.5707964, kind: RightHand }
+opening: Opening { width: 0.002, blades: 0, turn: 0.0 }
+laser: 532 nm
+Mean thickness: 667 nm
+Fastest flow: 0.10 m/s
+It has flowed for: 2.0 s
+Grains are as wide as: 1.12'
+Light beyond 1 degree: 0.31%
+passes: 0
+camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 0.17, azimuth: 0.0, elevation: 0.06981317, fov: 0.4886922 }
+egui: shapes=80 textures_set=10
+frames: 87
+size: 640x400
+mode: A Soap Bubble that Flows [light-bubble]
+show_ui: true
+show_inspector: true
+light: Choices { seed: 0, plain: false, raw: false, ways: Joints { aim_eye: true, connect: true, merge: true }, bounces: 24, exposure: 3.2, moving: false, rays: false }
+thing: Ball, thin film at [0, 0.004, 0] turned [0, 0, 0, 1] size 0.0300
+thing: Turned piece, silver at [0, 0.0325, 0] turned [0, 0, 0, 1] size 0.0126
+thing: Turned piece, silver at [0.013, 0.062, 0] turned [0, 0, 0, 1] size 0.0302
+thing: Sheet, matte at [0, 0, -0.2] turned [0, 0, 0, 1] size 0.4243
+thing: Sheet, lamp at [-0.3, 0.1, 0.12] turned [0.15702868, 0.7851434, -0, 0.5990758] size 0.2720
+thing: Sheet, lamp at [0.3, 0.12, 0.16] turned [0.16202733, -0.8101367, 0, 0.56340545] size 0.2720
+thing: Sheet, lamp at [0, 0.32, 0.12] turned [0.80229294, 0, -0, 0.5969305] size 0.3231
+chosen: None
+time: 0.18333334
+air: Haze { scatter: 0.0, toward: Ahead(0.0) }
+film: 2.0000 s, 667.0774 nm, 0.099013 m/s, bubble 4, gravity 0
+optic: Skin(Film { layers: [Layer { index: Glass(Water), thickness: 1.0 }, Layer { index: Even(1.0, 0.0), thickness: 0.0 }, Layer { index: Even(1.0, 0.0), thickness: 0.0 }, Layer { index: Even(1.0, 0.0), thickness: 0.0 }], times: 1, map: Some(0) })
+filter: Filter { angle: 1.5707964, kind: RightHand }
+opening: Opening { width: 0.002, blades: 0, turn: 0.0 }
+laser: 532 nm
+Mean thickness: 667 nm
+Fastest flow: 0.10 m/s
+It has flowed for: 2.0 s
+Grains are as wide as: 1.12'
+Light beyond 1 degree: 0.31%
+passes: 0
+camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 0.17, azimuth: 0.0, elevation: 0.06981317, fov: 0.4886922 }
+egui: shapes=80 textures_set=10

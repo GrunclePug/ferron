@@ -1,0 +1,71 @@
+# Ice in the air: columns that don't roll. The panel takes a while to scroll.
+2 skip
+2 cursor 523 300
+3 scroll -11
+3 skip
+4 skip
+5 skip
+6 skip
+7 skip
+8 skip
+9 skip
+10 skip
+11 skip
+12 skip
+13 skip
+14 skip
+15 skip
+16 skip
+17 skip
+18 skip
+19 skip
+20 skip
+21 skip
+22 skip
+23 skip
+24 skip
+25 skip
+26 skip
+27 skip
+28 skip
+29 skip
+30 cursor 350 107
+31 press left
+32 release left
+33 dump
+
+# Add a crystal.
+34 cursor 523 300
+35 scroll 7
+35 skip
+36 skip
+37 skip
+38 skip
+39 skip
+40 skip
+41 skip
+42 skip
+43 skip
+44 skip
+45 skip
+46 skip
+47 skip
+48 skip
+49 skip
+50 skip
+51 skip
+52 skip
+53 skip
+54 skip
+55 skip
+56 skip
+57 cursor 484 201
+58 press left
+59 release left
+60 dump
+
+# Make it one that swallows half of the light.
+61 cursor 380 264
+62 press left
+63 release left
+64 dump
