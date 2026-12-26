@@ -154,7 +154,7 @@ fn main() -> Result<(), Failed> {
 
         let mut live = Live::new(&gpu, &stage, SIZE, effort())?;
         live.measure(&gpu);
-        let warm = 48;
+        let warm = number("WARM", 48.0) as u32;
         let mut sum: Film = vec![[0.0; 3]; truth.len()];
         let mut noises = vec![];
         let mut times: Vec<Vec<(&str, f64)>> = vec![];

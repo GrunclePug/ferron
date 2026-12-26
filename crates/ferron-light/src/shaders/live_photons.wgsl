@@ -171,8 +171,7 @@ fn land(c: u32, light: Light, photon: Photon, dice: ptr<function, vec4<u32>>) ->
 }
 
 // The same for light that glass and mirrors bring together. The cell learns where it comes from, too.
-fn land_bent(at: Where, light: Light, from_there: vec3<f32>, photon: Photon, dice: ptr<function, vec4<u32>>) -> f32 {
-    let c = seek(at);
+fn land_from(c: u32, light: Light, from_there: vec3<f32>, photon: Photon, dice: ptr<function, vec4<u32>>) -> f32 {
     if c == NONE {
         return 0.0;
     }
@@ -288,9 +287,7 @@ fn photons(@builtin(global_invocation_id) id: vec3<u32>) {
             let look = look_of(spot, -along);
             let whole = left / (1.0 - spot.clear * (1.0 - spot.metal));
             let c = seek(where_is(spot.thing, spot.at, spot.flat, kind_of(spot.front, inside), 0));
-            if c != NONE {
-                useful += land(c, whole * taken(look), photon, &dice);
-            }
+            useful += land_from(c, whole * taken(look), -along, photon, &dice);
             if !bent && !dull_before && photon.thing != NONE {
                 let g = guide_of(spot.thing, spot.at, spot.flat, spot.front);
                 if g != NONE {
@@ -301,8 +298,8 @@ fn photons(@builtin(global_invocation_id) id: vec3<u32>) {
                 let kind = FINE | kind_of(spot.front, inside);
                 let small = where_is(spot.thing, spot.at, spot.flat, kind, 0);
                 let large = where_is(spot.thing, spot.at, spot.flat, kind | WIDE, 0);
-                useful += land_bent(small, whole, -along, photon, &dice);
-                useful += land_bent(large, whole, -along, photon, &dice);
+                useful += land_from(seek(small), whole, -along, photon, &dice);
+                useful += land_from(seek(large), whole, -along, photon, &dice);
             }
             let lobe = choose_lobe(look, spot.rough, roll(&dice));
             // Normals from pictures and between corners treat light on its way from a lamp otherwise

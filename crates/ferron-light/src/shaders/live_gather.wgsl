@@ -302,11 +302,11 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
                 }
             }
         } else {
-            pixel.share = left * dull(there) / there.chances.y;
+            pixel.plain = touch(here, 1u);
+            pixel.share = left * worth_there(there, pixel.plain) / there.chances.y;
             if behind {
                 pixel.share = left * there.through * (1.0 - there.kept) / PI / there.chances.z;
             }
-            pixel.plain = touch(here, 1u);
             pixel.cell = touch(where_is(met.thing, beside(met.at, met.flat, here.code, what.zw), side, face_there, 0), 16u);
             is_last = true;
         }

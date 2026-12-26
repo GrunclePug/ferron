@@ -430,6 +430,36 @@ fn bent_worth(look: Look, c: u32) -> Worth {
     return worth;
 }
 
+// The same for all other light, of which the matte part is left. Rough surfaces like wood and stone send more
+// of it back to where it came from. A cell knows the mean of the directions. That gets split into light
+// from one direction, like the Sun, and light from everywhere, whose mean is 2/3 of the normal.
+fn worth_there(look: Look, c: u32) -> Light {
+    if look.grain <= 0.0 || c == NONE || notes[c].brought <= 0.0 {
+        return dull(look);
+    }
+    let mean = notes[c].towards / notes[c].brought;
+    var along = mean;
+    var one = 0.0;
+    for (var i = 0u; i < 2u; i++) {
+        let far = length(along);
+        if far < 1e-3 {
+            return dull(look);
+        }
+        along /= far;
+        // |one * along + (1 - one) * 2/3 * flat| is the length of the mean.
+        let straight = dot(look.flat, along);
+        let a = 13.0 / 9.0 - 4.0 / 3.0 * straight;
+        let b = 2.0 / 3.0 * straight - 4.0 / 9.0;
+        one = saturate((sqrt(max(b * b - a * (4.0 / 9.0 - dot(mean, mean)), 0.0)) - b) / a);
+        if one < 0.02 {
+            return dull(look);
+        }
+        along = mean - (1.0 - one) * 2.0 / 3.0 * look.flat;
+    }
+    along = normalize(along);
+    return mix(dull(look), parts_of(look, along).matte / max(dot(look.flat, along), 0.05), one);
+}
+
 // Whether shine is so rough that cells know enough about light that glass and mirrors bring together.
 // Rays from there would find a lamp behind them too seldom.
 fn is_hazy(look: Look) -> bool {
