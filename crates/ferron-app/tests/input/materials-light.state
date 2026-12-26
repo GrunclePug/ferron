@@ -15,7 +15,7 @@ Passes: 0
 camera: Orbit { target: Vec3(0.0, 0.62, 0.0), distance: 3.8, azimuth: 0.3, elevation: 0.15, fov: 0.6 }
 steps: 103
 paused: false
-egui: shapes=76 textures_set=3
+egui: shapes=78 textures_set=3
 frames: 16
 size: 640x400
 mode: Stretched Jelly [stretch-3d]
@@ -32,7 +32,7 @@ Passes: 8
 camera: Orbit { target: Vec3(0.0, 0.62, 0.0), distance: 3.8, azimuth: 0.3, elevation: 0.15, fov: 0.6 }
 steps: 141
 paused: false
-egui: shapes=74 textures_set=3
+egui: shapes=76 textures_set=3
 frames: 19
 size: 640x400
 mode: Stretched Jelly [stretch-3d]
@@ -50,7 +50,7 @@ Passes: 0
 camera: Orbit { target: Vec3(0.0, 0.62, 0.0), distance: 3.8, azimuth: 0.3, elevation: 0.15, fov: 0.6 }
 steps: 169
 paused: false
-egui: shapes=74 textures_set=3
+egui: shapes=76 textures_set=3
 frames: 24
 size: 640x400
 mode: Stretched Jelly [stretch-3d]
@@ -69,7 +69,7 @@ Passes: 0
 camera: Orbit { target: Vec3(0.0, 0.62, 0.0), distance: 3.8, azimuth: 0.3, elevation: 0.15, fov: 0.6 }
 steps: 217
 paused: false
-egui: shapes=75 textures_set=3
+egui: shapes=77 textures_set=3
 frames: 28
 size: 640x400
 mode: Stretched Jelly [stretch-3d]
@@ -87,7 +87,7 @@ Passes: 0
 camera: Orbit { target: Vec3(0.0, 0.62, 0.0), distance: 3.8, azimuth: 0.48000002, elevation: 0.09, fov: 0.6 }
 steps: 254
 paused: false
-egui: shapes=74 textures_set=3
+egui: shapes=76 textures_set=3
 frames: 32
 size: 640x400
 mode: Stretched Jelly [stretch-3d]
@@ -105,7 +105,7 @@ Passes: 0
 camera: Orbit { target: Vec3(0.0, 0.62, 0.0), distance: 3.8, azimuth: 0.48000002, elevation: 0.09, fov: 0.6 }
 steps: 254
 paused: true
-egui: shapes=74 textures_set=3
+egui: shapes=76 textures_set=3
 frames: 38
 size: 640x400
 mode: Stretched Jelly [stretch-3d]
@@ -123,4 +123,4 @@ Passes: 0
 camera: Orbit { target: Vec3(0.0, 0.62, 0.0), distance: 3.8, azimuth: 0.48000002, elevation: 0.09, fov: 0.6 }
 steps: 47
 paused: false
-egui: shapes=85 textures_set=3
+egui: shapes=87 textures_set=3

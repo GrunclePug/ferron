@@ -31,9 +31,10 @@ use ferron_view::image::write_rgba8_png;
 
 use crate::studio::{
     AirSetup, BlackHoleView, BodySetup, CouplingSetup, FEWEST_PARTICLES, FieldSetup, GRAINS,
-    GravitySetup, LightSetup, LiquidSetup, MAX_PARTICLES, MAX_STARS, MOST_PARTICLES, MaterialSetup,
-    PARTICLE_RADIUS, ParticleSetup, Setup, SkySetup, StarSetup, StudioConfig, build_elements,
-    is_many, most_things, run_studio, run_studio_headless,
+    GravitySetup, HOLE_SPEED, HOLES_APART, HoleSetup, LightSetup, LiquidSetup, MAX_PARTICLES,
+    MAX_STARS, MOST_PARTICLES, MaterialSetup, PARTICLE_RADIUS, ParticleSetup, QuantumSetup, Setup,
+    SkySetup, StarSetup, StudioConfig, build_elements, is_many, most_things, run_studio,
+    run_studio_headless,
 };
 
 #[derive(Debug, Parser)]
@@ -674,6 +675,184 @@ enum GravityCommand {
         /// scenes with many stars.
         #[arg(long)]
         speed: Option<f64>,
+        /// Initial window width in pixels.
+        #[arg(long, default_value_t = 1280)]
+        width: u32,
+        /// Initial window height in pixels.
+        #[arg(long, default_value_t = 720)]
+        height: u32,
+        #[command(flatten)]
+        headless: HeadlessArgs,
+    },
+}
+
+/// What there is to see of black holes.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum HoleScene {
+    Disk,
+    Stars,
+    Fall,
+    M87,
+    SgrA,
+    Flare,
+    Jet,
+    Merger,
+}
+
+impl HoleScene {
+    fn slug(self) -> &'static str {
+        match self {
+            Self::Disk => "hole-disk",
+            Self::Stars => "hole-stars",
+            Self::Fall => "hole-fall",
+            Self::M87 => "hole-m87",
+            Self::SgrA => "hole-sgr-a",
+            Self::Flare => "hole-flare",
+            Self::Jet => "hole-jet",
+            Self::Merger => "hole-merger",
+        }
+    }
+}
+
+#[derive(Debug, Subcommand)]
+enum HoleCommand {
+    /// Open the studio on one of the scenes with black holes. Each has its own defaults.
+    View {
+        #[arg(long, value_enum, default_value = "disk")]
+        scene: HoleScene,
+        /// Chooses the faint stars, and the clouds in the gas.
+        #[arg(long)]
+        seed: Option<u32>,
+        /// Spin of the hole, or of both, from -0.998 to 0.998. Two holes take up to 0.95.
+        #[arg(long, allow_hyphen_values = true)]
+        spin: Option<f64>,
+        /// Simulated time in a second, in units of the mass, from 0.02 to 400: 1 is 21 s for Sgr A*.
+        #[arg(long)]
+        speed: Option<f64>,
+        /// When to start, in the same units.
+        #[arg(long)]
+        at: Option<f64>,
+        /// Mass of the lighter one of two holes over that of the heavier one, from 0.1 to 1.
+        #[arg(long)]
+        ratio: Option<f64>,
+        /// How far apart two holes start, from 6 to 30 times their mass.
+        #[arg(long)]
+        apart: Option<f64>,
+        /// Initial window width in pixels.
+        #[arg(long, default_value_t = 1280)]
+        width: u32,
+        /// Initial window height in pixels.
+        #[arg(long, default_value_t = 720)]
+        height: u32,
+        #[command(flatten)]
+        headless: HeadlessArgs,
+    },
+}
+
+/// What single photons, waves of matter, and atoms do.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum QuantumScene {
+    OnePhoton,
+    DelayedChoice,
+    Eraser,
+    PhotonsMeet,
+    Bell,
+    Bomb,
+    ThreePhotons,
+    Teleport,
+    Sampler,
+    YourTable,
+    #[value(name = "photon-slits-2d")]
+    PhotonSlits2d,
+    #[value(name = "photon-slits-3d")]
+    PhotonSlits3d,
+    #[value(name = "photon-grating-2d")]
+    PhotonGrating2d,
+    #[value(name = "photon-lens-2d")]
+    PhotonLens2d,
+    #[value(name = "photon-spot-3d")]
+    PhotonSpot3d,
+    #[value(name = "tunnel-2d")]
+    Tunnel2d,
+    #[value(name = "bowl-2d")]
+    Bowl2d,
+    #[value(name = "bowl-3d")]
+    Bowl3d,
+    #[value(name = "hydrogen-3d")]
+    Hydrogen3d,
+    #[value(name = "electrons-2d")]
+    Electrons2d,
+    #[value(name = "bragg-2d")]
+    Bragg2d,
+    #[value(name = "coil-2d")]
+    Coil2d,
+    #[value(name = "corral-3d")]
+    Corral3d,
+    Swing,
+    Revival,
+    Cat,
+    Squeezed,
+    #[value(name = "fluorescence-3d")]
+    Fluorescence3d,
+    #[value(name = "two-atoms")]
+    TwoAtoms,
+}
+
+impl QuantumScene {
+    fn slug(self) -> &'static str {
+        match self {
+            Self::OnePhoton => "one-photon",
+            Self::DelayedChoice => "delayed-choice",
+            Self::Eraser => "eraser",
+            Self::PhotonsMeet => "photons-meet",
+            Self::Bell => "bell",
+            Self::Bomb => "bomb",
+            Self::ThreePhotons => "three-photons",
+            Self::Teleport => "teleport",
+            Self::Sampler => "sampler",
+            Self::YourTable => "your-table",
+            Self::PhotonSlits2d => "photon-slits-2d",
+            Self::PhotonSlits3d => "photon-slits-3d",
+            Self::PhotonGrating2d => "photon-grating-2d",
+            Self::PhotonLens2d => "photon-lens-2d",
+            Self::PhotonSpot3d => "photon-spot-3d",
+            Self::Tunnel2d => "tunnel-2d",
+            Self::Bowl2d => "bowl-2d",
+            Self::Bowl3d => "bowl-3d",
+            Self::Hydrogen3d => "hydrogen-3d",
+            Self::Electrons2d => "electrons-2d",
+            Self::Bragg2d => "bragg-2d",
+            Self::Coil2d => "coil-2d",
+            Self::Corral3d => "corral-3d",
+            Self::Swing => "swing",
+            Self::Revival => "revival",
+            Self::Cat => "cat",
+            Self::Squeezed => "squeezed",
+            Self::Fluorescence3d => "fluorescence-3d",
+            Self::TwoAtoms => "two-atoms",
+        }
+    }
+}
+
+#[derive(Debug, Subcommand)]
+enum QuantumCommand {
+    /// Open the studio on one of the scenes with single photons, waves of matter, or atoms. Each has
+    /// its own defaults.
+    View {
+        #[arg(long, value_enum, default_value = "one-photon")]
+        scene: QuantumScene,
+        /// Chooses all clicks and jumps. The same seed gives the same ones.
+        #[arg(long)]
+        seed: Option<u32>,
+        /// Cells along the longest side of a wave. Each scene has its own limits.
+        #[arg(long)]
+        cells: Option<u32>,
+        /// How many times as fast as normal time passes.
+        #[arg(long)]
+        speed: Option<f32>,
+        /// How much time has passed when it opens, in seconds at normal speed.
+        #[arg(long)]
+        ahead: Option<f32>,
         /// Initial window width in pixels.
         #[arg(long, default_value_t = 1280)]
         width: u32,
@@ -1332,6 +1511,12 @@ enum Command {
         #[command(subcommand)]
         command: AirCommand,
     },
+    /// Black holes: glowing gas, bent stars, the way in, what radio telescopes see, and two that
+    /// merge.
+    Blackhole {
+        #[command(subcommand)]
+        command: HoleCommand,
+    },
     /// Orbits of planets and stars, colliding galaxies, and how the universe got its shape.
     Gravity {
         #[command(subcommand)]
@@ -1341,6 +1526,11 @@ enum Command {
     Fields {
         #[command(subcommand)]
         command: FieldCommand,
+    },
+    /// Single photons, waves of matter, and atoms with light, with exact chances.
+    Quantum {
+        #[command(subcommand)]
+        command: QuantumCommand,
     },
     /// Sand, snow, mud, jelly and water, in 2D and 3D.
     Materials {
@@ -1866,6 +2056,73 @@ fn main() -> Result<()> {
                 &headless,
             )
         }
+        Command::Blackhole { command } => {
+            let HoleCommand::View {
+                scene,
+                seed,
+                spin,
+                speed,
+                at,
+                ratio,
+                apart,
+                width,
+                height,
+                headless,
+            } = command;
+            let within = |value: Option<f64>, range: std::ops::RangeInclusive<f64>| {
+                value.is_none_or(|value| range.contains(&value))
+            };
+            let merger = matches!(scene, HoleScene::Merger);
+            let most = if merger { 0.95 } else { 0.998 };
+            anyhow::ensure!(
+                within(spin, -most..=most),
+                "--spin has to be from -{most} to {most}"
+            );
+            anyhow::ensure!(
+                within(speed, HOLE_SPEED),
+                "--speed has to be from {} to {}",
+                HOLE_SPEED.start(),
+                HOLE_SPEED.end()
+            );
+            anyhow::ensure!(
+                at.is_none_or(|at| at.is_finite() && at >= 0.0),
+                "--at has to be 0 or more"
+            );
+            anyhow::ensure!(
+                merger || (ratio.is_none() && apart.is_none()),
+                "--ratio and --apart are for two holes"
+            );
+            anyhow::ensure!(within(ratio, 0.1..=1.0), "--ratio has to be from 0.1 to 1");
+            anyhow::ensure!(
+                within(apart, HOLES_APART),
+                "--apart has to be from {} to {}",
+                HOLES_APART.start(),
+                HOLES_APART.end()
+            );
+            let scene = Some(scene.slug());
+            launch_studio(
+                StudioConfig {
+                    scene,
+                    setup: Setup {
+                        holes: HoleSetup {
+                            scene,
+                            seed,
+                            spin,
+                            speed,
+                            at,
+                            ratio,
+                            apart,
+                        },
+                        ..Setup::default()
+                    },
+                    width,
+                    height,
+                    force_fallback: cli.software,
+                    dlss: !cli.no_dlss,
+                },
+                &headless,
+            )
+        }
         Command::Gravity { command } => {
             let GravityCommand::View {
                 scene,
@@ -1931,6 +2188,47 @@ fn main() -> Result<()> {
                     scene,
                     setup: Setup {
                         fields: FieldSetup {
+                            scene,
+                            seed,
+                            cells,
+                            speed,
+                            ahead,
+                        },
+                        ..Setup::default()
+                    },
+                    width,
+                    height,
+                    force_fallback: cli.software,
+                    dlss: !cli.no_dlss,
+                },
+                &headless,
+            )
+        }
+        Command::Quantum { command } => {
+            let QuantumCommand::View {
+                scene,
+                seed,
+                cells,
+                speed,
+                ahead,
+                width,
+                height,
+                headless,
+            } = command;
+            anyhow::ensure!(
+                speed.is_none_or(|speed| speed.is_finite() && speed > 0.0),
+                "--speed has to be above 0"
+            );
+            anyhow::ensure!(
+                ahead.is_none_or(|ahead| (0.0..=3600.0).contains(&ahead)),
+                "--ahead has to be from 0 to 3600"
+            );
+            let scene = Some(scene.slug());
+            launch_studio(
+                StudioConfig {
+                    scene,
+                    setup: Setup {
+                        quantum: QuantumSetup {
                             scene,
                             seed,
                             cells,

@@ -53,7 +53,7 @@
 
 # Down to the ground, to the next eclipse of the Sun from there, and look aside.
 31 skip
-31 cursor 480 330
+31 cursor 480 353
 32 skip
 32 scroll -5
 33 skip
@@ -66,7 +66,7 @@
 40 skip
 41 skip
 42 skip
-42 cursor 463 330
+42 cursor 463 353
 43 skip
 43 press left
 44 skip
@@ -75,7 +75,7 @@
 46 skip
 46 dump
 47 skip
-47 cursor 425 216
+47 cursor 425 239
 48 skip
 48 press left
 49 skip
@@ -98,7 +98,7 @@
 
 # Up again, and a flight to Jupiter.
 58 skip
-58 cursor 370 330
+58 cursor 370 353
 59 skip
 59 press left
 60 skip
@@ -119,7 +119,7 @@
 72 skip
 73 dump
 74 skip
-74 cursor 363 298
+74 cursor 363 321
 75 skip
 75 press left
 76 skip

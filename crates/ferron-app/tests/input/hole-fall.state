@@ -1,0 +1,164 @@
+frames: 5
+size: 640x400
+mode: Falling into a Hole [hole-fall]
+show_ui: true
+show_inspector: true
+hole: Choices { seed: 1, spin: 0.9, disk: false, kelvin: 6500.0, height: 0.03, depth: 5.0, clouds: 0.6, sky: 1.0, exposure: 1.0, motion: Falling, radius: 14.0, field: 95.0, speed: 1.5, turn: 0.0, mass: 1 }
+Radius: 13.953 M
+Horizon at: 1.436 M
+Own clock: 2.6 s
+Time left: 8.4 min
+Light from behind: 0.726 of its frequency
+Width of the shadow: 25.447°
+by following rays: 25.447°
+place: Place { time: 1000.1379828353158, radius: 13.952625831623712, direction: DVec3(0.9758974371800853, -0.00015399780162360678, 0.21822962308086932) }
+clock: 0.12500000651925802
+head: [0.0, 0.0]
+camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 40.0, azimuth: 0.0, elevation: 0.1, fov: 0.7853982 }
+paused: false
+egui: shapes=107 textures_set=2
+frames: 12
+size: 640x400
+mode: Falling into a Hole [hole-fall]
+show_ui: true
+show_inspector: true
+hole: Choices { seed: 1, spin: 0.9, disk: false, kelvin: 6500.0, height: 0.03, depth: 5.0, clouds: 0.6, sky: 1.0, exposure: 1.0, motion: Falling, radius: 14.0, field: 95.0, speed: 1.5, turn: 0.0, mass: 1 }
+Radius: 13.886 M
+Horizon at: 1.436 M
+Own clock: 6.3 s
+Time left: 8.4 min
+Light from behind: 0.725 of its frequency
+Width of the shadow: 25.539°
+by following rays: 25.539°
+place: Place { time: 1000.331222978985, radius: 13.886165508112175, direction: DVec3(0.9758973785512018, -0.00037168114571967, 0.2182296230808694) }
+clock: 0.30000001564621925
+head: [-0.6632251157578448, -0.04145156973486533]
+camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 40.0, azimuth: 0.0, elevation: 0.1, fov: 0.7853982 }
+paused: false
+egui: shapes=107 textures_set=2
+frames: 16
+size: 640x400
+mode: Falling into a Hole [hole-fall]
+show_ui: true
+show_inspector: true
+hole: Choices { seed: 1, spin: 0.9, disk: true, kelvin: 6500.0, height: 0.03, depth: 5.0, clouds: 0.6, sky: 1.0, exposure: 1.0, motion: Falling, radius: 14.0, field: 95.0, speed: 1.5, turn: 0.0, mass: 1 }
+Radius: 13.877 M
+Horizon at: 1.436 M
+Own clock: 6.9 s
+Time left: 8.4 min
+Light from behind: 0.725 of its frequency
+Inner edge of the disk: 2.321 M
+It goes around in: 9.8 min
+Width of the shadow: 25.552°
+by following rays: 25.552°
+place: Place { time: 1000.3588348674766, radius: 13.876658099525704, direction: DVec3(0.9758973661288948, -0.00040297973618683695, 0.2182296230808694) }
+clock: 0.32500001695007086
+head: [-0.6632251157578448, -0.04145156973486533]
+camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 40.0, azimuth: 0.0, elevation: 0.1, fov: 0.7853982 }
+paused: true
+egui: shapes=107 textures_set=4
+frames: 26
+size: 640x400
+mode: Falling into a Hole [hole-fall]
+show_ui: true
+show_inspector: true
+hole: Choices { seed: 1, spin: 0.9, disk: true, kelvin: 6500.0, height: 0.03, depth: 5.0, clouds: 0.6, sky: 1.0, exposure: 1.0, motion: Orbit, radius: 14.0, field: 95.0, speed: 1.5, turn: 0.0, mass: 1 }
+Radius: 14.000 M
+Horizon at: 1.436 M
+Own clock: 3.7 s
+A clock far away runs: 1.123 times
+Light from behind: 1.036 of its frequency
+Inner edge of the disk: 2.321 M
+It goes around in: 9.8 min
+Width of the shadow: 34.854°
+by following rays: 34.854°
+place: Place { time: 1000.1965663510564, radius: 14.0, direction: DVec3(0.9999931953277922, 0.0036890782198218623, 6.123233995736766e-17) }
+clock: 0.17500000912696123
+head: [-0.6632251157578448, -0.04145156973486533]
+camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 40.0, azimuth: 0.0, elevation: 0.1, fov: 0.7853982 }
+paused: false
+egui: shapes=107 textures_set=5
+frames: 32
+size: 640x400
+mode: Falling into a Hole [hole-fall]
+show_ui: true
+show_inspector: true
+hole: Choices { seed: 1, spin: 0.9, disk: true, kelvin: 6500.0, height: 0.03, depth: 5.0, clouds: 0.6, sky: 1.0, exposure: 1.0, motion: AtRest, radius: 14.0, field: 95.0, speed: 1.5, turn: 0.0, mass: 1 }
+Radius: 14.000 M
+Horizon at: 1.436 M
+Own clock: 1.6 s
+A clock far away runs: 1.080 times
+Light from behind: 1.080 of its frequency
+Inner edge of the disk: 2.321 M
+It goes around in: 9.8 min
+Width of the shadow: 37.539°
+by following rays: 37.539°
+place: Place { time: 1000.0810079346018, radius: 14.0, direction: DVec3(0.9758974493306055, 0.0, 0.21822962308086935) }
+clock: 0.07500000391155481
+head: [-0.6632251157578448, -0.04145156973486533]
+camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 40.0, azimuth: 0.0, elevation: 0.1, fov: 0.7853982 }
+paused: false
+egui: shapes=107 textures_set=5
+frames: 45
+size: 640x400
+mode: Falling into a Hole [hole-fall]
+show_ui: true
+show_inspector: true
+hole: Choices { seed: 1, spin: -0.7, disk: true, kelvin: 6500.0, height: 0.03, depth: 5.0, clouds: 0.6, sky: 1.0, exposure: 1.0, motion: Falling, radius: 14.0, field: 95.0, speed: 1.5, turn: 0.0, mass: 1 }
+Radius: 13.943 M
+Horizon at: 1.714 M
+Own clock: 3.2 s
+Time left: 8.5 min
+Light from behind: 0.726 of its frequency
+Inner edge of the disk: 8.143 M
+It goes around in: 49.9 min
+Width of the shadow: 26.389°
+by following rays: 26.389°
+place: Place { time: 1000.1655816778288, radius: 13.943183314614087, direction: DVec3(0.9758974387150012, 0.00014394263414825508, 0.21822962308086938) }
+clock: 0.15000000782310963
+head: [-0.6632251157578448, -0.04145156973486533]
+camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 40.0, azimuth: 0.0, elevation: 0.1, fov: 0.7853982 }
+paused: false
+egui: shapes=107 textures_set=7
+frames: 49
+size: 640x400
+mode: Falling into a Hole [hole-fall]
+show_ui: true
+show_inspector: true
+hole: Choices { seed: 1, spin: -0.7, disk: true, kelvin: 6500.0, height: 0.03, depth: 5.0, clouds: 0.6, sky: 1.0, exposure: 1.0, motion: Falling, radius: 14.0, field: 128.24, speed: 1.5, turn: 0.0, mass: 1 }
+Radius: 13.905 M
+Horizon at: 1.714 M
+Own clock: 5.3 s
+Time left: 8.5 min
+Light from behind: 0.725 of its frequency
+Inner edge of the disk: 8.143 M
+It goes around in: 49.9 min
+Width of the shadow: 26.443°
+by following rays: 26.443°
+place: Place { time: 1000.2759999656207, radius: 13.905240846936623, direction: DVec3(0.9758974196526256, 0.00024067681327796138, 0.21822962308086935) }
+clock: 0.25000001303851604
+head: [-0.6632251157578448, -0.04145156973486533]
+camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 40.0, azimuth: 0.0, elevation: 0.1, fov: 0.7853982 }
+paused: false
+egui: shapes=107 textures_set=8
+frames: 50
+size: 640x400
+mode: Falling into a Hole [hole-fall]
+show_ui: true
+show_inspector: true
+hole: Choices { seed: 1, spin: -0.7, disk: true, kelvin: 6500.0, height: 0.03, depth: 5.0, clouds: 0.6, sky: 1.0, exposure: 1.0, motion: Falling, radius: 14.0, field: 128.24, speed: 1.5, turn: 0.0, mass: 1 }
+Radius: 13.896 M
+Horizon at: 1.714 M
+Own clock: 5.8 s
+Time left: 8.5 min
+Light from behind: 0.725 of its frequency
+Inner edge of the disk: 8.143 M
+It goes around in: 49.9 min
+Width of the shadow: 26.457°
+by following rays: 26.456°
+place: Place { time: 1000.3036083724058, radius: 13.895747104649434, direction: DVec3(0.9758974133623496, 0.00026495783924764845, 0.21822962308086935) }
+clock: 0.27500001434236765
+head: [-0.6632251157578448, -0.04145156973486533]
+camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 40.0, azimuth: 0.0, elevation: 0.1, fov: 0.7853982 }
+paused: false
+egui: shapes=107 textures_set=8

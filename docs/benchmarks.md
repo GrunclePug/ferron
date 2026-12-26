@@ -1079,6 +1079,145 @@ Pictures of the solar system by `ferron-space` at 1920x1080. A sample is one ray
 
 Dates are times on one thread of a Ryzen 9 5950X. Going to a date means to follow the planets from the closest date for which NASA's places are built in, at most two years away. Finding the next eclipse of the Sun takes 27 ms.
 
+## Black holes
+
+Pictures of black holes by `ferron-blackhole`, live and without anything from the picture before. A picture at 60 a second has 16.7 ms.
+
+`make hole-bench`, 25 December 2026, version 0.26.0, on the RTX 4080. The numbers are the median of five runs during which no other program used the card, apart from the desktop. They differed by up to 3%, by up to 13% for a few with a blob, a jet or one hole that is left, and by up to 17% on the clock. Next to a program that keeps the card busy, what takes longer than a few milliseconds took twice as long.
+
+What an eye would see, at 1920x1080. Rays are one for each pixel with all of their gas. Edges are the pixels that get 16 or 64 more:
+
+| Scene | All (ms) | Rays | Edges | Stars and Milky Way |
+| --- | --- | --- | --- | --- |
+| Stars behind one hole | 0.77 | 0.41 | 0.00 | 0.36 |
+| Smooth disk, seen from 36 `M` | 2.51 | 1.29 | 1.01 | 0.20 |
+| Disk with clouds, from 36 `M` | 6.53 | 3.33 | 3.00 | 0.20 |
+| Disk with clouds, from 12 `M` | 10.69 | 6.86 | 3.71 | 0.13 |
+| Falling, at 6 `M` | 0.75 | 0.39 | 0.00 | 0.36 |
+| Falling, at the horizon | 0.63 | 0.44 | 0.00 | 0.19 |
+| The same with a disk | 7.89 | 5.01 | 2.74 | 0.14 |
+| Two holes 13 `M` apart | 6.79 | 4.40 | 2.06 | 0.34 |
+| The same with a disk around each | 10.67 | 5.00 | 5.34 | 0.34 |
+| Two holes as they merge | 7.79 | 4.63 | 2.81 | 0.35 |
+| The hole that is left | 7.12 | 5.26 | 1.48 | 0.36 |
+
+Radio waves at 1920x1080 with one ray for each pixel, in ms. Coarse steps are twice as long as those of the studio:
+
+| Gas | Steps | Only light | With polarisation | And its turning in the gas |
+| --- | --- | --- | --- | --- |
+| Hot flow | coarse | 1.13 | 1.67 | 2.18 |
+| Hot flow | as in the studio | 2.24 | 3.30 | 4.33 |
+| Hot flow with a blob | coarse | 2.21 | 2.79 | 3.32 |
+| Hot flow with a blob | as in the studio | 4.00 | 5.49 | 6.73 |
+| Jet | coarse | 1.48 | 2.09 | 2.37 |
+| Jet | as in the studio | 2.87 | 4.17 | 4.69 |
+
+A picture as in the scene for M87\*, with 1080x1080 pixels, takes 1.32 ms for its rays and 0.36 ms for its thin rings. Blurring it and drawing the streaks takes 2.3 ms on the clock. The curves of a flare are 72 small pictures, which take 28 ms on the clock. They are made again only when something about the flare changes.
+
+`make blackhole-bench ARGS="--spin 0.9"` has the oldest renderer, with its flat disk. Pixels on its thin ring now get 64 rays, which is most of the second pass:
+
+| Pixels | Rays (ms) | Light and edges (ms) |
+| --- | --- | --- |
+| 1280x720 | 1.67 | 2.33 |
+| 2560x1440 | 6.58 | 4.30 |
+| 3840x2160 | 14.78 | 6.58 |
+
+## Single photons and matter waves
+
+What the methods of `ferron-quantum` cost, and how they do against simpler ones at the same error. What they are and how exact the results are stands in the [design](design.md#single-photons-and-matter-waves-ferron-quantum).
+
+`make quantum-bench`, 25 December 2026, version 0.26.0, on a Ryzen 9 5950X and an NVIDIA GeForce RTX 4080, driver 620.85.02. Other programs kept both busy, so the times should be measured again on a quiet computer. Errors don't depend on that.
+
+**Permanents**, which are the amplitudes for several photons at once:
+
+| Photons | Glynn's formula with Gray's code (ms) | Sum over all orders (ms) | Relative difference |
+| --- | --- | --- | --- |
+| 4 | 0.00007 | 0.0004 | 5.7e-17 |
+| 7 | 0.0006 | 0.073 | 2.7e-16 |
+| 10 | 0.007 | 101 | 1.8e-15 |
+| 16 | 0.72 |  |  |
+| 20 | 15 |  |  |
+
+**Tables.** All chances of a table from scratch, as after each part that a user moves, and then drawing pulses from them:
+
+| Table | Parts | All chances (ms) | Pulses drawn in a second (millions) |
+| --- | --- | --- | --- |
+| One photon | 8 | 0.002 | 222 |
+| Delayed choice | 8 | 0.004 | 180 |
+| Eraser | 15 | 0.014 | 118 |
+| Two photons meet | 7 | 0.002 | 226 |
+| Bell's test | 9 | 0.020 | 120 |
+| Bomb | 8 | 0.004 | 149 |
+| Six bombs in a row | 24 | 0.024 | 80 |
+| Three photons | 19 | 2.1 | 80 |
+| Teleportation | 16 | 0.083 | 99 |
+| Boson sampler | 43 | 0.088 | 78 |
+
+**Steps of a matter wave.** A packet swings in a bowl that isn't round. The error for equal work, which is the number of times that the wave goes to its momenta and back:
+
+| Step | 96 | 192 | 384 | 768 | 1,536 |
+| --- | --- | --- | --- | --- | --- |
+| Strang | 6.0e-3 | 1.5e-3 | 3.7e-4 | 9.3e-5 | 2.3e-5 |
+| Yoshida | 4.5e-3 | 2.8e-4 | 1.7e-5 | 1.1e-6 | 6.8e-8 |
+| Blanes and Moan | 1.9e-5 | 1.1e-6 | 6.9e-8 | 4.3e-9 | 2.7e-10 |
+| Chin and Chen | 5.3e-6 | 3.3e-7 | 2.0e-8 | 1.3e-9 | 8.0e-11 |
+
+**Split steps against differences between neighbours.** A free packet flies 15 wavelengths along a line, on one thread:
+
+| Method | Cells for each wavelength | Error | Time (ms) |
+| --- | --- | --- | --- |
+| Differences between neighbours, a leap at a time | 32 | 0.16 | 21 |
+| Differences between neighbours, a leap at a time | 64 | 0.041 | 172 |
+| Differences between neighbours, a leap at a time | 128 | 0.010 | 1,300 |
+| Split steps, 100 of them | 4 | 1.6e-14 | 1.0 |
+
+In 2D and 3D the number of cells grows with a higher power, so the difference gets even larger.
+
+**The pull of a nucleus.** The lowest level of hydrogen in 3D, which is −0.5 hartrees, on 32 × 32 × 32 cells. The spacing is in Bohr radii:
+
+| How the potential is sampled | 0.6 | 0.5 | 0.4 |
+| --- | --- | --- | --- |
+| In the middle of each cell | −0.4484 | −0.4605 | −0.4723 |
+| Mean over each cell | −0.4569 | −0.4678 | −0.4781 |
+| Mean over the sharpest packet of the grid (Feng, Chan and Tew) | −0.3745 | −0.3903 | −0.4079 |
+| From the lowest state, as we do | −0.5000 | −0.5000 | −0.5001 |
+
+**An atom in light of 16 photons that leaks out**, for a time of 5 couplings, with room for 48 photons. The error is that of the atom's excitation or of the number of photons, whichever is larger:
+
+| Steps | Exact parts in turn |  | Runge and Kutta, fourth order |  |
+| --- | --- | --- | --- | --- |
+| 25 | 5.8e-6 | 3.1 ms | 1.3e-4 | 4.7 ms |
+| 50 | 1.3e-6 | 5.9 ms | 3.1e-6 | 9.3 ms |
+| 100 | 3.3e-7 | 11 ms | 1.2e-7 | 19 ms |
+| 200 | 8.1e-8 | 22 ms | 6.2e-9 | 37 ms |
+| 400 | 2.0e-8 | 42 ms | 3.4e-10 | 75 ms |
+
+Ours is faster down to errors of about 3e-7, and Runge and Kutta's method below that.
+
+| Room for photons | A step of all runs at once (µs) | A step of a single run (µs) |
+| --- | --- | --- |
+| 16 | 10 | 0.23 |
+| 32 | 50 | 0.41 |
+| 64 | 270 | 0.80 |
+| 128 | 1,700 | 1.8 |
+
+A picture of Wigner's function with 256 × 256 cells takes 1.9 ms with room for 32 photons and 3.3 ms for 64.
+
+**How entangled two particles are.** A count of the states that each one is in takes 0.9 ms with 128 places for each, 7.5 ms with 256 and 59 ms with 512. The studio looks at 256 places, about 13 times in a second.
+
+**On the graphics card.** Milliseconds for one step of a matter wave, and for the wave of a photon at another time. Each number is the fastest of 25, because other programs only ever add time:
+
+| Cells | Strang | Strang, with a magnet | Chin and Chen | Yoshida | Blanes and Moan | A photon |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1,024 × 1,024 | 0.16 | 0.26 | 0.33 | 0.47 | 0.95 | 0.28 |
+| 2,048 × 2,048 | 0.50 | 0.89 | 1.09 | 1.49 | 3.0 | 0.88 |
+| 128 × 128 × 128 | 0.40 | 0.91 | 0.83 | 1.21 | 2.4 | 0.96 |
+| 256 × 256 × 256 | 3.2 | 7.5 | 6.7 | 9.6 | 19 | 7.2 |
+
+On lavapipe (Mesa 26.3.2), a step after Strang takes 0.9 ms with 256 × 256 cells and 3.2 ms with 64 × 64 × 64.
+
+**Frames of the studio** at 1600x900 in a release build on the same card, with `ferron quantum view --scene <scene> --headless out --frames 90 --times`: at most 3 ms for the tables, the flat waves and two atoms (4 ms for frames that count their states), 1 to 7 ms for hydrogen, bowls and light between mirrors, 9 ms for the corral while it goes through its energies, and 10 to 12 ms for a photon in space.
+
 ## Counting sort against radix sort
 
 Why `ferron-grid` uses a counting sort. Both sorts were stable and gave the same buffers. The radix sort took 8 bits at a time, which was as fast as 4 bits or faster in most cases. The last column compares building and searching together: below zero, the counting sort is faster. Its time includes finding the cell of each particle, which the radix sort was given for free.

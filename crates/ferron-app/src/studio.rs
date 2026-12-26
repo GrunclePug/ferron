@@ -42,6 +42,7 @@ mod liquids;
 mod lit;
 mod materials;
 mod particles;
+mod quantum;
 mod sandbox;
 mod script;
 mod simulation;
@@ -52,7 +53,7 @@ mod view;
 mod widgets;
 
 pub use air::AirSetup;
-pub use black_hole::BlackHoleView;
+pub use black_hole::{APART as HOLES_APART, BlackHoleView, HoleSetup, SPEED as HOLE_SPEED};
 pub use bodies::{BodySetup, most_things};
 pub use coupling::CouplingSetup;
 pub use fields::FieldSetup;
@@ -62,6 +63,7 @@ pub use light3d::LightSetup;
 pub use liquids::{FEWEST_PARTICLES, LiquidSetup, MOST_PARTICLES};
 pub use materials::{GRAINS, MaterialSetup};
 pub use particles::{MAX_PARTICLES, PARTICLE_RADIUS, ParticleSetup};
+pub use quantum::QuantumSetup;
 pub use sandbox::build_elements;
 pub use space3d::SkySetup;
 pub use stars::{MAX_STARS, StarSetup, is_many};
@@ -72,6 +74,7 @@ use coupling::Joins;
 use fields::Fields;
 use gravity::Gravity;
 use light3d::Light3d;
+use quantum::Quantum;
 use sandbox::Sandbox;
 use simulation::{Canvas, Input, Scene, Simulation, Target};
 use space::Space;
@@ -90,6 +93,7 @@ fn simulations(setup: Setup, aspect: f64) -> Vec<Box<dyn Simulation>> {
         Box::new(Light3d::new(setup.light)),
         Box::new(Space3d::new(setup.sky)),
     ];
+    simulations.extend(black_hole::worlds(setup.holes));
     simulations.extend(particles::worlds(setup.particles));
     simulations.extend(bodies::worlds(setup.bodies));
     simulations.push(Box::new(Flows::new(setup.air)));
@@ -99,12 +103,14 @@ fn simulations(setup: Setup, aspect: f64) -> Vec<Box<dyn Simulation>> {
     simulations.extend(stars::worlds(setup.stars));
     simulations.push(Box::new(Fields::new(setup.fields)));
     simulations.push(Box::new(Joins::new(setup.coupling)));
+    simulations.push(Box::new(Quantum::new(setup.quantum)));
     simulations
 }
 
 /// Starting state of the simulations that have options on the command line.
 pub struct Setup {
     pub black_hole: BlackHoleView,
+    pub holes: HoleSetup,
     pub solar: SolarSystem,
     pub photon_scene: PhotonScene,
     /// For the solar system and the sandbox.
@@ -120,12 +126,14 @@ pub struct Setup {
     pub stars: StarSetup,
     pub fields: FieldSetup,
     pub coupling: CouplingSetup,
+    pub quantum: QuantumSetup,
 }
 
 impl Default for Setup {
     fn default() -> Self {
         Self {
             black_hole: BlackHoleView::default(),
+            holes: HoleSetup::default(),
             solar: SolarSystem::new(),
             air: AirSetup::default(),
             liquids: LiquidSetup::default(),
@@ -140,6 +148,7 @@ impl Default for Setup {
             stars: StarSetup::default(),
             fields: FieldSetup::default(),
             coupling: CouplingSetup::default(),
+            quantum: QuantumSetup::default(),
         }
     }
 }

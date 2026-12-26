@@ -3,7 +3,8 @@
 //! - Pass 1 (`kerr_trace.wgsl`): Outgoing Cartesian KS RK4 -> split 4K-safe SoA Ray Buffers
 //!   (`ray_hits`: 16 B/px + `ray_skies`: 16 B/px).
 //! - Pass 2 (`kerr_shade.wgsl`): Page-Thorne disk LUT + log-XYZ CIE blackbody LUT +
-//!   Jacobian-filtered sky -> `Rgba16Float` linear HDR target.
+//!   Jacobian-filtered sky -> `Rgba16Float` linear HDR target. Then more rays for the pixels on
+//!   edges (`kerr_fine.wgsl`): images that went around the hole once more are thinner than a pixel.
 //! - Pass 3 (`post_agx.wgsl`): Exposure + AgX tone mapping + debug overlays -> target texture.
 
 use std::time::Instant;
@@ -18,6 +19,7 @@ use crate::disk::{
     build_disk_temp_lut,
 };
 use crate::kerr::{Camera, KerrParams};
+use crate::kerr_fine::{FineGroups, KerrFine, Room};
 use crate::oracle::RayStatus;
 
 /// What the black hole renderer draws.
@@ -52,7 +54,7 @@ const _: () = {
     assert!(std::mem::offset_of!(PostUniforms, dims) == 16);
 };
 
-/// Matches `struct TraceUniforms` in `src/shaders/kerr_trace.wgsl`.
+/// Matches `struct TraceUniforms` in `src/shaders/kerr_rays.wgsl`.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
 pub struct TraceUniforms {
@@ -79,7 +81,7 @@ const _: () = {
     assert!(std::mem::offset_of!(TraceUniforms, dims) == 112);
 };
 
-/// Matches `struct RayHit` in `src/shaders/kerr_trace.wgsl` (16 bytes, native `u32` flags).
+/// Matches `struct RayHit` in `src/shaders/kerr_hit.wgsl` (16 bytes, native `u32` flags).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
 pub struct GpuRayHit {
@@ -120,7 +122,7 @@ impl GpuRayHit {
     }
 }
 
-/// Matches `struct ShadeUniforms` in `src/shaders/kerr_shade.wgsl`.
+/// Matches `struct ShadeUniforms` in `src/shaders/kerr_light.wgsl`.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
 pub struct ShadeUniforms {
@@ -243,10 +245,11 @@ struct SizedResources {
     height: u32,
     ray_hits_buf: wgpu::Buffer,
     ray_skies_buf: wgpu::Buffer,
-    _hdr_tex: wgpu::Texture,
+    hdr_tex: wgpu::Texture,
     trace_bg: wgpu::BindGroup,
     shade_bg: wgpu::BindGroup,
     post_bg: wgpu::BindGroup,
+    fine: FineGroups,
 }
 
 /// Per-frame scene parameters passed to [`BlackHolePipeline::encode_frame`].
@@ -263,6 +266,7 @@ pub struct BlackHolePipeline {
     trace_pipeline: wgpu::ComputePipeline,
     shade_pipeline: wgpu::ComputePipeline,
     post_pipeline: wgpu::RenderPipeline,
+    fine: KerrFine,
     trace_bgl: wgpu::BindGroupLayout,
     shade_bgl: wgpu::BindGroupLayout,
     post_bgl: wgpu::BindGroupLayout,
@@ -275,6 +279,8 @@ pub struct BlackHolePipeline {
     sized: SizedResources,
     timers: Option<GpuTimers>,
     last_trace_key: Option<TraceCacheKey>,
+    /// Temperature, exposure and sky of the light in the HDR target.
+    last_shade_key: Option<[u32; 3]>,
     last_disk_lut_key: Option<(u64, u64)>,
 }
 
@@ -308,13 +314,27 @@ impl BlackHolePipeline {
             .device
             .create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("kerr_trace.wgsl"),
-                source: wgpu::ShaderSource::Wgsl(include_str!("shaders/kerr_trace.wgsl").into()),
+                source: wgpu::ShaderSource::Wgsl(
+                    concat!(
+                        include_str!("shaders/kerr_hit.wgsl"),
+                        include_str!("shaders/kerr_rays.wgsl"),
+                        include_str!("shaders/kerr_trace.wgsl"),
+                    )
+                    .into(),
+                ),
             });
         let shade_shader = gpu
             .device
             .create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("kerr_shade.wgsl"),
-                source: wgpu::ShaderSource::Wgsl(include_str!("shaders/kerr_shade.wgsl").into()),
+                source: wgpu::ShaderSource::Wgsl(
+                    concat!(
+                        include_str!("shaders/kerr_hit.wgsl"),
+                        include_str!("shaders/kerr_light.wgsl"),
+                        include_str!("shaders/kerr_shade.wgsl"),
+                    )
+                    .into(),
+                ),
             });
         let post_shader = gpu
             .device
@@ -367,7 +387,7 @@ impl BlackHolePipeline {
                 label: Some("kerr-shade-bgl"),
                 entries: &[
                     wgpu::BindGroupLayoutEntry {
-                        binding: 0,
+                        binding: 6,
                         visibility: wgpu::ShaderStages::COMPUTE,
                         ty: wgpu::BindingType::Buffer {
                             ty: wgpu::BufferBindingType::Uniform,
@@ -588,8 +608,10 @@ impl BlackHolePipeline {
             ..Default::default()
         });
 
+        let fine = KerrFine::new(gpu);
         let sized = Self::create_sized(
             gpu,
+            &fine,
             width.max(1),
             height.max(1),
             &trace_bgl,
@@ -608,6 +630,7 @@ impl BlackHolePipeline {
             trace_pipeline,
             shade_pipeline,
             post_pipeline,
+            fine,
             trace_bgl,
             shade_bgl,
             post_bgl,
@@ -620,6 +643,7 @@ impl BlackHolePipeline {
             sized,
             timers,
             last_trace_key: None,
+            last_shade_key: None,
             last_disk_lut_key: None,
         })
     }
@@ -630,6 +654,7 @@ impl BlackHolePipeline {
     )]
     fn create_sized(
         gpu: &GpuContext,
+        fine: &KerrFine,
         width: u32,
         height: u32,
         trace_bgl: &wgpu::BindGroupLayout,
@@ -669,7 +694,9 @@ impl BlackHolePipeline {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba16Float,
-            usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
+            usage: wgpu::TextureUsages::STORAGE_BINDING
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         let hdr_view = hdr_tex.create_view(&wgpu::TextureViewDescriptor::default());
@@ -698,7 +725,7 @@ impl BlackHolePipeline {
             layout: shade_bgl,
             entries: &[
                 wgpu::BindGroupEntry {
-                    binding: 0,
+                    binding: 6,
                     resource: shade_uniform_buf.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
@@ -747,15 +774,26 @@ impl BlackHolePipeline {
             ],
         });
 
+        let room = Room {
+            trace_uniforms: trace_uniform_buf,
+            shade_uniforms: shade_uniform_buf,
+            ray_hits: &ray_hits_buf,
+            disk_lut: disk_lut_buf,
+            blackbody_lut: blackbody_lut_buf,
+            hdr: &hdr_view,
+        };
+        let fine = fine.groups(gpu, [width, height], &room);
+
         SizedResources {
             width,
             height,
             ray_hits_buf,
             ray_skies_buf,
-            _hdr_tex: hdr_tex,
+            hdr_tex,
             trace_bg,
             shade_bg,
             post_bg,
+            fine,
         }
     }
 
@@ -776,6 +814,7 @@ impl BlackHolePipeline {
         gpu.require_limits(&required_limits(w, h))?;
         self.sized = Self::create_sized(
             gpu,
+            &self.fine,
             w,
             h,
             &self.trace_bgl,
@@ -790,6 +829,12 @@ impl BlackHolePipeline {
         );
         self.last_trace_key = None;
         Ok(())
+    }
+
+    /// The light of the last frame before Pass 3: linear Rec. 709 without an upper end, as
+    /// `Rgba16Float`. It can be copied from.
+    pub fn light(&self) -> &wgpu::Texture {
+        &self.sized.hdr_tex
     }
 
     /// Force Pass 1 to re-run on the next render call.
@@ -909,7 +954,8 @@ impl BlackHolePipeline {
         gpu.record_write(encoder, &self.post_uniform_buf, &[post_u]);
     }
 
-    /// Encode Pass 1 (only when cache invalidated), Pass 2 (shading), and Pass 3 (post -> `target_view`).
+    /// Encode Pass 1 (only when cache invalidated), Pass 2 (shading, only when its light
+    /// changed), and Pass 3 (post -> `target_view`).
     ///
     /// Returns `true` if Pass 1 (geodesic trace) was dispatched on this frame.
     pub fn encode_frame(
@@ -956,7 +1002,17 @@ impl BlackHolePipeline {
             self.last_trace_key = Some(key);
         }
 
-        {
+        // The same light again would only cost time.
+        let settings = view.settings;
+        let shade_key = [
+            settings.disk_peak_temp_k,
+            settings.exposure,
+            settings.sky_intensity,
+        ]
+        .map(f32::to_bits);
+        if need_trace || self.last_shade_key != Some(shade_key) {
+            self.last_shade_key = Some(shade_key);
+            self.fine.prepare(gpu, encoder, &self.sized.fine);
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("pass2-kerr-shade"),
                 timestamp_writes: if record_timestamps {
@@ -968,6 +1024,7 @@ impl BlackHolePipeline {
             pass.set_pipeline(&self.shade_pipeline);
             pass.set_bind_group(0, &self.sized.shade_bg, &[]);
             pass.dispatch_workgroups(wg_x, wg_y, 1);
+            self.fine.draw(&mut pass, &self.sized.fine);
         }
 
         {
@@ -1342,4 +1399,75 @@ fn compute_ray_stats(
     };
 
     (mean_steps, p95, max_steps, simt_eff, counts)
+}
+
+#[cfg(test)]
+mod tests {
+    use ferron_gpu::read_float_texture;
+
+    use super::*;
+
+    /// All light of a picture without stars, in linear light.
+    fn light(gpu: &GpuContext, spin: f64, size: [u32; 2]) -> (Vec<f64>, Vec<GpuRayHit>) {
+        let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+        let mut pipeline =
+            BlackHolePipeline::new(gpu, size[0], size[1], format).expect("the size is fine");
+        let settings = RenderSettings {
+            sky_intensity: 0.0,
+            ..RenderSettings::default()
+        };
+        let params = KerrParams::new(spin, 16.0, 1000.0);
+        pipeline
+            .render_headless(gpu, &Camera::default(), &params, &settings, false)
+            .expect("the device works");
+        let light = read_float_texture(gpu, pipeline.light()).expect("the device works");
+        let hits = pipeline.read_ray_hits(gpu).expect("the device works");
+        (
+            light.iter().map(|pixel| f64::from(pixel[1])).collect(),
+            hits,
+        )
+    }
+
+    /// Pixels on the edge of the shadow have the light that a picture with 64 times the pixels has
+    /// there: the ring of light that went around once more has no gaps, and no bright dots. With one
+    /// ray for each pixel they would be off by 1.3e-2 without spin, and the worst by a quarter.
+    #[test]
+    fn the_thin_ring_is_closed() {
+        const FINER: usize = 8;
+        let gpu = GpuContext::new_headless(true).expect("lavapipe is installed");
+        for spin in [0.9, 0.0] {
+            let [width, height] = [480, 272];
+            let (light, hits) = light(&gpu, spin, [width, height]);
+            let fine = [width, height].map(|side| side * FINER as u32);
+            let (reference, _) = self::light(&gpu, spin, fine);
+            let [width, height] = [width, height].map(|side| side as usize);
+            let mean = |x: usize, y: usize| -> f64 {
+                let rows = FINER * y..FINER * (y + 1);
+                let row = |row: usize| FINER * (row * width + x)..FINER * (row * width + x + 1);
+                let sum: f64 = rows.flat_map(row).map(|index| reference[index]).sum();
+                sum / (FINER * FINER) as f64
+            };
+            let dark = |x: usize, y: usize| hits[y * width + x].status() == RayStatus::Captured;
+            let most = reference.iter().copied().fold(0.0, f64::max);
+            let (mut pixels, mut off, mut worst) = (0, 0.0, 0.0_f64);
+            for y in 1..height - 1 {
+                for x in 1..width - 1 {
+                    let around = [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)];
+                    if around
+                        .iter()
+                        .all(|&(near, row)| dark(near, row) == dark(x, y))
+                    {
+                        continue;
+                    }
+                    let apart = (light[y * width + x] - mean(x, y)).abs() / most;
+                    pixels += 1;
+                    off += apart;
+                    worst = worst.max(apart);
+                }
+            }
+            let off = off / f64::from(pixels);
+            println!("spin {spin}: {pixels} pixels are off by {off:.1e}, the worst by {worst:.1e}");
+            assert!(pixels > 400 && off < 2e-3 && worst < 0.02);
+        }
+    }
 }

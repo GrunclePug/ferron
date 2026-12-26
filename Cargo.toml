@@ -14,13 +14,14 @@ members = [
     "crates/ferron-materials",
     "crates/ferron-blackhole",
     "crates/ferron-photons",
+    "crates/ferron-quantum",
     "crates/ferron-space",
     "crates/ferron-coupling",
     "crates/ferron-app",
 ]
 
 [workspace.package]
-version = "0.27.0"
+version = "0.28.0"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT"
@@ -73,6 +74,7 @@ ferron-particles = { path = "crates/ferron-particles" }
 ferron-view = { path = "crates/ferron-view" }
 ferron-blackhole = { path = "crates/ferron-blackhole" }
 ferron-photons = { path = "crates/ferron-photons" }
+ferron-quantum = { path = "crates/ferron-quantum" }
 ferron-space = { path = "crates/ferron-space" }
 
 [profile.dev]
@@ -86,7 +88,13 @@ opt-level = 2
 [profile.dev.package.ferron-gravity]
 opt-level = 2
 
+[profile.dev.package.ferron-blackhole]
+opt-level = 2
+
 [profile.dev.package.ferron-space]
+opt-level = 2
+
+[profile.dev.package.ferron-quantum]
 opt-level = 2
 
 [profile.dev.package.ferron-fields]

@@ -31,6 +31,7 @@ pub mod air;
 pub mod almanac;
 pub mod bodies;
 pub mod camera;
+pub mod catalogue;
 pub mod dates;
 pub mod eclipses;
 mod moons;

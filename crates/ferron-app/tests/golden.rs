@@ -504,6 +504,67 @@ fn cases() -> Vec<Case> {
             script: Some("1 key KeyH\n".to_owned()),
         });
     }
+    // Black holes: inside the horizon of one, and shortly before two of them merge.
+    for (scene, more) in [
+        ("disk", ""),
+        ("stars", ""),
+        ("fall", "--at 23.5"),
+        ("m87", ""),
+        ("sgr-a", ""),
+        ("flare", ""),
+        ("jet", ""),
+        ("merger", "--at 1960"),
+    ] {
+        cases.push(Case {
+            name: format!("hole-{scene}"),
+            args: format!(
+                "blackhole view --scene {scene} {more} --width 480 --height 300 --frames 3"
+            ),
+            studio: true,
+            script: Some("1 key KeyH\n".to_owned()),
+        });
+    }
+    // How long each has been going on, in seconds, shows what it is about.
+    for (scene, more) in [
+        ("one-photon", "--ahead 4"),
+        ("delayed-choice", "--ahead 4"),
+        ("eraser", "--ahead 4"),
+        ("photons-meet", "--ahead 4"),
+        ("bell", "--ahead 4"),
+        ("bomb", "--ahead 4"),
+        ("three-photons", "--ahead 4"),
+        ("teleport", "--ahead 4"),
+        ("sampler", "--ahead 4"),
+        ("your-table", "--ahead 4"),
+        ("photon-slits-2d", "--cells 512 --ahead 6.8"),
+        ("photon-slits-3d", "--cells 64 --ahead 6"),
+        ("photon-grating-2d", "--cells 256 --ahead 2"),
+        ("photon-lens-2d", "--cells 256 --ahead 2"),
+        ("photon-spot-3d", "--cells 64 --ahead 2"),
+        ("tunnel-2d", "--cells 256 --ahead 2.6"),
+        ("bowl-2d", "--cells 128 --ahead 0.6"),
+        ("bowl-3d", "--cells 32 --ahead 0.6"),
+        ("hydrogen-3d", "--cells 64 --ahead 0.6"),
+        ("electrons-2d", "--cells 256 --ahead 3.2"),
+        ("bragg-2d", "--cells 256 --ahead 3.2"),
+        ("coil-2d", "--cells 256 --ahead 3.2"),
+        ("corral-3d", "--cells 64"),
+        ("swing", "--ahead 1.6"),
+        ("revival", "--cells 128 --ahead 5"),
+        ("cat", ""),
+        ("squeezed", "--ahead 1"),
+        ("fluorescence-3d", "--cells 64 --ahead 3"),
+        ("two-atoms", "--cells 256 --ahead 5"),
+    ] {
+        cases.push(Case {
+            name: format!("quantum-{scene}"),
+            args: format!(
+                "quantum view --scene {scene} --width 640 --height 400 --frames 4 {more}"
+            ),
+            studio: true,
+            script: Some("1 key KeyH\n".to_owned()),
+        });
+    }
     cases
 }
 

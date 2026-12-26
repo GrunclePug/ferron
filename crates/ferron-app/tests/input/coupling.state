@@ -9,7 +9,7 @@ held: Some(Vec3(0.50399995, 0.6088, 0.0))
 camera: Flat { centre: Vec2(1.0439999, 0.4), height: 1.4399999 }
 steps: 9
 paused: false
-egui: shapes=87 textures_set=2
+egui: shapes=89 textures_set=2
 frames: 26
 size: 640x400
 mode: What Floats [float-2d]
@@ -21,7 +21,7 @@ held: Some(Vec3(0.61199987, 0.742, 0.0))
 camera: Flat { centre: Vec2(1.0439999, 0.4), height: 1.4399999 }
 steps: 59
 paused: false
-egui: shapes=87 textures_set=2
+egui: shapes=89 textures_set=2
 frames: 34
 size: 640x400
 mode: What Floats [float-2d]
@@ -33,7 +33,7 @@ held: None
 camera: Flat { centre: Vec2(1.0439999, 0.4), height: 1.4399999 }
 steps: 78
 paused: false
-egui: shapes=86 textures_set=2
+egui: shapes=88 textures_set=2
 frames: 46
 size: 640x400
 mode: What Floats [float-2d]
@@ -45,7 +45,7 @@ held: None
 camera: Flat { centre: Vec2(1.0439999, 0.4), height: 1.4399999 }
 steps: 106
 paused: false
-egui: shapes=86 textures_set=4
+egui: shapes=88 textures_set=4
 frames: 54
 size: 640x400
 mode: What Floats [float-2d]
@@ -57,7 +57,7 @@ held: None
 camera: Flat { centre: Vec2(0.785909, 0.22674307), height: 1.1789722 }
 steps: 106
 paused: true
-egui: shapes=86 textures_set=5
+egui: shapes=88 textures_set=5
 frames: 62
 size: 640x400
 mode: A Flag in the Wind [flag-2d]
@@ -72,7 +72,7 @@ held: None
 camera: Flat { centre: Vec2(3.9804, 1.9047999), height: 5.16 }
 steps: 16
 paused: false
-egui: shapes=88 textures_set=6
+egui: shapes=90 textures_set=6
 frames: 70
 size: 640x400
 mode: A Flag in the Wind [flag-2d]
@@ -87,7 +87,7 @@ held: None
 camera: Flat { centre: Vec2(3.9804, 1.9047999), height: 5.16 }
 steps: 12
 paused: false
-egui: shapes=88 textures_set=8
+egui: shapes=90 textures_set=8
 frames: 72
 size: 640x400
 mode: A Flag in the Wind [flag-2d]
@@ -102,4 +102,4 @@ held: None
 camera: Flat { centre: Vec2(3.9804, 1.9047999), height: 5.16 }
 steps: 20
 paused: false
-egui: shapes=88 textures_set=8
+egui: shapes=90 textures_set=8
