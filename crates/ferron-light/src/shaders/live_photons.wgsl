@@ -33,7 +33,7 @@ fn set_parts(photon: ptr<function, Photon>, now: Light, was: Light, quick: u32) 
 const SHINER_BINS = 64u;
 const SUN_SIDE = 64u;
 
-fn from_shiner(bin: u32, dice: ptr<function, vec4<u32>>) -> Photon {
+fn photon_from(bin: u32, dice: ptr<function, vec4<u32>>) -> Photon {
     var photon: Photon;
     let row = shiners[bin / SHINER_BINS];
     photon.thing = row.thing;
@@ -41,21 +41,21 @@ fn from_shiner(bin: u32, dice: ptr<function, vec4<u32>>) -> Photon {
     let sub = bin % SHINER_BINS;
     let first = roll(dice);
     let uv = (vec2(f32(sub % 8u), f32(sub / 8u)) + first.xy) / 8.0;
-    let is_thin = matters[things[row.thing].matter].thin == 1u;
+    let matter = matters[things[row.thing].matter];
+    let is_thin = matter.thin == 1u;
     let sides = select(1.0, 2.0, is_thin);
     if row.one_way == 1u {
         // Bins of the angle to the front, with the chance of its brightness.
         let second = roll(dice);
-        let at = row.first + pick_own(row, first.z, first.w);
-        let lamp = lamps[at];
+        let lamp = lamps[any_lamp(row, first.zw)];
         let across = on_triangle(second.xy);
-        let cosine = pow(max(1.0 - uv.x, 1e-7), 1.0 / (lamp.beam + 2.0));
+        let cosine = pow(max(1.0 - uv.x, 1e-7), 1.0 / (matter.beam + 2.0));
         let out = sqrt(max(1.0 - cosine * cosine, 0.0));
         let turn = 2.0 * PI * uv.y;
         let normal = lamp.normal * select(1.0, -1.0, is_thin && second.z < 0.5);
         photon.along = frame(normal) * vec3(out * cos(turn), out * sin(turn), cosine);
         photon.start = off(lamp.corner + across.x * lamp.side + across.y * lamp.other, normal);
-        photon.light = lamp_glow_of(row.most, lamp, across, 1.0) * (row.area * sides * 2.0 * PI / (lamp.beam + 2.0));
+        photon.light = lamp_glow(row.most, lamp, across, 1.0) * (row.area * sides * 2.0 * PI / (matter.beam + 2.0));
         return photon;
     }
     // Bins of directions in the world. Of a few places, one that faces there is more likely.
@@ -65,29 +65,23 @@ fn from_shiner(bin: u32, dice: ptr<function, vec4<u32>>) -> Photon {
     for (var i = 0u; i < TRIES; i++) {
         let next = roll(dice);
         let more = roll(dice);
-        let at = row.first + pick_own(row, next.x, next.y);
-        let lamp = lamps[at];
+        let lamp = lamps[any_lamp(row, next.xy)];
         var cosine = dot(lamp.normal, photon.along);
         var normal = lamp.normal;
         if is_thin && cosine < 0.0 {
             normal = -normal;
             cosine = -cosine;
         }
-        let much = pow(max(cosine, 0.0), lamp.beam + 1.0);
+        let much = pow(max(cosine, 0.0), matter.beam + 1.0);
         sum += much;
         if much > 0.0 && more.x * sum < much {
             let across = on_triangle(next.zw);
             photon.start = off(lamp.corner + across.x * lamp.side + across.y * lamp.other, normal);
-            photon.light = lamp_glow_of(row.most, lamp, across, 1.0);
+            photon.light = lamp_glow(row.most, lamp, across, 1.0);
         }
     }
     photon.light *= sum / f32(TRIES) * 4.0 * PI * row.area;
     return photon;
-}
-
-fn pick_own(row: Shiner, a: f32, b: f32) -> u32 {
-    let at = min(u32(a * f32(row.count)), row.count - 1u);
-    return select(lamps[row.first + at].own_alias_to, at, b < lamps[row.first + at].own_keep);
 }
 
 // The Sun shines on three grids of bins around the eye with squares of 1, 8 and 64 metres. Each square
@@ -199,7 +193,7 @@ fn photons(@builtin(global_invocation_id) id: vec3<u32>) {
     var photon: Photon;
     if low < live.shiners * SHINER_BINS {
         // The bins of a lamp share its light, and those of the Sun have their own.
-        photon = from_shiner(low, &dice);
+        photon = photon_from(low, &dice);
         photon.light /= f32(SHINER_BINS);
     } else {
         photon = from_the_sun(low - live.shiners * SHINER_BINS, &dice);

@@ -180,8 +180,7 @@ fn see(@builtin(global_invocation_id) id: vec3<u32>) {
         diffuse = as_seen(steady.left * (look.matte + look.through) * (1.0 - look.kept));
         specular = as_seen(steady.left * look.kept);
         normal = vec4(spot.normal, spot.rough);
-        let old = placed_before(things[spot.thing], in_shape(spot));
-        before += old - spot.at;
+        before += spot_before(spot) - spot.at;
     } else {
         place = along;
         before = along;

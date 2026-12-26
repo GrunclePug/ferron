@@ -6,6 +6,7 @@
 //! picture is exactly right.
 
 mod bands;
+mod crowd;
 mod eye;
 mod layout;
 mod live;

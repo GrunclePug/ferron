@@ -1,7 +1,9 @@
 //! What there is to light: shapes, materials, things that move, the sky and the Sun.
 
+use std::collections::BTreeSet;
+
 use bytemuck::{Pod, Zeroable};
-use glam::{Affine3A, Vec3};
+use glam::{Affine3A, Vec3, Vec4};
 
 use crate::{Bands, LightError, Matter, Mesh, Picture};
 
@@ -102,19 +104,46 @@ impl Sky {
     }
 }
 
-/// Which parts of a [`World`] are new since they went to the graphics card.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// Which parts of a [`World`] are new since they went to the graphics card. Shapes, pictures and
+/// materials that were added have numbers that the graphics card doesn't know yet.
+#[derive(Clone, Debug, Default)]
 pub(crate) struct Changes {
-    /// Shapes, pictures, or materials with other pictures.
-    pub stock: bool,
-    /// Materials.
-    pub matters: bool,
-    /// Things that came, went or changed their shape or material.
-    pub things: bool,
-    /// Places of things.
-    pub places: bool,
+    /// Shapes that were bent.
+    pub meshes: BTreeSet<u32>,
+    /// Materials that were changed.
+    pub matters: BTreeSet<u32>,
+    /// Things that came, went, moved, or changed what they are.
+    pub things: Touched,
     /// The sky or the Sun.
     pub sky: bool,
+}
+
+/// Numbers of things, each once.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Touched {
+    pub list: Vec<u32>,
+    marks: Vec<u8>,
+}
+
+impl Touched {
+    const IS_IN: u8 = 1;
+    const IS_FRESH: u8 = 2;
+
+    /// `fresh` is for one that wasn't there before, so that it has no motion.
+    pub fn add(&mut self, number: u32, fresh: bool) {
+        let at = number as usize;
+        if at >= self.marks.len() {
+            self.marks.resize(at + 1, 0);
+        }
+        if self.marks[at] == 0 {
+            self.list.push(number);
+        }
+        self.marks[at] |= Self::IS_IN | if fresh { Self::IS_FRESH } else { 0 };
+    }
+
+    pub fn is_fresh(&self, number: u32) -> bool {
+        self.marks[number as usize] & Self::IS_FRESH != 0
+    }
 }
 
 /// Everything that light can meet.
@@ -124,6 +153,8 @@ pub struct World {
     pub(crate) matters: Vec<Matter>,
     pub(crate) pictures: Vec<Picture>,
     pub(crate) things: Vec<Option<Thing>>,
+    /// Numbers of things that were taken away.
+    free: Vec<u32>,
     pub(crate) sky: Sky,
     pub(crate) changes: Changes,
 }
@@ -142,8 +173,33 @@ impl World {
     /// isn't finite.
     pub fn add_mesh(&mut self, mesh: Mesh) -> Result<MeshId, LightError> {
         self.meshes.push(mesh.complete()?);
-        self.changes.stock = true;
         Ok(MeshId(self.meshes.len() as u32 - 1))
+    }
+
+    /// Move the corners of a shape: a figure that walks, cloth or water. It keeps its triangles and the
+    /// places of its pictures. All things with this shape change, and the light sees how they move.
+    ///
+    /// If there are no `normals`, the surface is smooth. If there are no `tangents`, they follow from
+    /// the pictures.
+    ///
+    /// # Errors
+    ///
+    /// If there aren't as many corners as before, or a number isn't finite.
+    pub fn bend(
+        &mut self,
+        id: MeshId,
+        points: &[Vec3],
+        normals: &[Vec3],
+        tangents: &[Vec4],
+    ) -> Result<(), LightError> {
+        self.meshes[id.0 as usize].bend(points, normals, tangents)?;
+        self.changes.meshes.insert(id.0);
+        Ok(())
+    }
+
+    /// A shape, with everything that was missing when it was added.
+    pub fn mesh(&self, id: MeshId) -> &Mesh {
+        &self.meshes[id.0 as usize]
     }
 
     /// Add a picture for materials.
@@ -160,7 +216,6 @@ impl World {
     /// Add a material.
     pub fn add_matter(&mut self, matter: Matter) -> MatterId {
         self.matters.push(matter);
-        self.changes.stock = true;
         MatterId(self.matters.len() as u32 - 1)
     }
 
@@ -168,9 +223,8 @@ impl World {
     pub fn set_matter(&mut self, id: MatterId, matter: Matter) {
         let old = &mut self.matters[id.0 as usize];
         if *old != matter {
-            self.changes.matters = true;
-            self.changes.stock |= old.pictures != matter.pictures;
             *old = matter;
+            self.changes.matters.insert(id.0);
         }
     }
 
@@ -181,19 +235,31 @@ impl World {
 
     /// Put a thing into the world.
     pub fn add_thing(&mut self, thing: Thing) -> ThingId {
-        self.changes.things = true;
-        let free = self.things.iter().position(Option::is_none);
-        let number = free.unwrap_or_else(|| {
+        let number = self.free.pop().unwrap_or_else(|| {
             self.things.push(None);
-            self.things.len() - 1
+            self.things.len() as u32 - 1
         });
-        self.things[number] = Some(thing);
-        ThingId(number as u32)
+        self.things[number as usize] = Some(thing);
+        self.changes.things.add(number, true);
+        ThingId(number)
     }
 
     /// Take a thing away. Its number goes to the next one that comes.
     pub fn remove_thing(&mut self, id: ThingId) {
-        self.changes.things |= self.things[id.0 as usize].take().is_some();
+        if self.things[id.0 as usize].take().is_some() {
+            self.free.push(id.0);
+            self.changes.things.add(id.0, true);
+        }
+    }
+
+    /// Give a thing another shape or material.
+    pub fn set_thing(&mut self, id: ThingId, thing: Thing) {
+        if let Some(old) = &mut self.things[id.0 as usize]
+            && *old != thing
+        {
+            *old = thing;
+            self.changes.things.add(id.0, false);
+        }
     }
 
     /// Move, turn or stretch a thing.
@@ -202,7 +268,7 @@ impl World {
             && thing.place != place
         {
             thing.place = place;
-            self.changes.places = true;
+            self.changes.things.add(id.0, false);
         }
     }
 
@@ -321,7 +387,10 @@ mod tests {
         let other = world.add_thing(thing);
         assert_ne!(ball, other);
         world.remove_thing(ball);
+        world.remove_thing(ball);
         assert!(world.thing(ball).is_none());
         assert_eq!(world.add_thing(thing), ball);
+        assert_ne!(world.add_thing(thing), other);
+        assert_eq!(world.changes.things.list, [0, 1, 2]);
     }
 }

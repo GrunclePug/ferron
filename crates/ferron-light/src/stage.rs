@@ -1,234 +1,36 @@
 //! A world on the graphics card.
 
-use std::collections::BTreeMap;
-
 use bytemuck::{Pod, Zeroable};
 use ferron_gpu::{Form, GpuContext, GpuError, Placed, Rays, Way};
-use glam::{Affine3A, Mat3A, Vec3};
-use wgpu::util::DeviceExt as _;
+use glam::Vec3;
 
 use crate::bands::{TO_XYZ, hues};
+use crate::crowd::{Crowd, News, Part, SKY_CHANGED, ShinerRow, Shines, alias_table};
 use crate::matter::{Matter, MatterRow};
-use crate::picture::{Layers, NONE, SIZES};
-use crate::world::{Changes, CornerRow, World};
-use crate::{Bands, LightError, Thing, daylight};
+use crate::mesh::Mesh;
+use crate::picture::{Layers, SIZES};
+use crate::world::{CornerRow, World};
+use crate::{Bands, LightError, daylight};
 
 /// Pixels on each side of the table in `shine.wgsl`.
 const SHINE: u32 = 64;
 
-/// Kinds of things for rays, as in `world.wgsl`.
-const SOLID: u8 = 1;
-const SHEET: u8 = 2;
-const CLEAR: u8 = 4;
-
 /// `World` in `world.wgsl`.
 #[repr(C)]
-#[derive(Clone, Copy, Pod, Zeroable)]
+#[derive(Clone, Copy, PartialEq, Pod, Zeroable)]
 struct WorldRow {
     hues: [f32; 64],
     parts: [[f32; 4]; 64],
     sun: Bands,
     sun_towards: Vec3,
     sun_radius: f32,
-    lamps: u32,
+    pad: u32,
     sky_side: u32,
     sheets: u32,
     shiners: u32,
 }
 
 const _: () = assert!(size_of::<WorldRow>() == 1328);
-
-/// `Thing` in `world.wgsl`.
-#[repr(C)]
-#[derive(Clone, Copy, PartialEq, Pod, Zeroable)]
-struct ThingRow {
-    place: [f32; 12],
-    before: [f32; 12],
-    first_corner: u32,
-    first_face: u32,
-    matter: u32,
-    first_lamp: u32,
-    shiner: u32,
-    closed: u32,
-    pad: [u32; 2],
-}
-
-const _: () = assert!(size_of::<ThingRow>() == 128);
-
-/// `Lamp` in `lamps.wgsl`.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Pod, Zeroable)]
-struct LampRow {
-    corner: Vec3,
-    chance: f32,
-    side: Vec3,
-    keep: f32,
-    other: Vec3,
-    alias_to: u32,
-    glow: Bands,
-    normal: Vec3,
-    beam: f32,
-    thing: u32,
-    part: u32,
-    own_keep: f32,
-    own_alias_to: u32,
-}
-
-const _: () = assert!(size_of::<LampRow>() == 96);
-
-/// `Shiner` in `lamps.wgsl`: a thing that shines.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
-pub(crate) struct ShinerRow {
-    /// Lumens in each band, without what a picture takes away.
-    pub light: Bands,
-    pub middle: Vec3,
-    pub radius: f32,
-    pub first: u32,
-    pub count: u32,
-    pub thing: u32,
-    pub area: f32,
-    pub chance: f32,
-    keep: f32,
-    alias_to: u32,
-    /// Whether it faces one direction.
-    flat: u32,
-    most: Bands,
-    now: Bands,
-    was: Bands,
-    quick: u32,
-    pad: [u32; 3],
-}
-
-const _: () = assert!(size_of::<ShinerRow>() == 128);
-
-/// What a lamp or the Sun did in the last pictures.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Shone {
-    light: Bands,
-    /// Where it is, or the direction of the Sun.
-    place: Affine3A,
-    /// Pictures since something changed.
-    calm: u32,
-    /// Whether it moves or flickers, so that surfaces shouldn't remember its light for long.
-    quick: bool,
-}
-
-/// Pictures without a change after which a lamp counts as one that rests.
-const CALM: u32 = 30;
-
-/// The light that something shines with now and in the picture before.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Shines {
-    /// The more of both in each band, and the parts of that which they are.
-    pub most: Bands,
-    pub now: Bands,
-    pub was: Bands,
-    /// The same as `quick` of `Shiner` in `lamps.wgsl`.
-    pub quick: u32,
-}
-
-impl Shines {
-    /// Whether surfaces have to change what they remember of lamps that rest.
-    fn changes(&self) -> bool {
-        let rests = |part: Bands, bit| {
-            if self.quick & bit == 0 {
-                part
-            } else {
-                Bands::NONE
-            }
-        };
-        let (now, was) = (rests(self.now, 1), rests(self.was, 2));
-        now.0.iter().zip(was.0).any(|(a, b)| (a - b).abs() > 1e-3)
-    }
-}
-
-/// What has changed, as in `live.wgsl`.
-const LAMPS_CHANGED: u32 = 1;
-const SKY_CHANGED: u32 = 2;
-const LAMP_GONE: u32 = 4;
-
-fn lights(light: Bands) -> bool {
-    light.0.iter().any(|b| *b > 0.0)
-}
-
-/// What is known of the pictures before.
-#[derive(Default)]
-struct Past {
-    things: Vec<ThingRow>,
-    /// Lamps by the number of their thing.
-    shone: BTreeMap<u32, Shone>,
-    sun: Option<Shone>,
-    /// What lamps changed in this picture.
-    changed: u32,
-}
-
-impl Past {
-    /// Whether every lamp has been the same for so long that nothing is left to do.
-    fn is_settled(&self) -> bool {
-        self.shone
-            .values()
-            .all(|lamp| lamp.calm > CALM && lights(lamp.light))
-    }
-
-    fn shine_sun(&mut self, world: &World) -> Shines {
-        let sun = world.sky.sun;
-        let place = Affine3A::from_translation(sun.map_or(Vec3::ZERO, |sun| sun.towards));
-        let (state, shines) = shines_now(self.sun, sun.map_or(Bands::NONE, |sun| sun.light), place);
-        self.sun = Some(state);
-        if shines.changes() {
-            self.changed |= LAMPS_CHANGED;
-        }
-        shines
-    }
-}
-
-/// Take in what a lamp does in this picture. Something new shone with nothing before.
-fn shines_now(before: Option<Shone>, light: Bands, place: Affine3A) -> (Shone, Shines) {
-    let old = before.unwrap_or(Shone {
-        light: Bands::NONE,
-        place,
-        calm: CALM,
-        quick: false,
-    });
-    // Something as slow as the Sun in the sky may be remembered.
-    let moved = !old.place.abs_diff_eq(place, 2e-4);
-    let changed = moved || old.light != light;
-    let calm = if changed {
-        0
-    } else {
-        old.calm.saturating_add(1)
-    };
-    let quick = if changed {
-        old.quick || moved || old.calm < CALM
-    } else {
-        old.quick && calm < CALM
-    };
-    let most = Bands(std::array::from_fn(|i| light.0[i].max(old.light.0[i])));
-    let part = |of: Bands| {
-        Bands(std::array::from_fn(|i| {
-            if most.0[i] > 0.0 {
-                of.0[i] / most.0[i]
-            } else {
-                0.0
-            }
-        }))
-    };
-    (
-        Shone {
-            light,
-            place,
-            calm,
-            quick,
-        },
-        Shines {
-            most,
-            now: part(light),
-            was: part(old.light),
-            quick: u32::from(quick) | u32::from(old.quick) << 1,
-        },
-    )
-}
 
 /// `Heaven` in `lamps.wgsl`.
 #[repr(C)]
@@ -243,67 +45,21 @@ struct HeavenRow {
 
 const _: () = assert!(size_of::<HeavenRow>() == 32);
 
-/// Three rows of a matrix.
-fn rows(place: &Affine3A) -> [f32; 12] {
-    let turn = Mat3A::transpose(&place.matrix3);
-    let mut rows = [0.0; 12];
-    for (i, row) in [turn.x_axis, turn.y_axis, turn.z_axis].iter().enumerate() {
-        rows[4 * i..4 * i + 3].copy_from_slice(&row.to_array());
-        rows[4 * i + 3] = place.translation[i];
-    }
-    rows
-}
-
-/// Where the corners and triangles of a shape are among those of all shapes.
-#[derive(Clone, Copy)]
-struct Part {
-    first_corner: u32,
-    first_face: u32,
-    /// Whether the shape has an inside.
-    closed: bool,
-    middle: Vec3,
-    radius: f32,
-}
-
-/// For each of many choices, the chance to stay with it when a number is drawn evenly, and the other
-/// one that gets the rest (Walker 1974, Vose 1991).
-fn alias_table(weights: &[f64]) -> Vec<(f32, u32)> {
-    let sum: f64 = weights.iter().sum();
-    let count = weights.len();
-    let mut table = vec![(1.0, 0); count];
-    if sum <= 0.0 {
-        return table;
-    }
-    let mut parts: Vec<f64> = weights.iter().map(|w| w / sum * count as f64).collect();
-    let (mut small, mut large): (Vec<usize>, Vec<usize>) =
-        (0..count).partition(|i| parts[*i] < 1.0);
-    while let (Some(few), Some(&many)) = (small.pop(), large.last()) {
-        table[few] = (parts[few] as f32, many as u32);
-        parts[many] -= 1.0 - parts[few];
-        if parts[many] < 1.0 {
-            large.pop();
-            small.push(many);
-        }
-    }
-    table
-}
-
 /// Buffers and textures of a [`World`], for the shaders of this crate.
 ///
 /// It holds shapes and pictures once, however many things use them. [`Stage::update`] brings over what
-/// has changed: places, materials, lamps and the sky are cheap. New shapes or pictures bring over all
-/// of them, so add them while the game loads.
+/// has changed. That is cheap for places, materials and lamps, also among many thousands of things. New
+/// shapes and pictures may come at any time, too, and cost as much as they are large.
 pub struct Stage {
     way: Way,
     rays: Rays,
     parts: Vec<Part>,
+    /// How many corners, and numbers of corners in triangles, there are.
+    used: [usize; 2],
+    layers: Layers,
+    /// Where the pictures of each material are.
     pictures: Vec<[u32; 4]>,
-    lamps: Vec<LampRow>,
-    shiners: Vec<ShinerRow>,
-    /// A ball around everything.
-    ball: (Vec3, f32),
-    /// Numbers that things can have before there has to be more room.
-    room: usize,
+    crowd: Crowd,
     buffers: Buffers,
     views: [wgpu::TextureView; 2 * SIZES.len()],
     shine: wgpu::TextureView,
@@ -312,22 +68,16 @@ pub struct Stage {
     group: wgpu::BindGroup,
     rays_layout: wgpu::BindGroupLayout,
     rays_group: wgpu::BindGroup,
-    /// Grows whenever bind groups or layouts are new.
+    /// Grows whenever bind groups are new.
     version: u32,
     /// Grows with each update.
     updates: u64,
     row: WorldRow,
-    /// Whether places have to be written once more, because things came to rest.
-    moved: bool,
-    /// Whether the last change switched lamps or the sky, so that everything looks different.
-    past: Past,
     sun_shines: Shines,
-    /// Whether lamps at rest changed their light, the sky did, or a lamp is gone, as `cut` in
-    /// `live.wgsl`.
+    /// What has changed since the last picture, as `cut` in `live.wgsl`.
     changed: u32,
     /// The mean luminance of the sky.
     sky_light: f32,
-    bends: bool,
 }
 
 struct Buffers {
@@ -341,24 +91,22 @@ struct Buffers {
     shiners: wgpu::Buffer,
 }
 
-fn storage(gpu: &GpuContext, label: &str, contents: &[u8], room: usize) -> wgpu::Buffer {
-    let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some(label),
-        size: (room.max(contents.len()).max(128) as u64).next_multiple_of(4),
-        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: true,
-    });
-    buffer
-        .slice(..contents.len() as u64)
-        .get_mapped_range_mut()
-        .expect("it was made mapped")
-        .copy_from_slice(contents);
-    buffer.unmap();
-    buffer
+/// Corners for the rays.
+fn points(mesh: &Mesh) -> &[[f32; 3]] {
+    bytemuck::cast_slice(&mesh.points)
+}
+
+fn form<'a>(mesh: &'a Mesh) -> Form<'a> {
+    Form::Triangles {
+        corners: points(mesh),
+        faces: &mesh.faces,
+    }
 }
 
 impl Stage {
-    /// What a device needs for this.
+    /// What a device needs at least. Worlds with more than four million corners need a larger
+    /// `max_storage_buffer_binding_size` and `max_buffer_size`: 32 bytes for each corner, and twelve
+    /// for each triangle.
     pub fn required_limits() -> wgpu::Limits {
         wgpu::Limits {
             max_storage_buffers_per_shader_stage: 20,
@@ -371,95 +119,40 @@ impl Stage {
     ///
     /// # Errors
     ///
-    /// If the device has lower limits than [`Stage::required_limits`], there is nothing in the world, or
-    /// it has more pictures than the device takes.
+    /// If the device has lower limits than [`Stage::required_limits`], there are no shapes in the world,
+    /// or it has more of something than the device takes.
     pub fn new(gpu: &GpuContext, world: &mut World, way: Way) -> Result<Self, LightError> {
-        Self::after(gpu, world, way, Past::default())
-    }
-
-    /// The same with what is known of the pictures before.
-    fn after(
-        gpu: &GpuContext,
-        world: &mut World,
-        way: Way,
-        mut past: Past,
-    ) -> Result<Self, LightError> {
         gpu.require_limits(&Self::required_limits())?;
         if world.meshes.is_empty() {
             return Err(LightError::Mesh("the world has no shapes".to_owned()));
         }
-        let mut layers = Layers::default();
-        let pictures: Vec<_> = world
-            .matters
-            .iter()
-            .map(|matter| layers.of(matter, &world.pictures))
-            .collect();
-        let views = layers.textures(gpu, &world.pictures)?;
-
-        let mut parts = vec![];
-        let (mut corners, mut faces) = (vec![], vec![]);
-        for mesh in &world.meshes {
-            parts.push(Part {
-                first_corner: corners.len() as u32,
-                first_face: faces.len() as u32,
-                closed: mesh.is_closed(),
-                middle: mesh.middle(),
-                radius: mesh.radius(),
-            });
-            corners.extend(CornerRow::of(mesh));
-            faces.extend(mesh.faces.iter().flatten().copied());
-        }
+        // Everything begins empty, and the first update fills it.
         let room = world.things.len().next_power_of_two().max(16);
-        let points: Vec<Vec<[f32; 3]>> = world
-            .meshes
-            .iter()
-            .map(|mesh| mesh.points.iter().map(|p| p.to_array()).collect())
-            .collect();
-        let forms: Vec<Form<'_>> = world
-            .meshes
-            .iter()
-            .zip(&points)
-            .map(|(mesh, corners)| Form::Triangles {
-                corners,
-                faces: &mesh.faces,
-            })
-            .collect();
-        let rays = Rays::new(gpu, way, &forms, &placed(world, room))?;
-
+        let forms: Vec<Form<'_>> = world.meshes.iter().map(form).collect();
+        let rays = Rays::new(gpu, way, &forms, &vec![Placed::NOWHERE; room])?;
         let device = &gpu.device;
-        let (hues, at) = hues();
-        let mut row = WorldRow {
-            hues: at.map(|at| 1.0 / (at * at) - 1.0 / (0.5876 * 0.5876)),
-            parts: hues,
-            ..Zeroable::zeroed()
+        let buffer = |label, size: usize, usage| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size: size as u64,
+                usage: usage | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
+                mapped_at_creation: false,
+            })
         };
-        past.changed = 0;
-        let sun_shines = past.shine_sun(world);
-        let (things, lamps, shiners) = things_and_lamps(world, &parts, room, &mut past);
-        fill_row(&mut row, world, &lamps, &shiners);
+        let storage = |label| buffer(label, 256, wgpu::BufferUsages::STORAGE);
         let buffers = Buffers {
-            world: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("light-world"),
-                contents: bytemuck::bytes_of(&row),
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            }),
-            things: storage(gpu, "light-things", bytemuck::cast_slice(&things), 0),
-            corners: storage(gpu, "light-corners", bytemuck::cast_slice(&corners), 0),
-            faces: storage(gpu, "light-faces", bytemuck::cast_slice(&faces), 0),
-            matters: storage(
-                gpu,
-                "light-matters",
-                bytemuck::cast_slice(&matters(world, &pictures)),
-                0,
+            world: buffer(
+                "light-world",
+                size_of::<WorldRow>(),
+                wgpu::BufferUsages::UNIFORM,
             ),
-            lamps: storage(gpu, "light-lamps", bytemuck::cast_slice(&lamps), 0),
-            heavens: storage(
-                gpu,
-                "light-heavens",
-                bytemuck::cast_slice(&heavens(world)),
-                0,
-            ),
-            shiners: storage(gpu, "light-shiners", bytemuck::cast_slice(&shiners), 0),
+            things: storage("light-things"),
+            corners: storage("light-corners"),
+            faces: storage("light-faces"),
+            matters: storage("light-matters"),
+            lamps: storage("light-lamps"),
+            heavens: storage("light-heavens"),
+            shiners: storage("light-shiners"),
         };
         let sampler = |label, address, mipmap_filter| {
             device.create_sampler(&wgpu::SamplerDescriptor {
@@ -484,21 +177,29 @@ impl Stage {
                 wgpu::MipmapFilterMode::Nearest,
             ),
         ];
+        let layers = Layers::new(gpu);
+        let views = layers.views();
         let shine = shine_table(gpu);
         let layout = layout(gpu);
         let group = group(gpu, &layout, &buffers, &views, &shine, &samplers);
         let rays_layout = rays.layout(gpu);
         let rays_group = rays.group(gpu, &rays_layout);
-        world.changes = Changes::default();
+        let (parts, at) = hues();
+        let mut crowd = Crowd::default();
+        // Things that are there from the beginning have no motion, whatever has happened to them.
+        for number in 0..world.things.len() as u32 {
+            world.changes.things.add(number, true);
+        }
+        world.changes.sky = true;
+        let sun_shines = crowd.shine_sun(world);
         let mut stage = Self {
-            ball: ball(world, &parts),
-            shiners,
             way,
             rays,
-            parts,
-            pictures,
-            lamps,
-            room,
+            parts: vec![],
+            used: [0; 2],
+            layers,
+            pictures: vec![],
+            crowd,
             buffers,
             views,
             shine,
@@ -509,15 +210,18 @@ impl Stage {
             rays_group,
             version: 0,
             updates: 0,
-            row,
-            moved: false,
-            changed: past.changed,
+            row: WorldRow {
+                hues: at.map(|at| 1.0 / (at * at) - 1.0 / (0.5876 * 0.5876)),
+                parts,
+                ..Zeroable::zeroed()
+            },
             sun_shines,
-            past,
+            changed: 0,
             sky_light: f32::NAN,
-            bends: bends(world),
         };
-        stage.sky_is_close(world);
+        let mut encoder = device.create_command_encoder(&Default::default());
+        stage.update(gpu, &mut encoder, world)?;
+        gpu.queue.submit(Some(encoder.finish()));
         Ok(stage)
     }
 
@@ -526,79 +230,81 @@ impl Stage {
     ///
     /// # Errors
     ///
-    /// The same as for [`Stage::new`].
+    /// If there is more of something than the device takes. The stage can't be used after that.
     pub fn update(
         &mut self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
         world: &mut World,
     ) -> Result<(), LightError> {
-        let changes = std::mem::take(&mut world.changes);
-        if changes.stock || world.things.len() > self.room {
-            let (version, updates) = (self.version, self.updates);
-            let past = std::mem::take(&mut self.past);
-            *self = Self::after(gpu, world, self.way, past)?;
-            self.version = version + 1;
-            self.updates = updates + 1;
-            return Ok(());
-        }
+        let mut changes = std::mem::take(&mut world.changes);
         self.updates += 1;
-        self.past.changed = 0;
-        if changes.matters {
-            self.bends = bends(world);
-            let rows = matters(world, &self.pictures);
-            gpu.record_write(encoder, &self.buffers.matters, &rows);
+        let mut anew = self.bring_pictures(gpu, encoder, world, &changes.matters)?;
+        // Shapes that bend, and then the new ones.
+        let had = self.parts.len();
+        changes.meshes.retain(|number| (*number as usize) < had);
+        let bent: Vec<(usize, Form<'_>)> = changes
+            .meshes
+            .iter()
+            .map(|number| (*number as usize, form(&world.meshes[*number as usize])))
+            .collect();
+        for (number, _) in &bent {
+            anew |= self.bend(gpu, encoder, *number, &world.meshes[*number])?;
         }
-        let mut new_group = false;
+        let mut new_rays = false;
+        if self.rays.forms() < world.meshes.len() {
+            let forms: Vec<Form<'_>> = world.meshes[self.rays.forms()..].iter().map(form).collect();
+            new_rays |= self.rays.add(gpu, encoder, &forms)?;
+        }
+        anew |= self.add_shapes(gpu, encoder, &world.meshes[had..])?;
+
+        if !(changes.matters.is_empty() && changes.meshes.is_empty()) {
+            for (number, thing) in (0..).zip(&world.things) {
+                if thing.is_some_and(|thing| {
+                    changes.matters.contains(&thing.matter.0)
+                        || changes.meshes.contains(&thing.mesh.0)
+                }) {
+                    changes.things.add(number, false);
+                }
+            }
+        }
+        let news = self.crowd.follow(world, &self.parts, &changes.things);
+        if world.things.len() > self.rays.copies() {
+            let room = world.things.len().next_power_of_two();
+            self.rays.grow(gpu, encoder, room)?;
+            new_rays = true;
+        }
+        if !(bent.is_empty() && news.placed.is_empty()) {
+            self.rays.update(gpu, encoder, &bent, &news.placed)?;
+        }
+        anew |= self.write_crowd(gpu, encoder, news)?;
+
+        self.sun_shines = self.crowd.shine_sun(world);
+        self.changed = self.crowd.changed;
         if changes.sky {
             let rows = heavens(world);
-            let bytes: &[u8] = bytemuck::cast_slice(&rows);
-            if bytes.len() as u64 > self.buffers.heavens.size() {
-                self.buffers.heavens = storage(gpu, "light-heavens", bytes, 0);
-                new_group = true;
-            } else {
-                gpu.record_write(encoder, &self.buffers.heavens, &rows);
+            let bytes = size_of_val(rows.as_slice()) as u64;
+            anew |= gpu.make_room(encoder, &mut self.buffers.heavens, bytes)?;
+            gpu.record_write(encoder, &self.buffers.heavens, &rows);
+            if !self.sky_is_close(world) {
+                self.changed |= SKY_CHANGED;
             }
         }
-        let moves = changes.places || changes.things || changes.matters;
-        let was_settled = self.past.is_settled();
-        self.sun_shines = self.past.shine_sun(world);
-        if moves || self.moved || !was_settled {
-            let (things, lamps, shiners) =
-                things_and_lamps(world, &self.parts, self.room, &mut self.past);
-            gpu.record_write(encoder, &self.buffers.things, &things);
-            if moves || !was_settled {
-                let bytes: &[u8] = bytemuck::cast_slice(&lamps);
-                if bytes.len() as u64 > self.buffers.lamps.size() {
-                    self.buffers.lamps = storage(gpu, "light-lamps", bytes, 2 * bytes.len());
-                    new_group = true;
-                } else if !lamps.is_empty() {
-                    gpu.record_write(encoder, &self.buffers.lamps, &lamps);
-                }
-                let bytes: &[u8] = bytemuck::cast_slice(&shiners);
-                if bytes.len() as u64 > self.buffers.shiners.size() {
-                    self.buffers.shiners = storage(gpu, "light-shiners", bytes, 2 * bytes.len());
-                    new_group = true;
-                } else if !shiners.is_empty() {
-                    gpu.record_write(encoder, &self.buffers.shiners, &shiners);
-                }
-                (self.lamps, self.shiners) = (lamps, shiners);
-            }
-            if moves {
-                self.ball = ball(world, &self.parts);
-                self.rays.place(gpu, encoder, &placed(world, self.room))?;
-            }
-            self.moved = moves;
+        let sun = world.sky.sun;
+        let row = WorldRow {
+            sun: sun.map_or(Bands::NONE, |sun| sun.light),
+            sun_towards: sun.map_or(Vec3::Y, |sun| sun.towards.normalize_or(Vec3::Y)),
+            sun_radius: sun.map_or(0.0, |sun| sun.radius.clamp(1e-3, 1.0)),
+            shiners: self.crowd.shiners.len() as u32,
+            sky_side: world.sky.side,
+            sheets: self.crowd.sheets.into(),
+            ..self.row
+        };
+        if row != self.row {
+            self.row = row;
+            gpu.record_write(encoder, &self.buffers.world, &[row]);
         }
-        if moves || !was_settled || changes.sky {
-            fill_row(&mut self.row, world, &self.lamps, &self.shiners);
-            gpu.record_write(encoder, &self.buffers.world, &[self.row]);
-        }
-        self.changed = self.past.changed;
-        if changes.sky && !self.sky_is_close(world) {
-            self.changed |= SKY_CHANGED;
-        }
-        if new_group {
+        if anew {
             self.group = group(
                 gpu,
                 &self.layout,
@@ -607,9 +313,136 @@ impl Stage {
                 &self.shine,
                 &self.samplers,
             );
-            self.version += 1;
         }
+        if new_rays {
+            self.rays_group = self.rays.group(gpu, &self.rays_layout);
+        }
+        self.version += u32::from(anew || new_rays);
         Ok(())
+    }
+
+    /// Bring new and changed materials with their pictures. Like the ones below, this returns whether
+    /// the bind group has to be made again.
+    fn bring_pictures(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        world: &World,
+        changed: &std::collections::BTreeSet<u32>,
+    ) -> Result<bool, LightError> {
+        let had = self.pictures.len();
+        if world.matters.len() == had && changed.is_empty() {
+            return Ok(false);
+        }
+        self.pictures.resize(world.matters.len(), [0; 4]);
+        let mut numbers: Vec<u32> = changed.iter().copied().collect();
+        numbers.extend(had as u32..world.matters.len() as u32);
+        for number in &numbers {
+            let matter = &world.matters[*number as usize];
+            self.pictures[*number as usize] = self.layers.of(matter, &world.pictures);
+        }
+        let mut anew = self.layers.bring(gpu, encoder, &world.pictures)?;
+        if anew {
+            self.views = self.layers.views();
+        }
+        let rows: Vec<MatterRow> = world
+            .matters
+            .iter()
+            .zip(&self.pictures)
+            .map(|(matter, pictures): (&Matter, _)| MatterRow::new(matter, *pictures))
+            .collect();
+        let bytes = size_of_val(rows.as_slice()) as u64;
+        anew |= gpu.make_room(encoder, &mut self.buffers.matters, bytes)?;
+        gpu.record_write_some(encoder, &self.buffers.matters, &rows, &mut numbers);
+        Ok(anew)
+    }
+
+    fn add_shapes(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        meshes: &[Mesh],
+    ) -> Result<bool, LightError> {
+        let [first_corner, first_face] = self.used;
+        let (mut corners, mut faces) = (vec![], vec![]);
+        for mesh in meshes {
+            self.parts.push(Part {
+                first_corner: (first_corner + corners.len()) as u32,
+                other_corner: None,
+                first_face: (first_face + faces.len()) as u32,
+                closed: mesh.is_closed(),
+                middle: mesh.middle(),
+                radius: mesh.radius(),
+            });
+            corners.extend(CornerRow::of(mesh));
+            faces.extend(mesh.faces.iter().flatten().copied());
+        }
+        self.used = [first_corner + corners.len(), first_face + faces.len()];
+        let bytes = (self.used[0] * size_of::<CornerRow>()) as u64;
+        let mut anew = gpu.make_room(encoder, &mut self.buffers.corners, bytes)?;
+        let bytes = (self.used[1] * size_of::<u32>()) as u64;
+        anew |= gpu.make_room(encoder, &mut self.buffers.faces, bytes)?;
+        gpu.record_write_at(encoder, &self.buffers.corners, first_corner, &corners);
+        gpu.record_write_at(encoder, &self.buffers.faces, first_face, &faces);
+        Ok(anew)
+    }
+
+    /// Write the new corners of a shape next to the old ones, which say how it moves.
+    fn bend(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        number: usize,
+        mesh: &Mesh,
+    ) -> Result<bool, LightError> {
+        let part = &mut self.parts[number];
+        let mut anew = false;
+        let next = match part.other_corner {
+            Some(next) => next,
+            None => {
+                let next = self.used[0] as u32;
+                self.used[0] += mesh.points.len();
+                let bytes = (self.used[0] * size_of::<CornerRow>()) as u64;
+                anew = gpu.make_room(encoder, &mut self.buffers.corners, bytes)?;
+                next
+            }
+        };
+        let rows: Vec<CornerRow> = CornerRow::of(mesh).collect();
+        gpu.record_write_at(encoder, &self.buffers.corners, next as usize, &rows);
+        part.other_corner = Some(std::mem::replace(&mut part.first_corner, next));
+        (part.middle, part.radius) = (mesh.middle(), mesh.radius());
+        Ok(anew)
+    }
+
+    fn write_crowd(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        mut news: News,
+    ) -> Result<bool, LightError> {
+        let Self { crowd, buffers, .. } = self;
+        let mut anew = false;
+        anew |= gpu.make_room(
+            encoder,
+            &mut buffers.things,
+            size_of_val(crowd.things.as_slice()) as u64,
+        )?;
+        gpu.record_write_some(encoder, &buffers.things, &crowd.things, &mut news.things);
+        anew |= gpu.make_room(
+            encoder,
+            &mut buffers.lamps,
+            size_of_val(crowd.lamps.as_slice()) as u64,
+        )?;
+        gpu.record_write_some(encoder, &buffers.lamps, &crowd.lamps, &mut news.lamps);
+        if news.shiners {
+            anew |= gpu.make_room(
+                encoder,
+                &mut buffers.shiners,
+                size_of_val(crowd.shiners.as_slice()) as u64,
+            )?;
+            gpu.record_write(encoder, &buffers.shiners, &crowd.shiners);
+        }
+        Ok(anew)
     }
 
     /// WGSL to put in front of a shader that uses the world.
@@ -676,12 +509,12 @@ impl Stage {
 
     /// Triangles that shine.
     pub fn lamps(&self) -> usize {
-        self.lamps.len()
+        self.crowd.triangles()
     }
 
     /// Things that shine.
     pub(crate) fn shiners(&self) -> &[ShinerRow] {
-        &self.shiners
+        &self.crowd.shiners
     }
 
     /// Whether the light of the sky is about as strong as when this was asked before.
@@ -689,7 +522,7 @@ impl Stage {
         let sky = &world.sky;
         let mean = sky.pixels.iter().map(|p| p.luminance()).sum::<f32>() / sky.pixels.len() as f32;
         let old = std::mem::replace(&mut self.sky_light, mean);
-        (old - mean).abs() <= 0.1 * old.max(mean)
+        old.is_nan() || (old - mean).abs() <= 0.1 * old.max(mean)
     }
 
     /// What has changed since the last picture, as `cut` in `live.wgsl`.
@@ -699,7 +532,7 @@ impl Stage {
 
     /// Whether some lamps move or flicker.
     pub(crate) fn any_quick(&self) -> bool {
-        self.sun_shines.quick != 0 || self.shiners.iter().any(|shiner| shiner.quick != 0)
+        self.sun_shines.quick != 0 || self.crowd.any_quick()
     }
 
     /// The light of the Sun now and in the picture before.
@@ -720,12 +553,12 @@ impl Stage {
 
     /// Whether anything bends or mirrors light, so that it can come together.
     pub(crate) fn bends(&self) -> bool {
-        self.bends
+        self.crowd.bends
     }
 
     /// The middle and the radius of a ball around everything.
     pub(crate) fn ball(&self) -> (Vec3, f32) {
-        self.ball
+        self.crowd.ball
     }
 
     /// How often it was updated.
@@ -736,256 +569,6 @@ impl Stage {
     /// Changes whenever pipelines and bind groups of others have to be made again.
     pub(crate) fn version(&self) -> u32 {
         self.version
-    }
-}
-
-/// Whether anything is clear or a smooth mirror.
-fn bends(world: &World) -> bool {
-    world.things.iter().flatten().any(|thing| {
-        let matter = &world.matters[thing.matter.0 as usize];
-        matter.clear > 0.0 || matter.rough < 0.3 && (matter.metal > 0.0 || matter.bend > 1.0)
-    })
-}
-
-/// Which rays look for a thing made of this.
-fn kinds(matter: &Matter) -> u8 {
-    let clear = matter.clear > 0.0 && matter.metal < 1.0;
-    if matter.cut > 0.0 || clear && matter.thin {
-        SHEET
-    } else if clear {
-        CLEAR
-    } else {
-        SOLID
-    }
-}
-
-fn placed(world: &World, room: usize) -> Vec<Placed> {
-    let mut placed = vec![Placed::NOWHERE; room];
-    for (slot, thing) in placed.iter_mut().zip(&world.things) {
-        if let Some(thing) = thing {
-            *slot = Placed {
-                form: thing.mesh.0,
-                place: rows(&thing.place),
-                kinds: kinds(&world.matters[thing.matter.0 as usize]),
-            };
-        }
-    }
-    placed
-}
-
-fn matters(world: &World, pictures: &[[u32; 4]]) -> Vec<MatterRow> {
-    world
-        .matters
-        .iter()
-        .zip(pictures)
-        .map(|(matter, pictures)| MatterRow::new(matter, *pictures))
-        .collect()
-}
-
-/// The rows of all things and of all triangles that shine.
-fn things_and_lamps(
-    world: &World,
-    parts: &[Part],
-    room: usize,
-    past: &mut Past,
-) -> (Vec<ThingRow>, Vec<LampRow>, Vec<ShinerRow>) {
-    let old = std::mem::take(&mut past.things);
-    let before = std::mem::take(&mut past.shone);
-    let mut shone = BTreeMap::new();
-    let mut things = vec![ThingRow::zeroed(); room];
-    let mut lamps = vec![];
-    let mut weights = vec![];
-    let mut shiners = vec![];
-    for (number, thing) in world.things.iter().enumerate() {
-        let Some(thing) = thing else { continue };
-        let matter = &world.matters[thing.matter.0 as usize];
-        let part = parts[thing.mesh.0 as usize];
-        let place = rows(&thing.place);
-        let known = before.get(&(number as u32)).copied();
-        // One that was just switched off still counts, to take back what it brought.
-        let shines = lights(matter.glow) || known.is_some_and(|shone| lights(shone.light));
-        let row = ThingRow {
-            place,
-            // A thing that wasn't there has no motion.
-            before: match old.get(number) {
-                Some(old) if old.first_face == part.first_face && old.place != [0.0; 12] => {
-                    old.place
-                }
-                _ => place,
-            },
-            first_corner: part.first_corner,
-            first_face: part.first_face,
-            matter: thing.matter.0,
-            first_lamp: if shines { lamps.len() as u32 } else { NONE },
-            shiner: if shines { shiners.len() as u32 } else { NONE },
-            closed: part.closed.into(),
-            pad: [0; 2],
-        };
-        things[number] = row;
-        if shines {
-            add_lamps(world, thing, number as u32, &mut lamps, &mut weights);
-            let (state, shines) = shines_now(known, matter.glow, thing.place);
-            shone.insert(number as u32, state);
-            if shines.changes() {
-                past.changed |= LAMPS_CHANGED;
-            }
-            shiners.push(shiner(
-                &mut lamps,
-                &row,
-                number as u32,
-                &shines,
-                &part,
-                thing,
-                matter,
-            ));
-        }
-    }
-    if before
-        .iter()
-        .any(|(number, old)| !old.quick && lights(old.light) && !shone.contains_key(number))
-    {
-        past.changed |= LAMP_GONE;
-    }
-    past.shone = shone;
-    past.things.clone_from(&things);
-    let sum: f64 = weights.iter().sum();
-    for ((lamp, weight), (keep, alias_to)) in
-        lamps.iter_mut().zip(&weights).zip(alias_table(&weights))
-    {
-        let area = f64::from(lamp.side.cross(lamp.other).length()) / 2.0;
-        lamp.chance = if *weight > 0.0 {
-            (weight / sum / area) as f32
-        } else {
-            0.0
-        };
-        lamp.keep = keep;
-        lamp.alias_to = alias_to;
-    }
-    let powers: Vec<f64> = shiners
-        .iter()
-        .map(|s| f64::from(s.light.luminance()).max(1e-20))
-        .collect();
-    let sum: f64 = powers.iter().sum();
-    for ((shiner, power), (keep, alias_to)) in
-        shiners.iter_mut().zip(&powers).zip(alias_table(&powers))
-    {
-        shiner.chance = (power / sum) as f32;
-        (shiner.keep, shiner.alias_to) = (keep, alias_to);
-    }
-    (things, lamps, shiners)
-}
-
-/// The row of a thing whose lamps are the last ones. They also get the chances among themselves.
-fn shiner(
-    lamps: &mut [LampRow],
-    row: &ThingRow,
-    number: u32,
-    shines: &Shines,
-    part: &Part,
-    thing: &Thing,
-    matter: &Matter,
-) -> ShinerRow {
-    let own = &mut lamps[row.first_lamp as usize..];
-    let mut across = Vec3::ZERO;
-    let mut areas = vec![];
-    for lamp in &*own {
-        let area = lamp.side.cross(lamp.other).length() / 2.0;
-        across += lamp.normal * area;
-        areas.push(f64::from(area));
-    }
-    let area = areas.iter().sum::<f64>() as f32;
-    for (lamp, (keep, alias_to)) in own.iter_mut().zip(alias_table(&areas)) {
-        (lamp.own_keep, lamp.own_alias_to) = (keep, alias_to);
-    }
-    let (middle, radius) = placed_ball(part, thing);
-    let sides = if matter.thin { 2.0 } else { 1.0 };
-    ShinerRow {
-        light: Matter {
-            glow: shines.most,
-            ..*matter
-        }
-        .power()
-            * (area * sides),
-        middle,
-        radius,
-        first: row.first_lamp,
-        count: own.len() as u32,
-        thing: number,
-        area,
-        flat: u32::from(across.length() > 0.99 * area),
-        most: shines.most,
-        now: shines.now,
-        was: shines.was,
-        quick: shines.quick,
-        ..ShinerRow::zeroed()
-    }
-}
-
-/// The ball around a shape, where the thing is.
-fn placed_ball(part: &Part, thing: &Thing) -> (Vec3, f32) {
-    let turn = &thing.place.matrix3;
-    let longest = [turn.x_axis, turn.y_axis, turn.z_axis]
-        .iter()
-        .map(|axis| axis.length_squared())
-        .sum::<f32>();
-    let most = libm::sqrtf(longest).min(
-        libm::sqrtf(3.0)
-            * turn
-                .x_axis
-                .length()
-                .max(turn.y_axis.length())
-                .max(turn.z_axis.length()),
-    );
-    (
-        thing.place.transform_point3(part.middle),
-        part.radius * most,
-    )
-}
-
-/// A ball around everything.
-fn ball(world: &World, parts: &[Part]) -> (Vec3, f32) {
-    let mut low = Vec3::INFINITY;
-    let mut high = Vec3::NEG_INFINITY;
-    for thing in world.things.iter().flatten() {
-        let (middle, radius) = placed_ball(&parts[thing.mesh.0 as usize], thing);
-        (low, high) = (low.min(middle - radius), high.max(middle + radius));
-    }
-    if low.x > high.x {
-        return (Vec3::ZERO, 1.0);
-    }
-    ((low + high) / 2.0, low.distance(high) / 2.0)
-}
-
-fn add_lamps(
-    world: &World,
-    thing: &Thing,
-    number: u32,
-    lamps: &mut Vec<LampRow>,
-    weights: &mut Vec<f64>,
-) {
-    let mesh = &world.meshes[thing.mesh.0 as usize];
-    let matter = &world.matters[thing.matter.0 as usize];
-    let power = f64::from(matter.power().luminance()).max(1e-20);
-    let mirrored = if thing.place.matrix3.determinant() < 0.0 {
-        -1.0
-    } else {
-        1.0
-    };
-    for (part, face) in (0..).zip(&mesh.faces) {
-        let [a, b, c] = face.map(|i| thing.place.transform_point3(mesh.points[i as usize]));
-        let across = (b - a).cross(c - a);
-        lamps.push(LampRow {
-            corner: a,
-            side: b - a,
-            other: c - a,
-            glow: matter.glow,
-            normal: across.normalize_or_zero() * mirrored,
-            beam: matter.beam,
-            thing: number,
-            part,
-            ..LampRow::zeroed()
-        });
-        weights.push(power * f64::from(across.length()) / 2.0);
     }
 }
 
@@ -1017,23 +600,6 @@ fn heavens(world: &World) -> Vec<HeavenRow> {
             pad: 0,
         })
         .collect()
-}
-
-fn fill_row(row: &mut WorldRow, world: &World, lamps: &[LampRow], shiners: &[ShinerRow]) {
-    let sun = world.sky.sun;
-    row.sun = sun.map_or(Bands::NONE, |sun| sun.light);
-    row.sun_towards = sun.map_or(Vec3::Y, |sun| sun.towards.normalize_or(Vec3::Y));
-    row.sun_radius = sun.map_or(0.0, |sun| sun.radius.clamp(1e-3, 1.0));
-    row.lamps = lamps.len() as u32;
-    row.shiners = shiners.len() as u32;
-    row.sky_side = world.sky.side;
-    row.sheets = u32::from(
-        world
-            .things
-            .iter()
-            .flatten()
-            .any(|thing| kinds(&world.matters[thing.matter.0 as usize]) == SHEET),
-    );
 }
 
 fn layout(gpu: &GpuContext) -> wgpu::BindGroupLayout {
@@ -1152,31 +718,5 @@ fn shine_table(gpu: &GpuContext) -> wgpu::TextureView {
 impl From<GpuError> for LightError {
     fn from(error: GpuError) -> Self {
         Self::Gpu(error)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::world::pack_direction;
-
-    #[test]
-    fn choices_have_the_chances_that_they_should() {
-        let weights = [3.0, 0.0, 1.0, 0.25, 5.0, 0.75];
-        let table = alias_table(&weights);
-        let mut chances = [0.0; 6];
-        for (i, (keep, other)) in table.iter().enumerate() {
-            chances[i] += f64::from(*keep) / 6.0;
-            chances[*other as usize] += f64::from(1.0 - keep) / 6.0;
-        }
-        for (chance, weight) in chances.iter().zip(weights) {
-            assert!((chance - weight / 10.0).abs() < 1e-6, "{chances:?}");
-        }
-    }
-
-    #[test]
-    fn directions_fit_into_32_bits() {
-        assert_eq!(pack_direction(Vec3::Z), 0);
-        assert_eq!(rows(&Affine3A::from_translation(Vec3::X))[3], 1.0);
     }
 }

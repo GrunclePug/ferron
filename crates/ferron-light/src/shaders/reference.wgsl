@@ -74,7 +74,7 @@ fn follow(start_at: vec3<f32>, towards: vec3<f32>, dice: ptr<function, vec4<u32>
             let look = look_of(spot, -along);
             let outside = off(spot.at, spot.flat);
             // A ray to each kind of lamp.
-            var beams = array(from_lamp(spot.at, roll(dice)), from_sky(roll(dice)), from_sun(what.yz));
+            var beams = array(from_lamp(spot.at, roll(dice), roll(dice).xy), from_sky(roll(dice)), from_sun(what.yz));
             for (var j = 0u; j < 3u; j++) {
                 let beam = beams[j];
                 if beam.chance <= 0.0 {

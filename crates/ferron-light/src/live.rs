@@ -4,8 +4,8 @@ use bytemuck::{Pod, Zeroable};
 use ferron_gpu::{GpuContext, GpuError, GpuTimers, PrefixSum};
 use glam::Vec3;
 
+use crate::crowd::ShinerRow;
 use crate::layout::{Kind, layout, module};
-use crate::stage::ShinerRow;
 use crate::{Bands, Eye, LightError, Stage};
 
 /// Bins of directions for each thing that shines, and of places for the Sun, as in
