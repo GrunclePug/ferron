@@ -12,9 +12,32 @@ fn take_was(c: u32, band: u32) -> f32 {
     return f32(atomicExchange(&cells[c].was[band], 0u)) * live.unit;
 }
 
+// How much of a place counts, from 0 to 1. What is under a carpet or behind a skirting board belongs to the
+// same cell as what is next to it, but no light gets there, and no ray sees it.
+fn open_part(spot: Spot, size: f32) -> f32 {
+    let met = first_met_of(SOLID, off(spot.at, spot.flat, spot.skin), spot.flat, 0.0, size * 4.0);
+    if met.distance < 0.0 {
+        return 1.0;
+    }
+    let thing = things[met.placed];
+    let i = corners_of(thing, met.part);
+    let across = cross(corners[i.y].at - corners[i.x].at, corners[i.z].at - corners[i.x].at);
+    let mirrored = dot(thing.x.xyz, cross(thing.y.xyz, thing.z.xyz));
+    let cofactors = mat3x3(cross(thing.y.xyz, thing.z.xyz), cross(thing.z.xyz, thing.x.xyz), cross(thing.x.xyz, thing.y.xyz));
+    if matters[thing.matter].thin == 1u {
+        return 1.0;
+    }
+    if thing.closed != 0u && dot(across * cofactors, spot.flat) * mirrored > 0.0 {
+        // Inside of something.
+        return 0.0;
+    }
+    return min(32.0 * met.distance / size, 1.0);
+}
+
 // The surface in a cell, from a ray straight through at a place by chance: on average, what it meets is
-// as large as the surface is. Returns the area, and in `found` one of the places.
-fn measure(note: Note, dice: vec2<f32>, found: ptr<function, Spot>) -> f32 {
+// as large as the surface is. Returns the area, and in `found` one of the places, more often where there is
+// more of it. `before` is the area that came before this one. In grass and leaves, a ray meets many layers.
+fn measure(note: Note, at: vec2<f32>, before: f32, dice: ptr<function, vec4<u32>>, found: ptr<function, Spot>) -> f32 {
     let thing = things[note.thing];
     let c = columns(thing);
     let u = mat3x3(normalize(c[0]), normalize(c[1]), normalize(c[2]));
@@ -24,8 +47,8 @@ fn measure(note: Note, dice: vec2<f32>, found: ptr<function, Spot>) -> f32 {
     let is_low = side >= 3u;
     var place = vec3<f32>(note.at) - GRID;
     place[axis] += select(1.0, 0.0, is_low);
-    place[(axis + 1u) % 3u] += dice.x;
-    place[(axis + 2u) % 3u] += dice.y;
+    place[(axis + 1u) % 3u] += at.x;
+    place[(axis + 2u) % 3u] += at.y;
     let start = vec3(thing.x.w, thing.y.w, thing.z.w) + u * (place * size);
     let down = u[axis] * select(-1.0, 1.0, is_low);
     let across = size * size * abs(dot(u[0], cross(u[1], u[2])));
@@ -47,18 +70,23 @@ fn measure(note: Note, dice: vec2<f32>, found: ptr<function, Spot>) -> f32 {
         let kind = note.code & (FINE | WIDE) | kind_of(spot.front, clear_around(off(spot.at, spot.flat, spot.skin)));
         let there = where_is(note.thing, spot.at, spot.flat, kind, 0);
         if all(there.at == note.at) && there.code == note.code {
-            area += spot.solid * across / max(abs(dot(spot.flat, down)), 0.05);
-            *found = spot;
+            let more = spot.solid * across / max(abs(dot(spot.flat, down)), 0.05) * open_part(spot, size);
+            area += more;
+            if roll(dice).x * (before + area) < more {
+                *found = spot;
+            }
         }
     }
     return area;
 }
 
 // Light from the sky on a place. Where a ray meets something else, it looks up what falls there.
-fn sky_on(spot: Spot, is_wet: bool, dice: ptr<function, vec4<u32>>) -> Light {
+// `towards` gets its direction.
+fn sky_on(spot: Spot, is_wet: bool, dice: ptr<function, vec4<u32>>, towards: ptr<function, vec3<f32>>) -> Light {
     let guide = guide_at(spot.thing, spot.at, spot.flat, spot.front);
     let first = guided_way(guide, spot.flat, roll(dice));
     let cosine = dot(spot.flat, first);
+    *towards = first;
     if cosine <= 0.0 {
         return Light(0.0);
     }
@@ -97,7 +125,7 @@ fn sky_from(spot: Spot, is_wet: bool, first: vec3<f32>, dice: ptr<function, vec4
             if lobe.base {
                 let c = seek(where_is(met.thing, met.at, met.flat, kind_of(met.front, inside), 0));
                 if c != NONE && notes[c].sky_shown.x >= 0.0 {
-                    return left * dull(look) / look.chances.y * notes[c].sky_shown;
+                    return left * worth_there(look, c) / look.chances.y * notes[c].sky_shown;
                 }
             }
             left *= lobe.light;
@@ -207,7 +235,7 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     let most = select(fewest, 16u, is_new);
     while probes < fewest || found < 8u && probes < most {
         let turn = f32((u32(note.probes) + probes + name) % 65536u);
-        let more = measure(note, fract(shift.xy + turn * vec2(0.7548776662, 0.5698402910)), &spot);
+        let more = measure(note, fract(shift.xy + turn * vec2(0.7548776662, 0.5698402910)), area, &dice, &spot);
         area += more;
         found += u32(more > 0.0);
         probes++;
@@ -218,7 +246,8 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     let known = note.area / max(note.frames, 1.0);
     note.probes += f32(probes);
-    area = mix(known, area / f32(probes), f32(probes) / note.probes);
+    let found_here = area / f32(probes);
+    area = mix(known, found_here, f32(probes) / note.probes);
 
     // Did the light change? Compare the last few pictures with all of them.
     let before = bright(note.light) / max(note.area, 1e-20);
@@ -252,7 +281,7 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     note.heaviest = max(note.heaviest, bitcast<f32>(atomicExchange(&cells[c].heaviest, 0u)));
     // Light that changes all the time gets a short memory.
     let quick = vec4(take_quick(c, 0u), take_quick(c, 1u), take_quick(c, 2u), take_quick(c, 3u));
-    if is_fine {
+    if any(light + quick > vec4(0.0)) {
         note.towards += live.unit * vec3(
             f32(atomicExchange(&cells[c].towards[0], 0)),
             f32(atomicExchange(&cells[c].towards[1], 0)),
@@ -270,11 +299,18 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     if live.sky != 0u && !is_fine && spot.distance >= 0.0 {
+        // The place stands for all that was found with it.
+        let much = clamp(found_here / area, 0.1, 10.0);
         let rays = select(1u, 4u, is_new);
         for (var i = 0u; i < rays; i++) {
-            note.sky += sky_on(spot, (note.code & WET) != 0u, &dice);
+            var towards: vec3<f32>;
+            let light = much * sky_on(spot, (note.code & WET) != 0u, &dice, &towards);
+            note.sky += light;
+            let lumens = all_of(light) * area / f32(rays);
+            note.towards += lumens * towards;
+            note.brought += lumens;
         }
-        note.rays += f32(rays);
+        note.rays += much * f32(rays);
     }
     shorten(&note, live.most);
 
