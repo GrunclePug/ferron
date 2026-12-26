@@ -112,6 +112,7 @@ fn optic_of(thing: u32) -> u32 {
 //     0: q, v and strength behind the filter of the camera, most polarisation of the sky
 //     1: the direction that the filter stops, and whether there is one
 //     2: towards the Sun
+//     3: first row of the tables of clouds
 fn start_polar(along: vec3<f32>, eye: bool) -> f32 {
     let filter_row = tables[OPTIC_ROWS];
     let stopped = tables[OPTIC_ROWS + 1u];
@@ -485,6 +486,9 @@ fn turn_of_light(v: Vertex, out: vec3<f32>, light: Light) -> Change {
     let none = Light(0.0);
     var change = Change(Light(1.0), none, none, none, none);
     if v.thing == NOTHING {
+        if CLOUDS && v.lean >= CLOUDS_LEAN {
+            return cloud_change(v.lean, -v.back, out);
+        }
         return change;
     }
     if scene.things[v.thing].matter == MATTE {
@@ -516,7 +520,10 @@ fn turn_of_light(v: Vertex, out: vec3<f32>, light: Light) -> Change {
 
 // Whether light that turns here forgets its polarisation.
 fn forgets(v: Vertex) -> bool {
-    return v.thing == NOTHING || scene.things[v.thing].matter == MATTE;
+    if v.thing == NOTHING {
+        return !CLOUDS || v.lean < CLOUDS_LEAN;
+    }
+    return scene.things[v.thing].matter == MATTE;
 }
 
 // The polarisation of the path after a turn, and the factor for its light.

@@ -10,6 +10,7 @@ pub mod complex;
 pub mod crystal;
 pub mod film;
 pub mod grating;
+pub mod mie;
 pub mod polar;
 pub mod soap;
 pub mod stress;
@@ -19,6 +20,7 @@ use glam::Vec3;
 pub use crystal::{Block, Crystal};
 pub use film::{Film, FilmMap, Index, Layer};
 pub use grating::{Grating, Grooves};
+pub use mie::Mist;
 pub use soap::{Bubble, Soap};
 pub use stress::{Load, StressMap, Stressed};
 
@@ -152,6 +154,7 @@ pub(super) struct Needs {
     pub(super) stress: bool,
     pub(super) crystals: bool,
     pub(super) gratings: bool,
+    pub(super) clouds: bool,
 }
 
 impl Needs {
@@ -163,6 +166,7 @@ impl Needs {
             stress: self.stress || other.stress,
             crystals: self.crystals || other.crystals,
             gratings: self.gratings || other.gratings,
+            clouds: self.clouds || other.clouds,
         }
     }
 
@@ -174,6 +178,7 @@ impl Needs {
             ("STRESS", self.stress),
             ("CRYSTALS", self.crystals),
             ("GRATINGS", self.gratings),
+            ("CLOUDS", self.clouds),
         ];
         let flags = flags.map(|(name, needed)| format!("const {name} = {needed};\n"));
         format!("{}const OPTIC_ROWS: u32 = {rows}u;\n", flags.concat())
@@ -208,6 +213,11 @@ impl Needs {
                 self.gratings,
                 include_str!("../shaders/volume_grating.wgsl"),
                 include_str!("../shaders/volume_grating_off.wgsl"),
+            ),
+            pick(
+                self.clouds,
+                include_str!("../shaders/volume_cloud.wgsl"),
+                include_str!("../shaders/volume_cloud_off.wgsl"),
             ),
         ]
         .concat()
@@ -246,8 +256,14 @@ pub(super) const HEAD: usize = 4;
 /// Most rows of one optic: a film with all its layers and its table.
 pub(super) const MOST_OPTIC_ROWS: usize = 4 + 2 * film::MOST_LAYERS + 4 * MIRROR_STEPS as usize;
 
-/// The rows for the whole scene. `edges` are the directions to the right and up in the picture.
-pub(super) fn head(filter: Option<Filter>, [right, up]: [Vec3; 2], sky: SkyPolar) -> [Row; HEAD] {
+/// The rows for the whole scene. `edges` are the directions to the right and up in the picture, and the
+/// tables of its clouds start at `clouds`.
+pub(super) fn head(
+    filter: Option<Filter>,
+    [right, up]: [Vec3; 2],
+    sky: SkyPolar,
+    clouds: u32,
+) -> [Row; HEAD] {
     let mut rows = [[0.0; 4]; HEAD];
     if let Some(filter) = filter {
         let (right, up) = (right.normalize(), up.normalize());
@@ -262,6 +278,7 @@ pub(super) fn head(filter: Option<Filter>, [right, up]: [Vec3; 2], sky: SkyPolar
     }
     rows[0][3] = sky.most;
     rows[2] = sky.sun.extend(0.0).to_array();
+    rows[3][0] = clouds as f32;
     rows
 }
 
@@ -323,6 +340,7 @@ impl Optic {
             stress: matches!(self, Self::Stressed(_)),
             crystals: matches!(self, Self::Crystal(_)),
             gratings: matches!(self, Self::Grating(_)),
+            clouds: false,
         }
     }
 

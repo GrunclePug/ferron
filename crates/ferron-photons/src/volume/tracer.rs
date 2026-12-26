@@ -8,7 +8,8 @@ use glam::{DVec3, Vec3};
 use super::level::{Level, LevelBuffers, Levels};
 use super::live::LiveFilm;
 use super::optics::grating::{Grating, Table as OrderTable};
-use super::optics::{self, FilmMap, Filter, Maps, Needs, Optic, SkyPolar, StressMap};
+use super::optics::mie::{self, Table as MistTable};
+use super::optics::{self, FilmMap, Filter, Maps, Mist, Needs, Optic, SkyPolar, StressMap};
 use super::scene::{Eye, Gas, Haze, Lamp, MOST_THINGS, Matter, Scene, SceneError, Sky, Toward};
 use super::shape::{Piece, Shape};
 use super::spectrum::{Spectrum, develop};
@@ -339,6 +340,8 @@ pub struct Tracer {
     /// Of the gratings in the scene.
     orders: Vec<(Grating, OrderTable)>,
     orders_changed: bool,
+    /// Of the clouds in the scene.
+    mists: Vec<(Mist, MistTable)>,
     tables_changed: bool,
     /// Whether places for marks beyond those of `paths` may hold old ones.
     old_marks: bool,
@@ -694,6 +697,7 @@ impl Tracer {
             stresses_changed: false,
             orders: Vec::new(),
             orders_changed: false,
+            mists: Vec::new(),
             tables_changed: true,
             old_marks: false,
             buffers,
@@ -755,6 +759,7 @@ impl Tracer {
         }
         self.scene = prepared;
         self.find_orders();
+        self.find_mists();
         self.buffers.levels.clear();
         self.tables_changed = true;
         self.restart();
@@ -1122,9 +1127,11 @@ impl Tracer {
     /// Get the shaders and buffers that the scene needs.
     fn fit(&mut self, gpu: &GpuContext) {
         let needs = self.scene.needs;
-        let order_rows = self.orders.iter().map(|(_, table)| table.rows.len());
-        let map_rows = self.film_rows() + self.stress_rows() + order_rows.sum::<usize>();
-        if (needs.films || needs.stress || needs.gratings)
+        let map_rows = self.film_rows()
+            + self.stress_rows()
+            + self.order_rows()
+            + self.mists.len() * mie::ROWS;
+        if (needs.films || needs.stress || needs.gratings || needs.clouds)
             && MAPS + map_rows > self.buffers.table_rows
         {
             self.buffers.table_rows = MAPS + map_rows;
@@ -1165,6 +1172,16 @@ impl Tracer {
         self.orders_changed = true;
     }
 
+    /// The same for the clouds.
+    fn find_mists(&mut self) {
+        let mut before = std::mem::take(&mut self.mists);
+        for mist in &self.scene.mists {
+            let old = before.iter().position(|(own, _)| own == mist);
+            let table = old.map_or_else(|| mist.table(), |old| before.swap_remove(old).1);
+            self.mists.push((*mist, table));
+        }
+    }
+
     /// Rows of all maps of films. Those of the stresses follow them.
     fn film_rows(&self) -> usize {
         self.films.iter().map(FilmMap::rows).sum()
@@ -1173,6 +1190,16 @@ impl Tracer {
     /// Rows of all maps of stress. Those of the gratings follow them.
     fn stress_rows(&self) -> usize {
         self.stresses.iter().map(StressMap::rows).sum()
+    }
+
+    /// First row of the tables of the clouds.
+    fn cloud_rows(&self) -> usize {
+        MAPS + self.film_rows() + self.stress_rows() + self.order_rows()
+    }
+
+    /// Rows of the tables of all gratings. Those of the clouds follow them.
+    fn order_rows(&self) -> usize {
+        self.orders.iter().map(|(_, table)| table.rows.len()).sum()
     }
 
     /// Number of this pass, with those of the pictures before.
@@ -1205,6 +1232,11 @@ impl Tracer {
         self.write_optics(gpu, encoder, waves, OPTICS);
         if self.scene.has_drops {
             gpu.record_write(encoder, &self.buffers.tables, &drops::tables(waves.lengths));
+        }
+        let first = self.cloud_rows();
+        for (at, (_, table)) in self.mists.iter().enumerate() {
+            let rows = table.rows(waves.lengths);
+            gpu.record_write_at(encoder, &self.buffers.tables, first + at * mie::ROWS, &rows);
         }
         self.sum_gas(gpu, encoder, waves);
         self.buffers.levels.encode(gpu, encoder);
@@ -1302,7 +1334,8 @@ impl Tracer {
             halves: self.stresses.iter().map(|map| map.half).collect(),
         };
         let edges = self.eye.edges(1.0);
-        let mut rows = optics::head(self.filter, edges, self.scene.sky_polar).to_vec();
+        let clouds = self.cloud_rows() as u32;
+        let mut rows = optics::head(self.filter, edges, self.scene.sky_polar, clouds).to_vec();
         for thing in &self.scene.things {
             if let Matter::Optic(optic) = &thing.source.matter {
                 rows.extend(optic.rows(&thing.source.shape, waves.lengths, &maps));
@@ -1484,7 +1517,7 @@ impl Tracer {
             first: 0,
             fog_absorb: [0.0; 4],
             fog_scatter: scene.air.scatter,
-            fog_lean: lean(scene.air),
+            fog_lean: lean(scene.air, &scene.mists),
             sky_kind: match scene.sky {
                 Sky::Even(_) => 0,
                 Sky::Day { .. } | Sky::Clear { .. } => 1,
@@ -1548,11 +1581,12 @@ fn split_in(seed: u32, pass: u32) -> f32 {
 }
 
 /// How the shader is told where haze sends light: up to 1 is the number of the formula, 2 is the
-/// table for drops.
-fn lean(haze: Haze) -> f32 {
+/// table for drops, and from 3 on there is a table for each kind of small drops.
+fn lean(haze: Haze, mists: &[Mist]) -> f32 {
     match haze.toward {
         Toward::Ahead(lean) => lean.clamp(-0.98, 0.98),
         Toward::Drops => 2.0,
+        Toward::Small(mist) => 3.0 + mists.iter().position(|own| *own == mist).unwrap_or(0) as f32,
     }
 }
 
@@ -1574,6 +1608,8 @@ struct Prepared {
     middle: Vec3,
     farthest: f32,
     has_drops: bool,
+    /// All kinds of small drops in it.
+    mists: Vec<Mist>,
     needs: Needs,
     sky_polar: SkyPolar,
 }
@@ -1601,10 +1637,26 @@ impl Prepared {
     fn new(scene: &Scene) -> Self {
         let mut order: Vec<usize> = (0..scene.things.len()).collect();
         order.sort_by_key(|index| !scene.things[*index].is_clear());
+        let hazes = scene.things.iter().filter_map(|thing| match thing.matter {
+            Matter::Cloud(haze) | Matter::Glass { haze, .. } => Some(haze),
+            _ => None,
+        });
+        let hazes: Vec<Haze> = std::iter::once(scene.air)
+            .chain(hazes)
+            .filter(|haze| haze.scatter > 0.0)
+            .collect();
+        let mut mists = Vec::new();
+        for haze in &hazes {
+            if let Toward::Small(mist) = haze.toward
+                && !mists.contains(&mist)
+            {
+                mists.push(mist);
+            }
+        }
         let mut shapes = Vec::new();
         let mut things = Vec::new();
         for index in &order {
-            things.push(prepare_thing(&scene.things[*index], &mut shapes));
+            things.push(prepare_thing(&scene.things[*index], &mut shapes, &mists));
         }
         let (middle, reach) = scene.bounds();
         let (sky_low, sky_high) = match scene.sky {
@@ -1635,6 +1687,7 @@ impl Prepared {
             middle,
             farthest: 1.5 * reach,
             has_drops: false,
+            mists: Vec::new(),
             needs: Needs::default(),
             sky_polar: SkyPolar::default(),
         };
@@ -1655,12 +1708,12 @@ impl Prepared {
                 optic_rows += optic.rows(shape, [550.0; 4], &Maps::default()).len();
             }
         }
-        let is_drops = |haze: Haze| haze.scatter > 0.0 && haze.toward == Toward::Drops;
-        prepared.has_drops = is_drops(scene.air)
-            || scene.things.iter().any(|thing| match thing.matter {
-                Matter::Cloud(haze) | Matter::Glass { haze, .. } => is_drops(haze),
-                _ => false,
-            });
+        if !mists.is_empty() {
+            prepared.needs.polar = true;
+            prepared.needs.clouds = true;
+        }
+        prepared.mists = mists;
+        prepared.has_drops = hazes.iter().any(|haze| haze.toward == Toward::Drops);
         for (place, thing) in prepared.things.iter().enumerate() {
             let smooth = match thing.source.matter {
                 Matter::Glass { .. } | Matter::Stained { .. } => true,
@@ -1863,7 +1916,11 @@ fn bright_colour(rgb: [f32; 3]) -> Spectrum {
     scaled(Spectrum::colour(rgb.map(|part| part / most)), most)
 }
 
-fn prepare_thing(thing: &super::scene::Thing, shapes: &mut Vec<[f32; 4]>) -> PreparedThing {
+fn prepare_thing(
+    thing: &super::scene::Thing,
+    shapes: &mut Vec<[f32; 4]>,
+    mists: &[Mist],
+) -> PreparedThing {
     let first = (SHAPES + shapes.len()) as u32;
     let (shape, size) = match &thing.shape {
         Shape::Ball(radius) => (0, [*radius, 0.0, 0.0, 0.0]),
@@ -1971,7 +2028,7 @@ fn prepare_thing(thing: &super::scene::Thing, shapes: &mut Vec<[f32; 4]>) -> Pre
         } => {
             row.matter = 3;
             row.scatter = haze.scatter;
-            row.lean = lean(haze);
+            row.lean = lean(haze, mists);
             prepared.glass = Some(glass);
             // What is left after `depth` gives the part absorbed for each metre.
             let left = Spectrum::colour(tint);
@@ -1983,7 +2040,7 @@ fn prepare_thing(thing: &super::scene::Thing, shapes: &mut Vec<[f32; 4]>) -> Pre
         Matter::Cloud(haze) => {
             row.matter = 4;
             row.scatter = haze.scatter;
-            row.lean = lean(haze);
+            row.lean = lean(haze, mists);
         }
         Matter::Gas(gas) => {
             // Without its cells, gas is a cloud.

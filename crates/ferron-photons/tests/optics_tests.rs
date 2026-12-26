@@ -1,6 +1,7 @@
 //! What light does because it is a wave, against known answers.
 
 mod optics {
+    mod cloud;
     mod common;
     mod crystal;
     mod film;

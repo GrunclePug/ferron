@@ -37,3 +37,11 @@ fn polar_aim(v: Vertex, out: vec3<f32>, light: Light) -> Light {
 fn polar_sky(along: vec3<f32>) -> Light {
     return Light(1.0);
 }
+
+fn cloud_lobe(lean: f32, along: vec3<f32>, out: vec3<f32>) -> Lobe {
+    return DARK;
+}
+
+fn cloud_choose(lean: f32, along: vec3<f32>, chance: vec2<f32>) -> vec3<f32> {
+    return along;
+}

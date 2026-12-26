@@ -238,6 +238,8 @@ fn lean_of(v: Vertex, direction: vec3<f32>) -> f32 {
 }
 
 const DROPS_LEAN: f32 = 2.0;
+// From here on, clouds of small drops. Each kind has a number and a table.
+const CLOUDS_LEAN: f32 = 3.0;
 const DROP_ROWS: u32 = 720u;
 const ROUGH_ROWS: u32 = 32u;
 
@@ -354,6 +356,9 @@ fn rough_lobe(v: Vertex, out: vec3<f32>) -> Lobe {
 
 fn lobe(v: Vertex, out: vec3<f32>) -> Lobe {
     if v.thing == NOTHING {
+        if CLOUDS && v.lean >= CLOUDS_LEAN {
+            return cloud_lobe(v.lean, -v.back, out);
+        }
         return phase(-dot(v.back, out), v.lean);
     }
     if scene.things[v.thing].matter != MATTE {
@@ -371,6 +376,9 @@ fn lobe(v: Vertex, out: vec3<f32>) -> Lobe {
 fn choose(v: Vertex) -> vec3<f32> {
     let chance = random();
     if v.thing == NOTHING {
+        if CLOUDS && v.lean >= CLOUDS_LEAN {
+            return cloud_choose(v.lean, -v.back, chance);
+        }
         let cosine = turn_in_fog(v.lean, chance);
         let turn = 2.0 * PI * random().x;
         let across = sqrt(max(1.0 - cosine * cosine, 0.0));

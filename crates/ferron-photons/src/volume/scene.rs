@@ -3,7 +3,7 @@
 use glam::{DQuat, DVec3, Mat4, Quat, Vec3};
 
 use super::level::MOST_NODES;
-use super::optics::Optic;
+use super::optics::{Mist, Optic};
 use super::shape::Shape;
 use super::spectrum::{Glass, Metal, Spectrum};
 
@@ -114,8 +114,11 @@ pub enum Toward {
     /// Mostly ahead for values up to 1, mostly back for values down to -1, evenly for 0: the
     /// formula of Henyey and Greenstein.
     Ahead(f32),
-    /// Like drops of water, which make a rainbow.
+    /// Like large drops of water, which make a rainbow. Light goes in rays.
     Drops,
+    /// Like drops of water that are so small that light is a wave for them, by Mie's theory. The light
+    /// gets polarised, so passes take longer.
+    Small(Mist),
 }
 
 impl Haze {
