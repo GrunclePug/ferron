@@ -97,6 +97,10 @@ opt-level = 2
 [profile.dev.package.ferron-fluids]
 opt-level = 2
 
+# The sky is light at 16 wavelengths on many paths.
+[profile.dev.package.ferron-light]
+opt-level = 2
+
 # So is the plain version that matter on the GPU is checked against.
 [profile.dev.package.ferron-materials]
 opt-level = 2

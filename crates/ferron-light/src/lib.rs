@@ -5,6 +5,7 @@
 //! [`Stage`] brings it to the graphics card, and [`Reference`] follows light through it until the
 //! picture is exactly right.
 
+mod air;
 mod bands;
 mod eye;
 mod layout;
@@ -16,6 +17,7 @@ mod reference;
 mod stage;
 mod world;
 
+pub use air::{Air, AirKind, Clouds, HazeKind, Moment, Moon, Place};
 pub use bands::{Bands, daylight};
 pub use eye::Eye;
 pub use ferron_gpu::Way;
