@@ -20,11 +20,21 @@ struct Seen {
 }
 
 fn look(world: &mut World, size: [u32; 2], eye: Eye, passes: u32) -> Seen {
-    let gpu = gpu();
-    let stage = Stage::new(&gpu, world, Way::Tree).expect("the world is fine");
-    let mut picture = Reference::new(&gpu, &stage, size, eye, 1).expect("it fits");
-    picture.run(&gpu, &stage, passes).expect("the device works");
-    let pixels = picture.read(&gpu).expect("the device works");
+    look_with(&gpu(), Way::Tree, world, size, eye, passes)
+}
+
+fn look_with(
+    gpu: &GpuContext,
+    way: Way,
+    world: &mut World,
+    size: [u32; 2],
+    eye: Eye,
+    passes: u32,
+) -> Seen {
+    let stage = Stage::new(gpu, world, way).expect("the world is fine");
+    let mut picture = Reference::new(gpu, &stage, size, eye, 1).expect("it fits");
+    picture.run(gpu, &stage, passes).expect("the device works");
+    let pixels = picture.read(gpu).expect("the device works");
     let mut mean = Bands::NONE;
     for pixel in &pixels {
         mean += *pixel * (1.0 / pixels.len() as f32);
@@ -101,6 +111,51 @@ fn white_things_vanish_in_front_of_a_white_sky() {
             });
         }
     });
+}
+
+/// Rays from a very large triangle must not meet it again, although they know less well where it is.
+/// Each time they do, grey ground gets darker.
+fn grey_ground_is_grey(gpu: &GpuContext) {
+    for (size, turn) in [(20.0, 0.0), (2_000.0, 0.0), (20_000.0, 0.4)] {
+        let mut world = World::new();
+        world
+            .add(
+                Mesh::floor(Vec2::splat(size), 1.0),
+                Matter::matte(Bands([0.5; 4])),
+                Affine3A::from_rotation_x(turn),
+            )
+            .expect("a floor is fine");
+        world.set_sky(Sky::even(Bands::ALL));
+        let eye = Eye::towards(Vec3::new(3.0, 1.7, 0.0), Vec3::new(2.0, 0.0, -1.0));
+        for way in [Way::Tree, Way::best(gpu)] {
+            let seen = look_with(gpu, way, &mut world, [32, 32], eye, 32);
+            println!("{way:?}, {size} m, turned by {turn}: {:?}", seen.mean);
+            for band in seen.mean.0 {
+                assert!(
+                    (band - 0.5).abs() < 0.001,
+                    "{way:?}, {size} m: {:?}",
+                    seen.mean
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn grey_ground_is_grey_however_large_it_is() {
+    if ferron_gpu::on_lavapipe_alone("grey_ground_is_grey_however_large_it_is") {
+        let gpu = GpuContext::new_headless_with_rays().expect("lavapipe has ray queries");
+        grey_ground_is_grey(&gpu);
+    }
+}
+
+/// The hardware of a card is less exact than lavapipe.
+#[test]
+#[ignore = "needs a graphics card with ray tracing hardware: make card-test"]
+fn grey_ground_is_grey_on_a_card() {
+    let gpu = GpuContext::new_headless_with_rays().expect("the card has ray queries");
+    println!("{}", gpu.adapter_info.name);
+    grey_ground_is_grey(&gpu);
 }
 
 /// How brightly a lamp lights a floor under it, compared with the integral over its area.
@@ -380,6 +435,52 @@ fn coloured_glass_takes_light() {
         let want = through + mirrored;
         println!("{found} instead of {want}");
         assert!((found - want).abs() < 0.01);
+    }
+}
+
+/// The ground below a metre of water under an even sky, from above the water and from inside it. The water
+/// doesn't bend light, so that a formula says how much gets there and back.
+#[test]
+fn water_takes_light_on_its_way_to_the_ground_and_back() {
+    let deep = Bands([2.0, 0.5, 0.1, 0.0]);
+    let mut world = World::new();
+    let water = Matter {
+        deep,
+        abbe: 0.0,
+        bend: 1.0,
+        ..Matter::water()
+    };
+    for (matter, thick, middle) in [
+        (water, 2.0, -1.0),
+        (Matter::matte(Bands([0.5; 4])), 0.2, -1.1),
+    ] {
+        world
+            .add(
+                Mesh::block(Vec3::new(400.0, thick, 400.0), 1.0),
+                matter,
+                at(0.0, middle, 0.0),
+            )
+            .expect("a block is fine");
+    }
+    world.set_sky(Sky::even(Bands::ALL));
+    for (high, way) in [(1.0, 1.0), (-0.75, 0.25)] {
+        let eye = Eye {
+            fov: 0.02,
+            ..Eye::towards(Vec3::Y * high, Vec3::new(0.0, -1.0, 0.001))
+        };
+        let seen = look(&mut world, [16, 16], eye, 400);
+        for (found, deep) in seen.mean.0.iter().zip(deep.0) {
+            // From all directions, each through its own length of water.
+            let steps = 1000;
+            let mut falls = 0.0;
+            for i in 0..steps {
+                let cosine = (i as f32 + 0.5) / steps as f32;
+                falls += 2.0 * cosine * libm::expf(-deep / cosine) / steps as f32;
+            }
+            let want = 0.5 * falls * libm::expf(-deep * way);
+            println!("{found} instead of {want}");
+            assert!((found - want).abs() < 0.01 * want + 0.0005);
+        }
     }
 }
 

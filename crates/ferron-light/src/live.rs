@@ -36,7 +36,8 @@ pub struct Effort {
     /// Most pictures that cells remember while nothing changes.
     pub remember: u32,
     /// Most cells, rounded up to a power of two. Each takes 228 bytes. If more than a quarter of them are
-    /// in use, those that no picture wants any more are forgotten sooner than after 120 pictures.
+    /// in use, those that no picture wants any more are forgotten sooner than after 120 pictures. To find
+    /// them again costs time: large places with many leaves are faster with 1 << 21.
     pub cells: u32,
     /// Part of the photons that go where others were useful, instead of everywhere.
     pub learned: f32,

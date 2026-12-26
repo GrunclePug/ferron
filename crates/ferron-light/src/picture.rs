@@ -67,7 +67,7 @@ impl Picture {
 }
 
 /// A picture of a world, and what is in it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Shown {
     /// Without pixels when the world has forgotten them.
     pub picture: Arc<Picture>,

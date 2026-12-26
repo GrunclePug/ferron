@@ -11,7 +11,7 @@ use crate::{LightError, Mesh, MeshId, ThingId, World};
 /// have to be sent to the graphics card.
 ///
 /// The waves are a sum of sines that run in all directions, each as fast as gravity makes waves of its
-/// length in deep water: the square of the frequency is `g k` (Lamb 1932, §229). Short ones also feel
+/// length in deep water: the square of the frequency is `g k` (Lamb 1932, chapter 9). Short ones also feel
 /// the skin of the water, which adds `σ k³ / ρ`.
 #[derive(Clone, Debug)]
 pub struct Water {
@@ -82,6 +82,36 @@ impl Water {
             })
     }
 
+    /// The same as [`height`](Self::height) for all points of the shape, row by row. From one point to the next, each wave
+    /// turns by the same angle, so only the first ones need a sine.
+    fn surface(&self, seconds: f32) -> (Vec<f32>, Vec<Vec2>) {
+        let [wide, deep] = self.counts;
+        let row = wide as usize + 1;
+        let mut ups = vec![0.0; row * (deep as usize + 1)];
+        let mut slopes = vec![Vec2::ZERO; ups.len()];
+        let step = Vec2::new(
+            (self.high.x - self.low.x) / wide as f32,
+            (self.high.z - self.low.z) / deep as f32,
+        );
+        for wave in &self.waves {
+            let (sin, cos) = libm::sincosf(wave.way.x * step.x);
+            let turn = Vec2::new(cos, sin);
+            let rows = ups.chunks_exact_mut(row).zip(slopes.chunks_exact_mut(row));
+            for (j, (ups, slopes)) in rows.enumerate() {
+                let at = Vec2::new(self.low.x, self.low.z + j as f32 * step.y);
+                let angle = wave.way.dot(at) - wave.speed * seconds + wave.phase;
+                let (sin, cos) = libm::sincosf(angle);
+                let mut now = Vec2::new(cos, sin) * wave.high;
+                for (up, slope) in ups.iter_mut().zip(slopes) {
+                    *up += now.y;
+                    *slope += wave.way * now.x;
+                    now = turn.rotate(now);
+                }
+            }
+        }
+        (ups, slopes)
+    }
+
     /// Bring the water in a world to where it is after so many seconds.
     ///
     /// # Errors
@@ -97,12 +127,16 @@ impl Water {
         let [wide, deep] = self.counts;
         let mut mesh = Mesh::default();
         let (low, high) = (self.low, self.high);
+        let size = Vec2::new(high.x - low.x, high.z - low.z);
+        let (ups, slopes) = self.surface(seconds);
         for j in 0..=deep {
             for i in 0..=wide {
                 let part = Vec2::new(i as f32 / wide as f32, j as f32 / deep as f32);
-                let at = Vec2::new(low.x, low.z) + part * Vec2::new(high.x - low.x, high.z - low.z);
-                let (up, slope) = self.height(at, seconds);
-                mesh.points.push(Vec3::new(at.x, high.y + up, at.y));
+                let at = Vec2::new(low.x, low.z) + part * size;
+                let number = (j * (wide + 1) + i) as usize;
+                let slope = slopes[number];
+                mesh.points
+                    .push(Vec3::new(at.x, high.y + ups[number], at.y));
                 mesh.normals
                     .push(Vec3::new(-slope.x, 1.0, -slope.y).normalize());
                 mesh.places.push(at);

@@ -44,7 +44,8 @@ fn measure(note: Note, dice: vec2<f32>, found: ptr<function, Spot>) -> f32 {
         if spot.solid <= 0.0 {
             continue;
         }
-        let there = where_is(note.thing, spot.at, spot.flat, note.code & (FINE | WIDE) | face_of(spot.front), 0);
+        let kind = note.code & (FINE | WIDE) | kind_of(spot.front, clear_around(off(spot.at, spot.flat, spot.skin)));
+        let there = where_is(note.thing, spot.at, spot.flat, kind, 0);
         if all(there.at == note.at) && there.code == note.code {
             area += spot.solid * across / max(abs(dot(spot.flat, down)), 0.05);
             *found = spot;
@@ -54,7 +55,7 @@ fn measure(note: Note, dice: vec2<f32>, found: ptr<function, Spot>) -> f32 {
 }
 
 // Light from the sky on a place. Where a ray meets something else, it looks up what falls there.
-fn sky_on(spot: Spot, dice: ptr<function, vec4<u32>>) -> Light {
+fn sky_on(spot: Spot, is_wet: bool, dice: ptr<function, vec4<u32>>) -> Light {
     let guide = guide_at(spot.thing, spot.at, spot.flat, spot.front);
     let first = guided_way(guide, spot.flat, roll(dice));
     let cosine = dot(spot.flat, first);
@@ -62,16 +63,20 @@ fn sky_on(spot: Spot, dice: ptr<function, vec4<u32>>) -> Light {
         return Light(0.0);
     }
     let chance = guided_chance(guide, cosine, first);
-    let light = sky_from(spot, first, dice);
+    let light = sky_from(spot, is_wet, first, dice);
     if guide != NONE {
         teach_guide(guide, way_of(first), bright(light) * cosine / sqrt(chance), roll(dice).x);
     }
     return light * cosine / chance * taken(look_of(spot, first));
 }
 
-fn sky_from(spot: Spot, first: vec3<f32>, dice: ptr<function, vec4<u32>>) -> Light {
+fn sky_from(spot: Spot, is_wet: bool, first: vec3<f32>, dice: ptr<function, vec4<u32>>) -> Light {
     var along = first;
-    var start = off(spot.at, spot.flat);
+    var start = off(spot.at, spot.flat, spot.skin);
+    var inside = IN_AIR;
+    if is_wet {
+        inside = clear_around(start);
+    }
     var left = Light(1.0);
     var hue = NONE;
     for (var i = 0u; i < 6u; i++) {
@@ -79,19 +84,18 @@ fn sky_from(spot: Spot, first: vec3<f32>, dice: ptr<function, vec4<u32>>) -> Lig
         if met.distance < 0.0 {
             return left * sky_light(along);
         }
+        left *= left_of(met, inside);
         let what = roll(dice);
         if what.x < met.clear * (1.0 - met.metal) {
-            if !met.front && matters[met.matter].thin == 0u {
-                left *= deep(met.matter, met.distance);
-            }
             let way = scatter_clear(met, -along, &hue, QUICK, roll(dice));
             left *= way.light;
             along = way.along;
+            inside = inside_after(met, along, inside);
         } else {
             let look = look_of(met, -along);
             let lobe = choose_lobe(look, roll(dice));
             if lobe.base {
-                let c = seek(where_is(met.thing, met.at, met.flat, face_of(met.front), 0));
+                let c = seek(where_is(met.thing, met.at, met.flat, kind_of(met.front, inside), 0));
                 if c != NONE && notes[c].sky_shown.x >= 0.0 {
                     return left * dull(look) / look.chances.y * notes[c].sky_shown;
                 }
@@ -102,10 +106,13 @@ fn sky_from(spot: Spot, first: vec3<f32>, dice: ptr<function, vec4<u32>>) -> Lig
         if all(left <= vec4(0.0)) {
             break;
         }
-        start = off(met.at, met.flat * select(-1.0, 1.0, dot(along, met.flat) > 0.0));
+        start = off(met.at, met.flat * select(-1.0, 1.0, dot(along, met.flat) > 0.0), met.skin);
     }
     return Light(0.0);
 }
+
+// After this many probes, the area of a cell is known well.
+const ENOUGH_PROBES = 128.0;
 
 fn shorten(note: ptr<function, Note>, most: f32) {
     if (*note).frames > most {
@@ -190,15 +197,28 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
 
     var spot: Spot;
     spot.distance = -1.0;
-    // Places that fill the cell evenly, going on from picture to picture (Roberts 2018).
-    let probes = select(2u, 64u, is_new);
+    // Places that fill the cell evenly, going on from picture to picture (Roberts 2018). A new cell needs
+    // as many as it takes to find some surface a few times: then, light by area is right on average.
     let shift = vec4<f32>(hash(vec4(name, 5u, 0u, live.seed)) >> vec4(8u)) * 0x1p-24;
     var area = 0.0;
-    for (var i = 0u; i < probes; i++) {
-        let turn = f32((live.frame * 2u + i) % 65536u);
-        area += measure(note, fract(shift.xy + turn * vec2(0.7548776662, 0.5698402910)), &spot);
+    var probes = 0u;
+    var found = 0u;
+    let fewest = select(select(1u, 2u, note.probes < ENOUGH_PROBES), 8u, is_new);
+    let most = select(fewest, 16u, is_new);
+    while probes < fewest || found < 8u && probes < most {
+        let turn = f32((u32(note.probes) + probes + name) % 65536u);
+        let more = measure(note, fract(shift.xy + turn * vec2(0.7548776662, 0.5698402910)), &spot);
+        area += more;
+        found += u32(more > 0.0);
+        probes++;
     }
-    area /= f32(probes);
+    if moves(things[note.thing]) {
+        // It may bend.
+        note.probes = min(note.probes, 16.0);
+    }
+    let known = note.area / max(note.frames, 1.0);
+    note.probes += f32(probes);
+    area = mix(known, area / f32(probes), f32(probes) / note.probes);
 
     // Did the light change? Compare the last few pictures with all of them.
     let before = bright(note.light) / max(note.area, 1e-20);
@@ -206,7 +226,6 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
         let now = bright(light) * note.frames / note.area;
         note.noise = mix(note.noise, square(now - before), 0.1);
         note.quick_light = mix(note.quick_light, bright(light), 1.0 / 6.0);
-        note.quick_area = mix(note.quick_area, area, 1.0 / 6.0);
         let quick = note.quick_light * note.frames / note.area;
         // Where few photons fall, or a single one brings most of the light, none for a while means nothing.
         let equal = min(all_of(note.light) / max(note.heaviest, 1e-20), note.hits) / note.frames;
@@ -222,12 +241,11 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
         }
     } else {
         note.quick_light = bright(light);
-        note.quick_area = area;
         note.noise = square(bright(light) / max(area, 1e-20));
     }
     note.light += light;
-    note.area += area;
     note.frames += 1.0;
+    note.area = area * note.frames;
     let hits = f32(raw_hits & ~FROM_MOVING);
     note.hits += hits;
     note.quiet = select(note.quiet + 1.0, 0.0, hits > 0.0);
@@ -254,7 +272,7 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     if live.sky != 0u && !is_fine && spot.distance >= 0.0 {
         let rays = select(1u, 4u, is_new);
         for (var i = 0u; i < rays; i++) {
-            note.sky += sky_on(spot, &dice);
+            note.sky += sky_on(spot, (note.code & WET) != 0u, &dice);
         }
         note.rays += f32(rays);
     }

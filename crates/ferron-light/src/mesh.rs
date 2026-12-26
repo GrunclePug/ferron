@@ -285,7 +285,7 @@ impl Mesh {
         let mut mesh = Self::default();
         let around = around.max(3);
         mesh.sheet([around, (around / 2).max(2)], |p| {
-            let (sin, cos) = on_circle(p.x);
+            let (sin, cos) = turned_by(p.x);
             // Exactly at the poles, all corners are at the same place, so that the ball has no holes.
             let (up, out) = match p.y {
                 0.0 => (-1.0, 0.0),
@@ -339,7 +339,7 @@ impl Mesh {
             let first = mesh.places.len();
             let length = line[i].distance(line[i + 1]);
             mesh.sheet([around, 1], |p| {
-                let (sin, cos) = on_circle(p.x);
+                let (sin, cos) = turned_by(p.x);
                 let turn = |v: Vec2| Vec3::new(sin * v.x, v.y, cos * v.x);
                 let normal = ends[0].lerp(ends[1], p.y);
                 (turn(line[i].lerp(line[i + 1], p.y)), turn(normal))
@@ -428,9 +428,10 @@ impl Mesh {
     }
 }
 
-/// The sine and the cosine of a part of a whole turn, whose end is exactly where it began.
-fn on_circle(part: f32) -> (f32, f32) {
-    libm::sincosf(part % 1.0 * std::f32::consts::TAU)
+/// The sine and cosine of a part of a whole turn, which ends exactly where it began.
+fn turned_by(part: f32) -> (f32, f32) {
+    let part = if part == 1.0 { 0.0 } else { part };
+    libm::sincosf(part * std::f32::consts::TAU)
 }
 
 #[cfg(test)]
@@ -459,11 +460,12 @@ mod tests {
         for (mesh, closed) in [
             (Mesh::block(Vec3::ONE, 1.0), true),
             (Mesh::block(Vec3::ONE, 1.0).inside_out(), true),
+            (Mesh::ball(0.3, 24), true),
+            (Mesh::cylinder(0.2, 1.0, 17), true),
             (Mesh::floor(Vec2::ONE, 1.0), false),
             (Mesh::wall(Vec2::ONE, 1.0), false),
             (Mesh::ball(0.3, 7), true),
             (Mesh::ball(1.7, 96), true),
-            (Mesh::cylinder(0.4, 2.0, 24), true),
         ] {
             assert_eq!(mesh.is_closed(), closed);
         }

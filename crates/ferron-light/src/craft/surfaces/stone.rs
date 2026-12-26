@@ -339,8 +339,8 @@ pub fn marble(seed: u32, kind: Marble, side: u32) -> Surface {
             }
             Marble::Black => {
                 let base = srgb(24, 23, 24) * (1.0 + 0.3 * mist);
-                base.lerp(srgb(206, 196, 178), (0.85 * small + 0.5 * hair).min(0.9))
-                    .lerp(srgb(150, 116, 72), 0.8 * large)
+                base.lerp(srgb(206, 202, 194), (0.85 * small + 0.5 * hair).min(0.9))
+                    .lerp(srgb(150, 143, 130), 0.40 * large)
             }
             Marble::Green => {
                 let base = srgb(34, 62, 46).lerp(srgb(18, 36, 30), smooth(-0.4, 0.5, mist));
@@ -383,6 +383,8 @@ pub fn marble(seed: u32, kind: Marble, side: u32) -> Surface {
 pub enum Stone {
     /// Pale limestone, of which most cathedrals are. Reflects 45%.
     Lime,
+    /// A finer and paler limestone, for what is seen from close by. Reflects 54%.
+    Cream,
     /// Sandstone. Reflects 38%.
     Sand,
     /// Grey granite. Reflects 22%.
@@ -395,6 +397,7 @@ impl Stone {
     fn look(self) -> (Vec3, Vec3, f32, f32) {
         match self {
             Self::Lime => (srgb(204, 192, 168), srgb(168, 154, 128), 0.45, 0.85),
+            Self::Cream => (srgb(218, 211, 196), srgb(203, 193, 173), 0.54, 0.8),
             Self::Sand => (srgb(194, 178, 150), srgb(172, 153, 124), 0.38, 0.9),
             Self::Granite => (srgb(140, 138, 134), srgb(92, 90, 90), 0.22, 0.6),
             Self::Slate => (srgb(76, 80, 86), srgb(52, 54, 58), 0.09, 0.55),
@@ -435,7 +438,8 @@ impl Stone {
                     0.0024 * split + 0.0001 * grit,
                 )
             }
-            Self::Lime | Self::Sand => {
+            Self::Lime | Self::Cream | Self::Sand => {
+                let fine = if self == Self::Cream { 0.45 } else { 1.0 };
                 let n = count(0.03);
                 let pit = cells(p * n as f32, IVec2::splat(n), 0.0, seed ^ 84);
                 let hole = if pit.id.is_multiple_of(9) {
@@ -449,11 +453,11 @@ impl Stone {
                     IVec2::new(wide, wide * 14),
                     seed ^ 85,
                 );
-                let tone = 1.0 + 0.12 * cloud + 0.06 * grit + 0.05 * bed - 0.3 * hole;
+                let tone = 1.0 + (0.12 * cloud + 0.06 * grit + 0.05 * bed - 0.3 * hole) * fine;
                 Dot::new(
                     light.lerp(dark, smooth(-0.2, 0.9, cloud + 0.4 * bed)) * tone,
                     rough,
-                    0.0016 * cloud + 0.00022 * grit - 0.0014 * hole,
+                    0.0016 * cloud * fine + 0.00022 * grit - 0.0014 * hole * fine,
                 )
             }
         }

@@ -1416,9 +1416,9 @@ A game hands over its world, and gets back the light that comes into an eye, in 
 
 1. **Plan.** Every lamp has 64 bins of directions, and the Sun has 16,384 bins of places: four grids around the eye with squares of 1/8, 1, 8 and 64 m. Each bin gets as many photons as the root of the mean square of what its photons were worth. That is the best share, and it is importance as in Jensen's work [198], but from the eye to the lamps.
 2. **See.** One ray for each pixel finds what the eye sees, through glass and mirrors if there are any.
-3. **Gather.** There, a shadow ray goes to one of six places on lamps, chosen by how much light it would bring [197], and one to the Sun. The places come from tables that take the same time for one lamp or thousands [199]. Another ray goes on to where the rest of the light comes from. Where it ends, or in the pixel itself, it asks a **cell** how much light falls there.
+3. **Gather.** There, a shadow ray goes to one of six places on lamps, chosen by how much light it would bring [197], and one to the Sun. The places come from tables that take the same time for one lamp or thousands [199]. Another ray goes on to where the rest of the light comes from. If it meets something shiny or very near on its way, one more ray looks for a lamp or the Sun from there, also chosen by the light it would bring. Where it ends, it asks a **cell** how much light falls there.
 4. **Photons.** 131,072 start in each picture, and each goes on until it is gone or leaves the world. Wherever one lands in a cell that somebody asked for, it leaves its lumens.
-5. **Settle.** Cells take in what landed in this picture, measure how much surface they hold at places that fill them evenly [204], and look for light from the sky with one more ray.
+5. **Settle.** Cells take in what landed in this picture, and look for light from the sky with one more ray. To know how much surface it holds, a cell tries 8 to 16 places when it is new, and then more in each picture, up to 128 that fill it evenly [204].
 6. **Shade.** Each pixel adds up what its rays and cells found.
 7. **Learn.** Guides take in where light came from.
 
@@ -1432,11 +1432,11 @@ After that, a denoiser turns one noisy picture of 960x540 into a clear one of 19
 
 **Changes.** What cells remember must not stay behind when a lamp goes out. So each photon of a lamp that changed carries what it brings now and what it would have brought before. The part by which that differs has little noise, and corrects the memory at once (after Schied and others, who do this for pictures [201]). Lamps that flicker all the time have a short memory of their own, and so has all light that came off or through something that moves. When that thing stops, its light goes over into the long memory at once. Where a door opens or a shadow falls, a cell notices that its last six pictures differ from the rest by more than the noise explains, and forgets.
 
-**Rays** go through [`ferron-gpu`](#sharing-a-gpu-device), in one of two ways with the same results: by the hardware for ray tracing, or by a tree of our own [211] that works on every card. Leaves and fences are pictures with holes, and both ways see through them.
+**Rays** go through [`ferron-gpu`](#sharing-a-gpu-device), in one of two ways with the same results: by the hardware for ray tracing, or by a tree of our own [211] that works on every card. Leaves and fences are pictures with holes, and both ways see through them. The hardware knows where a triangle is to about a ten-millionth of its size, and a ray that starts on a very large one can meet it again. On an RTX 4080, that took 7% of the light from a floor of 2 km. So each ray starts as far off its triangle as numbers of 32 bits can be wrong there, after van Antwerpen [219], but with a simpler bound that we measured: with three quarters of it, none of 34 million rays met its own triangle. `make card-test` checks this on a card, because lavapipe is more exact.
 
 **Every run is the same.** Threads on a graphics card do things in any order, so light is added up in whole numbers, cells know their place by their key and not by when they came, and all random numbers follow from the pixel, the photon and the picture. A test checks that two runs give the same bytes.
 
-**The eye** (`Sight`) makes a picture for a screen from light that spans a factor of a billion. It gets used to how bright it is, by the luminance of what light falls on. It gets used to the colour of the light by as much as people do [215], so that a room with warm lamps stays a little warm. Light spreads in it by the equation of the CIE for an eye of 30 years [212], so lamps at night have the glow that they have for us. Below a few cd/m², colours fade and turn blue as rods take over [213, 214]. AgX [218] brings the rest to what a screen can show.
+**The eye** (`Sight`) makes a picture for a screen from light that spans a factor of a billion. It gets used to how bright it is, by the luminance of what light falls on. It gets used to the colour of the light by as much as people do [215], so that a room with warm lamps stays a little warm. Light spreads in it by the equation of the CIE for an eye of 30 years [212], so lamps at night have the glow that they have for us. Denoisers hold no more than 65,504 cd/m², and the wires in bulbs and the Sun are up to 20,000 times brighter. What is cut off there glows, too, because the glare also reads the light from before the denoiser. Below a few cd/m², colours fade and turn blue as rods take over [213, 214], but not those of a lamp that is bright by itself. AgX [218] brings the rest to what a screen can show.
 
 **The exact tracer** (`Reference`) lives in the same crate, with the same world, materials and lamps, and none of the shortcuts: it follows paths from the eye and takes light wherever they find it. Everything above is measured against it, in a room at a time, as a part of `make test` and in the [benchmark](benchmarks.md#lighting-for-games).
 
@@ -1467,7 +1467,6 @@ What it can't do or gets wrong:
 * Light isn't polarised, and doesn't interfere. `ferron-photons` [has scenes for that](#light-as-a-wave-ferron-photons).
 * Colours that glass bends less than about half a degree apart go on together. So the edge of a lens has no coloured seam.
 * A guide knows 32 lamps. Where more of them light a place, it learns the ones that send most.
-* Denoisers take light up to 65,504 cd/m², so the Sun itself and its glints are cut off there before they glare.
 * Shapes and pictures can't be taken out of a world again, only things.
 
 ### The sky (`ferron-light`)
@@ -1505,7 +1504,7 @@ Newer work agrees with parts of it: haze by the formulas of Mie, computed in adv
 
 What a ray sees is a mean over its own width, so nothing flickers when the camera moves:
 
-* **Clouds** have nine sizes of lumps, from noise with slopes that turn as the clouds get older [460, 461]. Lumps that are smaller than the ray are left out. In their place, the ray gets the part of the bell curve that would be over the edge, and how deep the clouds are there. So a cover of 40% stays 40% at every distance.
+* **Clouds** have nine sizes of lumps, from noise with slopes that turn as the clouds get older [451, 461]. Lumps that are smaller than the ray are left out. In their place, the ray gets the part of the bell curve that would be over the edge, and how deep the clouds are there. So a cover of 40% stays 40% at every distance.
 * **The Sun** is darker and redder towards its rim, by a formula that was fitted to measurements of the real one [462]. The air makes it flat, cuts it off at the horizon, and reddens its lower side. Its mean stays the light of the lamp.
 * **The Moon** shows its phase and its dark plains, with the north where it is at that time. It is lit by the law of Lommel and Seeliger [463], and its dark part by the light of the Earth. The plains are 16 circles with the places and sizes of the real ones [464], so it looks right without a glass, and has no craters.
 * **Stars** are the 1,630 brightest [465] as points with the colours of their heat [466], and spread over little more than a pixel. All others stay in the glow, so together they are as bright as before. `Air::with_stars` takes another list, such as one from `ferron-space`.
@@ -1652,6 +1651,56 @@ We compared the pixels with those that Basis Universal itself reads [484], for 3
 **What is left out**, with a note: variants, and points and lines. Files packed with Draco, or with WebP or AVIF pictures, give an error if they can't do without.
 
 `examples/look` writes pictures of a file, the exact way and live. We compared them with those of Khronos' own viewer for the test models that `make light-assets` downloads. For the 38 models that we put side by side, shapes, pictures, motions and materials agree but for what is in the table and the list above. Where the light differs, it is because it is followed here: things shade and tint each other, and glass bends and takes light on each side.
+
+### Places made in code (`ferron-light`)
+
+The feature `craft` makes whole places from a seed, with nothing to download: a `house` by day, at sunset and at night, a `street` at night after the rain, and a `hall`, the church of an abbey, by day, in the evening and by candlelight. Each gives back a `Place`: the `World`, where the eye begins, where a person of 1.7 m can walk, and by name everything that one can switch, open, turn or take. A game can also use only the surfaces, the shapes, the lamps or the plants, and build its own place from them.
+
+**Why from code.** Light that is followed shows every mistake of a world: walls without thickness leak, holes in glass break it, and a lamp of "10" is neither dim nor bright. Here everything has its size in metres, its light in lumens and kelvins, and a share of light that it reflects, and tests can check all of it.
+
+**Surfaces.** There are 67, such as parquet, plaster, brick, marble, leather, rust, wet asphalt, bark, book spines and leaded windows. Each comes from one function that says how high, how rough and which colour a point is. So a joint between two bricks is deeper, rougher and paler at the same place. Bumps are the slopes of these heights in metres. The patterns are waves of random slopes [451], cells around random points [452] and random numbers [453], which all begin again after a whole number of steps, so that a surface goes on without a seam. A picture knows how large it is in metres, and shapes lay it out in metres, too.
+
+At the end, the colour is scaled until the whole surface reflects what it should. Only pictures, print, metals, brocade and windows are what their inks, threads and pieces add up to. That matters more than it seems, because light bounces around in a room: with walls that reflect 80% instead of 70%, the light that has bounced off them is up to 1.7 times as bright. Where we have values of others, these are:
+
+| Surface | Reflects here | Elsewhere |
+| --- | ---: | --- |
+| White plaster | 80% | 70 to 85% [440] |
+| Concrete | 32% | 30 to 50% [440], 18 to 35% on roads [441] |
+| Granite | 22% | 10 to 30% [440] |
+| Red bricks | 17% | 10 to 20% [440] |
+| Dry asphalt | 11% | 5% fresh, about 12% old [441] |
+| Wet asphalt | 5% | what is rough gets about half as bright when it is wet [442] |
+| Limestone, two kinds | 45% and 54% | 45 to 58% of all sunlight, from a quarry in Indiana [443] |
+| Leaves | 8%, and 6% go through | the same, for trees that lose their leaves [444] |
+
+**Shapes.** What is solid is closed, with edges that are rounded by millimetres, since these catch the light. Legs, glasses and balusters are turned, mouldings and railings follow a path, and walls get openings with their reveals. What flows, such as cars, statues and an eagle, is a function of the distance to its surface. One corner in each cell that this surface goes through gives the triangles [454]. Everything that is there more than once, from a chair to a twig, is stored once: the house shows 45 million triangles, and has 2.1 million in memory.
+
+**Lamps** are what they are in life: a filament in clear glass, a tube behind a shade, a flame. A candle gives 12 lm at 1,850 K. A measured flame that was a bit smaller than usual had 0.7 cd [445], which is 9 lm if it shines evenly, and a tea light 1,879 K [446]. Neon has 100 to 800 lm in each metre, and makers name 73 to 798 [447]. The prism in the study is of the glass SF10 [448].
+
+**The places:**
+
+| | House | Street | Church |
+| --- | --- | --- | --- |
+| What is there | living room, kitchen, hall with stairs, study, bathroom, a terrace with a pool, a garden, and hills all around | a cinema, a hotel, a bar, six shops, cars, a bus stop, an alley and a railway bridge | a nave 36 m long and 19 m high with ribs and vaults, aisles, choir, organ, and windows of coloured glass |
+| Its light | the Sun 36° or 7° high under the [real sky](#the-sky-ferron-light), or the Moon and lamps | neon, shop windows and street lamps on wet asphalt | the Sun through the windows from the south or from the west, or candles and the Moon |
+| To change by name | 107 parts: lamps, doors, windows, shutters and their slats, curtains, things to take | 134 parts | 51 parts |
+
+The pool has waves of many lengths, each with the speed that its length has in deep water [449]. A smaller `room` with one of everything is ready in milliseconds, for tests.
+
+**What tests check.**
+
+* The same seed makes the same place to the last bit, and another seed another one.
+* Every shape is closed and faces outwards, or is a thin sheet on purpose. No two faces that look the same way are closer than 0.04 mm, because one would flicker through the other.
+* Every surface reflects what it should within 6%. The step over its edges is at most 1.2 times as large as the largest step inside.
+* A picture of a leaded window lets through as much light in all as the glass between the bars of stone does, within 3%. A ray of the live light that is wider than a window sees the average of the picture. Glass that nobody sees was up to 29% brighter at first, and made the light in the church up to 17% too strong instead of 9%.
+* A walker of 1.7 m starts where the eye begins, with all doors open, and has to get into each room of the house, into the bar and the hotel, and to the choir and both aisles of the church. This found that nobody could enter the rooms upstairs in the house, which no picture had shown.
+* Every part moves, and goes back to exactly where it was.
+
+`make light-places` writes pictures of a place, and `make light-places-compare` says how close the light of a game comes to the exact one there. The results are in the [benchmarks](benchmarks.md#places-made-in-code).
+
+**What is a guess.** We found no measured value for how much light woods, marbles, fields, bark and petals reflect, and for how bright light boxes, televisions and traffic lights are, so these are what looks right next to the things above. Coloured windows let through 5% of the light where they are blue or red, and 70% where they are white. Such windows were measured [450], but we couldn't read the values.
+
+**What it can't do.** Making a place takes 5 to 10 seconds with 32 threads, and 4 to 6 more until it is on the card, so a game does it while it shows something else. Copies are as fine in the distance as nearby. Nobody lives there: the only people are of stone. Things that can be taken know their mass and size, but moving them is up to the program.
 
 ### Coupling (`ferron-coupling`)
 
@@ -2031,6 +2080,7 @@ Stages 1 to 10 and 14 are done, light in slow motion from stage 11, and black ho
 216. Binder, Fricke and Keller 2019, [Massively parallel path space filtering](https://arxiv.org/abs/1902.05942).
 217. Boissé, Meunier, de Dinechin et al. 2022, [GI-1.0: a fast and scalable two-level radiance caching scheme for real-time global illumination](https://arxiv.org/abs/2310.19855), AMD Technical Report 22-10-9831.
 218. Sobotka 2022, AgX, a display rendering transform.
+219. Van Antwerpen 2023, [Solving self-intersection artifacts in DirectX Raytracing](https://developer.nvidia.com/blog/solving-self-intersection-artifacts-in-directx-raytracing/), NVIDIA.
 220. Zhang and Chen 2026, [KPolaris: GPU-accelerated polarized radiative transfer in general relativity](https://arxiv.org/abs/2609.26298).
 221. Prather et al. 2023, [Comparison of polarized radiative transfer codes used by the EHT Collaboration](https://arxiv.org/abs/2303.12004), ApJ 950, 35.
 222. Gold et al. 2020, Verification of radiative transfer schemes for the EHT, ApJ 897, 148.
@@ -2190,7 +2240,21 @@ Stages 1 to 10 and 14 are done, light in slow motion from stage 11, and black ho
 423. Cranberg, Frye, Nereson and Rosen 1956, [Fission neutron spectrum of U-235](https://doi.org/10.1103/PhysRev.103.662), Physical Review 103(3), 662.
 424. DeJuren and Rosenwasser 1953, [Diffusion length of thermal neutrons in water](https://doi.org/10.6028/jres.051.027), Journal of Research of the National Bureau of Standards 51(4), 203.
 425. Lombard and Blanchard 1960, [Fission-to-indium age in water](https://doi.org/10.13182/nse60-a25743), Nuclear Science and Engineering 7(5), 448. We only read its summary.
-460. Perlin 2002, [Improving noise](https://doi.org/10.1145/566654.566636), ACM Transactions on Graphics 21(3), 681.
+440. Ganslandt and Hofmann 1992, Handbook of Lighting Design, ERCO and Vieweg. Its table of what materials reflect.
+441. Pomerantz et al. 2003, [Examples of cooler reflective streets for urban heat-island mitigation: Portland cement concrete and chip seals](https://eta-publications.lbl.gov/sites/default/files/lbnl-49283.pdf), Lawrence Berkeley National Laboratory, LBNL-49283.
+442. Lekner and Dorf 1988, [Why some things are darker when wet](https://www.wgtn.ac.nz/scps/staff/pdf/darkerwhenwet.pdf), Applied Optics 27(7), 1278.
+443. Indiana Limestone Company, solar reflectance of its stones, as in [Stone World, February 2017](https://www.stoneworld.com/articles/89318-fact-sheet-shows-sri-advantages-of-indiana-limestone).
+444. Majasalmi and Bright 2019, [Evaluation of leaf-level optical properties employed in land surface models](https://doi.org/10.5194/gmd-12-3923-2019), Geoscientific Model Development 12, 3923.
+445. Masaryk University, [Luminances of a flame of a candle](https://amper.ped.muni.cz/light/luminance/candle/).
+446. FH Münster, [Light sources: candle](https://en.fh-muenster.de/ciw/downloads/personal/juestel/juestel/Light_sources_Information_Leaflet_Candle.pdf), information leaflet.
+447. Sygns, [Neon tube lights](https://sygns.com/blogs/magazine/neon-tube-lights), a maker of signs.
+448. SCHOTT, [optical glass, data sheets](https://uio.no/studier/emner/matnat/fys/FYS2150/v17/kursmateriell/datablader-og-brukermanualer/schott-optical-glass-collection-datasheets-english-17012017.pdf), 2017. SF10 has an index of 1.72825 and an Abbe number of 28.41.
+449. Lamb 1932, Hydrodynamics, chapter 9.
+450. Simmons and Mysak 2010, [Transmissive properties of Medieval and Renaissance stained glass in European churches](https://doi.org/10.3763/asre.2009.0073), Architectural Science Review 53, 251.
+451. Perlin 2002, [Improving noise](https://doi.org/10.1145/566654.566636), ACM Transactions on Graphics 21(3), 681.
+452. Worley 1996, [A cellular texture basis function](https://doi.org/10.1145/237170.237267), SIGGRAPH 1996, 291.
+453. Jarzynski and Olano 2020, [Hash functions for GPU rendering](https://www.jcgt.org/published/0009/03/02/paper.pdf), Journal of Computer Graphics Techniques 9(3).
+454. Gibson 1998, [Constrained elastic surface nets](https://doi.org/10.1007/BFb0056277), MICCAI 1998, 888.
 461. Perlin and Neyret 2001, Flow noise, SIGGRAPH Technical Sketches and Applications, 187.
 462. Hestroffer and Magnan 1998, Wavelength dependency of the solar limb darkening, Astronomy & Astrophysics 333, 338.
 463. Tatum and Fairbairn, [Planetary photometry](https://phys.libretexts.org/Bookshelves/Astronomy__Cosmology/Planetary_Photometry_(Tatum_and_Fairbairn)), chapter 1.

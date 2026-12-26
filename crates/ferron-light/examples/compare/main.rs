@@ -100,8 +100,8 @@ fn effort() -> Effort {
         coarse: number("COARSE", usual.coarse),
         fine: number("FINE", usual.fine),
         remember: number("REMEMBER", usual.remember as f32) as u32,
+        cells: number("CELLS", 2_097_152.0) as u32,
         learned: number("LEARNED", usual.learned),
-        ..usual
     }
 }
 
@@ -136,10 +136,12 @@ fn main() -> Result<(), Failed> {
     let gpu = GpuContext::new_headless_with_rays().or_else(|_| GpuContext::new_headless(false))?;
     let way = Way::best(&gpu);
     println!("{} with {way:?}", gpu.adapter_info.name);
-    for name in rooms::NAMES {
-        if !names.is_empty() && !names.iter().any(|n| n == name) {
-            continue;
-        }
+    let names = if names.is_empty() {
+        rooms::NAMES.map(str::to_owned).to_vec()
+    } else {
+        names
+    };
+    for name in &names {
         let mut room = rooms::room(name).ok_or("there is no such room")?;
         let stage = Stage::new(&gpu, &mut room.world, way)?;
         let kept = folder.join(format!("{name}-{passes}.f32"));

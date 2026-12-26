@@ -238,6 +238,7 @@ struct Known {
     middle: Vec3,
     radius: f32,
     is_sheet: bool,
+    is_deep: bool,
     bends: bool,
 }
 
@@ -270,6 +271,8 @@ pub(crate) struct Crowd {
     pub ball: (Vec3, f32),
     /// Whether there are sheets that light can go through on its way to a lamp.
     pub sheets: bool,
+    /// Whether anything takes light from what goes through it, like water.
+    pub depths: bool,
     /// Whether anything is clear or a smooth mirror.
     pub bends: bool,
 }
@@ -335,6 +338,7 @@ impl Crowd {
                 middle,
                 radius,
                 is_sheet: kinds == SHEET,
+                is_deep: kinds == CLEAR && matter.deep != Bands::NONE,
                 bends: bends(matter),
             });
             news.placed.push((
@@ -356,11 +360,12 @@ impl Crowd {
     fn look_at_all(&mut self) {
         let mut low = Vec3::INFINITY;
         let mut high = Vec3::NEG_INFINITY;
-        (self.sheets, self.bends) = (false, false);
+        (self.sheets, self.depths, self.bends) = (false, false, false);
         for known in self.known.iter().flatten() {
             low = low.min(known.middle - known.radius);
             high = high.max(known.middle + known.radius);
             self.sheets |= known.is_sheet;
+            self.depths |= known.is_deep;
             self.bends |= known.bends;
         }
         self.ball = if low.x > high.x {

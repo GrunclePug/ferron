@@ -11,6 +11,7 @@ struct Seen {
     left: Light,
     along: vec3<f32>,
     cone: f32,
+    inside: vec2<u32>,      // clear matter around the ray
     far: f32,               // along the whole way
     bent: bool,             // whether there was glass or a mirror
 }
@@ -47,6 +48,7 @@ fn look_along(towards: vec3<f32>, dice: ptr<function, vec4<u32>>, by_chance: boo
     var sun_found = false;
     var start = live.eye;
     var along = towards;
+    seen.inside = clear_around(start);
     var hue = NONE;
     for (var i = 0u; i < 12u; i++) {
         let spot = find(start, along, seen.cone, abs(spread));
@@ -62,9 +64,7 @@ fn look_along(towards: vec3<f32>, dice: ptr<function, vec4<u32>>, by_chance: boo
         seen.far += spot.distance;
         width += spread * spot.distance;
         seen.cone = abs(width);
-        if !spot.front && matters[spot.matter].thin == 0u && matters[spot.matter].clear > 0.0 {
-            seen.left *= deep(spot.matter, spot.distance);
-        }
+        seen.left *= left_of(spot, seen.inside);
         seen.light += seen.left * spot.glow;
         let glass = spot.clear * (1.0 - spot.metal);
         let slope = max(-dot(spot.normal, along), 0.1);
@@ -90,6 +90,7 @@ fn look_along(towards: vec3<f32>, dice: ptr<function, vec4<u32>>, by_chance: boo
                 spread = spread / bend - turn * (1.0 - 1.0 / bend);
             }
             along = way.along;
+            seen.inside = inside_after(spot, along, seen.inside);
         } else {
             let look = look_of(spot, -along);
             // A mirror shows something else, unless there is a base under it.
@@ -106,7 +107,7 @@ fn look_along(towards: vec3<f32>, dice: ptr<function, vec4<u32>>, by_chance: boo
             break;
         }
         let outwards = spot.flat * select(-1.0, 1.0, dot(along, spot.flat) > 0.0);
-        start = off(spot.at, outwards);
+        start = off(spot.at, outwards, spot.skin);
         if by_chance && world.sun_radius > 0.0 && (dot(along, spot.flat) > 0.0) == spot.front
             && matters[spot.matter].thin == 0u {
             // The circle with the same area as the square of the pixel.
@@ -114,7 +115,7 @@ fn look_along(towards: vec3<f32>, dice: ptr<function, vec4<u32>>, by_chance: boo
             if dot(along, world.sun_towards) > cos(radius) {
                 let share = 2.0 * PI * (1.0 - cos(radius));
                 seen.light += seen.left * world.sun / share * sun_passes(spot.at)
-                    * lets_through(spot.at, outwards, from_sun(spot.at, roll(dice).xy));
+                    * lets_through(spot.at, outwards, spot.skin, seen.inside, from_sun(spot.at, roll(dice).xy));
             }
             sun_found = true;
         }
@@ -161,6 +162,7 @@ fn see(@builtin(global_invocation_id) id: vec3<u32>) {
         pixel.along = seen.along;
         pixel.cone = seen.cone;
         pixel.left = seen.left;
+        pixel.inside = seen.inside.x;
     }
     pixels[id.y * live.width + id.x] = pixel;
 

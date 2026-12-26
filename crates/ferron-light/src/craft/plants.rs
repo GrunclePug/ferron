@@ -184,14 +184,14 @@ pub fn tree(growth: &Growth, seed: u32) -> (Mesh, Mesh) {
             wood.push(tube(
                 &bough,
                 |t| (base * 0.34 * (1.0 - 0.8 * t)).max(0.0025),
-                5,
+                if high < 2.5 { 3 } else { 5 },
             ));
-            for _ in 0..8 + dice.below(4) {
+            for _ in 0..if high < 2.5 { 4 } else { 6 } + dice.below(4) {
                 let j = dice.below(bough.len() - 1);
                 let s = bough[j].lerp(bough[j + 1], dice.unit());
                 let out = (way + jitter(&mut dice, 1.0) + Vec3::Y * 0.15).normalize_or(way);
                 let e = s + out * far * dice.within(0.3, 0.7);
-                wood.push(tube(&[s, e], |t| 0.0035 * (1.0 - 0.6 * t), 4));
+                wood.push(tube(&[s, e], |t| 0.0035 * (1.0 - 0.6 * t), 3));
                 twigs.push((s, e));
             }
         }
@@ -220,7 +220,8 @@ pub fn tree(growth: &Growth, seed: u32) -> (Mesh, Mesh) {
             .grow(&mut leaves);
         }
     }
-    (Mesh::joined(wood), leaves)
+    // The ridges of the bark go along the limbs.
+    (Mesh::joined(wood).across_grain(), leaves)
 }
 
 fn jitter(dice: &mut Dice, most: f32) -> Vec3 {

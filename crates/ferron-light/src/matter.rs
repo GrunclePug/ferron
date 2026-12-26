@@ -48,7 +48,7 @@ pub struct Matter {
     /// Light goes straight on through clear sheets.
     pub thin: bool,
     /// Part of the light that comes out matte on the other side of a thin sheet, such as paper, cloth
-    /// or a leaf.
+    /// or a leaf. Together with the colour it can't be more than all light: then both count less.
     pub through: Bands,
     /// The light it gives off on its front: the luminance in cd/m². See [`Matter::lamp`].
     pub glow: Bands,
@@ -464,15 +464,19 @@ impl MatterRow {
         } else {
             0.0
         };
+        let through = if matter.thin {
+            matter.through
+        } else {
+            Bands::NONE
+        };
+        // If a surface made light, it would get brighter forever.
+        let fits: [f32; 4] =
+            std::array::from_fn(|i| 1.0 / (matter.colour.0[i] + through.0[i]).max(1.0));
         Self {
-            colour: matter.colour,
+            colour: matter.colour * Bands(fits),
             edge: matter.edge,
             deep: matter.deep,
-            through: if matter.thin {
-                matter.through
-            } else {
-                Bands::NONE
-            },
+            through: through * Bands(fits),
             glow: matter.glow,
             fuzz: Bands(matter.fuzz.0.map(part)),
             under: Bands(matter.under.0.map(|v| v.max(0.0))),

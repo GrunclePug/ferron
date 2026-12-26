@@ -9,7 +9,7 @@ struct World {
     sun: vec4<f32>,
     sun_towards: vec3<f32>,
     sun_radius: f32,
-    pad: u32,
+    depths: u32,        // whether anything takes light from what goes through it, like water
     sky_side: u32,      // pixels on each side of the sky
     sheets: u32,        // whether there are sheets that light can go through on its way to a lamp
     shiners: u32,       // things that shine
@@ -169,6 +169,7 @@ struct Spot {
     thing: u32,
     part: u32,
     across: vec2<f32>,
+    skin: f32,          // from `skin_of`
 }
 
 // The three corners of a triangle.
@@ -221,10 +222,13 @@ fn look_at(met: Met, along: vec3<f32>, cone: f32) -> Spot {
     spot.at = placed(thing, share.x * a.at + share.y * b.at + share.z * c.at);
     // Normals are turned by the matrix of the cofactors. A mirror image keeps its front.
     let mirrored = select(1.0, -1.0, dot(thing.x.xyz, cross(thing.y.xyz, thing.z.xyz)) < 0.0);
-    let across_triangle = cross(turned(thing, b.at - a.at), turned(thing, c.at - a.at));
+    let side = turned(thing, b.at - a.at);
+    let other = turned(thing, c.at - a.at);
+    let across_triangle = cross(side, other);
     let double_area = length(across_triangle);
     spot.flat = across_triangle * (mirrored / max(double_area, 1e-30));
     spot.front = dot(spot.flat, along) < 0.0;
+    spot.skin = skin_of(spot.at, spot.flat, placed(thing, a.at), side, other, vec3(thing.x.w, thing.y.w, thing.z.w));
     let inner = share.x * unpack_direction(a.normal) + share.y * unpack_direction(b.normal)
         + share.z * unpack_direction(c.normal);
     let cofactors = mat3x3(
@@ -299,9 +303,10 @@ fn look_at(met: Met, along: vec3<f32>, cone: f32) -> Spot {
             let local = pair_at(matter.bumps, place, wide) * 2.0 - 1.0;
             // Green goes up.
             spot.normal = normalize(x * local.x - y * local.y + n * sqrt(max(1.0 - dot(local, local), 1e-4)));
-            // What is too small to see makes the surface rougher.
+            // What is too small to see makes the surface rougher. Clear sheets don't get frosted: both of their
+            // sides have the same bumps, so light goes straight on.
             let far = clamp(wide + 8.0 + f32(matter.bumps >> 16u & 15u), 0.0, 1.0);
-            if far > 0.0 {
+            if far > 0.0 && !(matter.thin == 1u && matter.clear > 0.0) {
                 let more = square(far * single_at(matter.spreads, place, wide));
                 spot.rough = sqrt(sqrt(min(square(square(spot.rough)) + more, 1.0)));
             }

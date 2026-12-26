@@ -25,7 +25,7 @@ struct WorldRow {
     sun: Bands,
     sun_towards: Vec3,
     sun_radius: f32,
-    pad: u32,
+    depths: u32,
     sky_side: u32,
     sheets: u32,
     shiners: u32,
@@ -307,6 +307,7 @@ impl Stage {
             shiners: self.crowd.shiners.len() as u32,
             sky_side: world.sky.side,
             sheets: self.crowd.sheets.into(),
+            depths: self.crowd.depths.into(),
             ..self.row
         };
         if row != self.row {

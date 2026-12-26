@@ -1,5 +1,7 @@
 //! Places to try light in.
 
+#[cfg(feature = "craft")]
+use ferron_light::craft::places::{Hour, house};
 use ferron_light::glam::{Affine3A, Quat, Vec2, Vec3};
 use ferron_light::{
     Bands, Eye, Film, Matter, Mesh, Metal, Sky, Soft, Sun, ThingId, World, daylight,
@@ -12,8 +14,9 @@ pub struct Room {
     pub white: f32,
 }
 
-pub const NAMES: [&str; 8] = [
-    "evening", "morning", "glass", "hall", "corner", "surfaces", "soft", "small",
+pub const NAMES: [&str; 12] = [
+    "evening", "morning", "glass", "pool", "hall", "corner", "surfaces", "soft", "small", "living",
+    "kitchen", "terrace",
 ];
 
 pub fn room(name: &str) -> Option<Room> {
@@ -21,6 +24,7 @@ pub fn room(name: &str) -> Option<Room> {
         "evening" => living(false),
         "morning" => living(true),
         "glass" => glass(),
+        "pool" => pool(),
         "hall" => hall(),
         "corner" => corner(),
         "surfaces" => surfaces(),
@@ -33,7 +37,38 @@ pub fn room(name: &str) -> Option<Room> {
                 white: 200.0,
             }
         }
+        #[cfg(feature = "craft")]
+        _ => part_of_house(name)?,
+        #[cfg(not(feature = "craft"))]
         _ => return None,
+    })
+}
+
+/// The house of the studio, with millions of leaves around it: `living`, `kitchen`, `terrace`, or any other
+/// view of it, such as `night:pool`.
+#[cfg(feature = "craft")]
+fn part_of_house(name: &str) -> Option<Room> {
+    let (hour, view) = match name {
+        "living" => (Hour::Day, name),
+        "kitchen" => (Hour::Night, name),
+        "terrace" => (Hour::Evening, name),
+        _ => {
+            let (hour, view) = name.split_once(':')?;
+            let hour = match hour {
+                "day" => Hour::Day,
+                "evening" => Hour::Evening,
+                "night" => Hour::Night,
+                _ => return None,
+            };
+            (hour, view)
+        }
+    };
+    let place = house(hour, 1).ok()?;
+    let (_, eye) = place.views.iter().find(|(name, _)| *name == view)?;
+    Some(Room {
+        eye: *eye,
+        white: place.white,
+        world: place.world,
     })
 }
 
@@ -235,6 +270,37 @@ fn glass() -> Room {
         eye: Eye {
             fov: 0.75,
             ..Eye::towards(Vec3::new(0.2, 1.4, 2.6), Vec3::new(0.05, 0.2, 0.0))
+        },
+        white: 60.0,
+    }
+}
+
+/// A room whose only lamp is in the water of a pool.
+fn pool() -> Room {
+    let mut world = World::new();
+    let walls = Mesh::block(Vec3::new(6.0, 4.5, 6.0), 1.0).inside_out();
+    put(&mut world, walls, paint(196, 190, 180), at(0.0, 0.75, 0.0));
+    // Its sides are in the walls.
+    block(
+        &mut world,
+        [6.2, 1.6, 6.2],
+        [0.0, -0.8, 0.0],
+        Matter::water(),
+    );
+    block(
+        &mut world,
+        [1.2, 1.9, 1.2],
+        [1.2, -0.55, -1.0],
+        paint(60, 110, 150),
+    );
+    let lamp = Mesh::ball(0.3, 64);
+    let shine = Matter::lamp(Bands::of_heat(4000.0), 3000.0, lamp.area());
+    put(&mut world, lamp, shine, at(-1.2, -0.8, -0.8));
+    Room {
+        world,
+        eye: Eye {
+            fov: 1.2,
+            ..Eye::towards(Vec3::new(1.9, 1.7, 2.6), Vec3::new(-0.4, -0.3, -1.0))
         },
         white: 60.0,
     }
