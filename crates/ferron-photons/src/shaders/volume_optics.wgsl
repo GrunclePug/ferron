@@ -261,6 +261,9 @@ fn cross_optic(walk: ptr<function, Walk>, hit: Hit, eye: bool) -> bool {
     let along = (*walk).along;
     let matter = scene.things[hit.thing].matter;
     optic_place = (*walk).place;
+    if CRYSTALS && is_crystal(hit.thing) {
+        return cross_crystal(walk, hit, eye);
+    }
     let sum_cosine = clamp(abs(dot(hit.normal, along)), 0.0, 1.0);
     if matter == SHEER {
         let normal = select(hit.normal, -hit.normal, dot(hit.normal, along) > 0.0);
@@ -335,6 +338,17 @@ fn cross_optic(walk: ptr<function, Walk>, hit: Hit, eye: bool) -> bool {
     }
     pass_smooth(walk, hit.thing, normal, sum);
     return true;
+}
+
+// What solids do to light between their faces. Returns the part of the light that is left.
+fn optic_way(solids: u32, start: vec3<f32>, along: vec3<f32>, distance: f32) -> Light {
+    if STRESS {
+        strain_way(solids, start, along, distance);
+    }
+    if CRYSTALS {
+        return crystal_left(solids, along, distance);
+    }
+    return Light(1.0);
 }
 
 // What all smooth surfaces do to the rest of a path, as at the end of `cross_smooth`.

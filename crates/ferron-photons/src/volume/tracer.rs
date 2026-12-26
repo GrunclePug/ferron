@@ -1772,7 +1772,13 @@ impl Prepared {
                         _ => index,
                     }
                 }
-                None => [1.0; 4],
+                None => match thing.source.matter {
+                    Matter::Optic(Optic::Crystal(block)) => {
+                        let index = |length| block.crystal.index(length)[0];
+                        waves.lengths.map(|length| (index(length) as f32).next_up())
+                    }
+                    _ => [1.0; 4],
+                },
             };
         }
         for (row, lamp) in rows.lamps.iter_mut().zip(&self.lamps) {

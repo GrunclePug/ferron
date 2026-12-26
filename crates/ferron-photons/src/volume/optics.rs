@@ -15,7 +15,7 @@ pub mod stress;
 
 use glam::Vec3;
 
-pub use crystal::Crystal;
+pub use crystal::{Block, Crystal};
 pub use film::{Film, FilmMap, Index, Layer};
 pub use soap::{Bubble, Soap};
 pub use stress::{Load, StressMap, Stressed};
@@ -38,6 +38,8 @@ pub enum Optic {
     Coated(Base, Film),
     /// Clear plastic or glass with a load on it.
     Stressed(Stressed),
+    /// A block of a crystal that splits light in two. The thing has to be a solid.
+    Crystal(Block),
 }
 
 /// What is below a film.
@@ -144,6 +146,7 @@ pub(super) struct Needs {
     pub(super) polar: bool,
     pub(super) films: bool,
     pub(super) stress: bool,
+    pub(super) crystals: bool,
 }
 
 impl Needs {
@@ -153,14 +156,15 @@ impl Needs {
             polar: self.polar || other.polar,
             films: self.films || other.films,
             stress: self.stress || other.stress,
+            crystals: self.crystals || other.crystals,
         }
     }
 
     /// The first lines of the shaders. `rows` is where [`rows`] are in the tables.
     pub(super) fn first_lines(self, rows: usize) -> String {
         format!(
-            "const OPTICS = {};\nconst FILMS = {};\nconst STRESS = {};\nconst OPTIC_ROWS: u32 = {rows}u;\n",
-            self.polar, self.films, self.stress
+            "const OPTICS = {};\nconst FILMS = {};\nconst STRESS = {};\nconst CRYSTALS = {};\nconst OPTIC_ROWS: u32 = {rows}u;\n",
+            self.polar, self.films, self.stress, self.crystals
         )
     }
 
@@ -179,7 +183,18 @@ impl Needs {
         } else {
             "fn strain_way(solids: u32, start: vec3<f32>, along: vec3<f32>, distance: f32) {\n}\n"
         };
-        [include_str!("../shaders/volume_optics.wgsl"), films, stress].concat()
+        let crystals = if self.crystals {
+            include_str!("../shaders/volume_crystal.wgsl")
+        } else {
+            include_str!("../shaders/volume_crystal_off.wgsl")
+        };
+        [
+            include_str!("../shaders/volume_optics.wgsl"),
+            films,
+            stress,
+            crystals,
+        ]
+        .concat()
     }
 
     /// What the paths from the lamps need besides.
@@ -251,7 +266,7 @@ impl Optic {
             // A bubble is a solid of air.
             Self::Skin(_) => solid,
             Self::Coated(base, _) => matches!(base, Base::Glass(_)),
-            Self::Stressed(_) => true,
+            Self::Stressed(_) | Self::Crystal(_) => true,
         }
     }
 
@@ -266,6 +281,7 @@ impl Optic {
             }
             Self::Coated(..) => true,
             Self::Stressed(_) => matches!(shape, Shape::Cut(_) | Shape::Turned(_)),
+            Self::Crystal(_) => shape.is_solid(),
         }
     }
 
@@ -289,6 +305,7 @@ impl Optic {
             polar: true,
             films: matches!(self, Self::Skin(_) | Self::Coated(..)),
             stress: matches!(self, Self::Stressed(_)),
+            crystals: matches!(self, Self::Crystal(_)),
         }
     }
 
@@ -296,7 +313,7 @@ impl Optic {
     pub(super) fn matter(&self) -> u32 {
         match self {
             Self::Polariser(_) | Self::Plate(_) | Self::Skin(_) => 6,
-            Self::Coated(Base::Glass(_), _) | Self::Stressed(_) => 3,
+            Self::Coated(Base::Glass(_), _) | Self::Stressed(_) | Self::Crystal(_) => 3,
             Self::Coated(..) => 1,
         }
     }
@@ -338,6 +355,7 @@ impl Optic {
                 rows
             }
             Self::Stressed(stressed) => stressed.rows(shape, lengths, maps).to_vec(),
+            Self::Crystal(block) => block.rows(lengths).to_vec(),
             Self::Polariser(Polariser {
                 along,
                 across,
