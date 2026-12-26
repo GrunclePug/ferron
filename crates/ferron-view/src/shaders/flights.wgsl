@@ -20,6 +20,7 @@ struct Flights {
     dark: f32,              // how bright a sensor is that saw nothing
     first_wave: f32,        // wavelength of the first colour, and the step to the next
     wave_step: f32,
+    grow: f32,              // how much wider a sensor gets that saw the most
 }
 
 struct Track {
@@ -36,7 +37,7 @@ struct Track {
 struct Disc {
     place: vec3<f32>,
     radius: f32,
-    normal: vec3<f32>,
+    normal: vec3<f32>,      // zero to face the camera
     number: u32,
 }
 
@@ -177,19 +178,27 @@ fn disc_corner_at(vertex: u32, i: u32, reach: f32) -> DiscCorner {
         out.clip = NOWHERE;
         return out;
     }
-    let other = select(vec3(0.0, 0.0, 1.0), vec3(1.0, 0.0, 0.0), abs(disc.normal.z) > 0.9);
-    let x = normalize(cross(other, disc.normal));
-    let y = cross(disc.normal, x);
+    let share = log(1.0 + seen) / log(1.0 + flights.most);
+    let radius = disc.radius * (1.0 + select(0.0, flights.grow * share, lit));
     let side = (vec2(f32(vertex & 1u), f32(vertex >> 1u)) * 2.0 - 1.0) * reach;
-    out.clip = flights.projection * flights.view
-        * vec4(disc.place + disc.radius * (side.x * x + side.y * y), 1.0);
+    if dot(disc.normal, disc.normal) == 0.0 {
+        // The size of a unit after the camera's matrix.
+        let unit = length(flights.view[0].xyz);
+        let middle = flights.view * vec4(disc.place, 1.0);
+        out.clip = flights.projection * (middle + vec4(side * radius * unit, 0.0, 0.0));
+    } else {
+        let other = select(vec3(0.0, 0.0, 1.0), vec3(1.0, 0.0, 0.0), abs(disc.normal.z) > 0.9);
+        let x = normalize(cross(other, disc.normal));
+        let y = cross(disc.normal, x);
+        out.clip = flights.projection * flights.view
+            * vec4(disc.place + radius * (side.x * x + side.y * y), 1.0);
+    }
     out.at = side;
     out.lit = select(0.0, 1.0, lit);
     if !lit {
         out.colour = vec3(0.5, 0.62, 0.8) * flights.dark;
         return out;
     }
-    let share = log(1.0 + seen) / log(1.0 + flights.most);
     // A flash when it is hit.
     let flash = 1.0 + 3.0 * exp(-(flights.time - when) / max(3.0 * flights.tail, 1e-30));
     if flights.mode == 0u {

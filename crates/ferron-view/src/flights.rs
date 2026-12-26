@@ -54,7 +54,7 @@ impl Track {
 pub struct Disc {
     pub place: [f32; 3],
     pub radius: f32,
-    /// Where it looks.
+    /// Where it looks, or zero to face the camera.
     pub normal: [f32; 3],
     /// Which one it is in [`Sensors::tallies`].
     pub number: u32,
@@ -81,11 +81,13 @@ struct Uniform {
     dark: f32,
     first_wave: f32,
     wave_step: f32,
+    grow: f32,
+    _pad: [f32; 3],
 }
 
 const _: () = assert!(size_of::<Track>() == 64 && size_of::<Disc>() == 32);
 const _: () = assert!(std::mem::offset_of!(Track, from_colour) == 32);
-const _: () = assert!(size_of::<Uniform>() == 192);
+const _: () = assert!(size_of::<Uniform>() == 208);
 
 /// Recorded ways, in rows of four `f32`. Each way has a head with the number of its corners, its
 /// wavelength \[nm\] and two numbers for others, and then room for `corners` rows with a place and a
@@ -137,6 +139,8 @@ pub struct FlightStyle {
     pub halo: f32,
     /// How bright a sensor is that saw nothing.
     pub dark: f32,
+    /// How much wider a sensor gets that saw the most.
+    pub grow: f32,
 }
 
 /// A part of the picture with a camera of its own.
@@ -350,6 +354,8 @@ impl FlightRenderer {
             dark: style.dark,
             first_wave: WAVES[0] as f32,
             wave_step: WAVES[1] as f32,
+            grow: style.grow,
+            _pad: [0.0; 3],
         };
         let uniform = made(
             "flights",
@@ -426,6 +432,7 @@ mod tests {
             most: 10.0,
             halo: 0.0,
             dark: 0.0,
+            grow: 0.0,
         }
     }
 

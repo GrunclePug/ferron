@@ -10,7 +10,7 @@ use crate::charged::Motion;
 use crate::dice::{Dice, Vec3, length};
 use crate::matter::ALPHA;
 use crate::optics::WAVELENGTHS;
-use crate::{Body, Kind, Matter, RadiationError, Shape, Space, Step, Watcher};
+use crate::{Body, Kind, Matter, Particle, RadiationError, Shape, Shower, Space, Step, Watcher};
 
 /// `Source` in `light.wgsl`: where light starts.
 #[repr(C)]
@@ -215,6 +215,58 @@ impl Watcher for Sparks<'_> {
             }
         }
     }
+
+    /// A shower that isn't followed still shines: as much as one of its energy does on average, from
+    /// places on its axis, around the angle of Cherenkov light.
+    fn shower(&mut self, shower: &Shower) {
+        let medium = self.space.bodies[shower.body as usize].matter;
+        let matter = &self.space.matters[medium];
+        let Particle {
+            at,
+            along,
+            energy,
+            time,
+            ..
+        } = shower.start;
+        let track = SHOWER_TRACK / matter.density * energy * 1e-3;
+        let mean = track * cherenkov(matter, 1.0, 1.0, self.band);
+        self.mean[0] += mean;
+        let count = self.dice.count(mean * self.share);
+        let parts = count.clamp(1, 12);
+        for part in 0..parts {
+            let share = (f64::from(part) + self.dice.roll()) / f64::from(parts);
+            let far = shower_depth(energy, share) * matter.shower_length();
+            let own = count / parts + u32::from(part < count % parts);
+            if own > 0 {
+                let place = std::array::from_fn(|i| at[i] + far * along[i]);
+                let time = time + far / crate::LIGHT;
+                self.sources
+                    .push(Source::cascade(medium, place, along, time, own));
+            }
+        }
+    }
+}
+
+/// Metres of a fast particle's track that shine as brightly as a shower, for each GeV and at 1 g/cm³,
+/// and the shape of a shower along its way (Aartsen et al. 2013, appendix B).
+const SHOWER_TRACK: f64 = 5.21 * 0.924;
+
+/// Where a share of a shower's light starts, in radiation lengths.
+fn shower_depth(energy: f64, share: f64) -> f64 {
+    let a = (2.03 + 0.604 * libm::log(energy * 1e-3)).max(1.05);
+    let b = 0.633;
+    const STEPS: usize = 200;
+    let deepest = 3.0 * a / b + 10.0;
+    let at = |i: usize| (i as f64 + 0.5) / STEPS as f64 * deepest;
+    let height = |i: usize| libm::exp((a - 1.0) * libm::log(at(i)) - b * at(i));
+    let mut left = share * (0..STEPS).map(height).sum::<f64>();
+    for i in 0..STEPS {
+        left -= height(i);
+        if left <= 0.0 {
+            return at(i);
+        }
+    }
+    deepest
 }
 
 /// What a surface does with light.

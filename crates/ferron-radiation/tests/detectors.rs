@@ -169,3 +169,54 @@ fn electrons_are_as_bright_as_the_real_ones() {
     // sensors that are hit for each MeV (Nakahata et al. 1999), which is a little less than photons.
     assert!(seen > 6.0 && seen < 7.5);
 }
+
+/// Showers that aren't followed shine as much as those that are.
+#[test]
+fn short_cuts_for_showers_are_as_bright() {
+    let space = ice_array(Matter::ice(0.04, 0.008), 1.0)
+        .space()
+        .expect("ice is fine");
+    let start = Particle {
+        kind: Kind::Electron,
+        at: [0.0; 3],
+        along: [0.0, 0.0, 1.0],
+        energy: 10_000.0,
+        time: 0.0,
+    };
+    let made = |shower: f64| {
+        let cuts = Cuts {
+            shower,
+            // Slower electrons don't shine in ice.
+            charged: 0.2,
+            hit: 0.5,
+            light: 0.5,
+            photon: 0.2,
+            ..Default::default()
+        };
+        let light = histories(
+            &space,
+            cuts,
+            |_, _| vec![start],
+            |first| Sparks::new(&space, BAND, 1e-3, first),
+            12,
+            1,
+            5,
+        )
+        .expect("cuts are fine");
+        let sources: Vec<Source> = light
+            .iter()
+            .flat_map(|(own, _)| own.sources.clone())
+            .collect();
+        let mean = light.iter().map(|(own, _)| own.mean[0]).sum::<f64>() / 12.0;
+        assert!(!sources.is_empty());
+        mean
+    };
+    // 10 GeV: followed to the end, and cut off below 2 GeV.
+    let (whole, short) = (made(f64::INFINITY), made(2000.0));
+    let track = whole / 10.0 / cherenkov(&space.matters[0], 1.0, 1.0, BAND);
+    println!(
+        "{whole:.3e} photons from a shower of 10 GeV, as from {track:.3} m of track for each GeV; \
+         {short:.3e} with short cuts"
+    );
+    assert!((short / whole - 1.0).abs() < 0.05);
+}
