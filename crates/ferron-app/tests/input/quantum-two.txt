@@ -1,0 +1,16 @@
+# Two atoms have met, and the first one is seen.
+4 dump
+5 cursor 150 200
+6 press right
+7 release right
+12 dump
+
+# Again and again, in a bowl, with other luck.
+14 cursor 476 349
+15 press left
+16 release left
+18 cursor 150 200
+19 key KeyN
+40 press right
+41 release right
+50 dump

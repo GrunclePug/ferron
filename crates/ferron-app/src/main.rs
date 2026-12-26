@@ -32,8 +32,9 @@ use ferron_view::image::write_rgba8_png;
 use crate::studio::{
     AirSetup, BlackHoleView, BodySetup, CouplingSetup, FEWEST_PARTICLES, FieldSetup, GRAINS,
     GravitySetup, HOLE_SPEED, HOLES_APART, HoleSetup, LightSetup, LiquidSetup, MAX_PARTICLES,
-    MAX_STARS, MOST_PARTICLES, MaterialSetup, PARTICLE_RADIUS, ParticleSetup, Setup, SkySetup,
-    StarSetup, StudioConfig, build_elements, is_many, most_things, run_studio, run_studio_headless,
+    MAX_STARS, MOST_PARTICLES, MaterialSetup, PARTICLE_RADIUS, ParticleSetup, QuantumSetup, Setup,
+    SkySetup, StarSetup, StudioConfig, build_elements, is_many, most_things, run_studio,
+    run_studio_headless,
 };
 
 #[derive(Debug, Parser)]
@@ -748,6 +749,121 @@ enum HoleCommand {
     },
 }
 
+/// What single photons, waves of matter, and atoms do.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum QuantumScene {
+    OnePhoton,
+    DelayedChoice,
+    Eraser,
+    PhotonsMeet,
+    Bell,
+    Bomb,
+    ThreePhotons,
+    Teleport,
+    Sampler,
+    YourTable,
+    #[value(name = "photon-slits-2d")]
+    PhotonSlits2d,
+    #[value(name = "photon-slits-3d")]
+    PhotonSlits3d,
+    #[value(name = "photon-grating-2d")]
+    PhotonGrating2d,
+    #[value(name = "photon-lens-2d")]
+    PhotonLens2d,
+    #[value(name = "photon-spot-3d")]
+    PhotonSpot3d,
+    #[value(name = "tunnel-2d")]
+    Tunnel2d,
+    #[value(name = "bowl-2d")]
+    Bowl2d,
+    #[value(name = "bowl-3d")]
+    Bowl3d,
+    #[value(name = "hydrogen-3d")]
+    Hydrogen3d,
+    #[value(name = "electrons-2d")]
+    Electrons2d,
+    #[value(name = "bragg-2d")]
+    Bragg2d,
+    #[value(name = "coil-2d")]
+    Coil2d,
+    #[value(name = "corral-3d")]
+    Corral3d,
+    Swing,
+    Revival,
+    Cat,
+    Squeezed,
+    #[value(name = "fluorescence-3d")]
+    Fluorescence3d,
+    #[value(name = "two-atoms")]
+    TwoAtoms,
+}
+
+impl QuantumScene {
+    fn slug(self) -> &'static str {
+        match self {
+            Self::OnePhoton => "one-photon",
+            Self::DelayedChoice => "delayed-choice",
+            Self::Eraser => "eraser",
+            Self::PhotonsMeet => "photons-meet",
+            Self::Bell => "bell",
+            Self::Bomb => "bomb",
+            Self::ThreePhotons => "three-photons",
+            Self::Teleport => "teleport",
+            Self::Sampler => "sampler",
+            Self::YourTable => "your-table",
+            Self::PhotonSlits2d => "photon-slits-2d",
+            Self::PhotonSlits3d => "photon-slits-3d",
+            Self::PhotonGrating2d => "photon-grating-2d",
+            Self::PhotonLens2d => "photon-lens-2d",
+            Self::PhotonSpot3d => "photon-spot-3d",
+            Self::Tunnel2d => "tunnel-2d",
+            Self::Bowl2d => "bowl-2d",
+            Self::Bowl3d => "bowl-3d",
+            Self::Hydrogen3d => "hydrogen-3d",
+            Self::Electrons2d => "electrons-2d",
+            Self::Bragg2d => "bragg-2d",
+            Self::Coil2d => "coil-2d",
+            Self::Corral3d => "corral-3d",
+            Self::Swing => "swing",
+            Self::Revival => "revival",
+            Self::Cat => "cat",
+            Self::Squeezed => "squeezed",
+            Self::Fluorescence3d => "fluorescence-3d",
+            Self::TwoAtoms => "two-atoms",
+        }
+    }
+}
+
+#[derive(Debug, Subcommand)]
+enum QuantumCommand {
+    /// Open the studio on one of the scenes with single photons, waves of matter, or atoms. Each has
+    /// its own defaults.
+    View {
+        #[arg(long, value_enum, default_value = "one-photon")]
+        scene: QuantumScene,
+        /// Chooses all clicks and jumps. The same seed gives the same ones.
+        #[arg(long)]
+        seed: Option<u32>,
+        /// Cells along the longest side of a wave. Each scene has its own limits.
+        #[arg(long)]
+        cells: Option<u32>,
+        /// How many times as fast as normal time passes.
+        #[arg(long)]
+        speed: Option<f32>,
+        /// How much time has passed when it opens, in seconds at normal speed.
+        #[arg(long)]
+        ahead: Option<f32>,
+        /// Initial window width in pixels.
+        #[arg(long, default_value_t = 1280)]
+        width: u32,
+        /// Initial window height in pixels.
+        #[arg(long, default_value_t = 720)]
+        height: u32,
+        #[command(flatten)]
+        headless: HeadlessArgs,
+    },
+}
+
 /// What waves and heat do.
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum FieldScene {
@@ -1411,6 +1527,11 @@ enum Command {
         #[command(subcommand)]
         command: FieldCommand,
     },
+    /// Single photons, waves of matter, and atoms with light, with exact chances.
+    Quantum {
+        #[command(subcommand)]
+        command: QuantumCommand,
+    },
     /// Sand, snow, mud, jelly and water, in 2D and 3D.
     Materials {
         #[command(subcommand)]
@@ -2067,6 +2188,47 @@ fn main() -> Result<()> {
                     scene,
                     setup: Setup {
                         fields: FieldSetup {
+                            scene,
+                            seed,
+                            cells,
+                            speed,
+                            ahead,
+                        },
+                        ..Setup::default()
+                    },
+                    width,
+                    height,
+                    force_fallback: cli.software,
+                    dlss: !cli.no_dlss,
+                },
+                &headless,
+            )
+        }
+        Command::Quantum { command } => {
+            let QuantumCommand::View {
+                scene,
+                seed,
+                cells,
+                speed,
+                ahead,
+                width,
+                height,
+                headless,
+            } = command;
+            anyhow::ensure!(
+                speed.is_none_or(|speed| speed.is_finite() && speed > 0.0),
+                "--speed has to be above 0"
+            );
+            anyhow::ensure!(
+                ahead.is_none_or(|ahead| (0.0..=3600.0).contains(&ahead)),
+                "--ahead has to be from 0 to 3600"
+            );
+            let scene = Some(scene.slug());
+            launch_studio(
+                StudioConfig {
+                    scene,
+                    setup: Setup {
+                        quantum: QuantumSetup {
                             scene,
                             seed,
                             cells,

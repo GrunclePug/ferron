@@ -1,0 +1,123 @@
+frames: 20
+size: 640x400
+mode: ONE ATOM, ONE PHOTON [swing]
+show_ui: true
+show_inspector: true
+quantum: Choices { seed: 2, cells: 64, knobs: [0.0, 0.0, 0.0, 0.0, 0.0], pick: 0, on: false, speed: 1.0, bright: 1.0, tool: 0 }
+time: 0.3
+excited: 0.91267, photons: 0.08733, total: 1.000000
+middle: 0.8253, below zero: 0.0000, lost: [0, 0]
+clean: true, found: None, looks: 0
+strokes: 0
+camera: Orbit { target: Vec3(1.6, 0.0, 0.0), distance: 17.0, azimuth: 0.45, elevation: 0.62, fov: 0.6 }
+paused: false
+egui: shapes=122 textures_set=6
+frames: 31
+size: 640x400
+mode: ONE ATOM, ONE PHOTON [swing]
+show_ui: true
+show_inspector: true
+quantum: Choices { seed: 2, cells: 64, knobs: [0.0, 0.0, 0.0, 0.0, 0.0], pick: 0, on: false, speed: 1.0, bright: 1.0, tool: 1 }
+time: 0.5000000000000001
+excited: 0.99640, photons: 0.00360, total: 1.000000
+middle: 0.9928, below zero: 0.0000, lost: [0, 0]
+clean: false, found: Some(true), looks: 0
+strokes: 2
+camera: Orbit { target: Vec3(1.6, 0.0, 0.0), distance: 17.0, azimuth: 0.45, elevation: 0.62, fov: 0.6 }
+paused: false
+egui: shapes=74 textures_set=7
+frames: 50
+size: 640x400
+mode: ONE ATOM, ONE PHOTON [swing]
+show_ui: true
+show_inspector: true
+quantum: Choices { seed: 2, cells: 64, knobs: [0.0, 0.0, 0.0, 0.0, 0.0], pick: 0, on: false, speed: 1.0, bright: 1.0, tool: 0 }
+time: 0.8000000000000004
+excited: 0.86819, photons: 0.50063, total: 1.000000
+middle: 0.4373, below zero: 0.0000, lost: [0, 0]
+clean: false, found: Some(true), looks: 0
+strokes: 8
+camera: Orbit { target: Vec3(1.6, 0.0, 0.0), distance: 17.0, azimuth: 0.45, elevation: 0.62, fov: 0.6 }
+paused: false
+egui: shapes=76 textures_set=7
+frames: 60
+size: 640x400
+mode: ELECTRONS IN A CORRAL [corral-3d]
+show_ui: true
+show_inspector: true
+quantum: Choices { seed: 1, cells: 128, knobs: [0.44, 0.0, 0.0, 0.0, 0.0], pick: 0, on: true, speed: 1.0, bright: 1.0, tool: 0 }
+time: 0.06666666666666667
+atoms: 48
+needle: 0.00 0.00
+level: 0.0121
+level: 0.0641
+level: 0.1545
+level: 0.2833
+level: 0.4504
+level: 0.6557
+strokes: 0
+camera: Orbit { target: Vec3(2.6, 0.0, 0.6), distance: 25.0, azimuth: 0.35, elevation: 0.72, fov: 0.6 }
+paused: false
+egui: shapes=132 textures_set=8
+frames: 70
+size: 640x400
+mode: ELECTRONS IN A CORRAL [corral-3d]
+show_ui: true
+show_inspector: true
+quantum: Choices { seed: 1, cells: 128, knobs: [0.44, 0.0, 0.0, 0.0, 0.0], pick: 0, on: true, speed: 1.0, bright: 1.0, tool: 0 }
+time: 0.2333333333333333
+atoms: 48
+needle: 0.00 0.00
+level: 0.0129
+level: 0.0634
+level: 0.1542
+level: 0.2840
+level: 0.4496
+level: 0.6550
+strokes: 6
+camera: Orbit { target: Vec3(2.6, 0.0, 0.6), distance: 25.0, azimuth: 0.35, elevation: 0.72, fov: 0.6 }
+paused: false
+egui: shapes=126 textures_set=9
+frames: 84
+size: 640x400
+mode: ELECTRONS IN A CORRAL [corral-3d]
+show_ui: true
+show_inspector: true
+quantum: Choices { seed: 1, cells: 128, knobs: [0.44, 0.0, 0.0, 0.0, 0.0], pick: 0, on: true, speed: 1.0, bright: 1.0, tool: 2 }
+time: 0.4666666666666666
+atoms: 47
+needle: 0.00 0.00
+level: 0.0130
+level: 0.0634
+level: 0.1541
+level: 0.2838
+level: 0.4491
+level: 0.6547
+strokes: 8
+camera: Orbit { target: Vec3(2.6, 0.0, 0.6), distance: 25.0, azimuth: 0.35, elevation: 0.72, fov: 0.6 }
+paused: false
+egui: shapes=81 textures_set=9
+frames: 100
+size: 640x400
+mode: ONE PHOTON AT A TIME [fluorescence-3d]
+show_ui: true
+show_inspector: true
+quantum: Choices { seed: 1, cells: 128, knobs: [3.0, 0.0, 3000.0, 0.0, 0.0], pick: 0, on: false, speed: 1.0, bright: 1.0, tool: 0 }
+time: 5.53999999999997
+excited: 0.09959, dots: 0, flying: 4, counted: [166, 143]
+strokes: 0
+camera: Orbit { target: Vec3(3.8, 0.0, 0.0), distance: 41.0, azimuth: 0.35, elevation: 0.25, fov: 0.6 }
+paused: false
+egui: shapes=488 textures_set=13
+frames: 130
+size: 640x400
+mode: ONE PHOTON AT A TIME [fluorescence-3d]
+show_ui: true
+show_inspector: true
+quantum: Choices { seed: 2, cells: 128, knobs: [3.0, 0.0, 3000.0, 0.0, 0.0], pick: 0, on: false, speed: 1.0, bright: 1.0, tool: 0 }
+time: 5.719999999999966
+excited: 0.19204, dots: 1, flying: 3, counted: [439, 411]
+strokes: 0
+camera: Orbit { target: Vec3(3.8, 0.0, 0.0), distance: 41.0, azimuth: 0.35, elevation: 0.25, fov: 0.6 }
+paused: false
+egui: shapes=1096 textures_set=14

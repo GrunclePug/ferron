@@ -1,0 +1,52 @@
+# Cover one slit of the plate, and open it again.
+4 cursor 48 166
+5 press right
+8 cursor 48 176
+11 cursor 48 186
+12 release right
+16 dump
+17 cursor 450 300
+18 scroll -30
+20 cursor 453 224
+21 press left
+22 release left
+24 cursor 48 166
+25 press right
+28 cursor 48 176
+31 cursor 48 186
+32 release right
+36 dump
+
+# An electron at a hill, which gets another hill in its way.
+37 cursor 450 300
+38 scroll 60
+40 cursor 449 216
+41 press left
+42 release left
+50 dump
+51 cursor 100 200
+52 press right
+60 dump
+61 cursor 100 260
+64 release right
+70 dump
+
+# Faster, and from the start.
+71 cursor 450 300
+72 scroll -30
+74 cursor 580 269
+75 press left
+76 release left
+80 dump
+81 key KeyC
+84 dump
+
+# Hydrogen that light lifts.
+85 cursor 450 300
+86 scroll 60
+88 cursor 370 239
+89 press left
+90 release left
+92 cursor 573 349
+93 press left
+94 release left

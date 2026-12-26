@@ -1,6 +1,6 @@
 include config.mk
 
-.PHONY: all tools dlss-sdk build run test dlss-test test-app test-fluids test-rest fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench surface-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench materials-transfer-bench materials-accuracy materials-answers light-bench denoise-bench denoise-compare space-bench coupling-bench hole-bench render golden golden-ci
+.PHONY: all tools dlss-sdk build run test dlss-test test-app test-fluids test-rest fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench surface-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench materials-transfer-bench materials-accuracy materials-answers light-bench denoise-bench denoise-compare space-bench coupling-bench hole-bench quantum-bench render golden golden-ci
 
 all: build
 
@@ -39,6 +39,7 @@ test: sweep
 	$(CARGO) test --workspace --all-targets --locked
 	$(CARGO) test -p ferron-bodies --no-default-features --features dim2,dim3 --all-targets --locked
 	$(CARGO) test -p ferron-gravity --all-targets --locked
+	$(CARGO) test -p ferron-quantum --all-targets --locked
 	$(CARGO) test --workspace --doc --locked
 
 # The same in three parts, which CI runs side by side. The first compares the reference images. They
@@ -53,6 +54,7 @@ test-rest: sweep
 	$(CARGO) test --workspace --exclude ferron-app --exclude ferron-fluids --all-targets --locked --no-fail-fast
 	$(CARGO) test -p ferron-bodies --no-default-features --features dim2,dim3 --all-targets --locked
 	$(CARGO) test -p ferron-gravity --all-targets --locked
+	$(CARGO) test -p ferron-quantum --all-targets --locked
 	$(CARGO) test --workspace --doc --locked
 
 # DLSS itself, which needs an RTX card.
@@ -71,6 +73,7 @@ lint: sweep
 		$(CARGO) clippy -p ferron-bodies --no-default-features --features $$dim --all-targets --locked -- -D warnings || exit 1; \
 	done
 	$(CARGO) clippy -p ferron-gravity --all-targets --locked -- -D warnings
+	$(CARGO) clippy -p ferron-quantum --all-targets --locked -- -D warnings
 	for pair in "dim2 air" "dim3 air" "dim2 liquids" "dim3 liquids" "dim2 materials" "dim3 materials" cloth light; do \
 		$(CARGO) clippy -p ferron-coupling --no-default-features --features "$$pair" --all-targets --locked -- -D warnings || exit 1; \
 	done
@@ -93,7 +96,7 @@ golden-ci:
 	done
 
 # Run every benchmark on the active Vulkan adapter, or on lavapipe with ARGS=--software.
-bench: blackhole-bench photons-bench grid-bench surface-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench light-bench denoise-bench space-bench coupling-bench hole-bench
+bench: blackhole-bench photons-bench grid-bench surface-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench light-bench denoise-bench space-bench coupling-bench hole-bench quantum-bench
 
 # Run the headless black hole benchmark gate.
 blackhole-bench: sweep
@@ -181,6 +184,11 @@ coupling-bench: sweep
 # parts: radio eyes pair.
 hole-bench: sweep
 	$(CARGO) run --release -p ferron-blackhole --example bench -- $(ARGS)
+
+# Compare the methods for single photons, atoms and matter waves with simpler ones, and time them.
+quantum-bench: sweep
+	$(CARGO) run --release -p ferron-quantum --example bench
+	$(CARGO) run --release -p ferron-quantum --features gpu --example bench_waves -- $(ARGS)
 
 # Render a headless Kerr black hole PNG.
 render: sweep

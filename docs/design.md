@@ -31,6 +31,7 @@ Not goals: a general game engine, engineering certification, or one framework th
 | `ferron-fields` | Heat, sound, water waves, electromagnetism | GPU | both |
 | `ferron-photons` | Light: refraction, scattering, curved space | GPU | both |
 | `ferron-blackhole` | Rotating black holes: glowing gas, polarised light, two that merge, and falling into one | GPU, checked on the CPU in `f64` | 3D |
+| `ferron-quantum` | Single photons on an optical table and in space, matter waves, atoms with light | CPU `f64`, waves also on the GPU | both |
 | `ferron-space` | The solar system: a flat one as a scene for `ferron-photons`, and one in space with its own pictures | CPU, pictures on the GPU | both |
 | `ferron-coupling` | Joins simulations that affect each other: bodies with liquids, air and matter, cloth with air, and smoke with light | both | both |
 | `ferron-app` | The `ferron` binary: studio and command line | both | both |
@@ -44,7 +45,7 @@ base          ferron-core
 gpu           ferron-gpu
 view          ferron-view
 methods       ferron-grid  ferron-denoise
-simulations   particles  bodies  gravity  fluids  materials  fields  photons  blackhole
+simulations   particles  bodies  gravity  fluids  materials  fields  photons  blackhole  quantum
 scenes        ferron-space  ferron-coupling
 programs      ferron-app
 ```
@@ -935,6 +936,126 @@ What it can't do or gets wrong:
 * The innermost rings can still look dotted where bright gas is seen around the hole twice: they are thinner than 64 rays in a pixel can catch.
 * From within a glowing disk, one sees only fog.
 
+### Single photons and matter waves (`ferron-quantum`)
+
+Light and matter where it matters that they come in single pieces. Everything here is a wave of amplitudes, and what a detector finds is drawn from the exact chances with a seed. ferron never draws a path that a particle took, because there is none. Four parts work without each other. All of them run on the CPU in `f64` without `wgpu`, and the feature `gpu` adds the waves in space on the GPU.
+
+**An optical table**, `Table`: lamps, mirrors, splitters, phase plates, polarisers, wave plates, absorbers, crystals and detectors in the holes of a plate.
+
+* **Light.** Beams are followed from part to part, also around loops, which gives one matrix from what the sources send to what the detectors get. Sources send photons one by one, pairs and triples of entangled ones, a laser's light, or that of a hot lamp.
+* **Clicks.** One kind of number is enough: the chance that none of the detectors in a set clicks. For photons it is a sum of permanents [281], whose matrices already have the losses in them, the efficiency of the detectors, and how alike the photons are [283]. All other chances follow by adding and subtracting. Dark counts multiply. A permanent takes Glynn's formula [280] with one addition for each column at each step, 14,000 times as fast as the sum over all orders for 10 photons ([benchmark](benchmarks.md#single-photons-and-matter-waves)).
+* **Coins and news.** A part can change with a coin that is tossed while the light is on its way, or with clicks elsewhere. The table refuses news that would have to be faster than light.
+* `Fock` writes the same states out in full, one amplitude for each way to share out the photons. It is slow and simple, and the reference in the tests.
+* *Candidate:* SLOS [282] works out all patterns of many photons in one go. It would lift the limits of 10 photons and 14 detectors.
+
+**A photon in space**, `Plate` and `Photon`: every wave is a sum of flat waves, and each of those goes on for ever. So the light behind a plate follows from the light in its openings in one step, however far away. This is the angular spectrum. Flat waves that would leave the grid at the sides are taken away as in Matsushima and Shimobaba [294], but softly, which leaves no ripples. A photon that isn't endless is a pulse, and the GPU has its wave at any time without any steps. A mark that tells the slit is a second amplitude for each cell: the two can't interfere by as much as the mark tells [295]. The lines after Kocsis and others [296] are drawn where the photon goes on average, and called that.
+
+**Matter waves**, `PlainWave` and `Wave`: Schrödinger's equation for one particle on a line, in a plane or in space.
+
+* **Steps.** Potential and motion take turns, and each is exact: the first turns the phase at each place, the second at each momentum. The total chance stays the same whatever the step. The order in which they follow each other is what has an error. We compared four: Strang's [191], and three of fourth order by Yoshida [297], Blanes and Moan [298], and Chin and Chen [299]. For smooth potentials the last one has the smallest error for the same work: a third of that of Blanes and Moan's, and less than a hundredth of the others. It needs the slope of the potential, so walls and nuclei get Strang's. Methods from 2026 for the GPU use the same splittings with other ways to turn the momenta [300].
+* **Against simple differences.** One percent of error after 15 wavelengths takes 128 cells for each wave with differences between neighbours [301]. Split steps are exact to 13 digits with 4 cells, in less than a thousandth of the time.
+* **On the GPU** one pass for each axis takes whole lines into the memory of a work group, turns them into waves, moves them, and turns them back. Fourier's transform for that is `Lines` in `ferron-gpu`.
+* **Nuclei.** No grid can follow a potential that goes to minus infinity. Its value in the middle of each cell makes the lowest level of hydrogen 6% to 10% wrong for the sizes we use, and means over cells hardly help. The mean over what the grid can resolve [302] moves it further away in 3D. But the lowest state is known. So we ask which potential makes that state, as it is on the grid, stay as it is. The level is then right to within 0.02%, and the next ones are off by 0.1% to 0.2%.
+* **Magnetic fields** turn the phase along each axis by the vector potential on the way. Along one axis that can be taken away before the motion and put back after it, so the chance stays exact, and there is no drift term as in other splittings [303]. A thin coil has a field inside and none outside.
+* **Open edges** take the wave in with the potential of Manolopoulos [304], and count what they took, so the total still is 1.
+
+**Two particles** on a line have one wave together, and that is a wave in a plane, with the place of one across and that of the other up. So `Wave` moves them too, and what they do to each other is a potential along the diagonal. `schmidt_number` counts how many states each one is in, from what the rows of the wave have in common: 1 is a particle with a wave of its own, and more is entanglement. `look_at_first` finds out where one of them is, and leaves of the wave what fits to that.
+
+**Electrons on copper**, `Corral`: what the needle of a tunnelling microscope finds between atoms on a surface. Heller and others [308] add up all the waves that go back and forth between the atoms with one system of equations. We solve that for each energy.
+
+**Light and an atom**, `Mixture` and `Run`: an atom with two levels and one mode of light between two mirrors [311], with lasers on both, loss, decay and heat. A mixture has the chances of everything at once, by the master equation of Lindblad. A run is one single experiment with a click for each photon that gets out [318].
+
+* Every part of a step is something that nature could do on its own, and is solved exactly: the swing between atom and light, a laser's push, and the loss of any number of photons at once. Loss to a warm world is loss to a cold one and then amplification [315]. So chances can't become negative, whatever the step, and the order of the parts has an error of second order. Methods with the same promise and higher order are new [316, 317], and a *candidate*.
+* The usual way, with Runge and Kutta's method for all numbers at once, doesn't promise that. It takes longer for errors above 3e-7 and less time below. We don't need more than that on a screen.
+* `Light` has the state of one mode, and `Wigner` is its picture [321], in which a negative part says that no mix of ordinary waves could do this.
+
+Results. `cargo test -p ferron-quantum --features gpu -- --nocapture` prints them:
+
+| Test | Result |
+| --- | --- |
+| **On the table** | |
+| All chances of nine tables against states that are written out | off by at most 5.6e-15 |
+| Bell's test after Clauser, Horne, Shimony and Holt [285] | S = 2.828427124746. 200,000 pulses give 2.840 ± 0.007. Without entanglement 1.414 |
+| Two photons that meet [284] | the dip is off by 2.8e-16 at any delay |
+| Three entangled photons [290] | +1, −1, −1, −1 where the settings say so, which adds up to 4 with Mermin's signs [291] |
+| A bomb found without touching it [286], and with more rounds [287] | 1/4, and 0.42, 0.53, 0.61, 0.66 with 3 to 6 rounds |
+| Eraser [288] | stripes with visibility 0 for all clicks, 0 if the way is asked for, 1 if it is erased and sorted |
+| Teleportation [292] | arrives with chance 1.0000 for all angles, and 0.76 at worst with photons that come late by 0.8 of their length |
+| Sampler [293]: chances against those written out, and 161 kinds of clicks drawn from them | off by 3.3e-16, and χ² of 134 |
+| Pairs of clicks at the same time by what chance gives: lamp, laser, single photons | 1.9990, 1.0000 and 0 |
+| **A photon in space** | |
+| Light behind a slit against the sum over round waves, 0.5 to 60 wavelengths away | off by at most 6.7e-4 |
+| Far away against Fraunhofer's formula, for 1, 2 and 5 slits | 0.4%, 0.5% and 0.8% of the light is somewhere else |
+| Amplitude on the axis behind a hole and a disc, against the formula | off by at most 0.019 |
+| Stripes when marks overlap by 1, 0.8, 0.5 and 0 | visibility 0.998, 0.799, 0.500 and 0.001. Counted from dots 1.00, 0.80, 0.51 and 0.02 |
+| GPU against CPU, in 2D and 3D | off by 1.7e-6 and 8.6e-7 of the light that comes |
+| **Matter waves** | |
+| How a free packet spreads, in 1D, 2D and 3D | right to 9 digits |
+| Levels of a spring | right to 9 digits |
+| Levels of a box with walls of cells | off by 0.2% |
+| Lowest level of hydrogen, and the next one | −0.500001 and −0.12486 hartrees instead of −0.5 and −0.125 |
+| Through a smooth hill (Eckart [305]) and a wall | off by at most 4e-6 and 1.5e-3 |
+| Mean place and momentum in an uneven bowl (Ehrenfest) | off by 4.1e-6 |
+| A circle in a magnetic field | off by 5.2e-5 |
+| By how much a hidden coil moves the stripes [306] | within 1% of the formula, and the same within 0.4% for another vector potential |
+| Half the step | order 2.00 for Strang, 3.99 for Yoshida, 3.93 for Blanes and Moan, 4.00 for Chin and Chen |
+| What comes back from open edges | at most 1.3e-4 |
+| Total chance and energy after 10,000 steps on the GPU, in `f32` | off by 6.6e-5 and 8.2e-5 |
+| GPU against CPU | off by at most 9e-6 |
+| **Two particles** | |
+| States each is in, for a product, for one of two pairs, and for a bell curve [324] | right to 9 digits |
+| A spring that appears between two in a bowl | off by 1.4e-10 at any time |
+| Two that meet with four strengths of push: chance to pass, and states after that [324, 325] | off by at most 8e-4 and 9e-4, and 2.0009 states where both ways are as likely |
+| The same in a bowl, where they meet again and both ways add up | after 1, 2 and 3 meetings 0.527, 0.811 and 0.460 have changed sides instead of 0.526, 0.812 and 0.466, and each is in 2.006, 1.508 and 2.471 states instead of 2.005, 1.504 and 2.461 |
+| What the second one's owner sees before and after a look at the first | the same to 4e-16 |
+| **Atoms and light** | |
+| Swings in a laser's light against the formula, at any time | off by 3.6e-14 |
+| When they collapse and come back [312], for 16 photons | 0.386 left at the time where the formula says 0.368, and back at 25.83 instead of 25.91 |
+| Half the step with loss | order 2.00 |
+| 4,000 single runs against the mixture | within 4 of their own standard errors |
+| Light of an atom in a laser [320]: pairs of photons by the time between them | off by at most 1.7e-5, and 0 at no delay |
+| Stripes of a cat after a loss of 10% | 0.449925, as in the formula |
+| Wigner's function against the slow sum | off by 2.9e-8, and adds up to 1 within 2e-9 |
+
+The studio shows the same next to formulas. After `ferron quantum view --scene <scene> --ahead <seconds>` with the default settings:
+
+| Scene | Ahead | What | Measured | Formula |
+| --- | --- | --- | --- | --- |
+| `bell` | 60 | S | 2.818 ± 0.023 | 2.828 |
+| `eraser` | 60 | A clicks, for all, and with C if it is erased | 0.494 ± 0.004 and 1.000 | 0.5 and 1 |
+| `bomb` | 300 | It works, and was found | 0.255 ± 0.024 | 0.25 |
+| `three-photons` | 60 | Mermin's sum | 4.000 | 4 |
+| `photon-slits-3d` | 60 | V² + D² | 0.995 ± 0.011 | 1 |
+| `photon-lens-2d` | 60 | Width of the bright spot | 1.34 λ | 1.35 λ |
+| `photon-spot-3d` | 60 | Brightness in the middle of a disc's shadow | 0.668 | 0.677 |
+| `tunnel-2d` | 12 | Gets through | 0.4858 | 0.4860 |
+| `bowl-2d` | 8 | Mean place, and width | 57.84 nm and 13.767 nm | the same |
+| `hydrogen-3d` | 20 | Energy, and time of a beat | −8.498 eV and 405.6 as | −8.504 eV and 405.3 as |
+| `electrons-2d` | 200 | First stripe at the side | 1.793 nm | 1.766 nm |
+| `bragg-2d` | 12 | Angles of what comes back | −40.4°, 0.1° and 40.5° | −40.8°, 0° and 40.8° |
+| `coil-2d` | 60 | Stripes moved by | 0.500 | 0.500 |
+| `corral-3d` | 0 | Levels below the needle | 0.012, 0.064, 0.155, 0.283 and 0.450 eV | 0.011, 0.060, 0.148, 0.274 and 0.440 eV |
+| `revival` | 70 | The swings are back | 175.0 µs | 175.5 µs |
+| `squeezed` | 30 | Least noise | −8.00 dB | −8.00 dB |
+| `two-atoms` | 5 | Have changed sides, and states each is in | 0.4994 and 2.0009 | 0.4994 and 2.0008 |
+| `fluorescence-3d` | 120 | Photons in a lifetime | 0.4732 ± 0.0026 | 0.4737 |
+
+Many of the scenes are experiments that were made: the choice that is delayed until the light is on its way [289], the pattern from single electrons [309], the crystal that showed that electrons are waves [310], the atom that swings with the light between two mirrors [313], with that experiment's numbers, and the light of a sodium atom whose photons never come in pairs [319]. Atoms that meet again and again in a bowl are known as the quantum Newton's cradle, which had many of them [326]. Halfway to the revival, atom and light come apart again, and the light is left in two states at once [314]. How much of Wigner's function is below zero is half the measure of Kenfack and Życzkowski [322].
+
+The formula for the corral is a round box with hard walls. A fence of 48 atoms lets some of the wave through, so its levels are wide, as in the experiment [307]. They also lie 2% to 10% higher.
+
+**What the pictures show.** Brightness is how likely the particle is there, and colour is the phase, from a wheel of colours that all look equally bright [323]. Both can be worked out and neither can be seen: an experiment only finds dots and clicks. Every scene says in a line what it shows, and what it doesn't. In an eraser the past doesn't change, and nothing in Bell's test or a teleportation goes faster than light.
+
+**What it can't do**, and what is simpler than in nature:
+
+* On the table all ways from hole to hole are whole waves long, mirrors keep the polarisation, and photons are packets of one shape. Detectors only tell whether light came, not how much.
+* In space light has no polarisation, and the inside of a wall is black. That is fine for openings of a few wavelengths, and not for narrower ones. `ferron-fields` has those.
+* One particle at a time, or two on a line. Two in a plane would need a grid with four axes. There is no spin, and everything is slow compared to light.
+* The two atoms push each other from half a micrometre away, and real ones only from much closer. That gives the same two ways, past each other and back.
+* The waves of electrons are as large as the grid allows: the slits are half a nanometre wide, and the crystal is a flat one with soft atoms. The hydrogen atom doesn't lose its energy to light by itself, which takes a real one 1.6 ns from 2p, far longer than the scene runs.
+* The atom between mirrors has two levels and one mode of light, which has to be much faster than anything that happens to it.
+* Behind the slits for electrons one wave is drawn, and all dots come from it. In the experiment each electron had a wave of its own, one after the other.
+
 ### Light, taken further
 
 This is the plan for stages 11 to 18. Everything in it is a *candidate* until its stage is done, and then its text moves to the part of its crate.
@@ -947,8 +1068,6 @@ This is the plan for stages 11 to 18. Everything in it is a *candidate* until it
 **The gas around a black hole.** It needs magnetohydrodynamics in the metric of Kerr. That is a crate of its own, `ferron-plasma`, whose cells the renderer [already reads](#black-holes-ferron-blackhole).
 
 **Waves in 3D light.** Following waves through a whole scene (Steinberg and Pharr 2026) takes minutes to hours for a picture. Formulas for each thing are exact enough where the waves only matter in a small place: the layers of a film, the lines of a grating, a drop, a crystal. Light then carries its polarisation between them.
-
-**Single photons.** A photon in a set of mirrors and glass is a sum of ways with an amplitude each. Which detector clicks is drawn from the exact chances. ferron never draws a path that a photon took, because there is none.
 
 **Strong and fast light.** `ferron-fields` follows the field itself, so it can also follow atoms that give light more energy, glass whose index grows with the light in it, and an index that jumps while a wave is inside.
 
@@ -1066,12 +1185,12 @@ Each stage is finished, tested, benchmarked and usable in the studio before the 
 9. **Coupling.** A boat that floats, wind on cloth, hot gas that glows. Momentum and energy are checked across each join, as well as inside each side.
 10. **Ray reconstruction.** Clean pictures from a few paths of light for each pixel. Done for light in 3D, smoke, fire, liquids and matter.
 
-Stages 1 to 10 are done, and light in slow motion from stage 11. The next ones take light further. What they build on is in [Light, taken further](#light-taken-further).
+Stages 1 to 10 and 14 are done, light in slow motion from stage 11, and black holes with gas from stage 12. The next ones take light further. What they build on is in [Light, taken further](#light-taken-further).
 
 11. **Light in slow motion.** The time that light takes, in `ferron-photons`. Then an observer at almost the speed of light, and seeing around the corner.
 12. **Black holes with gas.** Glowing gas with depth, polarised light, two black holes that merge, and an observer who falls in are done, in [`ferron-blackhole`](#black-holes-ferron-blackhole). The magnetised gas itself, in `ferron-plasma`, isn't yet.
 13. **Waves in 3D light.** Polarised light, thin films, crystals, gratings, small drops and ice, in `ferron-photons`.
-14. **Single photons.** `ferron-quantum`.
+14. **Single photons.** Photons one by one on an optical table and in space, waves of matter, and atoms with light, in [`ferron-quantum`](#single-photons-and-matter-waves-ferron-quantum).
 15. **Strong and fast light.** Lasers, light that changes what it goes through, and matter that changes while light is in it, in `ferron-fields`.
 16. **Radiation.** Cherenkov light, X-rays, and what detects them, in `ferron-radiation`.
 17. **Lighting for games.** `ferron-light`: photons in real time instead of traditional lighting, in worlds as large and as detailed as those of a game.
@@ -1310,3 +1429,50 @@ Stages 1 to 10 are done, and light in slow motion from stage 11. The next ones t
 243. Page and Thorne 1974, Disk-accretion onto a black hole: time-averaged structure of accretion disk, ApJ 191, 499.
 244. Hammersley 1960, Monte Carlo methods for solving multivariable problems, Annals of the New York Academy of Sciences 86, 844.
 245. Eggleton 1983, Approximations to the radii of Roche lobes, ApJ 268, 368.
+280. Glynn 2010, The permanent of a square matrix, European Journal of Combinatorics 31, 1887.
+281. Bulmer, Paesani, Chadwick and Quesada 2022, Threshold detection statistics of bosonic states, [arXiv:2202.04600](https://arxiv.org/abs/2202.04600).
+282. Heurtel, Mansfield, Senellart and Valiron 2022, Strong simulation of linear optical processes, [arXiv:2206.10549](https://arxiv.org/abs/2206.10549).
+283. Shchesnovich 2015, Partial indistinguishability theory for multiphoton experiments in multiport devices, Physical Review A 91, 013844.
+284. Hong, Ou and Mandel 1987, Measurement of subpicosecond time intervals between two photons by interference, Physical Review Letters 59, 2044.
+285. Clauser, Horne, Shimony and Holt 1969, Proposed experiment to test local hidden-variable theories, Physical Review Letters 23, 880.
+286. Elitzur and Vaidman 1993, Quantum mechanical interaction-free measurements, Foundations of Physics 23, 987.
+287. Kwiat, Weinfurter, Herzog, Zeilinger and Kasevich 1995, Interaction-free measurement, Physical Review Letters 74, 4763.
+288. Walborn, Terra Cunha, Pádua and Monken 2002, Double-slit quantum eraser, Physical Review A 65, 033818.
+289. Jacques et al. 2007, Experimental realization of Wheeler's delayed-choice gedanken experiment, Science 315, 966.
+290. Bouwmeester, Pan, Daniell, Weinfurter and Zeilinger 1999, Observation of three-photon Greenberger-Horne-Zeilinger entanglement, Physical Review Letters 82, 1345.
+291. Mermin 1990, Extreme quantum entanglement in a superposition of macroscopically distinct states, Physical Review Letters 65, 1838.
+292. Bouwmeester et al. 1997, Experimental quantum teleportation, Nature 390, 575.
+293. Aaronson and Arkhipov 2011, The computational complexity of linear optics, [arXiv:1011.3245](https://arxiv.org/abs/1011.3245).
+294. Matsushima and Shimobaba 2009, Band-limited angular spectrum method for numerical simulation of free-space propagation in far and near fields, Optics Express 17, 19662.
+295. Englert 1996, Fringe visibility and which-way information: an inequality, Physical Review Letters 77, 2154.
+296. Kocsis et al. 2011, Observing the average trajectories of single photons in a two-slit interferometer, Science 332, 1170.
+297. Yoshida 1990, Construction of higher order symplectic integrators, Physics Letters A 150, 262.
+298. Blanes and Moan 2002, Practical symplectic partitioned Runge-Kutta and Runge-Kutta-Nyström methods, Journal of Computational and Applied Mathematics 142, 313.
+299. Chin and Chen 2002, Gradient symplectic algorithms for solving the Schrödinger equation with time-dependent potentials, [arXiv:nucl-th/0203008](https://arxiv.org/abs/nucl-th/0203008).
+300. Liu and Zhang 2026, A simple GPU-accelerated solver for the Schrödinger operator with applications to ground states and Hamiltonian simulation, [arXiv:2605.20491](https://arxiv.org/abs/2605.20491).
+301. Askar and Cakmak 1978, Explicit integration method for the time-dependent Schrödinger equation for collision problems, Journal of Chemical Physics 68, 2794.
+302. Feng, Chan and Tew 2026, Improved grid-based simulation of Coulombic dynamics, [arXiv:2603.02954](https://arxiv.org/abs/2603.02954).
+303. Caliari, Ostermann and Piazzola 2016, A splitting approach for the magnetic Schrödinger equation, [arXiv:1604.08044](https://arxiv.org/abs/1604.08044).
+304. Manolopoulos 2002, Derivation and reflection properties of a transmission-free absorbing potential, Journal of Chemical Physics 117, 9552.
+305. Eckart 1930, The penetration of a potential barrier by electrons, Physical Review 35, 1303.
+306. Aharonov and Bohm 1959, Significance of electromagnetic potentials in the quantum theory, Physical Review 115, 485.
+307. Crommie, Lutz and Eigler 1993, Confinement of electrons to quantum corrals on a metal surface, Science 262, 218.
+308. Heller, Crommie, Lutz and Eigler 1994, Scattering and absorption of surface electron waves in quantum corrals, Nature 369, 464.
+309. Tonomura, Endo, Matsuda, Kawasaki and Ezawa 1989, Demonstration of single-electron buildup of an interference pattern, American Journal of Physics 57, 117.
+310. Davisson and Germer 1927, Diffraction of electrons by a crystal of nickel, Physical Review 30, 705.
+311. Jaynes and Cummings 1963, Comparison of quantum and semiclassical radiation theories with application to the beam maser, Proceedings of the IEEE 51, 89.
+312. Eberly, Narozhny and Sanchez-Mondragon 1980, Periodic spontaneous collapse and revival in a simple quantum model, Physical Review Letters 44, 1323.
+313. Brune et al. 1996, Quantum Rabi oscillation: a direct test of field quantization in a cavity, Physical Review Letters 76, 1800.
+314. Gea-Banacloche 1990, Collapse and revival of the state vector in the Jaynes-Cummings model: an example of state preparation by a quantum apparatus, Physical Review Letters 65, 3385.
+315. Caruso, Giovannetti and Holevo 2006, One-mode bosonic Gaussian channels: a full weak-degradability classification, New Journal of Physics 8, 310.
+316. Appelö and Cheng 2024, Kraus is king: high-order completely positive and trace preserving (CPTP) low rank method for the Lindblad master equation, [arXiv:2409.08898](https://arxiv.org/abs/2409.08898).
+317. Hu, Appelö and Cheng 2025, Arbitrary high order low-rank completely positive and trace preserving (CPTP) schemes for Lindblad equations with time-dependent Hamiltonian, [arXiv:2511.12012](https://arxiv.org/abs/2511.12012).
+318. Dalibard, Castin and Mølmer 1992, Wave-function approach to dissipative processes in quantum optics, Physical Review Letters 68, 580.
+319. Kimble, Dagenais and Mandel 1977, Photon antibunching in resonance fluorescence, Physical Review Letters 39, 691.
+320. Carmichael and Walls 1976, A quantum-mechanical master equation treatment of the dynamical Stark effect, Journal of Physics B 9, 1199.
+321. Wigner 1932, On the quantum correction for thermodynamic equilibrium, Physical Review 40, 749.
+322. Kenfack and Życzkowski 2004, Negativity of the Wigner function as an indicator of non-classicality, Journal of Optics B 6, 396.
+323. Ottosson 2020, [A perceptual color space for image processing](https://bottosson.github.io/posts/oklab/).
+324. Harshman and Singh 2008, Entanglement mechanisms in one-dimensional potential scattering, Journal of Physics A 41, 155304, [arXiv:0712.0014](https://arxiv.org/abs/0712.0014).
+325. Najafian and Van Raamsdonk 2025, Entanglement spectrum and Schmidt mode evolution during two-particle scattering, [arXiv:2512.02239](https://arxiv.org/abs/2512.02239).
+326. Kinoshita, Wenger and Weiss 2006, A quantum Newton's cradle, Nature 440, 900.

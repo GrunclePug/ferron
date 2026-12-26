@@ -7,6 +7,7 @@
 mod context;
 mod error;
 mod later;
+mod lines;
 mod loops;
 mod pace;
 mod prefix_sum;
@@ -21,6 +22,7 @@ pub use wgpu;
 pub use context::{GpuContext, LONGEST_WAIT, block_on, plain_device};
 pub use error::GpuError;
 pub use later::Later;
+pub use lines::Lines;
 pub use loops::write_out_loops;
 pub use pace::Pace;
 pub use prefix_sum::PrefixSum;
