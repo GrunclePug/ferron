@@ -1,0 +1,28 @@
+# Pull the beam aside, with the bead in it.
+5 cursor 243 157
+6 press right
+7 cursor 262 155
+10 cursor 290 150
+14 release right
+15 dump
+
+# A bubble instead of glass, which starts the light again.
+27 cursor 470 279
+28 press left
+29 release left
+31 dump
+
+# Scroll to the end of the panel, and look at the mean brightness.
+32 cursor 480 300
+33 scroll -30
+47 cursor 350 298
+48 press left
+49 release left
+51 dump
+
+# Time stands still, and then everything starts over.
+52 key Space
+54 dump
+55 key Space
+56 key KeyC
+58 dump

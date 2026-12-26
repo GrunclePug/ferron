@@ -251,7 +251,7 @@ impl Plan<D2> for Slits {
         )]
     }
 
-    fn marks(&self, seen: &Seen, _now: &Choices) -> Vec<Mark> {
+    fn marks(&self, _field: &Field<D2>, seen: &Seen, _now: &Choices) -> Vec<Mark> {
         self.0.marks(seen)
     }
 
@@ -422,7 +422,7 @@ impl Plan<D2> for Lens {
         ]
     }
 
-    fn marks(&self, seen: &Seen, now: &Choices) -> Vec<Mark> {
+    fn marks(&self, _field: &Field<D2>, seen: &Seen, now: &Choices) -> Vec<Mark> {
         match self.focus(seen) {
             Some([far, _]) if now.pick == 0 => {
                 let at = (self.tip + Vec2::X * far).extend(0.0);
@@ -566,7 +566,7 @@ impl Plan<D2> for Film {
         ]
     }
 
-    fn marks(&self, _seen: &Seen, _now: &Choices) -> Vec<Mark> {
+    fn marks(&self, _field: &Field<D2>, _seen: &Seen, _now: &Choices) -> Vec<Mark> {
         let at = Vec3::new(0.35, FILM_AT.y + 0.5 * self.thick, 0.0);
         vec![Mark::Label(at, "Potassium".to_owned())]
     }

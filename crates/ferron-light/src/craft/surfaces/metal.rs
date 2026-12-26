@@ -1,0 +1,157 @@
+//! Metals, and paint on them.
+
+use glam::{IVec2, Vec2, Vec3};
+
+use crate::craft::noise::{cells, hash, layers, mix, smooth, unit, waves};
+use crate::craft::paint::{Canvas, Dot, Surface, srgb};
+use crate::{Bands, Matter, Metal};
+
+/// What the pictures multiply.
+fn bare(metal: Metal) -> Matter {
+    Matter::metal(metal, 1.0)
+}
+
+/// The picture says how much is metal, and its colour is that of the matter times that of the picture.
+fn of_metal(canvas: Canvas, metal: Metal) -> Surface {
+    let matter = bare(metal);
+    let mut surface = canvas.finish(matter);
+    surface.matter.colour = matter.colour;
+    surface
+}
+
+/// Metal that was brushed along the picture's width, 40 cm wide and high. `rough` is 0.25 for a fine
+/// brush.
+pub fn brushed(seed: u32, metal: Metal, rough: f32, side: u32) -> Surface {
+    let canvas = Canvas::new(side, Vec2::splat(0.4), |p| {
+        let hair = |along: i32, across: i32, seed: u32| {
+            waves(
+                Vec2::new(p.x * along as f32, p.y * across as f32),
+                IVec2::new(along, across),
+                seed,
+            )
+        };
+        let line = 0.6 * hair(3, 400, seed ^ 1) + 0.4 * hair(7, 900, seed ^ 2);
+        let cloud = layers(p * 4.0, IVec2::splat(4), 4, seed ^ 3);
+        Dot {
+            colour: Vec3::splat(0.95 + 0.04 * line),
+            rough: rough + 0.05 * line + 0.04 * cloud,
+            metal: 1.0,
+            height: 3.0e-6 * line,
+        }
+    })
+    .scratched(0.15, seed ^ 5);
+    of_metal(canvas, metal)
+}
+
+/// Metal that shines, with the marks of cloths and fingers, 50 cm wide and high.
+pub fn polished(seed: u32, metal: Metal, rough: f32, side: u32) -> Surface {
+    let canvas = Canvas::new(side, Vec2::splat(0.5), |p| {
+        let cloud = layers(p * 5.0, IVec2::splat(5), 5, seed ^ 1);
+        let tarnish = smooth(-0.5, 1.2, layers(p * 5.0, IVec2::splat(5), 7, seed ^ 2));
+        Dot {
+            colour: Vec3::new(1.0, 1.0 - 0.06 * tarnish, 1.0 - 0.14 * tarnish)
+                * (0.98 - 0.12 * tarnish),
+            rough: rough + 0.06 * (cloud * 0.5 + 0.5) + 0.12 * tarnish,
+            metal: 1.0,
+            height: 2.0e-5 * cloud,
+        }
+    })
+    .scratched(0.35, seed ^ 5);
+    of_metal(canvas, metal)
+}
+
+/// Metal that was made round with a hammer, 40 cm wide and high: copper pans and old silver.
+pub fn hammered(seed: u32, metal: Metal, rough: f32, side: u32) -> Surface {
+    let canvas = Canvas::new(side, Vec2::splat(0.4), |p| {
+        let dent = cells(p * 24.0, IVec2::splat(24), 0.1, seed ^ 1);
+        let deep = 0.6 + 0.8 * unit(hash(dent.id, 1, 0));
+        // Each blow leaves a shallow bowl.
+        let bowl = dent.near * dent.near * deep;
+        let tarnish = smooth(-0.7, 1.0, layers(p * 4.0, IVec2::splat(4), 6, seed ^ 2));
+        Dot {
+            colour: Vec3::new(1.0, 1.0 - 0.10 * tarnish, 1.0 - 0.18 * tarnish)
+                * (0.97 - 0.25 * tarnish),
+            rough: rough + 0.14 * tarnish,
+            metal: 1.0,
+            height: 0.0005 * bowl,
+        }
+    })
+    .scratched(0.2, seed ^ 5);
+    of_metal(canvas, metal)
+}
+
+/// Iron that has rusted for years, 60 cm wide and high. Reflects 12%.
+pub fn rust(seed: u32, side: u32) -> Surface {
+    Canvas::new(side, Vec2::splat(0.6), |p| {
+        let cloud = layers(p * 5.0, IVec2::splat(5), 6, seed ^ 1);
+        let flake = layers(p * 22.0, IVec2::splat(22), 5, seed ^ 2);
+        let grit = layers(p * 190.0, IVec2::splat(190), 3, seed ^ 3);
+        let run = layers(p * Vec2::new(26.0, 3.0), IVec2::new(26, 3), 4, seed ^ 4);
+        let bright = srgb(148, 88, 54);
+        let dark = srgb(68, 46, 38);
+        let mut colour = dark.lerp(bright, smooth(-0.5, 0.6, cloud + 0.4 * flake));
+        colour = colour.lerp(srgb(176, 126, 82), 0.3 * smooth(0.0, 0.9, run));
+        Dot::new(
+            colour * (1.0 + 0.2 * grit),
+            0.88,
+            0.0007 * smooth(-0.3, 0.4, flake) + 0.00016 * grit,
+        )
+    })
+    .reflecting(0.12)
+    .finish(Matter {
+        bend: 1.5,
+        grain: 0.7,
+        ..Matter::default()
+    })
+}
+
+/// Enamel or varnish on metal, with chips where rust or bare metal shows, 1 m wide and high. `worn` is
+/// 0 for a new car and 1 for an old door.
+pub fn enamel(
+    seed: u32,
+    colour: [u8; 3],
+    reflects: f32,
+    rough: f32,
+    worn: f32,
+    side: u32,
+) -> Surface {
+    let [r, g, b] = colour;
+    let paint = srgb(r, g, b);
+    let mut canvas = Canvas::new(side, Vec2::ONE, |p| {
+        let peel = layers(p * 160.0, IVec2::splat(160), 2, seed ^ 1);
+        let cloud = layers(p * 5.0, IVec2::splat(5), 5, seed ^ 2);
+        let run = layers(p * Vec2::new(40.0, 3.0), IVec2::new(40, 3), 3, seed ^ 3);
+        Dot::new(
+            paint * (1.0 + 0.05 * worn * cloud - 0.12 * worn * smooth(0.2, 0.8, run)),
+            rough + worn * (0.10 + 0.10 * cloud),
+            (0.4 + worn) * 1.2e-5 * peel,
+        )
+    })
+    .reflecting(reflects);
+    if worn > 0.0 {
+        canvas = canvas
+            .with(|p, dot| {
+                let place = layers(p * 7.0, IVec2::splat(7), 6, seed ^ 4)
+                    + 0.35 * layers(p * 60.0, IVec2::splat(60), 3, seed ^ 5);
+                let edge = 1.02 - 0.5 * worn;
+                let chip = smooth(edge, edge + 0.03, place);
+                let stain = smooth(edge - 0.25, edge, place) * (1.0 - chip);
+                let grit = layers(p * 190.0, IVec2::splat(190), 3, seed ^ 6);
+                let rusty = Dot::new(
+                    srgb(104, 64, 44) * (1.0 + 0.3 * grit),
+                    0.9,
+                    dot.height - 0.0003 + 0.0001 * grit,
+                );
+                let mut dot = dot;
+                dot.colour = dot.colour.lerp(srgb(120, 70, 40), 0.35 * stain);
+                dot.rough = mix(dot.rough, 0.7, 0.5 * stain);
+                dot.over(rusty, chip)
+            })
+            .scratched(0.3 * worn, seed ^ 7);
+    }
+    canvas.finish(Matter {
+        bend: 1.5,
+        colour: Bands::ALL,
+        ..Matter::default()
+    })
+}

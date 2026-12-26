@@ -180,6 +180,7 @@ impl<D: Dim> SoundSettings<D> {
             weights: self.weights(map.spacing()),
             sides: [side(0), side(1)],
             layers: layers(self.layer, fastest, f64::from(self.time_step)),
+            changes: vec![],
         }
     }
 }
@@ -224,12 +225,13 @@ fn kind<D: Dim>() -> Kind {
     );
     Kind {
         shader: include_str!("shaders/sound.wgsl"),
+        steps: String::new(),
         names,
-        bindings: [
-            &[0, 1, 2, 3, 4, 5, 6],
-            &[0, 1, 2, 3, 4, 5, 6],
-            &[0, 1, 2, 3, 6],
+        halves: [
+            vec![("push", &[0, 1, 2, 3, 4, 5, 6])],
+            vec![("pull", &[0, 1, 2, 3, 4, 5, 6])],
         ],
+        measures: vec![("", &[0, 1, 2, 3, 6])],
         parts: D::AXES as u32 + 1,
         poles: 0,
         slots: 2,

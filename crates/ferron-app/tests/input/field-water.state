@@ -1,4 +1,4 @@
-frames: 9
+frames: 23
 size: 640x400
 mode: An Island and a Tsunami [tsunami-3d]
 show_ui: true
@@ -9,8 +9,8 @@ time: 121.74708724021912
 strokes: 0
 camera: Orbit { target: Vec3(25000.0, -1500.0, 14000.0), distance: 50000.0, azimuth: 5.9, elevation: 0.5, fov: 0.6 }
 paused: false
-egui: shapes=108 textures_set=2
-frames: 19
+egui: shapes=78 textures_set=3
+frames: 33
 size: 640x400
 mode: An Island and a Tsunami [tsunami-3d]
 show_ui: true
@@ -21,8 +21,8 @@ time: 131.2163051366806
 strokes: 1
 camera: Orbit { target: Vec3(25000.0, -1500.0, 14000.0), distance: 50000.0, azimuth: 5.54, elevation: 0.38, fov: 0.6 }
 paused: false
-egui: shapes=108 textures_set=2
-frames: 51
+egui: shapes=78 textures_set=3
+frames: 65
 size: 640x400
 mode: An Island and a Tsunami [tsunami-3d]
 show_ui: true
@@ -33,8 +33,8 @@ time: 163.6821950674057
 strokes: 11
 camera: Orbit { target: Vec3(25000.0, -1500.0, 14000.0), distance: 50000.0, azimuth: 5.54, elevation: 0.38, fov: 0.6 }
 paused: false
-egui: shapes=74 textures_set=6
-frames: 66
+egui: shapes=56 textures_set=6
+frames: 80
 size: 640x400
 mode: An Island and a Tsunami [tsunami-3d]
 show_ui: true
@@ -45,4 +45,4 @@ time: 178.56239461898804
 strokes: 18
 camera: Orbit { target: Vec3(25000.0, -1500.0, 14000.0), distance: 50000.0, azimuth: 5.54, elevation: 0.38, fov: 0.6 }
 paused: false
-egui: shapes=74 textures_set=8
+egui: shapes=56 textures_set=8

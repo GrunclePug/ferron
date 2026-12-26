@@ -9,7 +9,7 @@ Stars: 1500
 Steps: 27
 camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 25.474289, azimuth: 0.26, elevation: 0.65999997, fov: 0.7 }
 paused: false
-egui: shapes=96 textures_set=7
+egui: shapes=78 textures_set=7
 frames: 20
 size: 640x400
 mode: A Galaxy Grows Its Arms [galaxy]
@@ -21,7 +21,7 @@ Stars: 1500
 Steps: 29
 camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 25.474289, azimuth: 0.26, elevation: 0.65999997, fov: 0.7 }
 paused: true
-egui: shapes=96 textures_set=8
+egui: shapes=78 textures_set=8
 frames: 24
 size: 640x400
 mode: A Galaxy Grows Its Arms [galaxy]
@@ -33,7 +33,7 @@ Stars: 3500
 Steps: 0
 camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 25.474289, azimuth: 0.26, elevation: 0.65999997, fov: 0.7 }
 paused: true
-egui: shapes=96 textures_set=9
+egui: shapes=78 textures_set=9
 frames: 35
 size: 640x400
 mode: A Galaxy Grows Its Arms [galaxy]
@@ -45,7 +45,7 @@ Stars: 3500
 Steps: 4
 camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 25.474289, azimuth: 0.26, elevation: 0.65999997, fov: 0.7 }
 paused: false
-egui: shapes=96 textures_set=9
+egui: shapes=78 textures_set=9
 frames: 38
 size: 640x400
 mode: A Galaxy Grows Its Arms [galaxy]
@@ -57,7 +57,7 @@ Stars: 3500
 Steps: 3
 camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 25.474289, azimuth: 0.26, elevation: 0.65999997, fov: 0.7 }
 paused: false
-egui: shapes=96 textures_set=9
+egui: shapes=78 textures_set=9
 frames: 45
 size: 640x400
 mode: Two Galaxies Collide [collision]
@@ -69,7 +69,7 @@ Stars: 100000
 Steps: 9
 camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 130.0, azimuth: 0.5, elevation: 0.8, fov: 0.7 }
 paused: false
-egui: shapes=96 textures_set=10
+egui: shapes=78 textures_set=10
 frames: 54
 size: 640x400
 mode: A Flat World Falls Together [flat-collapse]
@@ -81,7 +81,7 @@ Stars: 100000
 Steps: 12
 camera: Flat { centre: Vec2(-0.26, -0.26), height: 2.6 }
 paused: false
-egui: shapes=96 textures_set=11
+egui: shapes=78 textures_set=11
 frames: 60
 size: 640x400
 mode: A Flat World Falls Together [flat-collapse]
@@ -93,4 +93,4 @@ Stars: 100000
 Steps: 12
 camera: Flat { centre: Vec2(0.0, 0.0), height: 2.6 }
 paused: false
-egui: shapes=96 textures_set=11
+egui: shapes=78 textures_set=11

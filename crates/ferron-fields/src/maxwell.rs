@@ -11,11 +11,13 @@ use ferron_core::glam::Vec3;
 use ferron_gpu::GpuContext;
 
 use crate::error::{check, check_not_negative, check_positive};
+use crate::force::{Cage, RawCage};
 use crate::gauge::{Gate, Meter};
-use crate::lattice::{Kind, Lattice, Rules, check_edges, layers};
+use crate::lattice::{Kind, Lattice, Rules, Step, check_edges, layers};
+use crate::rich::{Rows, Scales, Traits};
 use crate::sound::check_materials;
 use crate::source::{Beam, Ground, cross, dot, unit, wide};
-use crate::{Edge, FieldError, Layer, Map, Signal, Stencil, Weights};
+use crate::{Edge, FieldError, Layer, Map, Rich, Signal, Stencil, Weights};
 
 /// A way in which charges in a material follow the electric field.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -38,7 +40,7 @@ pub enum Pole {
     },
 }
 
-/// What a cell is filled with. Nothing here is magnetic.
+/// What a cell is filled with.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Matter {
     /// Something that light can go into.
@@ -53,6 +55,15 @@ pub enum Matter {
     },
     /// A perfect conductor. Light bounces off, and there is no field in it.
     Metal,
+    /// Something clear that does more: it gives light energy, or changes with it or in time, or has a
+    /// direction. A simulation without any doesn't pay for it.
+    Rich(Box<Rich>),
+}
+
+impl From<Rich> for Matter {
+    fn from(rich: Rich) -> Self {
+        Self::Rich(Box::new(rich))
+    }
 }
 
 impl Matter {
@@ -71,15 +82,18 @@ impl Matter {
     }
 
     /// The permittivity for waves of a frequency in turns for each unit of time: its real part,
-    /// and its imaginary part, which is above 0 if waves fade away.
+    /// and its imaginary part, which is above 0 if waves fade away. For [`Matter::Rich`] it is that
+    /// of weak light before anything changes, without the atoms and without poles that have a
+    /// direction.
     pub fn permittivity(&self, frequency: f64) -> [f64; 2] {
-        let Self::Clear {
-            permittivity,
-            conductivity,
-            poles,
-        } = self
-        else {
-            return [f64::NEG_INFINITY, 0.0];
+        let (permittivity, conductivity, poles) = match self {
+            Self::Clear {
+                permittivity,
+                conductivity,
+                poles,
+            } => (permittivity, conductivity, poles),
+            Self::Rich(rich) => (&rich.permittivity, &rich.conductivity, &rich.poles),
+            Self::Metal => return [f64::NEG_INFINITY, 0.0],
         };
         let w = TAU * frequency;
         let mut sum = [f64::from(*permittivity), f64::from(*conductivity) / w];
@@ -96,26 +110,43 @@ impl Matter {
 
     /// The permittivity that decides how fast most waves go, for choosing the weights of slopes.
     fn usual(&self) -> Option<f64> {
-        let Self::Clear {
-            permittivity,
-            poles,
-            ..
-        } = self
-        else {
-            return None;
-        };
-        let bound = poles.iter().map(|pole| match pole {
-            Pole::Drude { .. } => 0.0,
-            Pole::Lorentz { strength, .. } => f64::from(*strength),
-        });
-        Some(f64::from(*permittivity) + bound.sum::<f64>())
+        match self {
+            Self::Clear {
+                permittivity,
+                poles,
+                ..
+            } => {
+                let bound = poles.iter().map(Pole::bound);
+                Some(f64::from(*permittivity) + bound.sum::<f64>())
+            }
+            Self::Rich(rich) => Some(rich.usual()),
+            Self::Metal => None,
+        }
+    }
+
+    fn check(&self) -> Result<(), FieldError> {
+        match self {
+            Self::Clear {
+                permittivity,
+                conductivity,
+                poles,
+            } => {
+                check_positive("a permittivity", *permittivity)?;
+                check_not_negative("a conductivity", *conductivity)?;
+                let few = poles.len() <= 4;
+                check("the number of poles", poles.len() as u32, few, "at most 4")?;
+                poles.iter().try_for_each(Pole::check)
+            }
+            Self::Rich(rich) => rich.check(),
+            Self::Metal => Ok(()),
+        }
     }
 }
 
 impl Pole {
     /// The strength, the friction and the stiffness in `P'' + friction P' + stiffness P =
     /// strength E`.
-    fn numbers(&self) -> [f64; 3] {
+    pub(crate) fn numbers(&self) -> [f64; 3] {
         let square = |frequency: f32| {
             let w = TAU * f64::from(frequency);
             w * w
@@ -133,6 +164,34 @@ impl Pole {
                     f64::from(friction),
                     stiffness,
                 ]
+            }
+        }
+    }
+}
+
+impl Pole {
+    /// What it adds to the permittivity for slow waves, if it is bound.
+    pub(crate) fn bound(&self) -> f64 {
+        match self {
+            Self::Drude { .. } => 0.0,
+            Self::Lorentz { strength, .. } => f64::from(*strength),
+        }
+    }
+
+    pub(crate) fn check(&self) -> Result<(), FieldError> {
+        match *self {
+            Self::Drude { plasma, friction } => {
+                check_positive("a plasma frequency", plasma)?;
+                check_not_negative("the friction of a pole", friction)
+            }
+            Self::Lorentz {
+                strength,
+                frequency,
+                friction,
+            } => {
+                check_positive("the strength of a pole", strength)?;
+                check_positive("the frequency of a pole", frequency)?;
+                check_not_negative("the friction of a pole", friction)
             }
         }
     }
@@ -231,6 +290,7 @@ impl<D: Dim> MaxwellSettings<D> {
                     });
                     Some(light * light / permittivity + poles.sum::<f64>() / 4.0)
                 }
+                Matter::Rich(rich) => Some(light * light / rich.lowest() + rich.stiffness() / 4.0),
                 Matter::Metal => None,
             })
             .fold(0.0, f64::max);
@@ -245,48 +305,23 @@ impl<D: Dim> MaxwellSettings<D> {
         Weights::fitted(self.stencil, &courants, D::AXES)
     }
 
-    /// The highest number of poles that a material has.
-    fn poles(&self) -> usize {
-        let poles = self.matter.iter().map(|matter| match matter {
-            Matter::Clear { poles, .. } => poles.len(),
-            Matter::Metal => 0,
-        });
-        poles.max().unwrap_or(0)
+    /// What the shaders have to be able to do.
+    fn traits(&self) -> Traits {
+        let parts = self.parts()[0].iter().flatten().count();
+        let mut traits = Traits::default();
+        for matter in &self.matter {
+            match matter {
+                Matter::Clear { poles, .. } => traits.poles = traits.poles.max(poles.len()),
+                Matter::Rich(rich) => traits.add(rich, parts),
+                Matter::Metal => {}
+            }
+        }
+        traits
     }
 
     fn check(&self, map: &Map<D>) -> Result<(), FieldError> {
         check_positive("the speed of light", self.light)?;
-        for matter in &self.matter {
-            let Matter::Clear {
-                permittivity,
-                conductivity,
-                poles,
-            } = matter
-            else {
-                continue;
-            };
-            check_positive("a permittivity", *permittivity)?;
-            check_not_negative("a conductivity", *conductivity)?;
-            let few = poles.len() <= 4;
-            check("the number of poles", poles.len() as u32, few, "at most 4")?;
-            for pole in poles {
-                match *pole {
-                    Pole::Drude { plasma, friction } => {
-                        check_positive("a plasma frequency", plasma)?;
-                        check_not_negative("the friction of a pole", friction)?;
-                    }
-                    Pole::Lorentz {
-                        strength,
-                        frequency,
-                        friction,
-                    } => {
-                        check_positive("the strength of a pole", strength)?;
-                        check_positive("the frequency of a pole", frequency)?;
-                        check_not_negative("the friction of a pole", friction)?;
-                    }
-                }
-            }
-        }
+        self.matter.iter().try_for_each(Matter::check)?;
         self.stencil.check()?;
         check_positive("the time step", self.time_step)?;
         let count = self.matter.len();
@@ -294,6 +329,9 @@ impl<D: Dim> MaxwellSettings<D> {
         let range = "from 1 to 256, and not all metal";
         check("the number of materials", count as u32, ok, range)?;
         check_materials(map, count)?;
+        let changing = self.traits().changing as u32;
+        let range = "at most 60 in all materials together";
+        check("the number of changes", changing, changing <= 60, range)?;
         let longest = self.longest_time_step(map.spacing());
         if self.time_step > longest {
             return Err(FieldError::TimeStep {
@@ -306,12 +344,21 @@ impl<D: Dim> MaxwellSettings<D> {
 
     fn rules(&self, map: &Map<D>) -> Rules {
         let step = f64::from(self.time_step);
-        let courant = step * f64::from(self.light) / f64::from(map.spacing());
+        let spacing = f64::from(map.spacing());
+        let courant = step * f64::from(self.light) / spacing;
+        let traits = self.traits();
+        let scales = Scales {
+            step,
+            spacing,
+            volume: libm::pow(spacing, D::AXES as f64),
+            parts: self.parts()[0].iter().flatten().count(),
+        };
         let mut solid = [0; 8];
-        let mut materials = vec![];
+        let mut changes = vec![];
         let mut thinnest: f64 = f64::INFINITY;
+        let mut each: Vec<Rows> = vec![];
         for (i, matter) in self.matter.iter().enumerate() {
-            let end = materials.len() + 1 + self.poles();
+            let mut rows = Rows::default();
             match matter {
                 Matter::Clear {
                     permittivity,
@@ -319,32 +366,42 @@ impl<D: Dim> MaxwellSettings<D> {
                     poles,
                 } => {
                     thinnest = thinnest.min(f64::from(*permittivity));
-                    let loss = (f64::from(*conductivity) * step) as f32;
+                    let loss = f64::from(*conductivity) * step;
                     let some = if poles.is_empty() { 0.0 } else { 1.0 };
-                    materials.push([*permittivity, loss, some, 0.0]);
+                    rows.push([f64::from(*permittivity), loss, some, 0.0]);
                     for pole in poles {
                         let [strength, friction, stiffness] = pole.numbers();
-                        let row = [
+                        rows.push([
                             strength * step * step,
                             friction * step,
                             stiffness * step * step,
-                        ];
-                        let [strength, friction, stiffness] = row.map(|x| x as f32);
-                        materials.push([strength, friction, stiffness, 0.0]);
+                            0.0,
+                        ]);
                     }
+                }
+                Matter::Rich(rich) => {
+                    thinnest = thinnest.min(rich.lowest());
+                    rows = rich.rows(&traits, &scales, &mut changes);
                 }
                 Matter::Metal => {
                     solid[i / 32] |= 1 << (i % 32);
                 }
             }
-            materials.resize(end, [0.0; 4]);
+            each.push(rows);
         }
+        // All have as many rows, but those of rich matter come last.
+        let most = each.iter().map(Rows::len).max().unwrap_or(0);
+        let most = most.max(1 + traits.poles);
         Rules {
-            materials,
+            materials: each
+                .into_iter()
+                .flat_map(|rows| rows.padded(most))
+                .collect(),
             solid,
             weights: self.weights(map.spacing()),
             sides: [[0.0, 0.0, 0.0, courant as f32], [0.0; 4]],
             layers: layers(self.layer, courant / libm::sqrt(thinnest), step),
+            changes,
         }
     }
 
@@ -384,21 +441,28 @@ impl<D: Dim> MaxwellSettings<D> {
             let others = (0..3).filter(|&c| c != axis && electric[c].is_some());
             others.map(|c| 1_u32 << c).sum::<u32>()
         };
-        let poles = self.poles() as u32;
-        let electric_parts = electric.iter().flatten().count() as u32;
-        let names = format!(
+        let traits = self.traits();
+        let poles = traits.poles;
+        let parts = [electric, magnetic].map(|parts| parts.iter().flatten().count() as u32);
+        let [electric_parts, magnetic_parts] = parts;
+        let mut names = format!(
             "const NONE: u32 = 99u;\n\
              const POLES: u32 = {poles}u;\n\
              const E_PART = {};\n\
              const H_PART = {};\n\
              const E_PARTS: u32 = {electric_parts}u;\n\
              const E_FIRST: u32 = {}u;\n\
+             const H_PARTS: u32 = {magnetic_parts}u;\n\
+             const H_FIRST: u32 = {}u;\n\
+             const SHARED: bool = {};\n\
              const AROUND = array<vec2<u32>, 3>({}, {}, {});\n\
              const WALLED = E_PART;\n\
              const STOPS = array<u32, 3>({}u, {}u, {}u);\n",
             list(electric),
             list(magnetic),
             electric.iter().flatten().min().unwrap_or(&0),
+            magnetic.iter().flatten().min().unwrap_or(&0),
+            poles > 0 || traits.rich,
             around(0),
             around(1),
             around(2),
@@ -406,17 +470,53 @@ impl<D: Dim> MaxwellSettings<D> {
             stops(1),
             stops(2),
         );
-        Kind {
+        let common = Kind {
             shader: include_str!("shaders/maxwell.wgsl"),
-            names,
-            bindings: [
-                &[0, 1, 3, 4, 5],
-                &[0, 1, 2, 3, 4, 5, 6, 7],
-                &[0, 1, 2, 3, 6, 7],
-            ],
+            steps: String::new(),
+            names: String::new(),
+            halves: [vec![], vec![]],
+            measures: vec![],
             parts: D::AXES as u32 * 3 - 3,
-            poles: poles * electric_parts * 2,
+            poles: traits.values(parts),
             slots: 4,
+        };
+        if !traits.rich {
+            names += &format!("const ROWS: u32 = {}u;\n", 1 + poles);
+            return Kind {
+                steps: include_str!("shaders/plain.wgsl").to_owned(),
+                names,
+                halves: [
+                    vec![("push", &[0, 1, 3, 4, 5])],
+                    vec![("pull", &[0, 1, 2, 3, 4, 5, 6, 7])],
+                ],
+                measures: vec![("", &[0, 1, 2, 3, 6, 7])],
+                ..common
+            };
+        }
+        names += &traits.names(parts);
+        let mut magnetic: Vec<Step> = vec![("push", &[0, 1, 2, 3, 4, 5, 6, 7])];
+        if traits.slants[1] > 0 {
+            magnetic.insert(0, ("turn_magnetic", &[0, 1, 2, 6, 7]));
+        }
+        let mut electric: Vec<Step> = vec![("pull", &[0, 1, 2, 3, 4, 5, 6, 7, 14, 21])];
+        if traits.slants[0] > 0 {
+            electric.insert(0, ("turn_electric", &[0, 1, 2, 6, 7]));
+        }
+        if traits.crossed {
+            electric.push(("settle", &[0, 1, 2, 3, 6, 7, 14, 21]));
+        }
+        let energy = include_str!("shaders/rich_energy.wgsl");
+        let mut measures: Vec<Step> = vec![(energy, &[0, 1, 2, 3, 4, 5, 6, 7, 14, 21])];
+        if traits.atoms {
+            let levels = include_str!("shaders/rich_levels.wgsl");
+            measures.push((levels, &[0, 2, 3, 6, 7]));
+        }
+        Kind {
+            steps: [ferron_gpu::RANDOM, include_str!("shaders/rich.wgsl")].concat(),
+            names,
+            halves: [magnetic, electric],
+            measures,
+            ..common
         }
     }
 }
@@ -482,14 +582,15 @@ impl<D: Dim> Maxwell<D> {
     }
 
     /// Change what the materials are, from the next step on. There have to be as many as before,
-    /// with as many poles at most.
+    /// with as many poles at most, and what rich matter can do has to stay the same: a strength can
+    /// change, but not become 0 if it is the only one.
     pub fn set_matter(&mut self, matter: Vec<Matter>) -> Result<(), FieldError> {
         let settings = MaxwellSettings {
             matter,
             ..self.settings.clone()
         };
         if settings.matter.len() != self.settings.matter.len()
-            || settings.poles() != self.settings.poles()
+            || settings.traits() != self.settings.traits()
         {
             return Err(FieldError::OtherSize);
         }
@@ -591,6 +692,7 @@ impl<D: Dim> Maxwell<D> {
         let here = here.map(|cell| self.map.material(self.map.index(cell)));
         match here.map(|i| &self.settings.matter[usize::from(i)]) {
             Some(Matter::Clear { permittivity, .. }) => f64::from(*permittivity),
+            Some(Matter::Rich(rich)) => f64::from(rich.permittivity),
             _ => 1.0,
         }
     }
@@ -633,6 +735,26 @@ impl<D: Dim> Maxwell<D> {
         self.lattice.flows()
     }
 
+    /// Measure how light pushes what is in some boxes, and keep the last `samples` steps. See
+    /// [`Maxwell::forces`].
+    pub fn set_cages(&mut self, gpu: &GpuContext, cages: &[Cage<D>], samples: u32) {
+        let raw: Vec<RawCage> = cages
+            .iter()
+            .map(|cage| cage.raw(&self.map, self.permittivity_at(cage.lower) as f32))
+            .collect();
+        self.lattice.set_cages(gpu, &raw, samples);
+    }
+
+    /// The force along each axis, in 2D on each unit of length, and then the torque around the third axis
+    /// through the middle of the box, which has to be multiplied by the width of a cell: four `f32` for
+    /// each box, in rows as in [`Maxwell::heard`].
+    ///
+    /// Only the mean over whole turns of the light is a force on the thing. What is on top of that
+    /// goes in and out of the light around it.
+    pub fn forces(&self) -> &wgpu::Buffer {
+        self.lattice.forces()
+    }
+
     /// Keep the mean square of the electric field in every cell, over about this much time. Until
     /// that has passed it is the mean since now. Without a time, stop.
     pub fn set_average(&mut self, gpu: &GpuContext, time: Option<f32>) {
@@ -643,6 +765,37 @@ impl<D: Dim> Maxwell<D> {
     /// The mean square of the electric field: one `f32` for each cell.
     pub fn average(&self) -> &wgpu::Buffer {
         self.lattice.average()
+    }
+
+    /// Pick some colours out of the electric field in every cell, over about this much time: how strong
+    /// each frequency is, in turns for each unit of time, and its phase. Frequencies that differ by
+    /// less than the inverse of the time are heard together. Without frequencies, stop.
+    ///
+    /// Fails if the device can't hold it: two `f32` for each cell, each part of the electric field and
+    /// each frequency.
+    pub fn set_tones(
+        &mut self,
+        gpu: &GpuContext,
+        frequencies: &[f32],
+        time: f32,
+    ) -> Result<(), FieldError> {
+        let step = f64::from(self.settings.time_step);
+        let turns: Vec<f64> = frequencies.iter().map(|f| f64::from(*f) * step).collect();
+        let steps = (time / self.settings.time_step).max(1.0);
+        self.lattice
+            .set_tones(gpu, &turns, self.electric_parts(), steps)
+    }
+
+    /// The colours: for each frequency, for each part of the electric field, the real parts of all
+    /// cells and then the imaginary ones. A field `a cos(2 pi f t - b)` has the real part `a cos(b)` and
+    /// the imaginary part `a sin(b)`.
+    pub fn tones(&self) -> &wgpu::Buffer {
+        self.lattice.tones()
+    }
+
+    /// How many parts the electric field has.
+    pub fn electric_parts(&self) -> u32 {
+        self.settings.parts()[0].iter().flatten().count() as u32
     }
 
     /// Add to the electric field in a round patch before the next step: across the plane, or
@@ -682,7 +835,28 @@ impl<D: Dim> Maxwell<D> {
         self.lattice.waves()
     }
 
+    /// What matter remembers: one `f32` for each cell and number, number after number. For each
+    /// electric pole, and for each part of the electric field in it, first how far its current has got
+    /// and then how fast it goes on. For atoms see [`Maxwell::levels_at`].
+    pub fn memory(&self) -> &wgpu::Buffer {
+        self.lattice.poles()
+    }
+
+    /// Where the share of atoms in level 1 starts in [`Maxwell::memory`], if there are any. In 3D,
+    /// and with an electric field in the plane, it is that of the atoms along each axis after each
+    /// other. Then come those in level 2 and in level 3. Level 1 is counted from how it is at rest.
+    pub fn levels_at(&self) -> Option<u32> {
+        let traits = self.settings.traits();
+        let parts = self.settings.parts();
+        let parts = parts.map(|parts| parts.iter().flatten().count() as u32);
+        let first = traits.levels_at(parts) * self.map.cells().len() as u32;
+        traits.atoms.then_some(first)
+    }
+
     /// Record replacing all [`Maxwell::values`].
+    ///
+    /// In matter that light changes, and with more than one part of the electric field, these are
+    /// what the field would be without that change.
     pub fn encode_values(
         &self,
         gpu: &GpuContext,
@@ -697,12 +871,70 @@ impl<D: Dim> Maxwell<D> {
         self.lattice.encode_totals(encoder);
     }
 
+    /// Record counting the atoms in each level, into [`Maxwell::atoms`]. There have to be some in
+    /// the matter.
+    pub fn encode_atoms(&self, encoder: &mut wgpu::CommandEncoder) {
+        self.lattice.encode_counts(encoder);
+    }
+
+    /// Four `f32`, for [`Maxwell::levels_from`]. The third is the highest share of atoms anywhere by
+    /// which there are more in level 2 than in level 1.
+    pub fn atoms(&self) -> &wgpu::Buffer {
+        self.lattice.counted()
+    }
+
+    /// In how much of the volume the atoms are in levels 1, 2 and 3, from what is in
+    /// [`Maxwell::atoms`]. Times [`Atoms::energy`](crate::Atoms::energy), it is how much energy
+    /// that many can give.
+    pub fn levels_from(&self, atoms: [f32; 4]) -> [f64; 3] {
+        let cell = libm::pow(f64::from(self.map.spacing()), D::AXES as f64);
+        [atoms[0], atoms[1], atoms[3]].map(|sum| f64::from(sum) * cell)
+    }
+
+    /// Wait for what [`Maxwell::levels_from`] gives.
+    pub fn levels(&self, gpu: &GpuContext) -> Result<[f64; 3], FieldError> {
+        Ok(self.levels_from(self.lattice.read_counts(gpu)?))
+    }
+
+    /// Record putting this share of all atoms into levels 1, 2 and 3. The rest is in level 0.
+    pub fn encode_levels(
+        &self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        levels: [f32; 3],
+    ) {
+        let traits = self.settings.traits();
+        if !traits.atoms {
+            return;
+        }
+        let parts = self.settings.parts();
+        let electric = parts[0].iter().flatten().count();
+        let count = self.map.cells().len();
+        // Level 1 is counted from how it is at rest, which may be different in each material.
+        let rests = |i: usize| match &self.settings.matter[usize::from(self.map.material(i))] {
+            Matter::Rich(rich) => rich.atoms.is_some_and(|atoms| atoms.two),
+            _ => false,
+        };
+        let mut values = Vec::with_capacity(3 * electric * count);
+        for (level, share) in levels.iter().enumerate() {
+            for _ in 0..electric {
+                values.extend((0..count).map(|i| {
+                    let rest = if level == 0 && rests(i) { 1.0 } else { 0.0 };
+                    share - rest
+                }));
+            }
+        }
+        let first = traits.levels_at(parts.map(|parts| parts.iter().flatten().count() as u32));
+        self.lattice.encode_poles(gpu, encoder, first, &values);
+    }
+
     /// Four `f32`: for [`Maxwell::energy_from`], but the third is the strongest electric field.
     pub fn totals(&self) -> &wgpu::Buffer {
         self.lattice.total()
     }
 
-    /// The energy, from what is in [`Maxwell::totals`]: in the fields, and in the poles.
+    /// The energy, from what is in [`Maxwell::totals`]: in the fields, with what they bend in matter,
+    /// and in the poles.
     pub fn energy_from(&self, totals: [f32; 4]) -> [f64; 2] {
         let cell = libm::pow(f64::from(self.map.spacing()), D::AXES as f64);
         let [electric, magnetic, _, poles] = totals.map(f64::from);

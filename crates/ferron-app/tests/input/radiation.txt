@@ -1,0 +1,42 @@
+# Draw a line: a pion from there, that way.
+3 cursor 90 330
+4 press left
+5 cursor 230 260
+6 release left
+16 dump
+
+# Another one. The right button moves the camera, and the wheel zooms.
+17 key KeyN
+18 cursor 200 200
+19 press right
+20 cursor 240 180
+21 release right
+22 scroll 2
+24 dump
+
+# Electrons, and more field.
+25 cursor 534 252
+26 press left
+27 release left
+29 cursor 565 364
+30 press left
+31 cursor 600 364
+32 release left
+38 dump
+
+# Time stands still, and then the same event starts over.
+39 key Space
+42 dump
+43 key Space
+44 key KeyC
+46 dump
+
+# A shower, and then one that goes where the click is.
+47 cursor 475 124
+48 press left
+49 release left
+56 dump
+57 cursor 210 190
+58 press left
+59 release left
+64 dump

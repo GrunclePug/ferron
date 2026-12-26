@@ -7,6 +7,8 @@
 
 mod air;
 mod bands;
+#[cfg(feature = "craft")]
+pub mod craft;
 mod crowd;
 mod eye;
 mod file;
@@ -16,6 +18,7 @@ mod matter;
 mod mesh;
 mod picture;
 mod reference;
+mod sight;
 mod stage;
 mod world;
 
@@ -30,6 +33,7 @@ pub use matter::{Matter, Metal, Pictures};
 pub use mesh::Mesh;
 pub use picture::Picture;
 pub use reference::Reference;
+pub use sight::{Sight, SightKind};
 pub use stage::Stage;
 pub use world::{MatterId, MeshId, PictureId, Sky, Sun, Thing, ThingId, World};
 

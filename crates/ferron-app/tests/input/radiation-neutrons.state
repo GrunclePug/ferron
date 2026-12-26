@@ -1,0 +1,166 @@
+frames: 2
+size: 640x400
+mode: What Stops Neutrons [neutrons-2d]
+show_ui: true
+show_inspector: true
+radiation: Choices { seed: 1, particle: Muon, energy: 0.0, start: [0.0, 0.0, 0.0], along: [1.0, 0.0, 0.0], speed: 1.0, colours: Time, unrolled: false, again: true, field: 0.0, plate: false, count: 1, power: 250000.0, pulse: 0.0, exposure: 1.0, block: LeadTungstate, thing: Hand, ring: true, dose: 0.05, spot: 0.0006, noise: true, scattered: true, turn: 10.0, cells: 320, kernel: Medium, water: true, all_energies: true, belt: 0.15, colourful: true, cut: None, cut_at: 0.5, pet: Wish { phantom: Head, tracer: Tracer { name: "fluorine-18", most: 0.634, left: 8, positrons: 0.969, half_life: 6600.0 }, amount: 20.0, quick: 5.0, times: true, correct: true, fine: 4.0, pairs: true }, burst: Wish { count: 40000, boron: 0.0, sheet: true, ways: true, rays: true, beam: false }, bare: false }
+Since the burst: 1.0 ns
+They are: flying apart
+Left: 40.0 thousand
+Half have less than: 1.19 MeV
+Far from the start: 1.8 cm
+Hits for each: 0.5
+Caught by hydrogen: 0.0%
+Caught by boron: 0.0%
+Life in this water: 205.02 µs
+time: 1.039122 ns
+hits: 21305, ends: [1, 0, 29, 0]
+pieces of ways: 8
+0: [-0.023064225, -0.006165201, 0.000000000] m
+1: [-0.010740201, -0.025062103, 0.000000000] m
+2: [0.012462785, 0.014046749, 0.000000000] m
+camera: Flat { centre: Vec2(0.0, 0.0), height: 0.62 }
+paused: false
+egui: shapes=145 textures_set=2
+frames: 60
+size: 640x400
+mode: What Stops Neutrons [neutrons-2d]
+show_ui: true
+show_inspector: true
+radiation: Choices { seed: 1, particle: Muon, energy: 0.0, start: [0.0, 0.0, 0.0], along: [1.0, 0.0, 0.0], speed: 1.0, colours: Time, unrolled: false, again: true, field: 0.0, plate: false, count: 1, power: 250000.0, pulse: 0.0, exposure: 1.0, block: LeadTungstate, thing: Hand, ring: true, dose: 0.05, spot: 0.0006, noise: true, scattered: true, turn: 10.0, cells: 320, kernel: Medium, water: true, all_energies: true, belt: 0.15, colourful: true, cut: None, cut_at: 0.5, pet: Wish { phantom: Head, tracer: Tracer { name: "fluorine-18", most: 0.634, left: 8, positrons: 0.969, half_life: 6600.0 }, amount: 20.0, quick: 5.0, times: true, correct: true, fine: 4.0, pairs: true }, burst: Wish { count: 40000, boron: 0.0, sheet: true, ways: true, rays: true, beam: false }, bare: false }
+Since the burst: 9.6 ns
+They are: slowing down
+Left: 39.8 thousand
+Half have less than: 52 keV
+Far from the start: 9.2 cm
+Hits for each: 4.2
+Caught by hydrogen: 0.0%
+Caught by boron: 0.1%
+Life in this water: 205.02 µs
+time: 9.623507 ns
+hits: 167335, ends: [1, 33, 136, 0]
+pieces of ways: 75
+0: [-0.052733308, 0.018991203, 0.000000000] m
+1: [-0.048669049, 0.006656921, 0.000000000] m
+2: [0.022048965, 0.003179753, 0.000000000] m
+camera: Flat { centre: Vec2(0.0, 0.0), height: 0.62 }
+paused: false
+egui: shapes=166 textures_set=18
+frames: 100
+size: 640x400
+mode: What Stops Neutrons [neutrons-2d]
+show_ui: true
+show_inspector: true
+radiation: Choices { seed: 2, particle: Muon, energy: 0.0, start: [-0.3410000205039978, -0.09300000220537186, 0.0], along: [0.09300000965595245, 0.015500001609325409, 0.0], speed: 1.0, colours: Time, unrolled: false, again: true, field: 0.0, plate: false, count: 1, power: 250000.0, pulse: 0.0, exposure: 1.0, block: LeadTungstate, thing: Hand, ring: true, dose: 0.05, spot: 0.0006, noise: true, scattered: true, turn: 10.0, cells: 320, kernel: Medium, water: true, all_energies: true, belt: 0.15, colourful: true, cut: None, cut_at: 0.5, pet: Wish { phantom: Head, tracer: Tracer { name: "fluorine-18", most: 0.634, left: 8, positrons: 0.969, half_life: 6600.0 }, amount: 20.0, quick: 5.0, times: true, correct: true, fine: 4.0, pairs: true }, burst: Wish { count: 40000, boron: 0.0, sheet: true, ways: true, rays: true, beam: true }, bare: false }
+Since the burst: 3.8 ns
+They are: flying apart
+Left: 39.9 thousand
+Half have less than: 454 keV
+Far from the start: 5.5 cm
+Hits for each: 1.9
+Caught by hydrogen: 0.0%
+Caught by boron: 0.0%
+Life in this water: 205.02 µs
+time: 3.831187 ns
+hits: 75211, ends: [0, 0, 97, 0]
+pieces of ways: 36
+0: [-0.316678010, -0.079488679, 0.000000000] m
+1: [-0.293072043, -0.106016690, 0.000000000] m
+2: [-0.319095425, -0.085254964, 0.000000000] m
+camera: Flat { centre: Vec2(0.0, 0.0), height: 0.62 }
+paused: false
+egui: shapes=156 textures_set=22
+frames: 104
+size: 640x400
+mode: What Stops Neutrons [neutrons-2d]
+show_ui: true
+show_inspector: true
+radiation: Choices { seed: 2, particle: Muon, energy: 0.0, start: [-0.3410000205039978, -0.09300000220537186, 0.0], along: [0.09300000965595245, 0.015500001609325409, 0.0], speed: 1.0, colours: Time, unrolled: false, again: true, field: 0.0, plate: false, count: 1, power: 250000.0, pulse: 0.0, exposure: 1.0, block: LeadTungstate, thing: Hand, ring: true, dose: 0.05, spot: 0.0006, noise: true, scattered: true, turn: 10.0, cells: 320, kernel: Medium, water: true, all_energies: true, belt: 0.15, colourful: true, cut: None, cut_at: 0.5, pet: Wish { phantom: Head, tracer: Tracer { name: "fluorine-18", most: 0.634, left: 8, positrons: 0.969, half_life: 6600.0 }, amount: 20.0, quick: 5.0, times: true, correct: true, fine: 4.0, pairs: true }, burst: Wish { count: 40000, boron: 0.0, sheet: true, ways: true, rays: true, beam: true }, bare: false }
+Since the burst: 3.8 ns
+They are: flying apart
+Left: 39.9 thousand
+Half have less than: 454 keV
+Far from the start: 5.5 cm
+Hits for each: 1.9
+Caught by hydrogen: 0.0%
+Caught by boron: 0.0%
+Life in this water: 205.02 µs
+time: 3.831187 ns
+hits: 75211, ends: [0, 0, 97, 0]
+pieces of ways: 36
+0: [-0.316678010, -0.079488679, 0.000000000] m
+1: [-0.293072043, -0.106016690, 0.000000000] m
+2: [-0.319095425, -0.085254964, 0.000000000] m
+camera: Flat { centre: Vec2(0.0, 0.0), height: 0.62 }
+paused: true
+egui: shapes=156 textures_set=22
+frames: 112
+size: 640x400
+mode: What Stops Neutrons [neutrons-2d]
+show_ui: true
+show_inspector: true
+radiation: Choices { seed: 3, particle: Muon, energy: 0.0, start: [-0.3410000205039978, -0.09300000220537186, 0.0], along: [0.09300000965595245, 0.015500001609325409, 0.0], speed: 1.0, colours: Time, unrolled: false, again: true, field: 0.0, plate: false, count: 1, power: 250000.0, pulse: 0.0, exposure: 1.0, block: LeadTungstate, thing: Hand, ring: true, dose: 0.05, spot: 0.0006, noise: true, scattered: true, turn: 10.0, cells: 320, kernel: Medium, water: true, all_energies: true, belt: 0.15, colourful: true, cut: None, cut_at: 0.5, pet: Wish { phantom: Head, tracer: Tracer { name: "fluorine-18", most: 0.634, left: 8, positrons: 0.969, half_life: 6600.0 }, amount: 20.0, quick: 5.0, times: true, correct: true, fine: 4.0, pairs: true }, burst: Wish { count: 40000, boron: 0.0, sheet: true, ways: true, rays: true, beam: true }, bare: false }
+Since the burst: 1.3 ns
+They are: flying apart
+Left: 40.0 thousand
+Half have less than: 1.12 MeV
+Far from the start: 2.2 cm
+Hits for each: 0.6
+Caught by hydrogen: 0.0%
+Caught by boron: 0.0%
+Life in this water: 205.02 µs
+time: 1.258925 ns
+hits: 25675, ends: [0, 0, 49, 0]
+pieces of ways: 16
+0: [-0.325724165, -0.096867600, 0.000000000] m
+1: [-0.329397905, -0.090245007, 0.000000000] m
+2: [-0.319475323, -0.084921872, 0.000000000] m
+camera: Flat { centre: Vec2(0.0, 0.0), height: 0.62 }
+paused: false
+egui: shapes=147 textures_set=22
+frames: 149
+size: 640x400
+mode: What Stops Neutrons [neutrons-2d]
+show_ui: true
+show_inspector: true
+radiation: Choices { seed: 3, particle: Muon, energy: 2.45, start: [0.0, 0.0, 0.0], along: [0.09300000965595245, 0.015500001609325409, 0.0], speed: 1.0, colours: Time, unrolled: false, again: true, field: 0.0, plate: false, count: 1, power: 250000.0, pulse: 0.0, exposure: 1.0, block: LeadTungstate, thing: Hand, ring: true, dose: 0.05, spot: 0.0006, noise: true, scattered: true, turn: 10.0, cells: 320, kernel: Medium, water: true, all_energies: true, belt: 0.15, colourful: true, cut: None, cut_at: 0.5, pet: Wish { phantom: Head, tracer: Tracer { name: "fluorine-18", most: 0.634, left: 8, positrons: 0.969, half_life: 6600.0 }, amount: 20.0, quick: 5.0, times: true, correct: true, fine: 4.0, pairs: true }, burst: Wish { count: 40000, boron: 0.0, sheet: false, ways: true, rays: true, beam: false }, bare: false }
+Since the burst: 2.7 ns
+They are: flying apart
+Left: 40.0 thousand
+Half have less than: 1.57 MeV
+Far from the start: 4.8 cm
+Hits for each: 1.2
+Caught by hydrogen: 0.0%
+Life in this water: 205.02 µs
+time: 2.712273 ns
+hits: 49887, ends: [2, 0, 0, 0]
+pieces of ways: 17
+0: [0.020579296, -0.050312967, 0.000000000] m
+1: [0.023047905, 0.033904889, 0.000000000] m
+2: [0.055287365, -0.019440834, 0.000000000] m
+camera: Flat { centre: Vec2(0.0, 0.0), height: 0.62 }
+paused: false
+egui: shapes=144 textures_set=22
+frames: 150
+size: 640x400
+mode: What Stops Neutrons [neutrons-2d]
+show_ui: true
+show_inspector: true
+radiation: Choices { seed: 3, particle: Muon, energy: 2.45, start: [0.0, 0.0, 0.0], along: [0.09300000965595245, 0.015500001609325409, 0.0], speed: 1.0, colours: Time, unrolled: false, again: true, field: 0.0, plate: false, count: 1, power: 250000.0, pulse: 0.0, exposure: 1.0, block: LeadTungstate, thing: Hand, ring: true, dose: 0.05, spot: 0.0006, noise: true, scattered: true, turn: 10.0, cells: 320, kernel: Medium, water: true, all_energies: true, belt: 0.15, colourful: true, cut: None, cut_at: 0.5, pet: Wish { phantom: Head, tracer: Tracer { name: "fluorine-18", most: 0.634, left: 8, positrons: 0.969, half_life: 6600.0 }, amount: 20.0, quick: 5.0, times: true, correct: true, fine: 4.0, pairs: true }, burst: Wish { count: 40000, boron: 0.0, sheet: false, ways: true, rays: true, beam: false }, bare: false }
+Since the burst: 2.8 ns
+They are: flying apart
+Left: 40.0 thousand
+Half have less than: 1.49 MeV
+Far from the start: 5.0 cm
+Hits for each: 1.3
+Caught by hydrogen: 0.0%
+Life in this water: 205.02 µs
+time: 2.818383 ns
+hits: 51837, ends: [2, 0, 0, 0]
+pieces of ways: 17
+0: [0.021947051, -0.051744340, 0.000000000] m
+1: [0.022292170, 0.035403676, 0.000000000] m
+2: [0.057450334, -0.020201404, 0.000000000] m
+camera: Flat { centre: Vec2(0.0, 0.0), height: 0.62 }
+paused: false
+egui: shapes=144 textures_set=22
