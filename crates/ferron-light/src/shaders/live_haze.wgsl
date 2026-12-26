@@ -185,8 +185,10 @@ fn sees(from_there: vec3<f32>, to: vec3<f32>) -> bool {
 
 // Whether something is in a cell, so that not all of it belongs together. In its first picture, nobody
 // knows.
+const IS_CUT = 0x40000000u;
+
 fn is_cut(c: u32) -> bool {
-    return notes[c].area < 0.99 * extent_of(notes[c].code) * notes[c].frames;
+    return (notes[c].anchor & IS_CUT) != 0u;
 }
 
 // The cell of a place in the air for photons, which don't make any.

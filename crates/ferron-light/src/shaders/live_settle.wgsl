@@ -164,7 +164,8 @@ fn sky_from(first_start: vec3<f32>, is_wet: bool, first: vec3<f32>, dice: ptr<fu
             if lobe.base {
                 let c = seek_on(where_is(met.thing, met.at, met.flat, kind_of(met.front, inside), 0));
                 if c != NONE && notes[c].sky_shown.x >= 0.0 {
-                    return light + left * worth_there(look, c) / look.chances.y * notes[c].sky_shown;
+                    return light + left * worth_from(look, unpack4x8snorm(notes[c].shown_from.y).xyz)
+                        / look.chances.y * notes[c].sky_shown;
                 }
             }
             left *= lobe.light;
@@ -237,7 +238,9 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
             note.code = old.code;
             note.thing = old.thing;
             note.anchor = old.anchor;
-            note.sky_shown = vec4(-1.0);
+            // Others still look at the old ones.
+            note.sky_shown = old.sky_shown;
+            note.shown_from = old.shown_from;
             note.moving = -1.0;
             note.shares = lines;
             is_mixed = (note.code & TURN) == 0u;
@@ -444,17 +447,22 @@ fn sweep(@builtin(global_invocation_id) id: vec3<u32>) {
     notes[c] = Note();
 }
 
-// Let others see the light from the sky, after all have looked.
+// Let others see the light from the sky and what is in a cell, after all have looked.
 @compute @workgroup_size(64)
 fn publish(@builtin(global_invocation_id) id: vec3<u32>) {
     if id.x < atomicLoad(&wanted[0]) {
         let c = atomicLoad(&wanted[1u + id.x]);
-        if notes[c].rays > 0.0 {
-            notes[c].sky_shown = notes[c].sky / notes[c].rays;
-            if (notes[c].code & AIR) != 0u {
-                show_from(c);
-            }
+        notes[c].sky_shown = select(vec4(-1.0), notes[c].sky / max(notes[c].rays, 1e-20), notes[c].rays > 0.0);
+        if (notes[c].code & AIR) == 0u {
+            let mean = select(vec3(0.0), notes[c].towards / max(notes[c].brought, 1e-30), notes[c].brought > 0.0);
+            notes[c].shown_from = vec2(notes[c].shares, pack4x8snorm(vec4(mean, 0.0)));
+            return;
         }
+        if notes[c].rays > 0.0 {
+            show_from(c);
+        }
+        let is_cut = notes[c].area < 0.99 * extent_of(notes[c].code) * notes[c].frames;
+        notes[c].anchor = (notes[c].anchor & ~IS_CUT) | select(0u, IS_CUT, is_cut);
     }
 }
 
