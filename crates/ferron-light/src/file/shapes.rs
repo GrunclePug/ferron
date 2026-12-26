@@ -295,28 +295,11 @@ impl Raw {
         }
     }
 
-    /// The mean colour of its corners, and whether they differ.
-    pub fn tint(&self) -> (Bands, bool) {
-        let Some(colours) = &self.colours else {
-            return (Bands::ALL, false);
-        };
-        let of = |i: u32| Vec3::from_slice(&colours.1[colours.0 * i as usize..]);
-        let (mut sum, mut all) = (Vec3::ZERO, 0.0);
-        let (mut low, mut high) = (Vec3::INFINITY, Vec3::NEG_INFINITY);
-        for face in &self.faces {
-            let [a, b, c] = face.map(|i| vec3(&self.points, i));
-            let area = (b - a).cross(c - a).length().max(1e-12);
-            for i in face {
-                sum += of(*i) * area;
-                (low, high) = (low.min(of(*i)), high.max(of(*i)));
-            }
-            all += 3.0 * area;
-        }
-        let mean = (sum / all).clamp(Vec3::ZERO, Vec3::ONE);
-        (
-            Bands::of_colour(mean.to_array()),
-            (high - low).max_element() > 0.02,
-        )
+    /// Whether some corners are partly clear.
+    pub fn has_clear_corners(&self) -> bool {
+        self.colours
+            .as_ref()
+            .is_some_and(|c| c.0 == 4 && c.1.chunks(4).any(|c| c[3] < 0.98))
     }
 
     /// Whether it has an inside. Many programs write corners at a seam that are almost at the same place.
@@ -398,6 +381,13 @@ impl Raw {
                     .collect()
             }),
             tangents: Vec::new(),
+            colours: self.colours.as_ref().map_or(Vec::new(), |table| {
+                let one = |i: &u32| {
+                    let rgb = &table.1[table.0 * *i as usize..];
+                    Bands::of_colour([rgb[0], rgb[1], rgb[2]].map(|v| v.clamp(0.0, 1.0)))
+                };
+                from.iter().map(one).collect()
+            }),
             faces,
         };
         fix_normals(&mut mesh);

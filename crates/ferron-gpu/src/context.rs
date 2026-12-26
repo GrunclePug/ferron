@@ -166,15 +166,18 @@ impl GpuContext {
             }))?
         };
 
-        // Timestamps are only used for profiling, and rays also work without hardware, so take them if
-        // they're there.
-        let required_features =
-            adapter.features() & (wgpu::Features::TIMESTAMP_QUERY | Rays::FEATURES);
+        // Timestamps are only used for profiling, rays also work without hardware, and pictures without
+        // being packed, so take them if they're there.
+        let required_features = adapter.features()
+            & (wgpu::Features::TIMESTAMP_QUERY
+                | wgpu::Features::TEXTURE_COMPRESSION_BC
+                | Rays::FEATURES);
 
         // Up to 1 GiB, for the rays of a picture in 4K and the contacts of 50,000 bodies.
         const LARGEST: u64 = 1 << 30;
-        // For light in games, which comes with twenty.
-        const BUFFERS: u32 = 20;
+        // For light in games, which comes with twenty buffers, and pictures in fifteen sizes and formats.
+        const BUFFERS: u32 = 21;
+        const PICTURES: u32 = 24;
         let adapter_limits = adapter.limits();
         let required_limits = wgpu::Limits {
             max_buffer_size: adapter_limits.max_buffer_size.min(LARGEST),
@@ -185,6 +188,9 @@ impl GpuContext {
             max_storage_buffers_per_shader_stage: adapter_limits
                 .max_storage_buffers_per_shader_stage
                 .min(BUFFERS),
+            max_sampled_textures_per_shader_stage: adapter_limits
+                .max_sampled_textures_per_shader_stage
+                .min(PICTURES),
             max_storage_textures_per_shader_stage: adapter_limits
                 .max_storage_textures_per_shader_stage
                 .min(8),

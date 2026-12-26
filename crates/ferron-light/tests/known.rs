@@ -4,7 +4,8 @@ use std::f32::consts::PI;
 
 use ferron_gpu::GpuContext;
 use ferron_light::{
-    Bands, Eye, Matter, Mesh, Metal, Reference, Sky, Stage, Sun, Way, World, daylight,
+    Bands, Eye, Matter, Mesh, Metal, Picture, Pictures, Reference, Sky, Stage, Sun, Way, World,
+    daylight,
 };
 use glam::{Affine3A, Quat, Vec2, Vec3};
 
@@ -19,11 +20,21 @@ struct Seen {
 }
 
 fn look(world: &mut World, size: [u32; 2], eye: Eye, passes: u32) -> Seen {
-    let gpu = gpu();
-    let stage = Stage::new(&gpu, world, Way::Tree).expect("the world is fine");
-    let mut picture = Reference::new(&gpu, &stage, size, eye, 1).expect("it fits");
-    picture.run(&gpu, &stage, passes).expect("the device works");
-    let pixels = picture.read(&gpu).expect("the device works");
+    look_with(&gpu(), Way::Tree, world, size, eye, passes)
+}
+
+fn look_with(
+    gpu: &GpuContext,
+    way: Way,
+    world: &mut World,
+    size: [u32; 2],
+    eye: Eye,
+    passes: u32,
+) -> Seen {
+    let stage = Stage::new(gpu, world, way).expect("the world is fine");
+    let mut picture = Reference::new(gpu, &stage, size, eye, 1).expect("it fits");
+    picture.run(gpu, &stage, passes).expect("the device works");
+    let pixels = picture.read(gpu).expect("the device works");
     let mut mean = Bands::NONE;
     for pixel in &pixels {
         mean += *pixel * (1.0 / pixels.len() as f32);
@@ -100,6 +111,51 @@ fn white_things_vanish_in_front_of_a_white_sky() {
             });
         }
     });
+}
+
+/// Rays from a very large triangle must not meet it again, although they know less well where it is.
+/// Each time they do, grey ground gets darker.
+fn grey_ground_is_grey(gpu: &GpuContext) {
+    for (size, turn) in [(20.0, 0.0), (2_000.0, 0.0), (20_000.0, 0.4)] {
+        let mut world = World::new();
+        world
+            .add(
+                Mesh::floor(Vec2::splat(size), 1.0),
+                Matter::matte(Bands([0.5; 4])),
+                Affine3A::from_rotation_x(turn),
+            )
+            .expect("a floor is fine");
+        world.set_sky(Sky::even(Bands::ALL));
+        let eye = Eye::towards(Vec3::new(3.0, 1.7, 0.0), Vec3::new(2.0, 0.0, -1.0));
+        for way in [Way::Tree, Way::best(gpu)] {
+            let seen = look_with(gpu, way, &mut world, [32, 32], eye, 32);
+            println!("{way:?}, {size} m, turned by {turn}: {:?}", seen.mean);
+            for band in seen.mean.0 {
+                assert!(
+                    (band - 0.5).abs() < 0.001,
+                    "{way:?}, {size} m: {:?}",
+                    seen.mean
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn grey_ground_is_grey_however_large_it_is() {
+    if ferron_gpu::on_lavapipe_alone("grey_ground_is_grey_however_large_it_is") {
+        let gpu = GpuContext::new_headless_with_rays().expect("lavapipe has ray queries");
+        grey_ground_is_grey(&gpu);
+    }
+}
+
+/// The hardware of a card is less exact than lavapipe.
+#[test]
+#[ignore = "needs a graphics card with ray tracing hardware: make card-test"]
+fn grey_ground_is_grey_on_a_card() {
+    let gpu = GpuContext::new_headless_with_rays().expect("the card has ray queries");
+    println!("{}", gpu.adapter_info.name);
+    grey_ground_is_grey(&gpu);
 }
 
 /// How brightly a lamp lights a floor under it, compared with the integral over its area.
@@ -253,6 +309,95 @@ fn the_sun_lights_a_floor() {
     assert!((found / want - 1.0).abs() < 0.005);
 }
 
+/// Corners tint the material, evenly in between.
+#[test]
+fn corners_have_colours() {
+    let mut world = World::new();
+    let mut floor = Mesh::floor(Vec2::splat(2.0), 1.0);
+    let colours = [[0.1, 0.4, 0.9, 1.0], [0.5, 0.2, 0.3, 0.0]].map(Bands);
+    floor.colours = floor
+        .points
+        .iter()
+        .map(|p| colours[usize::from(p.x > 0.0)])
+        .collect();
+    world
+        .add(floor, Matter::matte(Bands([0.5; 4])), Affine3A::IDENTITY)
+        .expect("a floor is fine");
+    world.set_sky(Sky::even(Bands::ALL));
+    for (x, share) in [(-0.95, 0.025), (0.0, 0.5), (0.5, 0.75)] {
+        let eye = Eye {
+            fov: 0.01,
+            ..Eye::towards(Vec3::new(x, 3.0, 0.001), Vec3::new(x, 0.0, 0.0))
+        };
+        let seen = look(&mut world, [8, 8], eye, 64).mean;
+        for band in 0..4 {
+            let [a, b] = colours.map(|c| c.0[band]);
+            let want = 0.5 * (a + (b - a) * share);
+            println!("{x}, band {band}: {} instead of {want}", seen.0[band]);
+            assert!((seen.0[band] - want).abs() < 0.004);
+        }
+    }
+}
+
+/// A black veil of which three tenths are there lets seven tenths of all light through: to the eye, and to a floor from
+/// the Sun and the sky. A thing without a size, and one that is nowhere, change nothing.
+#[test]
+fn veils_are_partly_there() {
+    let mut world = World::new();
+    let picture = world
+        .add_picture(Picture::from_fn([4, 4], |x, _| {
+            [0, 0, 0, if x < 0.5 { 51 } else { 102 }]
+        }))
+        .expect("it is fine");
+    let veil = Matter {
+        sheer: Some(1.0),
+        thin: true,
+        pictures: Pictures {
+            colour: Some(picture),
+            ..Pictures::default()
+        },
+        ..Matter::matte(Bands::ALL)
+    };
+    let floor = Matter::matte(Bands([0.5; 4]));
+    let size = Vec2::splat(200.0);
+    world
+        .add(Mesh::floor(size, 0.01), veil, at(0.0, 1.0, 0.0))
+        .expect("a veil is fine");
+    world
+        .add(Mesh::floor(size, 1.0), floor, Affine3A::IDENTITY)
+        .expect("a floor is fine");
+    for place in [
+        Affine3A::from_scale(Vec3::ZERO),
+        Affine3A::from_translation(Vec3::splat(f32::NAN)),
+    ] {
+        world
+            .add(Mesh::ball(50.0, 16), floor, place)
+            .expect("a ball is fine");
+    }
+    let mut sky = Sky::even(Bands::ALL);
+    sky.sun = Some(Sun {
+        towards: Vec3::new(0.0, 0.8, 0.6),
+        light: Bands([2.0; 4]),
+        radius: 0.00465,
+    });
+    world.set_sky(sky);
+    let eye = |to| Eye {
+        fov: 0.1,
+        ..Eye::towards(Vec3::new(0.0, 0.5, 0.0), to)
+    };
+    let up = look(&mut world, [32, 32], eye(Vec3::new(0.01, 1.0, -0.2)), 256)
+        .mean
+        .0[1];
+    let down = look(&mut world, [32, 32], eye(Vec3::new(0.01, 0.0, 0.0)), 256)
+        .mean
+        .0[1];
+    // Light that the floor sends up doesn't come back.
+    let want = 0.7 * (PI + 0.8 * 2.0) * 0.5 / PI;
+    println!("{up} instead of 0.7, {down} instead of {want}");
+    assert!((up - 0.7).abs() < 0.005);
+    assert!((down / want - 1.0).abs() < 0.01);
+}
+
 /// Light that goes straight through a block of coloured glass loses some at both sides and more
 /// inside.
 #[test]
@@ -290,6 +435,52 @@ fn coloured_glass_takes_light() {
         let want = through + mirrored;
         println!("{found} instead of {want}");
         assert!((found - want).abs() < 0.01);
+    }
+}
+
+/// The ground below a metre of water under an even sky, from above the water and from inside it. The water
+/// doesn't bend light, so that a formula says how much gets there and back.
+#[test]
+fn water_takes_light_on_its_way_to_the_ground_and_back() {
+    let deep = Bands([2.0, 0.5, 0.1, 0.0]);
+    let mut world = World::new();
+    let water = Matter {
+        deep,
+        abbe: 0.0,
+        bend: 1.0,
+        ..Matter::water()
+    };
+    for (matter, thick, middle) in [
+        (water, 2.0, -1.0),
+        (Matter::matte(Bands([0.5; 4])), 0.2, -1.1),
+    ] {
+        world
+            .add(
+                Mesh::block(Vec3::new(400.0, thick, 400.0), 1.0),
+                matter,
+                at(0.0, middle, 0.0),
+            )
+            .expect("a block is fine");
+    }
+    world.set_sky(Sky::even(Bands::ALL));
+    for (high, way) in [(1.0, 1.0), (-0.75, 0.25)] {
+        let eye = Eye {
+            fov: 0.02,
+            ..Eye::towards(Vec3::Y * high, Vec3::new(0.0, -1.0, 0.001))
+        };
+        let seen = look(&mut world, [16, 16], eye, 400);
+        for (found, deep) in seen.mean.0.iter().zip(deep.0) {
+            // From all directions, each through its own length of water.
+            let steps = 1000;
+            let mut falls = 0.0;
+            for i in 0..steps {
+                let cosine = (i as f32 + 0.5) / steps as f32;
+                falls += 2.0 * cosine * libm::expf(-deep / cosine) / steps as f32;
+            }
+            let want = 0.5 * falls * libm::expf(-deep * way);
+            println!("{found} instead of {want}");
+            assert!((found - want).abs() < 0.01 * want + 0.0005);
+        }
     }
 }
 

@@ -247,7 +247,41 @@ pub struct View {
 #[serde(default)]
 pub struct ViewMore {
     #[serde(rename = "EXT_meshopt_compression", alias = "KHR_meshopt_compression")]
-    pub meshopt: Option<serde::de::IgnoredAny>,
+    pub meshopt: Option<Meshopt>,
+}
+
+/// How a view is packed.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Meshopt {
+    pub buffer: usize,
+    #[serde(default)]
+    pub byte_offset: u64,
+    pub byte_length: u64,
+    pub byte_stride: u64,
+    pub count: u64,
+    pub mode: Mode,
+    #[serde(default)]
+    pub filter: Filter,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum Mode {
+    Attributes,
+    Triangles,
+    Indices,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum Filter {
+    #[default]
+    None,
+    Octahedral,
+    Quaternion,
+    Exponential,
+    Color,
 }
 
 #[derive(Debug, Deserialize)]
@@ -354,6 +388,12 @@ pub struct MaterialMore {
     pub specular: Option<Specular>,
     #[serde(rename = "KHR_materials_clearcoat")]
     pub coat: Option<Coat>,
+    #[serde(rename = "KHR_materials_sheen")]
+    pub sheen: Option<Sheen>,
+    #[serde(rename = "KHR_materials_anisotropy")]
+    pub brush: Option<Brush>,
+    #[serde(rename = "KHR_materials_iridescence")]
+    pub film: Option<Film>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -451,10 +491,73 @@ pub struct Coat {
 }
 
 #[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Sheen {
+    pub sheen_color_factor: [f32; 3],
+    pub sheen_color_texture: Option<TextureOf>,
+    pub sheen_roughness_factor: f32,
+    pub sheen_roughness_texture: Option<TextureOf>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Brush {
+    pub anisotropy_strength: f32,
+    pub anisotropy_rotation: f32,
+    pub anisotropy_texture: Option<TextureOf>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Film {
+    pub iridescence_factor: f32,
+    pub iridescence_texture: Option<TextureOf>,
+    pub iridescence_ior: f32,
+    pub iridescence_thickness_minimum: f32,
+    pub iridescence_thickness_maximum: f32,
+    pub iridescence_thickness_texture: Option<TextureOf>,
+}
+
+impl Default for Film {
+    fn default() -> Self {
+        Self {
+            iridescence_factor: 0.0,
+            iridescence_texture: None,
+            iridescence_ior: 1.3,
+            iridescence_thickness_minimum: 100.0,
+            iridescence_thickness_maximum: 400.0,
+            iridescence_thickness_texture: None,
+        }
+    }
+}
+
+#[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct Texture {
     pub sampler: Option<usize>,
-    pub source: Option<usize>,
+    source: Option<usize>,
+    extensions: TextureMore,
+}
+
+impl Texture {
+    /// Its picture. As KTX2, it is smaller in the file, but the other one would be there for those who can't read
+    /// that, and it is the better one.
+    pub fn picture(&self) -> Option<usize> {
+        self.source
+            .or_else(|| self.extensions.basis.as_ref().map(|basis| basis.source))
+    }
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct TextureMore {
+    #[serde(rename = "KHR_texture_basisu")]
+    basis: Option<Basis>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Basis {
+    source: usize,
 }
 
 #[derive(Debug, Default, Deserialize)]

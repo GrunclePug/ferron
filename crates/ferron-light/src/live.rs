@@ -21,7 +21,7 @@ const CELL: u32 = 84;
 const NOTE: u32 = 160;
 const PIXEL: u32 = 160;
 /// Bytes in a `Veil` in `live_haze.wgsl`.
-const VEIL: u32 = 64;
+const VEIL: u32 = 112;
 /// Guides for rays, and bytes in a `Guide` in `live_guide.wgsl`.
 const GUIDES: u32 = 1 << 14;
 const GUIDE: u32 = 16 + 3 * 1024 + 4 * 128;
@@ -38,10 +38,15 @@ pub struct Effort {
     /// Most pictures that cells remember while nothing changes.
     pub remember: u32,
     /// Most cells, rounded up to a power of two. Each takes 248 bytes. If more than a quarter of them are
-    /// in use, those that no picture wants any more are forgotten sooner than after 120 pictures.
+    /// in use, those that no picture wants any more are forgotten sooner than after 120 pictures. To find
+    /// them again costs time: large places with many leaves are faster with 1 << 21.
     pub cells: u32,
     /// Part of the photons that go where others were useful, instead of everywhere.
     pub learned: f32,
+    /// The most light that a single ray may bring to a matte surface, as a multiple of what looks white and
+    /// what the surface gets straight from lamps. Few rays find more. Without this limit, they make sparks
+    /// that come and go, and with it, the picture misses their light. `f32::INFINITY` leaves nothing out.
+    pub brightest: f32,
 }
 
 impl Default for Effort {
@@ -53,6 +58,7 @@ impl Default for Effort {
             remember: 64,
             cells: 1 << 19,
             learned: 0.8,
+            brightest: 8.0,
         }
     }
 }
@@ -97,7 +103,7 @@ struct Settings {
     white: f32,
     any_quick: u32,
     sun_quick: u32,
-    pad: u32,
+    brightest: f32,
     sun_most: Bands,
     sun_now: Bands,
     sun_was: Bands,
@@ -194,6 +200,7 @@ struct Pipelines {
     settle: wgpu::ComputePipeline,
     publish: wgpu::ComputePipeline,
     shade: wgpu::ComputePipeline,
+    blur: wgpu::ComputePipeline,
     teach: wgpu::ComputePipeline,
     teach_lamps: wgpu::ComputePipeline,
     sweep: wgpu::ComputePipeline,
@@ -310,7 +317,8 @@ impl Pipelines {
             let settled = scope.spawn(move || make(guided, "light-settle", settle, "settle"));
             let shade = scope.spawn(move || {
                 let own = include_str!("shaders/live_shade.wgsl");
-                make(&layouts.shade, "light-shade", own, "shade")
+                let shade = make(&layouts.shade, "light-shade", own, "shade");
+                (shade, make(&layouts.shade, "light-blur", own, "blur"))
             });
             let teach = include_str!("shaders/live_teach.wgsl");
             let teach_lamps = make(guided, "light-teach-lamps", teach, "teach_lamps");
@@ -324,6 +332,7 @@ impl Pipelines {
             let done = |thread: std::thread::ScopedJoinHandle<'_, _>| {
                 thread.join().expect("it only makes a pipeline")
             };
+            let (shade, blur) = shade.join().expect("it only makes pipelines");
             Self {
                 learn,
                 add_up,
@@ -335,7 +344,8 @@ impl Pipelines {
                 photons: done(photons),
                 settle: done(settled),
                 publish,
-                shade: done(shade),
+                shade,
+                blur,
                 teach,
                 teach_lamps,
                 sweep,
@@ -715,6 +725,10 @@ impl Live {
         pass(encoder, &self.groups.shade, &mut |pass| {
             pass.set_pipeline(&made.shade);
             pass.dispatch_workgroups(across, down, 1);
+            if stage.hazy() {
+                pass.set_pipeline(&made.blur);
+                pass.dispatch_workgroups(across, down, 1);
+            }
         });
         pass(encoder, &self.groups.plain, &mut |pass| {
             pass.set_pipeline(&made.sweep);
@@ -810,7 +824,7 @@ impl Live {
             white: 1.0 / exposure.max(1e-12),
             any_quick: stage.any_quick(),
             sun_quick: shines.quick,
-            pad: 0,
+            brightest: self.effort.brightest.min(1e12),
             sun_most: shines.most,
             sun_now: shines.now,
             sun_was: shines.was,

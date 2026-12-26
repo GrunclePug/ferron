@@ -1628,6 +1628,8 @@ enum LightCommand {
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum LightingScene {
     House,
+    Church,
+    Street,
     Room,
     File,
 }
@@ -1636,6 +1638,8 @@ impl LightingScene {
     fn slug(self) -> &'static str {
         match self {
             Self::House => "lighting-house",
+            Self::Church => "lighting-church",
+            Self::Street => "lighting-street",
             Self::Room => "lighting-room",
             Self::File => "lighting-file",
         }

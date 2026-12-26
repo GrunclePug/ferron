@@ -3,6 +3,7 @@
 use std::f64::consts::PI;
 use std::num::NonZero;
 
+use super::face::Shape;
 use super::gases::{Columns, GROUND, Gases, KINDS};
 use super::haze::Glow;
 use super::orders::{Field, Ray, Towards, share};
@@ -35,9 +36,9 @@ pub(crate) struct Dome {
 }
 
 /// The sky for one height of the Sun.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Mixed {
-    table: Vec<Parts>,
+    pub table: Vec<Parts>,
 }
 
 /// Between which rows of the tables an angle over the horizon in radians is, and how far it is from the first
@@ -169,9 +170,9 @@ impl Mixed {
 }
 
 /// Angles from the first to the last at which light goes on from haze, spread over the size of a pixel.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Spread {
-    table: Vec<f32>,
+    pub table: Vec<f32>,
 }
 
 const ANGLES: usize = 512;
@@ -221,6 +222,8 @@ impl Spread {
 pub(crate) struct Beam {
     /// Bands in lux on a surface that faces it, and the angle in radians at which one sees it.
     table: Vec<([f32; 4], f32)>,
+    /// How its disc looks then.
+    shapes: Vec<Shape>,
     /// The angle where the table begins.
     first: f64,
 }
@@ -241,10 +244,16 @@ impl Beam {
             })
             .collect();
         let first = -libm::acos(GROUND / (GROUND + height)) - 1.3_f64.to_radians();
+        let angle_of = |i: usize| {
+            let part = i as f64 / (ANGLES_SUN - 1) as f64;
+            first + (PI / 2.0 - first) * part * part
+        };
+        let shapes = (0..ANGLES_SUN)
+            .map(|i| columns.disc_seen(gases, height, libm::sin(angle_of(i))))
+            .collect();
         let table = (0..ANGLES_SUN)
             .map(|i| {
-                let part = i as f64 / (ANGLES_SUN - 1) as f64;
-                let angle = first + (PI / 2.0 - first) * part * part;
+                let angle = angle_of(i);
                 let up = libm::sin(angle);
                 let mut bands = [0.0; 4];
                 let mut seen_at = angle;
@@ -260,14 +269,28 @@ impl Beam {
                 (bands, seen_at as f32)
             })
             .collect();
-        Self { table, first }
+        Self {
+            table,
+            shapes,
+            first,
+        }
+    }
+
+    fn place(&self, angle: f32) -> (usize, f32) {
+        let part = ((f64::from(angle) - self.first) / (PI / 2.0 - self.first)).clamp(0.0, 1.0);
+        let at = (part.sqrt() * (ANGLES_SUN - 1) as f64).min(ANGLES_SUN as f64 - 1.001);
+        (at as usize, at.fract() as f32)
+    }
+
+    /// How the disc of the Sun looks at an angle.
+    pub fn shape(&self, angle: f32) -> Shape {
+        let (i, share) = self.place(angle);
+        self.shapes[i].mix(self.shapes[i + 1], share)
     }
 
     /// Light on a surface that faces the Sun, and at which angle one sees it.
     pub fn at(&self, angle: f32) -> ([f32; 4], f32) {
-        let part = ((f64::from(angle) - self.first) / (PI / 2.0 - self.first)).clamp(0.0, 1.0);
-        let at = (part.sqrt() * (ANGLES_SUN - 1) as f64).min(ANGLES_SUN as f64 - 1.001);
-        let (i, share) = (at as usize, at.fract() as f32);
+        let (i, share) = self.place(angle);
         let (a, b) = (&self.table[i], &self.table[i + 1]);
         let mix = |a: f32, b: f32| a + (b - a) * share;
         (std::array::from_fn(|i| mix(a.0[i], b.0[i])), mix(a.1, b.1))

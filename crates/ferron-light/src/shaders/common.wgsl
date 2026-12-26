@@ -76,9 +76,18 @@ fn pack_direction(v: vec3<f32>) -> u32 {
 }
 
 // A place a little off a surface, so that a ray from there doesn't meet the same surface again
-// (Waechter and Binder 2019). `n` is on the side to which the ray goes.
-fn off(at: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+// (Waechter and Binder 2019). `n` is on the side to which the ray goes, and `skin` comes from `skin_of`.
+fn off(at: vec3<f32>, n: vec3<f32>, skin: f32) -> vec3<f32> {
     let steps = vec3<i32>(256.0 * n);
     let moved = bitcast<vec3<f32>>(bitcast<vec3<i32>>(at) + select(steps, -steps, at < vec3(0.0)));
-    return select(moved, at + n * (1.0 / 65536.0), abs(at) < vec3(1.0 / 32.0));
+    let near = select(moved, at + n * (1.0 / 65536.0), abs(at) < vec3(1.0 / 32.0));
+    return select(near, at + n * skin, dot(near - at, n) < skin);
+}
+
+// How far rays can be wrong about where a triangle is. Its size counts, and how far it is from the origins
+// of the world and of its form, with the few bits that numbers have there (after van Antwerpen 2023).
+fn skin_of(at: vec3<f32>, n: vec3<f32>, corner: vec3<f32>, side: vec3<f32>, other: vec3<f32>, origin: vec3<f32>) -> f32 {
+    let sides = max(abs(side), abs(other));
+    let size = max(max(sides.x, sides.y), sides.z);
+    return 2.4e-7 * dot(abs(n), size + abs(at) + abs(corner) + abs(origin));
 }

@@ -6,9 +6,9 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use glam::{Affine3A, Mat3, Quat, Vec2, Vec3};
 
-use crate::Mesh;
 use crate::craft::Skin;
 use crate::craft::noise::{mix, smooth, waves};
+use crate::{Bands, Mesh};
 
 impl Mesh {
     /// Several shapes as one. They all need normals and places.
@@ -19,6 +19,11 @@ impl Mesh {
             all.points.extend(part.points);
             all.normals.extend(part.normals);
             all.places.extend(part.places);
+            if !(all.colours.is_empty() && part.colours.is_empty()) {
+                all.colours.resize(first as usize, Bands::ALL);
+                all.colours.extend(part.colours);
+                all.colours.resize(all.points.len(), Bands::ALL);
+            }
             all.faces
                 .extend(part.faces.iter().map(|face| face.map(|i| i + first)));
         }
@@ -100,7 +105,7 @@ impl Mesh {
     }
 
     /// Turn it inside out if it is the wrong way around.
-    fn outwards(self) -> Self {
+    pub(crate) fn outwards(self) -> Self {
         if self.volume() < 0.0 {
             self.inside_out()
         } else {
@@ -149,7 +154,7 @@ impl Mesh {
     }
 
     /// Four corners, in a circle.
-    fn quad(&mut self, points: [Vec3; 4], normals: [Vec3; 4], places: [Vec2; 4]) {
+    pub(crate) fn quad(&mut self, points: [Vec3; 4], normals: [Vec3; 4], places: [Vec2; 4]) {
         let [a, b, c, d] = std::array::from_fn(|i| self.corner(points[i], normals[i], places[i]));
         self.face([a, b, c]);
         self.face([a, c, d]);
@@ -820,6 +825,23 @@ pub fn bow(radius: f32, from: f32, to: f32, steps: u32) -> Vec<Vec2> {
             Vec2::new(cos, sin) * radius
         })
         .collect()
+}
+
+/// The same shape with flat triangles and sharp edges, such as a column with eight sides.
+pub fn facets(mesh: &Mesh) -> Mesh {
+    let mut out = Mesh::default();
+    for face in &mesh.faces {
+        let corners = face.map(|i| mesh.points[i as usize]);
+        let normal = (corners[1] - corners[0]).cross(corners[2] - corners[0]);
+        let first = out.points.len() as u32;
+        for (i, point) in face.iter().zip(corners) {
+            out.points.push(point);
+            out.normals.push(normal.normalize_or(Vec3::Y));
+            out.places.push(mesh.places[*i as usize]);
+        }
+        out.faces.push([first, first + 1, first + 2]);
+    }
+    out
 }
 
 /// A sheet with a function for its points: it gets places from 0 to 1 to the right and up. The front

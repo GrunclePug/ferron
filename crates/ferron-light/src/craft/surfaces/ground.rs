@@ -182,6 +182,71 @@ pub fn gravel(seed: u32, side: u32) -> Surface {
     })
 }
 
+/// What covers land that is far away.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cover {
+    /// Tall grass, some of it dry. 64 m, reflects 11%.
+    Meadow,
+    /// Trees of many kinds from above. 96 m, reflects 6%.
+    Woods,
+    /// Woods with clearings and pale rocks. 600 m, reflects 10%.
+    Hills,
+}
+
+/// Land that nobody comes close to, as thin sheets.
+pub fn country(seed: u32, cover: Cover, side: u32) -> Surface {
+    let trees = |p: Vec2, count: i32| {
+        let crown = cells(p * count as f32, IVec2::splat(count), 0.1, seed ^ 1);
+        let bough = cells(
+            p * (count * 5) as f32,
+            IVec2::splat(count * 5),
+            0.0,
+            seed ^ 2,
+        );
+        let round = libm::sqrtf((1.0 - crown.near * crown.near * 1.3).max(0.0));
+        let kind = unit(hash(crown.id, 1, 0));
+        let green = srgb(52, 72, 34).lerp(srgb(104, 122, 52), kind * kind);
+        let light = 0.55 + 0.45 * round - 0.25 * bough.near;
+        (
+            green * light,
+            round * (0.7 + 0.5 * kind) - 0.12 * bough.near,
+        )
+    };
+    let (metres, reflects) = match cover {
+        Cover::Meadow => (64.0, 0.11),
+        Cover::Woods => (96.0, 0.06),
+        Cover::Hills => (600.0, 0.10),
+    };
+    Canvas::new(side, Vec2::splat(metres), |p| match cover {
+        Cover::Meadow => {
+            let large = layers(p * 5.0, IVec2::splat(5), 5, seed ^ 3);
+            let tuft = layers(p * 90.0, IVec2::splat(90), 4, seed ^ 4);
+            let dry = smooth(-0.25, 0.45, large + 0.35 * tuft);
+            let colour = srgb(92, 116, 48).lerp(srgb(158, 146, 88), dry) * (1.0 + 0.4 * tuft);
+            Dot::new(colour, 1.0, 0.12 * tuft)
+        }
+        Cover::Woods => {
+            let (colour, high) = trees(p, 14);
+            Dot::new(colour, 1.0, 2.2 * high)
+        }
+        Cover::Hills => {
+            let (colour, high) = trees(p, 60);
+            let bare = layers(p * 4.0, IVec2::splat(4), 7, seed ^ 5);
+            let rock = layers(p * 40.0, IVec2::splat(40), 4, seed ^ 6);
+            let ground = srgb(132, 130, 92).lerp(srgb(176, 168, 150), smooth(0.0, 0.4, rock));
+            let wood = Dot::new(colour, 1.0, 3.0 * high);
+            wood.over(Dot::new(ground, 1.0, 1.5 * rock), smooth(0.16, 0.24, bare))
+        }
+    })
+    .reflecting(reflects)
+    .finish(Matter {
+        bend: 1.0,
+        grain: 1.0,
+        thin: true,
+        ..Matter::default()
+    })
+}
+
 /// Short grass from above, 2 m wide and high, for lawns that are far away. Reflects 9% of the light
 /// that one sees: leaves keep most of it, and give back infrared.
 pub fn lawn(seed: u32, side: u32) -> Surface {
@@ -249,7 +314,7 @@ pub fn bark(seed: u32, side: u32) -> Surface {
         let ridge =
             smooth(0.0, 0.32, plate.border()) * (0.7 + 0.3 * smooth(0.0, 0.25, small.border()));
         let moss = smooth(0.2, 0.7, layers(p * 5.0, IVec2::splat(5), 5, seed ^ 6));
-        let colour = srgb(54, 42, 32).lerp(srgb(132, 114, 94), ridge)
+        let colour = srgb(74, 60, 48).lerp(srgb(130, 114, 96), ridge)
             * (0.85 + 0.3 * unit(plate.id) + 0.14 * grit);
         Dot::new(
             colour.lerp(srgb(96, 108, 58), 0.4 * moss * ridge),
@@ -266,10 +331,10 @@ pub fn bark(seed: u32, side: u32) -> Surface {
 }
 
 /// Petals of flowers, in 4 x 4 fields as in [`foliage`]. `colours` are those of the edge and of the
-/// heart.
+/// heart. A third as much light as comes back goes through them.
 pub fn petals(seed: u32, colours: [[u8; 3]; 2], reflects: f32, side: u32) -> Surface {
     let [edge, heart] = colours.map(|[r, g, b]| srgb(r, g, b));
-    let through = Bands::of_colour((edge * (0.9 * reflects / bright(edge))).to_array());
+    let through = Bands::of_colour((edge * (0.33 * reflects / bright(edge))).to_array());
     Canvas::new(side, Vec2::ONE, |p| {
         let at = p * 4.0;
         let field = Vec2::new(libm::floorf(at.x), libm::floorf(at.y));

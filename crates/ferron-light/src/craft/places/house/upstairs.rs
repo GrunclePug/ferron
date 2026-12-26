@@ -187,7 +187,7 @@ pub(super) fn study(site: &mut Site, s: &Skins, _: &Gaps, seed: u32) -> Result<(
                 0.6,
             ),
         ),
-        on(x - 0.33, y + 0.016, z - 0.02, 0.0),
+        on(x - 0.33, y + 0.0048, z - 0.02, 0.0),
         0.6,
         Vec3::new(0.06, 0.046, 0.06),
     )?;

@@ -24,7 +24,7 @@ pub(crate) const TO_XYZ: [[f64; 4]; 3] = [
 ];
 /// How much a surface reflects in each band, from its colour in linear Rec. 709 under daylight. Each
 /// row adds up to 1.
-const OF_COLOUR: [[f64; 3]; 4] = [
+pub(crate) const OF_COLOUR: [[f64; 3]; 4] = [
     [0.03525804, 0.02133595, 0.94340601],
     [-0.05625517, 0.91713284, 0.13912233],
     [0.38261639, 0.65235671, -0.0349731],
@@ -172,18 +172,21 @@ pub(crate) fn looks_like(bands: [f64; 4], seen: [f64; 3]) -> [f64; 4] {
     std::array::from_fn(|i| bands[i] + (0..3).map(|a| rows[a][i] * turn[a]).sum::<f64>())
 }
 
-/// The same light with bands that aren't below nothing. It looks the same if there is such light.
-pub(crate) fn above_nothing(mut exact: [f64; 4]) -> [f64; 4] {
-    let rows = TO_XYZ;
-    // A pure colour can end up below nothing. There is one direction in which the bands can change
-    // without the eye seeing it.
-    let unseen: [f64; 4] = std::array::from_fn(|i| {
+/// The one direction in which the bands of light can change without the eye seeing it.
+pub(crate) fn unseen() -> [f64; 4] {
+    std::array::from_fn(|i| {
         let rest: Vec<usize> = (0..4).filter(|j| *j != i).collect();
         let minor = DMat3::from_cols_array_2d(&std::array::from_fn(|a| {
-            std::array::from_fn(|b| rows[b][rest[a]])
+            std::array::from_fn(|b| TO_XYZ[b][rest[a]])
         }));
         minor.determinant() * if i % 2 == 0 { 1.0 } else { -1.0 }
-    });
+    })
+}
+
+/// The same light with bands that aren't below nothing. It looks the same if there is such light.
+pub(crate) fn above_nothing(mut exact: [f64; 4]) -> [f64; 4] {
+    // A pure colour can end up below nothing.
+    let unseen = unseen();
     let (mut least, mut most) = (f64::NEG_INFINITY, f64::INFINITY);
     for i in 0..4 {
         let bound = -exact[i] / unseen[i];

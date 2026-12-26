@@ -245,7 +245,7 @@ pub(super) fn living(site: &mut Site, s: &Skins, _: &Gaps, seed: u32) -> Result<
         site.loose(
             &name,
             one(s.apple, apple()),
-            on(-4.28 + x, y + 0.0165, 2.86 + z, 70.0 * i as f32),
+            on(-4.28 + x, y + 0.0092, 2.86 + z, 70.0 * i as f32),
             0.18,
             Vec3::new(0.075, 0.075, 0.075),
         )?;
@@ -746,17 +746,19 @@ pub(super) fn kitchen(site: &mut Site, s: &Skins, _: &Gaps, seed: u32) -> Result
             .set(s.clay, plate(0.135), on(tx + x, y, tz + z, 0.0))?;
         site.kit
             .set(s.cream, plate(0.10), on(tx + x, y + 0.0060, tz + z, 0.0))?;
-        let p = Vec2::new(tx + x - 0.185 * side, tz + z + 0.12 * side);
+        // Beyond the tip of the knife.
+        let p = Vec2::new(tx + x - 0.185 * side, tz + z + 0.16 * side);
+        let mut glass = one(s.glass, wine_glass());
+        if i % 2 == 0 {
+            glass.add(s.wine, wine());
+        }
         site.loose(
             &format!("wine glass {}", i + 1),
-            one(s.glass, wine_glass()),
+            glass,
             on(p.x, y, p.y, 0.0),
             0.15,
             Vec3::new(0.08, 0.21, 0.08),
         )?;
-        if i % 2 == 0 {
-            site.kit.set(s.wine, wine(), on(p.x, y, p.y, 0.0))?;
-        }
         site.kit.set(
             s.glass,
             tumbler(),

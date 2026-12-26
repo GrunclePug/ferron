@@ -13,8 +13,7 @@ fn shade(@builtin(global_invocation_id) id: vec3<u32>) {
     var light = pixel.light;
     if pixel.thing != NONE {
         let cell = select(pixel.plain, pixel.cell, is_sound(pixel.cell));
-        let found = pixel.ray + pixel.share * light_on(cell);
-        light += found;
+        var found = pixel.ray + pixel.share * light_on(cell);
         if pixel.lesson != NONE {
             var dice = vec4(id.xy, live.frame, (live.seed << 16u) + 3000u);
             teach_guide(pixel.lesson / WAYS, pixel.lesson % WAYS, bright(found * pixel.worth), roll(&dice).x);
@@ -25,17 +24,72 @@ fn shade(@builtin(global_invocation_id) id: vec3<u32>) {
             light += pixel.left * bent_light_from(look, pixel.fine, pixel.wide);
         }
         if pixel.mirrored_fine != NONE || pixel.mirrored_wide != NONE {
-            light += pixel.mirrored * bent_light_on(pixel.mirrored_fine, pixel.mirrored_wide);
+            found += pixel.mirrored * bent_light_on(pixel.mirrored_fine, pixel.mirrored_wide);
         }
+        if pixel.lesson != NONE {
+            // A ray that is lucky beyond measure makes a spark, which nothing after this can tell from a lamp.
+            // Next to the light that a bright place gets anyway, nobody sees it.
+            let most = live.brightest * (live.white + dot(light, SEEN_Y));
+            found *= min(most / max(dot(found, SEEN_Y), 1e-20), 1.0);
+        }
+        light += found;
     }
     if world.hazy != 0u {
-        let veil = veils[id.y * live.width + id.x];
+        let number = id.y * live.width + id.x;
+        let veil = veils[number];
+        veils[number].turned = light * veil.ahead;
+        light += veil.known;
         if veil.far > 0.0 {
             light += veil.left * (light_in_air(veil.cell, veil.along)
                 + bent_light_in_air(veil.fine, veil.wide, veil.along));
         }
+        // `blur` writes it.
+        veils[number].known = light;
+        return;
     }
+    write_light(id.xy, light);
+}
+
+fn write_light(at: vec2<u32>, light: Light) {
     // Each part is 1 for white light with a luminance of 1 cd/m².
     let seen = vec3(dot(light, SEEN_X) / 0.95047, dot(light, SEEN_Y), dot(light, SEEN_Z) / 1.08883);
-    textureStore(light_out, id.xy, vec4(max(seen, vec3(0.0)), 1.0));
+    textureStore(light_out, at, vec4(max(seen, vec3(0.0)), 1.0));
+}
+
+// Large drops turn half of the light by a degree or two. So part of the light of a surface comes from where the
+// surfaces next to it are, and what is far away in fog isn't only pale, but also blurred.
+@compute @workgroup_size(8, 8)
+fn blur(@builtin(global_invocation_id) id: vec3<u32>) {
+    if id.x >= live.width || id.y >= live.height {
+        return;
+    }
+    let number = id.y * live.width + id.x;
+    let own = veils[number].ahead;
+    var light = veils[number].known;
+    if any(own > vec4(0.0)) {
+        var dice = vec4(id.xy, live.frame, (live.seed << 16u) + 4000u);
+        const PLACES = 2u;
+        let size = vec2(f32(live.width), f32(live.height));
+        // How often it was turned on average, and how far.
+        let times = log(1.0 + dot(own, vec4(0.25)));
+        let g = world.haze_lobes.x;
+        let same = min((exp(-times * (1.0 - g)) - exp(-times)) / max(1.0 - exp(-times), 1e-6), g);
+        // If that was close to the surface, it comes from close to its place in the picture.
+        let sharp = 1.0 - (1.0 - same) / 3.0;
+        for (var i = 0u; i < PLACES; i++) {
+            let first = roll(&dice);
+            let t = (1.0 - sharp * sharp) / (1.0 - sharp + 2.0 * sharp * first.x);
+            let cosine = clamp((1.0 + sharp * sharp - t * t) / (2.0 * sharp), 0.1, 1.0);
+            let far = sqrt(1.0 - cosine * cosine) / (cosine * live.spread);
+            let turn = 2.0 * PI * first.y;
+            // Beyond the edge of the picture, take it as a mirror.
+            var at = abs(vec2<f32>(id.xy) + 0.5 + far * vec2(cos(turn), sin(turn)));
+            at = size - abs(size - at % (2.0 * size));
+            let p = min(vec2<u32>(at), vec2(live.width, live.height) - 1u);
+            let there = veils[p.y * live.width + p.x];
+            // Only the haze in front of both can do it.
+            light += there.turned * min(own / max(there.ahead, vec4(1e-20)), vec4(1.0)) / f32(PLACES);
+        }
+    }
+    write_light(id.xy, light);
 }

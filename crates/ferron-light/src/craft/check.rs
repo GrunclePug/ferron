@@ -6,7 +6,7 @@ use glam::{Vec2, Vec3};
 
 use crate::craft::kit::Assembly;
 use crate::craft::{Kit, Skin};
-use crate::{Matter, Mesh, World};
+use crate::{Bands, Matter, Mesh, World};
 
 type Key = [u32; 3];
 
@@ -69,18 +69,21 @@ pub(crate) fn faults(mesh: &Mesh) -> Vec<String> {
         ));
     }
     // Each piece has its front outside.
-    let mut volumes = BTreeMap::<usize, (f64, Vec3)>::new();
+    let mut volumes = BTreeMap::<usize, (f64, Vec3, u32)>::new();
     for face in &mesh.faces {
         let piece = root(&mut group, ids[face[0] as usize]);
         // As seen from its first corner, so that small pieces far from the origin count right.
         let first = mesh.points[face[0] as usize];
-        let sum = volumes.entry(piece).or_insert((0.0, first));
+        let sum = volumes.entry(piece).or_insert((0.0, first, 0));
+        sum.2 += 1;
         let [a, b, c] = face.map(|i| mesh.points[i as usize] - sum.1);
         sum.0 += f64::from(a.dot(b.cross(c))) / 6.0;
     }
-    for (volume, at) in volumes.values() {
+    for (volume, at, count) in volumes.values() {
         if *volume < 0.0 {
-            faults.push(format!("a piece near {at} is inside out"));
+            faults.push(format!(
+                "a piece of {count} triangles near {at} is inside out, with {volume:.2e} m³"
+            ));
         }
     }
     faults.extend(turned(mesh));
@@ -156,7 +159,7 @@ fn shared(a: &Flat, b: &Flat) -> f32 {
 
 /// Places where surfaces that face the same way lie in one plane, so that a ray can't know which one it
 /// meets: how much area, the things, and where. The largest come first.
-pub(crate) fn fights(world: &World) -> Vec<(f32, [usize; 2], Vec3)> {
+pub(crate) fn fights(world: &World) -> Vec<(f32, [usize; 2], [Vec3; 2])> {
     const STEP: f32 = 4.0e-5;
     let mut planes = BTreeMap::<([i32; 3], i32), Vec<Flat>>::new();
     for (number, thing) in world.things.iter().enumerate() {
@@ -187,7 +190,7 @@ pub(crate) fn fights(world: &World) -> Vec<(f32, [usize; 2], Vec3)> {
             });
         }
     }
-    let mut sums = BTreeMap::<[usize; 2], (f32, Vec3)>::new();
+    let mut sums = BTreeMap::<[usize; 2], (f32, [Vec3; 2])>::new();
     let ends = |flat: &Flat| {
         let low = flat.corners[0].min(flat.corners[1]).min(flat.corners[2]);
         (
@@ -219,9 +222,10 @@ pub(crate) fn fights(world: &World) -> Vec<(f32, [usize; 2], Vec3)> {
                 let area = shared(a, b);
                 if area > 2.0e-5 {
                     let pair = [a.thing.min(b.thing), a.thing.max(b.thing)];
-                    let sum = sums
-                        .entry(pair)
-                        .or_insert((0.0, (a.corners[0] + a.corners[1] + a.corners[2]) / 3.0));
+                    let sum = sums.entry(pair).or_insert((
+                        0.0,
+                        [(a.corners[0] + a.corners[1] + a.corners[2]) / 3.0, a.normal],
+                    ));
                     sum.0 += area;
                 }
             }
@@ -271,13 +275,48 @@ pub(crate) fn world_faults(world: &World) -> Vec<String> {
         }
         format!("{number} from {low:.2} to {high:.2}")
     };
-    for (area, [a, b], at) in fights(world) {
+    for (area, [a, b], [at, normal]) in fights(world) {
         faults.push(format!(
-            "{:.2} cm² of a plane at {at:.3} belong to {} and {}",
+            "{:.2} cm² of a plane at {at:.3} that looks along {normal:.2} belong to {} and {}",
             area * 1e4,
             around(a),
             around(b),
         ));
+    }
+    faults
+}
+
+/// Materials that send out more light than falls on them, in one of the bands. Light that is thrown
+/// back and forth between such things would grow forever.
+pub(crate) fn gains(world: &World) -> Vec<String> {
+    let mut faults = vec![];
+    for (number, matter) in world.matters.iter().enumerate() {
+        let mut most = Bands::NONE;
+        match matter.pictures.colour {
+            None => most = Bands::ALL,
+            Some(picture) => {
+                for [r, g, b, _] in world.pictures[picture.0 as usize]
+                    .picture
+                    .pixels
+                    .iter()
+                    .step_by(61)
+                {
+                    let colour = Bands::of_srgb([*r, *g, *b]);
+                    most = Bands(std::array::from_fn(|i| most.0[i].max(colour.0[i])));
+                }
+            }
+        }
+        let clear = matter.clear * (1.0 - matter.metal);
+        for i in 0..4 {
+            let sent = matter.colour.0[i] * most.0[i]
+                + matter.through.0[i] * (1.0 - matter.metal) * (1.0 - clear);
+            if sent > 1.001 && clear < 1.0 && matter.metal < 1.0 {
+                faults.push(format!(
+                    "matter {number} sends out {sent:.2} of band {i}: {matter:?}"
+                ));
+                break;
+            }
+        }
     }
     faults
 }
@@ -383,7 +422,57 @@ mod tests {
             at(0.0, 0.0, 0.0),
         );
         posts.add(a, newel(1.05).at(-0.1, 0.0, 0.0));
+        let vault = Vault {
+            spring: 3.0,
+            rise: 2.4,
+            point: 0.27,
+        };
+        let v = Vec2::new;
+        let circles = [
+            (Vec2::ZERO, 0.5),
+            (v(0.5, 0.0), 0.16),
+            (v(-0.5, 0.0), 0.16),
+            (v(0.0, 0.5), 0.16),
+            (v(0.0, -0.5), 0.16),
+        ];
+        let pier = shafts(&circles, 96);
+        let mut leaves = Assembly::new();
+        leaves.copies(a, crocket(0.2), wreath(&pier, 0.2, 0.03, 0.0));
+        let hole = Hole::arched(0.4, 0.0, 1.6, 2.6, Arch::Pointed);
         let all: Vec<(&str, Assembly)> = vec![
+            (
+                "web",
+                one(a, vault.web(Vec2::ZERO, [v(2.0, 1.5), v(2.0, -1.5)], 0.2)),
+            ),
+            (
+                "web of an apse",
+                one(a, vault.web(Vec2::ZERO, [v(2.0, 0.0), v(1.6, -1.2)], 0.2)),
+            ),
+            (
+                "rib",
+                one(
+                    a,
+                    rib(
+                        &vault.arch(v(-2.0, -1.5), v(2.0, 1.5), 16),
+                        &rib_outline(0.2, 0.2),
+                    ),
+                ),
+            ),
+            ("foot", one(a, stack(&circles, 96, &foot_rings(0.6, 0.18)))),
+            (
+                "capital",
+                one(a, stack(&circles, 96, &capital_rings(1.0, 1.6, 0.2))),
+            ),
+            ("leaf", one(a, crocket(0.3))),
+            ("leaves", leaves),
+            ("tracery", one(a, tracery(v(2.4, 6.0), 0.12, 0.24))),
+            ("rose", one(a, rose_tracery(3.0, 0.12, 0.24))),
+            (
+                "hood",
+                one(a, hood(&hole, 0.0, 0.1, &rib_outline(0.1, 0.1))),
+            ),
+            ("finial", one(a, finial(0.5))),
+            ("chain", one(a, chain(1.0, 0.06))),
             ("wing", wing(wide, [2, 4], 0.0, true, &window)),
             (
                 "glass door",
@@ -398,6 +487,20 @@ mod tests {
             ("stairs", stairs(9, 0.175, 0.28, 1.0, a, b)),
             ("curtain", one(t, curtain(Vec2::new(0.8, 2.4), 6.0, 1))),
             ("rod", rod(1.8, a)),
+            (
+                "car",
+                car(&CarSkins {
+                    paint: a,
+                    chrome: b,
+                    glass: t,
+                    red: t,
+                    rubber: c,
+                    white: d,
+                    leather: c,
+                    dark: d,
+                })
+                .body,
+            ),
             ("mantel", mantel(a, b)),
             (
                 "crown",

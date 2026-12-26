@@ -12,6 +12,7 @@ const EFFORT: Effort = Effort {
     remember: 32,
     cells: 1 << 13,
     learned: 0.8,
+    brightest: 8.0,
 };
 
 /// A device with the published limits and no optional features.

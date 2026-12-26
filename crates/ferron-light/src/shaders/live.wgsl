@@ -41,7 +41,7 @@ struct Live {
     white: f32,             // the luminance that looks white
     any_quick: u32,         // whether lamps move or flicker (1), and whether other things move (2)
     sun_quick: u32,         // the same as `quick` of a lamp, for the Sun
-    pad: u32,
+    brightest: f32,         // light that a ray may bring to a matte surface, over white and what it has already
     sun_most: vec4<f32>,
     sun_now: vec4<f32>,
     sun_was: vec4<f32>,
@@ -73,7 +73,7 @@ struct Pixel {
     mirrored_fine: u32,     // like `fine`, for what a smooth surface shows
     wide: u32,              // larger ones around both
     mirrored_wide: u32,
-    pad: u32,
+    inside: u32,            // the clear matter that the eye sees it through at last, or NONE
 }
 
 struct Cell {
@@ -117,7 +117,7 @@ struct Note {
     frames: f32,
     rays: f32,
     quick_light: f32,       // the same for the last few pictures, as luminous flux
-    quick_area: f32,
+    probes: f32,            // rays that measured the area
     noise: f32,
     hits: f32,              // photons, over `frames`
     heaviest: f32,          // the most that one of them brought, faded like `light`
@@ -200,8 +200,16 @@ fn extent_of(code: u32) -> f32 {
     return size * size * select(1.0, size, (code & AIR) != 0u);
 }
 
+// What is in water or glass has cells of its own: along the edge of a pool, it is bright on one side and dark
+// on the other.
+const WET = 0x10000u;
+
 fn face_of(front: bool) -> u32 {
     return select(BACK, 0u, front);
+}
+
+fn kind_of(front: bool, inside: vec2<u32>) -> u32 {
+    return face_of(front) | select(WET, 0u, inside.x == NONE);
 }
 
 // The cell of a place in the world on the side of a surface with the normal `flat`.
@@ -231,7 +239,7 @@ fn where_is(number: u32, at: vec3<f32>, flat: vec3<f32>, kind: u32, larger: i32)
 }
 
 fn hash_of(w: Where) -> vec2<u32> {
-    let h = hash(vec4(bitcast<vec3<u32>>(w.at), w.code ^ w.thing * 0x10000u ^ w.thing >> 16u));
+    let h = hash(vec4(bitcast<vec3<u32>>(w.at), w.code ^ w.thing * 0x20000u ^ w.thing >> 15u));
     return vec2((h.x & live.buckets) * SLOTS, h.y | 1u);
 }
 
@@ -394,12 +402,12 @@ fn bent_light_from(look: Look, fine: u32, wide: u32) -> Light {
     if any(share > vec2(0.0)) && fine != NONE {
         let worth = bent_worth(look, fine);
         light += (share.x * sharp(fine, wide) * light_at_rest(fine) + share.y * notes[fine].quick)
-            * (worth.matte + worth.shine);
+            * (worth.matte + worth.shine + worth.coat);
     }
     if any(share < vec2(1.0)) {
         let worth = bent_worth(look, wide);
         light += ((1.0 - share.x) * trust(wide) * light_at_rest(wide) + (1.0 - share.y) * notes[wide].quick)
-            * (worth.matte + worth.shine);
+            * (worth.matte + worth.shine + worth.coat);
     }
     return light;
 }
@@ -410,14 +418,19 @@ fn bent_light_from(look: Look, fine: u32, wide: u32) -> Light {
 struct Worth {
     matte: Light,
     shine: Light,       // nothing for smooth surfaces, whose rays find such light
+    coat: Light,        // the same for varnish
 }
 
 fn bent_worth(look: Look, c: u32) -> Worth {
     var worth: Worth;
     worth.matte = dull(look);
     let hazy = is_hazy(look);
+    let hazy_coat = is_coat_hazy(look);
     if hazy {
         worth.shine = look.kept / PI;
+    }
+    if hazy_coat {
+        worth.coat = Light(look.coat.kept / PI);
     }
     if c == NONE {
         return worth;
@@ -429,22 +442,71 @@ fn bent_worth(look: Look, c: u32) -> Worth {
     }
     let along = notes[c].towards / sum;
     let straight = max(dot(look.flat, along), 0.05);
-    worth.matte = mix(worth.matte, parts_of(look, along).matte / straight, same);
-    if hazy {
+    worth.matte = mix(worth.matte, dull_of(look, along).light / straight, same);
+    if hazy || hazy_coat {
         // The sharpness of a von Mises-Fisher distribution with this mean (Banerjee and others 2005). A
         // facet turns half as much as the light.
         let sharp = same * (3.0 - same * same) / (1.0 - same * same);
-        var wider = look;
-        wider.alpha = min(sqrt(look.alpha * look.alpha + 0.5 / sharp), 1.0);
-        worth.shine = parts_of(wider, along).shine / straight;
+        let parts = shines_of(wider(look, 0.5 / sharp), along);
+        if hazy {
+            worth.shine = parts.shine / straight;
+        }
+        if hazy_coat {
+            worth.coat = parts.coat / straight;
+        }
     }
     return worth;
+}
+
+// The same surface with rougher shine. `more` adds to the squares of its alphas.
+fn wider(look: Look, more: f32) -> Look {
+    var wide = look;
+    wide.alpha = min(sqrt(look.alpha * look.alpha + more), 1.0);
+    wide.along = min(sqrt(look.along * look.along + more), 1.0);
+    wide.stretch = square(wide.along) - square(wide.alpha);
+    wide.squeeze = square(wide.alpha / wide.along) - 1.0;
+    wide.coat.alpha = min(sqrt(look.coat.alpha * look.coat.alpha + more), 1.0);
+    return wide;
+}
+
+// The same for all other light, of which the matte part is left. Rough surfaces like wood and stone send more
+// of it back to where it came from. A cell knows the mean of the directions. That gets split into light
+// from one direction, like the Sun, and light from everywhere, whose mean is 2/3 of the normal.
+fn worth_there(look: Look, c: u32) -> Light {
+    if look.grain <= 0.0 || c == NONE || notes[c].brought <= 0.0 {
+        return dull(look);
+    }
+    let mean = notes[c].towards / notes[c].brought;
+    var along = mean;
+    var one = 0.0;
+    for (var i = 0u; i < 2u; i++) {
+        let far = length(along);
+        if far < 1e-3 {
+            return dull(look);
+        }
+        along /= far;
+        // |one * along + (1 - one) * 2/3 * flat| is the length of the mean.
+        let straight = dot(look.flat, along);
+        let a = 13.0 / 9.0 - 4.0 / 3.0 * straight;
+        let b = 2.0 / 3.0 * straight - 4.0 / 9.0;
+        one = saturate((sqrt(max(b * b - a * (4.0 / 9.0 - dot(mean, mean)), 0.0)) - b) / a);
+        if one < 0.02 {
+            return dull(look);
+        }
+        along = mean - (1.0 - one) * 2.0 / 3.0 * look.flat;
+    }
+    along = normalize(along);
+    return mix(dull(look), dull_of(look, along).light / max(dot(look.flat, along), 0.05), one);
 }
 
 // Whether shine is so rough that cells know enough about light that glass and mirrors bring together.
 // Rays from there would find a lamp behind them too seldom.
 fn is_hazy(look: Look) -> bool {
-    return look.chances.x > 0.0 && look.alpha >= HAZY * HAZY;
+    return look.chances.x > 0.0 && look.rough >= HAZY;
+}
+
+fn is_coat_hazy(look: Look) -> bool {
+    return look.chances.w > 0.0 && look.coat.alpha >= HAZY * HAZY;
 }
 
 // Whether there is enough surface in a cell to believe it.
@@ -457,14 +519,14 @@ fn is_sound(c: u32) -> bool {
 
 // What a surface sends to the eye of the light that its cell took in, without its shine.
 fn dull(look: Look) -> Light {
-    return look.matte * (1.0 - look.kept) / PI;
+    return look.dull / PI;
 }
 
 // How much light from the direction `look.eye` a surface takes in, compared with light from everywhere:
 // at a grazing angle, varnish sends most of it away. With this, `dull` of what a cell took in is the
 // same in both directions, and nothing gets lost.
 fn taken(look: Look) -> Light {
-    return (1.0 - look.kept) / (1.0 - look.kept_mean);
+    return look.lets / look.lets_mean;
 }
 
 // A step to the side by up to half a cell, so that no edges of cells show.
@@ -474,6 +536,7 @@ fn beside(at: vec3<f32>, flat: vec3<f32>, code: u32, dice: vec2<f32>) -> vec3<f3
     return at + f[0] * step.x + f[1] * step.y;
 }
 
+// How wide the rays are that shine sends into the sky.
 fn spread_for(rough: f32) -> f32 {
     return 0.25 * rough * rough;
 }
@@ -484,37 +547,50 @@ struct Lobe {
     light: Light,
     chance: f32,        // of the direction, or 0 if there was no other
     shines: bool,       // whether it is the shine
+    coat: bool,         // of varnish
     sharp: bool,        // and that of a smooth thing
+    hazy: bool,         // or of a rough one
+    rough: f32,
     base: bool,         // whether it is the matte part, on this side
 }
 
-fn choose_lobe(look: Look, rough: f32, dice: vec4<f32>) -> Lobe {
+fn choose_lobe(look: Look, dice: vec4<f32>) -> Lobe {
     var lobe: Lobe;
-    if dice.x < look.chances.x {
+    lobe.rough = 1.0;
+    if dice.x < look.chances.x + look.chances.w {
         lobe.shines = true;
-        lobe.sharp = rough < SHARP;
-        if look.mirror {
-            lobe.along = reflect(-look.eye, look.normal);
-            if dot(lobe.along, look.flat) > 0.0 {
-                lobe.light = facet(look, look.facing) / look.chances.x;
-            }
+        lobe.coat = dice.x >= look.chances.x;
+        lobe.rough = select(look.rough, sqrt(look.coat.alpha), lobe.coat);
+        lobe.sharp = lobe.rough < SHARP;
+        lobe.hazy = lobe.rough >= HAZY;
+        if look.mirror && !lobe.coat {
+            let shown = mirrored(look, dice.w);
+            lobe.along = shown.along;
+            lobe.light = shown.light / look.chances.x;
             return lobe;
         }
-        lobe.along = reflect(-look.eye, visible_facet(look, dice.yz));
-        let parts = parts_of(look, lobe.along);
-        lobe.chance = look.chances.x * parts.shine_chance;
+        if lobe.coat {
+            lobe.along = varnish_way(look, dice.yz);
+        } else {
+            lobe.along = shine_way(look, dice.yzw);
+        }
+        if dot(lobe.along, look.flat) <= 0.0 {
+            return lobe;
+        }
+        let parts = shines_of(look, lobe.along);
+        lobe.chance = select(look.chances.x * parts.shine_chance, look.chances.w * parts.coat_chance, lobe.coat);
         if lobe.chance > 0.0 {
-            lobe.light = parts.shine / lobe.chance;
+            lobe.light = select(parts.shine, parts.coat, lobe.coat) / lobe.chance;
         }
         return lobe;
     }
-    let through = dice.x >= look.chances.x + look.chances.y;
+    let through = dice.x >= 1.0 - look.chances.z;
     lobe.base = !through;
     lobe.along = around(select(look.normal, -look.normal, through), dice.yz);
-    let parts = parts_of(look, lobe.along);
-    lobe.chance = select(look.chances.y, look.chances.z, through) * parts.matte_chance;
+    let part = dull_of(look, lobe.along);
+    lobe.chance = select(look.chances.y, look.chances.z, through) * part.chance;
     if lobe.chance > 0.0 && (dot(lobe.along, look.flat) < 0.0) == through {
-        lobe.light = parts.matte / lobe.chance;
+        lobe.light = part.light / lobe.chance;
     }
     return lobe;
 }

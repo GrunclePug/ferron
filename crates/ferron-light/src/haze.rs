@@ -2,6 +2,7 @@
 
 use bytemuck::{Pod, Zeroable};
 
+use crate::air::gauss;
 use crate::{Bands, HazeKind};
 
 /// Tiny balls of something in the air, which send a part of the light elsewhere. They make the beams of
@@ -79,8 +80,70 @@ impl Haze {
             lobes: lobes(f64::from(self.drops)).map(|v| v as f32),
             top: if self.top.is_finite() { self.top } else { 0.0 },
             fade: self.fade.clamp(0.01, 1e5),
-            pad: [0; 2],
+            on: (out != [0.0; 4]).into(),
+            pad: 0,
+            ..HazeRow::default()
         }
+        .for_light(&self.split())
+    }
+
+    /// Which part of the light that it sends elsewhere nearly goes straight on.
+    pub(crate) fn split(&self) -> Split {
+        let [first, second, alpha, part] = lobes(f64::from(self.drops));
+        // The peak of balls that are much larger than the light is a degree or two wide. Of smaller ones, only what
+        // 16 orders of Legendre can't show (delta-M, Wiscombe 1977).
+        let whole = Split {
+            ahead: 0.0,
+            lobes: [first, second, alpha, part],
+        };
+        let ahead = if first >= 0.9 {
+            1.0 - part
+        } else {
+            whole.moments::<17>()[16].clamp(0.0, 1.0 - part)
+        };
+        Split {
+            ahead,
+            lobes: [first, second, alpha, part / (1.0 - ahead)],
+        }
+    }
+}
+
+/// Haze whose light that nearly goes straight on counts as if it did. That makes no difference to what things
+/// look like in its light, and photons meet it only half as often.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Split {
+    /// That part of the light.
+    pub ahead: f64,
+    /// Where the rest goes, like [`lobes`].
+    pub lobes: [f64; 4],
+}
+
+impl Split {
+    /// The means of the polynomials of Legendre over the light that is left.
+    pub fn moments<const M: usize>(&self) -> [f64; M] {
+        let mut all = [0.0; M];
+        for (x, weight) in gauss(128) {
+            for cosine in [x, -x] {
+                let much = 2.0 * std::f64::consts::PI * weight * lobe(cosine, self.lobes[1], self.lobes[2]);
+                let (mut before, mut now) = (0.0, 1.0);
+                for (l, sum) in all.iter_mut().enumerate() {
+                    *sum += much * now * self.lobes[3];
+                    let l = l as f64;
+                    (before, now) = (now, ((2.0 * l + 1.0) * cosine * now - l * before) / (l + 1.0));
+                }
+            }
+        }
+        let mut power = 1.0 - self.lobes[3];
+        for sum in &mut all {
+            *sum += power;
+            power *= self.lobes[0];
+        }
+        all
+    }
+
+    /// The part for each steradian in a direction.
+    pub fn sends(&self, cosine: f64) -> f64 {
+        sends(self.lobes, cosine)
     }
 }
 
@@ -93,7 +156,42 @@ pub(crate) struct HazeRow {
     pub lobes: [f32; 4],
     pub top: f32,
     pub fade: f32,
-    pub pad: [u32; 2],
+    /// Whether there is any.
+    pub on: u32,
+    pub pad: u32,
+    /// The same for [`Split`].
+    pub soft: Bands,
+    pub soft_keeps: Bands,
+    pub soft_lobes: [f32; 4],
+    /// The same once light goes in all directions, as if it were sent to each of them equally often.
+    pub even: Bands,
+    pub even_keeps: Bands,
+}
+
+impl HazeRow {
+    fn for_light(self, split: &Split) -> Self {
+        let less = |ahead: f64| {
+            let sent: [f32; 4] =
+                std::array::from_fn(|i| self.out.0[i] * self.keeps.0[i] * (1.0 - ahead) as f32);
+            let out: [f32; 4] = std::array::from_fn(|i| {
+                self.out.0[i] * (1.0 - self.keeps.0[i]) + sent[i]
+            });
+            let keeps = std::array::from_fn(|i| sent[i] / out[i].max(1e-20));
+            (Bands(out), Bands(keeps))
+        };
+        let (soft, soft_keeps) = less(split.ahead);
+        // The similarity of haze with and without a direction (van de Hulst 1980).
+        let same = split.moments::<2>()[1];
+        let (even, even_keeps) = less(1.0 - (1.0 - split.ahead) * (1.0 - same));
+        Self {
+            soft,
+            soft_keeps,
+            soft_lobes: split.lobes.map(|v| v as f32),
+            even,
+            even_keeps,
+            ..self
+        }
+    }
 }
 
 /// The part of the light that is lost on each metre, if one can see so far.
@@ -174,14 +272,12 @@ pub(crate) fn lobes(d: f64) -> [f64; 4] {
 }
 
 /// The part of the light for each steradian in a direction, as `haze_sends` in `haze.wgsl`.
-#[cfg(test)]
-pub(crate) fn sends(lobes: [f64; 4], cosine: f64) -> f64 {
-    use std::f64::consts::PI;
-    let [first, second, alpha, part] = lobes;
-    let lobe = |g: f64, alpha: f64| {
-        let a = 1.0 + g * g - 2.0 * g * cosine;
-        (1.0 - g * g) / (4.0 * PI * a * a.sqrt()) * (1.0 + alpha * cosine * cosine)
-            / (1.0 + alpha * (1.0 + 2.0 * g * g) / 3.0)
-    };
-    (1.0 - part) * lobe(first, 0.0) + part * lobe(second, alpha)
+pub(crate) fn sends([first, second, alpha, part]: [f64; 4], cosine: f64) -> f64 {
+    (1.0 - part) * lobe(cosine, first, 0.0) + part * lobe(cosine, second, alpha)
+}
+
+fn lobe(cosine: f64, g: f64, alpha: f64) -> f64 {
+    let a = 1.0 + g * g - 2.0 * g * cosine;
+    (1.0 - g * g) / (4.0 * std::f64::consts::PI * a * a.sqrt()) * (1.0 + alpha * cosine * cosine)
+        / (1.0 + alpha * (1.0 + 2.0 * g * g) / 3.0)
 }

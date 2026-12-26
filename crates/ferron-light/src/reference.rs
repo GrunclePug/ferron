@@ -32,6 +32,8 @@ const _: () = assert!(size_of::<Settings>() == 80);
 /// right. Small lamps behind glass or in mirrors need very many.
 pub struct Reference {
     pipeline: wgpu::ComputePipeline,
+    version: u32,
+    source: String,
     layout: wgpu::BindGroupLayout,
     settings: wgpu::Buffer,
     film: wgpu::Buffer,
@@ -72,11 +74,11 @@ impl Reference {
                 (2, Kind::Picture(wgpu::TextureFormat::Rgba32Float)),
             ],
         );
-        let source = stage.source() + include_str!("shaders/reference.wgsl");
-        let module = crate::layout::module(gpu, "light-reference", source);
+        let source = source(stage);
         Ok(Self {
-            pipeline: stage.pipeline(gpu, &layout, &module, "reference"),
-            develop: stage.pipeline(gpu, &layout, &module, "develop"),
+            pipeline: pipeline(gpu, stage, &layout, &source, "reference"),
+            version: stage.version(),
+            develop: pipeline(gpu, stage, &layout, &source, "develop"),
             light: gpu.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("light-reference"),
                 size: wgpu::Extent3d {
@@ -93,6 +95,7 @@ impl Reference {
                     | wgpu::TextureUsages::COPY_SRC,
                 view_formats: &[],
             }),
+            source,
             layout,
             settings: gpu.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("light-reference"),
@@ -122,6 +125,14 @@ impl Reference {
         stage: &Stage,
         rows: std::ops::Range<u32>,
     ) {
+        if self.version != stage.version() {
+            let source = source(stage);
+            if source != self.source {
+                self.pipeline = pipeline(gpu, stage, &self.layout, &source, "reference");
+                self.source = source;
+            }
+            self.version = stage.version();
+        }
         let height = self.size[1];
         self.pass(gpu, encoder, stage, &self.pipeline, rows.clone());
         if rows.end >= height {
@@ -244,4 +255,19 @@ impl Reference {
         let share = 1.0 / self.passes.max(1) as f32;
         Ok(film.into_iter().map(|light| light * share).collect())
     }
+}
+
+fn source(stage: &Stage) -> String {
+    stage.source() + include_str!("shaders/reference.wgsl")
+}
+
+fn pipeline(
+    gpu: &GpuContext,
+    stage: &Stage,
+    layout: &wgpu::BindGroupLayout,
+    source: &str,
+    entry: &str,
+) -> wgpu::ComputePipeline {
+    let module = crate::layout::module(gpu, "light-reference", source.to_owned());
+    stage.pipeline(gpu, layout, &module, entry)
 }

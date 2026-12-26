@@ -141,7 +141,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<(), Failed> {
     }
     let gpu = gpu()?;
     let start = now();
-    let stage = Stage::new(&gpu, &mut world, Way::best(&gpu))?;
+    let mut stage = Stage::new(&gpu, &mut world, Way::best(&gpu))?;
     gpu.wait_idle()?;
     println!("  on the card in {:.0} ms", since(start));
     let bright = said.number("bright")?.unwrap_or(4.0);
@@ -150,7 +150,16 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<(), Failed> {
         (None, Some(stem)) => stem.to_string_lossy().into_owned(),
         (None, None) => "file".to_owned(),
     };
-    look(&gpu, &stage, eye, passes, bright, &folder.join(name))
+    let still = |_: u32, _: &mut Stage, _: &mut wgpu::CommandEncoder| Ok(());
+    look(
+        &gpu,
+        &mut stage,
+        still,
+        eye,
+        passes,
+        bright,
+        &folder.join(name),
+    )
 }
 
 fn eye(

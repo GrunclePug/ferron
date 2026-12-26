@@ -34,6 +34,11 @@ fn set_parts(photon: ptr<function, Photon>, now: Light, was: Light, quick: u32) 
 const SHINER_BINS = 64u;
 const SUN_SIDE = 64u;
 
+fn off_lamp(lamp: Lamp, across: vec2<f32>, normal: vec3<f32>) -> vec3<f32> {
+    let at = lamp.corner + across.x * lamp.side + across.y * lamp.other;
+    return off(at, normal, skin_of(at, normal, lamp.corner, lamp.side, lamp.other, lamp.corner));
+}
+
 fn photon_from(bin: u32, dice: ptr<function, vec4<u32>>) -> Photon {
     var photon: Photon;
     let row = shiners[bin / SHINER_BINS];
@@ -55,7 +60,7 @@ fn photon_from(bin: u32, dice: ptr<function, vec4<u32>>) -> Photon {
         let turn = 2.0 * PI * uv.y;
         let normal = lamp.normal * select(1.0, -1.0, is_thin && second.z < 0.5);
         photon.along = frame(normal) * vec3(out * cos(turn), out * sin(turn), cosine);
-        photon.start = off(lamp.corner + across.x * lamp.side + across.y * lamp.other, normal);
+        photon.start = off_lamp(lamp, across, normal);
         photon.light = lamp_glow(row.most, lamp, across, 1.0) * (row.area * sides * 2.0 * PI / (matter.beam + 2.0));
         return photon;
     }
@@ -77,7 +82,7 @@ fn photon_from(bin: u32, dice: ptr<function, vec4<u32>>) -> Photon {
         sum += much;
         if much > 0.0 && more.x * sum < much {
             let across = on_triangle(next.zw);
-            photon.start = off(lamp.corner + across.x * lamp.side + across.y * lamp.other, normal);
+            photon.start = off_lamp(lamp, across, normal);
             photon.light = lamp_glow(row.most, lamp, across, 1.0);
         }
     }
@@ -113,13 +118,13 @@ fn from_the_sun(bin: u32, dice: ptr<function, vec4<u32>>) -> Photon {
     }
     // The bins belong to places as far away as the eye. The Sun is not a point, so from the edge of the
     // world its light would spread over metres.
-    let beam = from_sun(first.zw);
     let depth = dot(live.eye, world.sun_towards);
     let here = at.x * live.sun_right + at.y * live.sun_up + depth * world.sun_towards;
     let up = dot(live.middle, world.sun_towards) + live.radius - depth;
+    let beam = from_sun(here, first.zw);
     photon.start = here + max(up, 0.0) * beam.along;
     photon.along = -beam.along;
-    photon.light = live.sun_most * (size * size) * haze_lets(photon.start, beam.along, FAR);
+    photon.light = live.sun_most * (size * size * sun_passes(here)) * haze_lets(photon.start, beam.along, FAR, SOFT);
     set_parts(&photon, live.sun_now, live.sun_was, live.sun_quick);
     return photon;
 }
@@ -166,7 +171,7 @@ fn land(c: u32, light: Light, photon: Photon, dice: ptr<function, vec4<u32>>) ->
 }
 
 // The same for light that glass and mirrors bring together. The cell learns where it comes from, too.
-fn land_bent(c: u32, light: Light, from_there: vec3<f32>, photon: Photon, dice: ptr<function, vec4<u32>>) -> f32 {
+fn land_from(c: u32, light: Light, from_there: vec3<f32>, photon: Photon, dice: ptr<function, vec4<u32>>) -> f32 {
     if c == NONE {
         return 0.0;
     }
@@ -205,7 +210,7 @@ fn light_the_air(start: vec3<f32>, along: vec3<f32>, far: f32, left: Light, bent
         let at = start + at_far * along;
         // Metres that this place stands for.
         let long = beside * cosh(part) * (high - low) / f32(PLACES);
-        let light = left * haze_lets(start, along, at_far) * long;
+        let light = left * haze_lets(start, along, at_far, SOFT) * long;
         if straight {
             let g = seek_guide(hash_of(where_in_air(at, 0u, 0u, GUIDE_LARGER)));
             if g != NONE {
@@ -214,7 +219,7 @@ fn light_the_air(start: vec3<f32>, along: vec3<f32>, far: f32, left: Light, bent
         } else {
             for (var j = 0u; j < select(2u, 1u, turned); j++) {
                 let kind = select(FINE | j * WIDE, 0u, turned);
-                useful += land_bent(seek_air(at, kind), light, -along, photon, dice);
+                useful += land_from(seek_air(at, kind), light, -along, photon, dice);
             }
         }
     }
@@ -238,6 +243,7 @@ struct Fork {
     along: vec3<f32>,
     left: Light,
     dice: vec4<u32>,
+    inside: vec2<u32>,
     bent: bool,
     dull_before: bool,
 }
@@ -269,6 +275,10 @@ fn photons(@builtin(global_invocation_id) id: vec3<u32>) {
     var left = photon.light / (chance * f32(live.paths));
     var start = photon.start;
     var along = photon.along;
+    var inside = IN_AIR;
+    if photon.thing != NONE {
+        inside = clear_around(start);
+    }
     let bright_first = max(max(left.x, left.y), max(left.z, left.w));
     if bright_first <= 0.0 {
         return;
@@ -295,6 +305,7 @@ fn photons(@builtin(global_invocation_id) id: vec3<u32>) {
             left = fork.left * world.parts[hue] * 0.25;
             start = fork.start;
             along = fork.along;
+            inside = fork.inside;
             bent = fork.bent;
             dull_before = fork.dull_before;
             dice = fork.dice;
@@ -303,14 +314,20 @@ fn photons(@builtin(global_invocation_id) id: vec3<u32>) {
         // Pictures in full detail: over the way from the Sun, a ray that gets wider would see leaves as
         // sheets without holes.
         let spot = find(start, along, 0.0, 0.0);
-        let hazy_way = way_in_haze(spot);
+        let hazy_way = way_in_haze(spot, inside, way_out(start, along));
         if hazy_way > 0.0 && !again {
             var own = dice ^ vec4(0u, 0x5bd1u, 0u, 0u);
             useful += light_the_air(start, along, hazy_way, left, bent, dull_before, photon, &own);
-            let far = meet_haze(start, along, hazy_way, &left, roll(&dice));
+            var far = -1.0;
+            if photon.thing == NONE && !bent && !dull_before {
+                // Cells look for the light that haze turns straight from the Sun.
+                left *= haze_lets(start, along, hazy_way, SOFT);
+            } else {
+                far = meet_haze(start, along, hazy_way, SOFT, &left, roll(&dice));
+            }
             if far >= 0.0 {
                 start += far * along;
-                along = haze_turn(along, &dice);
+                along = haze_turn(along, SOFT, &dice);
                 dull_before = true;
                 turns += 1u;
                 let go_on = min(max(max(left.x, left.y), max(left.z, left.w)) / bright_first * 1.5,
@@ -325,10 +342,8 @@ fn photons(@builtin(global_invocation_id) id: vec3<u32>) {
         if spot.distance < 0.0 {
             continue;
         }
-        let here = Fork(start, hue, along, left, dice, bent, dull_before);
-        if !spot.front && matters[spot.matter].thin == 0u && matters[spot.matter].clear > 0.0 {
-            left *= deep(spot.matter, spot.distance);
-        }
+        let here = Fork(start, hue, along, left, dice, inside, bent, dull_before);
+        left *= left_of(spot, inside);
         let what = roll(&dice);
         if what.x < spot.clear * (1.0 - spot.metal) {
             let way = scatter_clear(spot, -along, &hue, PHOTON, roll(&dice));
@@ -343,14 +358,13 @@ fn photons(@builtin(global_invocation_id) id: vec3<u32>) {
                 bent = true;
             }
             along = way.along;
+            inside = inside_after(spot, along, inside);
         } else {
             // Those that go through a surface with holes or glass in it miss here, so the others bring more.
             let look = look_of(spot, -along);
             let whole = left / (1.0 - spot.clear * (1.0 - spot.metal));
-            let c = seek(where_is(spot.thing, spot.at, spot.flat, face_of(spot.front), 0));
-            if c != NONE {
-                useful += land(c, whole * taken(look), photon, &dice);
-            }
+            let c = seek(where_is(spot.thing, spot.at, spot.flat, kind_of(spot.front, inside), 0));
+            useful += land_from(c, whole * taken(look), -along, photon, &dice);
             if !bent && !dull_before && photon.thing != NONE {
                 let g = guide_of(spot.thing, spot.at, spot.flat, spot.front);
                 if g != NONE {
@@ -358,13 +372,13 @@ fn photons(@builtin(global_invocation_id) id: vec3<u32>) {
                 }
             }
             if bent && !dull_before && live.caustics != 0u {
-                let kind = FINE | face_of(spot.front);
+                let kind = FINE | kind_of(spot.front, inside);
                 let small = where_is(spot.thing, spot.at, spot.flat, kind, 0);
                 let large = where_is(spot.thing, spot.at, spot.flat, kind | WIDE, 0);
-                useful += land_bent(seek(small), whole, -along, photon, &dice);
-                useful += land_bent(seek(large), whole, -along, photon, &dice);
+                useful += land_from(seek(small), whole, -along, photon, &dice);
+                useful += land_from(seek(large), whole, -along, photon, &dice);
             }
-            let lobe = choose_lobe(look, spot.rough, roll(&dice));
+            let lobe = choose_lobe(look, roll(&dice));
             // Normals from pictures and between corners treat light on its way from a lamp otherwise
             // than light on its way to the eye (Veach 1997).
             let turn = abs(dot(along, spot.normal) * dot(lobe.along, spot.flat))
@@ -387,7 +401,7 @@ fn photons(@builtin(global_invocation_id) id: vec3<u32>) {
         }
         left /= go_on;
         ended = false;
-        start = off(spot.at, spot.flat * select(-1.0, 1.0, dot(along, spot.flat) > 0.0));
+        start = off(spot.at, spot.flat * select(-1.0, 1.0, dot(along, spot.flat) > 0.0), spot.skin);
     }
     if useful > 0.0 {
         atomicAdd(&scores[low], u32(min(useful, 1e5) * 64.0 + roll(&dice).x));

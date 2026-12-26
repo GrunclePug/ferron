@@ -3,7 +3,7 @@
 
 use glam::{Mat3, Vec3};
 
-use crate::Sky;
+use super::stars::{self, CELLS, Points, Star};
 
 /// Luminance in cd/m² of a sky with a magnitude of 0 in each square arcsecond. (A star of magnitude 0 gives
 /// 2.54e-6 lux.)
@@ -34,42 +34,44 @@ const DUST: [[f32; 7]; 13] = [
     [22.0, 22.3, 22.6, 22.9, 23.1, 23.3, 23.2],
 ];
 
+/// The pole of the ecliptic, the way of the Earth around the Sun.
+pub(crate) const POLE: Vec3 = Vec3::new(0.0, -0.397_777, 0.917_482);
+
 /// Light from beyond the air.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Beyond {
-    /// Stars, in cd/m², for directions like those of [`Sky`], with north among the stars as up.
-    stars: Vec<f32>,
-    side: usize,
+    /// Luminance of stars in cd/m² for each cell of [`Points`]: first of those that are too faint to tell apart,
+    /// then of all of them.
+    pub stars: Vec<[f32; 2]>,
+    pub points: Points,
     /// `DUST` in cd/m².
-    dust: [[f32; 7]; 13],
+    pub dust: [[f32; 7]; 13],
 }
 
 impl Beyond {
-    pub fn new() -> Self {
-        let side = 64;
-        let mut stars: Vec<f32> = (0..side * side)
-            .map(|i| {
-                let place = |i: usize| (i as f32 + 0.5) / side as f32;
-                let up = Sky::direction(place(i % side), place(i / side));
-                milky_way(Vec3::new(up.x, up.z, up.y))
-            })
+    pub fn new(stars: &[Star]) -> Self {
+        let points = Points::new(stars);
+        let faint: Vec<f32> = (0..CELLS * CELLS)
+            .map(|cell| milky_way(stars::middle(cell)))
             .collect();
-        let mean = stars.iter().sum::<f32>() / stars.len() as f32;
-        for part in &mut stars {
-            *part *= STARS as f32 / mean;
-        }
+        let mean = |light: &[f32]| light.iter().sum::<f32>() / light.len() as f32;
+        // What is measured is all light of stars.
+        let rest = (STARS as f32 - mean(&points.glow)).max(0.2 * STARS as f32) / mean(&faint);
         Self {
-            stars,
-            side,
+            stars: faint
+                .iter()
+                .zip(&points.glow)
+                .map(|(faint, glow)| [faint * rest, faint * rest + glow])
+                .collect(),
+            points,
             dust: DUST
                 .map(|row| row.map(|size| OF_MAGNITUDE as f32 * libm::powf(10.0, -0.4 * size))),
         }
     }
 
-    /// Luminance of dust and of stars in cd/m² for a direction among the stars, with the Sun at another.
-    pub fn at(&self, towards: Vec3, sun: Vec3) -> [f32; 2] {
-        // The pole of the ecliptic.
-        const POLE: Vec3 = Vec3::new(0.0, -0.397_777, 0.917_482);
+    /// Luminance of dust and of stars in cd/m² for a direction among the stars, with the Sun at another. The
+    /// stars are those too faint to tell apart, and all of them.
+    pub fn at(&self, towards: Vec3, sun: Vec3) -> (f32, [f32; 2]) {
         let over = libm::asinf(towards.dot(POLE).clamp(-1.0, 1.0)).abs();
         let flat = (towards - POLE * towards.dot(POLE)).normalize_or(sun);
         let along = libm::acosf(flat.dot(sun).clamp(-1.0, 1.0));
@@ -80,14 +82,41 @@ impl Beyond {
         let ((i, x), (j, y)) = (place(along, 13), place(over, 7));
         let row = |i: usize| self.dust[i][j] + (self.dust[i][j + 1] - self.dust[i][j]) * y;
         let dust = row(i) + (row(i + 1) - row(i)) * x;
-        [dust, self.stars_at(towards)]
+        (dust, self.stars_at(towards))
     }
 
-    fn stars_at(&self, towards: Vec3) -> f32 {
-        let place = square(Vec3::new(towards.x, towards.z, towards.y));
-        let at = |x: f32| ((x * self.side as f32) as usize).min(self.side - 1);
-        self.stars[at(place[1]) * self.side + at(place[0])]
+    fn stars_at(&self, towards: Vec3) -> [f32; 2] {
+        let at = square(Vec3::new(towards.x, towards.z, towards.y));
+        between(at, CELLS as i32, |x, y| self.stars[y * CELLS + x])
     }
+}
+
+/// Look up a place from 0 to 1 on a square of the sky, between its pixels.
+pub(crate) fn between<const N: usize>(
+    at: [f32; 2],
+    side: i32,
+    pixel: impl Fn(usize, usize) -> [f32; N],
+) -> [f32; N] {
+    let at = at.map(|x| x * side as f32 - 0.5);
+    let low = at.map(libm::floorf);
+    let share = [at[0] - low[0], at[1] - low[1]];
+    let mut sum = [0.0; N];
+    for (i, j) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+        let (mut x, mut y) = (low[0] as i32 + i, low[1] as i32 + j);
+        // Over an edge of the square, the sky goes on at the other half of the same edge.
+        if x < 0 || x >= side {
+            (x, y) = (x.clamp(0, side - 1), side - 1 - y);
+        }
+        if y < 0 || y >= side {
+            (x, y) = (side - 1 - x, y.clamp(0, side - 1));
+        }
+        let part = |i: i32, share: f32| if i == 0 { 1.0 - share } else { share };
+        let share = part(i, share[0]) * part(j, share[1]);
+        for (sum, more) in sum.iter_mut().zip(pixel(x as usize, y as usize)) {
+            *sum += more * share;
+        }
+    }
+    sum
 }
 
 /// The place on the square of a [`Sky`] for a direction (Clarberg 2008).
@@ -134,6 +163,7 @@ fn milky_way(towards: Vec3) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Sky;
 
     #[test]
     fn the_square_and_back() {

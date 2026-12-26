@@ -100,8 +100,9 @@ fn effort() -> Effort {
         coarse: number("COARSE", usual.coarse),
         fine: number("FINE", usual.fine),
         remember: number("REMEMBER", usual.remember as f32) as u32,
+        cells: number("CELLS", 2_097_152.0) as u32,
         learned: number("LEARNED", usual.learned),
-        ..usual
+        brightest: number("BRIGHTEST", usual.brightest),
     }
 }
 
@@ -121,6 +122,13 @@ fn noise(film: &Film, truth: &Film, white: f32) -> f64 {
     all.iter().sum::<f64>() / all.len() as f64
 }
 
+/// How many pixels of a picture are far too bright by chance. What makes a picture clear can't tell such
+/// a spark from a lamp.
+fn sparks(film: &Film, truth: &Film, white: f32) -> usize {
+    let both = film.iter().zip(truth);
+    both.filter(|(a, b)| a[1] > 8.0 * (b[1] + white)).count()
+}
+
 fn main() -> Result<(), Failed> {
     env_logger::init();
     let mut args = std::env::args().skip(1);
@@ -136,10 +144,12 @@ fn main() -> Result<(), Failed> {
     let gpu = GpuContext::new_headless_with_rays().or_else(|_| GpuContext::new_headless(false))?;
     let way = Way::best(&gpu);
     println!("{} with {way:?}", gpu.adapter_info.name);
-    for name in rooms::NAMES {
-        if !names.is_empty() && !names.iter().any(|n| n == name) {
-            continue;
-        }
+    let names = if names.is_empty() {
+        rooms::NAMES.map(str::to_owned).to_vec()
+    } else {
+        names
+    };
+    for name in &names {
         let mut room = rooms::room(name).ok_or("there is no such room")?;
         let stage = Stage::new(&gpu, &mut room.world, way)?;
         let kept = folder.join(format!("{name}-{passes}.f32"));
@@ -152,9 +162,10 @@ fn main() -> Result<(), Failed> {
 
         let mut live = Live::new(&gpu, &stage, SIZE, effort())?;
         live.measure(&gpu);
-        let warm = 48;
+        let warm = number("WARM", 48.0) as u32;
         let mut sum: Film = vec![[0.0; 3]; truth.len()];
         let mut noises = vec![];
+        let mut bright = 0;
         let mut times: Vec<Vec<(&str, f64)>> = vec![];
         for picture in 0..warm + pictures {
             let mut encoder = gpu.device.create_command_encoder(&Default::default());
@@ -191,6 +202,7 @@ fn main() -> Result<(), Failed> {
             }
             times.push(live.times(&gpu)?);
             noises.push(noise(&film, &truth, room.white));
+            bright += sparks(&film, &truth, room.white);
             if picture == warm {
                 write(&folder.join(format!("{name}-one.png")), &film, room.white)?;
             }
@@ -242,8 +254,9 @@ fn main() -> Result<(), Failed> {
         );
         noises.sort_by(f64::total_cmp);
         println!(
-            "{name}: noise of a picture {:.4}, {} cells",
+            "{name}: noise of a picture {:.4}, {} sparks, {} cells",
             noises[noises.len() / 2],
+            bright / pictures.max(1) as usize,
             live.cells(&gpu)?
         );
         let mut whole = 0.0;

@@ -10,6 +10,8 @@ use crate::{Bands, daylight};
 
 /// Most sizes on which light spreads in the eye.
 const LEVELS: usize = 8;
+/// The glare holds its light as a part of this, as in `sight.wgsl`.
+const GLARE: f32 = 256.0;
 /// Bins for brightness, and three sums for colours, as in `sight.wgsl`.
 const COUNTS: u64 = 131;
 
@@ -44,8 +46,13 @@ impl Default for SightKind {
 /// What comes into an eye, for [`Sight::encode`].
 #[derive(Clone, Copy, Debug)]
 pub struct Look<'a> {
-    /// What [`Live`](crate::Live), [`Reference`](crate::Reference) or a denoiser made: CIE X, Y and Z in cd/m².
+    /// What [`Live`](crate::Live), [`Reference`](crate::Reference) or a denoiser made: CIE X, Y and Z, each 1
+    /// for white light with 1 cd/m².
     pub light: &'a wgpu::Texture,
+    /// The light before a denoiser, in any number of pixels, if that has made `light`. Denoisers hold no more
+    /// than 65,504 cd/m², and the Sun and the wires in bulbs are much brighter. With this, all of their light
+    /// spreads in the eye.
+    pub uncut: Option<&'a wgpu::Texture>,
     /// The colour of matte surfaces ([`Live::diffuse`](crate::Live::diffuse)), in any number of pixels. With
     /// it, the eye gets used to the colour of the light that falls on things. Without it, a lawn looks grey
     /// after a while.
@@ -205,6 +212,7 @@ impl Sight {
             sampler(compute),
             into,
             picture(6, compute, true),
+            picture(8, compute, false),
         ]);
         let shows = [
             layout(&[
@@ -387,7 +395,7 @@ impl Sight {
             if from >= to {
                 return 0.0;
             }
-            self.kind.glare * part_between(from, to) as f32
+            GLARE * self.kind.glare * part_between(from, to) as f32
         });
         let settings = Settings {
             size,
@@ -440,6 +448,8 @@ impl Sight {
         let light = light.create_view(&Default::default());
         let matte = look.matte.unwrap_or(&self.blank);
         let matte = matte.create_view(&Default::default());
+        let uncut = look.uncut.unwrap_or(&self.blank);
+        let uncut = uncut.create_view(&Default::default());
         let group = |layout, entries: &[(u32, wgpu::BindingResource<'_>)]| {
             let entries: Vec<_> = entries
                 .iter()
@@ -496,6 +506,7 @@ impl Sight {
                     (4, sampler.clone()),
                     (5, picture(into)),
                     (6, picture(wider)),
+                    (8, picture(&uncut)),
                 ],
             );
             pass.set_bind_group(0, &makes, &[]);
@@ -556,37 +567,38 @@ mod tests {
 
     const SIZE: [u32; 2] = [96, 64];
 
-    /// What a picture of light looks like after so many pictures of 0.1 s.
-    fn seen(
+    fn made(
         gpu: &GpuContext,
-        sight: &mut Sight,
-        light: impl Fn(u32, u32) -> [f32; 3],
-        pictures: u32,
-    ) -> Vec<[u8; 4]> {
-        let made = |format, usage| {
-            gpu.device.create_texture(&wgpu::TextureDescriptor {
-                label: None,
-                size: wgpu::Extent3d {
-                    width: SIZE[0],
-                    height: SIZE[1],
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format,
-                usage,
-                view_formats: &[],
-            })
-        };
+        format: wgpu::TextureFormat,
+        usage: wgpu::TextureUsages,
+    ) -> wgpu::Texture {
+        gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width: SIZE[0],
+                height: SIZE[1],
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage,
+            view_formats: &[],
+        })
+    }
+
+    /// A picture with this X, Y and Z in each pixel.
+    fn light_of(gpu: &GpuContext, light: impl Fn(u32, u32) -> [f32; 3]) -> wgpu::Texture {
         let from = made(
+            gpu,
             wgpu::TextureFormat::Rgba32Float,
             wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         );
         let pixels: Vec<[f32; 4]> = (0..SIZE[0] * SIZE[1])
             .map(|i| {
                 let [x, y, z] = light(i % SIZE[0], i / SIZE[0]);
-                [x, y, z, 0.0]
+                [x / 0.95047, y, z / 1.08883, 0.0]
             })
             .collect();
         gpu.queue.write_texture(
@@ -599,19 +611,36 @@ mod tests {
             },
             from.size(),
         );
+        from
+    }
+
+    /// What a picture of light looks like after so many pictures of 0.1 s.
+    fn seen(
+        gpu: &GpuContext,
+        sight: &mut Sight,
+        light: impl Fn(u32, u32) -> [f32; 3],
+        pictures: u32,
+    ) -> Vec<[u8; 4]> {
+        let light = light_of(gpu, light);
+        let look = Look {
+            light: &light,
+            uncut: None,
+            matte: None,
+            fov: 1.0,
+            dt: 0.1,
+        };
+        see(gpu, sight, look, pictures)
+    }
+
+    fn see(gpu: &GpuContext, sight: &mut Sight, look: Look<'_>, pictures: u32) -> Vec<[u8; 4]> {
         let to = made(
+            gpu,
             wgpu::TextureFormat::Rgba8UnormSrgb,
             wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
         );
         let view = to.create_view(&Default::default());
         for _ in 0..pictures {
             let mut encoder = gpu.device.create_command_encoder(&Default::default());
-            let look = Look {
-                light: &from,
-                matte: None,
-                fov: 1.0,
-                dt: 0.1,
-            };
             sight.encode(gpu, &mut encoder, look, (&view, SIZE));
             gpu.queue.submit(Some(encoder.finish()));
             sight.white(gpu, true).expect("the device works");
@@ -703,7 +732,6 @@ mod tests {
         assert!(with[0] > with[1] && with[1] > with[2], "{with:?}");
         assert!(without.iter().all(|v| *v < 8), "{without:?}");
         assert!(with[1] > 20, "{with:?}");
-
         // Red paper by moonlight, and by day.
         let red = |luminance: f32| {
             let bands = Bands::of_srgb([200, 30, 30]) * Bands::of_light(daylight);
@@ -720,5 +748,49 @@ mod tests {
             colour(middle(&seen(&gpu, &mut sight, red(luminance), 1)))
         });
         assert!(looks[0] > 60 && looks[1].abs() < 12, "{looks:?}");
+    }
+
+    /// A denoiser cuts the light of the wire in a bulb, but all of it glows.
+    #[test]
+    fn light_that_was_cut_glows_as_much() {
+        let gpu = GpuContext::new_headless(true).expect("lavapipe is installed");
+        let warm = Bands::of_heat(2_700.0);
+        let warm = (warm * (1.0 / warm.luminance())).to_xyz();
+        let bulb = |most: f32| {
+            let light = move |x: u32, y: u32| {
+                let is_wire = x.abs_diff(48) < 2 && y.abs_diff(32) < 2;
+                warm.map(|v| v * if is_wire { most } else { 0.01 })
+            };
+            light_of(&gpu, light)
+        };
+        // The brightest of X, Y and Z decides where it is cut.
+        let (whole, cut) = (bulb(1e6), bulb(65_504.0 / (warm[0] / 0.95047)));
+        let kind = SightKind {
+            white: Some(1_000.0),
+            tint: Some(Bands::of_heat(2_700.0)),
+            ..SightKind::default()
+        };
+        let looks = [(&whole, None), (&cut, Some(&whole)), (&cut, None)].map(|(light, uncut)| {
+            let mut sight = Sight::new(&gpu, kind, wgpu::TextureFormat::Rgba8UnormSrgb);
+            let look = Look {
+                light,
+                uncut,
+                matte: None,
+                fov: 1.0,
+                dt: 0.1,
+            };
+            let picture = see(&gpu, &mut sight, look, 1);
+            [54, 60, 70].map(|x| picture[(32 * SIZE[0] + x) as usize])
+        });
+        println!("{looks:?}");
+        for (a, b) in looks[0].iter().zip(&looks[1]) {
+            assert!(
+                a.iter().zip(b).all(|(a, b)| a.abs_diff(*b) <= 3),
+                "{looks:?}"
+            );
+            // For an eye that is used to such light, it is white.
+            assert!(a[0].abs_diff(a[2]) <= 6, "{looks:?}");
+        }
+        assert!(looks[2][0][1] + 40 < looks[0][0][1], "{looks:?}");
     }
 }

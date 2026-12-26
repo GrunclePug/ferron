@@ -20,7 +20,7 @@ struct Lit {
 fn from_lamps(veil: Veil, guide: u32, dice: ptr<function, vec4<u32>>) -> Lit {
     const TRIES = 8u;
     let whole = haze_depth(veil.start, veil.along, veil.far);
-    let mean = dot(world.haze, vec4(0.25));
+    let mean = dot(world.haze_soft, vec4(0.25));
     let is_thin = mean * whole < 1e-3;
     let all = 1.0 - exp(-mean * whole);
     var best: Lit;
@@ -44,10 +44,9 @@ fn from_lamps(veil: Veil, guide: u32, dice: ptr<function, vec4<u32>>) -> Lit {
         let low = atan(-middle / beside);
         let high = atan((veil.far - middle) / beside);
         let part = fract(turn.y + (f32(i) + second.z) / f32(TRIES));
-        var share: Light;
         var far = middle + beside * tan(mix(low, high, part));
         if i % 2u == 1u {
-            far = haze_place(veil.start, veil.along, veil.far, part, &share);
+            far = haze_place(veil.start, veil.along, veil.far, part).far;
         }
         far = clamp(far, 0.0, veil.far);
         let at = veil.start + far * veil.along;
@@ -67,8 +66,8 @@ fn from_lamps(veil: Veil, guide: u32, dice: ptr<function, vec4<u32>>) -> Lit {
             continue;
         }
         let chance = 0.5 * (even + hazy) * shiner_chance(guide, shiner) / row.area * d2 / cosine;
-        let value = lamp_glow((*matter).glow, lamp, across, cosine) * haze_sends(dot(veil.along, along))
-            * world.haze * world.haze_keeps * thick * exp(-world.haze * depth) / chance;
+        let value = lamp_glow((*matter).glow, lamp, across, cosine) * haze_to_eye(dot(veil.along, along), depth)
+            * thick / chance;
         let much = max(max(value.x, value.y), max(value.z, value.w));
         sum += much;
         if much > 0.0 && roll(dice).x * sum < much {
@@ -98,34 +97,33 @@ fn haze(@builtin(global_invocation_id) id: vec3<u32>) {
     let own = f32(hash(vec4(id.xy, 91u, live.seed)).x >> 8u) * 0x1p-24;
     let turn = fract(own + f32(live.frame % 65536u) * 0.6180339887);
     var light = Light(0.0);
-    var share: Light;
     // Places in the light of the Sun, one place on a lamp, and one for the cells.
     const PLACES = 3u;
-    var place = 0.0;
+    var place: Place;
     for (var i = 0u; i <= PLACES; i++) {
         var from_there: Lit;
         if i < PLACES {
             if world.sun_radius <= 0.0 {
                 continue;
             }
-            place = haze_place(veil.start, veil.along, veil.far, (f32(i) + turn) / f32(PLACES), &share);
-            from_there.at = veil.start + place * veil.along;
-            from_there.beam = from_sun(roll(&dice).xy);
-            from_there.light = share * from_there.beam.light
-                * haze_sends(dot(veil.along, from_there.beam.along)) / f32(PLACES);
+            place = haze_place(veil.start, veil.along, veil.far, (f32(i) + turn) / f32(PLACES));
+            from_there.at = veil.start + place.far * veil.along;
+            from_there.beam = from_sun(from_there.at, roll(&dice).xy);
+            from_there.light = from_there.beam.light
+                * haze_to_eye(dot(veil.along, from_there.beam.along), place.depth) / (place.chance * f32(PLACES));
         } else {
-            place = haze_place(veil.start, veil.along, veil.far, turn, &share);
+            place = haze_place(veil.start, veil.along, veil.far, turn);
             if world.shiners > 0u {
-                from_there = from_lamps(veil, guide_in_air(veil.start + place * veil.along), &dice);
+                from_there = from_lamps(veil, guide_in_air(veil.start + place.far * veil.along), &dice);
             }
         }
         if any(from_there.light > vec4(0.0)) {
-            light += from_there.light * lets_through(from_there.at, from_there.beam.along, from_there.beam);
+            light += from_there.light * lets_through(from_there.at, from_there.beam.along, 0.0, IN_AIR, from_there.beam);
         }
     }
-    pixels[number].light += veil.left * light;
-    veil.left *= share;
-    let at = veil.start + place * veil.along;
+    veil.known += veil.left * light;
+    veil.left *= world.haze_soft * world.haze_soft_keeps * exp(-world.haze_soft * place.depth) / place.chance;
+    let at = veil.start + place.far * veil.along;
     var kinds = array(0u, FINE | WIDE, FINE);
     var found = array(NONE, NONE, NONE);
     for (var i = 0u; i < 3u; i++) {

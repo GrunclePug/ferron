@@ -503,15 +503,20 @@ impl Shell<'_> {
             walls.add(s.copper, sweep(&path, &half_round, Vec3::Y, 0.5));
         }
         // Pipes down the corners.
-        for (x, z) in [(west + 0.25, south), (east - 0.25, south)] {
+        for (x, z, out) in [
+            (west + 0.25, south, 1.0),
+            (east - 0.25, south, 1.0),
+            (west + 0.25, north, -1.0),
+            (east - 0.25, north, -1.0),
+        ] {
             let y = rise(half + over) - 0.08;
             let path = bent(
                 &[
-                    Vec3::new(x, y + 0.02, z + over + 0.055),
-                    Vec3::new(x, y - 0.16, z + over + 0.055),
-                    Vec3::new(x, y - 0.60, z + 0.075),
-                    Vec3::new(x, 0.13, z + 0.075),
-                    Vec3::new(x, 0.09, z + 0.28),
+                    Vec3::new(x, y + 0.02, z + out * (over + 0.055)),
+                    Vec3::new(x, y - 0.16, z + out * (over + 0.055)),
+                    Vec3::new(x, y - 0.60, z + out * 0.075),
+                    Vec3::new(x, 0.13, z + out * 0.075),
+                    Vec3::new(x, 0.09, z + out * 0.28),
                 ],
                 0.09,
                 6,
@@ -551,15 +556,36 @@ impl Shell<'_> {
         }
         // The roof of the hall: flat, with a parapet and a house of glass over the opening.
         for (low, high) in [
-            (Vec3::new(-2.80, 5.98, -5.40), Vec3::new(2.80, 6.05, -5.07)),
+            (Vec3::new(-2.89, 5.98, -5.49), Vec3::new(2.89, 6.05, -5.07)),
             (
-                Vec3::new(-2.80, 5.981, -5.07),
+                Vec3::new(-2.89, 5.981, -5.07),
                 Vec3::new(-2.47, 6.049, -0.31),
             ),
-            (Vec3::new(2.47, 5.981, -5.07), Vec3::new(2.80, 6.049, -0.31)),
+            (Vec3::new(2.47, 5.981, -5.07), Vec3::new(2.89, 6.049, -0.31)),
         ] {
             walls.add(s.lime, rounded_between(low, high, 0.008).at(0.0, 0.51, 0.0));
         }
+        // A cornice below it.
+        let cornice = [
+            [-0.01, 0.0],
+            [0.018, 0.0],
+            [0.024, 0.028],
+            [0.040, 0.036],
+            [0.046, 0.075],
+            [0.074, 0.115],
+            [0.108, 0.135],
+            [0.112, 0.180],
+            [-0.01, 0.180],
+        ]
+        .map(Vec2::from);
+        let y = 6.312;
+        let path = [
+            Vec3::new(2.75, y, -0.306),
+            Vec3::new(2.75, y, -5.35),
+            Vec3::new(-2.75, y, -5.35),
+            Vec3::new(-2.75, y, -0.306),
+        ];
+        walls.add(s.lime, sweep(&path, &cornice, Vec3::Y, 0.4));
         let gravel = rounded_between(
             Vec3::new(-2.52, 6.111, -5.12),
             Vec3::new(2.52, 6.14, -3.62),
@@ -779,6 +805,16 @@ impl Shell<'_> {
             &skins,
             &with(true, None, None, 3),
         )?;
+        // Windows for the look of the house, whose shutters are always closed.
+        for (place, size) in [
+            (at(4.85, 0.9, -0.305), Vec2::new(1.0, 1.4)),
+            (at(4.85, UP + 0.85, -0.305), Vec2::new(1.0, 1.4)),
+            (at(-5.3, UP + 0.85, -0.305), Vec2::new(1.0, 1.4)),
+            (at(-1.2, UP + 0.95, -5.35), Vec2::new(0.92, 1.3)),
+            (turned(2.75, UP + 0.85, -2.85, -90.0), Vec2::new(1.0, 1.4)),
+        ] {
+            site.kit.build(closed_window(size, &skins), place)?;
+        }
         // Doors inside.
         let look = (s.trim, s.trim, s.brass);
         let deep = 0.15;

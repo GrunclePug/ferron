@@ -1,11 +1,41 @@
 //! Pool, terrace and garden.
 
-use glam::{Affine3A, Vec2, Vec3};
+use glam::{Affine3A, Quat, Vec2, Vec3};
 
 use super::*;
 use crate::craft::noise::Dice;
 use crate::craft::*;
 use crate::{Bands, LightError, Mesh};
+
+/// How high the lawn is: flat at the house, with hollows further away.
+fn ground_at(x: f32, z: f32) -> f32 {
+    let away = ((Vec2::new(x, z) - Vec2::new(-0.5, 4.0)).abs() - Vec2::new(9.5, 10.5))
+        .max(Vec2::ZERO)
+        .length();
+    let wave =
+        libm::sinf(x * 0.31 + 0.6) * libm::sinf(z * 0.27) + 0.6 * libm::sinf(x * 0.83 + z * 0.6);
+    // And flat along the way to the front door.
+    let way = if z < 0.0 {
+        ((x + 1.2).abs() - 1.4).max(0.0)
+    } else {
+        6.0
+    };
+    LAWN + 0.10 * wave * (away.min(way) / 6.0).min(1.0)
+}
+
+/// Something at a place on the lawn that leans with it, turned by so many degrees.
+fn on_lawn(x: f32, z: f32, degrees: f32) -> Affine3A {
+    let step = 0.4;
+    let slope = |a: f32, b: f32| (a - b) / (2.0 * step);
+    let up = Vec3::new(
+        -slope(ground_at(x + step, z), ground_at(x - step, z)),
+        1.0,
+        -slope(ground_at(x, z + step), ground_at(x, z - step)),
+    );
+    at(x, ground_at(x, z), z)
+        * Affine3A::from_quat(Quat::from_rotation_arc(Vec3::Y, up.normalize()))
+        * Affine3A::from_rotation_y(degrees.to_radians())
+}
 
 pub(super) fn garden(site: &mut Site, s: &Skins, seed: u32) -> Result<(), LightError> {
     let mut dice = Dice::new(seed ^ 600);
@@ -209,13 +239,7 @@ pub(super) fn garden(site: &mut Site, s: &Skins, seed: u32) -> Result<(), LightE
         let counts = [(size.x / 1.5) as u32 + 1, (size.y / 1.5) as u32 + 1];
         thick_sheet(counts, size, 0.3, move |p| {
             let (x, z) = (x0 + size.x * p.x, z1 - size.y * p.y);
-            // Flat at the house, and hollows further away.
-            let away = ((Vec2::new(x, z) - Vec2::new(-0.5, 4.0)).abs() - Vec2::new(9.5, 10.5))
-                .max(Vec2::ZERO)
-                .length();
-            let wave = libm::sinf(x * 0.31 + 0.6) * libm::sinf(z * 0.27)
-                + 0.6 * libm::sinf(x * 0.83 + z * 0.6);
-            Vec3::new(x, LAWN + 0.10 * wave * (away / 6.0).min(1.0), z)
+            Vec3::new(x, ground_at(x, z), z)
         })
     };
     let side = 34.0;
@@ -273,8 +297,8 @@ fn planting(site: &mut Site, s: &Skins, dice: &mut Dice, seed: u32) -> Result<()
                 wide: 7.0,
                 bare: 2.1,
                 trunk: 0.19,
-                leaves: 34_000,
-                leaf: 0.12,
+                leaves: 22_000,
+                leaf: 0.135,
             },
             s.leaves,
         ),
@@ -284,8 +308,8 @@ fn planting(site: &mut Site, s: &Skins, dice: &mut Dice, seed: u32) -> Result<()
                 wide: 5.2,
                 bare: 1.6,
                 trunk: 0.14,
-                leaves: 30_000,
-                leaf: 0.095,
+                leaves: 20_000,
+                leaf: 0.11,
             },
             s.bright_leaves,
         ),
@@ -295,8 +319,8 @@ fn planting(site: &mut Site, s: &Skins, dice: &mut Dice, seed: u32) -> Result<()
                 wide: 4.6,
                 bare: 1.35,
                 trunk: 0.16,
-                leaves: 32_000,
-                leaf: 0.075,
+                leaves: 20_000,
+                leaf: 0.085,
             },
             s.needles,
         ),
@@ -325,7 +349,8 @@ fn planting(site: &mut Site, s: &Skins, dice: &mut Dice, seed: u32) -> Result<()
     ] {
         site.kit.put(
             &models[kind],
-            turned(x, LAWN, z, dice.unit() * 360.0) * Affine3A::from_scale(Vec3::splat(size)),
+            turned(x, ground_at(x, z) - 0.02, z, dice.unit() * 360.0)
+                * Affine3A::from_scale(Vec3::splat(size)),
         );
         site.solid(
             Vec3::new(x - 0.2, -1.0, z - 0.2),
@@ -471,21 +496,21 @@ fn planting(site: &mut Site, s: &Skins, dice: &mut Dice, seed: u32) -> Result<()
         site,
         s.bark,
         s.leaves,
-        ivy(Vec2::new(2.6, 5.2), 9, 7_000, seed ^ 84),
+        ivy(Vec2::new(2.6, 5.2), 9, 5_400, seed ^ 84),
         turned(-6.85, LAWN, 3.9, -90.0),
     )?;
     plant(
         site,
         s.bark,
         s.bright_leaves,
-        ivy(Vec2::new(0.95, 4.7), 5, 2_600, seed ^ 85),
+        ivy(Vec2::new(0.95, 4.7), 5, 2_100, seed ^ 85),
         at(6.35, TERRACE, 5.35),
     )?;
     plant(
         site,
         s.bark,
         s.leaves,
-        ivy(Vec2::new(1.7, 5.4), 7, 4_600, seed ^ 86),
+        ivy(Vec2::new(1.7, 5.4), 7, 3_900, seed ^ 86),
         turned(1.9, LAWN, -5.35, 180.0),
     )?;
     // Grass where one comes close to it.
@@ -495,19 +520,25 @@ fn planting(site: &mut Site, s: &Skins, dice: &mut Dice, seed: u32) -> Result<()
         all.add(s.blades, grass(1_500, 0.065, seed + 30 + i));
         patches.push(site.kit.model(all)?);
     }
+    let mut squares = vec![];
     for z in 12..21 {
-        for x in -11..12 {
-            let far = Vec2::new(x as f32 - 0.0, z as f32 - 12.0).length();
-            if far > 13.5 {
-                continue;
-            }
-            let turn = 90.0 * dice.below(4) as f32;
-            let place = turned(x as f32 + 0.5, LAWN, z as f32 + 0.5, turn);
-            site.kit.put(
-                &patches[dice.below(3)],
-                place * Affine3A::from_scale(Vec3::new(1.0, dice.within(0.8, 1.15), 1.0)),
-            );
+        squares.extend((-11..12).map(|x| Vec2::new(x as f32 + 0.5, z as f32 + 0.5)));
+    }
+    // On both sides of the way to the front door.
+    for z in 0..8 {
+        let z = -7.1 - z as f32;
+        squares.extend((0..11).map(|x| Vec2::new(0.59 + x as f32, z)));
+        squares.extend((0..10).map(|x| Vec2::new(-2.99 - x as f32, z)));
+    }
+    for p in squares {
+        if p.y > 0.0 && p.distance(Vec2::new(0.5, 12.5)) > 13.5 {
+            continue;
         }
+        let place = on_lawn(p.x, p.y, 90.0 * dice.below(4) as f32);
+        site.kit.put(
+            &patches[dice.below(3)],
+            place * Affine3A::from_scale(Vec3::new(1.0, dice.within(0.8, 1.15), 1.0)),
+        );
     }
     let leaves = fallen(110, 4.0, 0.075, seed ^ 87);
     site.kit.set(s.leaves, leaves, at(4.5, TERRACE, 9.6))?;

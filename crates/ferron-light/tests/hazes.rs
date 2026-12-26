@@ -236,6 +236,7 @@ const EFFORT: Effort = Effort {
     remember: 64,
     cells: 1 << 16,
     learned: 0.8,
+    brightest: 8.0,
 };
 
 /// The mean of a picture by photons while a game runs, once they know where to go, and of an exact one.
