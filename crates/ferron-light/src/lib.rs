@@ -8,6 +8,7 @@
 mod bands;
 #[cfg(feature = "craft")]
 pub mod craft;
+mod crowd;
 mod eye;
 mod layout;
 mod live;

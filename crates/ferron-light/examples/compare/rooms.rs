@@ -392,7 +392,8 @@ pub fn small() -> (World, ThingId, Eye) {
     sky.sun = Some(Sun {
         towards: Vec3::new(0.8, 0.6, 0.2),
         light: Bands::of_heat(5500.0) * 1500.0,
-        radius: 0.03,
+        // Far larger than the real one: the exact tracer finds it behind glass only by chance.
+        radius: 0.12,
     });
     world.set_sky(sky);
     let eye = Eye::towards(Vec3::new(-0.3, 1.3, 1.9), Vec3::new(0.1, 0.7, -1.0));

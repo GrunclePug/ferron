@@ -157,15 +157,28 @@ impl Recipe {
     }
 }
 
-/// Which layers the materials need, and where they are.
-#[derive(Default)]
+/// Which layers the materials need, and the textures with them.
 pub(crate) struct Layers {
     recipes: Vec<(Recipe, u32)>,
     /// Layers in each stack, first for colours.
     counts: [[u32; SIZES.len()]; 2],
+    /// How many of the recipes are in the textures.
+    done: usize,
+    /// The first five are for colours, the others for numbers.
+    textures: [wgpu::Texture; 2 * SIZES.len()],
 }
 
 impl Layers {
+    pub fn new(gpu: &GpuContext) -> Self {
+        Self {
+            recipes: vec![],
+            counts: [[0; SIZES.len()]; 2],
+            done: 0,
+            // A stack without pictures is as small as it can be.
+            textures: std::array::from_fn(|i| stack(gpu, i, 1, 1)),
+        }
+    }
+
     /// Where the pictures of a material are: colour, surface, bumps and glow.
     pub fn of(&mut self, matter: &Matter, pictures: &[Picture]) -> [u32; 4] {
         let Pictures {
@@ -210,125 +223,147 @@ impl Layers {
         place
     }
 
-    /// Work out all layers in all sizes, on several threads, and hand them out one after the other: the
-    /// recipe, the place, the level, its side and its pixels.
-    fn each_level(
-        &self,
-        pictures: &[Picture],
-        mut each: impl FnMut(Recipe, u32, u32, u32, &[[u8; 4]]),
-    ) {
-        let threads = std::thread::available_parallelism()
-            .map_or(1, usize::from)
-            .min(16)
-            .min(self.recipes.len());
-        let next = std::sync::atomic::AtomicUsize::new(0);
-        // Only a few layers wait at a time.
-        let (sender, receiver) = std::sync::mpsc::sync_channel(2);
-        std::thread::scope(|scope| {
-            for _ in 0..threads {
-                let (sender, next) = (sender.clone(), &next);
-                scope.spawn(move || {
-                    while let Some((recipe, place)) = self
-                        .recipes
-                        .get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
-                    {
-                        let mut square = square(*recipe, SIZES[(place >> 16) as usize], pictures);
-                        let mut levels = vec![(square.side, bytes(*recipe, &square))];
-                        while square.side > 1 {
-                            square = square.half();
-                            levels.push((square.side, bytes(*recipe, &square)));
-                        }
-                        // Nobody listens any more if the other thread panicked.
-                        if sender.send((*recipe, *place, levels)).is_err() {
-                            return;
-                        }
-                    }
-                });
-            }
-            drop(sender);
-            for (recipe, place, levels) in receiver {
-                for (level, (side, bytes)) in levels.iter().enumerate() {
-                    each(recipe, place, level as u32, *side, bytes);
-                }
-            }
-        });
-    }
-
-    /// Make the textures. The first five are for colours, the others for numbers.
-    pub fn textures(
-        &self,
+    /// Bring new pictures to the textures. Returns whether some textures are new, and need other views.
+    pub fn bring(
+        &mut self,
         gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
         pictures: &[Picture],
-    ) -> Result<[wgpu::TextureView; 2 * SIZES.len()], LightError> {
+    ) -> Result<bool, LightError> {
         let most = gpu.device.limits().max_texture_array_layers;
         if let Some(count) = self.counts.iter().flatten().find(|count| **count > most) {
             return Err(LightError::Picture(format!(
                 "{count} pictures of one size, but the device takes {most}"
             )));
         }
-        let made: [wgpu::Texture; 2 * SIZES.len()] = std::array::from_fn(|i| {
-            let (kind, stack) = (i / SIZES.len(), i % SIZES.len());
-            let layers = self.counts[kind][stack];
-            // A stack without pictures is as small as it can be.
-            let side = if layers == 0 { 1 } else { SIZES[stack] };
-            gpu.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("light-pictures"),
-                size: wgpu::Extent3d {
-                    width: side,
-                    height: side,
-                    depth_or_array_layers: layers.max(1),
-                },
-                mip_level_count: side.ilog2() + 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: if kind == 0 {
-                    wgpu::TextureFormat::Rgba8UnormSrgb
-                } else {
-                    wgpu::TextureFormat::Rgba8Unorm
-                },
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                view_formats: &[],
-            })
-        });
-        self.each_level(pictures, |recipe, place, level, side, bytes| {
-            let (stack, layer) = ((place >> 16) as usize, place & 0xffff);
-            let kind = usize::from(!recipe.is_colour());
-            let texture = &made[kind * SIZES.len() + stack];
-            gpu.queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
+        let mut anew = false;
+        for (i, texture) in self.textures.iter_mut().enumerate() {
+            let count = self.counts[i / SIZES.len()][i % SIZES.len()];
+            let side = SIZES[i % SIZES.len()];
+            let had = if texture.width() == side {
+                texture.depth_or_array_layers()
+            } else {
+                0
+            };
+            if count <= had {
+                continue;
+            }
+            // Some more if there have been some already, so that this doesn't happen again soon.
+            let new = stack(gpu, i, side, (count + had / 4).min(most));
+            for level in 0..if had > 0 { new.mip_level_count() } else { 0 } {
+                let part = |texture| wgpu::TexelCopyTextureInfo {
                     texture,
                     mip_level: level,
-                    origin: wgpu::Origin3d {
-                        x: 0,
-                        y: 0,
-                        z: layer,
-                    },
+                    origin: wgpu::Origin3d::ZERO,
                     aspect: wgpu::TextureAspect::All,
-                },
-                bytemuck::cast_slice(bytes),
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(4 * side),
-                    rows_per_image: Some(side),
-                },
-                wgpu::Extent3d {
-                    width: side,
-                    height: side,
-                    depth_or_array_layers: 1,
-                },
-            );
-            // What waits to be copied takes memory until it is sent.
-            if level == 0 {
-                gpu.queue.submit([]);
+                };
+                encoder.copy_texture_to_texture(
+                    part(texture),
+                    part(&new),
+                    wgpu::Extent3d {
+                        width: side >> level,
+                        height: side >> level,
+                        depth_or_array_layers: had,
+                    },
+                );
             }
-        });
-        Ok(made.map(|texture| {
+            *texture = new;
+            anew = true;
+        }
+
+        let threads = std::thread::available_parallelism().map_or(1, usize::from);
+        for some in self.recipes[self.done..].chunks(threads) {
+            let made: Vec<Vec<Vec<[u8; 4]>>> = std::thread::scope(|scope| {
+                let workers: Vec<_> = some
+                    .iter()
+                    .map(|(recipe, place)| {
+                        let side = SIZES[(place >> 16) as usize];
+                        scope.spawn(move || levels(*recipe, side, pictures))
+                    })
+                    .collect();
+                workers
+                    .into_iter()
+                    .map(|worker| worker.join().expect("it only counts"))
+                    .collect()
+            });
+            for ((recipe, place), levels) in some.iter().zip(made) {
+                let kind = usize::from(!recipe.is_colour());
+                let texture = &self.textures[kind * SIZES.len() + (place >> 16) as usize];
+                for (level, bytes) in (0..).zip(levels) {
+                    let side = texture.width() >> level;
+                    gpu.queue.write_texture(
+                        wgpu::TexelCopyTextureInfo {
+                            texture,
+                            mip_level: level,
+                            origin: wgpu::Origin3d {
+                                x: 0,
+                                y: 0,
+                                z: place & 0xffff,
+                            },
+                            aspect: wgpu::TextureAspect::All,
+                        },
+                        bytemuck::cast_slice(&bytes),
+                        wgpu::TexelCopyBufferLayout {
+                            offset: 0,
+                            bytes_per_row: Some(4 * side),
+                            rows_per_image: Some(side),
+                        },
+                        wgpu::Extent3d {
+                            width: side,
+                            height: side,
+                            depth_or_array_layers: 1,
+                        },
+                    );
+                }
+            }
+        }
+        self.done = self.recipes.len();
+        Ok(anew)
+    }
+
+    pub fn views(&self) -> [wgpu::TextureView; 2 * SIZES.len()] {
+        self.textures.each_ref().map(|texture| {
             texture.create_view(&wgpu::TextureViewDescriptor {
                 dimension: Some(wgpu::TextureViewDimension::D2Array),
                 ..Default::default()
             })
-        }))
+        })
     }
+}
+
+/// An empty stack of pictures. The first five are for colours, the others for numbers.
+fn stack(gpu: &GpuContext, number: usize, side: u32, layers: u32) -> wgpu::Texture {
+    gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("light-pictures"),
+        size: wgpu::Extent3d {
+            width: side,
+            height: side,
+            depth_or_array_layers: layers,
+        },
+        mip_level_count: side.ilog2() + 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: if number < SIZES.len() {
+            wgpu::TextureFormat::Rgba8UnormSrgb
+        } else {
+            wgpu::TextureFormat::Rgba8Unorm
+        },
+        usage: wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_DST
+            | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    })
+}
+
+/// A layer in full size, then in half of that, and so on.
+fn levels(recipe: Recipe, side: u32, pictures: &[Picture]) -> Vec<Vec<[u8; 4]>> {
+    let mut square = square(recipe, side, pictures);
+    let mut levels = vec![bytes(recipe, &square)];
+    while square.side > 1 {
+        square = square.half();
+        levels.push(bytes(recipe, &square));
+    }
+    levels
 }
 
 /// The numbers of a layer in full size.

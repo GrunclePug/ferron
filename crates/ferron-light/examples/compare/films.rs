@@ -46,7 +46,8 @@ fn apart(a: &[u8], b: &[u8]) -> f64 {
                 let at = (y + i / SQUARE) * OUTPUT[0] as usize + x + i % SQUARE;
                 off += i32::from(a[at * 4 + band]) - i32::from(b[at * 4 + band]);
             }
-            sum += (f64::from(off) / (SQUARE * SQUARE) as f64).powf(2.0);
+            let mean = f64::from(off) / (SQUARE * SQUARE) as f64;
+            sum += mean * mean;
         }
     }
     (sum / (3 * width * height) as f64).sqrt()

@@ -167,6 +167,5 @@ fn choose_shiner(g: u32, dice: vec2<f32>) -> u32 {
         }
         left = (left - TOLD) / (1.0 - TOLD);
     }
-    let at = min(u32(left * f32(world.shiners)), world.shiners - 1u);
-    return select(shiners[at].alias_to, at, dice.y < shiners[at].keep);
+    return any_shiner(vec2(left, dice.y));
 }

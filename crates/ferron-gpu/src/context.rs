@@ -1,6 +1,7 @@
 //! Creating a GPU device, or wrapping one that already exists.
 
 use std::future::Future;
+use std::ops::Range;
 use std::pin::pin;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll, Wake, Waker};
@@ -286,6 +287,107 @@ impl GpuContext {
             });
         let start = (first * size_of::<T>()) as u64;
         encoder.copy_buffer_to_buffer(&upload, 0, target, start, bytes.len() as u64);
+    }
+
+    /// Record that some of the values in `target` get what `all` has at the same places. `changed` has
+    /// the numbers of these, in any order. Those that are close to each other go in one piece, so a few
+    /// changes among many values stay cheap.
+    ///
+    /// # Panics
+    ///
+    /// If `all` doesn't have one of them.
+    pub fn record_write_some<T: Pod>(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::Buffer,
+        all: &[T],
+        changed: &mut Vec<u32>,
+    ) {
+        /// A copy costs about as much time as so many bytes.
+        const GAP: usize = 4096;
+        changed.sort_unstable();
+        changed.dedup();
+        let gap = (GAP / size_of::<T>()).max(1);
+        let mut pieces: Vec<Range<usize>> = vec![];
+        for &number in changed.iter() {
+            let number = number as usize;
+            match pieces.last_mut() {
+                Some(last) if number < last.end + gap => last.end = number + 1,
+                _ => pieces.push(number..number + 1),
+            }
+        }
+        let count: usize = pieces.iter().map(Range::len).sum();
+        if count == 0 {
+            return;
+        }
+        let upload = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("upload"),
+            size: (count * size_of::<T>()) as u64,
+            usage: wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: true,
+        });
+        let mut from = 0;
+        {
+            let mut bytes = upload
+                .slice(..)
+                .get_mapped_range_mut()
+                .expect("it was made mapped");
+            for piece in &pieces {
+                let part: &[u8] = bytemuck::cast_slice(&all[piece.clone()]);
+                bytes.slice(from..from + part.len()).copy_from_slice(part);
+                from += part.len();
+            }
+        }
+        upload.unmap();
+        from = 0;
+        for piece in pieces {
+            let length = piece.len() * size_of::<T>();
+            encoder.copy_buffer_to_buffer(
+                &upload,
+                from as u64,
+                target,
+                (piece.start * size_of::<T>()) as u64,
+                length as u64,
+            );
+            from += length;
+        }
+    }
+
+    /// Make room for `bytes` in a storage buffer. If it is too small, this records a copy into a new one
+    /// that takes its place, and returns `true`: bind groups with the old one have to be made again. The
+    /// buffer needs `COPY_SRC` and `COPY_DST`.
+    ///
+    /// # Errors
+    ///
+    /// If shaders on this device can't use so many bytes at once.
+    pub fn make_room(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        buffer: &mut wgpu::Buffer,
+        bytes: u64,
+    ) -> Result<bool, GpuError> {
+        if bytes <= buffer.size() {
+            return Ok(false);
+        }
+        let limits = self.device.limits();
+        let most = limits
+            .max_storage_buffer_binding_size
+            .min(limits.max_buffer_size);
+        if bytes > most {
+            return Err(GpuError::Unsupported(format!(
+                "a buffer needs {bytes} bytes, but its shaders can use up to {most}"
+            )));
+        }
+        // Some more, so that this doesn't happen again soon.
+        let new = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("larger"),
+            size: (bytes + bytes / 2).next_multiple_of(256).min(most / 4 * 4),
+            usage: buffer.usage(),
+            mapped_at_creation: false,
+        });
+        encoder.copy_buffer_to_buffer(buffer, 0, &new, 0, buffer.size());
+        *buffer = new;
+        Ok(true)
     }
 
     /// Block until all submitted GPU work on this device has finished.
