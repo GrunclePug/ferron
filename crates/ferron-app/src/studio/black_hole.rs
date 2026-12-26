@@ -1,4 +1,10 @@
-//! The rotating black hole, seen by a camera in orbit around it.
+//! The rotating black hole, seen by a camera in orbit around it. The modules below have all the
+//! other scenes with black holes.
+
+mod merger;
+mod near;
+mod radio;
+mod shared;
 
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
@@ -13,6 +19,17 @@ use winit::keyboard::KeyCode;
 
 use super::simulation::{Canvas, Input, Scene, Simulation, Target};
 use super::widgets::{checkbox, chip, labeled_slider, section_label};
+
+pub use shared::HoleSetup;
+
+/// All scenes with black holes but the first one.
+pub fn worlds(setup: HoleSetup) -> Vec<Box<dyn Simulation>> {
+    vec![
+        Box::new(near::Near::new(setup)),
+        Box::new(radio::Radio::new(setup)),
+        Box::new(merger::Pair::new(setup)),
+    ]
+}
 
 static SCENES: [Scene; 1] = [Scene {
     slug: "blackhole-3d",
