@@ -1,6 +1,6 @@
 # ferron
 
-Modular physics engine in pure safe Rust, with an interactive studio. So far it simulates airflow, smoke and fire, liquids, sand, snow and mud, rigid and soft bodies, orbits, particle life, flocks, jelly and cloth, heat, sound, water waves and electromagnetic fields in 2D and 3D, and light: glass, metal, water and haze in 3D, the solar system in 3D on real dates, a flat Solar System at exact `1:1` NASA scale or as an exaggerated Orrery, a verified rotating Kerr black hole, an optical sandbox, and continuous graded-index (GRIN) optics. They also meet: bodies float, fly and drive through sand, flags wave in the wind, and a fire lights up what is around it.
+Modular physics engine in pure safe Rust, with an interactive studio. So far it simulates airflow, smoke and fire, liquids, sand, snow and mud, rigid and soft bodies, orbits, particle life, flocks, jelly and cloth, heat, sound, water waves and electromagnetic fields in 2D and 3D, and light: glass, metal, water and haze in 3D, the solar system in 3D on real dates, a flat Solar System at exact `1:1` NASA scale or as an exaggerated Orrery, rotating black holes with glowing gas, alone and in pairs that merge, an optical sandbox, and continuous graded-index (GRIN) optics. They also meet: bodies float, fly and drive through sand, flags wave in the wind, and a fire lights up what is around it.
 
 ![Exaggerated Orrery Solar System with 5778K Sun, all 8 planets, moons, Rayleigh skies, and Saturn rings](docs/solar-system.png)
 
@@ -19,6 +19,10 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 ![The shadow of the Moon on Romania on 11 August 1999 at 11:03 UT, in the solar system in 3D](docs/eclipse-1999.png)
 
 ![Saturn in 3D with the shadow that it throws on its rings](docs/saturn-3d.png)
+
+![A disk of glowing gas around a black hole that spins. Its far side is bent up over the shadow and its underside shows below](docs/black-hole-disk.png)
+
+![Two black holes shortly before they merge, each with a small disk of gas, in front of the Milky Way that both bend](docs/black-holes.png)
 
 ![A wrecking ball on a chain that breaks through a brick wall in 3D](docs/wrecking-ball.png)
 
@@ -100,7 +104,7 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * **ferron-fluids**: Air that flows around fixed and moving things, with the forces on them, smoke, fire and warm air on a grid, and liquids made of particles, with pressure, viscosity from water to honey, surface tension, several liquids in one tank, and solids that feel the liquid push back.
 * **ferron-materials**: Sand, snow, mud, jelly that can break, and water, made of grains that push each other through a grid, with solid things that can move and feel the push.
 * **ferron-fields**: Heat, sound, water waves, and light and radio waves on grids, in 2D and 3D on the GPU.
-* **ferron-blackhole**: Backward-traced 3D rotating Kerr black hole renderer verified against an independent Boyer-Lindquist CPU `f64` oracle.
+* **ferron-blackhole**: Rotating black holes in 3D: gas that glows and absorbs, radio waves with their polarisation, two holes that merge, and the view of someone who falls in. Gas comes from formulas or from cells that another program fills. Checked against `f64` on the CPU and published tests.
 * **ferron-photons**: Real-time forward-in-time spectral (`380..780 nm`) photon engine for optical sandboxes with many light sources, continuous GRIN eikonal fields, and curved equatorial Ingoing Kerr-Schild spacetime. In 3D, a camera sees glass, gems, metals, water, haze, smoke, drops, surfaces on a grid and a mass that bends light, with paths of light from both ends.
 * **ferron-denoise**: Ray reconstruction: clear pictures in real time from one path of light for each pixel, up to three times as large on each side, with Intel's open network and shaders that run on any graphics card. On RTX cards, NVIDIA's DLSS can do it instead.
 * **ferron-space**: The solar system at its true scale, moved by `ferron-gravity`, with planet pictures, and drawn by `ferron-photons`. In 3D, where everything is on a date from 1900 to 2099, its eclipses, and pictures from anywhere.
@@ -117,6 +121,8 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * **Interactive photon sandbox & real glass catalog**: Click to move, `Shift+drag` to rotate, add (`Prism`, `Lens`, `Mirror`, `Arc`, `Beam Splitter`, `Matte Wall`, `Planet`, `Stop`), or delete elements live using published refractive dispersion (`Water`, `BK7 Glass`, `SF11 Flint`, `Diamond`, plus studio `High-Disp`), exact unpolarized Fresnel reflection/refraction, TIR, and Lambertian albedo scattering.
 * **Continuous GRIN eikonal optics**: Integrates Fermat's eikonal Hamiltonian `H = 1/2 (|p|^2 - n(x, lambda)^2) = 0` via RK4 across an aberration-free **Luneburg Lens**, a chromatic inverse-square **Optical Black Hole**, and a **Thermal Mirage** caustic.
 * **Exact rotating Kerr geodesics (3D & 2D)**: Traces 3D Outgoing Kerr-Schild geodesics with a Page-Thorne (1974) accretion disk and 2D forward Ingoing Kerr-Schild photon wavefronts with Shapiro delay and frame-dragging asymmetry across `a in [-0.998, +0.998]`.
+* **Black holes with gas**: A disk with depth and clouds, a flare, a jet, and M87\* and Sgr A\* as radio telescopes see them, sharp and blurred, next to [what was measured](docs/design.md#black-holes-ferron-blackhole). Five test problems for codes of the Event Horizon Telescope come out within 0.03%, and a disk with clouds takes 6.5 ms at 1920x1080 on an RTX 4080 ([benchmarks](docs/benchmarks.md#black-holes)).
+* **Two black holes that merge, and falling into one**: Change masses, spins and tilts, and watch both shadows with their gravitational wave. Or look around on the way through the horizon, with your own clock. How far space around two holes is from exact is [measured](docs/design.md#black-holes-ferron-blackhole).
 * **High-FPS stochastic strided spectral splatting**: Accumulates strictly non-negative fixed-point CIE 1931 XYZ with unbiased strided arc-length splatting, smooth temporal EMA for animated orbits, and automatic idle convergence.
 * **Independent verification**: Tests GPU black hole outputs against a CPU `f64` Boyer-Lindquist DOPRI5 oracle, alongside unit tests for NASA radii/Kepler's Third Law/eclipse geometry, Fresnel/prism refraction, Planck/Rayleigh physics, GRIN lensing, and headless `lavapipe` determinism.
 * **Light in 3D with real glass**: Bright patterns behind lenses, gems and waves, spectra, rainbows and beams in haze gather while you watch and come closer to the right picture the longer you wait. The bright patterns and beams have [much less noise](docs/benchmarks.md#light-in-3d) after the same time than with plain path tracing, which gives the same light in every test.
@@ -194,6 +200,9 @@ ferron light view
 ferron light view --scene pool
 ferron space view --scene shadow
 ferron space view --scene totality --date 2026-08-12T18:28 --place 43.36 -8.41
+ferron blackhole view
+ferron blackhole view --scene fall --spin 0.5
+ferron blackhole view --scene merger --ratio 0.3 --at 1500
 ferron particles view --count 60000
 ferron particles view --scene life-3d --species 4 --seed 3
 ferron particles view --scene flock-3d --count 12000
@@ -229,7 +238,7 @@ ferron coupling view --scene firelight --detail 160
 
 Tabs & built-in presets:
 
-* **Space**: `Solar System` (`Orrery` & `Real (1:1)`, `4`), `Black Hole 3D` (`0`), `Kerr Beam` (`9`), `Kerr Pulsar`, and in 3D `Planets 3D`, `Earthrise`, `Eclipse 1999`, `Eclipse 2026`, `Red Moon`, `Ring of Sunsets`, `Earthshine`, `Venus Transit`, `Jupiter and Io`, `Saturn's Rings`
+* **Space**: `Solar System` (`Orrery` & `Real (1:1)`, `4`), `Black Hole 3D` (`0`), `Kerr Beam` (`9`), `Kerr Pulsar`, and in 3D `Planets 3D`, `Earthrise`, `Eclipse 1999`, `Eclipse 2026`, `Red Moon`, `Ring of Sunsets`, `Earthshine`, `Venus Transit`, `Jupiter and Io`, `Saturn's Rings`, and black holes in `Glowing Disk`, `Bent Stars`, `Falling In`, `M87*`, `Sgr A*`, `Flare`, `Jet`, `Merger`
 * **Sandbox**: `Prism` (`1`, default), `Cavity` (`2`), `Lens` (`3`), `Multi-Lab` (`5`), `Luneburg` (`6`), `Optical BH` (`7`), `Mirage` (`8`), and in 3D `Prism 3D`, `Glass Balls`, `Wine`, `Diamond`, `Rainbow`, `Pool`, `Disco Ball`, `Telescope`, `Einstein Ring`, `Room`, `Metals`
 * **Particles**: `Life 2D` (`L`, default), `Life 3D` (`K`), `Flock 2D` (`B`), `Flock 3D` (`F`), `Vicsek 2D` (`V`), `Vicsek 3D` (`X`), `Lenia 2D` (`U`), `Lenia 3D` (`I`), `Jelly 2D` (`J`), `Jelly 3D` (`G`), `Cloth 2D` (`T`), `Cloth 3D` (`Y`)
 * **Bodies**: `Pyramid 2D` (default), `Pile 2D`, `Bridge 2D`, `Soft 2D`, `Cradle`, `Pendulums`, `Pyramid 3D`, `Pile 3D`, `Bridge 3D`, `Soft 3D`, `Wrecking Ball`, `Ragdolls`, `Free Spin`
@@ -345,6 +354,33 @@ Drag things to move them, or the floor and the background to turn the camera. `S
 | `saturn` | Saturn, its rings, and their shadows |
 
 Click on a body to go there. Drag to fly around it, `Shift` + drag to look aside, scroll to get closer, and `Shift` + scroll to change the lens. `Space` starts and stops the time.
+
+### Configuration (Black holes)
+
+`ferron blackhole view` also takes `--headless`, `--frames` and `--input` from the first table. The other flags are for the scene it opens with. Times and lengths are in units of the mass: for Sgr A\*, 1 is 21 seconds or 6.3 million km.
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--scene` | `disk` | See below |
+| `--spin` | per scene | Spin of the hole, or of both, from `-0.998` to `0.998`. Two holes take up to `0.95` |
+| `--speed` | per scene | Time that goes by in a second, from `0.02` to `400` |
+| `--at` | `0` | When to start |
+| `--ratio` | `0.7` | Only for `merger`: mass of the lighter hole over that of the heavier one, from `0.1` to `1` |
+| `--apart` | `13` | Only for `merger`: how far apart both start, from `6` to `30` |
+| `--seed` | `1` | Chooses the faint stars, and the clouds in the gas |
+
+| Scene | What it shows |
+| --- | --- |
+| `disk` | A disk of glowing gas with depth and clouds, in front of the stars |
+| `stars` | The stars and the Milky Way, bent by a hole without gas |
+| `fall` | The view of someone who falls through the horizon, with their clock. They can also be at rest or in orbit |
+| `m87` | M87\* in radio waves, sharp and as the Event Horizon Telescope sees it, next to what was measured |
+| `sgr-a` | The same for Sgr A\*, in the middle of the Milky Way |
+| `flare` | A hot spot in orbit around Sgr A\*, with its light curve and its loop of polarisation |
+| `jet` | The foot of a jet |
+| `merger` | Two holes that merge, with their gravitational wave. Drag along the wave to go to a time |
+
+Drag to turn, scroll to zoom, `Space` to pause and `C` to start over. `D` takes the gas away or brings it back, and `N` makes new stars. `ferron view` still opens the first black hole, with its flat disk.
 
 ### Configuration (Particles)
 
@@ -795,7 +831,7 @@ make fmt
 make fmt-check
 make ci
 make build
-make bench      # every benchmark: blackhole-bench, photons-bench, grid-bench, surface-bench, particles-bench, bodies-bench, gravity-bench, fields-bench, air-bench, smoke-bench, liquids-bench, materials-bench, light-bench, denoise-bench, space-bench and coupling-bench
+make bench      # every benchmark: blackhole-bench, photons-bench, grid-bench, surface-bench, particles-bench, bodies-bench, gravity-bench, fields-bench, air-bench, smoke-bench, liquids-bench, materials-bench, light-bench, denoise-bench, space-bench, coupling-bench and hole-bench
 make denoise-compare # how close clear pictures come to the right ones, which takes a quarter of an hour the first time, or only with DLSS with ARGS=--dlss
 make render
 make golden     # rewrite the reference images and studio states after an intended change, or some with ONLY=gravity

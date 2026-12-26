@@ -110,14 +110,14 @@ fn waves_take_energy() {
     }
 }
 
-/// The hole that is left, against simulations: two alike without spin leave 0.95161 of the mass
+/// The hole that is left, against simulations: two alike without spin leave 0.95162 of the mass
 /// and a spin of 0.68646 (Scheel et al. 2009).
 #[test]
 fn what_is_left() {
     let masses = Masses::new(1.0);
     let still = Remnant::new(masses, &masses.round(6.0, NO_SPIN));
     println!("mass {:.4}, spin {:.4}", still.mass, still.spin.length());
-    assert!((still.mass - 0.95161).abs() < 1e-3 && (still.spin.length() - 0.68646).abs() < 2e-3);
+    assert!((still.mass - 0.95162).abs() < 1e-3 && (still.spin.length() - 0.68646).abs() < 2e-3);
     // Spins along the orbit leave a hole that spins faster, and is lighter.
     let along = Remnant::new(masses, &masses.round(6.0, [DVec3::Z * 0.8; 2]));
     let against = Remnant::new(masses, &masses.round(6.0, [DVec3::Z * -0.8; 2]));
