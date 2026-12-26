@@ -141,7 +141,7 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
         note.quick_light = mix(note.quick_light, bright(light), 1.0 / 6.0);
         note.quick_area = mix(note.quick_area, area, 1.0 / 6.0);
         let quick = note.quick_light * note.frames / note.area;
-        if false && note.frames > 12.0 && abs(quick - before) > 3.0 * sqrt(note.noise / 11.0) + 0.05 * before {
+        if note.frames > 12.0 && abs(quick - before) > 3.0 * sqrt(note.noise / 11.0) + 0.05 * before {
             shorten(&note, 6.0);
             note.light = select(note.light * (quick / before), light * 6.0, before <= 0.0);
         }
