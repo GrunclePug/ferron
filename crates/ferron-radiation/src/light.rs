@@ -54,6 +54,18 @@ impl Source {
         }
     }
 
+    /// Cherenkov light of a particle that flies straight from one place to another. Its speed is a share
+    /// of that of light, and [`cherenkov`] says how many photons there should be.
+    pub fn track(medium: usize, from: Vec3, to: Vec3, time: f64, beta: f64, count: u32) -> Self {
+        let reach: Vec3 = std::array::from_fn(|i| to[i] - from[i]);
+        Self {
+            reach: small(reach),
+            lasting: (length(reach) / (beta * crate::LIGHT)) as f32,
+            beta: [beta as f32; 2],
+            ..Self::plain(CHERENKOV, medium, from, time, count)
+        }
+    }
+
     /// Photons of one wavelength \[nm\] that go from a point to all sides at once. `medium` is the
     /// number of the matter around it, and `time` is in ns.
     pub fn lamp(medium: usize, at: Vec3, time: f64, wavelength: f64, count: u32) -> Self {

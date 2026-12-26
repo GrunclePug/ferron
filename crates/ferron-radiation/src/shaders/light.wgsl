@@ -136,6 +136,15 @@ fn far(dice: f32) -> f32 {
     return -log(1.0 - dice);
 }
 
+// How far something goes that happens `rate` times on a metre. The number can be 0, which mustn't count
+// if it never happens.
+fn far_at(dice: f32, rate: f32) -> f32 {
+    if rate <= 0.0 {
+        return 1e30;
+    }
+    return far(dice) / rate;
+}
+
 // ---- The scene ----
 
 fn floats(row: u32) -> vec4<f32> {
@@ -509,8 +518,8 @@ fn go(photon: ptr<function, Photon>) -> u32 {
     let row = row_at((*photon).medium, (*photon).wavelength);
     let a = dice(photon);
     let b = dice(photon);
-    let to_end = far(a.x) / max(row.absorb, 1e-20);
-    let to_turn = far(a.y) / max(row.rayleigh + row.mie, 1e-20);
+    let to_end = far_at(a.x, row.absorb);
+    let to_turn = far_at(a.y, row.rayleigh + row.mie);
     let free = min(to_end, to_turn);
     let met = first_met((*photon).at, (*photon).along, settings.nearest, min(free, 1e9));
     let way = select(free, met.distance, met.distance >= 0.0);
