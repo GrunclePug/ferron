@@ -1173,7 +1173,7 @@ A picture of Wigner's function with 256 × 256 cells takes 1.9 ms with room for 
 
 On lavapipe (Mesa 26.3.2), a step after Strang takes 0.9 ms with 256 × 256 cells and 3.2 ms with 64 × 64 × 64.
 
-**Frames of the studio** at 1600x900 in a release build on the same card, with `ferron quantum view --scene <scene> --headless out --frames 90 --times`: at most 3 ms for the tables and the flat waves, 1 to 7 ms for hydrogen, bowls and light between mirrors, 9 ms for the corral while it goes through its energies, and 10 to 12 ms for a photon in space.
+**Frames of the studio** at 1600x900 in a release build on the same card, with `ferron quantum view --scene <scene> --headless out --frames 90 --times`: at most 3 ms for the tables, the flat waves and two atoms (4 ms for frames that count their states), 1 to 7 ms for hydrogen, bowls and light between mirrors, 9 ms for the corral while it goes through its energies, and 10 to 12 ms for a photon in space.
 
 ## Counting sort against radix sort
 
