@@ -90,7 +90,7 @@ const fn flat(height: f32) -> Camera {
     }
 }
 
-const PLAIN: Choices = Choices {
+pub const PLAIN: Choices = Choices {
     seed: 1,
     particle: Kind::Muon,
     energy: 1000.0,
@@ -122,6 +122,7 @@ const PLAIN: Choices = Choices {
     colourful: true,
     cut: None,
     cut_at: 0.5,
+    bare: false,
 };
 
 const SHOOT: &str =

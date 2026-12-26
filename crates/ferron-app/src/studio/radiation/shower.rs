@@ -1,8 +1,6 @@
 //! Electrons and gamma rays that multiply in a block of crystals.
 
 use std::fmt::Write as _;
-use std::sync::mpsc::{Receiver, TryRecvError, channel};
-use std::thread;
 
 use anyhow::Result;
 use egui::{Align2, Color32, FontId, Painter, Pos2, Shape, Stroke};
@@ -15,6 +13,7 @@ use ferron_view::flights::{FlightRenderer, FlightStyle, LIGHT, Part, SensorColou
 use ferron_view::ramps::{RAMP, Ramp};
 use ferron_view::volumes::{VolumeBuffers, VolumeRenderer, VolumeStyle};
 
+use super::coming::Coming;
 use super::plot::Plot;
 use super::{Choices, Facts, Show, colour, energy, many, name, slowed, small};
 use crate::studio::simulation::{Canvas, Target};
@@ -240,8 +239,7 @@ impl Formula {
 /// Showers in crystals.
 pub struct Shower {
     event: Option<Event>,
-    /// The next one, on its way in another thread.
-    coming: Option<Receiver<Result<Event>>>,
+    coming: Coming<Choices, Event>,
     stage: Option<Stage>,
     /// How much energy is in each cell by now, and how much of the event that is.
     glow: Vec<f32>,
@@ -258,7 +256,7 @@ impl Shower {
     pub fn new() -> Self {
         Self {
             event: None,
-            coming: None,
+            coming: Coming::new(),
             stage: None,
             glow: vec![0.0; CELLS.iter().product()],
             glowing: 0,
@@ -303,16 +301,9 @@ fn blue() -> Ramp {
     })
 }
 
-/// Everything that makes showers differ, apart from chance.
-fn same(a: &Choices, b: &Choices) -> bool {
-    (a.particle, a.energy, a.block, a.start, a.along)
-        == (b.particle, b.energy, b.block, b.start, b.along)
-}
-
 impl Show for Shower {
     fn restart(&mut self) {
         self.event = None;
-        self.coming = None;
         self.time = 0.0;
         self.held = 0.0;
         self.glow.fill(0.0);
@@ -482,35 +473,15 @@ impl Show for Shower {
         _moving: bool,
     ) -> Result<()> {
         if self.event.is_none() {
-            let coming = match self.coming.take() {
-                Some(coming) => coming,
-                None => {
-                    let (sender, receiver) = channel();
-                    let now = *now;
-                    // It ends with this one shower, and nobody may be there to take it.
-                    thread::spawn(move || {
-                        let _ = sender.send(Event::new(&now));
-                    });
-                    receiver
-                }
-            };
-            let event = if target.patient {
-                Some(coming.recv()??)
-            } else {
-                match coming.try_recv() {
-                    Ok(event) => Some(event?),
-                    Err(TryRecvError::Empty) => {
-                        self.coming = Some(coming);
-                        None
-                    }
-                    Err(TryRecvError::Disconnected) => None,
-                }
-            };
-            if let Some(event) = event {
-                if !self.made.is_some_and(|before| same(&before, now)) {
+            let key = now.event();
+            let work = move || Event::new(&key);
+            if let Some(event) = self.coming.take(key, target.patient, work)? {
+                // Everything that makes showers differ, apart from chance.
+                let made = Some(Choices { seed: 0, ..key });
+                if self.made != made {
                     self.sums = vec![0.0; SLABS];
                     self.events = 0;
-                    self.made = Some(*now);
+                    self.made = made;
                 }
                 for (sum, own) in self.sums.iter_mut().zip(&event.slabs) {
                     *sum += own;

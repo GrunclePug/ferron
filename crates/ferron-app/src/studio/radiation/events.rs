@@ -2,6 +2,7 @@
 
 use std::f64::consts::{PI, TAU};
 use std::fmt::Write as _;
+use std::sync::Arc;
 
 use anyhow::Result;
 use egui::{Align2, Color32, FontId, Painter, Pos2};
@@ -17,6 +18,7 @@ use ferron_view::flights::{
     Disc, FlightRenderer, FlightStyle, Part, SensorColours, Sensors, Track, Ways,
 };
 
+use super::coming::Coming;
 use super::{Choices, Facts, Show, colour, energy, many, name, slowed, small, stored};
 use crate::studio::simulation::{Canvas, Target};
 use crate::studio::view::{Hand, View};
@@ -496,9 +498,10 @@ impl Stage {
 /// Events in a detector.
 pub struct Events {
     place: Place,
-    site: Option<Site>,
+    site: Option<Arc<Site>>,
     stage: Option<Stage>,
     event: Option<Event>,
+    coming: Coming<Choices, Event>,
     answer: Option<Answer>,
     /// \[ns\] since the particle started.
     time: f64,
@@ -513,6 +516,7 @@ impl Events {
             site: None,
             stage: None,
             event: None,
+            coming: Coming::new(),
             answer: None,
             time: 0.0,
             held: 0.0,
@@ -762,7 +766,7 @@ impl Show for Events {
             ..
         } = target;
         if self.site.is_none() {
-            self.site = Some(Site::new(self.place)?);
+            self.site = Some(Arc::new(Site::new(self.place)?));
         }
         let Some(site) = &self.site else {
             return Ok(());
@@ -774,21 +778,23 @@ impl Show for Events {
             return Ok(());
         };
         if self.event.is_none() {
-            let event = Event::new(site, now)?;
-            stage.light.start(gpu, encoder, &event.sources)?;
-            stage.later = Later::new();
-            stage.unrolled = (self.place == Place::Tank).then(|| {
-                let heading = libm::atan2(event.along.y, event.along.x);
-                stored(gpu, encoder, &site.unrolled_discs(heading))
-            });
-            self.event = Some(event);
-            self.answer = None;
+            let (key, own) = (now.event(), site.clone());
+            let work = move || Event::new(&own, &key);
+            if let Some(event) = self.coming.take(key, patient, work)? {
+                stage.light.start(gpu, encoder, &event.sources)?;
+                stage.later = Later::new();
+                stage.unrolled = (self.place == Place::Tank).then(|| {
+                    let heading = libm::atan2(event.along.y, event.along.x);
+                    stored(gpu, encoder, &site.unrolled_discs(heading))
+                });
+                self.event = Some(event);
+                self.answer = None;
+            }
         }
-        let Some(event) = &self.event else {
-            return Ok(());
-        };
         let [all, done] = stage.light.progress();
-        if done < all && moving {
+        if self.event.is_none() {
+            // Nothing to follow yet.
+        } else if done < all && moving {
             if patient {
                 while stage.light.encode(gpu, encoder, u32::MAX) > 0 {}
             } else {
@@ -796,7 +802,7 @@ impl Show for Events {
                 let count = stage.light.encode(gpu, encoder, stage.pace.size(0));
                 stage.pace.stop(encoder, 0, count);
             }
-        } else if self.answer.is_none() && moving {
+        } else if let (Some(event), None, true) = (&self.event, &self.answer, moving) {
             let tallies = stage.light.tallies();
             let words = (tallies.size() / 4) as usize;
             if let Some(words) = stage.later.take(gpu, patient)? {
@@ -836,7 +842,7 @@ impl Show for Events {
             grow: if ice { 4.0 } else { 0.0 },
         };
         let mut tracks = site.wires.clone();
-        tracks.extend(&event.tracks);
+        tracks.extend(self.event.iter().flat_map(|event| &event.tracks));
         let count = site.detector.sensors.len() as u32;
         let sensors = |discs| Sensors {
             discs,

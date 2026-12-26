@@ -144,15 +144,24 @@ struct Places {
 }
 
 impl Places {
-    fn new(canvas: &Canvas) -> Self {
+    fn new(now: &Choices, canvas: &Canvas) -> Self {
         let [width, height] = [canvas.width, canvas.height].map(|v| v as f32);
-        let right = if width > 1000.0 {
+        let right = if now.bare {
+            width - 16.0
+        } else if width > 1000.0 {
             width - 330.0
         } else {
             0.51 * width
         };
-        let (left, top) = (22.0, 78.0);
-        let bottom = height - if width > 1000.0 { 84.0 } else { 104.0 };
+        let (left, top) = if now.bare { (16.0, 16.0) } else { (22.0, 78.0) };
+        let bottom = height
+            - if now.bare {
+                16.0
+            } else if width > 1000.0 {
+                84.0
+            } else {
+                104.0
+            };
         let gap = 26.0;
         // How much of the belt's width each shows, in the middle of the things.
         let shown = FANS.map(|[near, far, long]| (long * near / (near + far)) as f32);
@@ -245,9 +254,9 @@ impl Luggage {
 
     /// What is on the way of the light to the pointer: how much of each matter, and what the panels
     /// see of it.
-    fn under(&self, canvas: &Canvas) -> Option<(Vec<f64>, [f64; 2])> {
+    fn under(&self, now: &Choices, canvas: &Canvas) -> Option<(Vec<f64>, [f64; 2])> {
         let (space, stage) = (self.space.as_ref()?, self.stage.as_ref()?);
-        let places = Places::new(canvas);
+        let places = Places::new(now, canvas);
         let (x, y) = canvas.cursor?;
         let at = Pos2::new(x as f32, y as f32);
         let fan = places.films.iter().position(|film| film.contains(at))?;
@@ -284,14 +293,14 @@ impl Show for Luggage {
         false
     }
 
-    fn paint(&self, _now: &Choices, painter: &Painter, canvas: &Canvas, _view: &View) {
-        let places = Places::new(canvas);
+    fn paint(&self, now: &Choices, painter: &Painter, canvas: &Canvas, _view: &View) {
+        let places = Places::new(now, canvas);
         title(painter, places.films[0], "Seen from below");
         title(painter, places.films[1], "Seen from the side");
         let (Some(space), Some(stage)) = (&self.space, &self.stage) else {
             return;
         };
-        let Some((sums, logs)) = self.under(canvas) else {
+        let Some((sums, logs)) = self.under(now, canvas) else {
             return;
         };
         let mut text = String::new();
@@ -409,7 +418,7 @@ impl Show for Luggage {
         let Some(space) = &self.space else {
             return Ok(());
         };
-        let places = Places::new(canvas);
+        let places = Places::new(now, canvas);
         let [columns, rows] = [places.columns(), places.rows()];
         let key = ([columns, rows], now.energy.to_bits());
         self.stage.take_if(|stage| stage.key != key);

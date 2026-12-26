@@ -119,21 +119,53 @@ impl Source {
 /// How many photons of Cherenkov light a particle makes on a metre, by the formula of Frank and Tamm.
 /// `beta` is its speed over that of light, and `band` has the wavelengths that count \[nm\].
 pub fn cherenkov(matter: &Matter, charge: f64, beta: f64, band: [f64; 2]) -> f64 {
-    let Some(optics) = &matter.optics else {
-        return 0.0;
-    };
-    // Even steps in one over the wavelength.
-    const STEPS: usize = 64;
-    let (low, high) = (1.0 / band[1], 1.0 / band[0]);
-    let sum: f64 = (0..STEPS)
-        .map(|i| {
-            let wave = low + (high - low) * (i as f64 + 0.5) / STEPS as f64;
-            let speed = beta * optics.at(1.0 / wave).index;
-            (1.0 - 1.0 / (speed * speed)).max(0.0)
-        })
-        .sum();
-    // Photons for each nm of one over the wavelength in nm, and nm in a metre.
-    2.0 * std::f64::consts::PI * ALPHA * charge * charge * sum / STEPS as f64 * (high - low) * 1e9
+    Shine::new(matter, band).photons(charge, beta * beta)
+}
+
+/// Cherenkov light of one matter, ready for many particles.
+#[derive(Clone, Debug)]
+struct Shine {
+    /// One over the square of the refractive index at even steps in one over the wavelength, the least
+    /// first, and before each the sum of all that come before it.
+    slowness: Vec<[f64; 2]>,
+    /// Photons on a metre for a charge of 1, if the sine of the angle were 1 at one of the steps.
+    each: f64,
+}
+
+impl Shine {
+    fn new(matter: &Matter, band: [f64; 2]) -> Self {
+        const STEPS: usize = 64;
+        let (low, high) = (1.0 / band[1], 1.0 / band[0]);
+        let mut slowness: Vec<[f64; 2]> = matter
+            .optics
+            .iter()
+            .flat_map(|optics| {
+                (0..STEPS).map(|i| {
+                    let wave = low + (high - low) * (i as f64 + 0.5) / STEPS as f64;
+                    let index = optics.at(1.0 / wave).index;
+                    [0.0, 1.0 / (index * index)]
+                })
+            })
+            .collect();
+        slowness.sort_unstable_by(|a, b| a[1].total_cmp(&b[1]));
+        let mut sum = 0.0;
+        for [before, own] in &mut slowness {
+            *before = sum;
+            sum += *own;
+        }
+        // Photons for each nm of one over the wavelength in nm, and nm in a metre.
+        let each = 2.0 * std::f64::consts::PI * ALPHA * (high - low) * 1e9 / STEPS as f64;
+        Self { slowness, each }
+    }
+
+    /// Photons on a metre. The sum of `1 - 1 / (beta n)²` over all steps where that is above 0.
+    fn photons(&self, charge: f64, beta2: f64) -> f64 {
+        let shining = self.slowness.partition_point(|[_, own]| *own < beta2);
+        let Some([before, last]) = shining.checked_sub(1).map(|i| self.slowness[i]) else {
+            return 0.0;
+        };
+        self.each * charge * charge * (shining as f64 - (before + last) / beta2)
+    }
 }
 
 /// The cosine of the angle of Cherenkov light at a wavelength \[nm\], if there is any.
@@ -146,8 +178,9 @@ pub fn cherenkov_cosine(matter: &Matter, beta: f64, wavelength: f64) -> Option<f
 #[derive(Clone, Debug)]
 pub struct Sparks<'a> {
     space: &'a Space,
+    /// For each matter.
+    shine: Vec<Shine>,
     dice: Dice,
-    band: [f64; 2],
     share: f64,
     pub sources: Vec<Source>,
     /// Photons that would have been made by Cherenkov light and by flashes, on average and without
@@ -160,10 +193,11 @@ impl<'a> Sparks<'a> {
     /// that see at most a fifth of them, four fifths needn't be followed. Tell [`LightSettings`] the
     /// same share.
     pub fn new(space: &'a Space, band: [f64; 2], share: f64, seed: u64) -> Self {
+        let matters = space.matters.iter();
         Self {
             space,
+            shine: matters.map(|matter| Shine::new(matter, band)).collect(),
             dice: Dice::new(seed, 0x5bac),
-            band,
             share,
             sources: vec![],
             mean: [0.0; 2],
@@ -197,13 +231,9 @@ impl Watcher for Sparks<'_> {
         if step.kind != Kind::Photon && far > 0.0 {
             let motions = step.energy.map(|energy| Motion::new(step.kind, energy));
             let beta = motions.map(|motion| motion.beta2.sqrt());
-            let yields = beta.map(|beta| cherenkov(matter, motions[0].charge, beta, self.band));
-            let middle = cherenkov(
-                matter,
-                motions[0].charge,
-                0.5 * (beta[0] + beta[1]),
-                self.band,
-            );
+            let photons = |beta: f64| self.shine[medium].photons(motions[0].charge, beta * beta);
+            let yields = beta.map(photons);
+            let middle = photons(0.5 * (beta[0] + beta[1]));
             let mean = far * (yields[0] + 4.0 * middle + yields[1]) / 6.0;
             self.mean[0] += mean;
             let count = self.dice.count(mean * self.share);
@@ -244,13 +274,14 @@ impl Watcher for Sparks<'_> {
             ..
         } = shower.start;
         let track = SHOWER_TRACK / matter.density * energy * 1e-3;
-        let mean = track * cherenkov(matter, 1.0, 1.0, self.band);
+        let mean = track * self.shine[medium].photons(1.0, 1.0);
         self.mean[0] += mean;
         let count = self.dice.count(mean * self.share);
         let parts = count.clamp(1, 12);
+        let shape = ShowerShape::new(energy);
         for part in 0..parts {
             let share = (f64::from(part) + self.dice.roll()) / f64::from(parts);
-            let far = shower_depth(energy, share) * matter.shower_length();
+            let far = shape.depth(share) * matter.shower_length();
             let own = count / parts + u32::from(part < count % parts);
             if own > 0 {
                 let place = std::array::from_fn(|i| at[i] + far * along[i]);
@@ -266,22 +297,35 @@ impl Watcher for Sparks<'_> {
 /// and the shape of a shower along its way (Aartsen et al. 2013, appendix B).
 const SHOWER_TRACK: f64 = 5.21 * 0.924;
 
-/// Where a share of a shower's light starts, in radiation lengths.
-fn shower_depth(energy: f64, share: f64) -> f64 {
-    let a = (2.03 + 0.604 * libm::log(energy * 1e-3)).max(1.05);
-    let b = 0.633;
-    const STEPS: usize = 200;
-    let deepest = 3.0 * a / b + 10.0;
-    let at = |i: usize| (i as f64 + 0.5) / STEPS as f64 * deepest;
-    let height = |i: usize| libm::exp((a - 1.0) * libm::log(at(i)) - b * at(i));
-    let mut left = share * (0..STEPS).map(height).sum::<f64>();
-    for i in 0..STEPS {
-        left -= height(i);
-        if left <= 0.0 {
-            return at(i);
+/// How the light of a shower is spread along its way.
+struct ShowerShape {
+    /// How much there is up to the end of each step.
+    sums: [f64; 200],
+    /// How long a step is, in radiation lengths.
+    step: f64,
+}
+
+impl ShowerShape {
+    fn new(energy: f64) -> Self {
+        let a = (2.03 + 0.604 * libm::log(energy * 1e-3)).max(1.05);
+        let b = 0.633;
+        let mut sums = [0.0; 200];
+        let step = (3.0 * a / b + 10.0) / sums.len() as f64;
+        let mut sum = 0.0;
+        for (i, own) in sums.iter_mut().enumerate() {
+            let at = (i as f64 + 0.5) * step;
+            sum += libm::exp((a - 1.0) * libm::log(at) - b * at);
+            *own = sum;
         }
+        Self { sums, step }
     }
-    deepest
+
+    /// Where a share of the light has started, in radiation lengths.
+    fn depth(&self, share: f64) -> f64 {
+        let wanted = share * self.sums[self.sums.len() - 1];
+        let i = self.sums.partition_point(|sum| *sum < wanted);
+        (i.min(self.sums.len() - 1) as f64 + 0.5) * self.step
+    }
 }
 
 /// What a surface does with light.

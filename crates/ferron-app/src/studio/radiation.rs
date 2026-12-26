@@ -1,6 +1,7 @@
 //! Fast particles, the light they make, X-rays, and what detects them.
 
 mod chamber;
+mod coming;
 mod crystal;
 mod events;
 mod film;
@@ -44,6 +45,8 @@ pub struct RadiationSetup {
     pub speed: Option<f64>,
     /// Of a scan, from top to bottom.
     pub cells: Option<u32>,
+    /// How long a scanner takes to go around \[s\].
+    pub turn: Option<f64>,
 }
 
 /// Everything the user can change.
@@ -99,6 +102,23 @@ struct Choices {
     /// Which axis a scan is cut across, and where, from 0 to 1.
     cut: Option<usize>,
     cut_at: f64,
+    /// Whether the controls are hidden, so that a picture can take their place too.
+    bare: bool,
+}
+
+impl Choices {
+    /// These with everything that doesn't change what a particle does as it is at first.
+    fn event(&self) -> Self {
+        Self {
+            seed: self.seed,
+            particle: self.particle,
+            energy: self.energy,
+            start: self.start,
+            along: self.along,
+            block: self.block,
+            ..scenes::PLAIN
+        }
+    }
 }
 
 /// Names and values.
@@ -149,6 +169,8 @@ pub struct Radiation {
     paused: bool,
     /// Where the left button went down.
     press: Option<(f64, f64)>,
+    /// Whether the controls were shown since the last picture.
+    shown: bool,
 }
 
 impl Radiation {
@@ -163,6 +185,7 @@ impl Radiation {
             show: (PRESETS[scene].show)(),
             paused: false,
             press: None,
+            shown: false,
         }
     }
 
@@ -181,6 +204,7 @@ impl Radiation {
             energy: setup.energy.unwrap_or(first.energy),
             speed: setup.speed.unwrap_or(first.speed),
             cells: setup.cells.unwrap_or(first.cells),
+            turn: setup.turn.unwrap_or(first.turn),
             ..first
         }
     }
@@ -271,6 +295,7 @@ impl Simulation for Radiation {
     }
 
     fn controls(&mut self, ui: &mut egui::Ui, _canvas: &Canvas) {
+        self.shown = true;
         ui.horizontal(|ui| {
             let text = if self.paused { "Play" } else { "Pause" };
             if ui.button(text).clicked() {
@@ -304,10 +329,12 @@ impl Simulation for Radiation {
     }
 
     fn draw(&mut self, target: Target<'_>, canvas: &Canvas) -> Result<()> {
+        self.now.bare = !std::mem::take(&mut self.shown);
         self.show.draw(&self.now, target, canvas, &self.view, true)
     }
 
     fn redraw(&mut self, target: Target<'_>, canvas: &Canvas) -> Result<()> {
+        self.now.bare = !std::mem::take(&mut self.shown);
         self.show.draw(&self.now, target, canvas, &self.view, false)
     }
 

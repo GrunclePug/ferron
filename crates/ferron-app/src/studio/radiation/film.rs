@@ -5,7 +5,7 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 
 use anyhow::Result;
-use egui::{Color32, Painter, Pos2, Rect, Stroke};
+use egui::{Color32, Painter, Pos2, Rect, Stroke, Vec2};
 use ferron_core::glam::Vec3;
 use ferron_radiation::{Channel, Matter, Scatter, Space, Spectrum, Tube, XraySettings, Xrays};
 use ferron_radiation::{View as Beam, scatter};
@@ -39,8 +39,14 @@ const CELLS: u32 = 14;
 const JOULE: f64 = 1.602_176_634e-13;
 
 /// Where the film is on the canvas, in physical pixels.
-fn place(canvas: &Canvas) -> Rect {
+fn place(now: &Choices, canvas: &Canvas) -> Rect {
     let [width, height] = [canvas.width, canvas.height].map(|v| v as f32);
+    if now.bare {
+        let high = height - 32.0;
+        let size = Vec2::new((0.86 * high).min(width - 32.0).round(), high);
+        let corner = Pos2::new((0.5 * (width - size.x)).round(), 16.0);
+        return Rect::from_min_size(corner, size);
+    }
     // Between the diagrams and the controls, if there is room for that.
     let (left, right) = if width > 1000.0 {
         (430.0, width - 330.0)
@@ -194,7 +200,7 @@ impl Show for XrayFilm {
     fn step(&mut self, _now: &mut Choices, _dt: f64) {}
 
     fn paint(&self, now: &Choices, painter: &Painter, canvas: &Canvas, _view: &View) {
-        let film = place(canvas);
+        let film = place(now, canvas);
         let edge = Stroke::new(1.0, Color32::from_rgb(52, 58, 70));
         painter.rect_stroke(film, 2.0, edge, egui::StrokeKind::Outside);
         let (Some(light), Some((sums, left))) = (&self.light, self.under(canvas)) else {
@@ -311,7 +317,7 @@ impl Show for XrayFilm {
             patient,
             ..
         } = target;
-        let film = place(canvas);
+        let film = place(now, canvas);
         let size = [film.width(), film.height()].map(|v| (v as u32).max(1));
         let ring = now.ring && now.thing == Thing::Hand;
         if self

@@ -230,7 +230,7 @@ impl Show for Reactor {
             let batch = if patient {
                 // The same number each time.
                 let mut last = source.recv()??;
-                while last.gammas < 4 * TOGETHER {
+                while last.gammas < 2 * TOGETHER {
                     last = source.recv()??;
                 }
                 Some(last)

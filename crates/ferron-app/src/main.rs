@@ -770,6 +770,9 @@ enum RadiationCommand {
         /// Time that a scene shows in a second, in nanoseconds.
         #[arg(long)]
         speed: Option<f64>,
+        /// How long a CT scanner takes to go around, in seconds.
+        #[arg(long)]
+        turn: Option<f64>,
         /// How many cells a scan has from top to bottom.
         #[arg(long, value_parser = clap::value_parser!(u32).range(32..=640))]
         cells: Option<u32>,
@@ -2011,16 +2014,17 @@ fn main() -> Result<()> {
                 energy,
                 speed,
                 cells,
+                turn,
                 width,
                 height,
                 headless,
             } = command;
             anyhow::ensure!(
-                [energy, speed]
+                [energy, speed, turn]
                     .iter()
                     .flatten()
                     .all(|v| v.is_finite() && *v > 0.0),
-                "--energy and --speed have to be above 0"
+                "--energy, --speed and --turn have to be above 0"
             );
             let scene = Some(scene.slug());
             launch_studio(
@@ -2034,6 +2038,7 @@ fn main() -> Result<()> {
                             energy,
                             speed,
                             cells,
+                            turn,
                         },
                         ..Setup::default()
                     },
