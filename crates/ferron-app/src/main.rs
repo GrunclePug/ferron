@@ -760,6 +760,12 @@ enum FieldScene {
     Snake2d,
     #[value(name = "horizon-2d")]
     Horizon2d,
+    #[value(name = "tank-3d")]
+    Tank3d,
+    #[value(name = "filament-3d")]
+    Filament3d,
+    #[value(name = "braid-3d")]
+    Braid3d,
 }
 
 impl FieldScene {
@@ -801,6 +807,9 @@ impl FieldScene {
             Self::Leapfrog2d => "leapfrog-2d",
             Self::Snake2d => "snake-2d",
             Self::Horizon2d => "horizon-2d",
+            Self::Tank3d => "tank-3d",
+            Self::Filament3d => "filament-3d",
+            Self::Braid3d => "braid-3d",
         }
     }
 }

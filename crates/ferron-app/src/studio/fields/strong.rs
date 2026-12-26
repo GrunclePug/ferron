@@ -1,7 +1,7 @@
 //! What there is to see of strong and fast light.
 
-use super::scenes::{Knob, LIGHT, Preset, Unit, WAVES, flat, scene};
-use super::{bends, changing, fluid, lasers};
+use super::scenes::{Knob, LIGHT, Preset, Unit, WAVES, flat, orbit, scene};
+use super::{bends, changing, fluid, lasers, whole};
 use crate::studio::simulation::Scene;
 
 /// What fluids of light share.
@@ -22,7 +22,7 @@ const FLUID: Preset = Preset {
 
 const LOOK_ONLY: &[(super::Tool, &str)] = &[(super::Tool::Push, "Make waves")];
 
-pub const SCENES: [Scene; 16] = [
+pub const SCENES: [Scene; 19] = [
     scene("laser-2d", "Laser", "Two Mirrors and Atoms", "MAXWELL 2D"),
     scene("pulses-2d", "Pulses", "A Laser That Ticks", "MAXWELL 2D"),
     scene(
@@ -94,9 +94,22 @@ pub const SCENES: [Scene; 16] = [
         "The Edge of a Black Hole",
         "PARAXIAL 2D",
     ),
+    scene(
+        "tank-3d",
+        "Vortex Lines",
+        "Inside a Fluid of Light",
+        "PARAXIAL 3D",
+    ),
+    scene("braid-3d", "Braid", "A Braid of Vortices", "PARAXIAL 3D"),
+    scene(
+        "filament-3d",
+        "Filament",
+        "A Beam That Holds Itself",
+        "PARAXIAL 3D",
+    ),
 ];
 
-pub const PRESETS: [Preset; 16] = [
+pub const PRESETS: [Preset; 19] = [
     Preset {
         build: lasers::laser,
         camera: flat(lasers::LASER, 0.6),
@@ -283,6 +296,58 @@ pub const PRESETS: [Preset; 16] = [
         knobs: &[Knob::new("Flow (× sound)", [0.4, 0.9], 0.6)],
         cells: [512, 1024, 2048],
         pace: 25_000.0,
+        ..FLUID
+    },
+    Preset {
+        build: whole::tank,
+        camera: orbit([0.36, 0.45, 1.0], 3.2, 1.05, 0.3),
+        knobs: &[
+            Knob::new("Rod leans (× sound)", [0.0, 0.75], 0.7).live(),
+            Knob::new("Rod (µm)", [16.0, 90.0], 45.0).live(),
+        ],
+        cells: [64, 128, 256],
+        pace: 200_000.0,
+        sheet: Some(1.0),
+        mean: None,
+        tools: &[(super::Tool::Push, "Move it")],
+        ..FLUID
+    },
+    Preset {
+        build: whole::braid,
+        camera: orbit([0.36, 0.45, 1.0], 3.2, 1.05, 0.3),
+        knobs: &[
+            Knob::new("Vortices", [2.0, 6.0], 3.0).live().whole(),
+            Knob::new("From the middle (µm)", [30.0, 160.0], 60.0).live(),
+        ],
+        cells: [64, 128, 256],
+        pace: 500_000.0,
+        sheet: Some(1.0),
+        mean: None,
+        tools: &[(super::Tool::Push, "Move them")],
+        ..FLUID
+    },
+    Preset {
+        build: whole::focus,
+        camera: orbit([0.36, 0.45, 1.0], 3.2, 1.05, 0.3),
+        knobs: &[
+            Knob::new("Power (× critical)", [0.05, 40.0], 12.0)
+                .live()
+                .log(),
+            Knob::new("Roughness (%)", [0.0, 60.0], 20.0).live(),
+        ],
+        cells: [64, 256, 512],
+        pace: 9_000.0,
+        steps: 192,
+        time: Unit {
+            name: "mm",
+            size: 1e-3,
+            decimals: 1,
+        },
+        measures: "LIGHT",
+        random: true,
+        sheet: Some(1.0),
+        mean: None,
+        tools: &[(super::Tool::Push, "Move the beam")],
         ..FLUID
     },
 ];

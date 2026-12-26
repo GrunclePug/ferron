@@ -39,7 +39,7 @@ fn unit() -> f32 {
 }
 
 /// The fluid with a brightness of 1.
-fn still() -> Fluid {
+pub fn still() -> Fluid {
     Fluid {
         wave: WAVE.into(),
         bend: -f64::from(sound() * sound()),
@@ -48,7 +48,7 @@ fn still() -> Fluid {
 }
 
 /// Light that comes back in at the other ends.
-fn vapour([wide, high]: [f32; 2], cells: u32) -> ParaxialSettings {
+pub fn vapour([wide, high]: [f32; 2], cells: u32) -> ParaxialSettings {
     let spacing = wide / cells as f32;
     let size = [cells, (high / spacing).round() as u32];
     ParaxialSettings {
@@ -346,10 +346,10 @@ impl Stage for Sheet {
 }
 
 /// A vortex: where it is, and whether it turns left.
-type Whirl = (Vec2, bool);
+pub type Whirl = (Vec2, bool);
 
 /// All vortices that are surrounded by light.
-fn whirls(settings: &ParaxialSettings, light: &[[f32; 2]]) -> Vec<Whirl> {
+pub fn whirls(settings: &ParaxialSettings, light: &[[f32; 2]]) -> Vec<Whirl> {
     let [wide, high] = settings.size.map(|cells| cells as usize);
     let at = |x: usize, y: usize| Vec2::from_array(light[x % wide + wide * (y % high)]);
     let far = (2.0 * HEALING / settings.spacing).round() as usize;

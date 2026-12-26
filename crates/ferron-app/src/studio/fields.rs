@@ -19,6 +19,7 @@ mod slit;
 mod sound;
 mod strong;
 mod water;
+mod whole;
 
 use std::fmt::Write as _;
 
