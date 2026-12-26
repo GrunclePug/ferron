@@ -6,6 +6,8 @@
 //! picture is exactly right.
 
 mod bands;
+#[cfg(feature = "craft")]
+pub mod craft;
 mod eye;
 mod layout;
 mod live;
