@@ -367,7 +367,7 @@ impl Plan<D2> for Laser {
             self.out
                 .windows(3)
                 .find(|at| at[1][i] > strong && at[0][i] <= at[1][i] && at[1][i] > at[2][i])
-                .map_or("-".to_owned(), |at| micrometres(at[1][0]))
+                .map_or("-".to_owned(), |at| FEMTOSECONDS.show(f64::from(at[1][0])))
         };
         vec![
             Fact::known(

@@ -5,7 +5,11 @@
 //! * [`Sound`]: pressure and velocity in air, water and other fluids, between walls that reflect it
 //!   or take it in.
 //! * [`Maxwell`]: light and radio waves in glass, metals and other [`Matter`], in 3D, and in 2D for
-//!   both ways it can be polarised.
+//!   both ways it can be polarised. [`Rich`] matter does more to it: [`Atoms`] that give it energy, an
+//!   index that grows with the light, [`Change`]s in time, and matter with a direction, such as a
+//!   [`Cloak`]. A [`Cage`] measures how light pushes what is in it.
+//! * [`Paraxial`]: a beam that goes nearly straight ahead, step by step along its way. In matter that
+//!   pushes light apart it is a fluid without drag.
 //! * [`Shallow`]: water that is less deep than its waves are long, over any ground: floods, tides,
 //!   tsunamis, and waves that break and run up a beach.
 //! * [`Deep`]: low waves on water of any depth, where long ones go faster than short ones: the wake
@@ -17,9 +21,10 @@
 //!
 //! All of it is real physics, and works in any units that fit together. What it leaves out: sound
 //! is so quiet that waves don't change each other, and air doesn't rub. Nothing expands when it
-//! gets warm, and heat doesn't shine or flow with air. Shallow water flows equally fast from the
-//! ground to the surface. Waves on deep water never break. [`known`] has the formulas that the
-//! tests compare with.
+//! gets warm, and heat doesn't shine or flow with air. Light is a wave without quanta, and strong
+//! light doesn't tear matter apart. Shallow water flows equally fast from the ground to the
+//! surface. Waves on deep water never break. [`known`] has the formulas that the tests compare
+//! with.
 //!
 //! ```
 //! use ferron_core::glam::Vec2;

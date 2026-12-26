@@ -58,6 +58,10 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 
 ![Light as waves, which a glass lens gathers in a spot](docs/field-lens.png)
 
+![A laser: light that runs around in a glass disc full of pumped atoms, and leaves through a strip of glass](docs/disc-laser.png)
+
+![Radar waves that a cloak leads around a metal rod, so that behind it they look as if there was nothing](docs/cloak.png)
+
 ![Particle life in 2D, where 60,000 particles of six species form cells with rings around them](docs/particle-life.png)
 
 ![Particle life in 3D, with 40,000 particles in a cube](docs/particle-life-3d.png)
@@ -99,7 +103,7 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * **ferron-gravity**: Orbits of a few bodies to the limit of `f64`, with general relativity if you like, and gravity between millions of stars on the GPU. Has the solar system on 1 January 2000, eight orbits of three bodies that repeat, star clusters, galaxies and a young universe to start with.
 * **ferron-fluids**: Air that flows around fixed and moving things, with the forces on them, smoke, fire and warm air on a grid, and liquids made of particles, with pressure, viscosity from water to honey, surface tension, several liquids in one tank, and solids that feel the liquid push back.
 * **ferron-materials**: Sand, snow, mud, jelly that can break, and water, made of grains that push each other through a grid, with solid things that can move and feel the push.
-* **ferron-fields**: Heat, sound, water waves, and light and radio waves on grids, in 2D and 3D on the GPU.
+* **ferron-fields**: Heat, sound, water waves, and light and radio waves on grids, in 2D and 3D on the GPU. Light also meets atoms that make it stronger, matter that it changes, matter that changes in time or has a direction, and it pushes things.
 * **ferron-blackhole**: Backward-traced 3D rotating Kerr black hole renderer verified against an independent Boyer-Lindquist CPU `f64` oracle.
 * **ferron-photons**: Real-time forward-in-time spectral (`380..780 nm`) photon engine for optical sandboxes with many light sources, continuous GRIN eikonal fields, and curved equatorial Ingoing Kerr-Schild spacetime. In 3D, a camera sees glass, gems, metals, water, haze, smoke, drops, surfaces on a grid and a mass that bends light, with paths of light from both ends.
 * **ferron-denoise**: Ray reconstruction: clear pictures in real time from one path of light for each pixel, up to three times as large on each side, with Intel's open network and shaders that run on any graphics card. On RTX cards, NVIDIA's DLSS can do it instead.
@@ -138,6 +142,8 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * **Smoke, fire and warm air in 2D and 3D**: Smoke in the sun that you can stir and push a ball through, a campfire that lights up a clearing at night, rings that leap through each other, and warm air that turns over. Hot air takes up more room, none of the smoke gets lost, and swirls last [much longer](docs/benchmarks.md#smoke-and-fire) than with the usual method. A step with two million cells takes 7 ms on an RTX 4080.
 * **Liquids in 2D and 3D**: Dams, drops, waves, honey, oil on water, fountains and droplets that you can push, pull and pour into. Pressure, waves, drag and wobbling drops are checked [against formulas and an experiment](docs/design.md#fluids-ferron-fluids), with a list of what isn't right yet. A step with 95,000 particles takes 2 ms in 3D on an RTX 4080 ([benchmarks](docs/benchmarks.md#liquids)).
 * **Light, radio waves and sound as waves**: Lenses, slits, photonic crystals, antennas, radar, and rooms with echoes, in 2D and 3D. The numbers on screen stand next to [their formulas](docs/design.md#fields-ferron-fields), and a step for light with 17 million cells in 3D takes 2.4 ms on an RTX 4080 ([benchmarks](docs/benchmarks.md#fields)).
+* **Lasers, solitons and cloaks**: Atoms that make light stronger, red light that turns blue, a mirror and slits in time, a cloak, a flat lens, and a bead that a beam holds and you drag. What a laser needs to start, how fast colours change and how hard light pushes is checked [against theory](docs/design.md#strong-and-fast-light-ferron-fields).
+* **Fluids of light**: Beams that flow like a superfluid, without drag below a critical speed, with vortices that leapfrog and braid, and an edge that sound can't leave, as at a black hole.
 * **Things that push each other, in 2D and 3D**: A barge with a load, a buggy that drives over dunes, cards that flutter through the air and a flag in the wind, all of which you can pull at. However light a thing is for what is around it, both sides move together, and [no momentum gets lost](docs/design.md#coupling-ferron-coupling) between them.
 * **Firelight**: A campfire whose flames are the only lamp. The light that they send is the heat that they lose.
 * **Heat and water**: Coolers for chips, floods, tsunamis that run up an island, rain on a pond, and the wake of a boat that you steer. You can make waves, warm things, build walls and dig while it runs.
@@ -222,6 +228,8 @@ ferron gravity view --scene cosmic-web
 ferron fields view
 ferron fields view --scene tsunami-3d --seed 4
 ferron fields view --scene lens-2d --cells 1280 --ahead 10
+ferron fields view --scene laser-2d
+ferron fields view --scene braid-3d
 ferron coupling view
 ferron coupling view --scene buggy-3d
 ferron coupling view --scene firelight --detail 160
@@ -237,7 +245,7 @@ Tabs & built-in presets:
 * **Liquids**: `Dam Break 2D` (default), `Drop 2D`, `Tap`, `Honey 2D`, `Oil 2D`, `Waves 2D`, `Shake 2D`, `Wetting`, `Dam Break 3D`, `Drop 3D`, `Fountain`, `Honey 3D`, `Oil 3D`, `Waves 3D`, `Shake 3D`, `Drops`
 * **Materials**, each in 2D and 3D: `Column` (`Column 3D` is the default), `Hourglass`, `Snowball`, `Roller`, `Sandpit`, `Mud`, `Stretch`, `Bucket`
 * **Gravity**: `Three Bodies` (default), `Pythagorean`, `Relativity`, `Planets`, `Passing Star`, `Tilted Triple`, `Trojans`, `Galaxy`, `Collision`, `Cartwheel`, `Cosmic Web`, `Star Cluster`, `Flat Collapse`
-* **Fields**: `Slits` (default), `Lens`, `Metal Film`, `Crystal`, `Disc`, `Antenna Array`, `Radar`, `Antenna`, `Horn`, `Flat`, `Whispering`, `Room`, `Cooler`, `Cooler 3D`, `Flood`, `Beach`, `Wave Group`, `Tsunami`, `Pond`, `Boat`
+* **Fields**: `Slits` (default), `Lens`, `Metal Film`, `Crystal`, `Disc`, `Antenna Array`, `Radar`, `Antenna`, `Horn`, `Flat`, `Whispering`, `Room`, `Cooler`, `Cooler 3D`, `Flood`, `Beach`, `Wave Group`, `Tsunami`, `Pond`, `Boat`, `Laser`, `Pulses`, `Disc Laser`, `Powder`, `Gap Laser`, `Red to Blue`, `Mixing`, `Soliton`, `Mirror in Time`, `Slits in Time`, `Crystal in Time`, `Moving Waves`, `Superfluid`, `Leapfrog`, `Dark Lines`, `Horizon`, `Vortex Lines`, `Braid`, `Filament`, `Cloak`, `Negative Lens`, `Two Beams`, `Tweezers`
 * **Coupling**: `What Floats`, `Barge`, `Flag`, `Cards` and `Buggy`, each in 2D and 3D (`What Floats 2D` is the default), and `Firelight`
 
 ### Headless Rendering, Benchmarks & Verification
@@ -426,10 +434,10 @@ Scenes with many stars run on the GPU. The panel has their number, how exact the
 | Flag | Default | Description |
 | --- | --- | --- |
 | `--scene` | `slits-2d` | One of the scenes below |
-| `--cells` | see below | How many cells there are along the longest side. More are more exact and slower. Each scene has its own limits, and for deep water it is a power of two |
+| `--cells` | see below | How many cells there are along the longest side. More are more exact and slower. Each scene has its own limits, and for deep water and fluids of light it is a power of two |
 | `--speed` | `1` | How many times as fast as normal |
 | `--ahead` | `0` | Start as if it had already run for this many seconds, up to `3600` |
-| `--seed` | `1` | Chooses the land that the tsunami reaches, and where drops fall on the pond |
+| `--seed` | `1` | Chooses the land that the tsunami reaches, where drops fall on the pond, how atoms glow, and what is random in powder and beams |
 
 | Scene | What it shows | Cells |
 | --- | --- | --- |
@@ -452,6 +460,29 @@ Scenes with many stars run on the GPU. The panel has their number, how exact the
 | `tsunami-3d` | A tsunami that reaches an island and a coast | `512` |
 | `pond-3d` | Rain on a pond, or a finger that taps it | `512` |
 | `boat-3d` | A boat with its wake, which you can steer | `1024` |
+| `laser-2d` | Atoms between two mirrors, a pump that you turn up, and the first spikes | `800` |
+| `pulses-2d` | A laser with an absorber in its ring, which makes it tick | `640` |
+| `microdisc-2d` | Light that runs around in a glass disc and gets stronger | `720` |
+| `powder-2d` | A laser without mirrors, out of grains | `720` |
+| `gap-2d` | A laser in the gap of a crystal, with a path out | `800` |
+| `doubler-2d` | Red light that turns blue, in flipped layers or in one piece | `960` |
+| `mixing-2d` | Two colours that cross in glass and make two more | `960` |
+| `soliton-2d` | A pulse that keeps its shape, next to one that spreads | `1280` |
+| `timemirror-2d` | Matter that jumps, so that light turns around and draws a face again. You can draw too | `960` |
+| `timeslits-2d` | A mirror that is there for two moments, and the stripes in the colours | `960` |
+| `timecrystal-2d` | Matter that swings, in which light grows by itself | `720` |
+| `grating-2d` | Waves that run through glass and make light bluer or redder | `960` |
+| `stir-2d` | A thing that moves through a superfluid of light. You can lead it | `1024` |
+| `leapfrog-2d` | Two pairs of vortices that go through each other | `512` |
+| `snake-2d` | Dark lines that bend and break up into vortices | `1024` |
+| `horizon-2d` | Light that flows faster than its sound, so nothing gets back | `1024` |
+| `tank-3d` | Vortex lines behind a rod in a whole beam | `128` |
+| `braid-3d` | Vortices that wind around each other along a beam | `128` |
+| `filament-3d` | A beam in glass that is strong enough to hold itself together | `256` |
+| `cloak-2d` | Radar waves around a rod with a cloak, and without | `960` |
+| `backwards-2d` | A flat slab with an index of −1 that makes a picture | `960` |
+| `split-3d` | A crystal that splits a beam in two | `288` |
+| `tweezers-2d` | A bead that a beam holds, and that you drag along | `640` |
 
 ### Configuration (Air, smoke and fire)
 

@@ -820,12 +820,14 @@ impl Plan<D2> for Soliton {
             // The pulse has gone on since this was measured.
             let row = self.seen(seen, lane);
             let count = row.len().max(1);
+            // A curve that would reach the next lane is drawn lower as a whole.
+            let high = CURVE * 1.4 / row.iter().copied().fold(1.4, f32::max);
             let gone = (field.time() - seen.cells_at) * self.speed / f64::from(RING[0]);
             let gone = (gone * count as f64).round() as usize;
             let line = (0..count.min(row.len())).step_by(3).map(|i| {
                 let x = i as f32 / count as f32 * RING[0];
-                let high = row[(i + 100 * count - gone.min(100 * count)) % count];
-                Vec3::new(x, base + CURVE * high.min(1.4), 0.0)
+                let value = row[(i + 100 * count - gone.min(100 * count)) % count];
+                Vec3::new(x, base + high * value, 0.0)
             });
             marks.push(Mark::Line(line.collect(), MEASURED));
         }

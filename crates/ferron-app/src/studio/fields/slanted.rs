@@ -466,7 +466,7 @@ pub const SPLIT: [f32; 3] = [5.4, 5.4, 9.6];
 
 /// Red light, and the indices of calomel (mercury chloride) for it: across its axis and along it.
 const LASER_WAVE: f32 = 0.633;
-const CALOMEL: [f64; 2] = [1.962, 2.609];
+const CALOMEL: [f64; 2] = [1.96, 2.62];
 
 /// Where the crystal begins and ends.
 const CALOMEL_FROM: f32 = 1.3;
@@ -619,8 +619,8 @@ impl Plan<D3> for Split {
                 measured.map_or("-".to_owned(), |angle| format!("{angle:.1}°")),
                 format!("{known:.1}°"),
             ),
-            Fact::new("Index across the axis", format!("{:.3}", CALOMEL[0])),
-            Fact::new("Index along it", format!("{:.3}", CALOMEL[1])),
+            Fact::new("Index across the axis", format!("{:.2}", CALOMEL[0])),
+            Fact::new("Index along it", format!("{:.2}", CALOMEL[1])),
         ]
     }
 

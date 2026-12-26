@@ -451,6 +451,40 @@ Water that sways in a bowl, after two turns. The error is how much of the water 
 | sharp | 128 × 128 | 1,393 | 1.68% | 23.8 |
 | sharp | 256 × 256 | 2,786 | 0.63% | 68.7 |
 
+### Strong and fast light
+
+One step of light in matter that fills the whole grid, with closed edges and wide slopes, and one step ahead of a beam. What each kind of matter does is in the [design](design.md#strong-and-fast-light-ferron-fields).
+
+`make fields-bench`, 25 December 2026, version 0.26.0, on an RTX 4080 with driver 620.85.02. The machine was busy that day. These are from the only run in which nothing else used the card from start to end, so they are less sure than the others:
+
+| Field | Cells | Step (ms) | Billion cells a second |
+| --- | --- | --- | --- |
+| Light, glass | 2048 × 2048 | 0.203 | 20.7 |
+| Light, glass with a pole | 2048 × 2048 | 0.444 | 9.4 |
+| Light, an index that grows | 2048 × 2048 | 0.207 | 20.3 |
+| Light, an index that grows late | 2048 × 2048 | 0.424 | 9.9 |
+| Light, an index that changes | 2048 × 2048 | 0.214 | 19.6 |
+| Light, atoms | 2048 × 2048 | 0.601 | 7.0 |
+| Light, atoms that glow | 2048 × 2048 | 0.603 | 7.0 |
+| Light, slanted crystal | 2048 × 2048 | 0.525 | 8.0 |
+| Light, slanted in both fields | 2048 × 2048 | 0.883 | 4.8 |
+| Light, nothing, with a box that measures forces | 2048 × 2048 | 0.234 | 17.9 |
+| Light, glass | 256 × 256 × 256 | 2.086 | 8.0 |
+| Light, glass with a pole | 256 × 256 × 256 | 3.414 | 4.9 |
+| Light, an index that grows | 256 × 256 × 256 | 4.314 | 3.9 |
+| Light, an index that grows late | 256 × 256 × 256 | 5.723 | 2.9 |
+| Light, an index that changes | 256 × 256 × 256 | 2.111 | 7.9 |
+| Light, atoms | 256 × 256 × 256 | 5.742 | 2.9 |
+| Light, atoms that glow | 256 × 256 × 256 | 5.384 | 3.1 |
+| Light, slanted crystal | 256 × 256 × 256 | 4.334 | 3.9 |
+| Light, slanted in both fields | 256 × 256 × 256 | 6.605 | 2.5 |
+| Light, nothing, with a box that measures forces | 256 × 256 × 256 | 2.844 | 5.9 |
+| Beam | 512 × 512 | 0.136 | 1.9 |
+| Beam | 1024 × 1024 | 0.402 | 2.6 |
+| Beam | 2048 × 2048 | 1.388 | 3.0 |
+
+Matter that isn't on the map costs nothing. In the same run a step of light with simple slopes took 0.117 ms with 2048 × 2048 cells and 2.06 ms with 256 × 256 × 256. Before this matter was built, the same card took 0.122 ms and 2.19 ms. Four runs of the old and the new program in turn, on the busy card, were equal within the noise as well. 36 results of light and one of sound are the same to the last bit, on the card and on lavapipe.
+
 ## Airflow
 
 Steps of `ferron-fluids::air`, and how close its results are to exact or published ones. The [design](design.md#fluids-ferron-fluids) says what the kinds of collisions are, and has the sources with their numbers. Lengths are in cells.
