@@ -118,8 +118,16 @@ impl Watcher for Ways {
 
 fn ways(space: &Space, cuts: Cuts, start: Particle, count: u64) -> Ways {
     let mut all = Ways::default();
-    for (some, _) in
-        histories::<Ways>(space, cuts, |_, _| vec![start], count, 16, 5).expect("cuts are fine")
+    for (some, _) in histories(
+        space,
+        cuts,
+        |_, _| vec![start],
+        |_| Ways::default(),
+        count,
+        16,
+        5,
+    )
+    .expect("cuts are fine")
     {
         all.long.extend(some.long);
         all.ends.extend(some.ends);
@@ -200,10 +208,11 @@ fn plates_turn_particles_as_highland_says() {
             ..Default::default()
         };
         let mut angles: Vec<f64> = vec![];
-        for (some, _) in histories::<Behind>(
+        for (some, _) in histories(
             &space,
             cuts,
             |_, _| vec![particle(kind, energy)],
+            |_| Behind::default(),
             6000,
             100,
             2,
@@ -253,10 +262,11 @@ fn photons_go_as_far_as_their_mean_free_path() {
         let expected = 1.0 / matter.photon_rates(energy).iter().sum::<f64>();
         let space = endless(matter);
         let mut far = vec![];
-        for (some, _) in histories::<First>(
+        for (some, _) in histories(
             &space,
             Cuts::default(),
             |_, _| vec![particle(Kind::Photon, energy)],
+            |_| First::default(),
             40_000,
             500,
             4,
@@ -322,11 +332,19 @@ impl Watcher for Nothing {
 }
 
 fn kept(space: &Space, start: Particle, count: u64, seed: u64) -> Vec<Ledger> {
-    histories::<Nothing>(space, Cuts::default(), |_, _| vec![start], count, 1, seed)
-        .expect("cuts are fine")
-        .into_iter()
-        .map(|(_, ledger)| ledger)
-        .collect()
+    histories(
+        space,
+        Cuts::default(),
+        |_, _| vec![start],
+        |_| Nothing,
+        count,
+        1,
+        seed,
+    )
+    .expect("cuts are fine")
+    .into_iter()
+    .map(|(_, ledger)| ledger)
+    .collect()
 }
 
 /// A positron at rest becomes two photons with the energy of an electron each.
@@ -382,7 +400,7 @@ fn a_crystal_keeps_as_much_as_was_measured() {
         (0.835, 0.474),
         (1.115, 0.395),
     ] {
-        let found = histories::<Nothing>(
+        let found = histories(
             &space,
             Cuts::default(),
             |_, dice| {
@@ -395,6 +413,7 @@ fn a_crystal_keeps_as_much_as_was_measured() {
                     ..particle(Kind::Photon, energy)
                 }]
             },
+            |_| Nothing,
             COUNT,
             1,
             8,
@@ -466,10 +485,11 @@ fn showers_are_as_deep_and_wide_as_they_should_be() {
         };
         for &(kind, more) in kinds {
             let (mut deep, mut wide) = (vec![0.0; 1000], vec![0.0; 1000]);
-            for (own, _) in histories::<Profile>(
+            for (own, _) in histories(
                 &space,
                 cuts,
                 |_, _| vec![particle(kind, energy)],
+                |_| Profile::default(),
                 count,
                 1,
                 9,

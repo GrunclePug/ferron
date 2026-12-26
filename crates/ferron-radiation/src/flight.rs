@@ -736,16 +736,18 @@ impl<'a, W: Watcher> Flight<'a, W> {
 }
 
 /// Follow many histories on all processors. `source` says what each begins with, from random numbers
-/// that the flight itself doesn't use. The answers are in order, one for each `together` histories, and
-/// don't depend on the number of processors.
+/// that the flight itself doesn't use, and `watcher` makes what watches the next `together` histories,
+/// from the number of the first one. The answers are in order, and don't depend on the number of
+/// processors.
 ///
 /// # Errors
 ///
 /// The same as for [`Flight::run`].
-pub fn histories<W: Watcher + Default + Send>(
+pub fn histories<W: Watcher + Send>(
     space: &Space,
     cuts: Cuts,
     source: impl Fn(u64, &mut Dice) -> Vec<Particle> + Sync,
+    watcher: impl Fn(u64) -> W + Sync,
     count: u64,
     together: u64,
     seed: u64,
@@ -761,7 +763,7 @@ pub fn histories<W: Watcher + Default + Send>(
             if group >= groups {
                 return Ok::<_, RadiationError>(done);
             }
-            let (mut watcher, mut ledger) = (W::default(), Ledger::default());
+            let (mut watcher, mut ledger) = (watcher(group * together), Ledger::default());
             for history in group * together..((group + 1) * together).min(count) {
                 let particles = source(history, &mut Dice::new(seed, 2 * history + 1));
                 let own = Flight::run(space, cuts, &particles, [seed, 2 * history], &mut watcher)?;

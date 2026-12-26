@@ -1,6 +1,7 @@
 //! Fast particles, the light they make, X-rays and gamma rays, and what detects them.
 
 mod charged;
+mod detectors;
 mod dice;
 mod elements;
 mod flight;
@@ -14,6 +15,7 @@ pub use charged::{
     annihilations, collisions, hard_hits, hard_light, highland, loss, muon_light, range,
     soft_collisions, soft_light,
 };
+pub use detectors::{Detector, Tank, ice_array};
 pub use dice::{Dice, Vec3};
 pub use flight::{Cuts, Flight, Ledger, Particle, Shower, Step, Watcher, histories};
 pub use light::{

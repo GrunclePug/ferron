@@ -258,6 +258,33 @@ impl Sensor {
         }
     }
 
+    /// A sensor of IceCube. It sees 10% of the light that meets it from its front at 400 nm (Aartsen et
+    /// al. 2013). It looks only down, so half of that is taken here for light from any side. The rest
+    /// of the curve is drawn by hand. [`ice_array`](crate::ice_array) says what `larger` is.
+    pub fn ice_ball(larger: f64) -> Self {
+        let curve = [
+            [300.0, 0.0],
+            [315.0, 0.01],
+            [335.0, 0.06],
+            [360.0, 0.11],
+            [400.0, 0.1315],
+            [440.0, 0.12],
+            [480.0, 0.098],
+            [520.0, 0.065],
+            [560.0, 0.032],
+            [600.0, 0.014],
+            [650.0, 0.004],
+            [690.0, 0.0],
+        ];
+        Self {
+            sees: curve
+                .map(|[nm, share]| [nm, 0.5 * 0.9 * 0.85 * share / (larger * larger)])
+                .to_vec(),
+            shine: 0.0,
+            blur: 2.0,
+        }
+    }
+
     /// Sees every photon.
     pub fn perfect() -> Self {
         Self {
