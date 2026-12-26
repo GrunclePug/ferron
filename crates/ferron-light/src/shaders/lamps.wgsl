@@ -13,8 +13,23 @@ struct Lamp {
     beam: f32,
     thing: u32,
     part: u32,
-    pad_a: u32,
-    pad_b: u32,
+    own_keep: f32,      // the same among the triangles of its thing, by area alone
+    own_alias_to: u32,
+}
+
+// A thing that shines.
+struct Shiner {
+    light: vec4<f32>,   // lumens
+    middle: vec3<f32>,
+    radius: f32,
+    first: u32,         // its lamps
+    count: u32,
+    thing: u32,
+    area: f32,
+    chance: f32,        // to choose it by its lumens
+    keep: f32,
+    alias_to: u32,
+    one_way: u32,       // whether all of it faces one direction
 }
 
 struct Heaven {
@@ -27,6 +42,7 @@ struct Heaven {
 
 @group(1) @binding(5) var<storage, read> lamps: array<Lamp>;
 @group(1) @binding(6) var<storage, read> heavens: array<Heaven>;
+@group(1) @binding(20) var<storage, read> shiners: array<Shiner>;
 
 // Light for a surface from one place of a lamp.
 struct Beam {

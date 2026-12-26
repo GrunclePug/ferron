@@ -317,6 +317,57 @@ impl Mesh {
         self
     }
 
+    /// The middle of the box around it.
+    pub(crate) fn middle(&self) -> Vec3 {
+        let low = self.points.iter().fold(Vec3::INFINITY, |a, p| a.min(*p));
+        let high = self
+            .points
+            .iter()
+            .fold(Vec3::NEG_INFINITY, |a, p| a.max(*p));
+        (low + high) / 2.0
+    }
+
+    /// How far it goes from there.
+    pub(crate) fn radius(&self) -> f32 {
+        let middle = self.middle();
+        let far = |a: f32, p: &Vec3| a.max(p.distance_squared(middle));
+        libm::sqrtf(self.points.iter().fold(0.0, far))
+    }
+
+    /// Whether it has an inside: each edge of a triangle belongs to another one as well.
+    pub(crate) fn is_closed(&self) -> bool {
+        // Corners at the same place count as one, because pictures and normals can split them.
+        let mut order: Vec<u32> = (0..self.points.len() as u32).collect();
+        let bits = |i: u32| {
+            self.points[i as usize]
+                .to_array()
+                .map(|v| (v + 0.0).to_bits())
+        };
+        order.sort_unstable_by_key(|i| bits(*i));
+        let mut same = vec![0; self.points.len()];
+        let mut first = 0;
+        for i in 0..order.len() {
+            if i == 0 || bits(order[i]) != bits(order[i - 1]) {
+                first = order[i];
+            }
+            same[order[i] as usize] = first;
+        }
+        let mut edges: Vec<(u32, u32, i32)> = self
+            .faces
+            .iter()
+            .flat_map(|face| {
+                let [a, b, c] = face.map(|i| same[i as usize]);
+                [(a, b), (b, c), (c, a)]
+            })
+            .filter(|(a, b)| a != b)
+            .map(|(a, b)| if a < b { (a, b, 1) } else { (b, a, -1) })
+            .collect();
+        edges.sort_unstable();
+        edges
+            .chunk_by(|a, b| (a.0, a.1) == (b.0, b.1))
+            .all(|edge| edge.iter().map(|e| e.2).sum::<i32>() == 0)
+    }
+
     /// The same after a function has moved each point. Its normals are made anew.
     pub fn moved(mut self, to: impl Fn(Vec3) -> Vec3) -> Self {
         for point in &mut self.points {
@@ -349,6 +400,14 @@ mod tests {
                 assert!(across.dot(middle) > 0.0, "{name} at {middle}");
                 assert!(across.dot(mesh.normals[a]) > 0.0, "{name} at {middle}");
             }
+        }
+        for (mesh, closed) in [
+            (Mesh::block(Vec3::ONE, 1.0), true),
+            (Mesh::block(Vec3::ONE, 1.0).inside_out(), true),
+            (Mesh::floor(Vec2::ONE, 1.0), false),
+            (Mesh::wall(Vec2::ONE, 1.0), false),
+        ] {
+            assert_eq!(mesh.is_closed(), closed);
         }
         let floor = Mesh::floor(Vec2::ONE, 1.0);
         assert!(floor.faces.iter().all(|face| floor.across(face).y > 0.0));

@@ -1,0 +1,284 @@
+// What all steps of the live light share: the settings, what each pixel sees, and the cells.
+//
+// Photons can only land somewhere if there is a place that keeps them. The surfaces are cut into cells,
+// larger ones further away, and a cell exists only while some pixel wants to know how much light falls
+// on it. It belongs to a thing and moves with it.
+
+struct Live {
+    eye: vec3<f32>,
+    frame: u32,
+    right: vec3<f32>,       // to the edge of the picture
+    width: u32,
+    up: vec3<f32>,
+    height: u32,
+    ahead: vec3<f32>,
+    spread: f32,            // width of a pixel at a distance of 1
+    old_eye: vec3<f32>,
+    seed: u32,
+    old_right: vec3<f32>,
+    paths: u32,             // of photons in each picture
+    old_up: vec3<f32>,
+    bins: u32,              // in `plan`
+    old_ahead: vec3<f32>,
+    shiners: u32,           // that have bins
+    sun_right: vec3<f32>,
+    coarse: f32,            // size of cells at a distance of 1
+    sun_up: vec3<f32>,
+    fine: f32,
+    middle: vec3<f32>,      // of a ball around the world
+    radius: f32,
+    jitter: vec2<f32>,
+    unit: f32,              // lumens for each 1 that photons add to a cell
+    buckets: u32,           // less one
+    lamps_share: f32,       // of the photons that don't follow what is known
+    sun_part: f32,
+    lamps_sum: f32,
+    learned: f32,           // share of those that do
+    most: f32,              // pictures that cells remember
+    sky: u32,               // whether there is light from it
+    caustics: u32,          // whether anything bends light
+    cut: u32,               // whether lamps or the sky changed
+}
+
+// What a pixel sees, and what it wants to know.
+struct Pixel {
+    across: vec2<f32>,
+    thing: u32,             // or NONE
+    part: u32,
+    along: vec3<f32>,
+    cone: f32,
+    left: vec4<f32>,        // of the light from there on its way to the eye
+    light: vec4<f32>,       // that is known already
+    share: vec4<f32>,       // of the light on a cell
+    cell: u32,
+    plain: u32,             // the same without a random step to the side
+    fine: u32,              // for light that glass and mirrors bring together
+    pad: u32,
+}
+
+struct Cell {
+    key: atomic<u32>,                   // 0 if it is free
+    wants: atomic<u32>,                 // how much this picture needs it
+    light: array<atomic<u32>, 4>,       // lumens on it in this picture
+    lamp: array<atomic<u32>, 4>,        // things that shine on it without a detour
+    hits: array<atomic<u32>, 4>,        // and how much
+    pad: array<u32, 2>,
+}
+
+// Which cell a place belongs to.
+struct Where {
+    at: vec3<i32>,
+    code: u32,              // power of two of its size, side of the thing, and kind of cell
+    thing: u32,
+}
+
+// What a cell remembers. `light` and `area` are sums over `frames` pictures.
+struct Note {
+    light: vec4<f32>,       // lumens on it
+    sky: vec4<f32>,         // lux, over `rays`
+    hits: vec4<f32>,
+    lamps: vec4<u32>,
+    at: vec3<i32>,
+    code: u32,
+    thing: u32,
+    last: u32,              // the picture that wanted it
+    area: f32,
+    frames: f32,
+    rays: f32,
+    quick_light: f32,       // the same for the last few pictures, as luminous flux
+    quick_area: f32,
+    noise: f32,
+}
+
+@group(0) @binding(0) var<uniform> live: Live;
+@group(0) @binding(1) var<storage, read_write> pixels: array<Pixel>;
+@group(0) @binding(2) var<storage, read_write> cells: array<Cell>;
+@group(0) @binding(3) var<storage, read_write> notes: array<Note>;
+// The number of cells that are wanted, then the cells.
+@group(0) @binding(4) var<storage, read_write> wanted: array<atomic<u32>>;
+@group(0) @binding(5) var<storage, read_write> plan: array<u32>;
+@group(0) @binding(6) var<storage, read_write> scores: array<atomic<u32>>;
+@group(0) @binding(7) var<storage, read_write> known: array<f32>;
+
+const SLOTS = 8u;
+// Where the grid of cells begins, in cells. Walls and floors are at round numbers, and shouldn't be on
+// the border between two.
+const GRID = vec3(0.3819660, 0.2763932, 0.4270510);
+// Smoother things than this mirror their surroundings, rougher ones only shine.
+const SHARP = 0.3;
+// Part of the lamps that are chosen because their light is known to arrive.
+const TOLD = 0.75;
+
+fn hash(p: vec4<u32>) -> vec4<u32> {
+    var v = p * 1664525u + 1013904223u;
+    v.x += v.y * v.w;
+    v.y += v.z * v.x;
+    v.z += v.x * v.y;
+    v.w += v.y * v.z;
+    v ^= v >> vec4(16u);
+    v.x += v.y * v.w;
+    v.y += v.z * v.x;
+    v.z += v.x * v.y;
+    v.w += v.y * v.z;
+    return v;
+}
+
+fn columns(thing: Thing) -> mat3x3<f32> {
+    return mat3x3(
+        vec3(thing.x.x, thing.y.x, thing.z.x),
+        vec3(thing.x.y, thing.y.y, thing.z.y),
+        vec3(thing.x.z, thing.y.z, thing.z.z),
+    );
+}
+
+fn size_of(code: u32) -> f32 {
+    return exp2(f32(code & 0xffu) - 64.0);
+}
+
+// The cell of a place in the world on the side of a surface with the normal `flat`.
+fn where_is(number: u32, at: vec3<f32>, flat: vec3<f32>, is_fine: bool, larger: i32) -> Where {
+    let thing = things[number];
+    let c = columns(thing);
+    let long = vec3(length(c[0]), length(c[1]), length(c[2]));
+    let p = at - vec3(thing.x.w, thing.y.w, thing.z.w);
+    let c12 = cross(c[1], c[2]);
+    let c20 = cross(c[2], c[0]);
+    let c01 = cross(c[0], c[1]);
+    // In metres along the three directions of the shape.
+    let own = vec3(dot(c12, p), dot(c20, p), dot(c01, p)) * long / dot(c[0], c12);
+    let facing = (flat * c) / long;
+    let a = abs(facing);
+    var side = 0u;
+    if a.y > a.x && a.y >= a.z { side = 1u; }
+    if a.z > a.x && a.z > a.y { side = 2u; }
+    if facing[side] < 0.0 { side += 3u; }
+    let size = max(distance(at, live.eye) * select(live.coarse, live.fine, is_fine),
+        select(0.01, 0.002, is_fine));
+    let level = u32(clamp(i32(ceil(log2(size))) + larger, -60, 60) + 64);
+    let code = level | side << 8u | select(0u, 1u << 12u, is_fine);
+    return Where(vec3<i32>(floor(own / size_of(level) + GRID)), code, number);
+}
+
+fn hash_of(w: Where) -> vec2<u32> {
+    let h = hash(vec4(bitcast<vec3<u32>>(w.at), w.code ^ w.thing * 0x10000u ^ w.thing >> 16u));
+    return vec2((h.x & live.buckets) * SLOTS, h.y | 1u);
+}
+
+// The number of a cell, or NONE.
+fn seek(w: Where) -> u32 {
+    let h = hash_of(w);
+    for (var i = 0u; i < SLOTS; i++) {
+        if atomicLoad(&cells[h.x + i].key) == h.y {
+            return h.x + i;
+        }
+    }
+    return NONE;
+}
+
+// The same for a cell that this picture wants. It gets made if there is none.
+fn touch(w: Where, wants: u32) -> u32 {
+    let h = hash_of(w);
+    for (var i = 0u; i < SLOTS; i++) {
+        let c = h.x + i;
+        var key = atomicLoad(&cells[c].key);
+        for (var again = 0u; key == 0u && again < 8u; again++) {
+            let tried = atomicCompareExchangeWeak(&cells[c].key, 0u, h.y);
+            key = tried.old_value;
+            if tried.exchanged {
+                var note: Note;
+                note.at = w.at;
+                note.code = w.code;
+                note.thing = w.thing;
+                note.last = live.frame;
+                note.lamps = vec4(NONE);
+                notes[c] = note;
+                key = h.y;
+            }
+        }
+        if key == h.y {
+            if atomicAdd(&cells[c].wants, wants) == 0u {
+                atomicStore(&wanted[1u + atomicAdd(&wanted[0], 1u)], c);
+            }
+            return c;
+        }
+    }
+    return NONE;
+}
+
+// Light on a cell in lux.
+fn light_on(c: u32) -> Light {
+    if c == NONE {
+        return Light(0.0);
+    }
+    let note = &notes[c];
+    let size = size_of((*note).code);
+    let area = max((*note).area, 0.02 * size * size * (*note).frames);
+    return select(Light(0.0), (*note).light / area, (*note).frames > 0.0)
+        + (*note).sky / max((*note).rays, 1.0);
+}
+
+// Whether there is enough surface in a cell to believe it.
+fn is_sound(c: u32) -> bool {
+    if c == NONE {
+        return false;
+    }
+    let size = size_of(notes[c].code);
+    return notes[c].area > 0.3 * size * size * notes[c].frames;
+}
+
+// What a surface sends to the eye of the light on its cell, apart from what it mirrors.
+fn dull(look: Look, rough: f32) -> Light {
+    var part = look.matte * (1.0 - look.kept);
+    if rough >= SHARP {
+        part += look.kept;
+    }
+    return part / PI;
+}
+
+// A step to the side by up to half a cell, so that no edges of cells show.
+fn beside(at: vec3<f32>, flat: vec3<f32>, code: u32, dice: vec2<f32>) -> vec3<f32> {
+    let f = frame(flat);
+    let step = (dice - 0.5) * size_of(code);
+    return at + f[0] * step.x + f[1] * step.y;
+}
+
+fn spread_for(rough: f32) -> f32 {
+    return 0.25 * rough * rough;
+}
+
+// One of the ways in which light goes on from an opaque surface.
+struct Lobe {
+    along: vec3<f32>,
+    light: Light,
+    chance: f32,        // of the direction, or 0 if there was no other
+    sharp: bool,        // whether it is the shine of a smooth thing
+}
+
+fn choose_lobe(look: Look, rough: f32, dice: vec4<f32>) -> Lobe {
+    var lobe: Lobe;
+    if dice.x < look.chances.x {
+        lobe.sharp = rough < SHARP;
+        if look.mirror {
+            lobe.along = reflect(-look.eye, look.normal);
+            if dot(lobe.along, look.flat) > 0.0 {
+                lobe.light = facet(look, look.facing) / look.chances.x;
+            }
+            return lobe;
+        }
+        lobe.along = reflect(-look.eye, visible_facet(look, dice.yz));
+        let parts = parts_of(look, lobe.along);
+        lobe.chance = look.chances.x * parts.shine_chance;
+        if lobe.chance > 0.0 {
+            lobe.light = parts.shine / lobe.chance;
+        }
+        return lobe;
+    }
+    let through = dice.x >= look.chances.x + look.chances.y;
+    lobe.along = around(select(look.normal, -look.normal, through), dice.yz);
+    let parts = parts_of(look, lobe.along);
+    lobe.chance = select(look.chances.y, look.chances.z, through) * parts.matte_chance;
+    if lobe.chance > 0.0 && (dot(lobe.along, look.flat) < 0.0) == through {
+        lobe.light = parts.matte / lobe.chance;
+    }
+    return lobe;
+}

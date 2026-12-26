@@ -127,28 +127,31 @@ fn matte(look: Look, along: vec3<f32>, cosine: f32) -> Light {
     return once + more / PI * lost;
 }
 
-// Light that comes from a direction and goes to the eye, times the cosine, and the chance that
-// `scatter` chooses this direction. Perfect mirrors don't count.
-struct Value {
-    light: Light,
-    chance: f32,
+// Light that comes from a direction and goes to the eye, times the cosine, by the base (or what comes
+// through) and by the shine, each with the chance of the direction. Perfect mirrors don't count.
+struct Parts {
+    matte: Light,
+    matte_chance: f32,
+    shine: Light,
+    shine_chance: f32,
 }
 
-fn value_of(look: Look, along: vec3<f32>) -> Value {
+fn parts_of(look: Look, along: vec3<f32>) -> Parts {
     let cosine = dot(look.normal, along);
-    let same_side = dot(look.flat, along) > 0.0;
-    if !same_side {
+    var parts: Parts;
+    if dot(look.flat, along) <= 0.0 {
         // The other side of a sheet.
         let c = max(-cosine, 0.0);
-        return Value(look.through * (1.0 - look.kept) * c / PI, look.chances.z * c / PI);
+        parts.matte = look.through * (1.0 - look.kept) * c / PI;
+        parts.matte_chance = c / PI;
+        return parts;
     }
     if cosine <= 0.0 {
-        return Value(Light(0.0), 0.0);
+        return parts;
     }
-    var value = Value(Light(0.0), look.chances.y * cosine / PI);
+    parts.matte_chance = cosine / PI;
     if look.chances.y > 0.0 {
-        let kept = kept_from(look, cosine);
-        value.light = matte(look, along, cosine) * (1.0 - look.kept) * (1.0 - kept)
+        parts.matte = matte(look, along, cosine) * (1.0 - look.kept) * (1.0 - kept_from(look, cosine))
             / (1.0 - look.kept_mean) * cosine;
     }
     if !look.mirror && look.chances.x > 0.0 {
@@ -156,10 +159,25 @@ fn value_of(look: Look, along: vec3<f32>) -> Value {
         let d = facets(dot(look.normal, half), look.alpha);
         // Both sides of the microfacets hide each other (Heitz 2014).
         let hidden = 0.5 / (cosine * smith(look.facing, look.alpha) + look.facing * smith(cosine, look.alpha));
-        value.light += facet(look, dot(half, along)) * look.boost * (d * hidden * cosine);
-        value.chance += look.chances.x * shine_chance(look, half);
+        parts.shine = facet(look, dot(half, along)) * look.boost * (d * hidden * cosine);
+        parts.shine_chance = shine_chance(look, half);
     }
-    return value;
+    return parts;
+}
+
+// All of it, with the chance that `scatter` chooses this direction.
+struct Value {
+    light: Light,
+    chance: f32,
+}
+
+fn value_of(look: Look, along: vec3<f32>) -> Value {
+    let parts = parts_of(look, along);
+    let base = select(look.chances.z, look.chances.y, dot(look.flat, along) > 0.0);
+    return Value(
+        parts.matte + parts.shine,
+        base * parts.matte_chance + look.chances.x * parts.shine_chance,
+    );
 }
 
 // What the shine keeps from the base for light from another direction.

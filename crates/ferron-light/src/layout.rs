@@ -8,27 +8,36 @@ use ferron_gpu::GpuContext;
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Kind {
     Uniform,
-    /// A buffer that the shader reads.
-    Read,
     /// A buffer that the shader reads and writes.
     Write,
+    /// A picture that the shader writes.
+    Picture(wgpu::TextureFormat),
 }
 
-/// A bind group layout for compute shaders. Bindings count from 0.
-pub(crate) fn layout(gpu: &GpuContext, label: &str, kinds: &[Kind]) -> wgpu::BindGroupLayout {
-    let entries: Vec<_> = (0..)
-        .zip(kinds)
+/// A bind group layout for compute shaders. Each binding has its number.
+pub(crate) fn layout(
+    gpu: &GpuContext,
+    label: &str,
+    kinds: &[(u32, Kind)],
+) -> wgpu::BindGroupLayout {
+    let buffer = |ty| wgpu::BindingType::Buffer {
+        ty,
+        has_dynamic_offset: false,
+        min_binding_size: None,
+    };
+    let entries: Vec<_> = kinds
+        .iter()
         .map(|(binding, kind)| wgpu::BindGroupLayoutEntry {
-            binding,
+            binding: *binding,
             visibility: wgpu::ShaderStages::COMPUTE,
-            ty: wgpu::BindingType::Buffer {
-                ty: match kind {
-                    Kind::Uniform => wgpu::BufferBindingType::Uniform,
-                    Kind::Read => wgpu::BufferBindingType::Storage { read_only: true },
-                    Kind::Write => wgpu::BufferBindingType::Storage { read_only: false },
+            ty: match kind {
+                Kind::Uniform => buffer(wgpu::BufferBindingType::Uniform),
+                Kind::Write => buffer(wgpu::BufferBindingType::Storage { read_only: false }),
+                Kind::Picture(format) => wgpu::BindingType::StorageTexture {
+                    access: wgpu::StorageTextureAccess::WriteOnly,
+                    format: *format,
+                    view_dimension: wgpu::TextureViewDimension::D2,
                 },
-                has_dynamic_offset: false,
-                min_binding_size: None,
             },
             count: None,
         })

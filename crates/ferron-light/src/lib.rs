@@ -8,6 +8,7 @@
 mod bands;
 mod eye;
 mod layout;
+mod live;
 mod matter;
 mod mesh;
 mod picture;
@@ -18,6 +19,8 @@ mod world;
 pub use bands::{Bands, daylight};
 pub use eye::Eye;
 pub use ferron_gpu::Way;
+pub use glam;
+pub use live::{Effort, Live};
 pub use matter::{Matter, Metal, Pictures};
 pub use mesh::Mesh;
 pub use picture::Picture;

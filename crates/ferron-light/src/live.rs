@@ -1,0 +1,686 @@
+//! Photons while a game runs.
+
+use bytemuck::{Pod, Zeroable};
+use ferron_gpu::{GpuContext, GpuError, GpuTimers, PrefixSum};
+use glam::Vec3;
+
+use crate::layout::{Kind, layout, module};
+use crate::stage::ShinerRow;
+use crate::{Eye, LightError, Stage};
+
+/// Bins of directions for each thing that shines, and of places for the Sun, as in
+/// `live_photons.wgsl`.
+const SHINER_BINS: u32 = 64;
+const SUN_BINS: u32 = 3 * 64 * 64;
+/// Most things that shine whose photons can go where they are useful. The rest only lights what one can
+/// see from it.
+const MOST_SHINERS: u32 = 1024;
+/// Cells that share one place in the table, and bytes in `Cell`, `Note` and `Pixel` in `live.wgsl`.
+const SLOTS: u32 = 8;
+const CELL: u32 = 64;
+const NOTE: u32 = 112;
+const PIXEL: u32 = 96;
+
+/// How much work to do for a picture.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Effort {
+    /// Photons that start in each picture.
+    pub photons: u32,
+    /// The size of the cells that catch them, as a part of their distance.
+    pub coarse: f32,
+    /// The same for light that glass and mirrors bring together, in pixels.
+    pub fine: f32,
+    /// Most pictures that cells remember while nothing changes.
+    pub remember: u32,
+    /// Most cells, rounded up to a power of two. Each takes 176 bytes.
+    pub cells: u32,
+    /// Part of the photons that go where others were useful, instead of everywhere.
+    pub learned: f32,
+}
+
+impl Default for Effort {
+    fn default() -> Self {
+        Self {
+            photons: 1 << 18,
+            coarse: 0.02,
+            fine: 2.5,
+            remember: 64,
+            cells: 1 << 19,
+            learned: 0.8,
+        }
+    }
+}
+
+/// `Live` in `live.wgsl`.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct Settings {
+    eye: Vec3,
+    frame: u32,
+    right: Vec3,
+    width: u32,
+    up: Vec3,
+    height: u32,
+    ahead: Vec3,
+    spread: f32,
+    old_eye: Vec3,
+    seed: u32,
+    old_right: Vec3,
+    paths: u32,
+    old_up: Vec3,
+    bins: u32,
+    old_ahead: Vec3,
+    shiners: u32,
+    sun_right: Vec3,
+    coarse: f32,
+    sun_up: Vec3,
+    fine: f32,
+    middle: Vec3,
+    radius: f32,
+    jitter: [f32; 2],
+    unit: f32,
+    buckets: u32,
+    lamps_share: f32,
+    sun_part: f32,
+    lamps_sum: f32,
+    learned: f32,
+    most: f32,
+    sky: u32,
+    caustics: u32,
+    cut: u32,
+}
+
+const _: () = assert!(size_of::<Settings>() == 224);
+
+/// The steps of a picture, in their order.
+const STEPS: [&str; 7] = [
+    "plan", "see", "gather", "photons", "settle", "shade", "sweep",
+];
+
+/// Lights what an eye sees with photons, a new picture at a time.
+///
+/// It follows light in both directions. Photons go out from the lamps and the Sun, and bring light to
+/// the surfaces that matter for the picture, over as many others as it takes. From each pixel, a ray
+/// finds out where its light comes from, and looks up how many photons fell there. The pictures have
+/// noise, because the light has: give them to a denoiser, such as `ferron-denoise`.
+///
+/// ```no_run
+/// # use ferron_light::{Effort, Eye, Live, Stage, Way, World, glam::Vec3};
+/// # fn game(gpu: &ferron_gpu::GpuContext, mut world: World) -> Result<(), ferron_light::LightError> {
+/// let mut stage = Stage::new(gpu, &mut world, Way::Tree)?;
+/// let mut live = Live::new(gpu, &stage, [960, 540], Effort::default())?;
+/// loop {
+///     // Move things in the world, then:
+///     let eye = Eye::towards(Vec3::new(0.0, 1.7, 3.0), Vec3::Y);
+///     let mut encoder = gpu.device.create_command_encoder(&Default::default());
+///     stage.update(gpu, &mut encoder, &mut world)?;
+///     live.encode(gpu, &mut encoder, &stage, eye, [0.5; 2], 1.0 / 500.0)?;
+///     // Clean `live.light()` with a denoiser and show it.
+///     gpu.queue.submit(Some(encoder.finish()));
+/// }
+/// # }
+/// ```
+pub struct Live {
+    size: [u32; 2],
+    effort: Effort,
+    seed: u32,
+    frame: u32,
+    before: Option<(Eye, [Vec3; 3])>,
+    /// Of the stage, for which the pipelines are.
+    version: u32,
+    source: String,
+    pipelines: Pipelines,
+    layouts: Layouts,
+    buffers: Buffers,
+    textures: Textures,
+    groups: Groups,
+    sum: PrefixSum,
+    timers: Option<GpuTimers>,
+}
+
+struct Layouts {
+    /// For most steps, for the first one, for the number of groups, and for the last one.
+    plain: wgpu::BindGroupLayout,
+    see: wgpu::BindGroupLayout,
+    count: wgpu::BindGroupLayout,
+    shade: wgpu::BindGroupLayout,
+}
+
+struct Pipelines {
+    learn: wgpu::ComputePipeline,
+    add_up: wgpu::ComputePipeline,
+    decide: wgpu::ComputePipeline,
+    see: wgpu::ComputePipeline,
+    gather: wgpu::ComputePipeline,
+    count: wgpu::ComputePipeline,
+    photons: wgpu::ComputePipeline,
+    settle: wgpu::ComputePipeline,
+    shade: wgpu::ComputePipeline,
+    sweep: wgpu::ComputePipeline,
+}
+
+struct Buffers {
+    settings: wgpu::Buffer,
+    pixels: wgpu::Buffer,
+    cells: wgpu::Buffer,
+    notes: wgpu::Buffer,
+    wanted: wgpu::Buffer,
+    plan: wgpu::Buffer,
+    scores: wgpu::Buffer,
+    known: wgpu::Buffer,
+    groups: wgpu::Buffer,
+}
+
+struct Textures {
+    light: wgpu::Texture,
+    diffuse: wgpu::Texture,
+    specular: wgpu::Texture,
+    normal: wgpu::Texture,
+    motion: wgpu::Texture,
+}
+
+struct Groups {
+    plain: wgpu::BindGroup,
+    see: wgpu::BindGroup,
+    count: wgpu::BindGroup,
+    shade: wgpu::BindGroup,
+}
+
+impl Layouts {
+    fn new(gpu: &GpuContext) -> Self {
+        use wgpu::TextureFormat::{Rgba16Float, Rgba32Float};
+        let shared: Vec<_> = std::iter::once((0, Kind::Uniform))
+            .chain((1..8).map(|i| (i, Kind::Write)))
+            .collect();
+        let with = |more: &[(u32, Kind)]| {
+            let mut kinds = shared.clone();
+            kinds.extend(more);
+            layout(gpu, "light-live", &kinds)
+        };
+        Self {
+            plain: with(&[]),
+            see: with(&[
+                (8, Kind::Picture(Rgba16Float)),
+                (9, Kind::Picture(Rgba16Float)),
+                (10, Kind::Picture(Rgba16Float)),
+                (11, Kind::Picture(Rgba32Float)),
+            ]),
+            count: with(&[(12, Kind::Write)]),
+            shade: with(&[(13, Kind::Picture(Rgba32Float))]),
+        }
+    }
+}
+
+impl Pipelines {
+    /// Drivers take long for shaders with many rays, but they can translate several side by side.
+    fn new(gpu: &GpuContext, stage: &Stage, source: &str, layouts: &Layouts) -> Self {
+        let make = |layout, name: &'static str, own: &str, entry: &'static str| {
+            let module = module(gpu, name, source.to_owned() + own);
+            stage.pipeline(gpu, layout, &module, entry)
+        };
+        let plan = include_str!("shaders/live_plan.wgsl");
+        let settle = include_str!("shaders/live_settle.wgsl");
+        std::thread::scope(|scope| {
+            let plain = &layouts.plain;
+            let see = scope.spawn(move || {
+                let own = include_str!("shaders/live_see.wgsl");
+                make(&layouts.see, "light-see", own, "see")
+            });
+            let gather = scope.spawn(move || {
+                let own = include_str!("shaders/live_gather.wgsl");
+                make(plain, "light-gather", own, "gather")
+            });
+            let photons = scope.spawn(move || {
+                let own = include_str!("shaders/live_photons.wgsl");
+                make(plain, "light-photons", own, "photons")
+            });
+            let settled = scope.spawn(move || make(plain, "light-settle", settle, "settle"));
+            let shade = scope.spawn(move || {
+                let own = include_str!("shaders/live_shade.wgsl");
+                make(&layouts.shade, "light-shade", own, "shade")
+            });
+            let learn = make(plain, "light-learn", plan, "learn");
+            let add_up = make(plain, "light-add-up", plan, "add_up");
+            let decide = make(plain, "light-decide", plan, "decide");
+            let sweep = make(plain, "light-sweep", settle, "sweep");
+            let count = make(&layouts.count, "light-count", settle, "count_wanted");
+            let done = |thread: std::thread::ScopedJoinHandle<'_, _>| {
+                thread.join().expect("it only makes a pipeline")
+            };
+            Self {
+                learn,
+                add_up,
+                decide,
+                see: done(see),
+                gather: done(gather),
+                count,
+                photons: done(photons),
+                settle: done(settled),
+                shade: done(shade),
+                sweep,
+            }
+        })
+    }
+}
+
+impl Buffers {
+    fn new(gpu: &GpuContext, size: [u32; 2], cells: u32) -> Self {
+        let storage = |label, bytes: u64, more| {
+            gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size: bytes,
+                usage: wgpu::BufferUsages::STORAGE
+                    | wgpu::BufferUsages::COPY_DST
+                    | wgpu::BufferUsages::COPY_SRC
+                    | more,
+                mapped_at_creation: false,
+            })
+        };
+        let none = wgpu::BufferUsages::empty();
+        let bins = u64::from(MOST_SHINERS * SHINER_BINS + SUN_BINS);
+        let pixels = u64::from(size[0]) * u64::from(size[1]);
+        Self {
+            settings: gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("light-live"),
+                size: size_of::<Settings>() as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }),
+            pixels: storage("light-pixels", pixels * u64::from(PIXEL), none),
+            cells: storage("light-cells", u64::from(cells) * u64::from(CELL), none),
+            notes: storage("light-notes", u64::from(cells) * u64::from(NOTE), none),
+            wanted: storage("light-wanted", (u64::from(cells) + 1) * 4, none),
+            plan: storage("light-plan", (bins + 1) * 4, none),
+            scores: storage("light-scores", bins * 4, none),
+            known: storage("light-known", (bins + 1 + bins.div_ceil(256)) * 4, none),
+            groups: storage("light-groups", 12, wgpu::BufferUsages::INDIRECT),
+        }
+    }
+
+    fn shared(&self) -> Vec<wgpu::BindGroupEntry<'_>> {
+        let all = [
+            &self.settings,
+            &self.pixels,
+            &self.cells,
+            &self.notes,
+            &self.wanted,
+            &self.plan,
+            &self.scores,
+            &self.known,
+        ];
+        (0..)
+            .zip(all)
+            .map(|(binding, buffer)| wgpu::BindGroupEntry {
+                binding,
+                resource: buffer.as_entire_binding(),
+            })
+            .collect()
+    }
+}
+
+impl Textures {
+    fn new(gpu: &GpuContext, [width, height]: [u32; 2]) -> Self {
+        use wgpu::TextureFormat::{Rgba16Float, Rgba32Float};
+        let make = |label, format| {
+            gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::STORAGE_BINDING
+                    | wgpu::TextureUsages::TEXTURE_BINDING
+                    | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+            })
+        };
+        Self {
+            light: make("light-light", Rgba32Float),
+            diffuse: make("light-diffuse", Rgba16Float),
+            specular: make("light-specular", Rgba16Float),
+            normal: make("light-normal", Rgba16Float),
+            motion: make("light-motion", Rgba32Float),
+        }
+    }
+}
+
+impl Groups {
+    fn new(gpu: &GpuContext, layouts: &Layouts, buffers: &Buffers, textures: &Textures) -> Self {
+        let view = |texture: &wgpu::Texture| texture.create_view(&Default::default());
+        let pictures = [
+            (8, view(&textures.diffuse)),
+            (9, view(&textures.specular)),
+            (10, view(&textures.normal)),
+            (11, view(&textures.motion)),
+        ];
+        let light = [(13, view(&textures.light))];
+        let make = |layout, more: Vec<wgpu::BindGroupEntry<'_>>| {
+            let mut entries = buffers.shared();
+            entries.extend(more);
+            gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("light-live"),
+                layout,
+                entries: &entries,
+            })
+        };
+        fn entries(views: &[(u32, wgpu::TextureView)]) -> Vec<wgpu::BindGroupEntry<'_>> {
+            views
+                .iter()
+                .map(|(binding, view)| wgpu::BindGroupEntry {
+                    binding: *binding,
+                    resource: wgpu::BindingResource::TextureView(view),
+                })
+                .collect()
+        }
+        Self {
+            plain: make(&layouts.plain, vec![]),
+            see: make(&layouts.see, entries(&pictures)),
+            count: make(
+                &layouts.count,
+                vec![wgpu::BindGroupEntry {
+                    binding: 12,
+                    resource: buffers.groups.as_entire_binding(),
+                }],
+            ),
+            shade: make(&layouts.shade, entries(&light)),
+        }
+    }
+}
+
+impl Live {
+    /// What a device needs for pictures of this size.
+    pub fn required_limits(size: [u32; 2], effort: &Effort) -> wgpu::Limits {
+        let pixels = u64::from(size[0]) * u64::from(size[1]) * u64::from(PIXEL);
+        let cells = u64::from(effort.cells.next_power_of_two()) * u64::from(NOTE);
+        let limits = Stage::required_limits();
+        let largest = pixels
+            .max(cells)
+            .max(limits.max_storage_buffer_binding_size);
+        wgpu::Limits {
+            max_storage_buffer_binding_size: largest,
+            max_buffer_size: limits.max_buffer_size.max(largest),
+            max_texture_dimension_2d: limits.max_texture_dimension_2d.max(size[0]).max(size[1]),
+            ..limits
+        }
+    }
+
+    /// Prepare for pictures with so many pixels.
+    ///
+    /// # Errors
+    ///
+    /// If the device has lower limits than [`Live::required_limits`].
+    pub fn new(
+        gpu: &GpuContext,
+        stage: &Stage,
+        size: [u32; 2],
+        effort: Effort,
+    ) -> Result<Self, LightError> {
+        let size = size.map(|side| side.max(1));
+        gpu.require_limits(&Self::required_limits(size, &effort))?;
+        let cells = effort.cells.next_power_of_two().max(1 << 10);
+        let layouts = Layouts::new(gpu);
+        let source = stage.source() + include_str!("shaders/live.wgsl");
+        let pipelines = Pipelines::new(gpu, stage, &source, &layouts);
+        let buffers = Buffers::new(gpu, size, cells);
+        let textures = Textures::new(gpu, size);
+        let groups = Groups::new(gpu, &layouts, &buffers, &textures);
+        Ok(Self {
+            size,
+            effort: Effort { cells, ..effort },
+            seed: 0,
+            frame: 0,
+            before: None,
+            version: stage.version(),
+            source,
+            pipelines,
+            layouts,
+            sum: PrefixSum::new(gpu, &buffers.plan, 1),
+            buffers,
+            textures,
+            groups,
+            timers: None,
+        })
+    }
+
+    /// Start of the random numbers.
+    pub fn set_seed(&mut self, seed: u32) {
+        self.seed = seed;
+    }
+
+    /// Change how much work to do. The number of cells stays.
+    pub fn set_effort(&mut self, effort: Effort) {
+        let cells = self.effort.cells;
+        self.effort = Effort { cells, ..effort };
+    }
+
+    /// Record the next picture. `jitter` says where in each pixel to look, from `[0, 0]` for the upper
+    /// left to `[1, 1]`: use another place in each picture, and tell the denoiser. `exposure` times the
+    /// luminance in cd/m² is about 1 for what should look white.
+    ///
+    /// # Errors
+    ///
+    /// If the stage was made anew and the device can't take it.
+    pub fn encode(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        stage: &Stage,
+        eye: Eye,
+        jitter: [f32; 2],
+        exposure: f32,
+    ) -> Result<(), LightError> {
+        if self.version != stage.version() {
+            let source = stage.source() + include_str!("shaders/live.wgsl");
+            if source != self.source {
+                self.pipelines = Pipelines::new(gpu, stage, &source, &self.layouts);
+                self.source = source;
+            }
+            self.version = stage.version();
+        }
+        let shiners = (stage.shiners().len() as u32).min(MOST_SHINERS);
+        let bins = shiners * SHINER_BINS + SUN_BINS;
+        let settings = self.settings(stage, eye, jitter, exposure, shiners, bins);
+        gpu.record_write(encoder, &self.buffers.settings, &[settings]);
+        encoder.clear_buffer(&self.buffers.wanted, 0, Some(4));
+        self.sum.rebind(gpu, &self.buffers.plan, bins + 1);
+
+        let [width, height] = self.size;
+        let (across, down) = (width.div_ceil(8), height.div_ceil(8));
+        let made = &self.pipelines;
+        let mut step = 0;
+        let mut pass = |encoder: &mut wgpu::CommandEncoder,
+                        group: &wgpu::BindGroup,
+                        work: &mut dyn FnMut(&mut wgpu::ComputePass<'_>)| {
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some(STEPS[step]),
+                timestamp_writes: self
+                    .timers
+                    .as_ref()
+                    .map(|timers| timers.compute_writes(step as u32)),
+            });
+            pass.set_bind_group(0, group, &[]);
+            stage.bind(&mut pass);
+            work(&mut pass);
+            step += 1;
+        };
+        pass(encoder, &self.groups.plain, &mut |pass| {
+            pass.set_pipeline(&made.learn);
+            pass.dispatch_workgroups(bins.div_ceil(256), 1, 1);
+            pass.set_pipeline(&made.add_up);
+            pass.dispatch_workgroups(1, 1, 1);
+            pass.set_pipeline(&made.decide);
+            pass.dispatch_workgroups((bins + 1).div_ceil(256), 1, 1);
+            self.sum.encode(pass);
+        });
+        pass(encoder, &self.groups.see, &mut |pass| {
+            pass.set_pipeline(&made.see);
+            pass.dispatch_workgroups(across, down, 1);
+        });
+        pass(encoder, &self.groups.plain, &mut |pass| {
+            pass.set_pipeline(&made.gather);
+            pass.dispatch_workgroups(across, down, 1);
+            pass.set_bind_group(0, &self.groups.count, &[]);
+            pass.set_pipeline(&made.count);
+            pass.dispatch_workgroups(1, 1, 1);
+        });
+        pass(encoder, &self.groups.plain, &mut |pass| {
+            pass.set_pipeline(&made.photons);
+            pass.dispatch_workgroups(self.effort.photons.div_ceil(64), 1, 1);
+        });
+        pass(encoder, &self.groups.plain, &mut |pass| {
+            pass.set_pipeline(&made.settle);
+            pass.dispatch_workgroups_indirect(&self.buffers.groups, 0);
+        });
+        pass(encoder, &self.groups.shade, &mut |pass| {
+            pass.set_pipeline(&made.shade);
+            pass.dispatch_workgroups(across, down, 1);
+        });
+        pass(encoder, &self.groups.plain, &mut |pass| {
+            pass.set_pipeline(&made.sweep);
+            pass.dispatch_workgroups((self.effort.cells / 16).div_ceil(64), 1, 1);
+        });
+        if let Some(timers) = &self.timers {
+            timers.resolve(encoder, 2 * STEPS.len() as u32);
+        }
+        self.frame += 1;
+        self.before = Some((eye, eye.axes(width as f32 / height as f32)));
+        Ok(())
+    }
+
+    fn settings(
+        &self,
+        stage: &Stage,
+        eye: Eye,
+        jitter: [f32; 2],
+        exposure: f32,
+        shiners: u32,
+        bins: u32,
+    ) -> Settings {
+        let [width, height] = self.size;
+        let axes = eye.axes(width as f32 / height as f32);
+        let (old, [old_right, old_up, old_ahead]) = self.before.unwrap_or((eye, axes));
+        let [right, up, ahead] = axes;
+        // The same as `guess` in `live_plan.wgsl`.
+        let lamps_sum: f32 = stage.shiners()[..shiners as usize]
+            .iter()
+            .map(|shiner: &ShinerRow| {
+                let away = shiner.middle.distance_squared(eye.at);
+                shiner.light.luminance() / (1.0 + away / 20.0)
+            })
+            .sum();
+        let sun = stage.sun();
+        let share = if lamps_sum > 0.0 && sun.is_some() {
+            0.5
+        } else {
+            1.0
+        };
+        let (sun_right, sun_up) = sun.unwrap_or(Vec3::Y).any_orthonormal_pair();
+        let (middle, radius) = stage.ball();
+        let spread = eye.spread(height);
+        Settings {
+            eye: eye.at,
+            frame: self.frame,
+            right,
+            width,
+            up,
+            height,
+            ahead,
+            spread,
+            old_eye: old.at,
+            seed: self.seed,
+            old_right,
+            paths: self.effort.photons,
+            old_up,
+            bins,
+            old_ahead,
+            shiners,
+            sun_right,
+            coarse: self.effort.coarse,
+            sun_up,
+            fine: self.effort.fine * spread,
+            middle,
+            radius,
+            jitter,
+            unit: 1e-6 / exposure.max(1e-12),
+            buckets: self.effort.cells / SLOTS - 1,
+            lamps_share: if lamps_sum > 0.0 { share } else { 0.0 },
+            sun_part: if sun.is_some() { share } else { 0.0 },
+            lamps_sum: lamps_sum.max(1e-30),
+            learned: self.effort.learned.clamp(0.0, 0.95),
+            most: self.effort.remember.max(1) as f32,
+            sky: u32::from(stage.sky_light() > 0.0),
+            caustics: u32::from(stage.bends()),
+            cut: u32::from(stage.relit()),
+        }
+    }
+
+    /// Pixels.
+    pub fn size(&self) -> [u32; 2] {
+        self.size
+    }
+
+    /// Pictures so far.
+    pub fn frames(&self) -> u32 {
+        self.frame
+    }
+
+    /// The light of each pixel in CIE X, Y and Z. Each part is 1 for white light with 1 cd/m².
+    pub fn light(&self) -> &wgpu::Texture {
+        &self.textures.light
+    }
+
+    /// The colour of matte surfaces, for a denoiser.
+    pub fn diffuse(&self) -> &wgpu::Texture {
+        &self.textures.diffuse
+    }
+
+    /// How much surfaces shine, for a denoiser.
+    pub fn specular(&self) -> &wgpu::Texture {
+        &self.textures.specular
+    }
+
+    /// The normals of surfaces and how rough they are, for a denoiser.
+    pub fn normal(&self) -> &wgpu::Texture {
+        &self.textures.normal
+    }
+
+    /// Where each place was in the picture before, for a denoiser.
+    pub fn motion(&self) -> &wgpu::Texture {
+        &self.textures.motion
+    }
+
+    /// Measure how long each step takes, if the device can.
+    pub fn measure(&mut self, gpu: &GpuContext) {
+        self.timers = GpuTimers::with_passes(gpu, STEPS.len() as u32);
+    }
+
+    /// The steps of the last picture and their milliseconds. The work has to be submitted.
+    ///
+    /// # Errors
+    ///
+    /// If the device is lost.
+    pub fn times(&self, gpu: &GpuContext) -> Result<Vec<(&'static str, f64)>, GpuError> {
+        match &self.timers {
+            Some(timers) => Ok(STEPS
+                .into_iter()
+                .zip(timers.read_pass_ms(gpu, STEPS.len())?)
+                .collect()),
+            None => Ok(vec![]),
+        }
+    }
+
+    /// Cells that the last picture wanted. The work has to be submitted.
+    ///
+    /// # Errors
+    ///
+    /// If the device is lost.
+    pub fn cells(&self, gpu: &GpuContext) -> Result<u32, GpuError> {
+        let count: Vec<u32> = ferron_gpu::read_buffer(gpu, &self.buffers.wanted, 1)?;
+        Ok(count[0])
+    }
+}

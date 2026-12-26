@@ -1,0 +1,240 @@
+// Photons from the lamps and the Sun. Each brings some lumens to every cell on its way that a pixel
+// wants. Bins of directions and places that were useful before send more of them, each with less light,
+// so that the sum stays right (as in Jensen 1995, but the other way round).
+
+fn high_product(a: u32, b: u32) -> u32 {
+    let al = a & 0xffffu;
+    let ah = a >> 16u;
+    let bl = b & 0xffffu;
+    let bh = b >> 16u;
+    let middle = ah * bl + (al * bl >> 16u);
+    let other = al * bh + (middle & 0xffffu);
+    return ah * bh + (middle >> 16u) + (other >> 16u);
+}
+
+struct Photon {
+    start: vec3<f32>,
+    along: vec3<f32>,
+    light: Light,           // lumens, before the chance of its bin
+    thing: u32,             // that it comes from, or NONE for the Sun
+}
+
+const SHINER_BINS = 64u;
+const SUN_SIDE = 64u;
+
+fn from_shiner(bin: u32, dice: ptr<function, vec4<u32>>) -> Photon {
+    var photon: Photon;
+    let row = shiners[bin / SHINER_BINS];
+    photon.thing = row.thing;
+    let sub = bin % SHINER_BINS;
+    let first = roll(dice);
+    let uv = (vec2(f32(sub % 8u), f32(sub / 8u)) + first.xy) / 8.0;
+    let is_thin = matters[things[row.thing].matter].thin == 1u;
+    let sides = select(1.0, 2.0, is_thin);
+    if row.one_way == 1u {
+        // Bins of the angle to the front, with the chance of its brightness.
+        let second = roll(dice);
+        let at = row.first + pick_own(row, first.z, first.w);
+        let lamp = lamps[at];
+        let across = on_triangle(second.xy);
+        let cosine = pow(max(1.0 - uv.x, 1e-7), 1.0 / (lamp.beam + 2.0));
+        let out = sqrt(max(1.0 - cosine * cosine, 0.0));
+        let turn = 2.0 * PI * uv.y;
+        let normal = lamp.normal * select(1.0, -1.0, is_thin && second.z < 0.5);
+        photon.along = frame(normal) * vec3(out * cos(turn), out * sin(turn), cosine);
+        photon.start = off(lamp.corner + across.x * lamp.side + across.y * lamp.other, normal);
+        photon.light = lamp_glow(lamp, across, 1.0) * (row.area * sides * 2.0 * PI / (lamp.beam + 2.0));
+        return photon;
+    }
+    // Bins of directions in the world. Of a few places, one that faces there is more likely.
+    photon.along = sky_direction(uv);
+    var sum = 0.0;
+    const TRIES = 4u;
+    for (var i = 0u; i < TRIES; i++) {
+        let next = roll(dice);
+        let more = roll(dice);
+        let at = row.first + pick_own(row, next.x, next.y);
+        let lamp = lamps[at];
+        var cosine = dot(lamp.normal, photon.along);
+        var normal = lamp.normal;
+        if is_thin && cosine < 0.0 {
+            normal = -normal;
+            cosine = -cosine;
+        }
+        let much = pow(max(cosine, 0.0), lamp.beam + 1.0);
+        sum += much;
+        if much > 0.0 && more.x * sum < much {
+            let across = on_triangle(next.zw);
+            photon.start = off(lamp.corner + across.x * lamp.side + across.y * lamp.other, normal);
+            photon.light = lamp_glow(lamp, across, 1.0);
+        }
+    }
+    photon.light *= sum / f32(TRIES) * 4.0 * PI * row.area;
+    return photon;
+}
+
+fn pick_own(row: Shiner, a: f32, b: f32) -> u32 {
+    let at = min(u32(a * f32(row.count)), row.count - 1u);
+    return select(lamps[row.first + at].own_alias_to, at, b < lamps[row.first + at].own_keep);
+}
+
+// The Sun shines on three grids of bins around the eye with squares of 1, 8 and 64 metres. Each square
+// keeps its place while the eye moves.
+fn from_the_sun(bin: u32, dice: ptr<function, vec4<u32>>) -> Photon {
+    var photon: Photon;
+    photon.thing = NONE;
+    let first = roll(dice);
+    let grid = bin / (SUN_SIDE * SUN_SIDE);
+    let size = exp2(3.0 * f32(grid));
+    let own = vec2<i32>(vec2(bin % SUN_SIDE, bin / SUN_SIDE % SUN_SIDE));
+    let side = i32(SUN_SIDE);
+    let eye = vec2(dot(live.eye, live.sun_right), dot(live.eye, live.sun_up));
+    let low = vec2<i32>(floor(eye / size)) - side / 2;
+    // The square with this number that is in reach.
+    let square_at = low + (((own - low) % side) + side) % side;
+    let at = (vec2<f32>(square_at) + first.xy) * size;
+    if grid > 0u {
+        // A finer grid has this place already.
+        let finer = floor(at / (size / 8.0)) - floor(eye / (size / 8.0)) + f32(side / 2);
+        if all(finer >= vec2(0.0)) && all(finer < vec2(f32(side))) {
+            return photon;
+        }
+    }
+    let middle = vec2(dot(live.middle, live.sun_right), dot(live.middle, live.sun_up));
+    if distance(at, middle) > live.radius {
+        return photon;
+    }
+    let beam = from_sun(first.zw);
+    let up = dot(live.middle, world.sun_towards) + live.radius;
+    photon.start = at.x * live.sun_right + at.y * live.sun_up + up * world.sun_towards;
+    photon.along = -beam.along;
+    photon.light = world.sun * (size * size);
+    return photon;
+}
+
+// Add lumens to a cell, rounded up or down by chance. Returns how much the photon was worth there.
+fn land(c: u32, light: Light, dice: ptr<function, vec4<u32>>) -> f32 {
+    let wants = atomicLoad(&cells[c].wants);
+    if wants == 0u {
+        return 0.0;
+    }
+    let steps = vec4<u32>(min(light / live.unit, vec4(1e9)) + roll(dice));
+    for (var i = 0u; i < 4u; i++) {
+        if steps[i] > 0u {
+            atomicAdd(&cells[c].light[i], steps[i]);
+        }
+    }
+    // Compared with what the cell gets in a picture.
+    let usual = bright(notes[c].light) / max(notes[c].frames, 1.0);
+    let much = select(1.0, min(bright(light) / usual, 4.0), usual > 0.0);
+    return min(f32(wants), 1000.0) * much * much;
+}
+
+@compute @workgroup_size(64)
+fn photons(@builtin(global_invocation_id) id: vec3<u32>) {
+    let total = plan[live.bins];
+    if id.x >= live.paths || total == 0u {
+        return;
+    }
+    var dice = vec4(id.x, 77u, live.frame, live.seed << 16u);
+    dice.w += 1u;
+    let drawn = high_product(hash(dice).x, total);
+    var low = 0u;
+    var high = live.bins;
+    while high - low > 1u {
+        let middle = (low + high) / 2u;
+        if plan[middle] <= drawn { low = middle; } else { high = middle; }
+    }
+    let chance = f32(plan[low + 1u] - plan[low]) / f32(total);
+    var photon: Photon;
+    if low < live.shiners * SHINER_BINS {
+        // The bins of a lamp share its light, and those of the Sun have their own.
+        photon = from_shiner(low, &dice);
+        photon.light /= f32(SHINER_BINS);
+    } else {
+        photon = from_the_sun(low - live.shiners * SHINER_BINS, &dice);
+    }
+    var left = photon.light / (chance * f32(live.paths));
+    var start = photon.start;
+    var along = photon.along;
+    let bright_first = max(max(left.x, left.y), max(left.z, left.w));
+    if bright_first <= 0.0 {
+        return;
+    }
+    var hue = NONE;
+    var bent = false;           // by a mirror or glass
+    var dull_before = false;    // by something else
+    var useful = 0.0;
+    var gone = 0.0;
+    for (var i = 0u; i < 64u; i++) {
+        let spot = find(start, along, 0.01 * gone, 0.01);
+        if spot.distance < 0.0 {
+            break;
+        }
+        gone += spot.distance;
+        if !spot.front && matters[spot.matter].thin == 0u && matters[spot.matter].clear > 0.0 {
+            left *= deep(spot.matter, spot.distance);
+        }
+        let what = roll(&dice);
+        if what.x < spot.clear * (1.0 - spot.metal) {
+            let way = scatter_clear(spot, -along, &hue, true, roll(&dice));
+            left *= way.light;
+            if !(matters[spot.matter].thin == 1u && spot.rough < MIRROR && dot(way.along, along) > 0.9999) {
+                bent = true;
+            }
+            along = way.along;
+        } else {
+            let c = seek(where_is(spot.thing, spot.at, spot.flat, false, 0));
+            if c != NONE {
+                let worth = land(c, left, &dice);
+                useful += worth;
+                if worth > 0.0 && !bent && !dull_before && photon.thing != NONE {
+                    remember(c, photon.thing, bright(left));
+                }
+            }
+            if bent && !dull_before && live.caustics != 0u {
+                let f = seek(where_is(spot.thing, spot.at, spot.flat, true, 0));
+                if f != NONE {
+                    useful += land(f, left, &dice);
+                }
+            }
+            let look = look_of(spot, -along);
+            let lobe = choose_lobe(look, spot.rough, roll(&dice));
+            // Normals from pictures and between corners treat light on its way from a lamp otherwise
+            // than light on its way to the eye (Veach 1997).
+            let turn = abs(dot(along, spot.normal) * dot(lobe.along, spot.flat))
+                / max(abs(dot(along, spot.flat) * dot(lobe.along, spot.normal)), 1e-4);
+            left *= lobe.light * min(turn, 8.0);
+            along = lobe.along;
+            if lobe.sharp { bent = true; } else { dull_before = true; }
+        }
+        let bright_now = max(max(left.x, left.y), max(left.z, left.w));
+        let go_on = min(bright_now / bright_first * 1.5, 1.0);
+        if go_on <= 0.0 || what.w >= go_on {
+            break;
+        }
+        left /= go_on;
+        start = off(spot.at, spot.flat * select(-1.0, 1.0, dot(along, spot.flat) > 0.0));
+    }
+    if useful > 0.0 {
+        atomicAdd(&scores[low], u32(min(useful, 1e5) * 64.0 + roll(&dice).x));
+    }
+}
+
+// Note for a cell that light of a lamp came straight there.
+fn remember(c: u32, thing: u32, much: f32) {
+    let steps = u32(min(much / live.unit, 1e8) + 1.0);
+    for (var i = 0u; i < 4u; i++) {
+        let slot = (thing + i) % 4u;
+        var old = atomicLoad(&cells[c].lamp[slot]);
+        // 0 for a free one, so numbers begin with 1.
+        for (var again = 0u; old == 0u && again < 4u; again++) {
+            let tried = atomicCompareExchangeWeak(&cells[c].lamp[slot], 0u, thing + 1u);
+            old = select(tried.old_value, thing + 1u, tried.exchanged);
+        }
+        if old == thing + 1u {
+            atomicAdd(&cells[c].hits[slot], steps);
+            return;
+        }
+    }
+}

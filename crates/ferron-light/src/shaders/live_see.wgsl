@@ -1,0 +1,149 @@
+// What each pixel sees, straight on or through mirrors and glass.
+
+@group(0) @binding(8) var diffuse_out: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(9) var specular_out: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(10) var normal_out: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(11) var motion_out: texture_storage_2d<rgba32float, write>;
+
+struct Seen {
+    spot: Spot,             // with a distance below 0 if there is nothing
+    light: Light,
+    left: Light,
+    along: vec3<f32>,
+    cone: f32,
+    far: f32,               // along the whole way
+    bent: bool,             // whether there was glass or a mirror
+}
+
+// Follow a ray from the eye to the first thing that keeps light. Without dice it takes the way with the
+// most light at each glass.
+fn look_along(towards: vec3<f32>, dice: ptr<function, vec4<u32>>, by_chance: bool) -> Seen {
+    var seen: Seen;
+    seen.left = Light(1.0);
+    var start = live.eye;
+    var along = towards;
+    var hue = NONE;
+    for (var i = 0u; i < 12u; i++) {
+        let spot = find(start, along, seen.cone, live.spread);
+        seen.along = along;
+        seen.spot = spot;
+        if spot.distance < 0.0 {
+            seen.light += seen.left * sky_light(along);
+            if world.sun_radius > 0.0 && dot(along, world.sun_towards) > cos(world.sun_radius) {
+                seen.light += seen.left * world.sun / sun_share();
+            }
+            return seen;
+        }
+        seen.far += spot.distance;
+        seen.cone += live.spread * spot.distance;
+        if !spot.front && matters[spot.matter].thin == 0u && matters[spot.matter].clear > 0.0 {
+            seen.left *= deep(spot.matter, spot.distance);
+        }
+        seen.light += seen.left * spot.glow;
+        let glass = spot.clear * (1.0 - spot.metal);
+        var chance = roll(dice);
+        if !by_chance {
+            chance = vec4(0.5);
+        }
+        if chance.x < glass {
+            seen.bent = true;
+            var rolled = roll(dice);
+            if !by_chance {
+                // No surface sends exactly half of the light back, so this is the brighter way.
+                rolled = vec4(0.5);
+                hue = 32u;
+            }
+            let way = scatter_clear(spot, -along, &hue, false, rolled);
+            seen.left *= way.light;
+            along = way.along;
+        } else {
+            let look = look_of(spot, -along);
+            // A mirror shows something else, unless there is a base under it.
+            if !(look.mirror && look.chances.x >= 1.0) {
+                return seen;
+            }
+            seen.bent = true;
+            along = reflect(along, spot.normal);
+            seen.left *= facet(look, look.facing) * select(0.0, 1.0, dot(along, spot.flat) > 0.0);
+        }
+        if all(seen.left <= vec4(0.0)) {
+            break;
+        }
+        start = off(spot.at, spot.flat * select(-1.0, 1.0, dot(along, spot.flat) > 0.0));
+    }
+    seen.spot.distance = -1.0;
+    return seen;
+}
+
+// The colour of a surface in daylight.
+fn as_seen(part: Light) -> vec3<f32> {
+    return clamp(to_colour(part * DAYLIGHT), vec3(0.0), vec3(1.0));
+}
+
+// Where a direction or a place is in the picture of a camera, in pixels, and how deep.
+fn on_picture(p: vec3<f32>, right: vec3<f32>, up: vec3<f32>, ahead: vec3<f32>) -> vec3<f32> {
+    let depth = dot(p, ahead);
+    let at = vec2(dot(p, right) / dot(right, right), -dot(p, up) / dot(up, up)) / max(depth, 1e-6);
+    return vec3((at * 0.5 + 0.5) * vec2(f32(live.width), f32(live.height)), depth);
+}
+
+@compute @workgroup_size(8, 8)
+fn see(@builtin(global_invocation_id) id: vec3<u32>) {
+    if id.x >= live.width || id.y >= live.height {
+        return;
+    }
+    var dice = vec4(id.xy, live.frame, live.seed << 16u);
+    let at = (vec2<f32>(id.xy) + live.jitter) / vec2(f32(live.width), f32(live.height)) * 2.0 - 1.0;
+    let along = normalize(live.ahead + at.x * live.right - at.y * live.up);
+    let seen = look_along(along, &dice, true);
+    var pixel: Pixel;
+    pixel.thing = NONE;
+    pixel.light = seen.light;
+    pixel.cell = NONE;
+    pixel.plain = NONE;
+    pixel.fine = NONE;
+    if seen.spot.distance >= 0.0 {
+        pixel.thing = seen.spot.thing;
+        pixel.part = seen.spot.part;
+        pixel.across = seen.spot.across;
+        pixel.along = seen.along;
+        pixel.cone = seen.cone;
+        pixel.left = seen.left;
+    }
+    pixels[id.y * live.width + id.x] = pixel;
+
+    // The denoiser wants to know what is there. That can't be another way in each picture.
+    var steady = seen;
+    if seen.bent {
+        steady = look_along(along, &dice, false);
+    }
+    var diffuse = vec3(0.0);
+    var specular = vec3(0.0);
+    var normal = vec4(-along, 1.0);
+    // Where it seems to be.
+    var place = along * steady.far;
+    var before = place + live.eye - live.old_eye;
+    if steady.spot.distance >= 0.0 {
+        let spot = steady.spot;
+        let look = look_of(spot, -steady.along);
+        diffuse = as_seen(steady.left * (look.matte + look.through) * (1.0 - look.kept));
+        specular = as_seen(steady.left * look.kept);
+        normal = vec4(spot.normal, spot.rough);
+        let old = placed_before(things[spot.thing], in_shape(spot));
+        before += old - spot.at;
+    } else {
+        place = along;
+        before = along;
+    }
+    let now_at = on_picture(place, live.right, live.up, live.ahead);
+    let old_at = on_picture(before, live.old_right, live.old_up, live.old_ahead);
+    textureStore(diffuse_out, id.xy, vec4(diffuse, 1.0));
+    textureStore(specular_out, id.xy, vec4(specular, 1.0));
+    textureStore(normal_out, id.xy, normal);
+    let far = select(0.0, 1.0, steady.spot.distance >= 0.0);
+    textureStore(motion_out, id.xy, vec4(
+        old_at.xy - now_at.xy,
+        mix(1e5, now_at.z, far),
+        (old_at.z - now_at.z) * far,
+    ));
+}

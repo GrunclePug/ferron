@@ -12,7 +12,7 @@ struct World {
     lamps: u32,         // triangles that shine
     sky_side: u32,      // pixels on each side of the sky
     sheets: u32,        // whether there are sheets that light can go through on its way to a lamp
-    pad: u32,
+    shiners: u32,       // things that shine
 }
 
 struct Thing {
@@ -27,6 +27,10 @@ struct Thing {
     first_face: u32,
     matter: u32,
     first_lamp: u32,    // or NONE
+    shiner: u32,        // or NONE
+    closed: u32,        // whether the shape has an inside, which nobody sees
+    pad_a: u32,
+    pad_b: u32,
 }
 
 struct Corner {

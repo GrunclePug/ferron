@@ -4,6 +4,7 @@ use bytemuck::{Pod, Zeroable};
 use ferron_gpu::{GpuContext, read_buffer};
 use glam::Vec3;
 
+use crate::layout::Kind;
 use crate::{Bands, Eye, LightError, Stage};
 
 /// `Settings` in `reference.wgsl`.
@@ -63,7 +64,7 @@ impl Reference {
         let layout = crate::layout::layout(
             gpu,
             "light-reference",
-            &[crate::layout::Kind::Uniform, crate::layout::Kind::Write],
+            &[(0, Kind::Uniform), (1, Kind::Write)],
         );
         let source = stage.source() + include_str!("shaders/reference.wgsl");
         let module = crate::layout::module(gpu, "light-reference", source);

@@ -29,13 +29,22 @@ impl GpuContext {
         let limits = Rays::hardware_limits(wgpu::Limits {
             max_buffer_size: 1 << 30,
             max_storage_buffer_binding_size: 1 << 30,
+            max_storage_buffers_per_shader_stage: 20,
+            max_storage_textures_per_shader_stage: 8,
             ..Default::default()
         });
         // lavapipe takes only 128 MiB for one binding.
-        let smaller = Rays::hardware_limits(wgpu::Limits::default());
-        let made = block_on(WebGpu::new(Rays::FEATURES, limits))
-            .or_else(|_| block_on(WebGpu::new(Rays::FEATURES, smaller)))
-            .map_err(|error| GpuError::Unsupported(error.to_string()))?;
+        let smaller = Rays::hardware_limits(wgpu::Limits {
+            max_storage_buffers_per_shader_stage: 20,
+            max_storage_textures_per_shader_stage: 8,
+            ..Default::default()
+        });
+        let made = block_on(WebGpu::new(
+            Rays::FEATURES | wgpu::Features::TIMESTAMP_QUERY,
+            limits,
+        ))
+        .or_else(|_| block_on(WebGpu::new(Rays::FEATURES, smaller)))
+        .map_err(|error| GpuError::Unsupported(error.to_string()))?;
         let (device, queue) = (made.device().clone(), made.queue().clone());
         // `khal` keeps its instance and adapter to itself. This finds the same card once more, to know
         // its name and formats.

@@ -21,3 +21,8 @@ wgpu.workspace = true
 
 [dev-dependencies]
 ferron-photons.workspace = true
+env_logger.workspace = true
+ferron-gpu = { workspace = true, features = ["ray-device"] }
+
+[[example]]
+name = "compare"
