@@ -259,7 +259,7 @@ time: 0.08794600144028664
 strokes: 0
 camera: Flat { centre: Vec2(16.0, 9.0), height: 16.8 }
 paused: false
-egui: shapes=116 textures_set=25
+egui: shapes=137 textures_set=25
 frames: 52
 size: 640x400
 mode: What Floats [float-2d]

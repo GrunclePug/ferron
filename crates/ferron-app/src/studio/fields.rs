@@ -2,18 +2,26 @@
 //!
 //! [`Fields`] does what they all need, and there is a [`Stage`] for each kind.
 
+mod bends;
 mod canals;
+mod changing;
+mod fluid;
 mod grid;
 mod guides;
 mod heat;
+mod lasers;
 mod light;
 mod measure;
 mod radio;
 mod scenes;
 mod seas;
+mod slanted;
 mod slit;
 mod sound;
+mod strong;
+mod tweezers;
 mod water;
+mod whole;
 
 use std::fmt::Write as _;
 
@@ -165,6 +173,11 @@ struct Plot {
 /// Before each picture it is asked to `listen` to what came back from the GPU, to follow what the
 /// user chose and did, to take some steps, and after the picture to `watch` what to copy back.
 trait Stage {
+    /// What passes, if it isn't time.
+    fn clock(&self) -> &'static str {
+        "Time"
+    }
+
     /// How long a step is.
     fn step_time(&self) -> f64;
 
@@ -260,7 +273,7 @@ impl Fields {
             pick: 0,
             speed: setup.speed.unwrap_or(1.0),
             bright: 1.0,
-            mean: false,
+            mean: preset.mean_first,
             sheet: preset.sheet.unwrap_or(0.0),
             tool: 0,
         }
@@ -374,7 +387,7 @@ impl Fields {
             return;
         };
         let preset = self.preset();
-        let mut facts = vec![Fact::new("Time", preset.time.show(stage.time()))];
+        let mut facts = vec![Fact::new(stage.clock(), preset.time.show(stage.time()))];
         facts.extend(stage.facts(&self.now));
         let grey = Color32::from_rgb(146, 158, 178);
         card_frame().show(ui, |ui| {

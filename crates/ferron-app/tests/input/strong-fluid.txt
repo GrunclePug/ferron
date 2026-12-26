@@ -1,0 +1,27 @@
+# Hold light back between the vortices, and then somewhere else.
+5 cursor 150 200
+6 press right
+7 cursor 160 210
+12 cursor 220 260
+14 release right
+15 dump
+
+# Show the phase instead of the brightness.
+16 cursor 480 300
+17 scroll -30
+31 cursor 350 297
+32 press left
+33 release left
+35 dump
+
+# Dragging moves the camera, and the wheel zooms.
+36 cursor 100 300
+37 press left
+38 cursor 140 330
+39 release left
+40 scroll 3
+41 dump
+
+# Everything starts over.
+42 key KeyC
+44 dump

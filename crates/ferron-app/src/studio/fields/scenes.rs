@@ -5,12 +5,12 @@ use ferron_core::glam::{Vec2, Vec3};
 use ferron_gpu::GpuContext;
 use ferron_view::camera::Camera;
 
-use super::{Choices, Stage, Tool, canals, guides, heat, light, radio, seas, sound};
+use super::{Choices, Stage, Tool, canals, guides, heat, light, radio, seas, sound, strong};
 use crate::studio::simulation::Scene;
 use crate::studio::view::View;
 
 /// A scene in the Fields tab.
-const fn scene(
+pub const fn scene(
     slug: &'static str,
     label: &'static str,
     title: &'static str,
@@ -41,7 +41,7 @@ pub struct Knob {
 }
 
 impl Knob {
-    const fn new(name: &'static str, range: [f32; 2], start: f32) -> Self {
+    pub const fn new(name: &'static str, range: [f32; 2], start: f32) -> Self {
         Self {
             name,
             range,
@@ -52,18 +52,18 @@ impl Knob {
         }
     }
 
-    const fn live(self) -> Self {
+    pub const fn live(self) -> Self {
         Self { live: true, ..self }
     }
 
-    const fn whole(self) -> Self {
+    pub const fn whole(self) -> Self {
         Self {
             whole: true,
             ..self
         }
     }
 
-    const fn log(self) -> Self {
+    pub const fn log(self) -> Self {
         Self { log: true, ..self }
     }
 }
@@ -84,6 +84,7 @@ impl Unit {
 }
 
 /// What is special about a scene.
+#[derive(Clone, Copy)]
 pub struct Preset {
     pub build: fn(&GpuContext, &Choices) -> Result<Box<dyn Stage>>,
     pub camera: Camera,
@@ -107,6 +108,8 @@ pub struct Preset {
     pub bright: &'static str,
     /// What the mean strength is called, if it can be shown.
     pub mean: Option<&'static str>,
+    /// Whether that shows from the start.
+    pub mean_first: bool,
     /// Where the sheet through a volume is at first, from 0 to 1.
     pub sheet: Option<f32>,
     /// Whether the seed counts.
@@ -141,14 +144,14 @@ impl Preset {
 }
 
 /// A camera that shows a box of this size, without the `rim` where open edges take in waves.
-const fn flat([wide, high]: [f32; 2], rim: f32) -> Camera {
+pub const fn flat([wide, high]: [f32; 2], rim: f32) -> Camera {
     Camera::Flat {
         centre: Vec2::new(0.5 * wide, 0.5 * high),
         height: high - 2.0 * rim,
     }
 }
 
-const fn orbit(target: [f32; 3], distance: f32, azimuth: f32, elevation: f32) -> Camera {
+pub const fn orbit(target: [f32; 3], distance: f32, azimuth: f32, elevation: f32) -> Camera {
     Camera::Orbit {
         target: Vec3::from_array(target),
         distance,
@@ -158,14 +161,14 @@ const fn orbit(target: [f32; 3], distance: f32, azimuth: f32, elevation: f32) ->
     }
 }
 
-const WAVES: &[(Tool, &str)] = &[
+pub const WAVES: &[(Tool, &str)] = &[
     (Tool::Push, "Make waves"),
     (Tool::Draw, "Draw metal"),
     (Tool::Erase, "Erase"),
 ];
 
 /// Light goes a micrometre in 3.34 femtoseconds.
-const FEMTOSECONDS: Unit = Unit {
+pub const FEMTOSECONDS: Unit = Unit {
     name: "fs",
     size: 3.3356,
     decimals: 0,
@@ -218,7 +221,7 @@ const HEAT: Preset = Preset {
 };
 
 /// What most scenes with light in the plane share.
-const LIGHT: Preset = Preset {
+pub const LIGHT: Preset = Preset {
     build: light::slits,
     camera: flat(light::ROOM, 0.6),
     picks: &[],
@@ -231,6 +234,7 @@ const LIGHT: Preset = Preset {
     tools: WAVES,
     bright: "Brightness",
     mean: Some("Show mean brightness"),
+    mean_first: false,
     sheet: None,
     random: false,
     doubles: false,
@@ -267,7 +271,29 @@ const SHAPE_GLASS: &[(Tool, &str)] = &[
     (Tool::Erase, "Erase"),
 ];
 
-pub static SCENES: [Scene; 20] = [
+/// Two lists after each other.
+const fn joined<T: Copy, const A: usize, const B: usize, const N: usize>(
+    first: [T; A],
+    second: [T; B],
+) -> [T; N] {
+    assert!(A + B == N);
+    let mut all = [first[0]; N];
+    let mut i = 0;
+    while i < N {
+        all[i] = if i < A { first[i] } else { second[i - A] };
+        i += 1;
+    }
+    all
+}
+
+/// How many scenes there are.
+const COUNT: usize = 20 + strong::SCENES.len();
+
+pub static SCENES: [Scene; COUNT] = joined(USUAL, strong::SCENES);
+
+pub static PRESETS: [Preset; COUNT] = joined(USUAL_PRESETS, strong::PRESETS);
+
+const USUAL: [Scene; 20] = [
     scene("slits-2d", "Slits", "Light through Slits", "MAXWELL 2D"),
     scene("lens-2d", "Lens", "A Glass Lens", "MAXWELL 2D"),
     scene(
@@ -325,7 +351,7 @@ pub static SCENES: [Scene; 20] = [
     scene("boat-3d", "Boat", "A Boat and Its Wake", "DEEP WATER 3D"),
 ];
 
-pub static PRESETS: [Preset; 20] = [
+const USUAL_PRESETS: [Preset; 20] = [
     Preset {
         picks: &["Two slits", "One", "Five"],
         knobs: &[

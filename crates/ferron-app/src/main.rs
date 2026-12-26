@@ -907,6 +907,52 @@ enum FieldScene {
     Pond3d,
     #[value(name = "boat-3d")]
     Boat3d,
+    #[value(name = "doubler-2d")]
+    Doubler2d,
+    #[value(name = "mixing-2d")]
+    Mixing2d,
+    #[value(name = "soliton-2d")]
+    Soliton2d,
+    #[value(name = "laser-2d")]
+    Laser2d,
+    #[value(name = "microdisc-2d")]
+    Microdisc2d,
+    #[value(name = "powder-2d")]
+    Powder2d,
+    #[value(name = "gap-2d")]
+    Gap2d,
+    #[value(name = "pulses-2d")]
+    Pulses2d,
+    #[value(name = "timemirror-2d")]
+    Timemirror2d,
+    #[value(name = "timeslits-2d")]
+    Timeslits2d,
+    #[value(name = "timecrystal-2d")]
+    Timecrystal2d,
+    #[value(name = "grating-2d")]
+    Grating2d,
+    #[value(name = "stir-2d")]
+    Stir2d,
+    #[value(name = "leapfrog-2d")]
+    Leapfrog2d,
+    #[value(name = "snake-2d")]
+    Snake2d,
+    #[value(name = "horizon-2d")]
+    Horizon2d,
+    #[value(name = "tank-3d")]
+    Tank3d,
+    #[value(name = "filament-3d")]
+    Filament3d,
+    #[value(name = "braid-3d")]
+    Braid3d,
+    #[value(name = "cloak-2d")]
+    Cloak2d,
+    #[value(name = "backwards-2d")]
+    Backwards2d,
+    #[value(name = "split-3d")]
+    Split3d,
+    #[value(name = "tweezers-2d")]
+    Tweezers2d,
 }
 
 impl FieldScene {
@@ -932,6 +978,29 @@ impl FieldScene {
             Self::Tsunami3d => "tsunami-3d",
             Self::Pond3d => "pond-3d",
             Self::Boat3d => "boat-3d",
+            Self::Doubler2d => "doubler-2d",
+            Self::Mixing2d => "mixing-2d",
+            Self::Soliton2d => "soliton-2d",
+            Self::Laser2d => "laser-2d",
+            Self::Microdisc2d => "microdisc-2d",
+            Self::Powder2d => "powder-2d",
+            Self::Gap2d => "gap-2d",
+            Self::Pulses2d => "pulses-2d",
+            Self::Timemirror2d => "timemirror-2d",
+            Self::Timeslits2d => "timeslits-2d",
+            Self::Timecrystal2d => "timecrystal-2d",
+            Self::Grating2d => "grating-2d",
+            Self::Stir2d => "stir-2d",
+            Self::Leapfrog2d => "leapfrog-2d",
+            Self::Snake2d => "snake-2d",
+            Self::Horizon2d => "horizon-2d",
+            Self::Tank3d => "tank-3d",
+            Self::Filament3d => "filament-3d",
+            Self::Braid3d => "braid-3d",
+            Self::Cloak2d => "cloak-2d",
+            Self::Backwards2d => "backwards-2d",
+            Self::Split3d => "split-3d",
+            Self::Tweezers2d => "tweezers-2d",
         }
     }
 }
