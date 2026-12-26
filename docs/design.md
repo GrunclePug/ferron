@@ -930,10 +930,10 @@ The reader is our own, with `serde_json` for the text. A file is untrusted: ever
 | In the file | Here |
 | --- | --- |
 | Points of light and cones | a ball or a disc with a radius of 3 cm (`Reading::lamp`), or 1/500 of the size of a small model, and as many candela in its middle and lumens in total. Sharp cones become soft beams, and light has no range where it ends |
-| Light of a surface, which has no unit for a value of 1 | 300 cd/m² (`Reading::glow`), like a bright screen |
+| Light of a surface. By the standard, a value of 1 is 1 cd/m², but hardly any file means that | 300 cd/m² (`Reading::glow`), like a bright screen |
 | A picture that is half clear | solid or not there, cut at one half. If the whole surface is about as clear, it becomes a thin sheet that takes a part of the light |
 | Clear in some places by a picture | each triangle is clear or not |
-| Varnish over matte paint | the shine of the varnish instead of that of the paint. Over metal, it is left out |
+| Varnish over matte paint | the shine of the varnish instead of that of the paint. Over metal and over clear matter, it is left out |
 | Colours of corners | their mean for the whole shape |
 | How thick clear matter is | the real shape. The number in the file is for programs that can't follow light through it |
 | Dark corners painted in advance (occlusion) | nothing, as the standard asks of programs that follow light |
@@ -941,10 +941,9 @@ The reader is our own, with `serde_json` for the text. A file is untrusted: ever
 
 **What is left out**, with a note: velvet, thin films and brushed metal (`KHR_materials_sheen`, `_iridescence`, `_anisotropy`), variants, and points and lines. Files packed with Draco or meshopt, or with KTX2 or WebP pictures, give an error if they can't do without. Many worlds on the web are packed like that, so this is the next thing to add: about 1,200 lines for meshopt, the UASTC pictures in KTX2, and Zstandard, or fewer with a crate for the last one.
 
-`examples/look` writes pictures of a file, the exact way and live. We compared them with those of Khronos' own viewer for the test models that `make light-assets` downloads. They look the same but for what the tables above say, and three things that only following light shows: rooms get dark in their corners, coloured walls tint what is next to them, and glass takes away light on each side that a ray goes through. A program that draws triangles leaves these out.
+`examples/look` writes pictures of a file, the exact way and live. We compared them with those of Khronos' own viewer for the test models that `make light-assets` downloads. For the 29 models that we put side by side, shapes, pictures, motions and materials agree but for what is in the table and the list above. Where the light differs, it is because it is followed here: things shade and tint each other, and glass bends and takes light on each side.
 
 One thing looks worse. Bumps painted on a smooth metal have a dark rim, because a mirrored ray there would have to go into the surface, and its light is lost. Turning the bump's surface together with a second one that faces the other way keeps all light [430]. This belongs into the shader for all surfaces.
-
 
 ### Coupling (`ferron-coupling`)
 

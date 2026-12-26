@@ -1117,6 +1117,22 @@ A frame here stands for a sixtieth of a second, however long it takes. In a wind
 | 5° | 8,510 lux, 2,663 K | 8,950 lux, 2,743 K |
 | 1° | 124 lux, 851 K | 283 lux, 1,146 K |
 
+## Worlds from files
+
+`examples/look` says how long reading a file took: `cargo run --release -p ferron-light --example look -- file <file> <folder> passes=0`. The files are those of `make light-assets`. The times are the fastest of at least seven tries on a desktop with 32 threads that did other work at the same time. Nearly all of the time goes into the pictures, which up to 8 threads decode.
+
+| File | Size | Things | `Model::open` | `Model::put` |
+| --- | ---: | ---: | ---: | ---: |
+| Power plant | 43.7 MB | 285 | 194 ms | 42 ms |
+| A Beautiful Game | 43.0 MB | 49 | 547 ms | 73 ms |
+| Flight Helmet | 48.4 MB | 6 | 177 ms | 44 ms |
+| Commercial Refrigerator | 10.1 MB | 8 | 244 ms | 18 ms |
+| Pirate fort | 8.2 MB | 9 | 61 ms | 7 ms |
+| Space Ship Hallway | 2.9 MB | 8 | 42 ms | 1 ms |
+| Fox | 0.2 MB | 1 | 8 ms | 1 ms |
+
+Working out where the corners of a thing with a skin or morph targets are takes 0.05 ms for the 1,728 corners of the fox, and 0.01 ms for the 1,528 corners of the morph test. `World::bend` and the next `Stage::update` come on top of that.
+
 ## Space in 3D
 
 Pictures of the solar system by `ferron-space` at 1920x1080. A sample is one ray for each pixel. A picture at rest gathers many, and looks finished after about 16. The longest piece is the longest time that one submission kept the card busy.
