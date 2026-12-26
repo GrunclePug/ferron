@@ -5,7 +5,7 @@
 //! units of 0.0242 femtoseconds.
 
 #[cfg(feature = "gpu")]
-mod gpu;
+pub(crate) mod gpu;
 mod magnet;
 mod nucleus;
 mod plain;

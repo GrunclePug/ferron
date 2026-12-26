@@ -100,17 +100,17 @@ impl Pass {
 
 /// The lines along an axis.
 #[derive(Clone, Copy, Debug)]
-struct Along {
-    axis: usize,
-    lines: Lines,
+pub(crate) struct Along {
+    pub axis: usize,
+    pub lines: Lines,
     /// How far the next cell, the next line and the next row of lines are.
     apart: [u32; 3],
     /// Work groups for all of them.
-    groups: [u32; 2],
+    pub groups: [u32; 2],
 }
 
 impl Along {
-    fn new(size: [u32; 3], axis: usize) -> Self {
+    pub fn new(size: [u32; 3], axis: usize) -> Self {
         let step = [1, size[0], size[0] * size[1]];
         // Lines next to each other are read together, because their cells are.
         let [beside, beyond] = [[1, 2], [0, 2], [0, 1]][axis];
@@ -121,6 +121,17 @@ impl Along {
             apart: [step[axis], step[beside], step[beyond]],
             groups: [size[beside] / lines.lines, size[beyond]],
         }
+    }
+
+    /// What the shaders have to know about the grid and these lines.
+    pub fn wgsl(&self, [x, y, z]: [u32; 3]) -> String {
+        let [apart, beside, beyond] = self.apart;
+        format!(
+            "const SIZE: vec3<u32> = vec3({x}u, {y}u, {z}u);\nconst AXIS: u32 = {}u;\n\
+             const APART: u32 = {apart}u;\nconst BESIDE: u32 = {beside}u;\n\
+             const BEYOND: u32 = {beyond}u;\n",
+            self.axis
+        )
     }
 }
 
@@ -581,8 +592,6 @@ fn sums_of(along: &Along) -> u32 {
 }
 
 fn source(settings: &WaveSettings, along: &Along, sums: u32, [kick, driven]: [bool; 2]) -> String {
-    let [x, y, z] = settings.size;
-    let [apart, beside, beyond] = along.apart;
     let cells = settings.cells();
     let slopes = if has_slope(settings) { cells } else { 0 };
     let losses = if has_loss(settings) {
@@ -592,13 +601,10 @@ fn source(settings: &WaveSettings, along: &Along, sums: u32, [kick, driven]: [bo
     };
     let magnet = !settings.magnet.is_off();
     format!(
-        "const SIZE: vec3<u32> = vec3({x}u, {y}u, {z}u);\nconst AXIS: u32 = {}u;\n\
-         const APART: u32 = {apart}u;\nconst BESIDE: u32 = {beside}u;\n\
-         const BEYOND: u32 = {beyond}u;\nconst SLOPES: u32 = {slopes}u;\n\
-         const LOSSES: u32 = {losses}u;\nconst SUMS: u32 = {sums}u;\n\
-         const KICK: bool = {kick};\n\
+        "{}const SLOPES: u32 = {slopes}u;\nconst LOSSES: u32 = {losses}u;\n\
+         const SUMS: u32 = {sums}u;\nconst KICK: bool = {kick};\n\
          const MAGNET: bool = {magnet};\nconst DRIVEN: bool = {driven};\n{}{}",
-        along.axis,
+        along.wgsl(settings.size),
         along.lines.wgsl(0),
         include_str!("../shaders/wave.wgsl")
     )

@@ -2,6 +2,8 @@
 //!
 //! * [`Table`] is an optical table with single photons, lasers, pairs of photons, and detectors that
 //!   click with exactly the right chances. [`Fock`] writes the same states out in full.
+//! * [`Plate`] is a plate with openings and the light behind it, [`Screen`] is where its photons
+//!   arrive one after the other, and `Photon` has the whole wave on the GPU.
 //! * [`PlainWave`] is one particle with its wave on a grid, in a potential and in magnetic fields.
 
 mod complex;
@@ -10,6 +12,7 @@ mod fock;
 mod fourier;
 pub mod known;
 mod permanent;
+mod photon;
 mod table;
 mod wave;
 
@@ -19,6 +22,7 @@ pub use complex::Complex;
 pub use corral::Corral;
 pub use fock::Fock;
 pub use permanent::{loose_permanent, permanent, slow_permanent};
+pub use photon::*;
 pub use table::*;
 pub use wave::*;
 
