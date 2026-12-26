@@ -1242,6 +1242,8 @@ mod tests {
         let passes = window.draw().film().passes();
         let slow = &mut window.light.slow;
         slow.stop_at(0.0);
+        // The faint still picture that shows where things are has bright specks at first.
+        slow.still = 0.0;
         assert!(window.draw().film().passes() >= passes);
         assert!(!window.shows_something(), "no light has come yet");
 
