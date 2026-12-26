@@ -8,8 +8,11 @@ struct Screen {
     // to draw polarisation (0 not at all, 1 as short lines, 2 as streaks), and how far the lines
     // are apart.
     show: vec4<f32>,
-    // The polarised light that gets the longest line, and the size of a grain of the streaks.
+    // The polarised light that gets the longest line, the size of a grain of the streaks, and where
+    // the upper left corner of the picture is on the screen.
     lines: vec4<f32>,
+    // The power of the brightness that is drawn, and nothing else.
+    faint: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> screen: Screen;
@@ -109,9 +112,9 @@ fn streaks(point: vec2<f32>) -> f32 {
 @fragment
 fn paint(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let scale = vec2<f32>(screen.size.xy) / vec2<f32>(screen.size.zw);
-    let point = position.xy * scale;
+    let point = (position.xy - screen.lines.zw) * scale;
     let light = light_at(point);
-    var bright = max(light.x / screen.show.x, 0.0);
+    var bright = pow(max(light.x / screen.show.x, 0.0), screen.faint.x);
     let kind = u32(screen.show.z);
     if kind == 2u {
         let share = length(light.yz) / max(light.x, 1e-30);

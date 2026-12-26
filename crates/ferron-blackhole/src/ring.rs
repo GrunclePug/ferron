@@ -6,7 +6,7 @@
 
 use std::f64::consts::{PI, TAU};
 
-use crate::rays::Kerr;
+use crate::rays::{Kerr, Ray};
 
 /// An orbit of light at one radius.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -108,6 +108,50 @@ pub fn orbits(kerr: Kerr, theta: f64, count: usize) -> Vec<(LightOrbit, [f64; 2]
 pub fn edge(kerr: Kerr, theta: f64, count: usize) -> Vec<(f64, f64)> {
     let points = orbits(kerr, theta, count).into_iter();
     points.map(|(_, [right, up])| (right, up)).collect()
+}
+
+impl Ray {
+    /// If this light came out of the dark in front of the horizon and not from the sky, by the
+    /// formula for light that stays at one radius: without following it. For any place, inside of
+    /// the horizon too.
+    pub fn is_of_the_hole(&self) -> bool {
+        if self.energy <= 0.0 {
+            return true;
+        }
+        let kerr = self.kerr;
+        let spin = self.spin / self.energy;
+        let total = self.total / (self.energy * self.energy);
+        // The orbit with the same spin, and how much Carter's constant with the square of the spin
+        // it has.
+        let (radius, most) = if kerr.spin.abs() < 1e-6 {
+            (3.0, 27.0)
+        } else {
+            let around = |side: f64| 2.0 * (1.0 + libm::cos(2.0 / 3.0 * libm::acos(side)));
+            let a = kerr.spin.abs();
+            let along = spin * kerr.spin.signum();
+            let of = |radius: f64| {
+                let orbit = LightOrbit::at(kerr, radius);
+                (orbit.spin * kerr.spin.signum(), orbit.carter)
+            };
+            let (inner, outer) = (around(-a), around(a));
+            if along >= of(inner).0 {
+                (inner, f64::NEG_INFINITY)
+            } else if along <= of(outer).0 {
+                (outer, f64::NEG_INFINITY)
+            } else {
+                let radius = bisect(inner, outer, |r| of(r).0 - along);
+                (radius, of(radius).1 + spin * spin)
+            }
+        };
+        let outwards = self.v_rate > 0.0;
+        // With less than that it never turns around.
+        let straight = total < most;
+        if self.radius() > radius {
+            outwards && straight
+        } else {
+            outwards || !straight
+        }
+    }
 }
 
 /// Where `f`, positive at `yes`, falls to zero on the way to `no`.

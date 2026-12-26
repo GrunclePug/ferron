@@ -390,7 +390,7 @@ fn look(point: vec2<f32>) -> Seen {
             glow = through(leg, start.one, pair.one, 0u, glow);
             glow = through(leg, start.two, pair.two, 1u, glow);
             if glow.a < s.steps.z {
-                return Seen(vec4<f32>(glow.rgb, 0.0), dark);
+                return Seen(vec4<f32>(glow.rgb, 1e-9), dark);
             }
         }
         place += step * rate;

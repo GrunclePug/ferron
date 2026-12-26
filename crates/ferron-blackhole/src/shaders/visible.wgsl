@@ -46,7 +46,7 @@ fn look(point: vec2<f32>) -> Seen {
     }
     if dark || ray.v_rate >= 0.0 {
         // Where no light comes from there is nothing to let through.
-        return Seen(vec4<f32>(glow.rgb, 0.0), vec4<f32>(0.0));
+        return Seen(vec4<f32>(glow.rgb, select(0.0, 1e-9, glow.a < s.steps.z)), vec4<f32>(0.0));
     }
     if ray.v > 0.0 {
         ray = advance(ray, last_step(ray)).end;

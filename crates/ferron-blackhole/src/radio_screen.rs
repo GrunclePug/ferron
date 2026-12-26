@@ -15,9 +15,10 @@ struct Uniforms {
     size: [u32; 4],
     show: [f32; 4],
     lines: [f32; 4],
+    faint: [f32; 4],
 }
 
-const _: () = assert!(size_of::<Uniforms>() == 48);
+const _: () = assert!(size_of::<Uniforms>() == 64);
 
 /// How polarisation is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,10 +35,16 @@ pub enum Lines {
 pub struct Drawing {
     /// Pixels of the picture.
     pub size: [u32; 2],
-    /// Pixels of the screen. The picture is stretched over it.
+    /// Where its upper left corner goes on the target.
+    pub at: [u32; 2],
+    /// Pixels of the target that it is stretched over.
     pub screen: [u32; 2],
+    /// Make all of the target black first.
+    pub clear: bool,
     /// `I` that is drawn as white.
     pub white: f64,
+    /// The brightness is drawn to this power: 1 as it is, and less to see faint light too.
+    pub power: f64,
     /// Width of the beam at half its height, in pixels of the picture. 0 for a sharp picture.
     pub beam: f64,
     pub lines: Lines,
@@ -124,7 +131,14 @@ impl RadioScreen {
         let settings = Uniforms {
             size: [width, height, drawing.screen[0], drawing.screen[1]],
             show: [drawing.white, sigma, kind, drawing.apart].map(|part| part as f32),
-            lines: [drawing.longest, grain, 0.0, 0.0].map(|part| part as f32),
+            lines: [
+                drawing.longest,
+                grain,
+                f64::from(drawing.at[0]),
+                f64::from(drawing.at[1]),
+            ]
+            .map(|part| part as f32),
+            faint: [drawing.power as f32, 0.0, 0.0, 0.0],
         };
         gpu.record_write(encoder, &self.settings, &[settings]);
         let mut shown = light;
@@ -167,7 +181,11 @@ impl RadioScreen {
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    load: if drawing.clear {
+                        wgpu::LoadOp::Clear(wgpu::Color::BLACK)
+                    } else {
+                        wgpu::LoadOp::Load
+                    },
                     store: wgpu::StoreOp::Store,
                 },
             })],
@@ -176,6 +194,9 @@ impl RadioScreen {
             occlusion_query_set: None,
             multiview_mask: None,
         });
+        let [[left, top], [wide, high]] = [drawing.at, drawing.screen];
+        pass.set_viewport(left as f32, top as f32, wide as f32, high as f32, 0.0, 1.0);
+        pass.set_scissor_rect(left, top, wide, high);
         pass.set_pipeline(&self.paint);
         pass.set_bind_group(0, &group, &[]);
         pass.draw(0..3, 0..1);

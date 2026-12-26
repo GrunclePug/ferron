@@ -407,6 +407,7 @@ fn source(kind: Kind) -> String {
          const FARADAY: bool = {};\n\
          const BLOBS: bool = {};\n\
          const FROZEN: bool = {};\n\
+         const FINE: bool = {};\n\
          const FIRST_SQUEEZE: u32 = 0u;\n\
          const ROWS_SQUEEZE: u32 = {ROWS_SQUEEZE}u;\n\
          const FIRST_HEAT: u32 = {ROWS_SQUEEZE}u;\n\
@@ -422,6 +423,7 @@ fn source(kind: Kind) -> String {
         kind.polarised && kind.faraday,
         kind.blobs,
         kind.frozen,
+        kind.fine,
         ROWS_SQUEEZE + ROWS_HEAT,
         HEATS[0],
         HEATS[1] - HEATS[0],

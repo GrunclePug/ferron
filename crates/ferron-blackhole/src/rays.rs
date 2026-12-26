@@ -316,8 +316,14 @@ impl Ray {
     /// clocks stop.
     pub fn is_dark(&self) -> bool {
         let v = 1.0 / self.kerr.horizon();
-        // Inside, light from outside still has its way in. The rest clung to the horizon.
-        self.v >= v && (self.outwards || self.kerr.lead(self.energy, self.spin, v) <= 0.0)
+        let lead = |v: f64| self.kerr.lead(self.energy, self.spin, v);
+        if self.v < v {
+            // Light can't be there. So a step went through a wall that is thinner than itself.
+            return lead(self.v) <= 0.0;
+        }
+        // Inside, light from outside still has its way in, always inwards. The rest clung to the
+        // horizon.
+        self.v_rate > 0.0 || lead(v) <= 0.0
     }
 
     /// Where the light is, and when.
@@ -404,6 +410,20 @@ impl Ray {
             found -= trial.v / trial.v_rate;
         }
         Some(found)
+    }
+
+    /// The direction of the sky that the light came from, or `None` if it came from the hole. Each
+    /// step turns the path by about `angle`: 0.05 is enough for a millionth of a radian.
+    pub fn origin(mut self, angle: f64) -> Option<DVec3> {
+        while !self.is_dark() {
+            let step = self.stride(angle);
+            if let Some(last) = self.to_the_end(step) {
+                self.step(last);
+                return Some(self.sky());
+            }
+            self.step(step);
+        }
+        None
     }
 
     /// The constant of Walker and Penrose of the light for a direction of polarisation `f` (index

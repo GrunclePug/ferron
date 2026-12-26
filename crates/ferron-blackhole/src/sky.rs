@@ -189,18 +189,19 @@ fn sorted(stars: &[Star]) -> (Vec<u32>, Vec<u32>) {
 mod tests {
     use super::*;
 
-    /// The pole of the galaxy, its middle, and the angle to the pole of the sky, as the
-    /// International Astronomical Union set them.
+    /// The pole of the galaxy, its middle, and the angle to the pole of the sky. The middle is the
+    /// one of Reid & Brunthaler (2004), who turned the definition of 1958 to the year 2000 in their
+    /// own way. It is 0.33 seconds of arc from where that of Hipparcos has it.
     #[test]
     fn the_galaxy_is_where_it_is() {
-        for (ascension, declination, wanted) in [
-            (192.859_48, 27.128_25, DVec3::Z),
-            (266.405_10, -28.936_17, DVec3::X),
+        for (ascension, declination, wanted, most) in [
+            (192.859_48, 27.128_25, DVec3::Z, 1e-10),
+            (266.405_10, -28.936_17, DVec3::X, 2e-6),
         ] {
             let star = Star::new(ascension, declination, 0.0, 5000.0);
             let off = star.direction.distance(wanted);
             println!("{off:.1e} off");
-            assert!(off < 1e-6);
+            assert!(off < most);
         }
         let pole = Star::new(0.0, 90.0, 5.0, 5000.0);
         let along = libm::atan2(pole.direction.y, pole.direction.x).to_degrees();

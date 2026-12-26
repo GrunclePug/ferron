@@ -180,6 +180,65 @@ fn the_sky_agrees() {
     }
 }
 
+/// Which pixels see the hole and which the sky, for eyes on the way in: the graphics card against
+/// the formula. Only pixels on the edge itself can be wrong.
+#[test]
+fn the_shadow_is_where_it_should_be() {
+    let gpu = card();
+    let size = [160, 90];
+    let stars = Stars::new(&gpu, &[]);
+    let mut tracer = VisibleTracer::new(&gpu, size, stars, Colours::Eye).unwrap();
+    for (spin, radius, turned) in [
+        (0.9, 12.0, 0.0),
+        (0.9, 1.45, 0.4),
+        (0.9, 0.8, 0.0),
+        (0.9, 0.8, 1.5),
+        (0.998, 1.0, 0.5),
+        (0.0, 1.0, 0.7),
+        (0.0, 0.1, 1.2),
+    ] {
+        let kerr = Kerr { spin };
+        let place = Place::new(0.0, radius, 1.35, 0.0);
+        let observer = Observer::new(kerr, place, Motion::Falling)
+            .unwrap()
+            .turned(turned, 0.0);
+        let field = 1.7;
+        let view = VisibleView {
+            kerr,
+            eye: Eye::Near { observer, field },
+            disk: None,
+            white: 6500.0,
+            sky: None,
+            fineness: 1.0,
+        };
+        draw(&gpu, &mut tracer, &view);
+        let count = (size[0] * size[1]) as usize;
+        let ways: Vec<[f32; 4]> = read_buffer(&gpu, tracer.ways(), count).unwrap();
+        let [width, height] = size.map(f64::from);
+        let pixel = 2.0 * libm::tan(0.5 * field) / height;
+        let sees_hole = |x: f64, y: f64| {
+            let to = DVec3::new((x - 0.5 * width) * pixel, (0.5 * height - y) * pixel, 1.0);
+            observer.sees(to).is_of_the_hole()
+        };
+        let (mut wrong, mut far, mut dark) = (0, 0, 0);
+        for (index, way) in ways.iter().enumerate() {
+            let x = (index as u32 % size[0]) as f64 + 0.5;
+            let y = (index as u32 / size[0]) as f64 + 0.5;
+            let hole = sees_hole(x, y);
+            dark += u32::from(hole);
+            if hole != (way[3] == 0.0) {
+                wrong += 1;
+                let around = [(0.05, 0.0), (-0.05, 0.0), (0.0, 0.05), (0.0, -0.05)];
+                far += u32::from(around.iter().all(|(a, b)| sees_hole(x + a, y + b) == hole));
+            }
+        }
+        println!(
+            "spin {spin} at {radius}: {dark} see the hole, {wrong} are wrong, {far} off the edge"
+        );
+        assert!(wrong <= 3 && far == 0);
+    }
+}
+
 /// A star behind a hole that is far away gets `(u² + 2) / (u √(u² + 4))` times as bright, where `u`
 /// is how far it is from being exactly behind, against the size of its Einstein ring. Far from the
 /// hole it keeps its light, wherever it is between the rays.

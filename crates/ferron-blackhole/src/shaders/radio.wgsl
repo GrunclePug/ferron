@@ -187,7 +187,11 @@ fn blobs_at(place: Place) -> vec2<f32> {
     return sum;
 }
 
+/// If the last ray went into the hole and not past it.
+var<private> inside: bool;
+
 fn gather(begin: Start) -> vec4<f32> {
+    inside = false;
     var ray = begin.ray;
     var light: Gathered;
     light.left = mat4x4<f32>(
@@ -219,7 +223,11 @@ fn gather(begin: Start) -> vec4<f32> {
         }
         let way = advance(ray, step);
         ray = way.end;
-        if ray.v < edge && ray.v_rate < 0.0 || ray.outwards && ray.v > deepest || is_dark(ray) {
+        if ray.v < edge && ray.v_rate < 0.0 {
+            break;
+        }
+        if ray.outwards && ray.v > deepest || is_dark(ray) {
+            inside = true;
             break;
         }
         light = meet(light, way.middle, begin.north, step);
@@ -252,12 +260,26 @@ fn radio(@builtin(global_invocation_id) id: vec3<u32>) {
     if any(id.xy >= s.size.xy) {
         return;
     }
-    light_out[id.y * s.size.x + id.x] = light_through(vec2<f32>(id.xy) + 0.5);
+    var light = light_through(vec2<f32>(id.xy) + 0.5);
+    if FINE && inside {
+        // For `fell`. There is no light below zero, so this can be told apart.
+        light.x = -max(light.x, 1e-30);
+    }
+    light_out[id.y * s.size.x + id.x] = light;
+}
+
+fn plain(light: vec4<f32>) -> vec4<f32> {
+    return vec4<f32>(abs(light.x), light.yzw);
+}
+
+fn fell(light: vec4<f32>) -> bool {
+    return light.x < 0.0;
 }
 
 /// If a pixel is far from the middle between those on both sides of it: see refine.wgsl.
 fn differs(own: vec4<f32>, one: vec4<f32>, other: vec4<f32>) -> bool {
-    return abs(2.0 * own.x - one.x - other.x) > 0.12 * (own.x + one.x + other.x);
+    let light = abs(vec3<f32>(own.x, one.x, other.x));
+    return abs(2.0 * light.x - light.y - light.z) > 0.12 * (light.x + light.y + light.z);
 }
 
 fn first(index: u32) -> vec4<f32> {

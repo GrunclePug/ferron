@@ -167,4 +167,198 @@ impl Observer {
         let metric = self.kerr.metric(self.place.radius, self.place.direction.z);
         Ray::arriving(self.kerr, &self.place, metric * (self.velocity - from))
     }
+
+    /// How far from straight ahead the shadow of the hole ends, in radians: to the right for a
+    /// `turn` of 0, and up for one of a quarter circle. `dark` tells which light belongs to it, such
+    /// as [`Ray::is_of_the_hole`]. Straight ahead has to be dark.
+    pub fn edge(&self, turn: f64, dark: impl Fn(&Ray) -> bool) -> f64 {
+        let (up, right) = libm::sincos(turn);
+        let (mut inside, mut outside) = (0.0, std::f64::consts::PI);
+        for _ in 0..40 {
+            let middle = 0.5 * (inside + outside);
+            let (sin, cos) = libm::sincos(middle);
+            if dark(&self.sees(DVec3::new(sin * right, sin * up, cos))) {
+                inside = middle;
+            } else {
+                outside = middle;
+            }
+        }
+        0.5 * (inside + outside)
+    }
+}
+
+/// Somebody who falls into the hole freely, from rest far away, with a clock of their own. They
+/// keep their angle to the axis.
+///
+/// The way goes on through the horizon without a jump, because the coordinates do. Behind the inner
+/// horizon of a spinning hole the metric is still a solution, but no longer what is really there:
+/// light that falls in late has endless energy there, and changes the hole (Poisson and Israel
+/// 1990). So a way that means something ends above [`Kerr::inner_horizon`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Fall {
+    pub kerr: Kerr,
+    pub place: Place,
+    /// Time on their own clock since the start, in units of the mass.
+    pub clock: f64,
+}
+
+impl Fall {
+    pub fn new(kerr: Kerr, place: Place) -> Self {
+        Self {
+            kerr,
+            place,
+            clock: 0.0,
+        }
+    }
+
+    /// Let `own` pass on their clock, or less if they reach the radius `end` before.
+    pub fn pass(&mut self, own: f64, end: f64) {
+        let mut own = own.min(self.until(end));
+        while own > 0.0 {
+            // Falls get faster towards the middle, as the power 3/2 of the radius.
+            let radius = self.place.radius;
+            let step = own.min(0.02 * radius * libm::sqrt(radius));
+            let rate = |shift: DVec3| {
+                let root = libm::sqrt(radius) + shift.x;
+                let place = Place {
+                    radius: root * root,
+                    ..self.place
+                };
+                let velocity = self.kerr.falling(&place, 1.0, 0.0);
+                let around = if place.width() > 1e-9 {
+                    velocity.w / place.width()
+                } else {
+                    0.0
+                };
+                DVec3::new(0.5 * velocity.y / root, velocity.x, around)
+            };
+            let one = rate(DVec3::ZERO);
+            let two = rate(one * (0.5 * step));
+            let three = rate(two * (0.5 * step));
+            let four = rate(three * step);
+            let along = (one + (two + three) * 2.0 + four) * (step / 6.0);
+            let root = libm::sqrt(radius) + along.x;
+            let direction = glam::DQuat::from_rotation_z(along.z) * self.place.direction;
+            self.place = Place {
+                time: self.place.time + along.y,
+                radius: root * root,
+                direction,
+            };
+            self.clock += step;
+            own -= step;
+        }
+    }
+
+    /// Time on their clock until they are at the radius `end`.
+    pub fn until(&self, end: f64) -> f64 {
+        let square = self.kerr.spin * self.kerr.spin;
+        let up = square * self.place.direction.z * self.place.direction.z;
+        // With the root of the radius nothing about it is steep. Simpson's rule.
+        let [low, high] = [end, self.place.radius].map(|r| libm::sqrt(r.max(0.0)));
+        if high <= low {
+            return 0.0;
+        }
+        const PARTS: u32 = 64;
+        let part = (high - low) / f64::from(PARTS);
+        let sum: f64 = (0..=PARTS)
+            .map(|index| {
+                let root = low + part * f64::from(index);
+                let r = root * root;
+                let weight = match index {
+                    0 | PARTS => 1.0,
+                    _ if index % 2 == 1 => 4.0,
+                    _ => 2.0,
+                };
+                let length = libm::sqrt(r * r + square);
+                if length > 0.0 {
+                    weight * (r * r + up) / length
+                } else {
+                    0.0
+                }
+            })
+            .sum();
+        std::f64::consts::SQRT_2 * sum * part / 3.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Without spin the last way takes `2/3 √(r³/2)`: 4/3 from the horizon. Along the axis of a
+    /// spinning hole the speed is `√(2r/(r²+a²))`.
+    #[test]
+    fn a_fall_takes_as_long_as_it_should() {
+        let mut worst = 0.0_f64;
+        for from in [2.0, 6.0, 30.0] {
+            let place = Place::new(0.0, from, 1.2, 0.3);
+            let mut fall = Fall::new(Kerr { spin: 0.0 }, place);
+            let left = |r: f64| 2.0 / 3.0 * libm::sqrt(r * r * r / 2.0);
+            let all = left(from) - left(0.05);
+            worst = worst.max((fall.until(0.05) - all).abs());
+            fall.pass(0.6 * all, 0.05);
+            worst = worst.max((left(from) - left(fall.place.radius) - fall.clock).abs());
+            fall.pass(100.0, 0.05);
+            worst = worst.max((fall.place.radius - 0.05).abs());
+            worst = worst.max((fall.clock - all).abs());
+        }
+        println!("without spin, times and places are off by {worst:.1e}");
+        assert!(worst < 2e-6);
+
+        let kerr = Kerr { spin: 0.9 };
+        let end = 1.01 * kerr.inner_horizon();
+        for theta in [0.0, 0.7, 1.5] {
+            let start = Place::new(5.0, 8.0, theta, 0.0);
+            let mut fall = Fall::new(kerr, start);
+            let all = fall.until(end);
+            for _ in 0..10 {
+                fall.pass(0.1 * all, end);
+            }
+            let off = (fall.place.radius - end).abs();
+            println!("at an angle of {theta}: {all:.4} to the inner horizon, off by {off:.1e}");
+            assert!(off < 1e-6);
+            // One long pass ends where ten short ones do.
+            let mut once = Fall::new(kerr, start);
+            once.pass(all, end);
+            assert!((once.place.time - fall.place.time).abs() < 1e-6);
+            assert!((once.place.direction - fall.place.direction).length() < 1e-6);
+            // It is a line that light and matter can follow, with length one per unit of clock.
+            let velocity = kerr.falling(&fall.place, 1.0, 0.0);
+            assert!((kerr.dot(&fall.place, velocity, velocity) + 1.0).abs() < 1e-9);
+        }
+        let speed = |r: f64| -kerr.falling(&Place::new(0.0, r, 0.0, 0.0), 1.0, 0.0).y;
+        for r in [0.7, 2.0, 9.0] {
+            assert!((speed(r) - libm::sqrt(2.0 * r / (r * r + 0.81))).abs() < 1e-12);
+        }
+    }
+
+    /// Nobody can hover inside the horizon, and all frames stay at right angles on the way in.
+    #[test]
+    fn frames_hold_through_the_horizon() {
+        let kerr = Kerr { spin: 0.8 };
+        let mut worst = 0.0_f64;
+        for r in [12.0, 3.0, 1.61, 1.0, 0.45] {
+            let place = Place::new(0.0, r, 1.1, 2.0);
+            let someone = Observer::new(kerr, place, Motion::Falling)
+                .unwrap()
+                .turned(2.0, -0.7);
+            let frame = [someone.velocity, someone.right, someone.up, someone.ahead];
+            for (one, a) in frame.iter().enumerate() {
+                for (two, b) in frame.iter().enumerate() {
+                    let expected = match (one, two) {
+                        (0, 0) => -1.0,
+                        _ if one == two => 1.0,
+                        _ => 0.0,
+                    };
+                    worst = worst.max((kerr.dot(&place, *a, *b) - expected).abs());
+                }
+            }
+        }
+        println!("frames are off by {worst:.1e}");
+        assert!(worst < 1e-10);
+        let inside = Place::new(0.0, 1.5, 1.1, 0.0);
+        for motion in [Motion::AtRest, Motion::Dragged, Motion::Orbit] {
+            assert!(Observer::new(kerr, inside, motion).is_err());
+        }
+    }
 }

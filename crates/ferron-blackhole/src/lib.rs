@@ -8,6 +8,7 @@ pub mod gas;
 pub mod gas_tracer;
 pub mod gpu_tracer;
 pub mod kerr;
+mod kerr_fine;
 pub mod merger;
 pub mod observer;
 pub mod oracle;

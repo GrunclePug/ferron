@@ -244,6 +244,47 @@ fn the_shadow_has_the_known_edge() {
     assert!(worst < 2e-5);
 }
 
+/// The edge of the shadow for eyes near the hole, at rest, in orbit and on the way in, down to the
+/// inner horizon: the formula against light that is followed.
+#[test]
+fn eyes_near_the_hole_see_the_known_shadow() {
+    let mut worst: f64 = 0.0;
+    for (spin, radius, motion) in [
+        (0.0, 30.0, Motion::AtRest),
+        (0.0, 2.5, Motion::AtRest),
+        (0.0, 2.0, Motion::Falling),
+        (0.0, 0.5, Motion::Falling),
+        (0.9, 12.0, Motion::AtRest),
+        (0.9, 2.32, Motion::Orbit),
+        (0.9, 1.6, Motion::Dragged),
+        (0.9, 3.0, Motion::Falling),
+        (0.9, 1.43, Motion::Falling),
+        (0.9, 0.7, Motion::Falling),
+        (-0.5, 8.0, Motion::Falling),
+    ] {
+        let kerr = Kerr { spin };
+        let place = Place::new(0.0, radius, FRAC_PI_2, 0.4);
+        let eye = Observer::new(kerr, place, motion).unwrap();
+        for side in 0..6 {
+            let turn = 1.05 * f64::from(side);
+            let formula = eye.edge(turn, Ray::is_of_the_hole);
+            let followed = eye.edge(turn, |ray| !follow(*ray, 0.02).1);
+            worst = worst.max((formula - followed).abs());
+            if side == 0 {
+                let degrees = formula.to_degrees();
+                println!("spin {spin}, {motion:?} at {radius}: edge at {degrees:.2} degrees");
+            }
+        }
+    }
+    println!("the edge is {worst:.1e} radians apart");
+    assert!(worst < 1e-5);
+    // Without spin and at rest: sin of the angle is √27 √(1 - 2/r) / r.
+    let place = Place::new(0.0, 10.0, 1.0, 0.0);
+    let eye = Observer::new(Kerr { spin: 0.0 }, place, Motion::AtRest).unwrap();
+    let known = libm::asin(libm::sqrt(27.0 * 0.8) / 10.0);
+    assert!((eye.edge(2.0, Ray::is_of_the_hole) - known).abs() < 1e-9);
+}
+
 /// The frame of every observer has right angles and lengths of one, outside and inside.
 #[test]
 fn observers_have_proper_frames() {

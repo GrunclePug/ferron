@@ -1,7 +1,8 @@
 // What the ray of each pixel sees, for a shader before this one that has `look`: the light of gas, and
 // where on the sky the ray ends.
 
-// Red, green and blue of the gas, and how much of what is behind gets through.
+// Red, green and blue of the gas, and how much of what is behind gets through: exactly 0 for the
+// hole, and never less than a trace of it for gas.
 @group(0) @binding(2) var<storage, read_write> glow_out: array<vec4<f32>>;
 // The direction of the sky, and by how much its light was redder or bluer there: the frequency at
 // the sky over that at the eye. Zero where there is no sky.
@@ -36,6 +37,15 @@ fn differs(own: vec4<f32>, one: vec4<f32>, other: vec4<f32>) -> bool {
 
 fn first(index: u32) -> vec4<f32> {
     return glow_out[index];
+}
+
+/// If the ray of a pixel went into the hole. Rays that end in gas let a little through.
+fn fell(light: vec4<f32>) -> bool {
+    return light.a == 0.0;
+}
+
+fn plain(light: vec4<f32>) -> vec4<f32> {
+    return light;
 }
 
 fn light_through(point: vec2<f32>) -> vec4<f32> {

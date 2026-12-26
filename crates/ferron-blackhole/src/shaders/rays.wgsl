@@ -186,7 +186,10 @@ fn momentum_of(ray: Ray, flow: f32) -> vec4<f32> {
 
 fn is_dark(ray: Ray) -> bool {
     let v = 1.0 / s.hole.y;
-    return ray.v >= v && (ray.outwards || lead_at(ray, v) <= 0.0);
+    if ray.v < v {
+        return lead_at(ray, ray.v) <= 0.0;
+    }
+    return ray.v_rate > 0.0 || lead_at(ray, v) <= 0.0;
 }
 
 /// About how fast the path turns, for steps that are short enough.
