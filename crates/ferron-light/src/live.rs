@@ -1,7 +1,7 @@
 //! Photons while a game runs.
 
 use bytemuck::{Pod, Zeroable};
-use ferron_gpu::{GpuContext, GpuError, GpuTimers, PrefixSum};
+use ferron_gpu::{GpuContext, GpuError, GpuTimers, Later, PrefixSum};
 use glam::Vec3;
 
 use crate::crowd::ShinerRow;
@@ -152,6 +152,18 @@ pub struct Live {
     groups: Groups,
     sum: PrefixSum,
     timers: Option<GpuTimers>,
+    news: News,
+    stamps: Later<u64>,
+    wanted: Later<u32>,
+}
+
+/// What the graphics card has said about a recent picture.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct News {
+    /// Milliseconds that each step took, once [`Live::measure`] was called and the device has a clock.
+    pub times: Vec<(&'static str, f64)>,
+    /// Cells that the picture wanted.
+    pub cells: u32,
 }
 
 struct Layouts {
@@ -311,21 +323,33 @@ impl Pipelines {
 }
 
 impl Buffers {
+    fn storage(
+        gpu: &GpuContext,
+        label: &str,
+        bytes: u64,
+        more: wgpu::BufferUsages,
+    ) -> wgpu::Buffer {
+        gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some(label),
+            size: bytes,
+            usage: wgpu::BufferUsages::STORAGE
+                | wgpu::BufferUsages::COPY_DST
+                | wgpu::BufferUsages::COPY_SRC
+                | more,
+            mapped_at_creation: false,
+        })
+    }
+
+    fn pixels(gpu: &GpuContext, size: [u32; 2]) -> wgpu::Buffer {
+        let count = u64::from(size[0]) * u64::from(size[1]);
+        let none = wgpu::BufferUsages::empty();
+        Self::storage(gpu, "light-pixels", count * u64::from(PIXEL), none)
+    }
+
     fn new(gpu: &GpuContext, size: [u32; 2], cells: u32) -> Self {
-        let storage = |label, bytes: u64, more| {
-            gpu.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(label),
-                size: bytes,
-                usage: wgpu::BufferUsages::STORAGE
-                    | wgpu::BufferUsages::COPY_DST
-                    | wgpu::BufferUsages::COPY_SRC
-                    | more,
-                mapped_at_creation: false,
-            })
-        };
+        let storage = |label, bytes, more| Self::storage(gpu, label, bytes, more);
         let none = wgpu::BufferUsages::empty();
         let bins = u64::from(MOST_SHINERS * SHINER_BINS + SUN_BINS);
-        let pixels = u64::from(size[0]) * u64::from(size[1]);
         Self {
             settings: gpu.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("light-live"),
@@ -333,7 +357,7 @@ impl Buffers {
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             }),
-            pixels: storage("light-pixels", pixels * u64::from(PIXEL), none),
+            pixels: Self::pixels(gpu, size),
             cells: storage("light-cells", u64::from(cells) * u64::from(CELL), none),
             notes: storage("light-notes", u64::from(cells) * u64::from(NOTE), none),
             wanted: storage("light-wanted", (u64::from(cells) + 3) * 4, none),
@@ -510,7 +534,31 @@ impl Live {
             textures,
             groups,
             timers: None,
+            news: News::default(),
+            stamps: Later::new(),
+            wanted: Later::new(),
         })
+    }
+
+    /// Make pictures with another number of pixels from now on. What the cells know stays, so nothing has to
+    /// be learned again.
+    ///
+    /// # Errors
+    ///
+    /// If the device has lower limits than [`Live::required_limits`].
+    pub fn resize(&mut self, gpu: &GpuContext, size: [u32; 2]) -> Result<(), LightError> {
+        let size = size.map(|side| side.max(1));
+        if size == self.size {
+            return Ok(());
+        }
+        gpu.require_limits(&Self::required_limits(size, &self.effort))?;
+        self.buffers.pixels = Buffers::pixels(gpu, size);
+        self.textures = Textures::new(gpu, size);
+        self.groups = Groups::new(gpu, &self.layouts, &self.buffers, &self.textures);
+        self.size = size;
+        // The pixels of the picture before are gone.
+        self.before = None;
+        Ok(())
     }
 
     /// Start of the random numbers.
@@ -619,7 +667,10 @@ impl Live {
         });
         if let Some(timers) = &self.timers {
             timers.resolve(encoder, 2 * STEPS.len() as u32);
+            self.stamps
+                .encode(gpu, encoder, timers.stamps(), 0, 2 * STEPS.len());
         }
+        self.wanted.encode(gpu, encoder, &self.buffers.wanted, 0, 1);
         self.frame += 1;
         self.updates = Some(stage.updates());
         self.before = Some((eye, eye.axes(width as f32 / height as f32)));
@@ -759,6 +810,24 @@ impl Live {
                 .collect()),
             None => Ok(vec![]),
         }
+    }
+
+    /// The last news from the graphics card, without waiting for it. Call it once for each picture, before
+    /// [`Live::encode`]. If it is `patient`, it waits for the picture before.
+    ///
+    /// # Errors
+    ///
+    /// If the device is lost.
+    pub fn news(&mut self, gpu: &GpuContext, patient: bool) -> Result<&News, GpuError> {
+        if let Some(timers) = &self.timers
+            && let Some(stamps) = self.stamps.take(gpu, patient)?
+        {
+            self.news.times = STEPS.into_iter().zip(timers.passes_ms(&stamps)).collect();
+        }
+        if let Some(cells) = self.wanted.take(gpu, patient)? {
+            self.news.cells = cells[0];
+        }
+        Ok(&self.news)
     }
 
     /// Cells that the last picture wanted. The work has to be submitted.

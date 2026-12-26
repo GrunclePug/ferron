@@ -18,6 +18,7 @@ struct Settings {
 
 @group(0) @binding(0) var<uniform> settings: Settings;
 @group(0) @binding(1) var<storage, read_write> film: array<vec4<f32>>;
+@group(0) @binding(2) var light_out: texture_storage_2d<rgba32float, write>;
 
 // How much one of two ways to find the same light counts (Veach's power heuristic).
 fn weight(chance: f32, other: f32) -> f32 {
@@ -122,4 +123,15 @@ fn reference(@builtin(global_invocation_id) id: vec3<u32>) {
     let along = normalize(settings.ahead + at.x * settings.right - at.y * settings.up);
     let light = follow(settings.eye, along, &dice);
     film[pixel.y * settings.width + pixel.x] += light;
+}
+
+// The mean of all passes, as X, Y and Z of the CIE, each 1 for white light with 1 cd/m².
+@compute @workgroup_size(8, 8)
+fn develop(@builtin(global_invocation_id) id: vec3<u32>) {
+    if id.x >= settings.width || id.y >= settings.height {
+        return;
+    }
+    let light = film[id.y * settings.width + id.x] / f32(max(settings.pass_number, 1u));
+    let seen = vec3(dot(light, SEEN_X) / 0.95047, dot(light, SEEN_Y), dot(light, SEEN_Z) / 1.08883);
+    textureStore(light_out, id.xy, vec4(max(seen, vec3(0.0)), 1.0));
 }

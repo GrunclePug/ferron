@@ -131,7 +131,9 @@ pub fn run_studio_headless(
             let (x, y) = app.cursor.unwrap_or_default();
             let pointer = Pos2::new(x as f32, y as f32);
             let shift = app.modifiers.shift_key();
-            raw_input.events.extend(egui_event(input, pointer, shift));
+            if !app.simulation().holds_pointer() {
+                raw_input.events.extend(egui_event(input, pointer, shift));
+            }
         }
         let before = super::wall_now();
         let output = app

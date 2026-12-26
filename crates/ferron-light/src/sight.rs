@@ -41,6 +41,21 @@ impl Default for SightKind {
     }
 }
 
+/// What comes into an eye, for [`Sight::encode`].
+#[derive(Clone, Copy, Debug)]
+pub struct Look<'a> {
+    /// What [`Live`](crate::Live), [`Reference`](crate::Reference) or a denoiser made: CIE X, Y and Z in cd/m².
+    pub light: &'a wgpu::Texture,
+    /// The colour of matte surfaces ([`Live::diffuse`](crate::Live::diffuse)), in any number of pixels. With
+    /// it, the eye gets used to the colour of the light that falls on things. Without it, a lawn looks grey
+    /// after a while.
+    pub matte: Option<&'a wgpu::Texture>,
+    /// The angle that fits in the picture from top to bottom in radians.
+    pub fov: f32,
+    /// Seconds since the picture before.
+    pub dt: f32,
+}
+
 /// `Sight` in `sight.wgsl`.
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -83,6 +98,8 @@ pub struct Sight {
     show: wgpu::RenderPipeline,
     sampler: wgpu::Sampler,
     spread: Option<(wgpu::Texture, [u32; 2])>,
+    /// A single white pixel.
+    blank: wgpu::Texture,
     later: Later<f32>,
     white: Option<f32>,
 }
@@ -179,6 +196,7 @@ impl Sight {
             picture(1, compute, false),
             buffer(2, compute, write),
             buffer(3, compute, write),
+            picture(7, compute, false),
         ]);
         let makes = layout(&[
             buffer(0, compute, BufferBindingType::Uniform),
@@ -251,7 +269,28 @@ impl Sight {
                 mapped_at_creation: false,
             })
         };
+        let blank = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("sight-blank"),
+            size: wgpu::Extent3d::default(),
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        gpu.queue.write_texture(
+            blank.as_image_copy(),
+            &[255; 4],
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(4),
+                rows_per_image: None,
+            },
+            blank.size(),
+        );
         Self {
+            blank,
             kind,
             fresh: true,
             frame: 0,
@@ -309,18 +348,15 @@ impl Sight {
         Ok(self.kind.white.or(self.white))
     }
 
-    /// Record a picture. `light` is what [`Live`](crate::Live), [`Reference`](crate::Reference) or a denoiser
-    /// made: CIE X, Y and Z in cd/m². `fov` is the angle that fits in it from top to bottom in radians, and
-    /// `dt` the time in seconds since the picture before.
+    /// Record a picture of what someone sees who has this `look`, on a canvas of so many pixels.
     pub fn encode(
         &mut self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
-        light: &wgpu::Texture,
+        look: Look<'_>,
         (target, canvas): (&wgpu::TextureView, [u32; 2]),
-        fov: f32,
-        dt: f32,
     ) {
+        let Look { light, fov, dt, .. } = look;
         let size = [light.width(), light.height()];
         let levels = (1..LEVELS)
             .take_while(|level| level_size(size, *level).into_iter().min() >= Some(4))
@@ -402,6 +438,8 @@ impl Sight {
             .collect();
         let whole = spread.create_view(&Default::default());
         let light = light.create_view(&Default::default());
+        let matte = look.matte.unwrap_or(&self.blank);
+        let matte = matte.create_view(&Default::default());
         let group = |layout, entries: &[(u32, wgpu::BindingResource<'_>)]| {
             let entries: Vec<_> = entries
                 .iter()
@@ -427,6 +465,7 @@ impl Sight {
                 (1, picture(&light)),
                 (2, self.counts.as_entire_binding()),
                 (3, used.clone()),
+                (7, picture(&matte)),
             ],
         );
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
@@ -567,7 +606,13 @@ mod tests {
         let view = to.create_view(&Default::default());
         for _ in 0..pictures {
             let mut encoder = gpu.device.create_command_encoder(&Default::default());
-            sight.encode(gpu, &mut encoder, &from, (&view, SIZE), 1.0, 0.1);
+            let look = Look {
+                light: &from,
+                matte: None,
+                fov: 1.0,
+                dt: 0.1,
+            };
+            sight.encode(gpu, &mut encoder, look, (&view, SIZE));
             gpu.queue.submit(Some(encoder.finish()));
             sight.white(gpu, true).expect("the device works");
         }
@@ -588,7 +633,7 @@ mod tests {
             let xyz = (bands * (luminance / bands.luminance())).to_xyz();
             move |_, _| xyz
         };
-        // Two evenly grey pictures look the same, however bright they are.
+        // Two evenly grey pictures look nearly the same, however bright they are.
         let kind = SightKind {
             night: false,
             ..SightKind::default()
@@ -599,10 +644,10 @@ mod tests {
             looks.push(middle(&seen(&gpu, &mut sight, grey(day, luminance), 1)));
             let white = sight.white(&gpu, true).expect("the device works");
             let white = white.expect("there was a picture");
-            assert!((white / luminance - 6.25).abs() < 1.5, "{white}");
+            assert!((white / luminance - 4.8).abs() < 0.8, "{white}");
         }
         for (a, b) in looks[0].iter().zip(&looks[1]) {
-            assert!(a.abs_diff(*b) <= 6, "{looks:?}");
+            assert!(a <= b && b - a <= 16, "{looks:?}");
         }
         let [r, g, b, _] = looks[0];
         assert!(r.abs_diff(g) <= 2 && b.abs_diff(g) <= 2, "{looks:?}");

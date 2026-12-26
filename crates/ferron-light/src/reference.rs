@@ -37,6 +37,8 @@ pub struct Reference {
     layout: wgpu::BindGroupLayout,
     settings: wgpu::Buffer,
     film: wgpu::Buffer,
+    develop: wgpu::ComputePipeline,
+    light: wgpu::Texture,
     size: [u32; 2],
     eye: Eye,
     passes: u32,
@@ -66,12 +68,33 @@ impl Reference {
         let layout = crate::layout::layout(
             gpu,
             "light-reference",
-            &[(0, Kind::Uniform), (1, Kind::Write)],
+            &[
+                (0, Kind::Uniform),
+                (1, Kind::Write),
+                (2, Kind::Picture(wgpu::TextureFormat::Rgba32Float)),
+            ],
         );
         let source = source(stage);
         Ok(Self {
-            pipeline: pipeline(gpu, stage, &layout, &source),
+            pipeline: pipeline(gpu, stage, &layout, &source, "reference"),
             version: stage.version(),
+            develop: pipeline(gpu, stage, &layout, &source, "develop"),
+            light: gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("light-reference"),
+                size: wgpu::Extent3d {
+                    width: size[0],
+                    height: size[1],
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba32Float,
+                usage: wgpu::TextureUsages::STORAGE_BINDING
+                    | wgpu::TextureUsages::TEXTURE_BINDING
+                    | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+            }),
             source,
             layout,
             settings: gpu.device.create_buffer(&wgpu::BufferDescriptor {
@@ -100,6 +123,48 @@ impl Reference {
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
         stage: &Stage,
+        rows: std::ops::Range<u32>,
+    ) {
+        if self.version != stage.version() {
+            let source = source(stage);
+            if source != self.source {
+                self.pipeline = pipeline(gpu, stage, &self.layout, &source, "reference");
+                self.source = source;
+            }
+            self.version = stage.version();
+        }
+        let height = self.size[1];
+        self.pass(gpu, encoder, stage, &self.pipeline, rows.clone());
+        if rows.end >= height {
+            self.passes += 1;
+        }
+    }
+
+    /// Look at somewhere else, or at a world that has changed: begin again.
+    pub fn restart(&mut self, encoder: &mut wgpu::CommandEncoder, eye: Eye) {
+        self.eye = eye;
+        self.passes = 0;
+        encoder.clear_buffer(&self.film, 0, None);
+    }
+
+    /// Record the picture of all passes so far: CIE X, Y and Z in cd/m², as
+    /// [`Live::light`](crate::Live::light).
+    pub fn develop(
+        &self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        stage: &Stage,
+    ) -> &wgpu::Texture {
+        self.pass(gpu, encoder, stage, &self.develop, 0..self.size[1]);
+        &self.light
+    }
+
+    fn pass(
+        &self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        stage: &Stage,
+        pipeline: &wgpu::ComputePipeline,
         rows: std::ops::Range<u32>,
     ) {
         let [width, height] = self.size;
@@ -134,25 +199,19 @@ impl Reference {
                     binding: 1,
                     resource: self.film.as_entire_binding(),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(
+                        &self.light.create_view(&Default::default()),
+                    ),
+                },
             ],
         });
-        if self.version != stage.version() {
-            let source = source(stage);
-            if source != self.source {
-                self.pipeline = pipeline(gpu, stage, &self.layout, &source);
-                self.source = source;
-            }
-            self.version = stage.version();
-        }
         let mut pass = encoder.begin_compute_pass(&Default::default());
-        pass.set_pipeline(&self.pipeline);
+        pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &group, &[]);
         stage.bind(&mut pass);
         pass.dispatch_workgroups(width.div_ceil(8), rows.len().div_ceil(8) as u32, 1);
-        drop(pass);
-        if rows.end >= height {
-            self.passes += 1;
-        }
     }
 
     /// Follow light for some whole passes, and wait for them.
@@ -173,6 +232,11 @@ impl Reference {
             gpu.wait_idle()?;
         }
         Ok(())
+    }
+
+    /// Pixels of the picture.
+    pub fn size(&self) -> [u32; 2] {
+        self.size
     }
 
     /// Passes so far.
@@ -202,7 +266,8 @@ fn pipeline(
     stage: &Stage,
     layout: &wgpu::BindGroupLayout,
     source: &str,
+    entry: &str,
 ) -> wgpu::ComputePipeline {
     let module = crate::layout::module(gpu, "light-reference", source.to_owned());
-    stage.pipeline(gpu, layout, &module, "reference")
+    stage.pipeline(gpu, layout, &module, entry)
 }

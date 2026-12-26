@@ -385,7 +385,7 @@ impl Mesh {
     }
 
     /// Whether it has an inside: each edge of a triangle belongs to another one as well.
-    pub(crate) fn is_closed(&self) -> bool {
+    pub fn is_closed(&self) -> bool {
         // Corners at the same place count as one, because pictures and normals can split them.
         let mut order: Vec<u32> = (0..self.points.len() as u32).collect();
         let bits = |i: u32| {

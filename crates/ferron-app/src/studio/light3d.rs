@@ -23,7 +23,8 @@ use ferron_view::camera::Camera;
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
-use super::clear::{ClearLater, Shot};
+use super::cleaner::Shot;
+use super::clear::ClearLater;
 use super::simulation::{Canvas, Input, Scene, Simulation, Target};
 use super::view::View;
 use super::widgets::{
@@ -583,9 +584,8 @@ impl Light3d {
                     slow.runs() || Self::in_hurry(self.moved, canvas)
                 },
                 patient: target.patient,
-                lamps: !self.now.plain,
             };
-            let tracer = clear.begin(gpu, shot)?;
+            let tracer = clear.begin(gpu, shot, !self.now.plain)?;
             if bench.clear_seen != Some(self.changes) {
                 Self::set(&self.world, tracer, &mut self.problem);
                 bench.clear_seen = Some(self.changes);

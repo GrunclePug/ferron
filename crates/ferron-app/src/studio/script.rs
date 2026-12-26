@@ -16,6 +16,9 @@
 //! 10 key BracketRight
 //! 10 dump
 //! ```
+//!
+//! `up` lets a key go again, `turn 40 -5` moves the mouse while the simulation holds the pointer, and `away`
+//! brings another window to the front.
 
 use anyhow::{Context, Result, bail, ensure};
 use egui::{Event, PointerButton, Pos2, Vec2};
@@ -25,7 +28,11 @@ use winit::keyboard::{KeyCode, ModifiersState};
 use super::simulation::Input;
 
 /// Keys a script can press, by their `KeyCode` name.
-const KEYS: [KeyCode; 45] = [
+const KEYS: [KeyCode; 53] = [
+    KeyCode::ArrowDown,
+    KeyCode::ArrowLeft,
+    KeyCode::ArrowRight,
+    KeyCode::ArrowUp,
     KeyCode::Backquote,
     KeyCode::Backspace,
     KeyCode::BracketLeft,
@@ -44,6 +51,7 @@ const KEYS: [KeyCode; 45] = [
     KeyCode::Digit9,
     KeyCode::Equal,
     KeyCode::Escape,
+    KeyCode::KeyA,
     KeyCode::KeyB,
     KeyCode::KeyC,
     KeyCode::KeyD,
@@ -57,6 +65,7 @@ const KEYS: [KeyCode; 45] = [
     KeyCode::KeyL,
     KeyCode::KeyM,
     KeyCode::KeyN,
+    KeyCode::KeyO,
     KeyCode::KeyP,
     KeyCode::KeyQ,
     KeyCode::KeyR,
@@ -67,8 +76,10 @@ const KEYS: [KeyCode; 45] = [
     KeyCode::KeyW,
     KeyCode::KeyX,
     KeyCode::KeyY,
+    KeyCode::KeyZ,
     KeyCode::Minus,
     KeyCode::Period,
+    KeyCode::ShiftLeft,
     KeyCode::Space,
     KeyCode::Tab,
 ];
@@ -148,14 +159,19 @@ fn parse_line(words: &[&str]) -> Result<(u32, Action)> {
         ["scroll", lines] => Input::Scroll(lines.parse()?),
         ["shift", "on"] => Input::Modifiers(ModifiersState::SHIFT),
         ["shift", "off"] => Input::Modifiers(ModifiersState::empty()),
-        ["key", name] => Input::Key(
-            KEYS.into_iter()
-                .find(|key| format!("{key:?}") == name)
-                .with_context(|| format!("unknown key {name}"))?,
-        ),
+        ["turn", x, y] => Input::Turn(x.parse()?, y.parse()?),
+        ["away"] => Input::Away,
+        ["key", name] => Input::Key(parse_key(name)?),
+        ["up", name] => Input::KeyUp(parse_key(name)?),
         _ => bail!("unknown action `{}`", action.join(" ")),
     };
     Ok((frame, Action::Input(input)))
+}
+
+fn parse_key(name: &str) -> Result<KeyCode> {
+    KEYS.into_iter()
+        .find(|key| format!("{key:?}") == name)
+        .with_context(|| format!("unknown key {name}"))
 }
 
 fn parse_button(name: &str) -> Result<MouseButton> {
@@ -192,7 +208,9 @@ pub(super) fn egui_event(input: Input, pointer: Pos2, shift: bool) -> Option<Eve
             modifiers,
         }),
         // The Studio has no text fields a script would need to type into.
-        Input::Key(_) | Input::Modifiers(_) => None,
+        Input::Key(_) | Input::KeyUp(_) | Input::Modifiers(_) | Input::Turn(..) | Input::Away => {
+            None
+        }
     }
 }
 
@@ -230,7 +248,7 @@ mod tests {
                 "5 scroll 1\n4 scroll 1",
                 "line 2: frame 4 comes after frame 5",
             ),
-            ("1 key KeyZ", "unknown key KeyZ"),
+            ("1 key F13", "unknown key F13"),
             ("1 press middle", "unknown mouse button"),
             ("1 jump", "unknown action `jump`"),
         ] {

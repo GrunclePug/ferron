@@ -43,8 +43,14 @@ pub enum Input {
     },
     /// Scroll wheel lines, positive away from the user.
     Scroll(f32),
-    /// Key press.
+    /// Key press, again and again while it is held.
     Key(KeyCode),
+    /// A key is up again.
+    KeyUp(KeyCode),
+    /// How far the mouse went to the right and down while the simulation holds the pointer.
+    Turn(f64, f64),
+    /// The window isn't in front any more, so nobody will say which keys and buttons go up.
+    Away,
 }
 
 /// The canvas and the clock at the time of a call.
@@ -106,6 +112,12 @@ pub trait Simulation {
 
     /// Handle an input that neither the studio nor its panels wanted.
     fn input(&mut self, input: Input, canvas: &Canvas);
+
+    /// Whether it wants the pointer for itself, to look around. Then the pointer is hidden, and all input
+    /// goes to the simulation, also what the studio has keys for.
+    fn holds_pointer(&self) -> bool {
+        false
+    }
 
     /// Let `dt` seconds pass.
     fn step(&mut self, dt: f32, canvas: &Canvas);
