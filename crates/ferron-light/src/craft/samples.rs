@@ -412,12 +412,12 @@ pub fn one_of_each(seed: u32, finest: u32) -> Vec<Sample> {
         ),
         (
             "window-stories",
-            0.11,
+            0.08,
             Box::new(move || leaded(seed ^ 53, Window::Stories, Vec2::new(4.8, 6.0), fine(3072))),
         ),
         (
             "window-pale",
-            0.24,
+            0.22,
             Box::new(move || leaded(seed ^ 54, Window::Pale, Vec2::new(4.8, 4.7), fine(2048))),
         ),
         (
@@ -427,7 +427,7 @@ pub fn one_of_each(seed: u32, finest: u32) -> Vec<Sample> {
         ),
         (
             "window-rose",
-            0.09,
+            0.10,
             Box::new(move || leaded(seed ^ 56, Window::Rose, Vec2::splat(6.1), fine(2048))),
         ),
     ];
