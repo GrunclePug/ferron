@@ -117,8 +117,8 @@ struct Note {
     noise: f32,
     hits: f32,              // photons, over `frames`
     heaviest: f32,          // the most that one of them brought, faded like `light`
-    pad_a: u32,
-    pad_b: u32,
+    quiet: f32,             // pictures since the last one
+    pad: u32,
 }
 
 @group(0) @binding(0) var<uniform> live: Live;
@@ -209,13 +209,28 @@ fn hash_of(w: Where) -> vec2<u32> {
     return vec2((h.x & live.buckets) * SLOTS, h.y | 1u);
 }
 
+// The bucket for cells that find no room in their first one.
+fn second_bucket(h: vec2<u32>) -> u32 {
+    return ((h.x / SLOTS ^ h.y >> 7u ^ 1u) & live.buckets) * SLOTS;
+}
+
 // The number of a cell, or NONE.
 fn seek(w: Where) -> u32 {
     let h = hash_of(w);
-    for (var i = 0u; i < SLOTS; i++) {
-        if atomicLoad(&cells[h.x + i].key) == h.y {
-            return h.x + i;
+    var first = h.x;
+    for (var j = 0u; j < 2u; j++) {
+        var is_full = true;
+        for (var i = 0u; i < SLOTS; i++) {
+            let key = atomicLoad(&cells[first + i].key);
+            if key == h.y {
+                return first + i;
+            }
+            is_full = is_full && key != 0u;
         }
+        if !is_full {
+            break;
+        }
+        first = second_bucket(h);
     }
     return NONE;
 }
@@ -223,8 +238,11 @@ fn seek(w: Where) -> u32 {
 // The same for a cell that this picture wants. It gets made if there is none.
 fn touch(w: Where, wants: u32) -> u32 {
     let h = hash_of(w);
-    for (var i = 0u; i < SLOTS; i++) {
-        let c = h.x + i;
+    var c = h.x;
+    for (var i = 0u; i < 2u * SLOTS; i++) {
+        if i == SLOTS {
+            c = second_bucket(h);
+        }
         var key = atomicLoad(&cells[c].key);
         for (var again = 0u; key == 0u && again < 8u; again++) {
             let tried = atomicCompareExchangeWeak(&cells[c].key, 0u, h.y);
@@ -246,6 +264,7 @@ fn touch(w: Where, wants: u32) -> u32 {
             }
             return c;
         }
+        c++;
     }
     return NONE;
 }

@@ -193,7 +193,14 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
         note.quick_light = mix(note.quick_light, bright(light), 1.0 / 6.0);
         note.quick_area = mix(note.quick_area, area, 1.0 / 6.0);
         let quick = note.quick_light * note.frames / note.area;
-        if note.frames > 12.0 && abs(quick - before) > 3.0 * sqrt(note.noise / 11.0) + 0.05 * before {
+        // Where few photons fall, or a single one brings most of the light, none for a while means nothing.
+        let equal = min(all_of(note.light) / max(note.heaviest, 1e-20), note.hits) / note.frames;
+        if equal * note.quiet > 8.0 {
+            // By chance, that would happen once in 3,000 times.
+            shorten(&note, 3.0);
+            note.light = Light(0.0);
+        } else if note.frames > 12.0 && equal * 11.0 > 16.0
+            && abs(quick - before) > 3.0 * sqrt(note.noise / 11.0) + 0.05 * before {
             shorten(&note, 6.0);
             note.light = select(note.light * (quick / before), light * 6.0, before <= 0.0);
             note.heaviest = select(note.heaviest * (quick / before), 0.0, before <= 0.0);
@@ -206,7 +213,9 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     note.light += light;
     note.area += area;
     note.frames += 1.0;
-    note.hits += f32(atomicExchange(&cells[c].hits, 0u));
+    let hits = f32(atomicExchange(&cells[c].hits, 0u));
+    note.hits += hits;
+    note.quiet = select(note.quiet + 1.0, 0.0, hits > 0.0);
     note.heaviest = max(note.heaviest, bitcast<f32>(atomicExchange(&cells[c].heaviest, 0u)));
     // Light that changes all the time gets a short memory.
     let quick = vec4(take_quick(c, 0u), take_quick(c, 1u), take_quick(c, 2u), take_quick(c, 3u));
