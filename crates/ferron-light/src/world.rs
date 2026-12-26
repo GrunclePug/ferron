@@ -277,6 +277,13 @@ impl World {
         self.things.get(id.0 as usize)?.as_ref()
     }
 
+    /// All things that are there.
+    pub fn things(&self) -> impl Iterator<Item = (ThingId, &Thing)> {
+        (0..)
+            .zip(&self.things)
+            .filter_map(|(number, thing)| Some((ThingId(number), thing.as_ref()?)))
+    }
+
     /// Change what is all around.
     pub fn set_sky(&mut self, sky: Sky) {
         if self.sky != sky {

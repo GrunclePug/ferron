@@ -85,6 +85,20 @@ impl GpuTimers {
         );
     }
 
+    /// The time stamps that [`GpuTimers::resolve`] has recorded, to copy with a [`Later`](crate::Later).
+    pub fn stamps(&self) -> &wgpu::Buffer {
+        &self.resolve_buf
+    }
+
+    /// Milliseconds of each pass from its time stamps.
+    pub fn passes_ms(&self, stamps: &[u64]) -> Vec<f64> {
+        let (passes, _) = stamps.as_chunks();
+        passes
+            .iter()
+            .map(|[from, to]| to.saturating_sub(*from) as f64 * f64::from(self.period_ns) * 1e-6)
+            .collect()
+    }
+
     /// Synchronously read back pass durations in milliseconds after queue submission.
     pub fn read_pass_ms(&self, gpu: &GpuContext, num_passes: usize) -> Result<Vec<f64>, GpuError> {
         let raw: Vec<u64> = read_mapped(gpu, &self.readback_buf)?;

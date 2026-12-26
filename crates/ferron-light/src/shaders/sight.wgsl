@@ -31,6 +31,7 @@ struct Used {
 @group(0) @binding(4) var smooth_sampler: sampler;
 @group(0) @binding(5) var into: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(6) var wider: texture_2d<f32>;
+@group(0) @binding(7) var matte: texture_2d<f32>;   // the colour of matte surfaces, or all white
 
 // Bins go from 2^-20 cd/m², which is the darkest night, to 2^32, which is more than the Sun.
 const BINS = 128u;
@@ -38,6 +39,8 @@ const DARKEST = -20.0;
 const WIDE = 52.0 / f32(BINS);
 // How much brighter than white the light is that a screen shows as its brightest.
 const SHOWN = 8.0;
+const TO_RGB = mat3x3<f32>(3.2404542, -0.969266, 0.0556434, -1.5371385, 1.8760108, -0.2040259, -0.4985314,
+    0.041556, 1.0572252);
 
 fn safe(v: vec3<f32>) -> vec3<f32> {
     // Neither numbers that aren't any nor endless ones, which comparisons don't let through.
@@ -53,13 +56,22 @@ fn count(@builtin(global_invocation_id) id: vec3<u32>) {
     let xyz = safe(textureLoad(light, p, 0).xyz);
     // The middle of the picture counts four times as much as its edges.
     let away = (vec2<f32>(p) / vec2<f32>(sight.size) - 0.5) * vec2(2.0, 2.0);
-    let weight = 2.0 + 6.0 * exp(-3.0 * dot(away, away));
-    let bin = clamp((log2(max(xyz.y, 1e-9)) - DARKEST) / WIDE, 0.0, f32(BINS) - 1.0);
-    atomicAdd(&counts[u32(bin)], u32(weight));
-    // Colours of lamps and of the dark say little.
+    let weight = 32.0 + 96.0 * exp(-3.0 * dot(away, away));
+    // The two nearest bins share it.
+    let bin = clamp((log2(max(xyz.y, 1e-9)) - DARKEST) / WIDE - 0.5, 0.0, f32(BINS) - 1.001);
+    let upper = u32(weight * fract(bin));
+    atomicAdd(&counts[u32(bin)], u32(weight) - min(upper, u32(weight)));
+    atomicAdd(&counts[u32(bin) + 1u], upper);
+    // The colour of the light is that of what falls on surfaces and not of what they do to it. Lamps, the
+    // sky and the dark say little.
     let part = xyz.y / used.white;
-    if sight.fresh == 1u || (part > 0.01 && part < 2.0) {
-        let colour = min(xyz.xz / max(xyz.y, 1e-9), vec2(4.0));
+    let size = textureDimensions(matte);
+    let own = textureLoad(matte, min(p * size / sight.size, size - 1u), 0).xyz;
+    if min(own.x, min(own.y, own.z)) > 0.03 && (sight.fresh == 1u || (part > 0.01 && part < 2.0)) {
+        let to_xyz = mat3x3(0.4124564, 0.2126729, 0.0193339, 0.3575761, 0.7151522, 0.119192, 0.1804375,
+            0.072175, 0.9503041);
+        let falls = to_xyz * (max(TO_RGB * xyz, vec3(0.0)) / own);
+        let colour = min(falls.xz / max(falls.y, 1e-9), vec2(4.0));
         atomicAdd(&counts[BINS], u32(colour.x * 64.0 + 0.5));
         atomicAdd(&counts[BINS + 1u], u32(colour.y * 64.0 + 0.5));
         atomicAdd(&counts[BINS + 2u], 1u);
@@ -84,17 +96,17 @@ fn adapt() {
         before += here;
     }
     let mean = exp2(sum / max(weights, 1e-6));
-    // Where everything is as bright as middle grey, white is six times as bright. The dark stays a bit
-    // darker, as it does for our eyes.
-    let dark = max(pow(1000.0 / max(mean, 1e-4), 0.07), 1.0);
-    var white = mean * dark / 0.16;
-    var tint = sight.day.xyz;
+    // Where everything is as bright as middle grey, white is five to six times as bright. The dark stays a
+    // bit darker and the Sun a bit brighter, as they do for our eyes.
+    var white = mean * pow(1000.0 / max(mean, 1e-4), 0.09) / 0.18;
+    var tint = select(used.tint.xyz, sight.day.xyz, sight.fresh == 1u);
     let some = f32(atomicLoad(&counts[BINS + 2u]));
     if some > 0.0 {
         let seen = vec3(f32(atomicLoad(&counts[BINS])), 64.0 * some, f32(atomicLoad(&counts[BINS + 1u])))
             / (64.0 * some);
-        // Nobody gets used to a colour all the way.
-        tint = mix(tint, seen, 0.65);
+        // Nobody gets used to a colour all the way, and less so in dim light (the degree of adaptation of
+        // CIECAM02 for a dim room).
+        tint = mix(sight.day.xyz, seen, 0.9 * (1.0 - exp(-(mean + 42.0) / 92.0) / 3.6));
     }
     for (var i = 0u; i < BINS + 3u; i++) {
         atomicStore(&counts[i], 0u);
@@ -256,9 +268,7 @@ fn show(in: Corner) -> @location(0) vec4<f32> {
         xyz += sight.glare[i / 4u][i % 4u] * soft(in.place, i);
     }
     xyz = at_night(as_white(xyz));
-    let to_rgb = mat3x3(3.2404542, -0.969266, 0.0556434, -1.5371385, 1.8760108, -0.2040259, -0.4985314,
-        0.041556, 1.0572252);
-    var rgb = as_film(to_rgb * xyz);
+    var rgb = as_film(TO_RGB * xyz);
     // Half a step of the screen of noise, so that even skies have no stripes.
     let p = in.at.xy + 5.588238 * f32(sight.frame % 64u);
     let noise = fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))) - 0.5;

@@ -28,12 +28,12 @@ pub use eye::Eye;
 pub use ferron_gpu::Way;
 pub use file::{FileError, Model, Motion, NodeId, Placed, Pose, Reading};
 pub use glam;
-pub use live::{Effort, Live};
+pub use live::{Effort, Live, News};
 pub use matter::{Matter, Metal, Pictures};
 pub use mesh::Mesh;
 pub use picture::Picture;
 pub use reference::Reference;
-pub use sight::{Sight, SightKind};
+pub use sight::{Look, Sight, SightKind};
 pub use stage::Stage;
 pub use world::{MatterId, MeshId, PictureId, Sky, Sun, Thing, ThingId, World};
 
