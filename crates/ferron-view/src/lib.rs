@@ -12,6 +12,7 @@ pub mod liquid;
 pub mod maps;
 pub mod matter;
 pub mod palette;
+pub mod phases;
 pub mod points;
 pub mod ramps;
 pub mod smoke;

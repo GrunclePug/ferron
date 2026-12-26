@@ -5,6 +5,7 @@
 mod bends;
 mod canals;
 mod changing;
+mod fluid;
 mod grid;
 mod guides;
 mod heat;
@@ -169,6 +170,11 @@ struct Plot {
 /// Before each picture it is asked to `listen` to what came back from the GPU, to follow what the
 /// user chose and did, to take some steps, and after the picture to `watch` what to copy back.
 trait Stage {
+    /// What passes, if it isn't time.
+    fn clock(&self) -> &'static str {
+        "Time"
+    }
+
     /// How long a step is.
     fn step_time(&self) -> f64;
 
@@ -378,7 +384,7 @@ impl Fields {
             return;
         };
         let preset = self.preset();
-        let mut facts = vec![Fact::new("Time", preset.time.show(stage.time()))];
+        let mut facts = vec![Fact::new(stage.clock(), preset.time.show(stage.time()))];
         facts.extend(stage.facts(&self.now));
         let grey = Color32::from_rgb(146, 158, 178);
         card_frame().show(ui, |ui| {

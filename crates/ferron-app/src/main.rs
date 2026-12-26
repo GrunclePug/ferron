@@ -752,6 +752,14 @@ enum FieldScene {
     Timecrystal2d,
     #[value(name = "grating-2d")]
     Grating2d,
+    #[value(name = "stir-2d")]
+    Stir2d,
+    #[value(name = "leapfrog-2d")]
+    Leapfrog2d,
+    #[value(name = "snake-2d")]
+    Snake2d,
+    #[value(name = "horizon-2d")]
+    Horizon2d,
 }
 
 impl FieldScene {
@@ -789,6 +797,10 @@ impl FieldScene {
             Self::Timeslits2d => "timeslits-2d",
             Self::Timecrystal2d => "timecrystal-2d",
             Self::Grating2d => "grating-2d",
+            Self::Stir2d => "stir-2d",
+            Self::Leapfrog2d => "leapfrog-2d",
+            Self::Snake2d => "snake-2d",
+            Self::Horizon2d => "horizon-2d",
         }
     }
 }

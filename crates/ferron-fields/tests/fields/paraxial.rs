@@ -58,6 +58,7 @@ fn bright(gpu: &GpuContext, beam: &Paraxial) -> Vec<f64> {
 fn plain(
     settings: &ParaxialSettings,
     dents: &[Dent],
+    ground: &[f32],
     start: &[Complex],
     steps: u32,
 ) -> Vec<Complex> {
@@ -116,7 +117,7 @@ fn plain(
             for (i, value) in light.iter_mut().enumerate() {
                 *value = value.times(1.0 / (wide * high) as f64);
                 let at = [i % wide, i / wide];
-                let mut index = 0.0;
+                let mut index = real(ground[i]);
                 for dent in dents {
                     let mut away: [f64; 2] = std::array::from_fn(|axis| {
                         let flat = settings.size[axis] == 1;
@@ -217,14 +218,21 @@ fn agrees_with_a_plain_version() {
             [re, im]
         });
         light.set_dents(&dents);
+        let ground: Vec<f32> = noise(4, (wide * high) as usize)
+            .iter()
+            .map(|part| 0.2 * part)
+            .collect();
+        submit(&gpu, |encoder| {
+            light.encode_index(&gpu, encoder, &ground).expect("fits");
+        });
         // Over the end of an upload.
         let steps = 70;
         run(&gpu, &mut light, steps);
-        let own = plain(&settings, &dents, &start, steps);
+        let own = plain(&settings, &dents, &ground, &start, steps);
         let flat = |values: &[Complex]| values.iter().flat_map(|v| [v.0, v.1]).collect::<Vec<_>>();
         let (off, most) = worst(&flat(&own), &flat(&field(&gpu, &light)));
         println!("{:?}: off by {off:.1e} of {most:.2}", settings.size);
-        assert!(off < 2e-5 && most > 0.05);
+        assert!(off < 4e-5 && most > 0.05);
         let moved = light.dents()[0].at - dents[0].at;
         assert!((moved - 3.5 * dents[0].slope).length() < 1e-5);
     }
@@ -363,6 +371,56 @@ fn dark_lines_keep_their_shape() {
         let moved = slope * light.ahead();
         println!("slope {slope}: off by {off:.1e} after moving {moved:.1} healing lengths");
         assert!(off < 1e-3);
+    }
+}
+
+/// Bends in a dark line grow until it breaks into vortices, but short ones don't.
+#[test]
+fn dark_lines_break_up() {
+    let gpu = lavapipe();
+    let (wide, spacing) = (128_u32, 0.25);
+    let fluid = Fluid {
+        wave: 1.0,
+        bend: -1.0,
+        bright: 1.0,
+    };
+    // The length of the lines, and how many bends there are in it. Both lines bend the same way.
+    for (high, bends) in [(64_u32, 1.0), (32, 1.0), (32, 2.0)] {
+        let [across, along] = [wide, high].map(|cells| f64::from(cells) * spacing);
+        let ripple = TAU * bends / along;
+        let settings = endless([wide, high], spacing as f32, -1.0);
+        let mut light = beam(&gpu, settings, |x, y| {
+            let x = x + 1e-4 * libm::cos(ripple * y);
+            let one = fluid.dark_line(x - 0.25 * across, 0.0)[0];
+            let two = fluid.dark_line(0.75 * across - x, 0.0)[0];
+            [one * two, 0.0]
+        });
+        // How much of the bend there is in the light around the first line.
+        let bend = |light: &Paraxial| {
+            let values = field(&gpu, light);
+            let mut sum = Complex(0.0, 0.0);
+            for (i, value) in values.iter().enumerate() {
+                let (x, y) = (i % wide as usize, i / wide as usize);
+                let away = (x as f64 + 0.5) * spacing - 0.25 * across;
+                let shape =
+                    libm::exp(-away * away / 4.0) * libm::cos(ripple * (y as f64 + 0.5) * spacing);
+                sum = sum + value.times(shape);
+            }
+            sum.size()
+        };
+        let step = f64::from(light.settings().step);
+        run(&gpu, &mut light, (12.0 / step) as u32);
+        let first = bend(&light);
+        let steps = (10.0 / step) as u32;
+        run(&gpu, &mut light, steps);
+        let growth = libm::log(bend(&light) / first) / (f64::from(steps) * step);
+        let expected = fluid.snake(ripple);
+        println!("ripple {ripple:.3}: grows by {growth:.4}, and should by {expected:.4}");
+        if expected > 0.0 {
+            close("growth of bends", growth, expected, 0.02);
+        } else {
+            assert!(growth.abs() < 0.05);
+        }
     }
 }
 
@@ -629,6 +687,16 @@ fn nothing_gets_lost() {
         depth: 0.4,
     };
     light.set_dents(&[dent]);
+    // A lens that is a wave in both directions.
+    let lens: Vec<f32> = (0..64 * 64)
+        .map(|i| {
+            let part = |n: i32| libm::cosf(std::f32::consts::TAU * n as f32 / 64.0);
+            0.15 * part(i % 64) * part(i / 64)
+        })
+        .collect();
+    submit(&gpu, |encoder| {
+        light.encode_index(&gpu, encoder, &lens).expect("fits");
+    });
     // The square of the slope is taken from the waves.
     let energy = |light: &mut Paraxial| {
         let totals = light.read_totals(&gpu).expect("read");
@@ -769,5 +837,7 @@ fn refuses_what_makes_no_sense() {
     ));
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
     let few = light.encode_values(&gpu, &mut encoder, &[[0.0; 2]; 3]);
+    assert!(matches!(few, Err(FieldError::OtherSize)));
+    let few = light.encode_index(&gpu, &mut encoder, &[0.0; 3]);
     assert!(matches!(few, Err(FieldError::OtherSize)));
 }

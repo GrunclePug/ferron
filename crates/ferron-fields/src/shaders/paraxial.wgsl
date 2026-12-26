@@ -46,6 +46,8 @@ struct Dent {
 @group(0) @binding(8) var<storage, read_write> rows: array<vec4<f32>>;
 @group(0) @binding(9) var<storage, read_write> totals: array<vec4<f32>>;
 @group(0) @binding(10) var<storage, read_write> slices: array<f32>;
+// By what part the index is different in each cell, besides the dents.
+@group(0) @binding(11) var<storage, read> ground: array<f32>;
 
 const TAU = 6.283185307179586;
 
@@ -108,7 +110,7 @@ fn push(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     // Light gets weaker on the way, so the index is a mean over it (Simpson's rule).
     let grows = (grown(bright) + 4.0 * grown(bright * less) + grown(bright * less * less)) / 6.0;
-    let index = grows + dented(place(at), places[clock[0]]).x;
+    let index = grows + ground[i] + dented(place(at), places[clock[0]]).x;
     let angle = beam.wave * index * stride.x;
     // Rounding would take a little of the light in each step, so the size of the turn is set right.
     let turn = vec2(cos(angle), sin(angle));
@@ -191,7 +193,7 @@ fn add_rows(@builtin(global_invocation_id) id: vec3<u32>) {
                 select(0.0, 1.0, inside && turn > 0.5),
                 select(0.0, 1.0, inside && turn < -0.5),
                 bright * bright,
-                bright * dent.x,
+                bright * (dent.x + ground[x + beam.size.x * y]),
             ),
         ));
     }

@@ -1,12 +1,28 @@
 //! What there is to see of strong and fast light.
 
-use super::scenes::{Knob, LIGHT, Preset, WAVES, flat, scene};
-use super::{bends, changing, lasers};
+use super::scenes::{Knob, LIGHT, Preset, Unit, WAVES, flat, scene};
+use super::{bends, changing, fluid, lasers};
 use crate::studio::simulation::Scene;
+
+/// What fluids of light share.
+const FLUID: Preset = Preset {
+    build: fluid::stir,
+    doubles: true,
+    steps: 96,
+    time: Unit {
+        name: "cm",
+        size: 1e-4,
+        decimals: 1,
+    },
+    measures: "A FLUID OF LIGHT",
+    tools: &[(super::Tool::Push, "Hold light back")],
+    mean: Some("Show the phase"),
+    ..LIGHT
+};
 
 const LOOK_ONLY: &[(super::Tool, &str)] = &[(super::Tool::Push, "Make waves")];
 
-pub const SCENES: [Scene; 12] = [
+pub const SCENES: [Scene; 16] = [
     scene("laser-2d", "Laser", "Two Mirrors and Atoms", "MAXWELL 2D"),
     scene("pulses-2d", "Pulses", "A Laser That Ticks", "MAXWELL 2D"),
     scene(
@@ -59,9 +75,28 @@ pub const SCENES: [Scene; 12] = [
         "A Grating on the Move",
         "MAXWELL 2D",
     ),
+    scene("stir-2d", "Superfluid", "Light Without Drag", "PARAXIAL 2D"),
+    scene(
+        "leapfrog-2d",
+        "Leapfrog",
+        "Vortices That Leapfrog",
+        "PARAXIAL 2D",
+    ),
+    scene(
+        "snake-2d",
+        "Dark Lines",
+        "Dark Lines That Break Up",
+        "PARAXIAL 2D",
+    ),
+    scene(
+        "horizon-2d",
+        "Horizon",
+        "The Edge of a Black Hole",
+        "PARAXIAL 2D",
+    ),
 ];
 
-pub const PRESETS: [Preset; 12] = [
+pub const PRESETS: [Preset; 16] = [
     Preset {
         build: lasers::laser,
         camera: flat(lasers::LASER, 0.6),
@@ -208,5 +243,46 @@ pub const PRESETS: [Preset; 12] = [
         cells: [320, 960, 1920],
         pace: 6.0,
         ..LIGHT
+    },
+    Preset {
+        build: fluid::stir,
+        camera: flat(fluid::STIR, 90.0),
+        picks: &["Round and round", "Faster and faster"],
+        knobs: &[
+            Knob::new("Speed (× sound)", [0.0, 1.6], 0.6).live(),
+            Knob::new("Size (µm)", [16.0, 200.0], 80.0).live(),
+        ],
+        cells: [256, 1024, 2048],
+        pace: 40_000.0,
+        tools: &[(super::Tool::Push, "Lead it")],
+        ..FLUID
+    },
+    Preset {
+        build: fluid::frogs,
+        camera: flat(fluid::FROGS, 60.0),
+        knobs: &[
+            Knob::new("Pairs' width (µm)", [160.0, 480.0], 256.0),
+            Knob::new("Apart (µm)", [80.0, 480.0], 160.0),
+        ],
+        cells: [128, 512, 1024],
+        pace: 150_000.0,
+        ..FLUID
+    },
+    Preset {
+        build: fluid::snake,
+        camera: flat(fluid::SNAKE, 40.0),
+        knobs: &[Knob::new("One bend (µm)", [60.0, 500.0], 256.0)],
+        cells: [256, 1024, 2048],
+        pace: 10_000.0,
+        random: true,
+        ..FLUID
+    },
+    Preset {
+        build: fluid::horizon,
+        camera: flat(fluid::FALL, 90.0),
+        knobs: &[Knob::new("Flow (× sound)", [0.4, 0.9], 0.6)],
+        cells: [512, 1024, 2048],
+        pace: 25_000.0,
+        ..FLUID
     },
 ];

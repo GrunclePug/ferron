@@ -86,6 +86,80 @@ impl Fluid {
         1.0 / (self.wave * apart)
     }
 
+    /// How fast bends in a dark line that stands still grow, for each unit of length ahead, if they
+    /// have `ripple` radians for each unit of length along it. It breaks into vortices. Bends that are
+    /// shorter than 2 pi times [`Fluid::healing`] don't grow (Kuznetsov and Turitsyn 1988).
+    pub fn snake(&self, ripple: f64) -> f64 {
+        // One half of the line's cross section, with the healing length as the unit.
+        const PARTS: usize = 400;
+        const LONG: f64 = 12.0;
+        let part = ripple * self.healing();
+        if part <= 0.0 || part >= 1.0 {
+            return 0.0;
+        }
+        let step = LONG / PARTS as f64;
+        let steep = 0.5 / (step * step);
+        // Small changes of the real part u and of the imaginary part v follow u' = A v and v' = -B u,
+        // where A and B are -d^2/2 + p, each with its own p.
+        let raised = |i: usize, times: f64| {
+            let tanh = libm::tanh((i as f64 + 0.5) * step);
+            times * tanh * tanh - 1.0 + 0.5 * part * part
+        };
+        let applied = |times: f64, from: &[f64]| -> Vec<f64> {
+            let at = |i: usize| from[i.min(PARTS - 1)];
+            (0..PARTS)
+                .map(|i| {
+                    let sides =
+                        at(i.saturating_sub(1)) + if i + 1 < PARTS { at(i + 1) } else { 0.0 };
+                    (2.0 * steep + raised(i, times)) * from[i] - steep * sides
+                })
+                .collect()
+        };
+        // The one that grows is the largest eigenvalue of -A B. All are far below 0.2, so it is the
+        // closest to that.
+        const SHIFT: f64 = 0.2;
+        let mut rows: Vec<Vec<f64>> = (0..PARTS)
+            .map(|j| {
+                let mut unit = vec![0.0; PARTS];
+                unit[j] = 1.0;
+                let mut column = applied(1.0, &applied(3.0, &unit));
+                column[j] += SHIFT;
+                column
+            })
+            .collect();
+        // These are the columns, and so the rows of the matrix for the other order of A and B, which has
+        // the same eigenvalues. It has two more places on each side of its middle.
+        for i in 0..PARTS {
+            for below in i + 1..(i + 3).min(PARTS) {
+                let factor = rows[below][i] / rows[i][i];
+                for j in i + 1..(i + 3).min(PARTS) {
+                    let less = factor * rows[i][j];
+                    rows[below][j] -= less;
+                }
+                rows[below][i] = factor;
+            }
+        }
+        let mut shape = vec![1.0; PARTS];
+        let mut size = 1.0;
+        for _ in 0..60 {
+            for i in 0..PARTS {
+                for j in i.saturating_sub(2)..i {
+                    shape[i] -= rows[i][j] * shape[j];
+                }
+            }
+            for i in (0..PARTS).rev() {
+                for j in i + 1..(i + 3).min(PARTS) {
+                    shape[i] -= rows[i][j] * shape[j];
+                }
+                shape[i] /= rows[i][i];
+            }
+            size = shape.iter().map(|part| part * part).sum::<f64>().sqrt();
+            shape.iter_mut().for_each(|part| *part /= size);
+        }
+        let square = SHIFT - 1.0 / size;
+        libm::sqrt(square.max(0.0)) * self.sound() / self.healing()
+    }
+
     /// How a weak [`Dent`](crate::Dent) is held back that moves with a `slope`, as in
     /// [`ParaxialTotals::push`](crate::ParaxialTotals::push) (Astrakharchik and Pitaevskii 2004).
     /// Below the speed of sound it is 0.
@@ -339,6 +413,29 @@ mod tests {
                 "{slope:?}"
             );
         }
+    }
+
+    #[test]
+    fn bends_in_dark_lines_grow() {
+        let fluid = Fluid {
+            wave: 2.0,
+            bend: -0.5,
+            bright: 0.5,
+        };
+        // In units of the healing length and of the speed of sound.
+        let growth = |part: f64| {
+            let unit = fluid.sound() / fluid.healing();
+            fluid.snake(part / fluid.healing()) / unit
+        };
+        // Long bends grow like ripple / sqrt(3) (Kadomtsev and Petviashvili).
+        let slow = growth(0.1) / (0.1 / libm::sqrt(3.0));
+        assert!((slow - 1.0).abs() < 0.06, "{slow}");
+        // From the eigenvalues of the whole matrix, with steps that are half as long.
+        for (part, known) in [(0.4, 0.1965), (0.7, 0.2616), (0.9, 0.2032)] {
+            let growth = growth(part);
+            assert!((growth - known).abs() < 2e-3, "{growth} {known}");
+        }
+        assert!(growth(0.99) < 0.09 && growth(1.01) == 0.0);
     }
 
     #[test]

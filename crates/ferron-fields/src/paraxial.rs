@@ -183,7 +183,8 @@ pub struct ParaxialTotals {
     pub vortices: [u32; 2],
     /// The square of the brightness times the area.
     pub square: f64,
-    /// The brightness times how much the dents change the index, times the area.
+    /// The brightness times how much the dents and [`Paraxial::encode_index`] change the index, times
+    /// the area.
     pub held: f64,
 }
 
@@ -217,6 +218,7 @@ struct Buffers {
     uniform: wgpu::Buffer,
     field: wgpu::Buffer,
     dents: wgpu::Buffer,
+    ground: wgpu::Buffer,
     places: wgpu::Buffer,
     clock: wgpu::Buffer,
     views: wgpu::Buffer,
@@ -249,6 +251,7 @@ impl Paraxial {
             uniform: uniform_buffer(gpu, "beam", bytemuck::bytes_of(&raw(&settings, 0))),
             field: gpu.storage_buffer("field", count * 2),
             dents: gpu.storage_buffer("dents", (DENTS * size_of::<RawDent>() / 4) as u32),
+            ground: gpu.storage_buffer("ground", count),
             places: gpu.storage_buffer("places", BEATS + 1),
             clock: gpu.storage_buffer("clock", 2),
             views: gpu.storage_buffer("views", count * 2),
@@ -260,6 +263,7 @@ impl Paraxial {
             uniform,
             field,
             dents,
+            ground,
             places,
             clock,
             views,
@@ -280,13 +284,19 @@ impl Paraxial {
         let pushes = [[0.5, 1.0], [1.0, 0.0]].map(|[part, half]| {
             let ahead = [part * settings.step, half, 0.0, 0.0];
             let ahead = uniform_buffer(gpu, "ahead", bytemuck::bytes_of(&ahead));
-            let own = [(2, &ahead), (4, dents), (5, places), (6, clock)];
+            let own = [
+                (2, &ahead),
+                (4, dents),
+                (5, places),
+                (6, clock),
+                (11, ground),
+            ];
             stage("push", &[&base[..], &own].concat(), all)
         });
         let sums = [
             stage(
                 "add_rows",
-                &[&base[..], &[(4, dents), (8, &rows)]].concat(),
+                &[&base[..], &[(4, dents), (8, &rows), (11, ground)]].concat(),
                 [size[1].div_ceil(64), 1, 1],
             ),
             stage("add_all", &[(0, uniform), (8, &rows), (9, totals)], [1; 3]),
@@ -499,6 +509,22 @@ impl Paraxial {
         }
         gpu.record_write(encoder, &self.buffers.field, values);
         self.look.encode(&mut compute_pass(encoder, "look"));
+        Ok(())
+    }
+
+    /// Record replacing by what part the index is different in each cell, besides the dents: a lens, a
+    /// lattice, or rough glass. It stays the same on the way ahead until this is called again, and it is
+    /// 0 at first.
+    pub fn encode_index(
+        &self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        index: &[f32],
+    ) -> Result<(), FieldError> {
+        if index.len() as u64 * 4 != self.buffers.ground.size() {
+            return Err(FieldError::OtherSize);
+        }
+        gpu.record_write(encoder, &self.buffers.ground, index);
         Ok(())
     }
 
