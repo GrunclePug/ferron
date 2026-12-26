@@ -202,8 +202,8 @@ pub struct Settings {
     /// The most field for each density, as `b²/ρ`. Where there is more, gas is added. Only around a
     /// hole.
     pub magnetic: f64,
-    /// How many cells the fastest wave crosses in a step, added up over the axes. Up to 1 for
-    /// [`Steps::Middle`] in 1D and 2D and half of that in 3D.
+    /// How many cells the fastest wave crosses in a step, added up over the axes. Up to 1, and
+    /// what [`Settings::slow`] and the others choose leaves some room.
     pub courant: f64,
     /// How fast field slips through gas, as an area for each unit of time. Only for slow gas.
     pub resistance: f64,
