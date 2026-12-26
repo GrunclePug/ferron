@@ -1,36 +1,40 @@
+# Scroll past the scenes, which are more than fit.
+2 cursor 480 300
+3 scroll -3.45
+
 # Another island.
-5 cursor 493 230
-6 press left
-7 release left
-9 dump
+19 cursor 493 230
+20 press left
+21 release left
+23 dump
 
 # Throw something into the sea, and look from another side.
-10 cursor 80 200
-11 press right
-12 release right
-14 cursor 100 300
-15 press left
-16 cursor 160 280
-17 release left
-19 dump
+24 cursor 80 200
+25 press right
+26 release right
+28 cursor 100 300
+29 press left
+30 cursor 160 280
+31 release left
+33 dump
 
 # Raise the ground in front of the island.
-20 cursor 480 300
-21 scroll -30
-35 cursor 460 224
-36 press left
-37 release left
-39 cursor 60 220
-40 press right
-44 cursor 90 230
-50 release right
-51 dump
+34 cursor 480 300
+35 scroll -30
+49 cursor 460 224
+50 press left
+51 release left
+53 cursor 60 220
+54 press right
+58 cursor 90 230
+64 release right
+65 dump
 
 # Dig it away again.
-52 cursor 520 224
-53 press left
-54 release left
-56 cursor 60 220
-57 press right
-62 cursor 90 230
-64 release right
+66 cursor 520 224
+67 press left
+68 release left
+70 cursor 60 220
+71 press right
+76 cursor 90 230
+78 release right

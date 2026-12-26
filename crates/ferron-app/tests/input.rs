@@ -38,11 +38,11 @@ const SCRIPTS: [(&str, &str, u32); 32] = [
         "coupling view --scene firelight --detail 32",
         14,
     ),
-    ("field", "fields view --scene slits-2d --cells 160", 68),
+    ("field", "fields view --scene slits-2d --cells 160", 82),
     (
         "field-water",
         "fields view --scene tsunami-3d --cells 128 --ahead 2",
-        66,
+        80,
     ),
     ("flocks", "particles view --scene flock-2d --count 2000", 44),
     ("gravity", "gravity view --scene planets", 192),
