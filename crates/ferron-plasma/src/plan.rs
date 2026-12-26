@@ -4,25 +4,10 @@
 use std::f64::consts::{PI, TAU};
 
 use crate::hole::Space;
-use crate::settings::{Edge, Method};
+use crate::settings::{Edge, Hole, Settings, World};
 
 /// Cells around the grid that hold what is beyond its edges.
 pub(crate) const PAD: usize = 3;
-
-/// Cells are flat and even, or around a hole.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum World {
-    Flat {
-        spacing: f64,
-    },
-    /// Even steps of `ln r`, of a number that goes with `θ`, and of `φ`.
-    Hole {
-        spin: f64,
-        inner: f64,
-        outer: f64,
-        squeeze: f64,
-    },
-}
 
 /// What the program does at an edge.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,33 +34,12 @@ impl Border {
     }
 }
 
-/// What turns a flow into one that is drawn along with the turning of a disk: see
-/// [`Shear`](crate::Shear).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) struct Turning {
-    pub spin: f64,
-    pub shear: f64,
-}
-
-/// Everything about a run but the gas.
-#[derive(Clone, Debug, PartialEq)]
+/// The settings, checked, with what follows from them.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Plan {
     pub cells: [usize; 3],
-    pub world: World,
     pub borders: [[Border; 2]; 3],
-    pub method: Method,
-    pub fast: bool,
-    pub heat_ratio: f64,
-    /// The least density and pressure. Around a hole they fall with the radius to the powers -3/2
-    /// and -5/2.
-    pub least: [f64; 2],
-    pub trust: f64,
-    pub fastest: f64,
-    /// The most `b²` for each density. More of it gets more gas.
-    pub magnetic: f64,
-    pub courant: f64,
-    pub resistance: f64,
-    pub turning: Option<Turning>,
+    pub settings: Settings,
 }
 
 /// A column of cells of the same radius: `radii` in the shaders.
@@ -98,17 +62,29 @@ pub(crate) struct Row {
 }
 
 impl Plan {
-    /// How far apart cells are in the coordinates. An axis with one cell counts as one long.
+    /// How far apart cells are in the coordinates. An axis with one cell gets a similar number, so
+    /// that about as much field goes through all faces.
     pub(crate) fn spacing(&self) -> [f64; 3] {
-        match self.world {
-            World::Flat { spacing } => self
-                .cells
-                .map(|cells| if cells > 1 { spacing } else { 1.0 }),
-            World::Hole { inner, outer, .. } => {
+        match self.settings.world {
+            World::Flat { spacing, .. } => [spacing; 3],
+            World::Hole(Hole { inner, outer, .. }) => {
                 let [a, b, c] = self.cells.map(|cells| cells as f64);
-                [libm::log(outer / inner) / a, 1.0 / b, TAU / c]
+                let radial = libm::log(outer / inner) / a;
+                [radial, 1.0 / b, if c > 1.0 { TAU / c } else { radial }]
             }
         }
+    }
+
+    /// The volume of a cell in the coordinates. Along axes with one cell it is for a length of 1, or
+    /// for the whole circle.
+    pub(crate) fn volume(&self) -> f64 {
+        let d = self.spacing();
+        let along = |axis: usize| match (self.cells[axis], self.curved()) {
+            (1, false) => 1.0,
+            (1, true) => TAU,
+            _ => d[axis],
+        };
+        along(0) * along(1) * along(2)
     }
 
     /// Cells around the grid along an axis.
@@ -148,12 +124,12 @@ impl Plan {
     /// Coordinates of a place that is `at` cells from the lower corner: x, y and z, or the radius,
     /// `θ` and `φ`.
     pub(crate) fn coordinates(&self, at: [f64; 3]) -> [f64; 3] {
-        match self.world {
-            World::Flat { spacing } => std::array::from_fn(|axis| match self.cells[axis] {
+        match self.settings.world {
+            World::Flat { spacing, .. } => std::array::from_fn(|axis| match self.cells[axis] {
                 1 => 0.0,
                 _ => at[axis] * spacing,
             }),
-            World::Hole { inner, .. } => {
+            World::Hole(Hole { inner, .. }) => {
                 let [a, b, c] = self.spacing();
                 [
                     inner * libm::exp(at[0] * a),
@@ -165,9 +141,9 @@ impl Plan {
     }
 
     fn squeeze(&self) -> f64 {
-        match self.world {
+        match self.settings.world {
             World::Flat { .. } => 0.0,
-            World::Hole { squeeze, .. } => squeeze,
+            World::Hole(Hole { squeeze, .. }) => squeeze,
         }
     }
 
@@ -180,7 +156,7 @@ impl Plan {
         let pad = self.pad(0) as f64;
         (0..=self.padded()[0])
             .map(|i| {
-                if let World::Flat { .. } = self.world {
+                if let World::Flat { .. } = self.settings.world {
                     return Radius {
                         middle: 1.0,
                         face: 1.0,
@@ -200,7 +176,7 @@ impl Plan {
     pub(crate) fn rows(&self) -> Vec<Row> {
         let pad = self.pad(1) as f64;
         let count = self.padded()[1] + 1;
-        if let World::Flat { .. } = self.world {
+        if let World::Flat { .. } = self.settings.world {
             let flat = Row {
                 middle: [1.0, 0.0, 1.0],
                 face: [1.0, 0.0, 1.0],
@@ -249,7 +225,7 @@ impl Plan {
     /// How many cells light crosses in a unit of time along all axes, at most, in a row in which
     /// `merged` cells around the axis are one.
     fn rate_in(&self, radii: &[Radius], row: &Row, merged: f64) -> f64 {
-        let World::Hole { spin, .. } = self.world else {
+        let World::Hole(Hole { spin, .. }) = self.settings.world else {
             return 0.0;
         };
         let spacing = self.spacing();
@@ -274,12 +250,12 @@ impl Plan {
 
     /// The same for the whole grid. Waves in slow gas don't have one that is known before.
     pub(crate) fn rate(&self) -> Option<f64> {
-        match self.world {
-            World::Flat { spacing } => {
+        match self.settings.world {
+            World::Flat { spacing, .. } => {
                 let axes = self.cells.iter().filter(|cells| **cells > 1).count();
-                self.fast.then(|| axes as f64 / spacing)
+                self.settings.fast.then(|| axes as f64 / spacing)
             }
-            World::Hole { .. } => {
+            World::Hole(_) => {
                 let radii = self.radii();
                 let rows = self.rows();
                 let first = self.pad(1);
@@ -293,13 +269,31 @@ impl Plan {
     }
 
     pub(crate) fn curved(&self) -> bool {
-        matches!(self.world, World::Hole { .. })
+        matches!(self.settings.world, World::Hole(_))
     }
 
     pub(crate) fn spin(&self) -> f64 {
-        match self.world {
+        match self.settings.world {
             World::Flat { .. } => 0.0,
-            World::Hole { spin, .. } => spin,
+            World::Hole(Hole { spin, .. }) => spin,
+        }
+    }
+
+    /// How much larger the lower face of a cell across an axis is than in flat space.
+    pub(crate) fn stretch(&self, at: [i32; 3], axis: usize) -> f64 {
+        if !self.curved() {
+            return 1.0;
+        }
+        let [r, theta, _] = self.middle(at);
+        let grow = PI
+            + PI * self.squeeze() * libm::cos(TAU * (f64::from(at[1]) + 0.5) * self.spacing()[1]);
+        let (sin, cos) = (libm::fabs(libm::sin(theta)), libm::cos(theta));
+        let space = Space::<f64>::new(self.spin(), r, sin, cos);
+        // The field at right angles is this much shorter than its even parts.
+        match axis {
+            0 => space.volume * sin * grow / space.normal,
+            1 => space.volume * sin / space.south,
+            _ => space.volume * grow / space.normal2,
         }
     }
 }

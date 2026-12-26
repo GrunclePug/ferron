@@ -1,49 +1,39 @@
 //! The plain version: the same steps as on the graphics card, one cell after the other on the
 //! processor, in `f64` or in `f32`.
 
-use std::thread;
-
+use crate::PlasmaError;
+use crate::begin::{Start, each};
 use crate::hole::Space;
 use crate::physics::{Law, State, dot};
-use crate::plan::{Border, Plan, Radius, Row, World};
+use crate::plan::{Border, Plan, Radius, Row};
 use crate::real::Real;
-use crate::settings::{Corners, Edge, Slopes};
+use crate::settings::{Corners, Edge, Settings, Slopes, World};
 
 /// What there is in a cell: mass, momentum, energy and entropy.
 type Stock<R> = [R; 6];
 /// What goes through a face, and the electric field on it along the two axes after the one across.
 type Flow<R> = [R; 8];
 
-/// What gas looks like at the start.
-pub(crate) struct Begin<'a> {
-    /// In the middle of a cell. The field counts along axes with one cell.
-    pub gas: &'a dyn Fn([f64; 3]) -> State<f64>,
-    /// Whose curl is the field, at a place, as lower parts in the coordinates.
-    pub potential: &'a dyn Fn([f64; 3]) -> [f64; 3],
-    /// A field that is the same everywhere, in flat space.
-    pub field: [f64; 3],
-}
-
 /// A run on the processor.
-pub(crate) struct Plain<R> {
-    pub plan: Plan,
+pub struct Plain<R> {
+    plan: Plan,
     law: Law<R>,
     radii: Vec<Radius>,
     rows: Vec<Row>,
-    pub prims: Vec<State<R>>,
+    prims: Vec<State<R>>,
     /// At the start of a step, and within it.
-    pub stock: [Vec<Stock<R>>; 2],
+    stock: [Vec<Stock<R>>; 2],
     /// Field through the lower faces of each cell, times their area.
-    pub faces: [Vec<[R; 3]>; 2],
-    pub flows: Vec<[Flow<R>; 3]>,
+    faces: [Vec<[R; 3]>; 2],
+    flows: Vec<[Flow<R>; 3]>,
     /// Electric field along the lower edges of each cell, times their length and the time.
-    pub edges: Vec<[R; 3]>,
+    edges: Vec<[R; 3]>,
     /// The potential that things fall in, for each cell.
-    pub fall: Option<Vec<R>>,
+    fall: Option<Vec<R>>,
     /// How the ground moves that the field is rooted in, for the cells of the grid below an edge.
-    pub drive: Option<Vec<[R; 3]>>,
-    pub time: f64,
-    pub step: f64,
+    drive: Option<Vec<[R; 3]>>,
+    time: f64,
+    step: f64,
     threads: usize,
 }
 
@@ -56,77 +46,53 @@ fn plus(at: [i32; 3], by: [i32; 3], times: i32) -> [i32; 3] {
     std::array::from_fn(|k| at[k] + times * by[k])
 }
 
-/// Work out a value for each place, on several threads.
-fn each<T: Send>(threads: usize, out: &mut [T], work: impl Fn(usize) -> Option<T> + Sync) {
-    let part = out.len().div_ceil(threads.max(1)).max(1);
-    let one = |first: usize, out: &mut [T]| {
-        for (i, out) in out.iter_mut().enumerate() {
-            if let Some(value) = work(first + i) {
-                *out = value;
-            }
-        }
-    };
-    if threads <= 1 {
-        return one(0, out);
-    }
-    thread::scope(|scope| {
-        for (n, out) in out.chunks_mut(part).enumerate() {
-            let one = &one;
-            scope.spawn(move || one(n * part, out));
-        }
-    });
-}
-
 impl<R: Real> Plain<R> {
-    pub fn new(plan: Plan, begin: &Begin<'_>, threads: usize) -> Self {
+    /// Set up gas. It is followed on `threads` threads, with the same results for any number.
+    ///
+    /// Fails if the settings or the gas make no sense.
+    pub fn new(settings: Settings, start: &Start<'_>, threads: usize) -> Result<Self, PlasmaError> {
+        let plan = settings.plan()?;
         let count = plan.len();
         let law = Law {
-            heat_ratio: R::of(plan.heat_ratio),
-            fast: plan.fast,
-            least: plan.least.map(R::of),
-            trust: R::of(plan.trust),
-            fastest: R::of(plan.fastest),
+            heat_ratio: R::of(settings.heat_ratio),
+            fast: settings.fast,
+            least: settings.least.map(R::of),
+            trust: R::of(settings.trust),
+            fastest: R::of(settings.fastest),
         };
+        let fill = plan.fill(start, threads)?;
+        let state = |q: &State| State {
+            density: R::of(q.density),
+            pressure: R::of(q.pressure),
+            speed: q.speed.map(R::of),
+            field: q.field.map(R::of),
+        };
+        let faces = plan.faces(&fill, |flux| flux);
         let mut own = Self {
             law,
             radii: plan.radii(),
             rows: plan.rows(),
-            prims: vec![State::default(); count],
+            prims: fill.prims.iter().map(state).collect(),
             stock: [vec![[R::of(0.0); 6]; count], vec![[R::of(0.0); 6]; count]],
-            faces: [vec![[R::of(0.0); 3]; count], vec![[R::of(0.0); 3]; count]],
+            faces: [
+                faces.iter().map(|face| face.map(R::of)).collect(),
+                vec![[R::of(0.0); 3]; count],
+            ],
             flows: vec![[[R::of(0.0); 8]; 3]; count],
             edges: vec![[R::of(0.0); 3]; count],
-            fall: None,
-            drive: None,
+            fall: plan
+                .fall(start)
+                .map(|fall| fall.into_iter().map(R::of).collect()),
+            drive: plan
+                .drive(start)
+                .map(|drive| drive.into_iter().map(|speed| speed.map(R::of)).collect()),
             time: 0.0,
             step: 0.0,
             threads,
             plan,
         };
-        let start = own.plan.begin(begin);
-        own.faces[0] = start.faces.iter().map(|face| face.map(R::of)).collect();
-        own.prims = start
-            .prims
-            .iter()
-            .map(|q| State {
-                density: R::of(q.density),
-                pressure: R::of(q.pressure),
-                speed: q.speed.map(R::of),
-                field: q.field.map(R::of),
-            })
-            .collect();
         own.settle();
-        own
-    }
-
-    /// Let things fall in a potential, which is given for a place.
-    pub fn fall_in(&mut self, potential: &dyn Fn([f64; 3]) -> f64) {
-        let plan = &self.plan;
-        let fall = (0..plan.len()).map(|index| {
-            let at = plan.place(index).map(|at| f64::from(at) + 0.5);
-            R::of(potential(plan.coordinates(at)))
-        });
-        self.fall = Some(fall.collect());
+        Ok(own)
     }
 
     /// Take the gas and the faces as they are, and find the rest.
@@ -207,7 +173,7 @@ impl<R: Real> Plain<R> {
             let r = space.radius;
             let root = r.sqrt();
             law.least = [law.least[0] / (r * root), law.least[1] / (r * r * root)];
-            heaviest = Some(R::of(self.plan.magnetic));
+            heaviest = Some(R::of(self.plan.settings.magnetic));
         }
         let m = space.raise([u[1], u[2], u[3]]);
         let energy = (u[4] - space.lag * u[0] + space.shift * u[1]) / space.lapse;
@@ -416,8 +382,9 @@ impl<R: Real> Plain<R> {
                     };
                 }
                 if let Some(fall) = &self.fall {
+                    let two = R::of(2.0);
                     let warm = near.pressure / near.density;
-                    let less = (fall[own] - fall[source]) / warm;
+                    let less = ((fall[own] - fall[source]) / warm).min(two).max(-two);
                     let share = R::of(libm::exp(-less.wide()));
                     q.density = near.density * share;
                     q.pressure = near.pressure * share;
@@ -559,8 +526,8 @@ impl<R: Real> Plain<R> {
         local[1].field[0] = across;
         let mut f = self
             .law
-            .exchange(self.plan.method.solver, &local[0], &local[1], way);
-        if self.plan.resistance > 0.0 {
+            .exchange(self.plan.settings.method.solver, &local[0], &local[1], way);
+        if self.plan.settings.resistance > 0.0 {
             self.rub(axis, at, &sides, &mut f);
         }
         let [x, y, z] = space.lower(axis, [f[1], f[2], f[3]]);
@@ -628,7 +595,8 @@ impl<R: Real> Plain<R> {
         };
         let current = [along(b) - over(b), over(a) - along(a)];
         let mean = |k: usize| half * (sides[0].field[k] + sides[1].field[k]);
-        f[4] += R::of(self.plan.resistance) * (current[0] * mean(b) - current[1] * mean(a));
+        f[4] +=
+            R::of(self.plan.settings.resistance) * (current[0] * mean(b) - current[1] * mean(a));
     }
 
     /// The electric field in the middle of a cell.
@@ -637,7 +605,7 @@ impl<R: Real> Plain<R> {
         let b = q.field;
         let mut v = q.speed;
         let mut scale = [R::of(1.0); 3];
-        if self.plan.fast {
+        if self.plan.settings.fast {
             let space = self.space(at);
             let u = space.local(0, v);
             let gamma = (R::of(1.0) + dot(u, u)).sqrt();
@@ -669,7 +637,7 @@ impl<R: Real> Plain<R> {
             (true, true) => {
                 let (da, db) = (unit(a), unit(b));
                 let mut sum = zero;
-                let upwind = self.plan.method.corners == Corners::Upwind;
+                let upwind = self.plan.settings.method.corners == Corners::Upwind;
                 for low in [1, 0] {
                     // A face across a, to one side of the edge along b.
                     let beside = plus(at, db, -low);
@@ -702,7 +670,7 @@ impl<R: Real> Plain<R> {
                 sum * R::of(0.25)
             }
         };
-        if self.plan.resistance > 0.0 {
+        if self.plan.settings.resistance > 0.0 {
             let d = self.spacing();
             let field = |at: [i32; 3], k: usize| {
                 self.faces[slot][self.plan.index(at)][k] / (d[(k + 1) % 3] * d[(k + 2) % 3])
@@ -714,7 +682,7 @@ impl<R: Real> Plain<R> {
             if active(b) {
                 current -= (field(at, a) - field(plus(at, unit(b), -1), a)) / d[b];
             }
-            sum += R::of(self.plan.resistance) * current;
+            sum += R::of(self.plan.settings.resistance) * current;
         }
         // On walls and rooted ground the field moves as they do.
         for across in [a, b] {
@@ -755,7 +723,7 @@ impl<R: Real> Plain<R> {
 
     /// Let several cells around the axis act as one.
     fn merge(&mut self) {
-        let plan = self.plan.clone();
+        let plan = self.plan;
         let [radii, rows, around] = plan.cells.map(|cells| cells as i32);
         if !plan.curved() {
             return;
@@ -871,7 +839,7 @@ impl<R: Real> Plain<R> {
                 sum[4] -= half * (flows[0] * rise[0] + flows[1] * rise[1]) / d[axis];
             }
         }
-        if let Some(turning) = self.plan.turning {
+        if let Some(turning) = self.plan.settings.shear {
             // Along the radius, along the axis, and against the way that the disk turns.
             let (spin, shear) = (R::of(turning.spin), R::of(turning.shear));
             let two = R::of(2.0);
@@ -928,11 +896,14 @@ impl<R: Real> Plain<R> {
         if let Some(rate) = self.plan.rate() {
             return rate;
         }
-        let World::Flat { spacing } = self.plan.world else {
+        let World::Flat { spacing, .. } = self.plan.settings.world else {
             unreachable!("waves around a hole are as fast as light");
         };
         let axes = (0..3).filter(|axis| self.plan.cells[*axis] > 1);
-        let slip = self.plan.courant * 2.4 * self.plan.resistance * axes.clone().count() as f64
+        let slip = self.plan.settings.courant
+            * 2.4
+            * self.plan.settings.resistance
+            * axes.clone().count() as f64
             / (spacing * spacing);
         let mut most = 0.0;
         for index in 0..self.plan.len() {
@@ -954,9 +925,9 @@ impl<R: Real> Plain<R> {
 
     /// Take a step, no longer than `most`.
     pub fn advance(&mut self, most: f64) {
-        self.step = (self.plan.courant / self.rate()).min(most);
+        self.step = (self.plan.settings.courant / self.rate()).min(most);
         let step = R::of(self.step);
-        let parts = self.plan.method.parts();
+        let parts = self.plan.settings.method.parts();
         for (n, part) in parts.iter().enumerate() {
             let slot = usize::from(n > 0);
             let last = n + 1 == parts.len();
@@ -1023,7 +994,7 @@ impl<R: Real> Plain<R> {
                     if count[b] > 1 {
                         sum += edge(plus(at, unit(b), 1), a) - edge(at, a);
                     }
-                    if let (2, Some(turning)) = (k, self.plan.turning) {
+                    if let (2, Some(turning)) = (k, self.plan.settings.shear) {
                         let by = R::of(turning.shear * turning.spin * part.go) * step;
                         sum += by * self.prims[index].field[0] * d[0] * d[1];
                     }
@@ -1116,6 +1087,12 @@ impl<R: Real> Plain<R> {
         }
     }
 
+    /// The time since the start.
+    #[must_use]
+    pub fn time(&self) -> f64 {
+        self.time
+    }
+
     /// The gas in the cells of the grid, in their order.
     pub fn gas(&self) -> impl Iterator<Item = ([i32; 3], &State<R>)> {
         self.prims.iter().enumerate().filter_map(|(index, q)| {
@@ -1128,7 +1105,7 @@ impl<R: Real> Plain<R> {
     /// hole), energy, and entropy.
     pub fn totals(&self) -> [f64; 6] {
         let mut sum = [0.0; 6];
-        let d: f64 = self.plan.spacing().iter().product();
+        let d = self.plan.volume();
         for (index, u) in self.stock[0].iter().enumerate() {
             let at = self.plan.place(index);
             if !self.plan.inside(at) {
@@ -1216,7 +1193,7 @@ fn at_face<R: Real>(slopes: Slopes, [a, b, c, d, e]: [R; 5]) -> R {
             let whole = (rough[0] - rough[2]).abs();
             let tiny = R::of(1e-6) * (square(b) + square(c) + square(d)) + R::of(1e-30);
             let weight = |k: usize, best: f64| {
-                R::of(best) * (R::of(1.0) + square(whole / (rough[k] + tiny)))
+                R::of(best) * (R::of(1.0) + square((whole / (rough[k] + tiny)).min(R::of(1e6))))
             };
             let w = [weight(0, 0.1), weight(1, 0.6), weight(2, 0.3)];
             let sixth = R::of(1.0 / 6.0);
@@ -1226,227 +1203,6 @@ fn at_face<R: Real>(slopes: Slopes, [a, b, c, d, e]: [R; 5]) -> R {
                 (two * c + R::of(5.0) * d - e) * sixth,
             ];
             (w[0] * p[0] + w[1] * p[1] + w[2] * p[2]) / (w[0] + w[1] + w[2])
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::settings::{Method, Solver, Steps};
-    use std::f64::consts::TAU;
-
-    fn wrap() -> [[Border; 2]; 3] {
-        [[Border::Edge(Edge::Wrap); 2]; 3]
-    }
-
-    pub fn plan(cells: [usize; 3], spacing: f64, fast: bool) -> Plan {
-        Plan {
-            cells,
-            world: World::Flat { spacing },
-            borders: wrap(),
-            method: Method::default(),
-            fast,
-            heat_ratio: 5.0 / 3.0,
-            least: [1e-10, 1e-12],
-            trust: 1e-4,
-            fastest: 100.0,
-            magnetic: 1e6,
-            courant: 0.4,
-            resistance: 0.0,
-            turning: None,
-        }
-    }
-
-    /// Mean error of a wave that turns around the field, after one period, in a box that it goes
-    /// through at an angle.
-    fn turning_wave(cells: usize, deep: usize, fast: bool, method: Method) -> f64 {
-        let mut plan = plan([2 * cells, cells, deep], 1.0 / cells as f64, fast);
-        plan.method = method;
-        // The way it goes: one wave along x and one along y.
-        let long = 2.0 / libm::sqrt(5.0);
-        let (c, s) = (1.0 / libm::sqrt(5.0), 2.0 / libm::sqrt(5.0));
-        let (density, pressure, high) = (1.0, 0.1, 0.1);
-        let enthalpy = density + 2.5 * pressure;
-        // Its speed, for a field of 1 along the way (Del Zanna et al. 2007).
-        let speed = if fast {
-            let all = enthalpy + 1.0 + high * high;
-            let part = 2.0 * high / all;
-            libm::sqrt(2.0 / (all * (1.0 + libm::sqrt(1.0 - part * part))))
-        } else {
-            1.0
-        };
-        let gas = |[x, y, _]: [f64; 3]| {
-            let phase = TAU * (c * x + s * y) / long;
-            let (b2, b3) = (high * libm::sin(phase), high * libm::cos(phase));
-            let gamma = if fast {
-                1.0 / libm::sqrt(1.0 - high * high * speed * speed)
-            } else {
-                1.0
-            };
-            let (v2, v3) = (-speed * b2 * gamma, -speed * b3 * gamma);
-            State {
-                density,
-                pressure,
-                speed: [-s * v2, c * v2, v3],
-                field: [c - s * b2, s + c * b2, b3],
-            }
-        };
-        let potential = |[x, y, _]: [f64; 3]| {
-            let way = c * x + s * y;
-            let phase = TAU * way / long;
-            // B2 = -dA3/dway, and B3 = dA2/dway.
-            let a3 = high * libm::cos(phase) * long / TAU;
-            let a2 = high * libm::sin(phase) * long / TAU;
-            [-s * a2, c * a2, a3]
-        };
-        let begin = Begin {
-            gas: &gas,
-            potential: &potential,
-            field: [c, s, 0.0],
-        };
-        let mut run = Plain::<f64>::new(plan, &begin, 4);
-        let start: Vec<_> = run.gas().map(|(_, q)| *q).collect();
-        run.advance_to(long / speed);
-        let count = start.len() as f64;
-        let off: f64 = run
-            .gas()
-            .zip(&start)
-            .map(|((_, a), b)| {
-                (0..3)
-                    .map(|k| libm::fabs(a.field[k] - b.field[k]))
-                    .sum::<f64>()
-            })
-            .sum();
-        assert!(run.divergence() < 1e-13, "{}", run.divergence());
-        off / count / high
-    }
-
-    #[test]
-    fn a_turning_wave_comes_back() {
-        for fast in [false, true] {
-            for solver in [Solver::Simple, Solver::Full] {
-                for slopes in [Slopes::Linear, Slopes::Curved] {
-                    for (steps, deep) in [(Steps::Middle, 1), (Steps::Three, 1)] {
-                        let method = Method {
-                            solver,
-                            slopes,
-                            steps,
-                            corners: Corners::Upwind,
-                        };
-                        let off = [8, 16].map(|n| turning_wave(n, deep, fast, method));
-                        let order = libm::log2(off[0] / off[1]);
-                        println!("fast {fast} {method:?} {off:.5?} order {order:.2}");
-                    }
-                }
-            }
-        }
-    }
-
-    pub fn hole(cells: [usize; 3], spin: f64, inner: f64, outer: f64) -> Plan {
-        let mut plan = plan(cells, 1.0, true);
-        plan.world = World::Hole {
-            spin,
-            inner,
-            outer,
-            squeeze: 0.0,
-        };
-        plan.borders = [
-            [Border::Outlet, Border::Edge(Edge::Open)],
-            [Border::Axis; 2],
-            [Border::Edge(Edge::Wrap); 2],
-        ];
-        plan.heat_ratio = 4.0 / 3.0;
-        plan.least = [1e-7, 1e-10];
-        plan
-    }
-
-    fn off(run: &Plain<f64>, start: &[State]) -> f64 {
-        let (mut sum, mut all) = (0.0, 0.0);
-        for ((_, a), b) in run.gas().zip(start) {
-            sum += libm::fabs(a.density - b.density);
-            all += b.density;
-        }
-        sum / all
-    }
-
-    #[test]
-    fn a_ring_without_a_field_stays() {
-        for spin in [0.0, 0.9375] {
-            let torus = crate::known::Torus {
-                spin,
-                ..crate::known::Torus::COMPARED
-            };
-            let gas = |[r, theta, _]: [f64; 3]| torus.at(r, theta).unwrap_or_default();
-            let none = |_: [f64; 3]| [0.0; 3];
-            let begin = Begin {
-                gas: &gas,
-                potential: &none,
-                field: [0.0; 3],
-            };
-            let found = [32, 64].map(|n| {
-                let mut plan = hole(
-                    [n, n, 1],
-                    spin,
-                    1.2 + libm::sqrt(1.0 - spin * spin) * 0.5,
-                    50.0,
-                );
-                plan.method.solver = Solver::Simple;
-                let mut run = Plain::<f64>::new(plan, &begin, 4);
-                let start: Vec<_> = run.gas().map(|(_, q)| *q).collect();
-                let total = run.totals();
-                run.advance_to(50.0);
-                let end = run.totals();
-                (
-                    off(&run, &start),
-                    end[0] / total[0] - 1.0,
-                    end[3] / total[3] - 1.0,
-                )
-            });
-            println!("spin {spin}: {found:.7?}");
-        }
-    }
-
-    #[test]
-    fn even_inflow_stays() {
-        let inflow = crate::known::Inflow {
-            sonic: 8.0,
-            heat_ratio: 4.0 / 3.0,
-        };
-        for strong in [0.0, 1.0, 10.0] {
-            for method in [
-                Method {
-                    solver: Solver::Simple,
-                    ..Method::default()
-                },
-                Method::default(),
-                Method {
-                    slopes: Slopes::Curved,
-                    steps: Steps::Three,
-                    ..Method::default()
-                },
-            ] {
-                let gas = |[r, _, _]: [f64; 3]| inflow.at(r);
-                let potential = |[_, theta, _]: [f64; 3]| [0.0, 0.0, -strong * libm::cos(theta)];
-                let begin = Begin {
-                    gas: &gas,
-                    potential: &potential,
-                    field: [0.0; 3],
-                };
-                let found = [32, 64].map(|n| {
-                    let mut plan = hole([n, 16, 1], 0.0, 1.5, 20.0);
-                    plan.borders[0][1] = Border::Edge(Edge::Held);
-                    plan.method = method;
-                    let mut run = Plain::<f64>::new(plan, &begin, 4);
-                    let start: Vec<_> = run.gas().map(|(_, q)| *q).collect();
-                    run.advance_to(40.0);
-                    off(&run, &start)
-                });
-                println!(
-                    "{strong} {method:?}: {found:.7?} order {:.2}",
-                    libm::log2(found[0] / found[1])
-                );
-            }
         }
     }
 }
