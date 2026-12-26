@@ -3,12 +3,12 @@
 use anyhow::Result;
 use ferron_core::glam::{Vec2, Vec3};
 use ferron_gpu::GpuContext;
-use ferron_plasma::{Plasma, Poke, Quantity, State, World};
+use ferron_plasma::{Plasma, Poke, Quantity, World};
 use ferron_view::camera::Camera;
 use ferron_view::magnetic::Colours;
 
 use super::run::Run;
-use super::story::Curve;
+use super::story::{Follow, Plots};
 use super::{Choices, Fact, Tool, boxes, holes};
 use crate::studio::simulation::Scene;
 use crate::studio::view::View;
@@ -157,9 +157,9 @@ pub struct Preset {
     pub measures: &'static str,
     pub known: &'static str,
     pub facts: fn(&Run, &Choices) -> Vec<Fact>,
-    pub plots: fn(&Run, &Choices) -> Vec<(&'static str, Vec<Curve>)>,
+    pub plots: fn(&Run, &Choices) -> Plots,
     /// What to make of a row of cells through the middle.
-    pub follow: Option<fn(&[State<f32>]) -> f64>,
+    pub follow: Option<Follow>,
     pub looks: &'static [Shown],
     /// Field and speed that are as strong as can be told apart.
     pub strongest: [f32; 2],
@@ -401,7 +401,7 @@ const JET: Preset = Preset {
 };
 
 const DEEP_RING: &[(Sight, &str, Camera)] = &[
-    (Sight::Space, "Space", orbit([0.0; 3], 62.0, 0.5, 0.42)),
+    (Sight::Space, "Space", orbit([0.0; 3], 72.0, 0.5, 0.42)),
     (Sight::Side, "Side", flat([0.0, 0.0], 44.0)),
     (Sight::Above, "Above", flat([0.0, 0.0], 60.0)),
 ];
@@ -486,9 +486,10 @@ const RING: Preset = Preset {
 const DEEP: Preset = Preset {
     start: holes::ring_deep,
     sights: DEEP_RING,
-    cells: [24, 96, 192],
+    cells: [24, 80, 192],
     pace: 10.0,
     steps: 16,
+    fog: 0.3,
     seeds: holes::threads,
     note: "General relativity, for a hole of mass 1. Light goes straight here. The setup of Porth et \
            al. (2019). Gas is added where the field leaves hardly any.",
@@ -566,21 +567,21 @@ pub static PRESETS: [Preset; 15] = [
             (Sight::Space, "Space", orbit([0.5; 3], 2.3, 0.6, 0.35)),
             (Sight::Plane, "Layer", flat([0.5, 0.5], 1.12)),
         ],
+        knobs: &[
+            Knob::new(FIELD, [0.0, 3.0], 1.0),
+            Knob::new("Pressure inside", [1.0, 10000.0], 1000.0).log(),
+        ],
         cells: [24, 112, 192],
+        pace: 0.02,
         steps: 8,
-        fog: 14.0,
+        fog: 7.0,
         seeds: boxes::across,
         part: 0.006,
         looks: &[
-            logs(
-                "Pressure",
-                Quantity::Pressure,
-                Colours::Embers,
-                [-0.95, 0.5],
-            ),
-            even("Density", Quantity::Density, Colours::Rising, [1.05, 3.0]),
-            even("Speed", Quantity::Speed, Colours::Embers, [0.1, 2.5]),
-            even("Field", Quantity::Field, Colours::Rising, [1.02, 1.8]),
+            even("Density", Quantity::Density, Colours::Embers, [1.1, 2.6]),
+            logs("Pressure", Quantity::Pressure, Colours::Embers, [-0.7, 1.0]),
+            even("Speed", Quantity::Speed, Colours::Embers, [0.3, 6.0]),
+            even("Field", Quantity::Field, Colours::Rising, [1.1, 2.2]),
         ],
         ..BLAST
     },
@@ -601,7 +602,7 @@ pub static PRESETS: [Preset; 15] = [
         seeds: boxes::around,
         part: 0.08,
         looks: &[
-            logs("Pressure", Quantity::Pressure, Colours::Embers, [-1.8, 0.3]),
+            logs("Pressure", Quantity::Pressure, Colours::Embers, [-1.9, 0.1]),
             even("Speed", Quantity::Speed, Colours::Embers, [0.3, 6.0]),
             logs("Density", Quantity::Density, Colours::Rising, [0.1, 0.9]),
             logs("Field", Quantity::Field, Colours::Rising, [-0.8, 0.3]),
@@ -616,7 +617,7 @@ pub static PRESETS: [Preset; 15] = [
             "Plane",
             flat([0.5 * boxes::ISLANDS[0], 0.5 * boxes::ISLANDS[1]], 1.25),
         )],
-        knobs: &[Knob::new("Resistance", [0.00002, 0.01], 0.0001)
+        knobs: &[Knob::new("Resistance × 10⁴", [0.2, 100.0], 1.0)
             .log()
             .live()],
         cells: [128, 768, 2048],
@@ -664,8 +665,8 @@ pub static PRESETS: [Preset; 15] = [
             Knob::new("Ground turns", [-3.0, 3.0], 1.0).live(),
             Knob::new("Cool cloud", [1.0, 50.0], 12.0).log(),
         ],
-        cells: [48, 120, 240],
-        pace: 3.0,
+        cells: [48, 96, 240],
+        pace: 1.5,
         steps: 12,
         time: Unit {
             decimals: 1,
@@ -690,8 +691,8 @@ pub static PRESETS: [Preset; 15] = [
             field: 0.3,
         },
         note: "The ground holds the ends of the field and turns them slowly, until the arch can't \
-               bear it. A cloud of cool gas rests on it. Heat doesn't flow along the field and \
-               nothing glows here, as it would on the Sun.",
+               bear it. A cloud of cool gas rests on it. Gas keeps its warmth, almost as if heat flowed \
+               along the field, and nothing glows here, as it would on the Sun.",
         ..BOX
     },
     Preset {
@@ -708,7 +709,7 @@ pub static PRESETS: [Preset; 15] = [
                 "Field along the way",
                 Quantity::Across,
                 Colours::AroundDark,
-                [-1.0, 1.0],
+                [-0.6, 0.6],
             ),
             even("Density", Quantity::Density, Colours::Rising, [0.4, 1.6]),
             even("Speed", Quantity::Speed, Colours::Embers, [0.0, 1.0]),
@@ -748,7 +749,7 @@ pub static PRESETS: [Preset; 15] = [
                 "Field around the axis",
                 Quantity::Across,
                 Colours::AroundDark,
-                [-0.05, 0.05],
+                [-0.2, 0.2],
             ),
             even("Speed", Quantity::Speed, Colours::Embers, [0.0, 6.0]),
             logs(
@@ -775,24 +776,43 @@ pub static PRESETS: [Preset; 15] = [
         facts: holes::strong_facts,
         looks: JET_LOOKS,
         note: "A ring with so much field that the hole can't take all of it. With spin, the field at \
-               the axis carries energy away in two jets, and without it there are none. Known: what \
-               the field should take for its strength (Blandford and Znajek 1977), and 15 for a field \
-               that holds gas back.",
+               the axis carries energy away in two jets, and without it there are none. Known: 15 for \
+               a field that holds gas back (Tchekhovskoy et al. 2011), and what the field should take \
+               from the spin alone (Blandford and Znajek 1977).",
         ..RING
     },
     Preset {
         start: holes::strong_deep,
         sights: &[
-            (Sight::Space, "Space", orbit([0.0; 3], 110.0, 0.5, 0.35)),
+            (Sight::Space, "Space", orbit([0.0; 3], 100.0, 0.5, 0.3)),
             (Sight::Side, "Side", flat([0.0, 0.0], 80.0)),
             (Sight::Above, "Above", flat([0.0, 0.0], 80.0)),
         ],
         pace: 15.0,
+        fog: 1.0,
+        strongest: [0.01, 1.0],
         known: "Known",
         facts: holes::strong_facts,
+        looks: &[
+            logs(
+                "Field by mass",
+                Quantity::Magnetisation,
+                Colours::Rising,
+                [-2.5, 1.5],
+            ),
+            logs("Density", Quantity::Density, Colours::Embers, [-2.4, 0.8]),
+            logs(
+                "Pressure by field",
+                Quantity::Beta,
+                Colours::AroundDark,
+                [-3.0, 3.0],
+            ),
+            even("Speed", Quantity::Speed, Colours::Rising, [0.0, 4.0]),
+        ],
         note: "So much field gathers at the hole that it holds the gas back, and jets take more \
-               energy away than falls in. That takes a few thousand units of time. 15 is what holds \
-               gas back (Tchekhovskoy et al. 2011).",
+               energy away than falls in. That takes a few thousand units of time. Known: 15 for a \
+               field that holds gas back (Tchekhovskoy et al. 2011), and what the field should take \
+               from the spin alone (Blandford and Znajek 1977).",
         ..DEEP
     },
     Preset {
@@ -804,10 +824,10 @@ pub static PRESETS: [Preset; 15] = [
             Knob::new(SPIN, [-0.95, 0.97], 0.9375),
             Knob::new(FIELD, [0.0, 3.0], 1.0),
             Knob::new("Seen from (°)", [1.0, 179.0], 40.0).live(),
-            Knob::new("Density", [0.01, 1000.0], 5.0).log().live(),
+            Knob::new("Density", [0.1, 10000.0], 80.0).log().live(),
             Knob::new("Beam (µas)", [0.0, 30.0], 0.0).live(),
         ],
-        cells: [24, 80, 128],
+        cells: [24, 72, 128],
         pace: 8.0,
         measures: "WHAT A TELESCOPE SEES",
         known: "Sgr A*",
@@ -815,7 +835,7 @@ pub static PRESETS: [Preset; 15] = [
         plots: holes::light_plot,
         telescope: true,
         note: "Radio waves bend and shift on their way through the gas on the right, as it is at one \
-               moment. The density is chosen, in 10⁻¹⁷ g/cm³. Electrons are up to 40 times cooler \
+               moment. The density is chosen, in 1e-17 g/cm³. Electrons are up to 40 times cooler \
                than the rest. Measured: Event Horizon Telescope.",
         ..DEEP
     },

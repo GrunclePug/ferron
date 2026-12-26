@@ -12,7 +12,7 @@ use ferron_view::magnetic::{Cut, MagneticGrid, MagneticRenderer, MagneticStyle};
 
 use super::Choices;
 use super::scenes::{Preset, Sight};
-use super::story::Story;
+use super::story::{Follow, Story};
 use super::telescope::Telescope;
 use crate::studio::simulation::{Canvas, Target};
 
@@ -29,7 +29,7 @@ pub struct Run {
     seeds: Vec<[f32; 3]>,
     pub story: Story,
     /// What is made of a row of cells.
-    follow: Option<fn(&[State<f32>]) -> f64>,
+    follow: Option<Follow>,
     /// The parts of the next numbers that have come back, and whether some are on their way.
     arrived: (Option<Progress>, Option<Totals>, Option<Vec<State<f32>>>),
     asked: bool,

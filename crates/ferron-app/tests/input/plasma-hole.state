@@ -1,0 +1,77 @@
+frames: 16
+size: 640x400
+mode: A Ring Falls into a Hole [ring-3d]
+show_ui: true
+show_inspector: true
+plasma: Choices { seed: 1, cells: 24, knobs: [0.9375, 1.0, 0.0, 0.0, 0.0], curved: false, speed: 1.0, sight: 0, look: 0, motion: false, streaks: 0.4, fog: 1.0, place: 0.0, tool: 0 }
+steps: 34
+pokes: 4
+camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 72.0, azimuth: 0.32, elevation: 0.35999998, fov: 0.6 }
+paused: false
+egui: shapes=98 textures_set=4
+frames: 30
+size: 640x400
+mode: A Ring Falls into a Hole [ring-3d]
+show_ui: true
+show_inspector: true
+plasma: Choices { seed: 1, cells: 24, knobs: [0.9375, 1.0, 0.0, 0.0, 0.0], curved: false, speed: 1.0, sight: 1, look: 1, motion: false, streaks: 0.4, fog: 1.0, place: 0.0, tool: 0 }
+steps: 65
+pokes: 4
+camera: Flat { centre: Vec2(0.0, 0.0), height: 44.0 }
+paused: false
+egui: shapes=91 textures_set=8
+frames: 58
+size: 640x400
+mode: A Ring Falls into a Hole [ring-3d]
+show_ui: true
+show_inspector: true
+plasma: Choices { seed: 1, cells: 24, knobs: [0.9375, 1.0, 0.0, 0.0, 0.0], curved: false, speed: 1.0, sight: 1, look: 1, motion: false, streaks: 0.4, fog: 1.0, place: 0.0, tool: 3 }
+steps: 128
+pokes: 7
+camera: Flat { centre: Vec2(0.0, 0.0), height: 44.0 }
+paused: false
+egui: shapes=95 textures_set=12
+frames: 74
+size: 640x400
+mode: A Ring Falls into a Hole [ring-3d]
+show_ui: true
+show_inspector: true
+plasma: Choices { seed: 1, cells: 24, knobs: [0.9375, 1.0, 0.0, 0.0, 0.0], curved: false, speed: 1.0, sight: 2, look: 1, motion: false, streaks: 0.4, fog: 1.0, place: 0.0, tool: 3 }
+steps: 163
+pokes: 9
+camera: Flat { centre: Vec2(0.0, 0.0), height: 60.0 }
+paused: false
+egui: shapes=92 textures_set=13
+frames: 80
+size: 640x400
+mode: A Ring Falls into a Hole [ring-3d]
+show_ui: true
+show_inspector: true
+plasma: Choices { seed: 2, cells: 24, knobs: [0.9375, 1.0, 0.0, 0.0, 0.0], curved: false, speed: 1.0, sight: 2, look: 1, motion: false, streaks: 0.4, fog: 1.0, place: 0.0, tool: 3 }
+steps: 12
+pokes: 0
+camera: Flat { centre: Vec2(0.0, 0.0), height: 60.0 }
+paused: false
+egui: shapes=64 textures_set=13
+frames: 86
+size: 640x400
+mode: A Ring Falls into a Hole [ring-3d]
+show_ui: true
+show_inspector: true
+plasma: Choices { seed: 2, cells: 24, knobs: [0.9375, 1.0, 0.0, 0.0, 0.0], curved: false, speed: 1.0, sight: 2, look: 1, motion: false, streaks: 0.4, fog: 1.0, place: 0.0, tool: 3 }
+steps: 12
+pokes: 0
+camera: Flat { centre: Vec2(0.0, 0.0), height: 60.0 }
+paused: false
+egui: shapes=64 textures_set=13
+frames: 88
+size: 640x400
+mode: A Ring Falls into a Hole [ring-3d]
+show_ui: true
+show_inspector: true
+plasma: Choices { seed: 2, cells: 24, knobs: [0.9375, 1.0, 0.0, 0.0, 0.0], curved: false, speed: 1.0, sight: 2, look: 1, motion: false, streaks: 0.4, fog: 1.0, place: 0.0, tool: 3 }
+steps: 16
+pokes: 0
+camera: Flat { centre: Vec2(0.0, 0.0), height: 60.0 }
+paused: false
+egui: shapes=64 textures_set=13

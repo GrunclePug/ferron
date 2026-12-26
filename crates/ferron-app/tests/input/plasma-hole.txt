@@ -1,0 +1,50 @@
+# Look around the ring, and stir it in space.
+3 cursor 100 200
+4 press left
+6 cursor 130 190
+7 release left
+9 cursor 150 230
+10 press right
+13 cursor 180 230
+14 release right
+16 dump
+
+# From the side, with field by mass.
+17 cursor 450 300
+18 scroll -60
+20 cursor 397 98
+21 press left
+22 release left
+24 cursor 427 97
+25 press left
+26 release left
+30 dump
+
+# Rings of field in the cut.
+31 cursor 450 300
+32 scroll 3
+42 cursor 500 132
+43 press left
+44 release left
+46 cursor 100 180
+47 press right
+50 cursor 100 215
+53 cursor 100 250
+54 release right
+58 dump
+
+# From above.
+60 cursor 435 177
+61 press left
+62 release left
+64 cursor 250 260
+65 press right
+68 cursor 270 240
+69 release right
+74 dump
+
+# Another start, and the same again.
+75 key KeyN
+80 dump
+81 key KeyC
+86 dump

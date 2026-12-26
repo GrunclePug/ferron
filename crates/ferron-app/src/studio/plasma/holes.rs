@@ -10,7 +10,7 @@ use ferron_plasma::known::{Loops, Spread, Torus, noise};
 use ferron_plasma::{Edge, Hole, Plasma, Settings, Start, State};
 
 use super::run::{Run, method};
-use super::story::Curve;
+use super::story::{Curve, Plots};
 use super::{Choices, Fact, KNOWN, MEASURED};
 
 /// How long what falls in is averaged, in units of the mass.
@@ -21,7 +21,8 @@ const WHILE: f64 = 100.0;
 fn ring(gpu: &GpuContext, now: &Choices, deep: bool, strong: bool) -> Result<Plasma> {
     let [spin, field] = [0, 1].map(|index| f64::from(now.knobs[index]));
     let n = now.cells;
-    let around = if deep { (2 * n / 3).max(8) } else { 1 };
+    // Cells around the axis are joined next to it, eight at the most.
+    let around = if deep { (n / 12).max(1) * 8 } else { 1 };
     let cells = [n, if deep { 2 * n / 3 } else { 3 * n / 4 }, around];
     let (ring, spread, outer) = if strong {
         let ring = Torus {
@@ -228,7 +229,7 @@ pub fn spokes_facts(run: &Run, _: &Choices) -> Vec<Fact> {
     facts
 }
 
-pub fn falls_plot(run: &Run, _: &Choices) -> Vec<(&'static str, Vec<Curve>)> {
+pub fn falls_plot(run: &Run, _: &Choices) -> Plots {
     let story = &run.story;
     let curve = |points, colour| {
         vec![Curve {
@@ -249,7 +250,7 @@ pub fn falls_plot(run: &Run, _: &Choices) -> Vec<(&'static str, Vec<Curve>)> {
     ]
 }
 
-pub fn power_plot(run: &Run, _: &Choices) -> Vec<(&'static str, Vec<Curve>)> {
+pub fn power_plot(run: &Run, _: &Choices) -> Plots {
     let curves = vec![
         Curve {
             name: "measured",
@@ -299,7 +300,7 @@ pub fn telescope_facts(run: &Run, _: &Choices) -> Vec<Fact> {
     facts
 }
 
-pub fn light_plot(run: &Run, now: &Choices) -> Vec<(&'static str, Vec<Curve>)> {
+pub fn light_plot(run: &Run, now: &Choices) -> Plots {
     let light = run.telescope.as_ref().map(|telescope| &telescope.light);
     let points = light.into_iter().flatten();
     let curve = Curve {

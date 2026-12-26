@@ -8,7 +8,7 @@ use ferron_plasma::known::{disk_growth, noise};
 use ferron_plasma::{Edge, Plasma, Settings, Shear, Start, State, Totals};
 
 use super::run::{Run, method};
-use super::story::{Curve, slope};
+use super::story::{Curve, Plots, slope};
 use super::{Choices, Fact, KNOWN, MEASURED};
 
 const WRAP: [Edge; 2] = [Edge::Wrap; 2];
@@ -170,9 +170,13 @@ fn head_speed(now: &Choices, heat_ratio: f64) -> f64 {
 /// Half of the width of the sheet between two fields that point against each other.
 const SHEET: f64 = 0.02;
 
+/// How fast the field slips through the gas there.
+fn resistance(now: &Choices) -> f64 {
+    1e-4 * knob(now, 0)
+}
+
 /// Two fields that point against each other, and gas that lets them slip.
 pub fn islands(gpu: &GpuContext, now: &Choices) -> Result<Plasma> {
-    let slip = knob(now, 0);
     let (cells, spacing) = cells(now.cells, ISLANDS);
     let gas = |[_, y, _]: [f64; 3]| {
         let field = libm::tanh((y - 0.5) / SHEET);
@@ -198,12 +202,12 @@ pub fn islands(gpu: &GpuContext, now: &Choices) -> Result<Plasma> {
         [
             0.0,
             0.0,
-            SHEET * libm::log(high) + 2e-5 * waves / (high * high),
+            SHEET * libm::log(high) + 1e-4 * waves / (high * high),
         ]
     };
     let mut settings = Settings::slow(cells, spacing).between([WRAP, [Edge::Wall; 2], WRAP]);
     settings.method = method(now);
-    settings.resistance = slip;
+    settings.resistance = resistance(now);
     let start = Start::new(&gas).potential(&field);
     Ok(Plasma::new(gpu, settings, &start)?)
 }
@@ -215,7 +219,7 @@ pub fn joined(row: &[State<f32>]) -> f64 {
 }
 
 pub fn slip(plasma: &mut Plasma, now: &Choices) {
-    plasma.set_resistance(knob(now, 0));
+    plasma.set_resistance(resistance(now));
 }
 
 /// A piece of a disk that turns once in 2π, with a weak field through it.
@@ -248,7 +252,7 @@ pub fn shear(gpu: &GpuContext, now: &Choices) -> Result<Plasma> {
 /// wide the whirls are that turn them.
 const FEET: [f64; 3] = [0.6, 0.5, 0.3];
 /// How fast the ground goes there.
-const TWIST: f64 = 0.03;
+const TWIST: f64 = 0.06;
 /// Pull of the ground, and the pressure for each density of the gas.
 const PULL: f64 = 0.002;
 const WARM: f64 = 0.002;
@@ -299,6 +303,8 @@ pub fn arch(gpu: &GpuContext, now: &Choices) -> Result<Plasma> {
         Settings::slow(cells, spacing).between([OPEN, [Edge::Rooted, Edge::Open], OPEN]);
     settings.method = method(now);
     settings.least = [1e-3, 1e-7];
+    // It hardly gets warmer when it is pressed, as where heat flows quickly along the field.
+    settings.heat_ratio = 1.05;
     let start = Start::new(&gas).potential(&field).fall(&fall).drive(&drive);
     Ok(Plasma::new(gpu, settings, &start)?)
 }
@@ -332,9 +338,9 @@ pub fn feet(_: &Choices) -> Vec<[f32; 3]> {
 /// Threads through a plane across the field of a blast.
 pub fn across(_: &Choices) -> Vec<[f32; 3]> {
     let mut seeds = vec![];
-    for i in -4..=4 {
-        for k in -4..=4 {
-            let (i, k) = (i as f32 * 0.075, k as f32 * 0.09);
+    for i in -3..=3 {
+        for k in -3..=3 {
+            let (i, k) = (i as f32 * 0.09, k as f32 * 0.12);
             // The field points up and to the right.
             seeds.push([0.5 + i, 0.5 - i, 0.5 + k]);
         }
@@ -415,7 +421,7 @@ pub fn open_shares(run: &Run, _: &Choices) -> Vec<Fact> {
 }
 
 /// The energy of the field and of the motion through the time.
-pub fn shares_plot(run: &Run, _: &Choices) -> Vec<(&'static str, Vec<Curve>)> {
+pub fn shares_plot(run: &Run, _: &Choices) -> Plots {
     let all = run.story.first.energy;
     let curves = vec![
         Curve {
@@ -459,7 +465,7 @@ fn spacing(run: &Run) -> f64 {
     }
 }
 
-pub fn jet_plot(run: &Run, _: &Choices) -> Vec<(&'static str, Vec<Curve>)> {
+pub fn jet_plot(run: &Run, _: &Choices) -> Plots {
     let long = f64::from(run.settings().cells()[0]) * spacing(run);
     let points = run.story.followed.iter();
     let curve = Curve {
@@ -474,9 +480,8 @@ pub fn jet_plot(run: &Run, _: &Choices) -> Vec<(&'static str, Vec<Curve>)> {
 
 pub fn islands_facts(run: &Run, now: &Choices) -> Vec<Fact> {
     // The field and the density are 1, and so is the speed of Alfvén.
-    let slip = knob(now, 0);
     let long = f64::from(ISLANDS[0]);
-    let number = long / slip;
+    let number = long / resistance(now);
     let sheet = long / libm::sqrt(number) / spacing(run);
     let joined = run.story.followed.last().map_or(0.0, |at| at[1]);
     let rate = run.story.slope(0.5).unwrap_or(0.0);
@@ -496,7 +501,7 @@ pub fn islands_facts(run: &Run, now: &Choices) -> Vec<Fact> {
     ]
 }
 
-pub fn islands_plot(run: &Run, now: &Choices) -> Vec<(&'static str, Vec<Curve>)> {
+pub fn islands_plot(run: &Run, now: &Choices) -> Plots {
     let points = run.story.followed.iter();
     let curve = Curve {
         name: "",
@@ -546,7 +551,7 @@ pub fn shear_facts(run: &Run, now: &Choices) -> Vec<Fact> {
     ]
 }
 
-pub fn shear_plot(run: &Run, _: &Choices) -> Vec<(&'static str, Vec<Curve>)> {
+pub fn shear_plot(run: &Run, _: &Choices) -> Plots {
     let points = new_field(run).filter(|at| at[1] > 1e-7);
     let points = points.map(|at| [at[0] as f32, libm::log10(at[1]) as f32]);
     let curve = Curve {

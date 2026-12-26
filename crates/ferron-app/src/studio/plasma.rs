@@ -14,7 +14,7 @@ mod telescope;
 use std::fmt::Write as _;
 
 use anyhow::{Context, Result};
-use egui::{Align2, Color32, FontId, Painter, Pos2, RichText, Stroke, Vec2};
+use egui::{Color32, Painter, Pos2, RichText, Stroke, Vec2};
 use ferron_core::glam::{DVec2, Vec3};
 use ferron_gpu::GpuContext;
 use ferron_plasma::{Hole, Poke, World};
@@ -25,7 +25,9 @@ use winit::keyboard::KeyCode;
 use super::clock::Clock;
 use super::simulation::{Canvas, Input, Scene, Simulation, Target};
 use super::view::{Grab, Hand, View};
-use super::widgets::{card_frame, checkbox, chip, labeled_slider, section_label};
+use super::widgets::{
+    card_frame, checkbox, chip, exact_slider, labeled_slider, section_label, short,
+};
 use run::Run;
 use scenes::{PRESETS, Preset, SCENES, Sight};
 use story::Curve;
@@ -251,7 +253,7 @@ impl Plasmas {
         let until = f64::from(ahead) / preset.time.size;
         while run.story.time() < until {
             let left = (until - run.story.time()) / run.story.step().max(1e-12);
-            let steps = libm::ceil(left).clamp(1.0, f64::from(preset.steps)) as u32;
+            let steps = libm::ceil(left).clamp(1.0, f64::from(4 * preset.steps)) as u32;
             let mut encoder = gpu.device.create_command_encoder(&Default::default());
             run.encode(gpu, &mut encoder, steps);
             run.watch(gpu, &mut encoder);
@@ -450,7 +452,15 @@ impl Plasmas {
 
 /// Draw curves over each other in a small box.
 fn show_plot(ui: &mut egui::Ui, title: &str, curves: &[Curve]) {
-    section_label(ui, title);
+    ui.horizontal(|ui| {
+        section_label(ui, title);
+        let layout = egui::Layout::right_to_left(egui::Align::Center);
+        ui.with_layout(layout, |ui| {
+            for curve in curves.iter().rev() {
+                ui.label(RichText::new(curve.name).size(9.0).color(curve.colour));
+            }
+        });
+    });
     let size = Vec2::new(ui.available_width(), 62.0);
     let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
     let painter = ui.painter().with_clip_rect(rect);
@@ -479,13 +489,6 @@ fn show_plot(ui: &mut egui::Ui, title: &str, curves: &[Curve]) {
             })
             .collect();
         painter.line(line, Stroke::new(1.3, curve.colour));
-    }
-    let mut right = rect.right() - 5.0;
-    for curve in curves.iter().rev().filter(|curve| !curve.name.is_empty()) {
-        let font = FontId::proportional(9.0);
-        let at = Pos2::new(right, rect.top() + 3.0);
-        let place = painter.text(at, Align2::RIGHT_TOP, curve.name, font, curve.colour);
-        right = place.left() - 7.0;
     }
 }
 
@@ -572,7 +575,7 @@ impl Simulation for Plasmas {
         });
         for (knob, value) in preset.knobs.iter().zip(&mut self.now.knobs) {
             let [least, most] = knob.range;
-            let moved = labeled_slider(ui, knob.name, value, least..=most, knob.log);
+            let moved = exact_slider(ui, knob.name, value, least..=most, knob.log, short);
             restart |= moved && !knob.live;
         }
 

@@ -55,7 +55,9 @@ fn ring_stays(gpu: &GpuContext, cells: [u32; 3], method: Method) -> f64 {
     println!(
         "{cells:?} {method:?}: density off by {off:.4}, mass by {mass:.1e}, angular momentum by {turn:.1e}"
     );
-    assert!(libm::fabs(mass) < 1e-5 && libm::fabs(turn) < 1e-5);
+    // The limits for thin gas take some of its motion away, at the edge of the ring.
+    let most = if cells[0] > 32 { 3e-6 } else { 2e-5 };
+    assert!(libm::fabs(mass) < 3e-6 && libm::fabs(turn) < most);
     off
 }
 

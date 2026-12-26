@@ -1,10 +1,16 @@
 //! What was measured while gas moved.
 
 use egui::Color32;
-use ferron_plasma::{Fall, Progress, Totals};
+use ferron_plasma::{Fall, Progress, State, Totals};
 
 /// Most points that are kept of a curve. When there are more, neighbours are joined.
 const MOST: usize = 1200;
+
+/// What to make of a row of cells.
+pub type Follow = fn(&[State<f32>]) -> f64;
+
+/// Curves for the panel, some in each box, with a title for each.
+pub type Plots = Vec<(&'static str, Vec<Curve>)>;
 
 /// A curve for the panel.
 #[derive(Debug, Clone, PartialEq)]
@@ -210,7 +216,8 @@ mod tests {
             }
         }
         assert!(story.followed.len() <= MOST && story.samples.len() <= MOST);
-        assert_eq!(story.followed.last().map(|at| at[0]), Some(299.9));
+        let last = story.followed.last().map_or(0.0, |at| at[0]);
+        assert!((last - 299.9).abs() < 1e-9);
         let slope = story.slope(20.0).expect("there are enough");
         assert!((slope + 0.3).abs() < 1e-9);
     }
