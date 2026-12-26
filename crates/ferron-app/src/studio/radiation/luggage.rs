@@ -112,7 +112,6 @@ impl Eyes {
             .map(|matter| Self::rates(&self.parts, &matter));
         let step = REACH / (CURVE - 1) as f64;
         Ok(Kinds {
-            second: 0,
             reach: REACH as f32,
             curves: std::array::from_fn(|i| {
                 rates
@@ -160,7 +159,7 @@ impl Places {
             } else if width > 1000.0 {
                 84.0
             } else {
-                104.0
+                132.0
             };
         let gap = 26.0;
         // How much of the belt's width each shows, in the middle of the things.
@@ -474,11 +473,8 @@ impl Show for Luggage {
             let begin = fan as u32 * columns * 2 * rows;
             let (tone, high) = if now.colourful {
                 let second = begin + rows;
-                let kinds = Kinds {
-                    second,
-                    ..stage.kinds
-                };
-                (Tone::Kinds(kinds), 3.4)
+                let kinds = &stage.kinds;
+                (Tone::Kinds { second, kinds }, 3.4)
             } else {
                 (Tone::Light, 3.8)
             };

@@ -12,8 +12,6 @@ pub const CURVE: usize = 64;
 /// What light and heavy things do to two parts of the light, to tell them apart by colour.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Kinds {
-    /// How many `f32` come before the picture that harder light made.
-    pub second: u32,
     /// The curves go from 0 to this, as -ln of the share of the softer light that arrives.
     pub reach: f32,
     /// The same for the harder light behind plastic, aluminium and iron.
@@ -22,7 +20,7 @@ pub struct Kinds {
 
 /// What the numbers in a film mean, and how they look.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Tone {
+pub enum Tone<'a> {
     /// The share of the light that arrives, from 1 to 0. Its -ln shows, dark where nothing is in the
     /// way.
     Light,
@@ -30,7 +28,11 @@ pub enum Tone {
     Value,
     /// As [`Light`](Self::Light), but bright where nothing is in the way, orange behind plastic and
     /// food, green behind light metals and blue behind heavy ones.
-    Kinds(Kinds),
+    Kinds {
+        /// How many `f32` come before the picture that harder light made.
+        second: u32,
+        kinds: &'a Kinds,
+    },
 }
 
 /// A flat picture with one `f32` for each pixel.
@@ -45,7 +47,7 @@ pub struct Film<'a> {
     /// Its upper left corner and its size, in parts of the picture.
     pub corner: [f32; 2],
     pub span: [f32; 2],
-    pub tone: Tone,
+    pub tone: Tone<'a>,
     /// The numbers that are black and white, after the tone.
     pub window: [f32; 2],
 }
@@ -156,9 +158,9 @@ impl FilmRenderer {
             match film.tone {
                 Tone::Light => {}
                 Tone::Value => uniform.tone = 1,
-                Tone::Kinds(kinds) => {
+                Tone::Kinds { second, kinds } => {
                     uniform.tone = 2;
-                    uniform.second = kinds.second;
+                    uniform.second = second;
                     uniform.reach = kinds.reach;
                     uniform.curves = kinds.curves.map(|[a, b, c]| [a, b, c, 0.0]);
                 }
@@ -266,18 +268,23 @@ mod tests {
     fn colours_tell_plastic_from_iron() {
         let gpu = GpuContext::new_headless(true).unwrap();
         // Harder light is stopped less by a half, a third and a tenth.
-        let kinds = |second| {
-            Tone::Kinds(Kinds {
-                second,
-                reach: 4.0,
-                curves: std::array::from_fn(|i| {
-                    let soft = 4.0 * i as f32 / (CURVE - 1) as f32;
-                    [soft / 2.0, soft / 3.0, soft / 10.0]
-                }),
-            })
+        let kinds = Kinds {
+            reach: 4.0,
+            curves: std::array::from_fn(|i| {
+                let soft = 4.0 * i as f32 / (CURVE - 1) as f32;
+                [soft / 2.0, soft / 3.0, soft / 10.0]
+            }),
         };
         let values = [1.0, 1.0, 0.5, 0.1].map(|thick| libm::expf(-thick));
-        let film = shown(&gpu, &values, kinds(2), [0.0, 3.0]);
+        let film = shown(
+            &gpu,
+            &values,
+            Tone::Kinds {
+                second: 2,
+                kinds: &kinds,
+            },
+            [0.0, 3.0],
+        );
         let [plastic, iron] = [film[6 * 8], film[6 * 8 + 7]].map(|p| p.map(i32::from));
         assert!(plastic[0] > plastic[2] + 60, "{plastic:?}");
         assert!(iron[2] > iron[0] + 60, "{iron:?}");

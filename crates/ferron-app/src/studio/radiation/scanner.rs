@@ -326,7 +326,7 @@ impl Show for Turning {
         if missing > 0 && moving {
             stage.last = stage.scanner.encode(gpu, encoder, missing).max(1);
         }
-        let settings = stage.scanner.settings().clone();
+        let settings = *stage.scanner.settings();
         let [nx, ny, nz] = settings.cells;
         let done = stage.scanner.done().max(1);
         // A part of the turn makes a part of the numbers.
@@ -493,7 +493,7 @@ pub fn scanner_controls(now: &mut Choices, ui: &mut egui::Ui) {
         dose,
     );
     let seconds = |v: f64| format!("{v:.0} s");
-    exact_slider(ui, "A Turn Takes", &mut now.turn, 2.0..=60.0, true, seconds);
+    exact_slider(ui, "A Turn Takes", &mut now.turn, 1.0..=60.0, true, seconds);
     ui.horizontal_wrapped(|ui| {
         for (kernel, label) in [
             (Kernel::Sharp, "Sharp"),
