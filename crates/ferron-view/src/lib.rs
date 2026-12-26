@@ -5,6 +5,7 @@
 pub mod agx;
 pub mod camera;
 pub mod fields;
+pub mod flights;
 pub mod flow;
 pub mod glow;
 pub mod image;
