@@ -13,11 +13,17 @@
 //!
 //! shows its shapes.
 //!
-//!     places walks <folder> <passes> <day, evening or night> <views ...>
+//!     places walks <folder> <passes> <place> <views ...>
 //!
 //! shows whole places from many points, with the exact tracer or, with `LIVE=1`, as a game does. With
-//! `EYE=x,y,z,x,y,z,fov`, from another point.
+//! `EYE=x,y,z,x,y,z,fov`, from another point. The places are `day`, `evening` and `night` for the house,
+//! `street`, and `hall`, `hall-evening` and `hall-night`.
+//!
+//!     places compare <folder> <passes> <place> <views ...>
+//!
+//! prints how much `Live` differs from the exact tracer there, and how long its pictures take.
 
+mod compare;
 mod film;
 mod samples;
 mod things;
@@ -63,6 +69,7 @@ fn main() -> Result<(), Failed> {
     println!("{} with {:?}", gpu.adapter_info.name, Way::best(&gpu));
     match what.as_str() {
         "surfaces" => samples::write(&gpu, &folder, passes, &names)?,
+        "compare" => compare::print(&gpu, passes, &names)?,
         "things" => things::write(&gpu, &folder, passes, &names)?,
         "walks" => walks::write(&gpu, dlss.as_ref(), &folder, passes, &names)?,
         other => return Err(format!("there is no {other}").into()),

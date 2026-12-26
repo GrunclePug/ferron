@@ -14,8 +14,10 @@ use super::{Failed, now, since};
 /// Pixels of a picture. `Live` counts half as many in both directions.
 const SIZE: Size = [1600, 900];
 
-/// What a place is called on the command line, and what makes it.
-type Maker = fn(u32) -> Result<Place, ferron_light::LightError>;
+/// Makes a place from a seed.
+pub type Maker = fn(u32) -> Result<Place, ferron_light::LightError>;
+
+/// What each place is called on the command line.
 const PLACES: [(&str, Maker); 7] = [
     ("day", |seed| house(Hour::Day, seed)),
     ("evening", |seed| house(Hour::Evening, seed)),
@@ -26,7 +28,19 @@ const PLACES: [(&str, Maker); 7] = [
     ("hall-night", |seed| hall(Hour::Night, seed)),
 ];
 
-fn number(name: &str, usual: u32) -> u32 {
+/// The place that the first name means, and the views that the others mean. Some views are called like a
+/// place.
+pub fn chosen(names: &[String]) -> Result<(&str, Maker, &[String]), Failed> {
+    let known = PLACES.map(|(name, _)| name).join(", ");
+    let (first, views) = names.split_first().ok_or(format!("which of {known}?"))?;
+    let (name, make) = PLACES
+        .into_iter()
+        .find(|(name, _)| name == first)
+        .ok_or(format!("{first} is none of {known}"))?;
+    Ok((name, make, views))
+}
+
+pub fn number(name: &str, usual: u32) -> u32 {
     std::env::var(name)
         .ok()
         .and_then(|value| value.parse().ok())
@@ -173,7 +187,7 @@ fn live(
     ))
 }
 
-/// `names` has places, and views of them. Without a view, all are written.
+/// `names` has a place, and views of it. Without a view, all are written.
 pub fn write(
     gpu: &GpuContext,
     dlss: Option<&Dlss>,
@@ -181,72 +195,68 @@ pub fn write(
     passes: u32,
     names: &[String],
 ) -> Result<(), Failed> {
-    let is_named = |name: &str| names.iter().any(|n| n == name);
+    let (name, make, chosen) = chosen(names)?;
+    let is_named = |name: &str| chosen.iter().any(|n| n == name);
     let seed = number("SEED", 1);
-    for (name, make) in PLACES {
-        if !is_named(name) {
+    let start = now();
+    let mut place = make(seed)?;
+    let made = since(start);
+    // Such as SET="desk lamp=0;study door=1".
+    for change in std::env::var("SET").unwrap_or_default().split(';') {
+        if let Some((name, amount)) = change.split_once('=') {
+            let part = place
+                .find(name)
+                .ok_or("SET names a part that isn't there")?;
+            place.set(part, amount.parse()?);
+        }
+    }
+    let [seen, stored, things] = place.counts();
+    let start = now();
+    let stage = Stage::new(gpu, &mut place.world, Way::best(gpu))?;
+    gpu.wait_idle()?;
+    println!(
+        "{name}: made in {made:.0} ms, on the card in {:.0} ms; {seen} triangles, {stored} in memory, {things} things, {} shining triangles, {} parts",
+        since(start),
+        stage.lamps(),
+        place.parts.len(),
+    );
+    let mut views: Vec<(String, Eye)> = place
+        .views
+        .iter()
+        .map(|(name, eye)| ((*name).into(), *eye))
+        .collect();
+    if let Ok(eyes) = std::env::var("EYE") {
+        // x,y,z,x,y,z,fov: from where to where. Several with semicolons between them.
+        views.clear();
+        for (i, at) in eyes.split(';').enumerate() {
+            let v: Vec<f32> = at.split(',').map(str::parse).collect::<Result<_, _>>()?;
+            let [a, b, c, d, e, f, fov] = v[..] else {
+                return Err("EYE needs seven numbers".into());
+            };
+            let eye = Eye::towards([a, b, c].into(), [d, e, f].into());
+            views.push((format!("eye{i}"), Eye { fov, ..eye }));
+        }
+    }
+    let some = views.iter().any(|(view, _)| is_named(view));
+    for (view, eye) in views {
+        if some && !is_named(&view) {
             continue;
         }
-        let start = now();
-        let mut place = make(seed)?;
-        let made = since(start);
-        // Such as SET="desk lamp=0;study door=1".
-        for change in std::env::var("SET").unwrap_or_default().split(';') {
-            if let Some((name, amount)) = change.split_once('=') {
-                let part = place
-                    .find(name)
-                    .ok_or("SET names a part that isn't there")?;
-                place.set(part, amount.parse()?);
-            }
-        }
-        let [seen, stored, things] = place.counts();
-        let start = now();
-        let stage = Stage::new(gpu, &mut place.world, Way::best(gpu))?;
-        gpu.wait_idle()?;
-        println!(
-            "{name}: made in {made:.0} ms, on the card in {:.0} ms; {seen} triangles, {stored} in memory, {things} things, {} shining triangles, {} parts",
-            since(start),
-            stage.lamps(),
-            place.parts.len(),
-        );
-        let mut views: Vec<(String, Eye)> = place
-            .views
-            .iter()
-            .map(|(name, eye)| ((*name).into(), *eye))
-            .collect();
-        if let Ok(eyes) = std::env::var("EYE") {
-            // x,y,z,x,y,z,fov: from where to where. Several with semicolons between them.
-            views.clear();
-            for (i, at) in eyes.split(';').enumerate() {
-                let v: Vec<f32> = at.split(',').map(str::parse).collect::<Result<_, _>>()?;
-                let [a, b, c, d, e, f, fov] = v[..] else {
-                    return Err("EYE needs seven numbers".into());
-                };
-                let eye = Eye::towards([a, b, c].into(), [d, e, f].into());
-                views.push((format!("eye{i}"), Eye { fov, ..eye }));
-            }
-        }
-        let some = views.iter().any(|(view, _)| is_named(view));
-        for (view, eye) in views {
-            if some && !is_named(&view) {
-                continue;
-            }
-            let path = folder.join(format!("{name}-{view}.png"));
-            if number("LIVE", 0) > 0 {
-                let (picture, time) = live(gpu, dlss, &stage, eye, place.tint, None)?;
-                film::write(&path, SIZE, &picture)?;
-                println!("{name}-{view}: {time:.1} ms for the light of a picture");
-            } else {
-                let start = now();
-                let light: Vec<Bands> = film::exact(gpu, &stage, SIZE, eye, passes)?;
-                means(&light.iter().map(|light| light.to_xyz()).collect::<Vec<_>>());
-                let white = film::white(&light);
-                film::write(&path, SIZE, &film::shown(&light, white, place.tint))?;
-                println!(
-                    "{name}-{view}: {:.1} s, white is {white:.0} cd/m²",
-                    since(start) / 1e3
-                );
-            }
+        let path = folder.join(format!("{name}-{view}.png"));
+        if number("LIVE", 0) > 0 {
+            let (picture, time) = live(gpu, dlss, &stage, eye, place.tint, None)?;
+            film::write(&path, SIZE, &picture)?;
+            println!("{name}-{view}: {time:.1} ms for the light of a picture");
+        } else {
+            let start = now();
+            let light: Vec<Bands> = film::exact(gpu, &stage, SIZE, eye, passes)?;
+            means(&light.iter().map(|light| light.to_xyz()).collect::<Vec<_>>());
+            let white = film::white(&light);
+            film::write(&path, SIZE, &film::shown(&light, white, place.tint))?;
+            println!(
+                "{name}-{view}: {:.1} s, white is {white:.0} cd/m²",
+                since(start) / 1e3
+            );
         }
     }
     Ok(())
