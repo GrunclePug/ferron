@@ -248,6 +248,25 @@ impl Glow {
         self.sum(|cosine| legendre(order, cosine))
     }
 
+    /// The means of the first Legendre polynomials, all at once.
+    pub fn moments(&self, count: usize) -> Vec<f64> {
+        let mut moments = vec![0.0; count];
+        for i in 0..ANGLES - 1 {
+            let (from, to) = (cosine_of(i), cosine_of(i + 1));
+            for part in 0..4 {
+                let x = from + (to - from) * (f64::from(part) + 0.5) / 4.0;
+                let light = 2.0 * PI * f64::from(self.at(x as f32)) * (from - to) / 4.0;
+                let (mut before, mut now) = (0.0, 1.0);
+                for (l, moment) in moments.iter_mut().enumerate() {
+                    *moment += light * now;
+                    let l = l as f64;
+                    (before, now) = (now, ((2.0 * l + 1.0) * x * now - l * before) / (l + 1.0));
+                }
+            }
+        }
+        moments
+    }
+
     /// The integral over all directions of this, times a function of the cosine.
     fn sum(&self, of: impl Fn(f64) -> f64) -> f64 {
         let mut sum = 0.0;

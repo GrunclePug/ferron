@@ -134,11 +134,13 @@ fn look(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     var light = Light(0.0);
     if settings.kind < 2u {
-        light = sky_fine(along, settings.wide, settings.wide) + sun_seen(along);
+        light = sky_fine(vec3(0.0), along, settings.wide, settings.wide, true) + sun_seen(vec3(0.0), along);
     } else if settings.kind == 2u {
         light = sky_light(along);
-    } else {
+    } else if settings.kind == 3u {
         light = vec4(along, 1.0);
+    } else {
+        light = Light(sun_passes(vec3(20000.0 * at.x - 10000.0, 0.0, 20000.0 * at.y - 10000.0)));
     }
     out[id.y * settings.width + id.x] = light;
 }
@@ -259,6 +261,92 @@ fn the_card_sees_the_same_sky() {
     }
 }
 
+fn heaps() -> Clouds {
+    Clouds {
+        depth: 20.0,
+        tall: 700.0,
+        ..Clouds::default()
+    }
+}
+
+/// Clouds with a depth: as bright as flat ones that let as much light through, the same for the light on things as for
+/// the eye, and with shadows on the land. They follow the wind in small steps as if made at once.
+#[test]
+fn clouds_with_a_depth_belong_to_the_sky() {
+    let air = air();
+    let size = [96, 96];
+    let gpu = GpuContext::new_headless(true).expect("lavapipe is installed");
+    let mut looks = Looks::new(gpu, size);
+    let mut seen = |sky: &Sky, wide: f32, kind: u32| -> Vec<Bands> {
+        looks.run(sky, size, wide, kind);
+        read_buffer(&looks.gpu, &looks.out, (size[0] * size[1]) as usize).expect("it works")
+    };
+    let mean =
+        |light: &[Bands]| light.iter().map(|p| p.luminance()).sum::<f32>() / light.len() as f32;
+    // Without the disc of the Sun.
+    let sky_of = |clouds: &Clouds| {
+        let sky = air.sky_with(&moment(0.5), 0.0, Some(clouds));
+        Sky { sun: None, ..sky }
+    };
+    let grey = Clouds {
+        cover: 1.0,
+        depth: 20.0,
+        ..Clouds::default()
+    };
+    let flat = mean(&seen(&sky_of(&grey), 0.02, 0));
+    let tall = Clouds {
+        tall: 400.0,
+        ..grey
+    };
+    let deep = mean(&seen(&sky_of(&tall), 0.02, 0));
+    println!("grey: {deep} cd/m², and {flat} as a flat layer");
+    assert!((deep / flat - 1.0).abs() < 0.25);
+
+    let sky = sky_of(&heaps());
+    let (eye, map) = (seen(&sky, 0.02, 1), seen(&sky, 0.02, 2));
+    println!(
+        "heaps: {} cd/m² for the eye, {} for light",
+        mean(&eye),
+        mean(&map)
+    );
+    assert!((mean(&map) / mean(&eye) - 1.0).abs() < 0.08);
+    let land = seen(&sky, 0.02, 4);
+    let lit = mean(&land);
+    let full = land.iter().filter(|light| light.0[0] > 0.9).count();
+    println!(
+        "{lit:.3} of the sunlight gets to the land, {full} places of {} have all",
+        land.len()
+    );
+    assert!((0.3..0.8).contains(&lit) && full > land.len() / 5);
+
+    // Two pictures later, 40 m further to the east.
+    let blown = |metres: f32| {
+        sky_of(&Clouds {
+            drift: glam::Vec2::new(metres, 0.0),
+            ..heaps()
+        })
+    };
+    const FRAMES: u32 = 110;
+    let mut followed = vec![];
+    for i in 1..=FRAMES {
+        followed = seen(&blown(40.0 * i as f32 / FRAMES as f32), 0.02, 1);
+    }
+    // Another sky in between lets it begin anew.
+    seen(&sky_of(&Clouds::default()), 0.02, 0);
+    let at_once = seen(&blown(40.0), 0.02, 1);
+    let off = |a: &[Bands], b: &[Bands]| {
+        let sum: f32 = a
+            .iter()
+            .zip(b)
+            .map(|(a, b)| (a.luminance() - b.luminance()).abs())
+            .sum();
+        sum / a.len() as f32 / mean(a)
+    };
+    let (steps, stood) = (off(&at_once, &followed), off(&at_once, &eye));
+    println!("{steps:.4} off after steps, {stood:.4} without any");
+    assert!(steps < 0.1 && steps < 0.4 * stood);
+}
+
 /// How long the graphics card takes for a picture that is nothing but sky.
 #[test]
 #[ignore = "it measures, on the graphics card"]
@@ -267,7 +355,9 @@ fn report_speed() {
     let gpu = GpuContext::new_headless_with_rays().expect("there is a graphics card");
     println!("{}", gpu.adapter_info.name);
     let mut looks = Looks::new(gpu, [WIDE, HIGH]);
-    for (name, sky) in skies(&air) {
+    let mut skies = skies(&air);
+    skies.push(("heaps", air.sky_with(&moment(0.5), 0.0, Some(&heaps()))));
+    for (name, sky) in skies {
         let mut line = format!("{name}:");
         for (what, kind) in [("nothing", 3), ("the map", 2), ("everything", 1)] {
             let mut times: Vec<f32> = (0..60)

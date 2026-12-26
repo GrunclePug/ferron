@@ -113,13 +113,13 @@ fn from_the_sun(bin: u32, dice: ptr<function, vec4<u32>>) -> Photon {
     }
     // The bins belong to places as far away as the eye. The Sun is not a point, so from the edge of the
     // world its light would spread over metres.
-    let beam = from_sun(first.zw);
     let depth = dot(live.eye, world.sun_towards);
     let here = at.x * live.sun_right + at.y * live.sun_up + depth * world.sun_towards;
     let up = dot(live.middle, world.sun_towards) + live.radius - depth;
+    let beam = from_sun(here, first.zw);
     photon.start = here + max(up, 0.0) * beam.along;
     photon.along = -beam.along;
-    photon.light = live.sun_most * (size * size);
+    photon.light = live.sun_most * (size * size * sun_passes(here));
     set_parts(&photon, live.sun_now, live.sun_was, live.sun_quick);
     return photon;
 }

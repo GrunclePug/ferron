@@ -26,22 +26,24 @@ use glam::Vec3;
 
 pub use almanac::{Moment, Moon, Place};
 pub use clouds::Clouds;
+pub(crate) use clouds::Layer;
+pub(crate) use dome::Spread;
 pub(crate) use face::plains;
 pub(crate) use fine::{Fine, Fixed, HeavenRow};
+pub(crate) use haze::Drops;
 pub use haze::HazeKind;
 pub(crate) use night::{between, square};
 pub use stars::Star;
 
-use clouds::Layer;
-use dome::{Beam, Dome, Spread};
+use dome::{Beam, Dome};
 use face::Face;
 use fine::{Lit, Night, Veil};
 use gases::{AIR, Columns, Contents, GROUND, Gases, HAZE, HIGH, OZONES, SUN};
-use haze::Drops;
 use night::Beyond;
 use orders::{Detail, Orders};
 use waves::{Nodes, WAVES, Waves, settle};
 
+use crate::cloudscape::Bends;
 use crate::{Bands, Sky, Sun};
 
 /// What the air is like.
@@ -213,6 +215,7 @@ impl Air {
             rim: std::array::from_fn(|i| rim[i] / all[i]),
             fixed: Arc::new(Fixed {
                 haze: Spread::new(&gases.haze.glow_550, 0.001),
+                bends: Bends::new(&slab.drops, &slab.spread(0.001)),
                 drops: slab.spread(0.001),
                 slab,
                 beyond: Beyond::new(&Star::brightest()),
@@ -230,6 +233,11 @@ impl Air {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn fixed(&self) -> &Fixed {
+        &self.fixed
+    }
+
     /// What it was made from.
     pub fn kind(&self) -> &AirKind {
         &self.kind
@@ -242,6 +250,7 @@ impl Air {
         self.fixed = Arc::new(Fixed {
             haze: old.haze.clone(),
             drops: old.drops.clone(),
+            bends: old.bends.clone(),
             slab: old.slab.clone(),
             beyond: Beyond::new(stars),
             veils: old.veils.clone(),
@@ -389,7 +398,9 @@ impl Air {
         if let Some(layer) = &layer {
             self.cover(layer, &self.levels[i], &mut pixels);
             lamp = lamp.and_then(|(sun, face)| {
-                let left = layer.leaves(sun.towards);
+                // Those with a depth leave another part at each place, which the graphics card knows.
+                let flat = layer.clouds.tall <= 0.0;
+                let left = if flat { layer.leaves(sun.towards) } else { 1.0 };
                 let light = sun.light * left;
                 (left >= 1e-5).then_some((Sun { light, ..sun }, face))
             });

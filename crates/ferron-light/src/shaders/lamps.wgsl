@@ -127,7 +127,7 @@ fn sun_share() -> f32 {
     return 4.0 * PI * square(sin(0.5 * world.sun_radius));
 }
 
-fn from_sun(dice: vec2<f32>) -> Beam {
+fn from_sun(at: vec3<f32>, dice: vec2<f32>) -> Beam {
     var beam: Beam;
     if world.sun_radius <= 0.0 {
         return beam;
@@ -139,19 +139,19 @@ fn from_sun(dice: vec2<f32>) -> Beam {
     let turn = 2.0 * PI * dice.y;
     beam.along = frame(world.sun_towards) * vec3(out * cos(turn), out * sin(turn), cosine);
     beam.distance = FAR;
-    beam.light = world.sun * sun_face(beam.along);
+    beam.light = world.sun * sun_face(beam.along) * sun_passes(at);
     beam.chance = 1.0 / sun_share();
     return beam;
 }
 
 // Light from the sky, more often from where it is bright.
-fn from_sky(dice: vec4<f32>) -> Beam {
+fn from_sky(at: vec3<f32>, dice: vec4<f32>) -> Beam {
     var beam: Beam;
     beam.along = any_sky(dice);
     beam.distance = FAR;
     beam.chance = sky_chance(beam.along);
     if beam.chance > 0.0 {
-        beam.light = sky_exact(beam.along, 1.0) / beam.chance;
+        beam.light = sky_exact(at, beam.along, 1.0) / beam.chance;
     }
     return beam;
 }

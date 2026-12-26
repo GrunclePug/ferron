@@ -130,6 +130,11 @@ fn pixel_on_sky(p: vec2<i32>, side: i32) -> u32 {
 // The map. Each pixel has two rows: its light, and the chance to choose it over its part of the sky with a table
 // for that.
 fn heaven(p: vec2<i32>) -> Light {
+    if scape.on != 0u {
+        // Clouds with a depth have a map of their own.
+        let first = scape.map + 2u * pixel_on_sky(p, i32(world.sky_side));
+        return Light(bitcast<vec2<f32>>(scape.numbers[first]), bitcast<vec2<f32>>(scape.numbers[first + 1u]));
+    }
     return heavens.rows[heavens.map + 2u * pixel_on_sky(p, i32(world.sky_side))];
 }
 
@@ -295,33 +300,6 @@ fn star_points(there: vec3<f32>, radius: f32) -> Light {
     return sum * 2.0 / (PI * radius * radius);
 }
 
-// About the sines of so many turns: see `wave` in `air/clouds.rs`.
-fn waves(turns: vec4<f32>) -> vec4<f32> {
-    let x = 2.0 * (turns - floor(turns + 0.5));
-    let y = 4.0 * x * (1.0 - abs(x));
-    return y * (0.775 + 0.225 * abs(y));
-}
-
-// Lumps between random slopes on a grid (Perlin 2002), which turn with the age, each at its own speed (Perlin and
-// Neyret 2001).
-fn lumps(at: vec2<f32>, age: f32, seed: u32) -> f32 {
-    let low = floor(at);
-    let part = at - low;
-    let soft = part * part * part * (part * (part * 6.0 - 15.0) + 10.0);
-    const BY = vec2(0x8da6b343u, 0xd8163841u);
-    let first = vec2<u32>(vec2<i32>(low)) * BY;
-    let second = first + BY;
-    var mixed = vec4(first.x, second.x, first.x, second.x) ^ vec4(first.yy, second.yy) ^ vec4(seed * 0x9e3779b9u);
-    mixed = (mixed ^ (mixed >> vec4(15u))) * 0x85ebca6bu;
-    mixed = (mixed ^ (mixed >> vec4(13u))) * 0xc2b2ae35u;
-    let turns = vec4<f32>(mixed >> vec4(16u)) / 65536.0
-        + age * (vec4<f32>(mixed & vec4(0xffffu)) / 65536.0 - 0.5);
-    let four = (part.x - vec4(0.0, 1.0, 0.0, 1.0)) * waves(turns + 0.25)
-        + (part.y - vec4(0.0, 0.0, 1.0, 1.0)) * waves(turns);
-    let row = mix(four.xz, four.yw, soft.x);
-    return mix(row.x, row.y, soft.y);
-}
-
 // Even noise down to a size, and the root of the mean square of what is finer. It ends early where all of it stays
 // far below the edge of the clouds.
 fn cloud_noise(at: vec2<f32>, grown: f32, fine: f32, edge: f32) -> vec2<f32> {
@@ -450,41 +428,53 @@ struct Covered {
     left: f32,
 }
 
-fn cover_sky(clear: Light, along: vec3<f32>, over: f32, depths: Depths, wide: f32) -> Covered {
+fn cover_sky(start: vec3<f32>, clear: Light, along: vec3<f32>, over: f32, depths: Depths, wide: f32) -> Covered {
     let layer = heavens.layer;
     const SIDES = 0.1;
     if over <= 0.0 {
         return Covered(clear * layer.dimmer, 0.0);
     }
     // Where the ray meets the layer over the round Earth, in km, and straight up there.
+    let deep = scape.on != 0u;
+    let high = select(layer.high, max(layer.high - 0.001 * start.y, 0.1 * layer.high), deep);
     let from_here = layer.round * along.y;
-    let more = layer.high * (2.0 * layer.round + layer.high);
+    let more = high * (2.0 * layer.round + high);
     let far = more / (from_here + sqrt(from_here * from_here + more));
     let at = along * far;
-    let zenith = (at + vec3(0.0, layer.round, 0.0)) / (layer.round + layer.high);
+    let zenith = (at + vec3(0.0, layer.round, 0.0)) / (layer.round + high);
     let up = max(dot(zenith, along), 0.02);
-    let cloud = clouds_at(at.xz * 1000.0, wide * 1000.0 * far / sqrt(up));
-    var seen: SlabLight;
-    var lit = Light(0.0);
-    if cloud.x > 0.0 {
-        let beam_up = dot(zenith, layer.source);
-        let slope = max(abs(beam_up), SIDES);
-        seen = slab_seen(cloud.y, up, slope);
-        let once = slab_once(cloud.y, up, slope) * glow_at(heavens.drops, angle_between(along, layer.source));
-        let above = clamp((beam_up + SIDES) / (2.0 * SIDES), 0.0, 1.0);
-        let place = min(clamp((beam_up - layer.source.y) / 0.14 + 0.5, 0.0, 1.0) * 31.0, 30.999);
-        let first = layer.beams + u32(place);
-        lit = mix(heavens.rows[first], heavens.rows[first + 1u], fract(place))
-            * (above * (seen.through + once) + (1.0 - above) * seen.returns);
+    let beam_up = dot(zenith, layer.source);
+    let place = min(clamp((beam_up - layer.source.y) / 0.14 + 0.5, 0.0, 1.0) * 31.0, 30.999);
+    let first = layer.beams + u32(place);
+    let beam = mix(heavens.rows[first], heavens.rows[first + 1u], fract(place));
+    // What is left of light behind the clouds, and the light of the clouds.
+    var left = 1.0;
+    var left_small = 1.0;
+    var body = Light(0.0);
+    if deep {
+        let seen = clouds_seen(start, along, 1000.0 * far);
+        left = seen.z;
+        left_small = pow(left, scape.small);
+        body = beam * seen.x + layer.even_above * seen.y + layer.even_below * max(1.0 - left - seen.y, 0.0);
+    } else {
+        let cloud = clouds_at(at.xz * 1000.0, wide * 1000.0 * far / sqrt(up));
+        if cloud.x > 0.0 {
+            let slope = max(abs(beam_up), SIDES);
+            let seen = slab_seen(cloud.y, up, slope);
+            let once = slab_once(cloud.y, up, slope) * glow_at(heavens.drops, angle_between(along, layer.source));
+            let above = clamp((beam_up + SIDES) / (2.0 * SIDES), 0.0, 1.0);
+            let lit = beam * (above * (seen.through + once) + (1.0 - above) * seen.returns);
+            left = 1.0 - cloud.x * (1.0 - seen.behind);
+            left_small = left;
+            body = cloud.x * (lit + layer.even_above * seen.from_above + layer.even_below * seen.from_below);
+        }
     }
-    let left = 1.0 - cloud.x * (1.0 - seen.behind);
     let front = exp(-(depths.air * layer.below.x + depths.haze * layer.below.y));
     let all_air = 1.0 - exp(-(depths.air + depths.haze));
     let near = min((1.0 - front) / max(all_air, Light(1e-6)), Light(1.0));
-    let body = lit + layer.even_above * seen.from_above + layer.even_below * seen.from_below;
     return Covered(
-        clear * near * min(layer.dimmer, Light(1.0)) + clear * (1.0 - near) * left + body * front * cloud.x,
-        left,
+        clear * near * min(layer.dimmer, Light(1.0)) + clear * (1.0 - near) * left + body * front,
+        left_small,
     );
 }
 
@@ -543,8 +533,8 @@ fn settle_bands(light: Light) -> Light {
 }
 
 // The sky in one direction, but for the disc of its lamp. A ray that is wider than `wide` sees less of clouds, and
-// one wider than `wide_stars` a glow instead of stars, both in radians.
-fn sky_fine(along: vec3<f32>, wide: f32, wide_stars: f32) -> Light {
+// one wider than `wide_stars` a glow instead of stars, both in radians. Without `discs`, the other disc is missing, too.
+fn sky_fine(start: vec3<f32>, along: vec3<f32>, wide: f32, wide_stars: f32, discs: bool) -> Light {
     var light = Light(0.0);
     let up = asin(clamp(along.y, -1.0, 1.0));
     for (var i = 0u; i < heavens.domes; i++) {
@@ -569,14 +559,14 @@ fn sky_fine(along: vec3<f32>, wide: f32, wide_stars: f32) -> Light {
     }
     var left = 1.0;
     if has_clouds {
-        let covered = cover_sky(light, along, over, depths, wide);
+        let covered = cover_sky(start, light, along, over, depths, wide);
         light = covered.light;
         left = covered.left;
     }
     if over > 0.0 && left > 0.0 {
         let other = heavens.other;
         var hidden = false;
-        if other.radius > 0.0 && dot(along, other.towards) > cos(other.radius) {
+        if discs && other.radius > 0.0 && dot(along, other.towards) > cos(other.radius) {
             hidden = true;
             light += other.light * face_at(other.face, on_disc(along, other.towards, other.radius))
                 * (left / (2.0 * PI * (1.0 - cos(other.radius))));
@@ -590,20 +580,20 @@ fn sky_fine(along: vec3<f32>, wide: f32, wide_stars: f32) -> Light {
 
 // The same for a ray of some width: every detail for narrow ones, and the map for those that see more than a
 // pixel of it.
-fn sky_seen(along: vec3<f32>, wide: f32) -> Light {
+fn sky_seen(start: vec3<f32>, along: vec3<f32>, wide: f32) -> Light {
     if heavens.fine == 0u || wide * f32(world.sky_side) > 1.8 {
         return sky_light(along);
     }
-    return sky_fine(along, wide, wide);
+    return sky_fine(start, along, wide, wide, true);
 }
 
 // The same without the map, for light that has to be exactly right. Only stars become a glow for wide rays, because
 // so few of them would find one.
-fn sky_exact(along: vec3<f32>, wide: f32) -> Light {
+fn sky_exact(start: vec3<f32>, along: vec3<f32>, wide: f32) -> Light {
     if heavens.fine == 0u {
         return sky_light(along);
     }
-    return sky_fine(along, min(wide, 0.005), wide);
+    return sky_fine(start, along, min(wide, 0.005), wide, true);
 }
 
 // How bright the lamp in the sky is in a direction on its disc, over its mean.
@@ -614,10 +604,10 @@ fn sun_face(along: vec3<f32>) -> Light {
     return face_at(heavens.lamp, on_disc(along, world.sun_towards, world.sun_radius));
 }
 
-// The luminance of the lamp in the sky, if a direction is on its disc.
-fn sun_seen(along: vec3<f32>) -> Light {
+// The luminance of the lamp in the sky, if a ray meets its disc.
+fn sun_seen(start: vec3<f32>, along: vec3<f32>) -> Light {
     if world.sun_radius <= 0.0 || dot(along, world.sun_towards) <= cos(world.sun_radius) {
         return Light(0.0);
     }
-    return world.sun / sun_share() * sun_face(along);
+    return world.sun / sun_share() * sun_face(along) * sun_passes(start);
 }

@@ -13,6 +13,7 @@ use super::face::{self, Face};
 use super::night::{self, Beyond};
 use super::stars::REACH;
 use super::waves::settle;
+use crate::cloudscape::Bends;
 use crate::{Bands, Sun};
 
 type Four = [f32; 4];
@@ -67,6 +68,8 @@ impl Veil {
 pub(crate) struct Fixed {
     pub haze: Spread,
     pub drops: Spread,
+    /// The same for clouds with a depth.
+    pub bends: Bends,
     pub slab: Slab,
     pub beyond: Beyond,
     pub veils: Vec<Veil>,

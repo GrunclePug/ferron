@@ -53,9 +53,9 @@ fn look_along(towards: vec3<f32>, dice: ptr<function, vec4<u32>>, by_chance: boo
         seen.along = along;
         seen.spot = spot;
         if spot.distance < 0.0 {
-            seen.light += seen.left * sky_seen(along, abs(spread));
+            seen.light += seen.left * sky_seen(start, along, abs(spread));
             if !sun_found {
-                seen.light += seen.left * sun_seen(along);
+                seen.light += seen.left * sun_seen(start, along);
             }
             return seen;
         }
@@ -113,8 +113,8 @@ fn look_along(towards: vec3<f32>, dice: ptr<function, vec4<u32>>, by_chance: boo
             let radius = min(sqrt(square(world.sun_radius) + square(spread * 0.5642)), 1.5);
             if dot(along, world.sun_towards) > cos(radius) {
                 let share = 2.0 * PI * (1.0 - cos(radius));
-                seen.light += seen.left * world.sun / share
-                    * lets_through(spot.at, outwards, from_sun(roll(dice).xy));
+                seen.light += seen.left * world.sun / share * sun_passes(spot.at)
+                    * lets_through(spot.at, outwards, from_sun(spot.at, roll(dice).xy));
             }
             sun_found = true;
         }

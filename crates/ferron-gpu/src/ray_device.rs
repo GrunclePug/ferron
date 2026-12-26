@@ -29,14 +29,14 @@ impl GpuContext {
         let limits = Rays::hardware_limits(wgpu::Limits {
             max_buffer_size: 1 << 30,
             max_storage_buffer_binding_size: 1 << 30,
-            max_storage_buffers_per_shader_stage: 20,
+            max_storage_buffers_per_shader_stage: 21,
             max_sampled_textures_per_shader_stage: 24,
             max_storage_textures_per_shader_stage: 8,
             ..Default::default()
         });
         // lavapipe takes only 128 MiB for one binding.
         let smaller = Rays::hardware_limits(wgpu::Limits {
-            max_storage_buffers_per_shader_stage: 20,
+            max_storage_buffers_per_shader_stage: 21,
             max_sampled_textures_per_shader_stage: 24,
             max_storage_textures_per_shader_stage: 8,
             ..Default::default()

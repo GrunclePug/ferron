@@ -84,7 +84,7 @@ fn straight_light(look: Look, at: vec3<f32>, guide: u32, part: u32, dice: ptr<fu
             // Places that are spread evenly over all lamps.
             beam = from_known_lamp(guide, at, (f32(i) + turn) / f32(TRIES), dice);
         } else {
-            beam = from_sun(roll(dice).xy);
+            beam = from_sun(at, roll(dice).xy);
         }
         let value = worth(look, beam, guide, part);
         if i == TRIES {
@@ -208,8 +208,8 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
         }
         let shares = !bent && !all_found && chance > 0.0;
         if met.distance < 0.0 {
-            pixel.ray += left * sky_seen(along, spread);
-            let sun = sun_seen(along);
+            pixel.ray += left * sky_seen(start, along, spread);
+            let sun = sun_seen(start, along);
             if counts > 0.0 && any(sun > vec4(0.0)) {
                 pixel.ray += left * sun * select(1.0, weigh(chance, 1.0 / sun_share()), shares);
             }

@@ -28,6 +28,9 @@ pub struct Clouds {
     pub height: f32,
     /// How large the largest clouds are in metres.
     pub size: f32,
+    /// How tall a cloud of that depth is, in metres. At 0 they are a flat layer, which costs nearly nothing. Heaps of
+    /// clouds on a fine day have 300 to 1000.
+    pub tall: f32,
     /// How far the wind has moved them, in metres to the east and to the south.
     pub drift: Vec2,
     /// Clouds with another number have another shape, and between numbers one becomes the other. One that grows by
@@ -42,6 +45,7 @@ impl Default for Clouds {
             depth: 12.0,
             height: 1500.0,
             size: 2500.0,
+            tall: 0.0,
             drift: Vec2::ZERO,
             age: 0.0,
         }
@@ -179,7 +183,7 @@ pub(crate) struct Slab {
     table: Vec<Depth>,
     /// The part of light that goes nearly straight on from a drop, and counts as not scattered at all.
     peak: f32,
-    drops: Drops,
+    pub drops: Drops,
 }
 
 /// For one depth: what comes out, by where it goes (first) and where it came from.
@@ -297,7 +301,7 @@ impl Slab {
     }
 
     /// What one sees from below, in a direction with a cosine.
-    fn seen(&self, depth: f32, up: f32, beam: f32) -> Seen {
+    pub fn seen(&self, depth: f32, up: f32, beam: f32) -> Seen {
         let ((i, x), (j, y)) = (self.column(up), self.column(beam));
         let mut seen = Seen {
             behind: libm::expf(-depth * (1.0 - self.peak) / up.max(0.01)),
@@ -317,7 +321,7 @@ impl Slab {
     }
 
     /// Light for each lux of a beam and for each steradian that a drop would scatter it into, scattered once.
-    fn once(&self, depth: f32, up: f32, beam: f32) -> f32 {
+    pub fn once(&self, depth: f32, up: f32, beam: f32) -> f32 {
         once(depth * (1.0 - self.peak), up, beam) / (1.0 - self.peak)
     }
 
@@ -349,15 +353,15 @@ impl Slab {
 
 /// How bright a slab looks from below.
 #[derive(Clone, Copy, Debug, Default)]
-struct Seen {
+pub(crate) struct Seen {
     /// For each lux of a beam from above that was scattered at least twice, and from a beam from below.
-    through: f32,
-    returns: f32,
+    pub through: f32,
+    pub returns: f32,
     /// For even light of 1 from above and from below.
-    from_above: f32,
-    from_below: f32,
+    pub from_above: f32,
+    pub from_below: f32,
     /// The part of what is behind it that comes through.
-    behind: f32,
+    pub behind: f32,
 }
 
 /// Light that a slab scatters once, from one direction into another on its other side.
@@ -460,15 +464,15 @@ fn invert(matrix: &Matrix) -> Matrix {
 /// A layer of clouds at a moment, with all light that falls on it.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Layer {
-    clouds: Clouds,
+    pub clouds: Clouds,
     /// The direction of the Sun or the Moon.
     pub source: Vec3,
     /// From `Clouds::edge`.
-    edge: f32,
-    mean: f32,
+    pub edge: f32,
+    pub mean: f32,
     /// Its height over the eye, and that of the eye over the middle of the Earth, in km.
-    high: f32,
-    round: f32,
+    pub high: f32,
+    pub round: f32,
     /// The parts of haze and of the other air that are below it.
     below: [f32; 2],
     /// Light of the source on a surface that faces it, by the cosine of its angle with straight up around that

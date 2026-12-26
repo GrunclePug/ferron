@@ -3,7 +3,7 @@
 //!     look sky <folder> <passes of the exact way> <names of times ...>
 //!
 //! This is a place outdoors on the 6th of October 2025 in the middle of Europe, with the sky as `Air` works it
-//! out: at noon, in the golden hour, in the blue hour, at full moon, and with clouds. `make light-look` runs it.
+//! out: at noon, in the golden hour, in the blue hour, at full moon, and with clouds, flat ones and heaps. `make light-look` runs it.
 //!
 //!     look file <file> <folder> <what else ...>
 //!
@@ -29,6 +29,7 @@ use std::path::{Path, PathBuf};
 
 use ferron_denoise::{Denoiser, Frame};
 use ferron_gpu::{GpuContext, read_float_texture};
+use ferron_light::glam::Vec3;
 use ferron_light::{
     Air, AirKind, Bands, Clouds, Effort, Eye, Live, Moment, Place, Reference, Sky, Stage, Way,
 };
@@ -206,6 +207,11 @@ fn sky(mut args: impl Iterator<Item = String>) -> Result<(), Failed> {
         size: 6000.0,
         ..few
     };
+    let heaps = Clouds {
+        depth: 20.0,
+        tall: 700.0,
+        ..few
+    };
     let mut stage: Option<Stage> = None;
     for (name, time, clouds, bright) in [
         ("noon", noon, None, 5.0),
@@ -216,6 +222,12 @@ fn sky(mut args: impl Iterator<Item = String>) -> Result<(), Failed> {
         ("clouds", noon + 1.5 * 3600.0, Some(few), 5.0),
         ("grey", noon, Some(many), 5.0),
         ("red", when(&place, noon, -0.5), Some(high), 6.0),
+        ("heaps", noon + 1.5 * 3600.0, Some(heaps), 5.0),
+        ("heaps-wide", noon + 1.5 * 3600.0, Some(heaps), 5.0),
+        ("heaps-low", when(&place, noon, 2.0), Some(heaps), 5.0),
+        ("heaps-red", when(&place, noon, -0.7), Some(heaps), 6.0),
+        ("heaps-moon", noon + 11.0 * 3600.0, Some(heaps), 9.0),
+        ("heaps-evening", when(&place, noon, 6.0), Some(heaps), 5.0),
     ] {
         if !names.is_empty() && !names.iter().any(|n| n == name) {
             continue;
@@ -232,6 +244,13 @@ fn sky(mut args: impl Iterator<Item = String>) -> Result<(), Failed> {
                 gpu.queue.submit(Some(encoder.finish()));
                 stage
             }
+        };
+        // From a balloon one sees the shadows of the clouds.
+        let eye = match name {
+            "heaps-wide" => {
+                Eye::towards(Vec3::new(0.0, 500.0, 0.0), Vec3::new(-1000.0, 360.0, 500.0))
+            }
+            _ => eye,
         };
         look(&gpu, stage, eye, passes, bright, &folder.join(name))?;
     }

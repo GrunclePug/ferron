@@ -29,7 +29,7 @@ fn weight(chance: f32, other: f32) -> f32 {
 // Light from a ray to each kind of lamp.
 fn from_lamps(look: Look, spot: Spot, sun: vec2<f32>, dice: ptr<function, vec4<u32>>) -> Light {
     var light = Light(0.0);
-    var beams = array(from_lamp(spot.at, roll(dice), roll(dice).xy), from_sky(roll(dice)), from_sun(sun));
+    var beams = array(from_lamp(spot.at, roll(dice), roll(dice).xy), from_sky(spot.at, roll(dice)), from_sun(spot.at, sun));
     for (var i = 0u; i < 3u; i++) {
         let beam = beams[i];
         if beam.chance <= 0.0 {
@@ -59,8 +59,8 @@ fn follow(start_at: vec3<f32>, towards: vec3<f32>, dice: ptr<function, vec4<u32>
     for (var i = 0u; i < settings.most; i++) {
         var spot = find(start, along, cone, spread);
         if spot.distance < 0.0 {
-            light += left * sky_exact(along, spread) * weight(chance, select(0.0, sky_chance(along), chance > 0.0));
-            let sun = sun_seen(along);
+            light += left * sky_exact(start, along, spread) * weight(chance, select(0.0, sky_chance(along), chance > 0.0));
+            let sun = sun_seen(start, along);
             if any(sun > vec4(0.0)) {
                 light += left * sun * weight(chance, select(0.0, 1.0 / sun_share(), chance > 0.0));
             }

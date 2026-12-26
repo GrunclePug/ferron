@@ -7,6 +7,7 @@
 
 mod air;
 mod bands;
+mod cloudscape;
 #[cfg(feature = "craft")]
 pub mod craft;
 mod crowd;
