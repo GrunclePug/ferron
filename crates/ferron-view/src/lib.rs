@@ -21,5 +21,6 @@ pub mod smoke;
 pub mod solids;
 pub mod spectrum;
 pub mod stars;
+pub mod tracers;
 pub mod volumes;
 pub mod water;

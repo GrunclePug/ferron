@@ -204,8 +204,11 @@ fn disc_corner_at(vertex: u32, i: u32, reach: f32) -> DiscCorner {
     if flights.mode == 0u {
         let part = (when - flights.begin) / max(flights.end - flights.begin, 1e-30);
         out.colour = hue(part) * (0.35 + 1.3 * share) * flash;
-    } else {
+    } else if flights.mode == 1u {
         out.colour = embers(0.12 + 0.88 * share) * 1.5 * flash;
+    } else {
+        let part = clamp(seen / flights.most, 0.0, 1.0);
+        out.colour = mix(vec3(0.006, 0.012, 0.03), vec3(0.07, 0.20, 0.42), part * part);
     }
     return out;
 }

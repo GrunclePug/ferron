@@ -3,7 +3,7 @@ size: 640x400
 mode: Bubble Chamber [chamber-2d]
 show_ui: true
 show_inspector: true
-radiation: Choices { seed: 2, particle: Pion, energy: 70.0, start: [-0.9775000214576721, -0.5525000095367432, 0.0], along: [0.8944272089199197, 0.4472135596599485, 0.0], speed: 2.0, colours: Time, unrolled: false, again: true, field: 0.6, plate: false, count: 1, power: 250000.0, pulse: 0.0, exposure: 1.0, block: LeadTungstate, thing: Hand, ring: true, dose: 0.05, spot: 0.0006, noise: true, scattered: true, turn: 10.0, cells: 320, kernel: Medium, water: true, all_energies: true, belt: 0.15, colourful: true, cut: None, cut_at: 0.5, bare: false }
+radiation: Choices { seed: 2, particle: Pion, energy: 70.0, start: [-0.9775000214576721, -0.5525000095367432, 0.0], along: [0.8944272089199197, 0.4472135596599485, 0.0], speed: 2.0, colours: Time, unrolled: false, again: true, field: 0.6, plate: false, count: 1, power: 250000.0, pulse: 0.0, exposure: 1.0, block: LeadTungstate, thing: Hand, ring: true, dose: 0.05, spot: 0.0006, noise: true, scattered: true, turn: 10.0, cells: 320, kernel: Medium, water: true, all_energies: true, belt: 0.15, colourful: true, cut: None, cut_at: 0.5, pet: Wish { phantom: Head, tracer: Tracer { name: "fluorine-18", most: 0.634, left: 8, positrons: 0.969, half_life: 6600.0 }, amount: 20.0, quick: 5.0, times: true, correct: true, fine: 4.0, pairs: true }, bare: false }
 Bends with a radius of: 0.816 m
 r = p/(qB): 0.839 m
 Tracks: 13
@@ -16,13 +16,13 @@ time: 0.333 ns
 bubbles: 1511
 camera: Flat { centre: Vec2(0.0, 0.0), height: 1.7 }
 paused: false
-egui: shapes=106 textures_set=5
+egui: shapes=110 textures_set=5
 frames: 24
 size: 640x400
 mode: Bubble Chamber [chamber-2d]
 show_ui: true
 show_inspector: true
-radiation: Choices { seed: 3, particle: Pion, energy: 70.0, start: [-0.9775000214576721, -0.5525000095367432, 0.0], along: [0.8944272089199197, 0.4472135596599485, 0.0], speed: 2.0, colours: Time, unrolled: false, again: true, field: 0.6, plate: false, count: 1, power: 250000.0, pulse: 0.0, exposure: 1.0, block: LeadTungstate, thing: Hand, ring: true, dose: 0.05, spot: 0.0006, noise: true, scattered: true, turn: 10.0, cells: 320, kernel: Medium, water: true, all_energies: true, belt: 0.15, colourful: true, cut: None, cut_at: 0.5, bare: false }
+radiation: Choices { seed: 3, particle: Pion, energy: 70.0, start: [-0.9775000214576721, -0.5525000095367432, 0.0], along: [0.8944272089199197, 0.4472135596599485, 0.0], speed: 2.0, colours: Time, unrolled: false, again: true, field: 0.6, plate: false, count: 1, power: 250000.0, pulse: 0.0, exposure: 1.0, block: LeadTungstate, thing: Hand, ring: true, dose: 0.05, spot: 0.0006, noise: true, scattered: true, turn: 10.0, cells: 320, kernel: Medium, water: true, all_energies: true, belt: 0.15, colourful: true, cut: None, cut_at: 0.5, pet: Wish { phantom: Head, tracer: Tracer { name: "fluorine-18", most: 0.634, left: 8, positrons: 0.969, half_life: 6600.0 }, amount: 20.0, quick: 5.0, times: true, correct: true, fine: 4.0, pairs: true }, bare: false }
 Bends with a radius of: 0.901 m
 r = p/(qB): 0.835 m
 Tracks: 6
@@ -35,13 +35,13 @@ time: 0.233 ns
 bubbles: 1539
 camera: Flat { centre: Vec2(-0.23163155, -0.069592126), height: 1.3918424 }
 paused: false
-egui: shapes=106 textures_set=5
+egui: shapes=110 textures_set=5
 frames: 38
 size: 640x400
 mode: Bubble Chamber [chamber-2d]
 show_ui: true
 show_inspector: true
-radiation: Choices { seed: 3, particle: Electron, energy: 70.0, start: [-0.9775000214576721, -0.5525000095367432, 0.0], along: [0.8944272089199197, 0.4472135596599485, 0.0], speed: 2.0, colours: Time, unrolled: false, again: true, field: 2.7, plate: false, count: 1, power: 250000.0, pulse: 0.0, exposure: 1.0, block: LeadTungstate, thing: Hand, ring: true, dose: 0.05, spot: 0.0006, noise: true, scattered: true, turn: 10.0, cells: 320, kernel: Medium, water: true, all_energies: true, belt: 0.15, colourful: true, cut: None, cut_at: 0.5, bare: false }
+radiation: Choices { seed: 3, particle: Electron, energy: 70.0, start: [-0.9775000214576721, -0.5525000095367432, 0.0], along: [0.8944272089199197, 0.4472135596599485, 0.0], speed: 2.0, colours: Time, unrolled: false, again: true, field: 2.7, plate: false, count: 1, power: 250000.0, pulse: 0.0, exposure: 1.0, block: LeadTungstate, thing: Hand, ring: true, dose: 0.05, spot: 0.0006, noise: true, scattered: true, turn: 10.0, cells: 320, kernel: Medium, water: true, all_energies: true, belt: 0.15, colourful: true, cut: None, cut_at: 0.5, pet: Wish { phantom: Head, tracer: Tracer { name: "fluorine-18", most: 0.634, left: 8, positrons: 0.969, half_life: 6600.0 }, amount: 20.0, quick: 5.0, times: true, correct: true, fine: 4.0, pairs: true }, bare: false }
 Tracks: 2
 Bubbles: 182
 Energy brought: 70 MeV
@@ -52,13 +52,13 @@ time: 0.233 ns
 bubbles: 182
 camera: Flat { centre: Vec2(-0.23163155, -0.069592126), height: 1.3918424 }
 paused: false
-egui: shapes=106 textures_set=8
+egui: shapes=110 textures_set=8
 frames: 42
 size: 640x400
 mode: Bubble Chamber [chamber-2d]
 show_ui: true
 show_inspector: true
-radiation: Choices { seed: 3, particle: Electron, energy: 70.0, start: [-0.9775000214576721, -0.5525000095367432, 0.0], along: [0.8944272089199197, 0.4472135596599485, 0.0], speed: 2.0, colours: Time, unrolled: false, again: true, field: 2.7, plate: false, count: 1, power: 250000.0, pulse: 0.0, exposure: 1.0, block: LeadTungstate, thing: Hand, ring: true, dose: 0.05, spot: 0.0006, noise: true, scattered: true, turn: 10.0, cells: 320, kernel: Medium, water: true, all_energies: true, belt: 0.15, colourful: true, cut: None, cut_at: 0.5, bare: false }
+radiation: Choices { seed: 3, particle: Electron, energy: 70.0, start: [-0.9775000214576721, -0.5525000095367432, 0.0], along: [0.8944272089199197, 0.4472135596599485, 0.0], speed: 2.0, colours: Time, unrolled: false, again: true, field: 2.7, plate: false, count: 1, power: 250000.0, pulse: 0.0, exposure: 1.0, block: LeadTungstate, thing: Hand, ring: true, dose: 0.05, spot: 0.0006, noise: true, scattered: true, turn: 10.0, cells: 320, kernel: Medium, water: true, all_energies: true, belt: 0.15, colourful: true, cut: None, cut_at: 0.5, pet: Wish { phantom: Head, tracer: Tracer { name: "fluorine-18", most: 0.634, left: 8, positrons: 0.969, half_life: 6600.0 }, amount: 20.0, quick: 5.0, times: true, correct: true, fine: 4.0, pairs: true }, bare: false }
 Tracks: 2
 Bubbles: 182
 Energy brought: 70 MeV
@@ -69,13 +69,13 @@ time: 0.233 ns
 bubbles: 182
 camera: Flat { centre: Vec2(-0.23163155, -0.069592126), height: 1.3918424 }
 paused: true
-egui: shapes=106 textures_set=8
+egui: shapes=110 textures_set=8
 frames: 46
 size: 640x400
 mode: Bubble Chamber [chamber-2d]
 show_ui: true
 show_inspector: true
-radiation: Choices { seed: 3, particle: Electron, energy: 70.0, start: [-0.9775000214576721, -0.5525000095367432, 0.0], along: [0.8944272089199197, 0.4472135596599485, 0.0], speed: 2.0, colours: Time, unrolled: false, again: true, field: 2.7, plate: false, count: 1, power: 250000.0, pulse: 0.0, exposure: 1.0, block: LeadTungstate, thing: Hand, ring: true, dose: 0.05, spot: 0.0006, noise: true, scattered: true, turn: 10.0, cells: 320, kernel: Medium, water: true, all_energies: true, belt: 0.15, colourful: true, cut: None, cut_at: 0.5, bare: false }
+radiation: Choices { seed: 3, particle: Electron, energy: 70.0, start: [-0.9775000214576721, -0.5525000095367432, 0.0], along: [0.8944272089199197, 0.4472135596599485, 0.0], speed: 2.0, colours: Time, unrolled: false, again: true, field: 2.7, plate: false, count: 1, power: 250000.0, pulse: 0.0, exposure: 1.0, block: LeadTungstate, thing: Hand, ring: true, dose: 0.05, spot: 0.0006, noise: true, scattered: true, turn: 10.0, cells: 320, kernel: Medium, water: true, all_energies: true, belt: 0.15, colourful: true, cut: None, cut_at: 0.5, pet: Wish { phantom: Head, tracer: Tracer { name: "fluorine-18", most: 0.634, left: 8, positrons: 0.969, half_life: 6600.0 }, amount: 20.0, quick: 5.0, times: true, correct: true, fine: 4.0, pairs: true }, bare: false }
 Tracks: 2
 Bubbles: 182
 Energy brought: 70 MeV
@@ -86,13 +86,13 @@ time: 0.067 ns
 bubbles: 182
 camera: Flat { centre: Vec2(-0.23163155, -0.069592126), height: 1.3918424 }
 paused: false
-egui: shapes=106 textures_set=9
+egui: shapes=110 textures_set=9
 frames: 56
 size: 640x400
 mode: A Shower in Crystals [shower]
 show_ui: true
 show_inspector: true
-radiation: Choices { seed: 1, particle: Electron, energy: 20000.0, start: [-0.05, 0.0, 0.0], along: [1.0, 0.0, 0.0], speed: 0.25, colours: Time, unrolled: false, again: true, field: 0.0, plate: false, count: 1, power: 250000.0, pulse: 0.0, exposure: 1.0, block: LeadTungstate, thing: Hand, ring: true, dose: 0.05, spot: 0.0006, noise: true, scattered: true, turn: 10.0, cells: 320, kernel: Medium, water: true, all_energies: true, belt: 0.15, colourful: true, cut: None, cut_at: 0.5, bare: false }
+radiation: Choices { seed: 1, particle: Electron, energy: 20000.0, start: [-0.05, 0.0, 0.0], along: [1.0, 0.0, 0.0], speed: 0.25, colours: Time, unrolled: false, again: true, field: 0.0, plate: false, count: 1, power: 250000.0, pulse: 0.0, exposure: 1.0, block: LeadTungstate, thing: Hand, ring: true, dose: 0.05, spot: 0.0006, noise: true, scattered: true, turn: 10.0, cells: 320, kernel: Medium, water: true, all_energies: true, belt: 0.15, colourful: true, cut: None, cut_at: 0.5, pet: Wish { phantom: Head, tracer: Tracer { name: "fluorine-18", most: 0.634, left: 8, positrons: 0.969, half_life: 6600.0 }, amount: 20.0, quick: 5.0, times: true, correct: true, fine: 4.0, pairs: true }, bare: false }
 Tracks: 16.8 thousand
 Stays in the block: 98.8%
 In one crystal: 79%
@@ -107,13 +107,13 @@ time: 0.0292 ns
 steps drawn: 150000
 camera: Orbit { target: Vec3(0.15, 0.0, 0.0), distance: 0.42, azimuth: 0.62, elevation: 0.3, fov: 0.75 }
 paused: false
-egui: shapes=160 textures_set=11
+egui: shapes=164 textures_set=11
 frames: 64
 size: 640x400
 mode: A Shower in Crystals [shower]
 show_ui: true
 show_inspector: true
-radiation: Choices { seed: 2, particle: Electron, energy: 20000.0, start: [-0.05, -0.020192946171539244, -0.0157948888531102], along: [1.0, 0.0, 0.0], speed: 0.25, colours: Time, unrolled: false, again: true, field: 0.0, plate: false, count: 1, power: 250000.0, pulse: 0.0, exposure: 1.0, block: LeadTungstate, thing: Hand, ring: true, dose: 0.05, spot: 0.0006, noise: true, scattered: true, turn: 10.0, cells: 320, kernel: Medium, water: true, all_energies: true, belt: 0.15, colourful: true, cut: None, cut_at: 0.5, bare: false }
+radiation: Choices { seed: 2, particle: Electron, energy: 20000.0, start: [-0.05, -0.020192946171539244, -0.0157948888531102], along: [1.0, 0.0, 0.0], speed: 0.25, colours: Time, unrolled: false, again: true, field: 0.0, plate: false, count: 1, power: 250000.0, pulse: 0.0, exposure: 1.0, block: LeadTungstate, thing: Hand, ring: true, dose: 0.05, spot: 0.0006, noise: true, scattered: true, turn: 10.0, cells: 320, kernel: Medium, water: true, all_energies: true, belt: 0.15, colourful: true, cut: None, cut_at: 0.5, pet: Wish { phantom: Head, tracer: Tracer { name: "fluorine-18", most: 0.634, left: 8, positrons: 0.969, half_life: 6600.0 }, amount: 20.0, quick: 5.0, times: true, correct: true, fine: 4.0, pairs: true }, bare: false }
 Tracks: 16.8 thousand
 Stays in the block: 98.6%
 In one crystal: 76%
@@ -128,13 +128,13 @@ time: 0.0208 ns
 steps drawn: 150000
 camera: Orbit { target: Vec3(0.15, 0.0, 0.0), distance: 0.42, azimuth: 0.62, elevation: 0.3, fov: 0.75 }
 paused: false
-egui: shapes=160 textures_set=12
+egui: shapes=164 textures_set=12
 frames: 65
 size: 640x400
 mode: A Shower in Crystals [shower]
 show_ui: true
 show_inspector: true
-radiation: Choices { seed: 2, particle: Electron, energy: 20000.0, start: [-0.05, -0.020192946171539244, -0.0157948888531102], along: [1.0, 0.0, 0.0], speed: 0.25, colours: Time, unrolled: false, again: true, field: 0.0, plate: false, count: 1, power: 250000.0, pulse: 0.0, exposure: 1.0, block: LeadTungstate, thing: Hand, ring: true, dose: 0.05, spot: 0.0006, noise: true, scattered: true, turn: 10.0, cells: 320, kernel: Medium, water: true, all_energies: true, belt: 0.15, colourful: true, cut: None, cut_at: 0.5, bare: false }
+radiation: Choices { seed: 2, particle: Electron, energy: 20000.0, start: [-0.05, -0.020192946171539244, -0.0157948888531102], along: [1.0, 0.0, 0.0], speed: 0.25, colours: Time, unrolled: false, again: true, field: 0.0, plate: false, count: 1, power: 250000.0, pulse: 0.0, exposure: 1.0, block: LeadTungstate, thing: Hand, ring: true, dose: 0.05, spot: 0.0006, noise: true, scattered: true, turn: 10.0, cells: 320, kernel: Medium, water: true, all_energies: true, belt: 0.15, colourful: true, cut: None, cut_at: 0.5, pet: Wish { phantom: Head, tracer: Tracer { name: "fluorine-18", most: 0.634, left: 8, positrons: 0.969, half_life: 6600.0 }, amount: 20.0, quick: 5.0, times: true, correct: true, fine: 4.0, pairs: true }, bare: false }
 Tracks: 16.8 thousand
 Stays in the block: 98.6%
 In one crystal: 76%
@@ -149,4 +149,4 @@ time: 0.0250 ns
 steps drawn: 150000
 camera: Orbit { target: Vec3(0.15, 0.0, 0.0), distance: 0.42, azimuth: 0.62, elevation: 0.3, fov: 0.75 }
 paused: false
-egui: shapes=160 textures_set=12
+egui: shapes=164 textures_set=12

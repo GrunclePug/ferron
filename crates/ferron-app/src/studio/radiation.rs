@@ -6,6 +6,8 @@ mod crystal;
 mod events;
 mod film;
 mod luggage;
+mod pet;
+mod phantoms;
 mod plot;
 mod reactor;
 mod scanner;
@@ -21,7 +23,7 @@ use anyhow::Result;
 use egui::{Color32, FontId, Painter, RichText};
 use ferron_core::glam::DVec2;
 use ferron_gpu::GpuContext;
-use ferron_radiation::{Kernel, Kind};
+use ferron_radiation::{Kernel, Kind, Tracer};
 use ferron_view::flights::{Disc, SensorColours};
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
@@ -47,6 +49,10 @@ pub struct RadiationSetup {
     pub cells: Option<u32>,
     /// How long a scanner takes to go around \[s\].
     pub turn: Option<f64>,
+    /// What decays in a PET scanner.
+    pub tracer: Option<Tracer>,
+    /// How many seconds of a PET scan pass in one.
+    pub quick: Option<f64>,
 }
 
 /// Everything the user can change.
@@ -102,6 +108,8 @@ struct Choices {
     /// Which axis a scan is cut across, and where, from 0 to 1.
     cut: Option<usize>,
     cut_at: f64,
+    /// What a PET scan is of, and how it becomes a picture.
+    pet: pet::Wish,
     /// Whether the controls are hidden, so that a picture can take their place too.
     bare: bool,
 }
@@ -205,6 +213,11 @@ impl Radiation {
             speed: setup.speed.unwrap_or(first.speed),
             cells: setup.cells.unwrap_or(first.cells),
             turn: setup.turn.unwrap_or(first.turn),
+            pet: pet::Wish {
+                tracer: setup.tracer.unwrap_or(first.pet.tracer),
+                quick: setup.quick.unwrap_or(first.pet.quick),
+                ..first.pet
+            },
             ..first
         }
     }

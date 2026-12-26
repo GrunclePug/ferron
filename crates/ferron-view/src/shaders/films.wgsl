@@ -1,4 +1,4 @@
-// X-ray pictures and slices.
+// X-ray pictures and slices. After `hot.wgsl`.
 
 struct Film {
     corner: vec2<f32>,      // from the upper left, in parts of the picture
@@ -20,6 +20,7 @@ struct Film {
 
 const LIGHT = 0u;
 const VALUE = 1u;
+const HOT = 3u;
 
 struct Corner {
     @builtin(position) clip: vec4<f32>,
@@ -72,6 +73,9 @@ fn fill(in: Corner) -> @location(0) vec4<f32> {
     if film.tone == VALUE {
         let grey = toned(seen);
         return vec4(vec3(grey * grey), 1.0);
+    }
+    if film.tone == HOT {
+        return vec4(hot(toned(seen)), 1.0);
     }
     let soft = -log(max(seen, 1e-6));
     if film.tone == LIGHT {

@@ -404,7 +404,7 @@ impl Show for Chamber {
             "Taken away",
             energy(shot.ledger.escaped + shot.ledger.unseen),
         ));
-        let off = shot.ledger.off().abs() / shot.ledger.started;
+        let off = shot.ledger.off().abs() / shot.ledger.started.max(1e-300);
         facts.push(("Energy missing", format!("{off:.0e}")));
         facts
     }

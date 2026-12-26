@@ -180,7 +180,7 @@ impl Show for Reactor {
             facts.push(("All the light", format!("{} lm", many(lumens))));
             facts.push(("Gammas followed", many(batch.gammas as f64)));
             facts.push(("Rays for each pixel", format!("{}", stage.renderer.rays())));
-            let off = batch.energy[0].abs() / batch.energy[1];
+            let off = batch.energy[0].abs() / batch.energy[1].max(1e-300);
             facts.push(("Energy missing", format!("{off:.0e}")));
         }
         facts

@@ -697,12 +697,15 @@ enum RadiationScene {
     Xray,
     Luggage,
     Scanner,
+    Pet,
     #[value(name = "chamber-2d")]
     Chamber2d,
     #[value(name = "tank-2d")]
     Tank2d,
     #[value(name = "scanner-2d")]
     Scanner2d,
+    #[value(name = "pet-2d")]
+    Pet2d,
 }
 
 impl RadiationScene {
@@ -716,9 +719,35 @@ impl RadiationScene {
             Self::Xray => "x-ray",
             Self::Luggage => "luggage",
             Self::Scanner => "scanner",
+            Self::Pet => "pet",
             Self::Chamber2d => "chamber-2d",
             Self::Tank2d => "tank-2d",
             Self::Scanner2d => "scanner-2d",
+            Self::Pet2d => "pet-2d",
+        }
+    }
+}
+
+/// What decays in a PET scanner.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum PetTracer {
+    /// F-18
+    Fluorine,
+    /// C-11
+    Carbon,
+    /// O-15
+    Oxygen,
+    /// Ga-68
+    Gallium,
+}
+
+impl From<PetTracer> for ferron_radiation::Tracer {
+    fn from(tracer: PetTracer) -> Self {
+        match tracer {
+            PetTracer::Fluorine => Self::FLUORINE,
+            PetTracer::Carbon => Self::CARBON,
+            PetTracer::Oxygen => Self::OXYGEN,
+            PetTracer::Gallium => Self::GALLIUM,
         }
     }
 }
@@ -776,6 +805,12 @@ enum RadiationCommand {
         /// How many cells a scan has from top to bottom.
         #[arg(long, value_parser = clap::value_parser!(u32).range(32..=640))]
         cells: Option<u32>,
+        /// What decays in a PET scanner.
+        #[arg(long, value_enum)]
+        tracer: Option<PetTracer>,
+        /// How many seconds of a PET scan pass in one.
+        #[arg(long)]
+        quick: Option<f64>,
         /// Initial window width in pixels.
         #[arg(long, default_value_t = 1280)]
         width: u32,
@@ -2015,16 +2050,18 @@ fn main() -> Result<()> {
                 speed,
                 cells,
                 turn,
+                tracer,
+                quick,
                 width,
                 height,
                 headless,
             } = command;
             anyhow::ensure!(
-                [energy, speed, turn]
+                [energy, speed, turn, quick]
                     .iter()
                     .flatten()
                     .all(|v| v.is_finite() && *v > 0.0),
-                "--energy, --speed and --turn have to be above 0"
+                "--energy, --speed, --turn and --quick have to be above 0"
             );
             let scene = Some(scene.slug());
             launch_studio(
@@ -2039,6 +2076,8 @@ fn main() -> Result<()> {
                             speed,
                             cells,
                             turn,
+                            tracer: tracer.map(Into::into),
+                            quick,
                         },
                         ..Setup::default()
                     },

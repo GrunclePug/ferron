@@ -2,16 +2,18 @@
 //!
 //! `rays` compares the ways to find what a photon of light meets, `orders` compares following each photon
 //! to its end with following all of them in rounds, `particles` follows showers and gamma rays on the
-//! processor, and `pictures` takes X-ray pictures, scans, and looks at the glow of a reactor. Without a
-//! word it does all. `--software` uses lavapipe, which has no ray tracing hardware here.
+//! processor, `pictures` takes X-ray pictures, scans, and looks at the glow of a reactor, and `pet` scans a
+//! bottle with six balls and says how well they are found. Without a word it does all. `--software` uses
+//! lavapipe, which has no ray tracing hardware here.
 
 use std::error::Error;
 use std::time::Instant;
 
-use ferron_gpu::{GpuContext, Way, wgpu};
+use ferron_gpu::{GpuContext, Way, read_buffer, wgpu};
 use ferron_radiation::{
-    Body, Channel, Cuts, Detector, Eye, Kind, Light, LightSettings, Matter, Order, Particle, Pool,
-    PoolRenderer, Scanner, ScannerSettings, Source, Space, Sparks, Step, Tank, Tube, View, Watcher,
+    Body, Channel, Cuts, Detector, Eye, Kind, Light, LightSettings, Matter, Order, PARTS, Particle,
+    Pet, PetPicture, PetPictureSettings, PetSettings, PetTally, Pool, PoolRenderer, Ring, Scanner,
+    ScannerSettings, Source, Space, Sparks, Step, Tank, Tracer, Tube, Uptake, View, Watcher,
     XraySettings, Xrays, histories, ice_array,
 };
 
@@ -280,11 +282,157 @@ fn pictures(gpu: &GpuContext, software: bool) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// How wide the balls in the bottle are \[mm\], and how far from the axis \[m\].
+const BALLS: [f64; 6] = [10.0, 13.0, 17.0, 22.0, 28.0, 37.0];
+const FAR: f64 = 0.0572;
+
+/// Where a ball is.
+fn ball(number: usize) -> [f64; 2] {
+    let (sin, cos) = libm::sincos(number as f64 * std::f64::consts::TAU / 6.0);
+    [FAR * cos, FAR * sin]
+}
+
+/// Water with 5 kBq/ml around balls with 20 kBq/ml and a cold rod, like in the NEMA test for PET scanners,
+/// but in a round bottle and with everything from one kind of water.
+fn bottle(flat: bool) -> Result<(Space, Uptake), Box<dyn Error>> {
+    let mut bodies = vec![Body::tube(0, 0.12, 0.09), Body::tube(0, 0.025, 0.09)];
+    let mut amounts = vec![5e3, 0.0];
+    for (i, wide) in BALLS.into_iter().enumerate() {
+        let [x, y] = ball(i);
+        bodies.push(Body::ball(0, 0.5e-3 * wide).at([x, y, 0.0]));
+        amounts.push(20e3);
+    }
+    let mut space = Space::new(vec![Matter::water()], bodies)?;
+    space.flat = flat;
+    let tracer = Tracer::FLUORINE;
+    Ok((space, Uptake { tracer, amounts }))
+}
+
+#[expect(clippy::disallowed_methods, reason = "measuring time is the point")]
+fn pet(gpu: &GpuContext, software: bool) -> Result<(), Box<dyn Error>> {
+    for flat in [true, false] {
+        let mut ring = Ring::for_people();
+        if flat {
+            ring = ring.flat();
+        }
+        let (space, uptake) = bottle(flat)?;
+        let settings = PetSettings {
+            room: if software { 1 << 20 } else { 1 << 23 },
+            seed: 1,
+        };
+        let mut pet = Pet::new(gpu, &ring, &space, &uptake, settings)?;
+        let together = if software { 1 << 20 } else { 1 << 24 };
+        let read = |pet: &Pet| -> Result<PetTally, Box<dyn Error>> {
+            Ok(PetTally::read(&read_buffer::<u32>(gpu, pet.tally(), 4)?))
+        };
+        submit(gpu, |encoder| pet.encode(gpu, encoder, together, 0.0))?;
+        submit(gpu, |encoder| pet.restart(encoder, false))?;
+        let start = Instant::now();
+        let mut tally = PetTally::default();
+        while tally.pairs < settings.room {
+            submit(gpu, |encoder| pet.encode(gpu, encoder, together, 0.0))?;
+            tally = read(&pet)?;
+        }
+        let speed = pet.decays() as f64 / start.elapsed().as_secs_f64();
+        let activity = uptake.activity(&space, ring.size[1]);
+        let scan = pet.decays() as f64 / (activity * uptake.tracer.positrons);
+        println!(
+            "\nPET in {}, a bottle with {:.1} MBq: {:.0} million decays a second, {:.1} million pairs \
+             in {scan:.0} s of the scan",
+            if flat { "2D" } else { "3D" },
+            activity / 1e6,
+            speed / 1e6,
+            f64::from(tally.pairs) / 1e6,
+        );
+
+        let wide = if software { 4e-3 } else { 2e-3 };
+        let cells = [240e-3, 240e-3, 180e-3].map(|long| (long / wide) as u32);
+        for times in [true, false] {
+            let own = PetPictureSettings {
+                cells: if flat { [cells[0], cells[1], 1] } else { cells },
+                cell: wide,
+                times,
+                decays: if software { 1 << 23 } else { 1 << 27 },
+                ..Default::default()
+            };
+            let mut picture = PetPicture::new(gpu, &ring, &space, own, 3)?;
+            let start = Instant::now();
+            let mut more = true;
+            while more {
+                submit(gpu, |encoder| more = picture.prepare(gpu, encoder))?;
+            }
+            let ready = start.elapsed().as_secs_f64();
+            submit(gpu, |encoder| picture.restart(gpu, encoder))?;
+            let steps = 40;
+            let start = Instant::now();
+            for step in 0..steps {
+                submit(gpu, |encoder| {
+                    picture.step(gpu, encoder, &pet, step % PARTS, ring.time);
+                })?;
+            }
+            let time = start.elapsed().as_secs_f64();
+            let lines = f64::from(steps) / f64::from(PARTS) * f64::from(settings.room);
+            println!(
+                "  {} times: ready after {ready:.2} s, a step {:.1} ms, {:.0} million lines a second",
+                if times { "with" } else { "without" },
+                1e3 * time / f64::from(steps),
+                lines / time / 1e6
+            );
+
+            let many = own.cells.iter().map(|v| *v as usize).product();
+            let values: Vec<f32> = read_buffer(gpu, picture.picture(), many)?;
+            let unit = picture.unit(activity, flat.then_some(ring.size[1])) / 1e3;
+            let mut water = vec![];
+            let mut balls = [[0.0; 2]; 6];
+            for (i, value) in values.iter().enumerate() {
+                let at = [
+                    i as u32 % own.cells[0],
+                    i as u32 / own.cells[0] % own.cells[1],
+                    i as u32 / own.cells[0] / own.cells[1],
+                ];
+                let [x, y, z]: [f64; 3] = std::array::from_fn(|k| {
+                    (f64::from(at[k]) - 0.5 * f64::from(own.cells[k] - 1)) * wide
+                });
+                let value = f64::from(*value) * unit;
+                let mut close = libm::hypot(x, y) < 0.035 || libm::hypot(x, y) > 0.108;
+                for (k, ([sum, count], wide)) in balls
+                    .iter_mut()
+                    .map(|[sum, count]| [sum, count])
+                    .zip(BALLS)
+                    .enumerate()
+                {
+                    let [a, b] = ball(k);
+                    let far = libm::hypot(libm::hypot(x - a, y - b), z);
+                    if far < 0.5e-3 * wide {
+                        *sum += value;
+                        *count += 1.0;
+                    }
+                    close |= far < 0.5e-3 * wide + 0.012;
+                }
+                if !close && z.abs() < 0.07 {
+                    water.push(value);
+                }
+            }
+            let mean = water.iter().sum::<f64>() / water.len() as f64;
+            let square = water.iter().map(|v| (v - mean) * (v - mean)).sum::<f64>();
+            let noise = (square / water.len() as f64).sqrt() / mean;
+            let found = balls.map(|[sum, count]| (sum / count / mean - 1.0) / 3.0);
+            println!(
+                "    water {mean:.2} of 5 kBq/ml, noise {:.0}% from cell to cell, contrast of balls \
+                 {BALLS:?} mm: {:.0?}%",
+                100.0 * noise,
+                found.map(|v| 100.0 * v)
+            );
+        }
+    }
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let has = |word: &str| arguments.iter().any(|argument| argument == word);
     let software = has("--software");
-    let all = !["rays", "orders", "particles", "pictures"]
+    let all = !["rays", "orders", "particles", "pictures", "pet"]
         .iter()
         .any(|word| has(word));
     let gpu = if software {
@@ -303,6 +451,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     if all || has("pictures") {
         pictures(&gpu, software)?;
+    }
+    if all || has("pet") {
+        pet(&gpu, software)?;
     }
     if !(all || has("rays") || has("orders")) {
         return Ok(());

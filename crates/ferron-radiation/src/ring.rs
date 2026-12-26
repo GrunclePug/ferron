@@ -7,6 +7,7 @@ use std::f64::consts::{PI, TAU};
 
 use crate::dice::{Dice, Vec3, along, length, sides, unit};
 use crate::flight::histories;
+use crate::nearby::Nearby;
 use crate::{
     Body, Cuts, ELECTRON, Flight, Kind, LIGHT, Matter, Particle, RadiationError, Shape, Space,
     Step, Watcher,
@@ -161,28 +162,46 @@ pub struct Uptake {
 }
 
 impl Uptake {
-    /// How large each body is where no later one covers it \[m³\], from many random points. In 2D all of
-    /// it is `thick`.
-    fn volumes(space: &Space, thick: f64) -> Vec<f64> {
-        const POINTS: u32 = 1 << 17;
-        let mut dice = Dice::new(7, 7);
-        let own = space.bodies.iter().enumerate().map(|(i, body)| {
-            let seen = (0..POINTS)
-                .filter(|_| space.body_at(inside(body, space.flat, &mut dice)) == Some(i))
-                .count();
-            whole(body, space.flat, thick) * seen as f64 / f64::from(POINTS)
-        });
-        own.collect()
+    /// How large a body is where no later one covers it \[m³\], from many random points. In 2D it is
+    /// `thick`.
+    fn volume(space: &Space, nearby: &Nearby, number: usize, thick: f64) -> f64 {
+        const POINTS: u32 = 1 << 16;
+        let body = &space.bodies[number];
+        let mut dice = Dice::new(7, number as u64);
+        let seen = (0..POINTS)
+            .filter(|_| {
+                let point = inside(body, space.flat, &mut dice);
+                space.bodies[0].contains(point) && nearby.body_at(space, point) == Some(number)
+            })
+            .count();
+        whole(body, space.flat, thick) * seen as f64 / f64::from(POINTS)
     }
 
     /// Decays in a second, in all bodies together \[Bq\]. In 2D everything is a slice as `thick` as this.
     pub fn activity(&self, space: &Space, thick: f64) -> f64 {
-        let volumes = Self::volumes(space, thick);
-        let own = volumes
-            .iter()
-            .zip(&self.amounts)
-            .map(|(volume, amount)| volume * 1e6 * amount);
-        own.sum()
+        let own: Vec<(usize, f64)> = (0..space.bodies.len())
+            .zip(self.amounts.iter().copied())
+            .filter(|(_, amount)| *amount > 0.0)
+            .collect();
+        let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+        let part = own.len().div_ceil(threads).max(1);
+        let nearby = &Nearby::new(space);
+        std::thread::scope(|scope| {
+            let workers: Vec<_> = own
+                .chunks(part)
+                .map(|own| {
+                    let one = |(i, amount): &(usize, f64)| {
+                        1e6 * amount * Self::volume(space, nearby, *i, thick)
+                    };
+                    scope.spawn(move || own.iter().map(one).sum::<f64>())
+                })
+                .collect();
+            let sums = workers.into_iter().map(|worker| match worker.join() {
+                Ok(sum) => sum,
+                Err(panic) => std::panic::resume_unwind(panic),
+            });
+            sums.sum()
+        })
     }
 
     /// For each body that has something: the share of those before it and its own, before later bodies

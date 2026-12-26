@@ -5,6 +5,7 @@ use std::f64::consts::TAU;
 use bytemuck::{Pod, Zeroable};
 use ferron_gpu::{GpuContext, RANDOM, wgpu};
 
+use crate::nearby::Nearby;
 use crate::ring::WIDTH;
 use crate::xray::{GpuBody, limits_for};
 use crate::{APART, Body, ELECTRON, LIGHT, Matter, RadiationError, Ring, Space, Tracer, Uptake};
@@ -91,10 +92,16 @@ struct GpuDecays {
     aim: f32,
     now: f32,
     _pad: [f32; 2],
+    low: [f32; 3],
+    _pad2: f32,
+    scale: [f32; 3],
+    _pad3: f32,
+    cells: [u32; 3],
+    _pad4: u32,
 }
 
 const _: () = assert!(size_of::<GpuRing>() == 64);
-const _: () = assert!(size_of::<GpuDecays>() == 144);
+const _: () = assert!(size_of::<GpuDecays>() == 192);
 
 /// How a scan is taken.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -264,10 +271,13 @@ impl Pet {
         let tally = gpu.storage_buffer("pet tally", TALLIES);
         let crystals = gpu.storage_buffer("pet crystals", 2 * ring.count());
         let shares = gpu.storage_buffer("pet shares", 2 * LINE_BINS.iter().product::<u32>());
+        let nearby = Nearby::new(space);
+        let lists = gpu.storage_buffer("pet nearby bodies", nearby.words.len() as u32);
         let rows: Vec<GpuBody> = space.bodies.iter().map(GpuBody::new).collect();
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         gpu.record_write(&mut encoder, &bodies, &rows);
         gpu.record_write(&mut encoder, &tables, &words);
+        gpu.record_write(&mut encoder, &lists, &nearby.words);
         gpu.queue.submit(Some(encoder.finish()));
         let source = format!(
             "{RANDOM}{}{}",
@@ -285,6 +295,7 @@ impl Pet {
                 (4, &tally),
                 (5, &crystals),
                 (6, &shares),
+                (7, &lists),
             ],
         );
         Ok(Self {
@@ -306,6 +317,12 @@ impl Pet {
                 aim: 1.0,
                 now: 0.0,
                 _pad: [0.0; 2],
+                low: nearby.low.map(|v| v as f32),
+                _pad2: 0.0,
+                scale: nearby.scale.map(|v| v as f32),
+                _pad3: 0.0,
+                cells: nearby.cells,
+                _pad4: 0,
             },
             settings,
             pipeline,

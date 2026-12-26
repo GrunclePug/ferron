@@ -482,6 +482,8 @@ fn cases() -> Vec<Case> {
         ("chamber-2d", 50, "--speed 9"),
         ("tank-2d", 50, "--speed 60"),
         ("scanner-2d", 64, "--cells 128 --turn 1"),
+        ("pet", 40, "--cells 64 --quick 1"),
+        ("pet-2d", 30, "--cells 106 --quick 2"),
     ] {
         cases.push(Case {
             name: format!("radiation-{scene}"),

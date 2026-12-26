@@ -451,7 +451,7 @@ impl Show for Shower {
             facts.push(("ln(E/Ec) ± 0.5", format!("{deepest:.1} cm")));
         }
         facts.push(("Showers so far", format!("{}", self.events)));
-        let off = event.ledger.off().abs() / event.ledger.started;
+        let off = event.ledger.off().abs() / event.ledger.started.max(1e-300);
         facts.push(("Energy missing", format!("{off:.0e}")));
         facts
     }

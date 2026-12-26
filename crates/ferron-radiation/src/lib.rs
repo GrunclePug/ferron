@@ -37,7 +37,8 @@
 //!
 //! With the feature `gpu`, `Light` follows each photon that [`Sparks`] made on the graphics card until a
 //! sensor of a [`Detector`] sees it, `Xrays` takes pictures of a space, `Scanner` makes slices of them,
-//! and `PoolRenderer` shows the glow of a reactor.
+//! `Pet` lets an [`Uptake`] of a [`Tracer`] decay in a [`Ring`] of crystals, `PetPicture` finds out from
+//! the pairs of photons where it was, and `PoolRenderer` shows the glow of a reactor.
 //!
 //! Lengths are in metres, energies in MeV, times in ns, wavelengths in nm, and densities in g/cm³.
 
@@ -51,6 +52,7 @@ mod flight;
 #[cfg(feature = "gpu")]
 mod light;
 mod matter;
+mod nearby;
 mod optics;
 mod panel;
 #[cfg(feature = "gpu")]

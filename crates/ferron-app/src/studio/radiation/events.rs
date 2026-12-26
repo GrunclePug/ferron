@@ -716,7 +716,7 @@ impl Show for Events {
                 .map(|n| f64::from(*n))
                 .sum::<f64>();
         facts.push(("Photons lost", many(lost)));
-        let off = event.ledger.off().abs() / event.ledger.started;
+        let off = event.ledger.off().abs() / event.ledger.started.max(1e-300);
         facts.push(("Energy missing", format!("{off:.0e}")));
         facts
     }
@@ -744,7 +744,7 @@ impl Show for Events {
             slowed(now.speed),
             match now.colours {
                 SensorColours::Time => "when light came",
-                SensorColours::Count => "how much they saw",
+                SensorColours::Count | SensorColours::Share => "how much they saw",
             }
         )
     }

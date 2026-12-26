@@ -1,7 +1,7 @@
 //! What there is to see in the Radiation tab.
 
 use ferron_core::glam::{Vec2, Vec3};
-use ferron_radiation::{Kernel, Kind};
+use ferron_radiation::{Kernel, Kind, Tracer};
 use ferron_view::camera::Camera;
 use ferron_view::flights::SensorColours;
 
@@ -10,6 +10,8 @@ use super::crystal::Crystal;
 use super::events::{Events, Place};
 use super::film::{WHOLE, XrayFilm};
 use super::luggage::Luggage;
+use super::pet::{Scan, Wish};
+use super::phantoms::Phantom;
 use super::reactor::Reactor;
 use super::scanner::Turning;
 use super::shower::{Block, Shower};
@@ -35,7 +37,7 @@ const fn scene(
     }
 }
 
-pub static SCENES: [Scene; 11] = [
+pub static SCENES: [Scene; 13] = [
     scene("tank", "Water Tank", "A Tank for Neutrinos", "3D PHOTONS"),
     scene("ice", "Deep Ice", "A Cubic Kilometre of Ice", "3D PHOTONS"),
     scene("crystal", "Crystal", "A Crystal That Flashes", "3D PHOTONS"),
@@ -43,7 +45,8 @@ pub static SCENES: [Scene; 11] = [
     scene("pool", "Reactor Pool", "The Glow of a Reactor", "3D LIGHT"),
     scene("x-ray", "X-Ray", "An X-Ray Picture", "3D X-RAYS"),
     scene("luggage", "Luggage", "A Suitcase on a Belt", "3D X-RAYS"),
-    scene("scanner", "CT Scanner", "Seen from All Sides", "3D X-RAYS"),
+    scene("scanner", "CT", "Seen from All Sides", "3D X-RAYS"),
+    scene("pet", "PET", "Light from Within", "3D GAMMA RAYS"),
     scene(
         "chamber-2d",
         "Bubble Chamber",
@@ -52,6 +55,7 @@ pub static SCENES: [Scene; 11] = [
     ),
     scene("tank-2d", "Flat Tank", "A Slice of the Tank", "2D PHOTONS"),
     scene("scanner-2d", "Slice", "How a Slice Is Made", "2D X-RAYS"),
+    scene("pet-2d", "Flat PET", "Pairs of Photons", "2D GAMMA RAYS"),
 ];
 
 /// What a scene begins with.
@@ -122,16 +126,28 @@ pub const PLAIN: Choices = Choices {
     colourful: true,
     cut: None,
     cut_at: 0.5,
+    pet: Wish {
+        phantom: Phantom::Head,
+        tracer: Tracer::FLUORINE,
+        amount: 20.0,
+        quick: 5.0,
+        times: true,
+        correct: true,
+        fine: 4.0,
+        pairs: true,
+    },
     bare: false,
 };
 
 const SHOOT: &str =
     "Drag Orbit · Scroll Zoom · Click Shoot There · N Another One · Space Pause · H Hide UI";
 const LOOK: &str = "Drag Orbit · Scroll Zoom · N Another One · Space Pause · H Hide UI";
+const SCAN: &str =
+    "Drag Orbit · Scroll Zoom · N Another One · C Scan Again · Space Pause · H Hide UI";
 const DRAW: &str =
     "Drag Shoot · Right Drag Move · Scroll Zoom · N Another One · Space Pause · H Hide UI";
 
-pub static PRESETS: [Preset; 11] = [
+pub static PRESETS: [Preset; 13] = [
     Preset {
         camera: from_far(58.0, 0.9, 0.32),
         zoom: [6.0, 200.0],
@@ -269,6 +285,26 @@ pub static PRESETS: [Preset; 11] = [
         hint: "Drag Orbit · Scroll Zoom · C Scan Again · Space Pause · H Hide UI",
     },
     Preset {
+        camera: Camera::Orbit {
+            target: Vec3::new(0.0, -0.015, 0.0),
+            distance: 0.78,
+            azimuth: 2.5,
+            elevation: 0.44,
+            fov: 0.75,
+        },
+        zoom: [0.2, 4.0],
+        flat: false,
+        random: true,
+        choices: Choices {
+            speed: 1.0,
+            cells: 120,
+            cut_at: 0.63,
+            ..PLAIN
+        },
+        show: || Box::new(Scan::new(false)),
+        hint: SCAN,
+    },
+    Preset {
         camera: flat(1.7),
         zoom: [0.05, 4.0],
         flat: true,
@@ -314,5 +350,25 @@ pub static PRESETS: [Preset; 11] = [
         },
         show: || Box::new(Slice::new()),
         hint: "Drag Move a Disc · Right Drag Move · Scroll Zoom · Space Pause · H Hide UI",
+    },
+    Preset {
+        camera: flat(0.95),
+        zoom: [0.05, 4.0],
+        flat: false,
+        random: true,
+        choices: Choices {
+            speed: 1.0,
+            cells: 212,
+            pet: Wish {
+                phantom: Phantom::Rods,
+                fine: 3.0,
+                amount: 50.0,
+                quick: 10.0,
+                ..PLAIN.pet
+            },
+            ..PLAIN
+        },
+        show: || Box::new(Scan::new(true)),
+        hint: "Drag Move · Scroll Zoom · N Another One · C Scan Again · Space Pause · H Hide UI",
     },
 ];

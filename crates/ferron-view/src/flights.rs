@@ -118,6 +118,9 @@ pub enum SensorColours {
     Time,
     /// How much they saw.
     Count,
+    /// How much they saw as a share of the most, in a calm blue and without flashes: for many sensors that
+    /// see something all the time.
+    Share,
 }
 
 /// How a picture looks.
@@ -388,6 +391,7 @@ impl FlightRenderer {
             mode: match style.colours {
                 SensorColours::Time => 0,
                 SensorColours::Count => 1,
+                SensorColours::Share => 2,
             },
             dark: style.dark,
             first_wave: WAVES[0] as f32,

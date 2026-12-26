@@ -38,6 +38,10 @@ name = "light"
 required-features = ["gpu"]
 
 [[test]]
+name = "pet"
+required-features = ["gpu"]
+
+[[test]]
 name = "pool"
 required-features = ["gpu"]
 

@@ -22,6 +22,13 @@ struct Settings {
     aim: f32,               // the steepest way of a photon, as the cosine to z. 1 for all.
     now: f32,               // what the crystals write down as the time
     _pad: vec2<f32>,
+    // Of the grid in `nearby`: its lower corner, cells for each metre, and how many there are.
+    low: vec3<f32>,
+    _pad2: f32,
+    scale: vec3<f32>,
+    _pad3: f32,
+    cells: vec3<u32>,
+    _pad4: u32,
 }
 
 @group(0) @binding(0) var<uniform> settings: Settings;
@@ -36,11 +43,14 @@ struct Settings {
 @group(0) @binding(5) var<storage, read_write> crystals: array<atomic<u32>>;
 // For each bin of lines: pairs that came straight, and those that didn't.
 @group(0) @binding(6) var<storage, read_write> shares: array<atomic<u32>>;
+// See `Nearby`.
+@group(0) @binding(7) var<storage, read> nearby: array<u32>;
 
 const ENERGIES = 512u;
 const REACHES = 256u;
 const ELECTRON = 0.51099895;
 const PARTS = 8u;
+const SURE = 0x80000000u;
 
 // Places in `tally`.
 const PAIRS = 0u;
@@ -63,22 +73,32 @@ fn normal2() -> vec2<f32> {
     return size * vec2(cos(TAU * dice.y), sin(TAU * dice.y));
 }
 
+fn contains(body: u32, at: vec4<f32>) -> bool {
+    let p = vec3(dot(bodies[body].x, at), dot(bodies[body].y, at), dot(bodies[body].z, at));
+    let shape = bodies[body].shape;
+    if shape == BALL {
+        return dot(p, p) <= 1.0;
+    }
+    if shape == BLOCK {
+        return all(abs(p) <= vec3(1.0));
+    }
+    return dot(p.xy, p.xy) <= 1.0 && abs(p.z) <= 1.0;
+}
+
+// The body that counts at a place, or the number of bodies.
 fn body_at(place: vec3<f32>) -> u32 {
-    let at = vec4(place, 1.0);
-    for (var i = settings.bodies; i > 0u; i--) {
-        let p = vec3(dot(bodies[i - 1u].x, at), dot(bodies[i - 1u].y, at), dot(bodies[i - 1u].z, at));
-        let shape = bodies[i - 1u].shape;
-        var within: bool;
-        if shape == BALL {
-            within = dot(p, p) <= 1.0;
-        } else if shape == BLOCK {
-            within = all(abs(p) <= vec3(1.0));
-        } else {
-            within = dot(p.xy, p.xy) <= 1.0 && abs(p.z) <= 1.0;
+    let cell = min(vec3<u32>(max((place - settings.low) * settings.scale, vec3(0.0))), settings.cells - 1u);
+    var next = nearby[cell.x + settings.cells.x * (cell.y + settings.cells.y * cell.z)];
+    loop {
+        let word = nearby[next];
+        // Nothing covers this one here.
+        if word >= SURE {
+            return word - SURE;
         }
-        if within {
-            return i - 1u;
+        if contains(word, vec4(place, 1.0)) {
+            return word;
         }
+        next++;
     }
     return settings.bodies;
 }
@@ -147,9 +167,16 @@ fn source() -> vec3<f32> {
     var place = vec3(0.0);
     for (var i = 0; i < 200; i++) {
         let choice = roll2().x;
+        // The first one with a share that is large enough.
         var own = 0u;
-        while own + 1u < settings.sources && tables[begin + 2u * own] < choice {
-            own++;
+        var last = settings.sources - 1u;
+        while own < last {
+            let middle = (own + last) / 2u;
+            if tables[begin + 2u * middle] < choice {
+                own = middle + 1u;
+            } else {
+                last = middle;
+            }
         }
         let number = u32(tables[begin + 2u * own + 1u]);
         let body = bodies[number];

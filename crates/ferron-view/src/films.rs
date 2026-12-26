@@ -26,6 +26,8 @@ pub enum Tone<'a> {
     Light,
     /// The number itself, dark where it is low.
     Value,
+    /// The number itself, in the colours of something hot.
+    Hot,
     /// As [`Light`](Self::Light), but bright where nothing is in the way, orange behind plastic and
     /// food, green behind light metals and blue behind heavy ones.
     Kinds {
@@ -83,7 +85,13 @@ impl FilmRenderer {
             .device
             .create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("films"),
-                source: wgpu::ShaderSource::Wgsl(include_str!("shaders/films.wgsl").into()),
+                source: wgpu::ShaderSource::Wgsl(
+                    concat!(
+                        include_str!("shaders/hot.wgsl"),
+                        include_str!("shaders/films.wgsl")
+                    )
+                    .into(),
+                ),
             });
         let pipeline = gpu
             .device
@@ -158,6 +166,7 @@ impl FilmRenderer {
             match film.tone {
                 Tone::Light => {}
                 Tone::Value => uniform.tone = 1,
+                Tone::Hot => uniform.tone = 3,
                 Tone::Kinds { second, kinds } => {
                     uniform.tone = 2;
                     uniform.second = second;
@@ -262,6 +271,11 @@ mod tests {
         let film = shown(&gpu, &[1.0, 0.1], Tone::Value, [0.0, 1.0]);
         let [left, right] = [film[6 * 8], film[6 * 8 + 7]];
         assert!(left[1] > 200 && right[1] < 110, "{left:?} {right:?}");
+        // Something hot is white, and something warm is red.
+        let film = shown(&gpu, &[1.0, 0.3], Tone::Hot, [0.0, 1.0]);
+        let [left, right] = [film[6 * 8], film[6 * 8 + 7]];
+        assert!(left[0] > 240 && left[1] > 230, "{left:?}");
+        assert!(right[0] > 100 && right[1] < 90, "{right:?}");
     }
 
     #[test]
