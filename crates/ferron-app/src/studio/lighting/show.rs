@@ -11,6 +11,7 @@ use ferron_light::{Effort, Eye, Live, Look, News, Reference, Sight, SightKind, S
 use super::super::cleaner::{Budget, Choice, Cleaner, Shot};
 use super::super::simulation::{Canvas, Target};
 use super::super::worker::Worker;
+use super::fire::Flames;
 use super::visit::Visit;
 
 /// Milliseconds for a picture. A game at 60 pictures per second has 16.7 for everything.
@@ -44,6 +45,7 @@ struct Exact {
 /// What the graphics card needs for a visit.
 pub struct Show {
     stage: Stage,
+    flames: Flames,
     live: Live,
     cleaner: Option<Cleaner>,
     new_cleaner: Worker<Cleaner>,
@@ -64,7 +66,13 @@ pub struct Show {
 impl Show {
     /// Bring a visit to the graphics card.
     pub fn new(gpu: &GpuContext, dlss: Option<Dlss>, visit: &mut Visit) -> Result<Self> {
-        let stage = Stage::new(gpu, &mut visit.place.world, Way::best(gpu))?;
+        let mut flames = Flames::default();
+        visit.follow_fire(flames.make(gpu, visit.camp(), true)?);
+        let mut stage = Stage::new(gpu, &mut visit.place.world, Way::best(gpu))?;
+        // A fire that burns already is in the first shaders.
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        flames.follow(gpu, &mut encoder, &mut stage, visit.camp())?;
+        gpu.queue.submit(Some(encoder.finish()));
         let mut effort = Effort::default();
         if stage.way() == Way::Hardware {
             // The house has so many leaves that the usual number of cells would mean to forget and find
@@ -75,6 +83,7 @@ impl Show {
         live.measure(gpu);
         Ok(Self {
             stage,
+            flames,
             live,
             cleaner: Some(Cleaner::new(gpu, dlss, BUDGET)?),
             new_cleaner: Worker::default(),
@@ -113,8 +122,12 @@ impl Show {
         let gpu = target.gpu;
         let eye = visit.person.eye();
         let size = [canvas.width, canvas.height];
-        self.stage
-            .update(gpu, target.encoder, &mut visit.place.world)?;
+        visit.follow_fire(self.flames.make(gpu, visit.camp(), target.patient)?);
+        let (stage, encoder) = (&mut self.stage, &mut *target.encoder);
+        stage.update(gpu, encoder, &mut visit.place.world)?;
+        if (self.flames).follow(gpu, encoder, stage, visit.camp())? {
+            visit.changes += 1;
+        }
         let sight = self
             .sight
             .get_or_insert_with(|| Sight::new(gpu, kind, target.format));

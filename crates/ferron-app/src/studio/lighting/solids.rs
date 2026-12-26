@@ -520,6 +520,34 @@ impl Solids {
         self.add_loose(body, collider, vec![(thing, Affine3A::IDENTITY)], None);
     }
 
+    /// Let loose things and eyes meet things that came later and stand still.
+    pub fn add_fixed(&mut self, world: &World, things: &[ThingId]) -> Vec<ColliderHandle> {
+        let meets = if self.on_shapes { ALL } else { LOOSE | EYES };
+        let mut added = vec![];
+        for thing in things.iter().filter_map(|id| world.thing(*id)) {
+            let (at, stretch) = split(thing.place);
+            let form = Form {
+                mesh: thing.mesh,
+                stretch: stretch.map(|m| m.to_cols_array().map(f32::to_bits)),
+            };
+            if let Some(shape) = shape(world, form) {
+                let collider = ColliderBuilder::new(shape)
+                    .position(at)
+                    .friction(0.6)
+                    .collision_groups(groups(SHAPES, meets));
+                added.push(self.world.insert_collider(collider, None));
+            }
+        }
+        added
+    }
+
+    /// Take those away again.
+    pub fn remove_fixed(&mut self, added: &[ColliderHandle]) {
+        for collider in added {
+            self.world.remove_collider(*collider);
+        }
+    }
+
     /// Balls that were thrown in.
     pub fn balls(&self) -> usize {
         self.loose.iter().filter(|it| it.part.is_none()).count()
@@ -633,8 +661,8 @@ impl Solids {
             part: match loose {
                 Some(loose) => loose.part,
                 None => {
-                    let thing = self.things.get(number.wrapping_sub(1))?;
-                    self.parts.get(thing).copied()
+                    let thing = self.things.get(number.wrapping_sub(1));
+                    thing.and_then(|thing| self.parts.get(thing)).copied()
                 }
             },
             loose: loose.map(|loose| loose.body),

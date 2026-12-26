@@ -383,11 +383,7 @@ impl Grid {
             weigh,
             layout,
             fire_layout,
-            fire: make(
-                "light-fire",
-                4 * room as usize,
-                wgpu::BufferUsages::STORAGE,
-            ),
+            fire: make("light-fire", 4 * room as usize, wgpu::BufferUsages::STORAGE),
             settings: make(
                 "light-smoke-settings",
                 size_of::<Pour>(),
@@ -420,7 +416,13 @@ impl Grid {
         let bytes = 8 * smoke.much.len() as u64;
         gpu.make_room(encoder, &mut self.much, bytes)?;
         let heat = smoke.heat.iter().copied().chain(std::iter::repeat(0.0));
-        let cells: Vec<[f32; 2]> = smoke.much.iter().copied().zip(heat).map(Into::into).collect();
+        let cells: Vec<[f32; 2]> = smoke
+            .much
+            .iter()
+            .copied()
+            .zip(heat)
+            .map(Into::into)
+            .collect();
         gpu.record_write(encoder, &self.much, &cells);
         let cells = Cells {
             heat: (!smoke.heat.is_empty()).then_some(1),
@@ -529,7 +531,10 @@ mod tests {
             for band in 0..4 {
                 let [a, b] = [0, 1].map(|i| rows[at as usize + i].0[band]);
                 let off = a + (b - a) * part - want.0[band];
-                assert!(off.abs() < 0.01, "band {band} at {kelvins} K is off by {off}");
+                assert!(
+                    off.abs() < 0.01,
+                    "band {band} at {kelvins} K is off by {off}"
+                );
             }
         }
     }

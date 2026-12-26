@@ -758,11 +758,7 @@ impl Live {
             self.groups = Groups::new(gpu, &self.layouts, &self.buffers, &self.textures);
         }
         let shiners = (stage.shiners().len() as u32).min(MOST_SHINERS);
-        let fire = if stage.fire().is_some() {
-            FIRE_BINS
-        } else {
-            0
-        };
+        let fire = if stage.fire().is_some() { FIRE_BINS } else { 0 };
         let bins = shiners * SHINER_BINS + SUN_BINS + fire;
         let settings = self.settings(stage, eye, jitter, exposure, shiners, bins);
         gpu.record_write(encoder, &self.buffers.settings, &[settings]);

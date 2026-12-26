@@ -11,6 +11,7 @@ use ferron_light::{
 };
 
 use super::super::worker::Worker;
+use super::fire::{Camp, Wood};
 use super::person::{Person, Wants};
 use super::solids::{STEP, Seen, Solids};
 
@@ -225,6 +226,10 @@ pub struct Visit {
     torches: [(MeshId, MatterId); 2],
     balls: Vec<(MeshId, Vec<MatterId>)>,
     thrown: u32,
+    wood: Wood,
+    camp: Option<Camp>,
+    /// Fires that were lit.
+    fires: u32,
     moves: Option<Moves>,
     /// Seconds since the visit began, and those that weren't enough for a step yet.
     seconds: f32,
@@ -312,6 +317,7 @@ impl Visit {
             let lens = Matter::beaming(light, TORCH_LIGHT * part, glass * glass, beam);
             (mesh, place.world.add_matter(lens))
         });
+        let wood = Wood::new(&mut place.world)?;
         let first: Vec<f32> = place.parts.iter().map(|part| part.amount).collect();
         let solids = Solids::new(&place);
         let person = Person::new(place.eye);
@@ -329,6 +335,9 @@ impl Visit {
             torches,
             balls,
             thrown: 0,
+            wood,
+            camp: None,
+            fires: 0,
             moves,
             seconds: 0.0,
             owed: 0.0,
@@ -353,10 +362,19 @@ impl Visit {
         if self.torch.is_some() {
             self.switch_torch();
         }
+        self.put_out();
         self.weather = weather;
         self.thrown = 0;
         self.person.go(self.place.eye);
         self.changes += 1;
+    }
+
+    /// Go to a good place for a picture.
+    pub fn go_to(&mut self, name: &str) {
+        if let Some((_, eye)) = self.place.views.iter().find(|(view, _)| *view == name) {
+            self.person.go(*eye);
+            self.changes += 1;
+        }
     }
 
     /// Make the air anew if it should be another one. If it is `patient`, it waits.
@@ -415,6 +433,9 @@ impl Visit {
         // On a slow computer, time goes slower instead of everything getting even later.
         for _ in 0..count.min(12) {
             self.seconds += STEP;
+            if let Some(camp) = &mut self.camp {
+                camp.seconds += STEP;
+            }
             self.move_parts();
             self.person.step(&self.solids, wants);
             let eye = self.person.eye();
@@ -600,6 +621,37 @@ impl Visit {
         };
     }
 
+    /// The fire that burns.
+    pub fn camp(&self) -> Option<&Camp> {
+        self.camp.as_ref()
+    }
+
+    /// Light a fire where someone looks, if there is room, or put it out.
+    pub fn switch_fire(&mut self) {
+        if self.camp.is_some() {
+            self.put_out();
+            return;
+        }
+        let look = (self.person.eye().at, self.person.ahead());
+        self.fires += 1;
+        let world = &mut self.place.world;
+        self.camp = Camp::light(world, &mut self.solids, &self.wood, look, self.fires);
+        self.changes += 1;
+    }
+
+    /// Fill the air with the smoke of the fire, if the graphics card has it.
+    pub fn follow_fire(&mut self, is_there: bool) {
+        let smoke = self.camp.as_ref().filter(|_| is_there).map(Camp::smoke);
+        self.place.world.set_smoke(smoke);
+    }
+
+    fn put_out(&mut self) {
+        if let Some(camp) = self.camp.take() {
+            camp.put_out(&mut self.place.world, &mut self.solids);
+            self.changes += 1;
+        }
+    }
+
     fn aim_torch(&mut self) {
         let places = self.torch_places();
         for (thing, place) in self.torch.iter().flatten().zip(places) {
@@ -649,6 +701,9 @@ impl Visit {
                 self.solids.balls()
             ),
         ];
+        if let Some(camp) = &self.camp {
+            lines.push(format!("fire: {camp}"));
+        }
         for part in self
             .place
             .parts

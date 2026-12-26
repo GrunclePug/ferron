@@ -9,7 +9,9 @@ use glam::Vec3;
 use crate::air::{Fixed, HeavenRow, plains};
 use crate::bands::{TO_XYZ, hues, unseen};
 use crate::cloudscape::{Cloudscape, LightMap, deep};
-use crate::crowd::{CALM, Crowd, LAMP_GONE, LAMPS_CHANGED, News, Part, SKY_CHANGED, ShinerRow, Shines, alias_table};
+use crate::crowd::{
+    CALM, Crowd, LAMP_GONE, LAMPS_CHANGED, News, Part, SKY_CHANGED, ShinerRow, Shines, alias_table,
+};
 use crate::haze::{Haze, HazeRow};
 use crate::matter::{Matter, MatterPictures, MatterRow, Special, tables};
 use crate::mesh::Mesh;
@@ -491,11 +493,7 @@ impl Stage {
 
     /// Get ready for the light of haze that is far away. Returns whether its light has to be worked out again.
     fn follow_haze(&mut self, world: &World) -> bool {
-        let Some(haze) = world
-            .haze
-            .as_ref()
-            .filter(|haze| haze.row().on != 0)
-        else {
+        let Some(haze) = world.haze.as_ref().filter(|haze| haze.row().on != 0) else {
             self.mist = None;
             return false;
         };
@@ -860,7 +858,9 @@ impl Stage {
 
     /// What has changed since the last picture, as `cut` in `live.wgsl`.
     pub(crate) fn changed(&self) -> u32 {
-        let flares = self.fire().is_some_and(|fire| fire.had && fire.quick() == 1);
+        let flares = self
+            .fire()
+            .is_some_and(|fire| fire.had && fire.quick() == 1);
         self.changed | if flares { LAMPS_CHANGED } else { 0 }
     }
 

@@ -1665,6 +1665,9 @@ enum LightingCommand {
         /// Fill the air with fog in which one can see so many metres.
         #[arg(long, value_name = "METRES")]
         fog: Option<f32>,
+        /// Light a camp fire where one looks at the start.
+        #[arg(long)]
+        fire: bool,
         /// Where to stand at the start, such as "kitchen". The panel lists the names.
         #[arg(long)]
         view: Option<String>,
@@ -2784,6 +2787,7 @@ fn main() -> Result<()> {
                 hour,
                 clouds,
                 fog,
+                fire,
                 view,
                 raw,
                 exact,
@@ -2822,6 +2826,7 @@ fn main() -> Result<()> {
                             hour,
                             cover: clouds,
                             fog,
+                            fire,
                             view,
                             raw,
                             exact,
