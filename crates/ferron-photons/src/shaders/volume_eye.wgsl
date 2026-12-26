@@ -279,6 +279,9 @@ fn follow(pixel: vec2<u32>, first: ptr<function, u32>) -> Light {
         let wanted = select(FAR, -log(1.0 - random().x) / medium.scatter, medium.scatter > 0.0);
         let way = march(medium, walk.place, walk.along, reach, wanted);
         walk.light *= exp(-absorbed(medium, walk.place, walk.along, way));
+        if STRESS {
+            strain_way(walk.solids, walk.place, walk.along, way.at);
+        }
         walk.travelled += way.at;
         walk.unscattered *= exp(-medium.scatter * way.amount);
         let in_fog = way.at < reach;

@@ -49,6 +49,26 @@ impl Stokes {
         Self([i, q * cos + u * sin, u * cos - q * sin, v])
     }
 
+    /// What a delay between two parts of the field makes of it. The two numbers are the delay in radians
+    /// of the field along `y` over that along `x`, and of the one a right angle further than halfway
+    /// between them over the one halfway. If both are there, it is a delay for a direction in between.
+    pub fn delayed(self, delay: [f64; 2]) -> Self {
+        let angle = libm::hypot(delay[0], delay[1]);
+        if angle == 0.0 {
+            return self;
+        }
+        let [i, q, u, v] = self.0;
+        let (a, b) = (delay[0] / angle, delay[1] / angle);
+        let (along, beside) = (a * q + b * u, a * u - b * q);
+        let turned = complex(beside, v) * Complex::turn(angle);
+        Self([
+            i,
+            a * along - b * turned.re,
+            b * along + a * turned.re,
+            turned.im,
+        ])
+    }
+
     /// Part of the light that is polarised.
     pub fn polarised(self) -> f64 {
         let [i, q, u, v] = self.0;

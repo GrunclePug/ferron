@@ -7,8 +7,8 @@ use glam::{DVec3, Vec3};
 
 use super::level::{Level, LevelBuffers, Levels};
 use super::live::LiveFilm;
-use super::optics::{self, FilmMap, Filter, Needs, SkyPolar};
-use super::scene::{Eye, Gas, Haze, Lamp, Matter, Scene, SceneError, Sky, Toward};
+use super::optics::{self, FilmMap, Filter, Maps, Needs, Optic, SkyPolar, StressMap};
+use super::scene::{Eye, Gas, Haze, Lamp, MOST_THINGS, Matter, Scene, SceneError, Sky, Toward};
 use super::shape::{Piece, Shape};
 use super::spectrum::{Spectrum, develop};
 use super::waves::{Balance, Waves};
@@ -27,8 +27,9 @@ const SHAPES: usize = ROUGH + rough::ROWS * rough::ROWS;
 /// First row of what optics are made of: for the film, then for the [`super::Guides`].
 const OPTICS: usize = SHAPES + MOST_ROWS;
 /// Rows of each of the two.
-const OPTIC_ROWS: usize = 4096;
-/// First row of the maps of films.
+const OPTIC_ROWS: usize = 16_384;
+const _: () = assert!(optics::HEAD + MOST_THINGS * optics::MOST_OPTIC_ROWS <= OPTIC_ROWS);
+/// First row of the maps of films, and then those of stress.
 const MAPS: usize = OPTICS + 2 * OPTIC_ROWS;
 /// The surfaces that the shader takes for smooth, `SMOOTH` there.
 pub const SMOOTH: f32 = 0.06;
@@ -332,6 +333,8 @@ pub struct Tracer {
     polar: bool,
     films: Vec<FilmMap>,
     films_changed: bool,
+    stresses: Vec<StressMap>,
+    stresses_changed: bool,
     tables_changed: bool,
     /// Whether places for marks beyond those of `paths` may hold old ones.
     old_marks: bool,
@@ -683,6 +686,8 @@ impl Tracer {
             polar: false,
             films: Vec::new(),
             films_changed: false,
+            stresses: Vec::new(),
+            stresses_changed: false,
             tables_changed: true,
             old_marks: false,
             buffers,
@@ -855,11 +860,21 @@ impl Tracer {
     ///
     /// Maps that name more or fewer numbers than their size count as if their last ones were 0.
     pub fn set_films(&mut self, films: &[FilmMap]) {
+        // The maps of stress follow those of the films, and move if there is more or less of these.
+        let size = |films: &[FilmMap]| films.iter().map(FilmMap::rows).sum::<usize>();
+        self.stresses_changed |= size(&self.films) != size(films);
         self.films.resize(films.len(), FilmMap::default());
         for (own, film) in self.films.iter_mut().zip(films) {
             own.clone_from(film);
         }
         self.films_changed = true;
+        self.restart();
+    }
+
+    /// Set the stress in plates that name a [`StressMap`]. The picture starts over.
+    pub fn set_stresses(&mut self, stresses: &[StressMap]) {
+        self.stresses = stresses.to_vec();
+        self.stresses_changed = true;
         self.restart();
     }
 
@@ -1095,12 +1110,15 @@ impl Tracer {
 
     /// Get the shaders and buffers that the scene needs.
     fn fit(&mut self, gpu: &GpuContext) {
-        let map_rows = self.films.iter().map(FilmMap::rows).sum::<usize>();
-        if self.scene.needs.films && MAPS + map_rows > self.buffers.table_rows {
+        let (needs, film_rows) = (self.scene.needs, self.film_rows());
+        let stress_rows = self.stresses.iter().map(StressMap::rows).sum::<usize>();
+        let map_rows = film_rows + stress_rows;
+        if (needs.films || needs.stress) && MAPS + map_rows > self.buffers.table_rows {
             self.buffers.table_rows = MAPS + map_rows;
             self.buffers.tables = Buffers::tables(gpu, MAPS + map_rows);
             self.tables_changed = true;
             self.films_changed = true;
+            self.stresses_changed = true;
             self.kernels.bind(gpu, &self.buffers);
         }
         let needs = self.needs();
@@ -1114,6 +1132,11 @@ impl Tracer {
             self.old_marks = self.paths < buffers.paths;
         }
         self.kernels = Kernels::new(gpu, buffers, self.kernels.grids, needs);
+    }
+
+    /// Rows of all maps of films. Those of the stresses follow them.
+    fn film_rows(&self) -> usize {
+        self.films.iter().map(FilmMap::rows).sum()
     }
 
     /// Number of this pass, with those of the pictures before.
@@ -1194,6 +1217,14 @@ impl Tracer {
             }
             self.films_changed = false;
         }
+        if self.stresses_changed && self.scene.needs.stress {
+            let rows: Vec<_> = self.stresses.iter().flat_map(StressMap::packed).collect();
+            if !rows.is_empty() {
+                let first = MAPS + self.film_rows();
+                gpu.record_write_at(encoder, &self.buffers.tables, first, &rows);
+            }
+            self.stresses_changed = false;
+        }
     }
 
     /// What the optics are made of at the wavelengths of a pass.
@@ -1208,18 +1239,24 @@ impl Tracer {
             return;
         }
         let mut next = MAPS;
-        let maps: Vec<[u32; 3]> = (self.films.iter())
-            .map(|map| {
-                let first = next as u32;
-                next += map.rows();
-                [first, map.size[0], map.size[1]]
-            })
-            .collect();
+        let mut place = |rows: usize, [across, down]: [u32; 2]| {
+            let first = next as u32;
+            next += rows;
+            [first, across, down]
+        };
+        let films = self.films.iter().map(|map| place(map.rows(), map.size));
+        let films = films.collect();
+        let stresses = self.stresses.iter().map(|map| place(map.rows(), map.size));
+        let maps = Maps {
+            films,
+            stresses: stresses.collect(),
+            halves: self.stresses.iter().map(|map| map.half).collect(),
+        };
         let edges = self.eye.edges(1.0);
         let mut rows = optics::head(self.filter, edges, self.scene.sky_polar).to_vec();
         for thing in &self.scene.things {
             if let Matter::Optic(optic) = &thing.source.matter {
-                rows.extend(optic.rows(waves.lengths, &maps));
+                rows.extend(optic.rows(&thing.source.shape, waves.lengths, &maps));
             }
         }
         gpu.record_write_at(encoder, &self.buffers.tables, first, &rows);
@@ -1565,7 +1602,8 @@ impl Prepared {
             if let Matter::Optic(optic) = &thing.source.matter {
                 prepared.needs = prepared.needs.and(optic.needs());
                 thing.optic = Some(optic_rows as u32);
-                optic_rows += optic.rows([550.0; 4], &[]).len();
+                let shape = &thing.source.shape;
+                optic_rows += optic.rows(shape, [550.0; 4], &Maps::default()).len();
             }
         }
         let is_drops = |haze: Haze| haze.scatter > 0.0 && haze.toward == Toward::Drops;
@@ -1725,7 +1763,14 @@ impl Prepared {
             row.index = match thing.glass {
                 Some(glass) => {
                     let flat = matches!(thing.source.shape, Shape::Cut(_));
-                    waves.bent(|length| glass.index(length), flat)
+                    let index = waves.bent(|length| glass.index(length), flat);
+                    // The next number, so that a plate under stress has faces even in a liquid with
+                    // the same index. Lines that join paths ignore faces between equals, and they
+                    // don't know what stress does.
+                    match thing.source.matter {
+                        Matter::Optic(Optic::Stressed(_)) => index.map(f32::next_up),
+                        _ => index,
+                    }
                 }
                 None => [1.0; 4],
             };

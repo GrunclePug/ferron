@@ -53,6 +53,9 @@ fn follow(pixel: vec2<u32>, first: ptr<function, u32>) -> Light {
         reach = way.at;
         v.scatter *= way.density;
         walk.light *= exp(-absorbed(medium, walk.place, walk.along, way));
+        if STRESS {
+            strain_way(walk.solids, walk.place, walk.along, way.at);
+        }
         walk.place += reach * walk.along;
         walk.travelled += reach;
         if !in_fog {

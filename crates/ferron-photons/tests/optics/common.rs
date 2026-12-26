@@ -1,7 +1,7 @@
 //! What the tests share.
 
 use ferron_gpu::GpuContext;
-use ferron_photons::volume::optics::{FilmMap, Filter, FilterKind, Optic};
+use ferron_photons::volume::optics::{FilmMap, Filter, FilterKind, Optic, StressMap};
 use ferron_photons::volume::presets::facing;
 use ferron_photons::volume::scene::{Colours, Eye, Lamp, Matter, Scene, Thing};
 use ferron_photons::volume::shape::Shape;
@@ -188,9 +188,15 @@ pub fn parts(film: &Film, width: usize, side: usize) -> Vec<f64> {
 /// Check that all ways to join paths give the light that the plain way gives, in each part of the
 /// picture. A few runs with other random numbers tell how far chance can move each.
 pub fn compare_ways(gpu: &GpuContext, scene: &Scene, view: &View) {
+    compare_ways_with(gpu, scene, view, &[]);
+}
+
+/// The same with maps of stress.
+pub fn compare_ways_with(gpu: &GpuContext, scene: &Scene, view: &View, stresses: &[StressMap]) {
     const RUNS: usize = 5;
     // One tracer for all runs, because a new one has to build its shaders.
     let mut tracer = tracer(gpu, scene, view, &[]);
+    tracer.set_stresses(stresses);
     let mut runs = |settings: TraceSettings| -> (Vec<f64>, Vec<f64>) {
         let films: Vec<Vec<f64>> = (0..RUNS as u32)
             .map(|seed| {

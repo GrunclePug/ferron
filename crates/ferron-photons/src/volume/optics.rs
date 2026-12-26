@@ -11,12 +11,14 @@ pub mod crystal;
 pub mod film;
 pub mod polar;
 pub mod soap;
+pub mod stress;
 
 use glam::Vec3;
 
 pub use crystal::Crystal;
 pub use film::{Film, FilmMap, Index, Layer};
 pub use soap::{Bubble, Soap};
+pub use stress::{Load, StressMap, Stressed};
 
 use super::shape::Shape;
 use super::spectrum::{Glass, Metal, SAMPLES, Spectrum};
@@ -34,6 +36,8 @@ pub enum Optic {
     Skin(Film),
     /// Glass or metal with a thin film on it.
     Coated(Base, Film),
+    /// Clear plastic or glass with a load on it.
+    Stressed(Stressed),
 }
 
 /// What is below a film.
@@ -139,6 +143,7 @@ pub(super) struct Needs {
     /// Paths carry their polarisation. All others need this too.
     pub(super) polar: bool,
     pub(super) films: bool,
+    pub(super) stress: bool,
 }
 
 impl Needs {
@@ -147,14 +152,15 @@ impl Needs {
         Self {
             polar: self.polar || other.polar,
             films: self.films || other.films,
+            stress: self.stress || other.stress,
         }
     }
 
     /// The first lines of the shaders. `rows` is where [`rows`] are in the tables.
     pub(super) fn first_lines(self, rows: usize) -> String {
         format!(
-            "const OPTICS = {};\nconst FILMS = {};\nconst OPTIC_ROWS: u32 = {rows}u;\n",
-            self.polar, self.films
+            "const OPTICS = {};\nconst FILMS = {};\nconst STRESS = {};\nconst OPTIC_ROWS: u32 = {rows}u;\n",
+            self.polar, self.films, self.stress
         )
     }
 
@@ -168,7 +174,12 @@ impl Needs {
         } else {
             include_str!("../shaders/volume_films_off.wgsl")
         };
-        [include_str!("../shaders/volume_optics.wgsl"), films].concat()
+        let stress = if self.stress {
+            include_str!("../shaders/volume_stress.wgsl")
+        } else {
+            "fn strain_way(solids: u32, start: vec3<f32>, along: vec3<f32>, distance: f32) {\n}\n"
+        };
+        [include_str!("../shaders/volume_optics.wgsl"), films, stress].concat()
     }
 
     /// What the paths from the lamps need besides.
@@ -200,6 +211,9 @@ pub(super) type Row = [f32; 4];
 
 /// Rows for the whole scene, in front of those of the things.
 pub(super) const HEAD: usize = 4;
+
+/// Most rows of one optic: a film with all its layers and its table.
+pub(super) const MOST_OPTIC_ROWS: usize = 4 + 2 * film::MOST_LAYERS + 4 * MIRROR_STEPS as usize;
 
 /// The rows for the whole scene. `edges` are the directions to the right and up in the picture.
 pub(super) fn head(filter: Option<Filter>, [right, up]: [Vec3; 2], sky: SkyPolar) -> [Row; HEAD] {
@@ -237,6 +251,7 @@ impl Optic {
             // A bubble is a solid of air.
             Self::Skin(_) => solid,
             Self::Coated(base, _) => matches!(base, Base::Glass(_)),
+            Self::Stressed(_) => true,
         }
     }
 
@@ -250,6 +265,7 @@ impl Optic {
                 matches!(shape, Shape::Sheet(_) | Shape::Disc(..) | Shape::Ball(_))
             }
             Self::Coated(..) => true,
+            Self::Stressed(_) => matches!(shape, Shape::Cut(_) | Shape::Turned(_)),
         }
     }
 
@@ -272,6 +288,7 @@ impl Optic {
         Needs {
             polar: true,
             films: matches!(self, Self::Skin(_) | Self::Coated(..)),
+            stress: matches!(self, Self::Stressed(_)),
         }
     }
 
@@ -279,7 +296,7 @@ impl Optic {
     pub(super) fn matter(&self) -> u32 {
         match self {
             Self::Polariser(_) | Self::Plate(_) | Self::Skin(_) => 6,
-            Self::Coated(Base::Glass(_), _) => 3,
+            Self::Coated(Base::Glass(_), _) | Self::Stressed(_) => 3,
             Self::Coated(..) => 1,
         }
     }
@@ -288,6 +305,7 @@ impl Optic {
     pub(super) fn glass(&self) -> Option<Glass> {
         match self {
             Self::Coated(Base::Glass(glass), _) => Some(*glass),
+            Self::Stressed(stressed) => Some(stressed.glass),
             _ => None,
         }
     }
@@ -304,12 +322,12 @@ impl Optic {
     }
 
     /// The numbers for the shader, at four wavelengths in nanometres. Their count is always the same
-    /// for the same optic. `maps` has the first row of each [`FilmMap`], its columns and its rows.
-    pub(super) fn rows(&self, lengths: [f64; 4], maps: &[[u32; 3]]) -> Vec<Row> {
+    /// for the same optic on the same shape.
+    pub(super) fn rows(&self, shape: &Shape, lengths: [f64; 4], maps: &Maps) -> Vec<Row> {
         match *self {
-            Self::Skin(film) => film_rows(&film, 3.0, lengths, maps),
+            Self::Skin(film) => film_rows(&film, 3.0, lengths, &maps.films),
             Self::Coated(_, film) => {
-                let mut rows = film_rows(&film, 4.0, lengths, maps);
+                let mut rows = film_rows(&film, 4.0, lengths, &maps.films);
                 if let Some(index) = self
                     .metal()
                     .filter(|_| self.roughness() >= super::tracer::SMOOTH && film.map.is_none())
@@ -319,6 +337,7 @@ impl Optic {
                 }
                 rows
             }
+            Self::Stressed(stressed) => stressed.rows(shape, lengths, maps).to_vec(),
             Self::Polariser(Polariser {
                 along,
                 across,
@@ -343,6 +362,15 @@ impl Optic {
             }
         }
     }
+}
+
+/// Where the maps of the scene are in the tables: first row, columns and rows of each.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Maps {
+    pub(super) films: Vec<[u32; 3]>,
+    pub(super) stresses: Vec<[u32; 3]>,
+    /// What each of the latter covers.
+    pub(super) halves: Vec<[f32; 2]>,
 }
 
 /// What `film_change` in `shaders/volume_films.wgsl` reads.

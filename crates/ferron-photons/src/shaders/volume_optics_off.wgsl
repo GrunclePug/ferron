@@ -11,6 +11,9 @@ fn optic_of(thing: u32) -> u32 {
     return 0u;
 }
 
+fn strain_way(solids: u32, start: vec3<f32>, along: vec3<f32>, distance: f32) {
+}
+
 fn carry_polar(before: vec3<f32>, after: vec3<f32>) {
 }
 

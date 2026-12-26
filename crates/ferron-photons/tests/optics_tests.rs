@@ -4,4 +4,5 @@ mod optics {
     mod common;
     mod film;
     mod polar;
+    mod stress;
 }

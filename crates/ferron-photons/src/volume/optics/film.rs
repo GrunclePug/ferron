@@ -225,8 +225,9 @@ fn coat(
 
 #[cfg(test)]
 mod tests {
+    use super::super::super::shape::Shape;
     use super::super::polar::Surface;
-    use super::super::{Needs, check};
+    use super::super::{Maps, Needs, check};
     use super::*;
 
     /// The same by the matrices of Abelès, which carry the fields along the surfaces through each
@@ -380,7 +381,7 @@ mod tests {
             (Film::pairs(CHITIN, DARK, 16), 1.1, 1.0, complex(1.7, 0.1)),
         ] {
             let optic = super::super::Optic::Skin(film);
-            let rows = optic.rows(lengths, &[]);
+            let rows = optic.rows(&Shape::Ball(1.0), lengths, &Maps::default());
             let source = format!(
                 "    let both = film_change(0u, a.x, a.y, Light({front:?}), \
                  Wave(Light({:?}), Light({:?})), false);\n    \
@@ -394,6 +395,7 @@ mod tests {
             let needs = Needs {
                 polar: true,
                 films: true,
+                ..Needs::default()
             };
             let found = check::run(needs, &rows, &inputs, &source);
             for (found, [input, _]) in found.iter().zip(&inputs) {
