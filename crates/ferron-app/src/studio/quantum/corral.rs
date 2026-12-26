@@ -229,7 +229,7 @@ impl Fence {
         let peak = |w: &[[f64; 2]]| {
             let [[_, a], [middle, b], [next, c]] = [w[0], w[1], w[2]];
             (b > a && b >= c && b > 1.0)
-                .then(|| middle + (next - middle) * 0.5 * (a - c) / (a - 2.0 * b + c))
+                .then_some(middle + (next - middle) * 0.5 * (a - c) / (a - 2.0 * b + c))
         };
         self.spectrum.windows(3).filter_map(peak).collect()
     }

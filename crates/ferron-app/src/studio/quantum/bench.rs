@@ -598,7 +598,7 @@ impl Bench {
     /// How much a detector still shines after its last click.
     fn shine(&self, clicked: Option<u64>) -> Option<f32> {
         let since = (self.steps - clicked?) as f64;
-        (since < FLASH).then(|| (1.0 - since / FLASH) as f32)
+        (since < FLASH).then_some((1.0 - since / FLASH) as f32)
     }
 
     /// The way that light goes through a part, or into it.
