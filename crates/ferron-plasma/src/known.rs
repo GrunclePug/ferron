@@ -182,3 +182,241 @@ impl Inflow {
         }
     }
 }
+
+/// Kinds of small waves in magnetised gas.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ripple {
+    /// Sound, with the field pushed together where the gas is.
+    Fast,
+    /// The field bends, and nothing gets denser.
+    Turning,
+    /// Sound, with less field where the gas is.
+    Slow,
+    /// Warm and cold gas at the same pressure, which stands still.
+    Entropy,
+}
+
+/// How fast a small wave goes along x through slow gas, and what it changes for each part of the
+/// density (or of the speed for [`Ripple::Turning`]).
+#[must_use]
+pub fn ripple(kind: Ripple, gas: &State, heat_ratio: f64) -> (f64, State) {
+    let rho = gas.density;
+    let [bx, by, bz] = gas.field;
+    let across = by * by + bz * bz;
+    let sound = heat_ratio * gas.pressure / rho;
+    let all = sound + (bx * bx + across) / rho;
+    let root = libm::sqrt((all * all - 4.0 * sound * bx * bx / rho).max(0.0));
+    let square = match kind {
+        Ripple::Fast => 0.5 * (all + root),
+        Ripple::Slow => 2.0 * sound * bx * bx / rho / (all + root),
+        Ripple::Turning => {
+            let long = libm::sqrt(across);
+            let [y, z] = [-bz / long, by / long];
+            let back = -libm::copysign(libm::sqrt(rho), bx);
+            let change = State {
+                speed: [0.0, y, z],
+                field: [0.0, back * y, back * z],
+                ..State::default()
+            };
+            return (libm::fabs(bx) / libm::sqrt(rho), change);
+        }
+        Ripple::Entropy => {
+            let change = State {
+                density: rho,
+                ..State::default()
+            };
+            return (0.0, change);
+        }
+    };
+    let speed = libm::sqrt(square);
+    let bend = rho * square / (rho * square - bx * bx);
+    let change = State {
+        density: rho,
+        pressure: rho * sound,
+        speed: [
+            speed,
+            -bx * by * bend / (rho * speed),
+            -bx * bz * bend / (rho * speed),
+        ],
+        field: [0.0, by * bend, bz * bend],
+    };
+    (speed, change)
+}
+
+/// How fast small motions of a turning disk grow where a field goes through it (Balbus and Hawley
+/// 1991): the growth rate by the time, for waves up and down with `wave` radians for each length.
+/// It is 0 where the field is so strong or the waves so short that nothing grows.
+#[must_use]
+pub fn disk_growth(spin: f64, shear: f64, alfven: f64, wave: f64) -> f64 {
+    let bend = wave * wave * alfven * alfven;
+    let swing = 2.0 * (2.0 - shear) * spin * spin;
+    let b = swing + 2.0 * bend;
+    let c = bend * (bend - 2.0 * shear * spin * spin);
+    let square = 0.5 * (b - libm::sqrt(b * b - 4.0 * c));
+    libm::sqrt((-square).max(0.0))
+}
+
+/// Fast gas that is let go between two halves of a tube, without a field across it (Martí and
+/// Müller 1994). A field along the tube changes nothing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FastTube {
+    /// Density and pressure to the left, where the pressure is larger.
+    pub left: [f64; 2],
+    /// The same to the right.
+    pub right: [f64; 2],
+    /// Ratio of the specific heats.
+    pub heat_ratio: f64,
+}
+
+impl FastTube {
+    fn sound(&self, [density, pressure]: [f64; 2]) -> f64 {
+        let ratio = self.heat_ratio;
+        libm::sqrt(ratio * pressure / (density + ratio / (ratio - 1.0) * pressure))
+    }
+
+    /// Density and speed of gas from the left that has expanded to a pressure.
+    fn expanded(&self, pressure: f64) -> [f64; 2] {
+        let ratio = self.heat_ratio;
+        let density = self.left[0] * libm::pow(pressure / self.left[1], 1.0 / ratio);
+        let root = libm::sqrt(ratio - 1.0);
+        let part = |c: f64| (root + c) / (root - c);
+        let from = part(self.sound(self.left)) / part(self.sound([density, pressure]));
+        let whole = libm::pow(from, 2.0 / root);
+        [density, (whole - 1.0) / (whole + 1.0)]
+    }
+
+    /// Density and speed of gas from the right that a shock has pushed to a pressure, and the speed
+    /// of that shock.
+    fn pushed(&self, pressure: f64) -> [f64; 3] {
+        let ratio = self.heat_ratio;
+        let [d, p] = self.right;
+        let heat = ratio / (ratio - 1.0);
+        let h = 1.0 + heat * p / d;
+        // Taub's relation is a quadratic equation for the heat of the gas behind.
+        let less = pressure - p;
+        let a = 1.0 - less / (heat * pressure);
+        let b = less / (heat * pressure);
+        let c = -(h * h + h * less / d);
+        let h2 = (libm::sqrt(b * b - 4.0 * a * c) - b) / (2.0 * a);
+        let density = heat * pressure / (h2 - 1.0);
+        let through = libm::sqrt(less / (h / d - h2 / density));
+        // Speed of the shock into gas at rest.
+        let wave = through / libm::sqrt(d * d + through * through);
+        let gamma = 1.0 / libm::sqrt(1.0 - wave * wave);
+        let speed = less * gamma / through / (h + less / d);
+        [density, speed, wave]
+    }
+
+    /// Gas at `x / t`, if both halves met at 0.
+    #[must_use]
+    pub fn at(&self, place: f64) -> State {
+        let (mut low, mut high) = (self.right[1], self.left[1]);
+        for _ in 0..200 {
+            let middle = 0.5 * (low + high);
+            if self.expanded(middle)[1] > self.pushed(middle)[1] {
+                low = middle;
+            } else {
+                high = middle;
+            }
+        }
+        let between = 0.5 * (low + high);
+        let make = |density: f64, pressure: f64, v: f64| State {
+            density,
+            pressure,
+            speed: [v / libm::sqrt(1.0 - v * v), 0.0, 0.0],
+            field: [0.0; 3],
+        };
+        let [density, speed, wave] = self.pushed(between);
+        if place > wave {
+            return make(self.right[0], self.right[1], 0.0);
+        }
+        if place > speed {
+            return make(density, between, speed);
+        }
+        // How fast the back of a piece of the fan goes.
+        let back = |pressure: f64| {
+            let [density, v] = self.expanded(pressure);
+            let c = self.sound([density, pressure]);
+            ((v - c) / (1.0 - v * c), density, v)
+        };
+        let (end, density, v) = back(between);
+        if place > end {
+            return make(density, between, v);
+        }
+        if place < -self.sound(self.left) {
+            return make(self.left[0], self.left[1], 0.0);
+        }
+        let (mut low, mut high) = (between, self.left[1]);
+        for _ in 0..200 {
+            let middle = 0.5 * (low + high);
+            if back(middle).0 > place {
+                low = middle;
+            } else {
+                high = middle;
+            }
+        }
+        let pressure = 0.5 * (low + high);
+        let (_, density, v) = back(pressure);
+        make(density, pressure, v)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The numbers that Stone et al. (2008) test their program with.
+    #[test]
+    fn ripples_go_as_fast_as_they_should() {
+        let gas = State {
+            density: 1.0,
+            pressure: 0.6,
+            speed: [0.0; 3],
+            field: [1.0, libm::sqrt(2.0), 0.5],
+        };
+        for (kind, speed) in [
+            (Ripple::Fast, 2.0),
+            (Ripple::Turning, 1.0),
+            (Ripple::Slow, 0.5),
+            (Ripple::Entropy, 0.0),
+        ] {
+            assert!((ripple(kind, &gas, 5.0 / 3.0).0 - speed).abs() < 1e-14);
+        }
+    }
+
+    #[test]
+    fn a_disk_grows_fastest_with_three_quarters_of_its_spin() {
+        let best = libm::sqrt(15.0) / 4.0;
+        assert!((disk_growth(1.0, 1.5, 1.0, best) - 0.75).abs() < 1e-14);
+        assert!(disk_growth(1.0, 1.5, 1.0, libm::sqrt(3.0) * 0.99) > 0.0);
+        assert!(disk_growth(1.0, 1.5, 1.0, libm::sqrt(3.0) * 1.01) == 0.0);
+    }
+
+    /// Mass, momentum and energy have to go through the shock and the middle.
+    #[test]
+    fn a_fast_tube_keeps_everything() {
+        let tube = FastTube {
+            left: [1.0, 1000.0],
+            right: [0.1, 1.0],
+            heat_ratio: 4.0 / 3.0,
+        };
+        // All that there is between two places after a time of 1, against what was there before and
+        // the pressure at both ends.
+        let count = 20_000;
+        let step = 2.4 / f64::from(count);
+        let mut sum = [0.0; 3];
+        for n in 0..count {
+            let q = tube.at(-1.2 + (f64::from(n) + 0.5) * step);
+            let u = q.speed[0];
+            let gamma = libm::sqrt(1.0 + u * u);
+            let heavy = q.density + 4.0 * q.pressure;
+            sum[0] += q.density * gamma * step;
+            sum[1] += heavy * gamma * u * step;
+            sum[2] += (heavy * gamma * gamma - q.pressure) * step;
+        }
+        let wanted = [1.2 * 1.1, 999.0, 1.2 * (1.0 + 3000.0 + 0.1 + 3.0)];
+        for (found, wanted) in sum.into_iter().zip(wanted) {
+            assert!((found / wanted - 1.0).abs() < 3e-4, "{found} {wanted}");
+        }
+    }
+}

@@ -415,6 +415,19 @@ impl<R: Real> Plain<R> {
         drive[(j * wide + i) as usize]
     }
 
+    /// If there is a strong shock between the gas in two cells, of which the first is lower.
+    fn shocked(&self, a: &[R; 8], b: &[R; 8], axis: usize) -> bool {
+        let clash = a[2 + axis] - b[2 + axis];
+        let ahead = if a[1] < b[1] { a } else { b };
+        let mut heavy = ahead[0];
+        if self.law.fast {
+            heavy += R::of(4.0) * ahead[1];
+        }
+        a[1].max(b[1]) > R::of(SHOCK) * ahead[1]
+            && clash > R::of(0.0)
+            && clash * clash * heavy > ahead[1]
+    }
+
     /// Gas to the lower and to the upper side of a face.
     fn sides(&self, slopes: Slopes, axis: usize, at: [i32; 3]) -> [State<R>; 2] {
         let plan = &self.plan;
@@ -454,7 +467,13 @@ impl<R: Real> Plain<R> {
                 pressures[0] = pressures[0] - push(1, 2) - push(0, 1);
                 lifted = half * gas[2][0] * (fall[cells[3]] - fall[cells[2]]);
             }
-            let mut use_slopes = slopes;
+            // Flat inside a strong shock, where slopes make gas that can't be.
+            let [a, b] = if upper { [3, 1] } else { [1, 3] };
+            let mut use_slopes = if self.shocked(&gas[a], &gas[b], axis) {
+                Slopes::Flat
+            } else {
+                slopes
+            };
             loop {
                 for (k, part) in parts.iter_mut().enumerate() {
                     let line = if k == 1 {
@@ -1063,8 +1082,9 @@ impl<R: Real> Plain<R> {
                         }
                     }
                     let change = grown[part_of] - out / (volume * lever[part_of]);
-                    u[part_of] = R::of(part.keep) * u[part_of]
-                        + R::of(part.mix) * was[part_of]
+                    let start = u[part_of];
+                    u[part_of] = start
+                        + R::of(part.mix) * (was[part_of] - start)
                         + R::of(part.go) * step * change;
                 }
                 let field = self.field_in(to, at);
@@ -1162,6 +1182,9 @@ fn round<R: Real>([density, pressure, x, y, z, a, b, c]: [R; 8]) -> State<R> {
         field: [a, b, c],
     }
 }
+
+/// Where the pressure grows by this factor within two cells, there may be a strong shock.
+const SHOCK: f64 = 6.0;
 
 /// The value at the upper face of the third of five cells.
 fn at_face<R: Real>(slopes: Slopes, [a, b, c, d, e]: [R; 5]) -> R {

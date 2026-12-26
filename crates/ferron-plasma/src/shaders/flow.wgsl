@@ -43,8 +43,19 @@ fn at_face(slopes: u32, a: vec4f, b: vec4f, c: vec4f, d: vec4f, e: vec4f) -> vec
     return (v0 * p0 + v1 * p1 + v2 * p2) / (6.0 * (v0 + v1 + v2));
 }
 
-/// Gas at a face, seen from the third of five cells.
-fn side(cells: array<u32, 5>) -> State {
+/// Where the pressure grows by this factor within two cells, there may be a strong shock.
+const SHOCK = 6.0;
+
+/// If there is one between gas with this density, pressure and speed (along the axis).
+fn shocked(a: vec3f, b: vec3f) -> bool {
+    let clash = a.z - b.z;
+    let ahead = select(b, a, a.y < b.y);
+    let heavy = ahead.x + select(0.0, 4.0, FAST) * ahead.y;
+    return max(a.y, b.y) > SHOCK * ahead.y && clash > 0.0 && clash * clash * heavy > ahead.y;
+}
+
+/// Gas at a face, seen from the third of five cells, which go along the axis or (-1) against it.
+fn side(cells: array<u32, 5>, along: f32) -> State {
     var a: array<vec4f, 5>;
     var b: array<vec4f, 5>;
     for (var n = 0; n < 5; n += 1) {
@@ -52,6 +63,14 @@ fn side(cells: array<u32, 5>) -> State {
         b[n] = prims[2u * cells[n] + 1u];
     }
     let own = a[2];
+    // Flat inside a strong shock, where slopes make gas that can't be.
+    let lower = vec3f(a[1].zw, b[1].x);
+    let upper = vec3f(a[3].zw, b[3].x);
+    let shock = shocked(
+        vec3f(a[1].xy, along * lower[AXIS]),
+        vec3f(a[3].xy, along * upper[AXIS]),
+    );
+    let slopes = select(SLOPES, 0u, shock);
     var lifted = 0.0;
     if FALLS {
         // Pressure without what holds the gas up.
@@ -65,11 +84,11 @@ fn side(cells: array<u32, 5>) -> State {
         a[0].y -= push[1] + push[0];
         lifted = 0.5 * own.x * (fall[cells[3]] - fall[cells[2]]);
     }
-    let last = at_face(SLOPES, b[0], b[1], b[2], b[3], b[4]);
-    var first = at_face(SLOPES, a[0], a[1], a[2], a[3], a[4]);
+    let last = at_face(slopes, b[0], b[1], b[2], b[3], b[4]);
+    var first = at_face(slopes, a[0], a[1], a[2], a[3], a[4]);
     first.y -= lifted;
     var rest = last;
-    if SLOPES == 2u && !(first.x > 0.0 && first.y > 0.0) {
+    if slopes == 2u && !(first.x > 0.0 && first.y > 0.0) {
         first = at_face(1u, a[0], a[1], a[2], a[3], a[4]);
         first.y -= lifted;
         rest = at_face(1u, b[0], b[1], b[2], b[3], b[4]);
@@ -142,8 +161,8 @@ fn flow(@builtin(global_invocation_id) id: vec3u) {
         far(at, 1, stride),
         far(at, 2, stride),
     );
-    var left = side(array<u32, 5>(near[0], near[1], near[2], near[3], near[4]));
-    var right = side(array<u32, 5>(near[5], near[4], near[3], near[2], near[1]));
+    var left = side(array<u32, 5>(near[0], near[1], near[2], near[3], near[4]), 1.0);
+    var right = side(array<u32, 5>(near[5], near[4], near[3], near[2], near[1]), -1.0);
     let space = space_on(at, AXIS);
     // The field across the face is the same to both sides.
     var field = 0.0;

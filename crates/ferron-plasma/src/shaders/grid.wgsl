@@ -8,7 +8,7 @@
 // FAST, CURVED, SPIN    kind of gas and of space
 // FULL, UPWIND          how faces and edges are solved
 // RESISTS, FALLS, TURNS what else there is
-// SLOPES, SLOT, TO, KEEP, MIX, GO, CARRY  this part of a step
+// SLOPES, SLOT, TO, MIX, GO, CARRY  this part of a step
 // AXIS                  the one that a shader is for
 
 /// `Rules` in `gas.rs`.

@@ -61,11 +61,10 @@ pub struct Method {
     pub steps: Steps,
 }
 
-/// One part of a step: `keep` times the start, `mix` times the part before and `go` times what flows
-/// in a whole step. For the edges, `carry` times what was there before and `go` times the new.
+/// One part of a step: the start, `mix` times how far the part before is from it, and `go` times what
+/// flows in a whole step. For the edges, `carry` times what was there before and `go` times the new.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Part {
-    pub keep: f64,
     pub mix: f64,
     pub go: f64,
     pub carry: f64,
@@ -83,8 +82,7 @@ impl Method {
 
     pub(crate) fn parts(&self) -> Vec<Part> {
         let slopes = self.slopes;
-        let part = |[keep, mix, go, carry]: [f64; 4], slopes| Part {
-            keep,
+        let part = |[mix, go, carry]: [f64; 3], slopes| Part {
             mix,
             go,
             carry,
@@ -92,17 +90,14 @@ impl Method {
         };
         match self.steps {
             Steps::Middle => vec![
-                part([1.0, 0.0, 0.5, 0.0], Slopes::Flat),
-                part([1.0, 0.0, 1.0, 0.0], slopes),
+                part([0.0, 0.5, 0.0], Slopes::Flat),
+                part([0.0, 1.0, 0.0], slopes),
             ],
-            Steps::Two => vec![
-                part([1.0, 0.0, 1.0, 0.0], slopes),
-                part([0.5, 0.5, 0.5, 0.5], slopes),
-            ],
+            Steps::Two => vec![part([0.0, 1.0, 0.0], slopes), part([0.5, 0.5, 0.5], slopes)],
             Steps::Three => vec![
-                part([1.0, 0.0, 1.0, 0.0], slopes),
-                part([0.75, 0.25, 0.25, 0.25], slopes),
-                part([1.0 / 3.0, 2.0 / 3.0, 2.0 / 3.0, 2.0 / 3.0], slopes),
+                part([0.0, 1.0, 0.0], slopes),
+                part([0.25, 0.25, 0.25], slopes),
+                part([2.0 / 3.0, 2.0 / 3.0, 2.0 / 3.0], slopes),
             ],
         }
     }

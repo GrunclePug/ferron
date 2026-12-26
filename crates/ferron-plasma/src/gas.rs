@@ -9,6 +9,7 @@ use crate::physics::State;
 use crate::plan::Plan;
 use crate::settings::{Corners, Part, Settings, Slopes, Solver};
 use crate::stage::{Draft, Stage, compute_pass, filled, uniform_buffer};
+use crate::tools::Tools;
 
 /// `Rules` in `grid.wgsl`.
 #[repr(C)]
@@ -67,10 +68,16 @@ pub(crate) mod bind {
     pub const DRIVE: u32 = 9;
     pub const INNER: u32 = 10;
     pub const FASTEST: u32 = 11;
+    pub const SUMS: u32 = 12;
+    pub const HISTORY: u32 = 13;
+    pub const LOOK: u32 = 14;
+    pub const PICTURE: u32 = 15;
+    pub const POKE: u32 = 16;
 }
 
 pub(crate) struct Buffers {
-    all: [wgpu::Buffer; 12],
+    /// One for each binding number.
+    pub all: Vec<wgpu::Buffer>,
 }
 
 impl Buffers {
@@ -89,11 +96,12 @@ pub struct Plasma {
     rules: Rules,
     changed: bool,
     pub(crate) buffers: Buffers,
-    unit: f64,
+    pub(crate) library: Library,
+    pub(crate) tools: Tools,
     /// What a step begins with, and its parts.
     tick: Vec<Stage>,
     parts: Vec<Stage>,
-    settle: Vec<Stage>,
+    pub(crate) settle: Vec<Stage>,
     /// If the cells around the grid and what follows from the gas still have to be worked out.
     fresh: bool,
     steps: u64,
@@ -226,14 +234,14 @@ pub(crate) fn wider(plan: &Plan, more: usize) -> [usize; 3] {
     std::array::from_fn(|axis| plan.cells[axis] + if plan.cells[axis] > 1 { more } else { 0 })
 }
 
-const PRIMS: &str = include_str!("shaders/prims.wgsl");
-const PRIMS_OUT: &str = include_str!("shaders/prims_out.wgsl");
-const CENTRE: &str = include_str!("shaders/centre.wgsl");
-const CLOCK: &str = include_str!("shaders/clock.wgsl");
-const STOCK: &str = include_str!("shaders/stock.wgsl");
+pub(crate) const PRIMS: &str = include_str!("shaders/prims.wgsl");
+pub(crate) const PRIMS_OUT: &str = include_str!("shaders/prims_out.wgsl");
+pub(crate) const CENTRE: &str = include_str!("shaders/centre.wgsl");
+pub(crate) const CLOCK: &str = include_str!("shaders/clock.wgsl");
+pub(crate) const STOCK: &str = include_str!("shaders/stock.wgsl");
 
 /// Fill the cells around the grid.
-fn borders(plan: &Plan, library: &Library, slot: usize) -> Vec<Draft> {
+pub(crate) fn borders(plan: &Plan, library: &Library, slot: usize) -> Vec<Draft> {
     let space = library.space();
     let active = (0..3).filter(|axis| plan.cells[*axis] > 1);
     active
@@ -279,8 +287,7 @@ fn part(plan: &Plan, library: &Library, part: &Part, slot: usize, to: usize) -> 
     };
     let more = format!(
         "const SLOPES = {slopes}u;\nconst SLOT = {slot}u;\nconst TO = {to}u;\n\
-         const KEEP = {};\nconst MIX = {};\nconst GO = {};\nconst CARRY = {};",
-        number(part.keep),
+         const MIX = {};\nconst GO = {};\nconst CARRY = {};",
         number(part.mix),
         number(part.go),
         number(part.carry)
@@ -417,7 +424,7 @@ impl Plasma {
         }
     }
 
-    /// Set up gas.
+    /// Set up gas. This submits what works out the cells around the grid, and doesn't wait for it.
     ///
     /// Fails if the settings or the gas make no sense, or the device doesn't meet
     /// [`Plasma::required_limits`].
@@ -506,7 +513,7 @@ impl Plasma {
         let [ticks, parts, _] = [tick.len(), steps.len(), settle.len()];
         let drafts = tick.into_iter().chain(steps).chain(settle).collect();
         let mut stages = Stage::all(gpu, drafts, &buffers.list());
-        Ok(Self {
+        let mut own = Self {
             tick: stages.by_ref().take(ticks).collect(),
             parts: stages.by_ref().take(parts).collect(),
             settle: stages.collect(),
@@ -514,10 +521,15 @@ impl Plasma {
             rules,
             changed: true,
             buffers,
-            unit,
+            library,
+            tools: Tools::default(),
             fresh: true,
             steps: 0,
-        })
+        };
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        own.prepare(gpu, &mut encoder);
+        gpu.queue.submit(Some(encoder.finish()));
+        Ok(own)
     }
 
     /// How many cells there are along each axis.
@@ -554,7 +566,7 @@ impl Plasma {
     }
 
     /// Record what has to be there before anything can be drawn or measured.
-    pub fn prepare(&mut self, gpu: &GpuContext, encoder: &mut wgpu::CommandEncoder) {
+    pub(crate) fn prepare(&mut self, gpu: &GpuContext, encoder: &mut wgpu::CommandEncoder) {
         if self.changed {
             gpu.record_write(encoder, self.buffers.get(bind::RULES), &[self.rules]);
             self.changed = false;
@@ -576,8 +588,9 @@ impl Plasma {
             for stage in self.tick.iter().chain(&self.parts) {
                 stage.encode(&mut pass);
             }
+            self.steps += 1;
+            self.tools.gauge(&mut pass, self.steps);
         }
-        self.steps += u64::from(steps);
     }
 
     /// How many steps were recorded.
@@ -721,7 +734,7 @@ fn buffers(
         .collect();
     let empty = |label, len: usize| gpu.storage_buffer(label, len as u32);
     Buffers {
-        all: [
+        all: vec![
             uniform_buffer(gpu, "plasma rules", &[0; size_of::<Rules>()]),
             filled(gpu, "plasma", bytemuck::cast_slice(&prims)),
             empty("plasma stock", count * 12),
@@ -734,6 +747,15 @@ fn buffers(
             filled(gpu, "plasma drive", bytemuck::cast_slice(&drive)),
             empty("plasma electric field", count * 4),
             empty("plasma pace", 1),
+            empty(
+                "plasma sums",
+                12 * (plan.cells[2] * (plan.cells[1] + 1) + 1),
+            ),
+            // What few programs need gets its size when they do.
+            empty("plasma history", 4),
+            uniform_buffer(gpu, "plasma look", &[0; 16]),
+            empty("plasma picture", 4),
+            uniform_buffer(gpu, "plasma poke", &[0; 48]),
         ],
     }
 }

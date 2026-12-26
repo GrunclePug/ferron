@@ -123,13 +123,15 @@ fn change(@builtin(global_invocation_id) id: vec3u) {
         out.b /= volume;
     }
     let step = GO * clock.step;
-    let start = stock_in(0u, index);
-    var u = Stock(KEEP * start.a + step * (own.a - out.a), KEEP * start.b + step * (own.b - out.b));
+    var u = stock_in(0u, index);
     if MIX > 0.0 {
+        // This way, what doesn't change stays the same to the last digit.
         let before = stock_in(1u, index);
-        u.a += MIX * before.a;
-        u.b += MIX * before.b;
+        u.a += MIX * (before.a - u.a);
+        u.b += MIX * (before.b - u.b);
     }
+    u.a += step * (own.a - out.a);
+    u.b += step * (own.b - out.b);
     let found = gas_of(space, u, field_in(TO, at, space));
     write_gas(index, found.gas);
     write_stock(TO, index, found.stock);

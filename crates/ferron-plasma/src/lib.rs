@@ -12,6 +12,7 @@ mod plan;
 mod real;
 mod settings;
 mod stage;
+mod tools;
 
 pub use begin::Start;
 pub use error::PlasmaError;
@@ -20,3 +21,4 @@ pub use physics::State;
 pub use plain::Plain;
 pub use real::Real;
 pub use settings::{Corners, Edge, Hole, Method, Settings, Shear, Slopes, Solver, Steps, World};
+pub use tools::{Arrows, CellWriter, Fall, Look, Poke, Quantity, Totals};
