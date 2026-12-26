@@ -48,9 +48,24 @@ fn measure(note: Note, dice: vec2<f32>, found: ptr<function, Spot>) -> f32 {
 
 // Light from the sky on a place. Where a ray meets something else, it looks up what falls there.
 fn sky_on(spot: Spot, dice: ptr<function, vec4<u32>>) -> Light {
-    var along = around(spot.flat, roll(dice).xy);
+    let guide = guide_at(spot.thing, spot.at, spot.flat);
+    let first = guided_way(guide, spot.flat, roll(dice));
+    let cosine = dot(spot.flat, first);
+    if cosine <= 0.0 {
+        return Light(0.0);
+    }
+    let chance = guided_chance(guide, cosine, first);
+    let light = sky_from(spot, first, dice);
+    if guide != NONE {
+        teach_guide(guide, way_of(first), bright(light) * cosine / sqrt(chance), roll(dice).x);
+    }
+    return light * cosine / chance * taken(look_of(spot, first), spot.rough);
+}
+
+fn sky_from(spot: Spot, first: vec3<f32>, dice: ptr<function, vec4<u32>>) -> Light {
+    var along = first;
     var start = off(spot.at, spot.flat);
-    var left = PI * taken(look_of(spot, along), spot.rough);
+    var left = Light(1.0);
     var hue = NONE;
     for (var i = 0u; i < 6u; i++) {
         let met = find(start, along, 0.0, 0.05);

@@ -38,6 +38,10 @@ struct Live {
     sky: u32,               // whether there is light from it
     caustics: u32,          // whether anything bends light
     cut: u32,               // whether lamps or the sky changed
+    white: f32,             // the luminance that looks white
+    pad_a: u32,
+    pad_b: u32,
+    pad_c: u32,
 }
 
 // What a pixel sees, and what it wants to know.
@@ -53,7 +57,9 @@ struct Pixel {
     cell: u32,
     plain: u32,             // the same without a random step to the side
     fine: u32,              // for light that glass and mirrors bring together
-    pad: u32,
+    lesson: u32,            // for whom the ray is one: the number of a guide * 256 + the way
+    ray: vec4<f32>,         // light that the ray found itself
+    worth: vec4<f32>,       // what a guide learns from the light of the ray
 }
 
 struct Cell {
@@ -264,6 +270,7 @@ struct Lobe {
     light: Light,
     chance: f32,        // of the direction, or 0 if there was no other
     sharp: bool,        // whether it is the shine of a smooth thing
+    base: bool,         // whether it is the matte part, on this side
 }
 
 fn choose_lobe(look: Look, rough: f32, dice: vec4<f32>) -> Lobe {
@@ -286,6 +293,7 @@ fn choose_lobe(look: Look, rough: f32, dice: vec4<f32>) -> Lobe {
         return lobe;
     }
     let through = dice.x >= look.chances.x + look.chances.y;
+    lobe.base = !through;
     lobe.along = around(select(look.normal, -look.normal, through), dice.yz);
     let parts = parts_of(look, lobe.along);
     lobe.chance = select(look.chances.y, look.chances.z, through) * parts.matte_chance;

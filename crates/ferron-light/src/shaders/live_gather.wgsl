@@ -83,7 +83,7 @@ fn weigh(chance: f32, other: f32) -> f32 {
 }
 
 // What of a beam goes on to the eye. The two parts of the surface also find lamps by themselves.
-fn worth(look: Look, beam: Beam, alone: bool) -> Light {
+fn worth(look: Look, beam: Beam, guide: u32, alone: bool) -> Light {
     if beam.chance <= 0.0 {
         return Light(0.0);
     }
@@ -91,14 +91,17 @@ fn worth(look: Look, beam: Beam, alone: bool) -> Light {
     if alone {
         return parts.matte * beam.light;
     }
-    let base = select(look.chances.z, look.chances.y, dot(look.flat, beam.along) > 0.0);
-    return beam.light * (parts.matte * weigh(beam.chance, base * parts.matte_chance)
+    var base = look.chances.z * parts.matte_chance;
+    if dot(look.flat, beam.along) > 0.0 {
+        base = look.chances.y * guided_chance(guide, dot(look.normal, beam.along), beam.along);
+    }
+    return beam.light * (parts.matte * weigh(beam.chance, base)
         + parts.shine * weigh(beam.chance, look.chances.x * parts.shine_chance));
 }
 
 // Light that comes straight from lamps and the Sun. Of a few places on lamps, one gets a ray, more
 // often a bright one (Talbot and others 2005).
-fn straight_light(look: Look, at: vec3<f32>, own: u32, alone: bool, dice: ptr<function, vec4<u32>>) -> Light {
+fn straight_light(look: Look, at: vec3<f32>, own: u32, guide: u32, alone: bool, dice: ptr<function, vec4<u32>>) -> Light {
     var light = Light(0.0);
     if world.shiners > 0u {
         const TRIES = 6u;
@@ -108,7 +111,7 @@ fn straight_light(look: Look, at: vec3<f32>, own: u32, alone: bool, dice: ptr<fu
         var sum = 0.0;
         for (var i = 0u; i < TRIES; i++) {
             let beam = from_known_lamp(own, at, dice);
-            let value = worth(look, beam, alone);
+            let value = worth(look, beam, guide, alone);
             let much = max(max(value.x, value.y), max(value.z, value.w));
             sum += much;
             if much > 0.0 && roll(dice).x * sum < much {
@@ -123,7 +126,7 @@ fn straight_light(look: Look, at: vec3<f32>, own: u32, alone: bool, dice: ptr<fu
     }
     if world.sun_radius > 0.0 {
         let beam = from_sun(roll(dice).xy);
-        let value = worth(look, beam, alone);
+        let value = worth(look, beam, guide, alone);
         if any(value > vec4(0.0)) {
             light += value * lets_through(at, look.flat, beam);
         }
@@ -150,9 +153,27 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
         pixel.fine = touch(where_is(spot.thing, beside(spot.at, spot.flat, here.code, roll(&dice).xy),
             spot.flat, true, 0), 16u);
     }
-    pixel.light += pixel.left * straight_light(look, spot.at, own, false, &dice);
+    var guide = NONE;
+    if look.chances.y > 0.0 {
+        let here = where_is(spot.thing, spot.at, spot.flat, false, GUIDE_LARGER);
+        guide = guide_at(spot.thing, beside(spot.at, spot.flat, here.code, roll(&dice).xy), spot.flat);
+    }
+    pixel.light += pixel.left * straight_light(look, spot.at, own, guide, false, &dice);
 
-    let lobe = choose_lobe(look, spot.rough, roll(&dice));
+    var lobe = choose_lobe(look, spot.rough, roll(&dice));
+    if lobe.base && guide != NONE {
+        lobe.along = guided_way(guide, spot.normal, roll(&dice));
+        let cosine = dot(spot.normal, lobe.along);
+        let chance = guided_chance(guide, cosine, lobe.along);
+        lobe.chance = look.chances.y * chance;
+        lobe.light = Light(0.0);
+        if dot(lobe.along, spot.flat) > 0.0 && cosine > 0.0 {
+            lobe.light = parts_of(look, lobe.along).matte / lobe.chance;
+            pixel.lesson = guide * WAYS + way_of(lobe.along);
+            let first = pixel.left * lobe.light * sqrt(chance);
+            pixel.worth = select(Light(0.0), cosine / first, first > vec4(1e-6));
+        }
+    }
     var left = pixel.left * lobe.light;
     var along = lobe.along;
     var chance = lobe.chance;
@@ -172,11 +193,11 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
         // Photons have brought what lamps send through glass to matte surfaces.
         let counts = !bent || lobe.sharp || again;
         if met.distance < 0.0 {
-            pixel.light += left * sky_light(along);
+            pixel.ray += left * sky_light(along);
             if world.sun_radius > 0.0 && counts && dot(along, world.sun_towards) > cos(world.sun_radius) {
                 let share = sun_share();
                 let weight = select(weigh(chance, 1.0 / share), select(1.0, 0.0, again), bent || again);
-                pixel.light += left * world.sun / share * weight;
+                pixel.ray += left * world.sun / share * weight;
             }
             break;
         }
@@ -190,7 +211,7 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
             if !bent {
                 weight = select(weigh(chance, met_lamp_chance(own, met, along, gone)), 0.0, again);
             }
-            pixel.light += left * met.glow * weight;
+            pixel.ray += left * met.glow * weight;
         }
         let what = roll(&dice);
         if what.x < met.clear * (1.0 - met.metal) {
@@ -237,10 +258,15 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
             // So close, the light on a cell isn't the light on this place. Take one more step.
             again = true;
             let own_there = seek(here);
-            pixel.light += left / keep * straight_light(there, met.at, own_there, true, &dice);
-            along = around(met.normal, roll(&dice).xy);
-            left *= part * PI / keep * taken(look_of(met, along), met.rough)
-                * select(0.0, 1.0, dot(along, met.flat) > 0.0);
+            let guide_there = guide_at(met.thing, met.at, met.flat);
+            pixel.ray += left / keep * straight_light(there, met.at, own_there, guide_there, true, &dice);
+            along = guided_way(guide_there, met.normal, roll(&dice));
+            let cosine = dot(met.normal, along);
+            if cosine <= 0.0 || dot(along, met.flat) <= 0.0 {
+                break;
+            }
+            left *= part / keep * taken(look_of(met, along), met.rough) * cosine
+                / guided_chance(guide_there, cosine, along);
             start = off(met.at, met.flat);
             gone = 0.0;
             continue;

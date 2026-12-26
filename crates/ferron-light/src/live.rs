@@ -19,7 +19,10 @@ const MOST_SHINERS: u32 = 1024;
 const SLOTS: u32 = 8;
 const CELL: u32 = 64;
 const NOTE: u32 = 112;
-const PIXEL: u32 = 96;
+const PIXEL: u32 = 128;
+/// Guides for rays, and bytes in a `Guide` in `live_guide.wgsl`.
+const GUIDES: u32 = 1 << 14;
+const GUIDE: u32 = 16 + 3 * 1024;
 
 /// How much work to do for a picture.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -88,13 +91,15 @@ struct Settings {
     sky: u32,
     caustics: u32,
     cut: u32,
+    white: f32,
+    pad: [u32; 3],
 }
 
-const _: () = assert!(size_of::<Settings>() == 224);
+const _: () = assert!(size_of::<Settings>() == 240);
 
 /// The steps of a picture, in their order.
 const STEPS: [&str; 7] = [
-    "plan", "see", "gather", "photons", "settle", "shade", "sweep",
+    "plan", "see", "gather", "photons", "settle", "shade", "learn",
 ];
 
 /// Lights what an eye sees with photons, a new picture at a time.
@@ -139,8 +144,9 @@ pub struct Live {
 }
 
 struct Layouts {
-    /// For most steps, for the first one, for the number of groups, and for the last one.
+    /// For most steps, those with guides, the first one, the number of groups, and the last one.
     plain: wgpu::BindGroupLayout,
+    guided: wgpu::BindGroupLayout,
     see: wgpu::BindGroupLayout,
     count: wgpu::BindGroupLayout,
     shade: wgpu::BindGroupLayout,
@@ -156,6 +162,7 @@ struct Pipelines {
     photons: wgpu::ComputePipeline,
     settle: wgpu::ComputePipeline,
     shade: wgpu::ComputePipeline,
+    teach: wgpu::ComputePipeline,
     sweep: wgpu::ComputePipeline,
 }
 
@@ -168,6 +175,7 @@ struct Buffers {
     plan: wgpu::Buffer,
     scores: wgpu::Buffer,
     known: wgpu::Buffer,
+    guides: wgpu::Buffer,
     groups: wgpu::Buffer,
 }
 
@@ -181,6 +189,7 @@ struct Textures {
 
 struct Groups {
     plain: wgpu::BindGroup,
+    guided: wgpu::BindGroup,
     see: wgpu::BindGroup,
     count: wgpu::BindGroup,
     shade: wgpu::BindGroup,
@@ -197,8 +206,16 @@ impl Layouts {
             kinds.extend(more);
             layout(gpu, "light-live", &kinds)
         };
+        // These don't need to know how photons are planned.
+        let guided = |more: &[(u32, Kind)]| {
+            let mut kinds = shared[..5].to_vec();
+            kinds.push((14, Kind::Write));
+            kinds.extend(more);
+            layout(gpu, "light-guided", &kinds)
+        };
         Self {
             plain: with(&[]),
+            guided: guided(&[]),
             see: with(&[
                 (8, Kind::Picture(Rgba16Float)),
                 (9, Kind::Picture(Rgba16Float)),
@@ -206,7 +223,7 @@ impl Layouts {
                 (11, Kind::Picture(Rgba32Float)),
             ]),
             count: with(&[(12, Kind::Write)]),
-            shade: with(&[(13, Kind::Picture(Rgba32Float))]),
+            shade: guided(&[(13, Kind::Picture(Rgba32Float))]),
         }
     }
 }
@@ -219,26 +236,30 @@ impl Pipelines {
             stage.pipeline(gpu, layout, &module, entry)
         };
         let plan = include_str!("shaders/live_plan.wgsl");
-        let settle = include_str!("shaders/live_settle.wgsl");
+        let guide = include_str!("shaders/live_guide.wgsl");
+        let settle = guide.to_owned() + include_str!("shaders/live_settle.wgsl");
+        let settle = settle.as_str();
         std::thread::scope(|scope| {
-            let plain = &layouts.plain;
+            let (plain, guided) = (&layouts.plain, &layouts.guided);
             let see = scope.spawn(move || {
                 let own = include_str!("shaders/live_see.wgsl");
                 make(&layouts.see, "light-see", own, "see")
             });
             let gather = scope.spawn(move || {
-                let own = include_str!("shaders/live_gather.wgsl");
-                make(plain, "light-gather", own, "gather")
+                let own = guide.to_owned() + include_str!("shaders/live_gather.wgsl");
+                make(guided, "light-gather", &own, "gather")
             });
             let photons = scope.spawn(move || {
                 let own = include_str!("shaders/live_photons.wgsl");
                 make(plain, "light-photons", own, "photons")
             });
-            let settled = scope.spawn(move || make(plain, "light-settle", settle, "settle"));
+            let settled = scope.spawn(move || make(guided, "light-settle", settle, "settle"));
             let shade = scope.spawn(move || {
-                let own = include_str!("shaders/live_shade.wgsl");
-                make(&layouts.shade, "light-shade", own, "shade")
+                let own = guide.to_owned() + include_str!("shaders/live_shade.wgsl");
+                make(&layouts.shade, "light-shade", &own, "shade")
             });
+            let teach = guide.to_owned() + include_str!("shaders/live_teach.wgsl");
+            let teach = make(guided, "light-teach", &teach, "teach");
             let learn = make(plain, "light-learn", plan, "learn");
             let add_up = make(plain, "light-add-up", plan, "add_up");
             let decide = make(plain, "light-decide", plan, "decide");
@@ -257,6 +278,7 @@ impl Pipelines {
                 photons: done(photons),
                 settle: done(settled),
                 shade: done(shade),
+                teach,
                 sweep,
             }
         })
@@ -293,6 +315,7 @@ impl Buffers {
             plan: storage("light-plan", (bins + 1) * 4, none),
             scores: storage("light-scores", bins * 4, none),
             known: storage("light-known", (bins + 1 + bins.div_ceil(256)) * 4, none),
+            guides: storage("light-guides", u64::from(GUIDES) * u64::from(GUIDE), none),
             groups: storage("light-groups", 12, wgpu::BufferUsages::INDIRECT),
         }
     }
@@ -359,8 +382,9 @@ impl Groups {
             (11, view(&textures.motion)),
         ];
         let light = [(13, view(&textures.light))];
-        let make = |layout, more: Vec<wgpu::BindGroupEntry<'_>>| {
+        let make = |layout, count, more: Vec<wgpu::BindGroupEntry<'_>>| {
             let mut entries = buffers.shared();
+            entries.truncate(count);
             entries.extend(more);
             gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("light-live"),
@@ -377,17 +401,23 @@ impl Groups {
                 })
                 .collect()
         }
+        let guides = wgpu::BindGroupEntry {
+            binding: 14,
+            resource: buffers.guides.as_entire_binding(),
+        };
         Self {
-            plain: make(&layouts.plain, vec![]),
-            see: make(&layouts.see, entries(&pictures)),
+            plain: make(&layouts.plain, 8, vec![]),
+            guided: make(&layouts.guided, 5, vec![guides.clone()]),
+            see: make(&layouts.see, 8, entries(&pictures)),
             count: make(
                 &layouts.count,
+                8,
                 vec![wgpu::BindGroupEntry {
                     binding: 12,
                     resource: buffers.groups.as_entire_binding(),
                 }],
             ),
-            shade: make(&layouts.shade, entries(&light)),
+            shade: make(&layouts.shade, 5, [entries(&light), vec![guides]].concat()),
         }
     }
 }
@@ -521,7 +551,7 @@ impl Live {
             pass.set_pipeline(&made.see);
             pass.dispatch_workgroups(across, down, 1);
         });
-        pass(encoder, &self.groups.plain, &mut |pass| {
+        pass(encoder, &self.groups.guided, &mut |pass| {
             pass.set_pipeline(&made.gather);
             pass.dispatch_workgroups(across, down, 1);
             pass.set_bind_group(0, &self.groups.count, &[]);
@@ -532,7 +562,7 @@ impl Live {
             pass.set_pipeline(&made.photons);
             pass.dispatch_workgroups(self.effort.photons.div_ceil(64), 1, 1);
         });
-        pass(encoder, &self.groups.plain, &mut |pass| {
+        pass(encoder, &self.groups.guided, &mut |pass| {
             pass.set_pipeline(&made.settle);
             pass.dispatch_workgroups_indirect(&self.buffers.groups, 0);
         });
@@ -543,6 +573,9 @@ impl Live {
         pass(encoder, &self.groups.plain, &mut |pass| {
             pass.set_pipeline(&made.sweep);
             pass.dispatch_workgroups((self.effort.cells / 16).div_ceil(64), 1, 1);
+            pass.set_bind_group(0, &self.groups.guided, &[]);
+            pass.set_pipeline(&made.teach);
+            pass.dispatch_workgroups(GUIDES, 1, 1);
         });
         if let Some(timers) = &self.timers {
             timers.resolve(encoder, 2 * STEPS.len() as u32);
@@ -616,6 +649,8 @@ impl Live {
             sky: u32::from(stage.sky_light() > 0.0),
             caustics: u32::from(stage.bends()),
             cut: u32::from(stage.relit()),
+            white: 1.0 / exposure.max(1e-12),
+            pad: [0; 3],
         }
     }
 

@@ -11,7 +11,12 @@ fn shade(@builtin(global_invocation_id) id: vec3<u32>) {
     var light = pixel.light;
     if pixel.thing != NONE {
         let cell = select(pixel.plain, pixel.cell, is_sound(pixel.cell));
-        light += pixel.share * light_on(cell);
+        let found = pixel.ray + pixel.share * light_on(cell);
+        light += found;
+        if pixel.lesson != NONE {
+            var dice = vec4(id.xy, live.frame, (live.seed << 16u) + 3000u);
+            teach_guide(pixel.lesson / WAYS, pixel.lesson % WAYS, bright(found * pixel.worth), roll(&dice).x);
+        }
         if pixel.fine != NONE {
             let spot = look_at(Met(0.0, pixel.thing, pixel.part, pixel.across), pixel.along, pixel.cone);
             let look = look_of(spot, -pixel.along);
