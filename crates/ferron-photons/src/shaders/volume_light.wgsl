@@ -190,6 +190,7 @@ fn light_paths(@builtin(global_invocation_id) id: vec3<u32>) {
     random_key = vec2(settings.seed, path ^ 0x80000000u);
     random_group = 0x80000000u ^ (path / 64u);
     random_count = 0u;
+    cloud_side(true);
     move_grid();
     // The golden ratio spreads the paths evenly.
     split = fract(settings.split + f32(path * 2654435769u) / 4294967296.0);

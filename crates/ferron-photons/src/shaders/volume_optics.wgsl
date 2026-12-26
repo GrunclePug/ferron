@@ -243,6 +243,16 @@ fn take(walk: ptr<function, Walk>, left: Light, chance: f32) {
     (*walk).light *= left / chance;
 }
 
+// Chance to follow what a surface reflects, if that is this part of the light. A film or a pane reflects
+// little, but often that is what one looks at, so the first pieces of a path from the eye go there more
+// often than the light does.
+fn chance_to_reflect(part: f32, least: f32, eye: bool, bounces: u32) -> f32 {
+    if !eye || bounces > 2u || part <= 0.0 || part >= 1.0 {
+        return part;
+    }
+    return clamp(part, least, 0.75);
+}
+
 // Choose which wavelength goes on alone, if they part. Returns 4 if none has light.
 fn choose_one(through: Light) -> u32 {
     var left = split * dot(through, Light(1.0));
@@ -272,7 +282,7 @@ fn cross_optic(walk: ptr<function, Walk>, hit: Hit, eye: bool) -> bool {
     if matter == SHEER {
         let normal = select(hit.normal, -hit.normal, dot(hit.normal, along) > 0.0);
         let sum = arrive(*walk, sum_cosine, true);
-        if !cross_sheer(walk, hit.thing, normal, sum_cosine, medium_in((*walk).solids).index.x) {
+        if !cross_sheer(walk, hit.thing, normal, sum_cosine, medium_in((*walk).solids).index.x, eye) {
             return false;
         }
         pass_smooth(walk, hit.thing, normal, sum);
@@ -314,9 +324,10 @@ fn cross_optic(walk: ptr<function, Walk>, hit: Hit, eye: bool) -> bool {
         return false;
     }
     let part = clamp(dot((*walk).light, reflected) / whole, 0.0, 1.0);
-    if random().x < part {
+    let chance = chance_to_reflect(part, select(0.1, 0.15, FILMS && optic_of(hit.thing) != 0u), eye, (*walk).bounces);
+    if random().x < chance {
         polar = changed(both.reflected, arriving, reflected);
-        take(walk, reflected, part);
+        take(walk, reflected, chance);
     } else {
         let passed = left_by(both.through, arriving);
         let through = (*walk).light * passed;
@@ -328,9 +339,10 @@ fn cross_optic(walk: ptr<function, Walk>, hit: Hit, eye: bool) -> bool {
                 return false;
             }
             bend = ratio[one];
-            (*walk).light = select(Light(0.0), Light(whole), vec4(0u, 1u, 2u, 3u) == vec4(one));
+            let all = dot(through, Light(1.0)) / (1.0 - chance);
+            (*walk).light = select(Light(0.0), Light(all), vec4(0u, 1u, 2u, 3u) == vec4(one));
         } else {
-            (*walk).light = through / (1.0 - part);
+            (*walk).light = through / (1.0 - chance);
         }
         let deeper = sqrt(max(1.0 - bend * bend * (1.0 - cosine * cosine), 0.0));
         (*walk).along = normalize(bend * along + (bend * cosine - deeper) * normal);
@@ -371,7 +383,7 @@ fn pass_smooth(walk: ptr<function, Walk>, thing: u32, normal: vec3<f32>, sum: Su
 }
 
 // Something flat that light goes straight through. Returns false if the path ends.
-fn cross_sheer(walk: ptr<function, Walk>, thing: u32, normal: vec3<f32>, cosine: f32, outside: f32) -> bool {
+fn cross_sheer(walk: ptr<function, Walk>, thing: u32, normal: vec3<f32>, cosine: f32, outside: f32, eye: bool) -> bool {
     let row = optic_of(thing);
     let kind = u32(tables[row].x);
     let along = (*walk).along;
@@ -387,14 +399,15 @@ fn cross_sheer(walk: ptr<function, Walk>, thing: u32, normal: vec3<f32>, cosine:
         let both = film_at(thing, (*walk).place, cosine, around, Wave(around, Light(0.0)), false);
         let reflected = left_by(both.reflected, arriving);
         let part = clamp(dot(light, reflected) / whole, 0.0, 1.0);
-        if random().x < part {
+        let chance = chance_to_reflect(part, 0.25, eye, (*walk).bounces);
+        if random().x < chance {
             polar = changed(both.reflected, arriving, reflected);
             (*walk).along = reflect(along, normal);
-            take(walk, reflected, part);
+            take(walk, reflected, chance);
         } else {
             let passed = left_by(both.through, arriving);
             polar = changed(both.through, arriving, passed);
-            take(walk, passed, 1.0 - part);
+            take(walk, passed, 1.0 - chance);
             if scene.things[thing].shape == BALL {
                 // Into a bubble, or out of it.
                 (*walk).solids ^= 1u << thing;

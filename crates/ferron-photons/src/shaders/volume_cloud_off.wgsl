@@ -1,5 +1,8 @@
 // What `volume_cloud.wgsl` has, for scenes without clouds of small drops. Nothing calls these.
 
+fn cloud_side(from_lamp: bool) {
+}
+
 fn cloud_lobe(lean: f32, along: vec3<f32>, out: vec3<f32>) -> Lobe {
     return DARK;
 }

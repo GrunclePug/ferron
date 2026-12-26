@@ -124,7 +124,8 @@ impl Film {
 ///
 /// On a ball, the rows go from its top (`y`) to its bottom, and the numbers of a row go around it from
 /// `-x` over `-z`. On anything flat, they cover the thing from its lowest `x` and `y`, a row for each `y`.
-/// On water and all other things, they do the same with `x` and `z`, seen from above.
+/// On water they do the same with `x` and `z`, seen from above, and on all other things too, but there
+/// they cover the ball around the thing.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct FilmMap {
     /// Numbers in a row, and rows.

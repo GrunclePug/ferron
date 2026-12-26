@@ -10,7 +10,9 @@ use super::live::LiveFilm;
 use super::optics::grating::{Grating, Table as OrderTable};
 use super::optics::ice::{Ice, IceTable, TABLE_ROWS as ICE_ROWS};
 use super::optics::mie::{self, Table as MistTable};
-use super::optics::{self, FilmMap, Filter, Maps, Mist, Needs, Optic, SkyPolar, StressMap};
+use super::optics::{
+    self, FilmMap, Filter, Maps, Mirror, MirrorFill, Mist, Needs, Optic, SkyPolar, StressMap,
+};
 use super::scene::{Eye, Gas, Haze, Lamp, MOST_THINGS, Matter, Scene, SceneError, Sky, Toward};
 use super::shape::{Piece, Shape};
 use super::spectrum::{Spectrum, develop};
@@ -345,6 +347,9 @@ pub struct Tracer {
     mists: Vec<(Mist, MistTable)>,
     /// Of the ice in the scene.
     ices: Vec<IceTable>,
+    /// Of rough surfaces with a film of changing thickness, and what fills them.
+    mirrors: Vec<Mirror>,
+    mirror_fill: Option<MirrorFill>,
     tables_changed: bool,
     /// Whether places for marks beyond those of `paths` may hold old ones.
     old_marks: bool,
@@ -702,6 +707,8 @@ impl Tracer {
             orders_changed: false,
             mists: Vec::new(),
             ices: Vec::new(),
+            mirrors: Vec::new(),
+            mirror_fill: None,
             tables_changed: true,
             old_marks: false,
             buffers,
@@ -764,6 +771,7 @@ impl Tracer {
         self.scene = prepared;
         self.find_orders();
         self.find_mists();
+        self.find_mirrors();
         self.buffers.levels.clear();
         self.tables_changed = true;
         self.restart();
@@ -886,6 +894,7 @@ impl Tracer {
             own.clone_from(film);
         }
         self.films_changed = true;
+        self.find_mirrors();
         self.restart();
     }
 
@@ -1135,7 +1144,8 @@ impl Tracer {
             + self.stress_rows()
             + self.order_rows()
             + self.mists.len() * mie::ROWS
-            + self.scene.ices.len() * ICE_ROWS;
+            + self.scene.ices.len() * ICE_ROWS
+            + self.mirrors.iter().map(Mirror::rows).sum::<usize>();
         if (needs.films || needs.stress || needs.gratings || needs.clouds || needs.ice)
             && MAPS + map_rows > self.buffers.table_rows
         {
@@ -1187,6 +1197,18 @@ impl Tracer {
         }
     }
 
+    /// The same for rough surfaces with films.
+    fn find_mirrors(&mut self) {
+        let optics = (self.scene.things.iter().enumerate()).filter_map(|(at, thing)| {
+            let Matter::Optic(optic) = &thing.source.matter else {
+                return None;
+            };
+            let (film, map) = optic.varied(&self.films)?;
+            Some(Mirror::new(at, &film, map))
+        });
+        self.mirrors = optics.collect();
+    }
+
     /// Rows of all maps of films. Those of the stresses follow them.
     fn film_rows(&self) -> usize {
         self.films.iter().map(FilmMap::rows).sum()
@@ -1234,7 +1256,8 @@ impl Tracer {
             &[self.scene.rows(waves, OPTICS)],
         );
         self.write_tables(gpu, encoder);
-        self.write_optics(gpu, encoder, waves, OPTICS);
+        self.write_optics(gpu, encoder, waves.lengths, OPTICS);
+        self.fill_mirrors(gpu, encoder);
         if self.scene.has_drops {
             gpu.record_write(encoder, &self.buffers.tables, &drops::tables(waves.lengths));
         }
@@ -1246,6 +1269,16 @@ impl Tracer {
         self.fill_ice(gpu, encoder, waves);
         self.sum_gas(gpu, encoder, waves);
         self.buffers.levels.encode(gpu, encoder);
+    }
+
+    /// Work out what rough surfaces with films reflect at the wavelengths of this pass.
+    fn fill_mirrors(&mut self, gpu: &GpuContext, encoder: &mut wgpu::CommandEncoder) {
+        if self.mirrors.is_empty() {
+            return;
+        }
+        let fill = (self.mirror_fill).get_or_insert_with(|| MirrorFill::new(gpu, OPTICS));
+        let buffers = [&self.buffers.scene, &self.buffers.tables];
+        fill.encode(gpu, encoder, &self.mirrors, buffers);
     }
 
     /// Follow light through more crystals of ice.
@@ -1332,7 +1365,7 @@ impl Tracer {
         &self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
-        waves: &Waves,
+        lengths: [f64; 4],
         first: usize,
     ) {
         if !self.needs().polar {
@@ -1351,7 +1384,8 @@ impl Tracer {
         let gratings = (self.orders.iter())
             .map(|(grating, table)| (*grating, place(table.rows.len(), [0; 2])[0]))
             .collect();
-        let maps = Maps {
+        let mut maps = Maps {
+            mirror: None,
             films,
             stresses,
             gratings,
@@ -1361,9 +1395,17 @@ impl Tracer {
         let clouds = self.cloud_rows();
         let skies = [clouds, clouds + self.mists.len() * mie::ROWS].map(|row| row as u32);
         let mut rows = optics::head(self.filter, edges, self.scene.sky_polar, skies).to_vec();
-        for thing in &self.scene.things {
+        let mut mirrors = clouds + self.mists.len() * mie::ROWS + self.scene.ices.len() * ICE_ROWS;
+        for (at, thing) in self.scene.things.iter().enumerate() {
             if let Matter::Optic(optic) = &thing.source.matter {
-                rows.extend(optic.rows(&thing.source.shape, waves.lengths, &maps));
+                // Only for the paths. The guides have another wavelength.
+                let own = self.mirrors.iter().find(|own| own.thing == at);
+                maps.mirror = own.filter(|_| first == OPTICS).map(|own| {
+                    let first = mirrors as u32;
+                    mirrors += own.rows();
+                    (*own, first)
+                });
+                rows.extend(optic.rows(&thing.source.shape, lengths, &maps));
             }
         }
         gpu.record_write_at(encoder, &self.buffers.tables, first, &rows);
@@ -1377,10 +1419,14 @@ impl Tracer {
         encoder: &mut wgpu::CommandEncoder,
         nanometres: f64,
     ) -> (SettingsRow, SceneRows, [&wgpu::Buffer; 3]) {
+        // There may have been no pass yet.
+        self.fit(gpu);
         self.write_tables(gpu, encoder);
         self.buffers.levels.encode(gpu, encoder);
         let waves = Waves::only(nanometres);
-        self.write_optics(gpu, encoder, &waves, OPTICS + OPTIC_ROWS);
+        // The colours of films need more than one.
+        let own = super::guides::FILM_LENGTHS;
+        self.write_optics(gpu, encoder, own, OPTICS + OPTIC_ROWS);
         (
             self.settings_row(&waves),
             self.scene.rows(&waves, OPTICS + OPTIC_ROWS),

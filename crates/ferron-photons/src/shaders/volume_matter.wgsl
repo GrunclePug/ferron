@@ -647,8 +647,9 @@ fn go_on(walk: ptr<function, Walk>, v: Vertex, sum: Sum) -> bool {
     if OPTICS {
         part *= polar_turn(v, out, turn.light);
     }
-    // Paths that carry little end by chance, and the others carry more instead.
-    if (*walk).bounces > 2u {
+    // Paths that carry little end by chance, and the others carry more instead. Not in clouds of drops: what
+    // goes towards the Sun there carries little because the next drop makes up for it.
+    if (*walk).bounces > 2u && !(CLOUDS && v.thing == NOTHING && v.lean >= CLOUDS_LEAN) {
         let stay = min(largest(part * (*walk).light) / largest((*walk).light), 1.0);
         if random().x >= stay {
             return false;

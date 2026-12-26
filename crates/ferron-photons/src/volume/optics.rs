@@ -12,6 +12,7 @@ pub mod film;
 pub mod grating;
 pub mod ice;
 pub mod mie;
+pub(super) mod mirror;
 pub mod polar;
 pub mod soap;
 pub mod stress;
@@ -23,6 +24,7 @@ pub use film::{Film, FilmMap, Index, Layer};
 pub use grating::{Grating, Grooves};
 pub use ice::{Crystals, Ice};
 pub use mie::Mist;
+pub(super) use mirror::{Mirror, MirrorFill};
 pub use soap::{Bubble, Soap};
 pub use stress::{Load, StressMap, Stressed};
 
@@ -335,6 +337,11 @@ impl Optic {
         self.roughness() < super::tracer::GUIDED
     }
 
+    /// Whether the shader follows light that it reflects in more than one direction.
+    fn is_rough(&self) -> bool {
+        self.roughness() >= super::tracer::SMOOTH
+    }
+
     /// Of metal and dark things, from 0 to 1.
     pub(super) fn roughness(&self) -> f32 {
         match self {
@@ -388,6 +395,22 @@ impl Optic {
         }
     }
 
+    /// Whether it is rough, below a film whose thickness changes from place to place.
+    fn is_varied(&self) -> bool {
+        matches!(self, Self::Coated(Base::Metal { .. } | Base::Dark { .. }, film) if film.map.is_some())
+            && self.is_rough()
+    }
+
+    /// What it needs a [`Mirror`] for.
+    pub(super) fn varied<'a>(&self, films: &'a [FilmMap]) -> Option<(Film, &'a FilmMap)> {
+        match self {
+            Self::Coated(_, film) if self.is_varied() => {
+                Some((*film, films.get(film.map? as usize)?))
+            }
+            _ => None,
+        }
+    }
+
     /// The numbers for the shader, at four wavelengths in nanometres. Their count is always the same
     /// for the same optic on the same shape.
     pub(super) fn rows(&self, shape: &Shape, lengths: [f64; 4], maps: &Maps) -> Vec<Row> {
@@ -395,10 +418,14 @@ impl Optic {
             Self::Skin(film) => film_rows(&film, 3.0, lengths, &maps.films),
             Self::Coated(_, film) => {
                 let mut rows = film_rows(&film, 4.0, lengths, &maps.films);
-                if let Some(index) = self
-                    .metal()
-                    .filter(|_| self.roughness() >= super::tracer::SMOOTH && film.map.is_none())
-                {
+                if self.is_varied() {
+                    // `film_mirror` works without a table too, but slowly.
+                    let (mirror, first) = maps
+                        .mirror
+                        .map_or(([0.0; 4], 0), |(mirror, first)| (mirror.row(), first));
+                    rows[3][3] = first as f32;
+                    rows.push(mirror);
+                } else if let Some(index) = self.metal().filter(|_| self.is_rough()) {
                     rows[0][3] = rows.len() as f32;
                     rows.extend(mirror_rows(&film, index, lengths));
                 }
@@ -447,6 +474,8 @@ pub(super) struct Maps {
     pub(super) halves: Vec<[f32; 2]>,
     /// First row of the table of each grating.
     pub(super) gratings: Vec<(Grating, u32)>,
+    /// The table of the thing whose rows are asked for, and its first row.
+    pub(super) mirror: Option<(Mirror, u32)>,
 }
 
 /// What `film_change` in `shaders/volume_films.wgsl` reads.

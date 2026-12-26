@@ -200,17 +200,21 @@ fn a_rhomb_of_glass_makes_circular_light() {
     let eye = Eye::looking(middle + Vec3::Z * 3.0, middle, 0.1);
     let view = View {
         settings,
+        passes: 512,
         ..View::narrow(eye)
     };
     let kinds = [FilterKind::RightHand, FilterKind::LeftHand];
     let one = seen(&gpu, &things(false), &view);
     let round = kinds.map(|kind| seen(&gpu, &things(true), &view.round(kind)) / one);
     let before = kinds.map(|kind| seen(&gpu, &things(false), &view.round(kind)) / one);
-    println!("circular parts before {before:.5?}, after {round:.5?}");
+    // Both ends reflect a part.
+    let index = Glass::Crown.index(550.0);
+    let right = square(1.0 - square((index - 1.0) / (index + 1.0)));
+    println!("circular parts before {before:.5?}, after {round:.5?}, should be {right:.5}");
     let most = round[0].max(round[1]);
     let least = round[0].min(round[1]);
     // The line is 12 nm wide, for which the angle isn't quite right.
-    assert!(least / most < 1e-4 && most > 0.9);
+    assert!(least / most < 1e-4 && (most - right).abs() < 0.005);
     assert!((before[0] - 0.5).abs() < 1e-3 && (before[1] - 0.5).abs() < 1e-3);
 }
 

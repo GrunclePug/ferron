@@ -63,7 +63,9 @@ fn join(v: Vertex, light: Light, sum: Sum, meeting: f32, pieces: u32) -> Light {
     } else {
         there.colour = colour_at(there.thing, there.place);
     }
+    cloud_side(true);
     let from_lamp = lobe(there, -along);
+    cloud_side(false);
     if largest(from_lamp.light) <= 0.0 {
         return Light(0.0);
     }

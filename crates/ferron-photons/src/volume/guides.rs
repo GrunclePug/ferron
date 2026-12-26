@@ -2,7 +2,8 @@
 
 use bytemuck::{Pod, Zeroable};
 use ferron_gpu::{GpuContext, GpuError, RANDOM};
-use glam::{Quat, Vec3};
+use ferron_view::spectrum::{LAMBDA_MAX_NM, LAMBDA_MIN_NM, cie_1931_xyz};
+use glam::{DVec3, Quat, Vec3};
 
 use super::optics::Needs;
 use super::scene::{Eye, MOST_THINGS, Matter, Thing};
@@ -284,12 +285,22 @@ fn pipeline(
     let source = [
         grids.first_line(),
         first_lines,
+        &if needs.polar {
+            film_shares()
+        } else {
+            String::new()
+        },
         include_str!("../shaders/volume_scene.wgsl"),
         RANDOM,
         include_str!("../shaders/volume_matter.wgsl"),
         grids.stain(),
         &needs.shader(),
         include_str!("../shaders/volume_guides.wgsl"),
+        if needs.polar {
+            include_str!("../shaders/volume_guides_optics.wgsl")
+        } else {
+            include_str!("../shaders/volume_guides_optics_off.wgsl")
+        },
     ];
     gpu.compute_pipeline(&source.concat(), "guides")
 }
@@ -341,6 +352,47 @@ fn guide_thing(thing: &Thing, place: Vec3, turn: Quat) -> GuideThing {
         | Matter::Optic(_) => {}
     }
     row
+}
+
+/// Wavelengths of the four numbers in the rows of the optics for the guides, and the steps around each,
+/// `FILM_STEPS` in `shaders/volume_guides_optics.wgsl`.
+pub(super) const FILM_LENGTHS: [f64; 4] = [450.0, 505.0, 565.0, 635.0];
+const FILM_STEPS: [f64; 3] = [0.96, 1.0, 1.04];
+
+/// `FILM_RGB` in the shader: how much light around each of these wavelengths counts in linear Rec. 709, if
+/// white light has one of each colour.
+fn film_shares() -> String {
+    let lengths: Vec<f64> = (FILM_LENGTHS.iter())
+        .flat_map(|length| FILM_STEPS.map(|step| length * step))
+        .collect();
+    let mut shares = vec![DVec3::ZERO; lengths.len()];
+    let all = Spectrum([1.0; SAMPLES]).xyz();
+    let to_rgb = develop(all);
+    const STEPS: u32 = 4000;
+    for step in 0..STEPS {
+        let part = (f64::from(step) + 0.5) / f64::from(STEPS);
+        let length = LAMBDA_MIN_NM + (LAMBDA_MAX_NM - LAMBDA_MIN_NM) * part;
+        let nearest = (0..lengths.len())
+            .min_by(|a, b| {
+                (lengths[*a] - length)
+                    .abs()
+                    .total_cmp(&(lengths[*b] - length).abs())
+            })
+            .unwrap_or(0);
+        shares[nearest] += DVec3::from_array(cie_1931_xyz(length));
+    }
+    let sum: DVec3 = shares.iter().sum();
+    let shares: Vec<String> = (shares.iter())
+        .map(|xyz| {
+            let [r, g, b] = (to_rgb * (*xyz / sum * all)).to_array();
+            format!("vec3({:?}, {:?}, {:?})", r as f32, g as f32, b as f32)
+        })
+        .collect();
+    let count = lengths.len();
+    format!(
+        "const FILM_RGB = array<vec3<f32>, {count}>({});\n",
+        shares.join(", ")
+    )
 }
 
 /// The part of white light that a metal reflects straight back.

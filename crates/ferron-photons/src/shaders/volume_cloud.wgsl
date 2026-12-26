@@ -36,15 +36,42 @@ fn cloud_place(lean: f32, along: vec3<f32>, out: vec3<f32>) -> CloudTurn {
     );
 }
 
+// Drops send much of the light almost straight on. So a path from the eye that turns at random towards the
+// Sun finds a place where the next drop makes it a thousand times brighter, and one in thousands does. To
+// find such ways as often as they matter, this part of the turns goes around the direction of the Sun, with
+// the curve that the next drop has around the direction of the path. A larger part makes thick clouds
+// noisier, as every turn that follows the drops then counts for more.
+const SUNWARD: f32 = 0.15;
+
+// Whether the path comes from a lamp, whose turns only follow the drops.
+var<private> lamp_side: bool;
+
+fn cloud_side(from_lamp: bool) {
+    lamp_side = from_lamp;
+}
+
 // What `phase` does, for the direction `out` of light that came along `along`.
 fn cloud_lobe(lean: f32, along: vec3<f32>, out: vec3<f32>) -> Lobe {
     let place = cloud_place(lean, along, out);
     let density = tables[place.step].y;
-    return Lobe(mix(tables[place.row], tables[place.row + 4u], place.part), density, density);
+    let light = mix(tables[place.row], tables[place.row + 4u], place.part);
+    let sun = tables[OPTIC_ROWS + 2u];
+    if sun.w == 0.0 {
+        return Lobe(light, density, density);
+    }
+    // A path from the eye would go on along `out`, or back to where the light came from.
+    let from_eye = select(out, -along, lamp_side);
+    let guided = mix(density, tables[cloud_place(lean, sun.xyz, from_eye).step].y, SUNWARD);
+    return Lobe(light, select(guided, density, lamp_side), select(density, guided, lamp_side));
 }
 
 // A new direction by the density of `cloud_lobe`.
-fn cloud_choose(lean: f32, along: vec3<f32>, chance: vec2<f32>) -> vec3<f32> {
+fn cloud_choose(lean: f32, before: vec3<f32>, chance: vec2<f32>) -> vec3<f32> {
+    var along = before;
+    let sun = tables[OPTIC_ROWS + 2u];
+    if sun.w != 0.0 && !lamp_side && random().x < SUNWARD {
+        along = sun.xyz;
+    }
     // Which half, and then the step whose sum holds the chance.
     var start = cloud_rows(lean) + 4u * CLOUD_ANGLES;
     let ahead = tables[start].z;

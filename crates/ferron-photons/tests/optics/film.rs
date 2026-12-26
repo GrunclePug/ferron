@@ -115,7 +115,7 @@ fn a_coated_pane_is_clearer() {
         ..Default::default()
     };
     let view = View {
-        passes: 128,
+        passes: 1024,
         ..View::narrow(Eye::looking(Vec3::Z * 3.0, Vec3::ZERO, 0.1))
     };
     let nothing = Scene {
@@ -252,4 +252,65 @@ fn every_way_to_join_paths_finds_the_light_of_films() {
     };
     let eye = Eye::looking(vec3(0.0, 1.0, 3.6), vec3(0.0, 0.6, 0.0), 0.7);
     compare_ways(&gpu, &scene, &View::wide(eye, 64, 48));
+}
+
+/// A rough surface reads what its film reflects from a table over thickness and angle. That is the light
+/// of the same surface with an even film as thick as the map says at that place.
+#[test]
+fn a_rough_surface_knows_the_thickness_at_each_place() {
+    let gpu = gpu();
+    let map = FilmMap {
+        size: [2, 1],
+        factors: vec![1.0, 1.4],
+    };
+    let sky = Sky::Day {
+        low: [0.2; 3],
+        high: [1.0; 3],
+    };
+    let wing = |film| {
+        let base = Base::Dark {
+            index: [1.6, 0.3],
+            roughness: 0.25,
+        };
+        let optic = Matter::Optic(Optic::Coated(base, film));
+        Scene {
+            things: vec![Thing::new(
+                Shape::block(vec3(1.0, 0.1, 1.0)),
+                optic,
+                Vec3::ZERO,
+            )],
+            sky,
+            ..SKY
+        }
+    };
+    let mut worst = 0.0_f64;
+    for x in [-0.65_f32, -0.3, 0.013, 0.34, 0.69] {
+        // The map covers the ball around the block.
+        let factor = 1.0 + 0.4 * (x / 2.01_f32.sqrt() + 0.5);
+        let place = vec3(x, 0.1, 0.0);
+        let view = View::narrow(Eye::looking(place + vec3(0.0, 1.0, 0.7), place, 0.1));
+        let varied = Film {
+            map: Some(0),
+            ..GREEN
+        };
+        let mut even = GREEN;
+        for layer in &mut even.layers {
+            layer.thickness *= factor;
+        }
+        let maps = std::slice::from_ref(&map);
+        let films = [
+            trace_films(&gpu, &wing(varied), &view, maps),
+            trace(&gpu, &wing(even), &view),
+        ];
+        let [found, right] = films.map(|film| {
+            [0, 1, 2]
+                .map(|i| film.iter().map(|xyz| f64::from(xyz[i])).sum::<f64>() / film.len() as f64)
+        });
+        let off = (0..3).map(|i| (found[i] - right[i]).abs() / right[1]);
+        let off = off.fold(0.0, f64::max);
+        println!("{factor:.3} times as thick: {found:.4?}, should be {right:.4?}");
+        worst = worst.max(off);
+    }
+    println!("off by at most {worst:.5} of the brightness");
+    assert!(worst < 0.01, "{worst}");
 }

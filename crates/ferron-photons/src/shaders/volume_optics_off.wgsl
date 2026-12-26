@@ -38,6 +38,9 @@ fn polar_sky(along: vec3<f32>) -> Light {
     return Light(1.0);
 }
 
+fn cloud_side(from_lamp: bool) {
+}
+
 fn cloud_lobe(lean: f32, along: vec3<f32>, out: vec3<f32>) -> Lobe {
     return DARK;
 }

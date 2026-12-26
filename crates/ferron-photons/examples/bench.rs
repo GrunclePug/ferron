@@ -47,8 +47,7 @@ fn gather_from(
     polarised: bool,
 ) -> Result<(Film, f64), Failed> {
     let mut tracer = Tracer::new(gpu, WIDTH, HEIGHT, PIXELS as u32)?;
-    tracer.set_scene(&preset.scene)?;
-    tracer.set_eye(preset.eye());
+    preset.show(&mut tracer)?;
     tracer.set_settings(TraceSettings {
         method,
         bounces: preset.bounces,
@@ -75,8 +74,7 @@ fn fast(mut times: Vec<f64>) -> f64 {
 fn guides(gpu: &GpuContext, id: PresetId) -> Result<f64, Failed> {
     let preset = id.build();
     let mut tracer = Tracer::new(gpu, 1920, 1080, 64)?;
-    tracer.set_scene(&preset.scene)?;
-    tracer.set_eye(preset.eye());
+    preset.show(&mut tracer)?;
     let mut guides = Guides::new(gpu, 1920, 1080)?;
     let mut pace = Pace::new(gpu, 6.0, 1, 1, 1);
     let mut times = Vec::new();

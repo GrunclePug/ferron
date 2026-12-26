@@ -150,6 +150,9 @@ const MIRROR_STEPS: u32 = 64u;
 // theirs is in a table: `whole`, `cross`, `re` and `im` for each step of the cosine.
 fn film_mirror(thing: u32, place: vec3<f32>, cosine: f32, front: Light, behind: Wave) -> Change {
     let row = optic_of(thing);
+    if tables[row + 3u].w != 0.0 {
+        return varied_mirror(row, clamp(cosine, 0.0, 1.0), film_scale(thing, row, place));
+    }
     if tables[row].w == 0.0 {
         return film_at(thing, place, cosine, front, behind, false).reflected;
     }
@@ -165,6 +168,28 @@ fn film_mirror(thing: u32, place: vec3<f32>, cosine: f32, front: Light, behind: 
         mix(tables[at + 2u], tables[at + 6u], part),
         mix(tables[at + 3u], tables[at + 7u], part),
     );
+}
+
+// The same for a film with another thickness at each place, from the table that `fill_mirrors` made, which
+// has steps for the thickness too. The row after the layers says which.
+fn varied_mirror(row: u32, cosine: f32, scale: f32) -> Change {
+    let range = tables[row + 4u + 2u * u32(tables[row].y)];
+    let step = cosine * f32(MIRROR_STEPS - 1u);
+    let low = min(u32(step), MIRROR_STEPS - 2u);
+    let up = clamp((scale - range.x) * range.y, 0.0, range.z - 1.0);
+    let under = min(u32(up), u32(range.z) - 2u);
+    let part = vec2(step - f32(low), up - f32(under));
+    let at = u32(tables[row + 3u].w) + 4u * (under * MIRROR_STEPS + low);
+    let above = at + 4u * MIRROR_STEPS;
+    var sum: array<Light, 4>;
+    for (var i = 0u; i < 4u; i++) {
+        sum[i] = mix(
+            mix(tables[at + i], tables[at + 4u + i], part.x),
+            mix(tables[above + i], tables[above + 4u + i], part.x),
+            part.y,
+        );
+    }
+    return Change(sum[0], sum[1], sum[0], sum[2], sum[3]);
 }
 
 // What a film does to light that arrives at a place on a thing.
