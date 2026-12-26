@@ -285,6 +285,42 @@ fn cases() -> Vec<Case> {
             script: Some("1 key KeyH\n".to_owned()),
         });
     }
+    // Strong and fast light. Lasers start from noise and need many steps, so these are the first
+    // moments in which they shine.
+    for (scene, cells, ahead) in [
+        ("laser-2d", 320, 1.2),
+        ("pulses-2d", 320, 1.5),
+        ("microdisc-2d", 320, 1.0),
+        ("powder-2d", 320, 1.5),
+        ("gap-2d", 320, 2.0),
+        ("doubler-2d", 480, 9.0),
+        ("mixing-2d", 480, 9.0),
+        ("soliton-2d", 640, 2.2),
+        ("timemirror-2d", 320, 2.6),
+        ("timeslits-2d", 320, 5.0),
+        ("timecrystal-2d", 320, 11.0),
+        ("grating-2d", 320, 6.0),
+        ("stir-2d", 256, 14.0),
+        ("leapfrog-2d", 128, 4.0),
+        ("snake-2d", 256, 11.0),
+        ("horizon-2d", 512, 5.0),
+        ("tank-3d", 64, 1.0),
+        ("braid-3d", 64, 1.0),
+        ("filament-3d", 64, 1.0),
+        ("cloak-2d", 240, 5.0),
+        ("backwards-2d", 240, 5.0),
+        ("split-3d", 96, 9.0),
+        ("tweezers-2d", 240, 2.0),
+    ] {
+        cases.push(Case {
+            name: format!("strong-{scene}"),
+            args: format!(
+                "fields view --scene {scene} --cells {cells} --ahead {ahead:?} --width 640 --height 400 --frames 4"
+            ),
+            studio: true,
+            script: Some("1 key KeyH\n".to_owned()),
+        });
+    }
     // Scene, cells, frames, and how fast: a lot of steps in each frame, because every one is drawn.
     for (scene, cells, frames, speed) in [
         ("wind-tunnel", 192, 20, "24"),

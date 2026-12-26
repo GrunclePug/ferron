@@ -1,0 +1,48 @@
+frames: 14
+size: 640x400
+mode: A Braid of Vortices [braid-3d]
+show_ui: true
+show_inspector: true
+fields: Choices { seed: 1, cells: 64, knobs: [3.0, 60.0, 0.0, 0.0], pick: 0, speed: 1.0, bright: 1.0, mean: false, sheet: 1.0, tool: 0 }
+steps: 599
+time: 307999.9942626953
+strokes: 6
+camera: Orbit { target: Vec3(0.36, 0.45, 1.0), distance: 3.2, azimuth: 1.05, elevation: 0.3, fov: 0.6 }
+paused: false
+egui: shapes=141 textures_set=6
+frames: 19
+size: 640x400
+mode: A Braid of Vortices [braid-3d]
+show_ui: true
+show_inspector: true
+fields: Choices { seed: 1, cells: 64, knobs: [3.0, 60.0, 0.0, 0.0], pick: 0, speed: 1.0, bright: 1.0, mean: false, sheet: 1.0, tool: 0 }
+steps: 680
+time: 349649.4091796875
+strokes: 6
+camera: Orbit { target: Vec3(0.36, 0.45, 1.0), distance: 3.2, azimuth: 0.68999994, elevation: 0.18, fov: 0.6 }
+paused: false
+egui: shapes=141 textures_set=6
+frames: 40
+size: 640x400
+mode: A Braid of Vortices [braid-3d]
+show_ui: true
+show_inspector: true
+fields: Choices { seed: 1, cells: 64, knobs: [3.0, 60.0, 0.0, 0.0], pick: 0, speed: 1.0, bright: 1.0, mean: false, sheet: 1.0, tool: 0 }
+steps: 244
+time: 125462.43505859375
+strokes: 6
+camera: Orbit { target: Vec3(0.36, 0.45, 1.0), distance: 3.2, azimuth: 0.68999994, elevation: 0.18, fov: 0.6 }
+paused: false
+egui: shapes=91 textures_set=6
+frames: 42
+size: 640x400
+mode: A Braid of Vortices [braid-3d]
+show_ui: true
+show_inspector: true
+fields: Choices { seed: 1, cells: 64, knobs: [3.0, 60.0, 0.0, 0.0], pick: 0, speed: 1.0, bright: 1.0, mean: false, sheet: 1.0, tool: 0 }
+steps: 276
+time: 141916.52490234375
+strokes: 6
+camera: Orbit { target: Vec3(0.36, 0.45, 1.0), distance: 3.2, azimuth: 0.68999994, elevation: 0.18, fov: 0.6 }
+paused: false
+egui: shapes=91 textures_set=6

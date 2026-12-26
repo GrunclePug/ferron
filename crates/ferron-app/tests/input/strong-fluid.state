@@ -1,0 +1,60 @@
+frames: 15
+size: 640x400
+mode: Vortices That Leapfrog [leapfrog-2d]
+show_ui: true
+show_inspector: true
+fields: Choices { seed: 1, cells: 128, knobs: [256.0, 160.0, 0.0, 0.0], pick: 0, speed: 1.0, bright: 1.0, mean: false, sheet: 0.0, tool: 0 }
+steps: 66
+time: 34658.46350097656
+strokes: 8
+camera: Flat { centre: Vec2(1024.0, 512.0), height: 904.0 }
+paused: false
+egui: shapes=139 textures_set=3
+frames: 35
+size: 640x400
+mode: Vortices That Leapfrog [leapfrog-2d]
+show_ui: true
+show_inspector: true
+fields: Choices { seed: 1, cells: 128, knobs: [256.0, 160.0, 0.0, 0.0], pick: 0, speed: 1.0, bright: 1.0, mean: true, sheet: 0.0, tool: 0 }
+steps: 161
+time: 84545.64581298828
+strokes: 8
+camera: Flat { centre: Vec2(1024.0, 512.0), height: 904.0 }
+paused: false
+egui: shapes=84 textures_set=5
+frames: 41
+size: 640x400
+mode: Vortices That Leapfrog [leapfrog-2d]
+show_ui: true
+show_inspector: true
+fields: Choices { seed: 1, cells: 128, knobs: [256.0, 160.0, 0.0, 0.0], pick: 0, speed: 1.0, bright: 1.0, mean: true, sheet: 0.0, tool: 0 }
+steps: 190
+time: 99774.36462402344
+strokes: 8
+camera: Flat { centre: Vec2(828.1648, 503.65237), height: 669.69965 }
+paused: false
+egui: shapes=84 textures_set=6
+frames: 44
+size: 640x400
+mode: Vortices That Leapfrog [leapfrog-2d]
+show_ui: true
+show_inspector: true
+fields: Choices { seed: 1, cells: 128, knobs: [256.0, 160.0, 0.0, 0.0], pick: 0, speed: 1.0, bright: 1.0, mean: true, sheet: 0.0, tool: 0 }
+steps: 9
+time: 4726.154113769531
+strokes: 0
+camera: Flat { centre: Vec2(828.1648, 503.65237), height: 669.69965 }
+paused: false
+egui: shapes=88 textures_set=6
+frames: 46
+size: 640x400
+mode: Vortices That Leapfrog [leapfrog-2d]
+show_ui: true
+show_inspector: true
+fields: Choices { seed: 1, cells: 128, knobs: [256.0, 160.0, 0.0, 0.0], pick: 0, speed: 1.0, bright: 1.0, mean: true, sheet: 0.0, tool: 0 }
+steps: 19
+time: 9977.436462402344
+strokes: 0
+camera: Flat { centre: Vec2(828.1648, 503.65237), height: 669.69965 }
+paused: false
+egui: shapes=88 textures_set=6

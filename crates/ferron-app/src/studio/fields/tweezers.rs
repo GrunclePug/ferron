@@ -41,13 +41,15 @@ const PUSH: f64 = 1.33 * 1000.0 / 299.792;
 
 /// Milliseconds for the bead in a unit of time of the light.
 ///
-/// They have nothing to do with each other. The light is always done before the bead has moved, so
-/// a real bead could just as well be this fast.
-const BEAD_CLOCK: f64 = 0.4;
+/// They have nothing to do with each other, as long as the light is done before the bead has moved. In
+/// nature that is always so. Here the bead has to stay far slower than light: a bead or a beam that
+/// moves changes the push by about its speed against light, times what all of the light could push.
+/// At a hundredth that is half a piconewton.
+const BEAD_CLOCK: f64 = 0.05;
 
 /// How fast the beam moves at most, against light. If it was much faster, the light on its way would
 /// be left behind, and the beam bent.
-const BEAM_SPEED: f32 = 0.12;
+const BEAM_SPEED: f32 = 0.02;
 
 /// How much water there is around the bead in the box on which its push is measured.
 const AROUND: f32 = 0.45;
@@ -70,6 +72,8 @@ struct Tweezers {
     /// Where the beam is narrowest, and where the user wants that.
     held: Vec2,
     goal: Vec2,
+    /// Where it was lately: times, and places from the left.
+    before: VecDeque<(f64, f32)>,
     bead: Vec2,
     waves: FlatWaves,
     /// Whether the beam isn't yet where it should be.
@@ -108,6 +112,7 @@ pub fn tweezers(gpu: &GpuContext, now: &Choices) -> Result<Box<dyn Stage>> {
         power: f64::from(now.knobs[0]),
         held: HOLDS,
         goal: HOLDS,
+        before: VecDeque::new(),
         bead: BEGINS,
         waves: FlatWaves::new(1.0, None),
         moved: true,
@@ -253,6 +258,7 @@ impl Plan<D2> for Tweezers {
         if passed <= 0.0 {
             return Ok(false);
         }
+        self.before.push_back((time, self.held.x));
         // Whole turns of the light since the box is where it is, and since the light is there at all.
         let [aside, up] = [0, 1].map(|part| seen.forces.of(part));
         if aside.is_empty() || f64::from(aside[0][0]) < self.since {
@@ -264,15 +270,22 @@ impl Plan<D2> for Tweezers {
             let sum: f64 = all.iter().map(|[_, push]| f64::from(*push)).sum();
             sum / all.len() as f64 * scale
         });
-        self.known = self.known(self.bead);
+        // The light at the bead left a while ago, and the beam has moved since.
+        let left = time - f64::from(self.bead.y - FLOOR);
+        while self.before.len() > 1 && self.before[1].0 <= left {
+            self.before.pop_front();
+        }
+        let since = self.before.front().map_or(0.0, |(_, x)| self.held.x - x);
+        let off = self.bead + since * Vec2::X;
+        self.known = self.known(off);
         let long = passed * BEAD_CLOCK * SINKS;
-        let off = Vec2::from_array(self.push.map(|push| (push * long) as f32));
+        let way = Vec2::from_array(self.push.map(|push| (push * long) as f32));
         // It can't go further than light can follow.
-        let off = off.clamp_length_max(4.0 * self.empty.spacing());
+        let way = way.clamp_length_max(4.0 * self.empty.spacing());
         let edge = Vec2::splat(NEAR);
-        let bead = (self.bead + off).clamp(edge, Vec2::from_array(DISH) - edge);
+        let bead = (self.bead + way).clamp(edge, Vec2::from_array(DISH) - edge);
         self.track
-            .push_back([self.bead.x - self.held.x, self.push[0] as f32]);
+            .push_back([off.x - self.held.x, self.push[0] as f32]);
         if self.track.len() > 240 {
             self.track.pop_front();
         }

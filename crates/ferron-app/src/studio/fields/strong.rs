@@ -428,8 +428,8 @@ pub const PRESETS: [Preset; 23] = [
             Knob::new("How tight", [0.3, 1.0], 0.8),
         ],
         cells: [240, 640, 1280],
-        pace: 16.0,
-        steps: 32,
+        pace: 50.0,
+        steps: 96,
         time: Unit {
             name: "fs",
             size: 3.3356 * 1.33,

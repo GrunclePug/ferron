@@ -177,6 +177,13 @@ impl Stage for Whole {
             return Ok(());
         };
         if self.stale && (self.done() || self.light.steps() == 0) && steps > 0 {
+            if self.light.steps() == 0
+                && let Scale::Between(nothing, _) = self.look.scale
+            {
+                // Where light hasn't been yet, there is nothing to see.
+                let count = self.across * self.across * self.many;
+                gpu.record_write(encoder, self.light.slices(), &vec![nothing; count as usize]);
+            }
             let (mut settings, dents) = self.plan.start(now);
             settings.step = self.light.settings().step;
             self.light.set_settings(settings)?;
