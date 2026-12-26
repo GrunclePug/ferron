@@ -50,6 +50,9 @@ pub struct Matter {
     pub beam: f32,
     /// Where a picture says less than this for how solid it is, there is nothing. 0 for solid things.
     pub cut: f32,
+    /// For what is only partly there, such as a veil or the edge of a feather: how much of it, times what the picture
+    /// says. Light goes straight on through the rest. Each ray meets it or not by chance, so it is a little noisy.
+    pub sheer: Option<f32>,
     /// Pictures of all this.
     pub pictures: Pictures,
 }
@@ -84,6 +87,7 @@ impl Default for Matter {
             glow: Bands::NONE,
             beam: 0.0,
             cut: 0.0,
+            sheer: None,
             pictures: Pictures::default(),
         }
     }
@@ -238,6 +242,7 @@ pub(crate) struct MatterRow {
     pub grain: f32,
     pub clear: f32,
     pub beam: f32,
+    /// Below 0, this is minus [`Matter::sheer`].
     pub cut: f32,
     /// Where each picture is, or `u32::MAX`.
     pub pictures: [u32; 4],
@@ -274,10 +279,16 @@ impl MatterRow {
             grain: matter.grain.clamp(0.0, 1.0),
             clear: matter.clear.clamp(0.0, 1.0),
             beam: matter.beam.max(0.0),
-            cut: matter.cut,
+            cut: match matter.sheer {
+                Some(much) => -much.clamp(1e-6, 1.0),
+                None => matter.cut.max(0.0),
+            },
             pictures,
             thin: u32::from(matter.thin),
             pad: [0; 3],
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

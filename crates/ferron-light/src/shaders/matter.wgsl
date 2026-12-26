@@ -28,8 +28,51 @@ struct Look {
     alpha: f32,
     grain: f32,
     mirror: bool,
+    tilt: Tilt,
     // Chances to choose the shine, the base and the other side.
     chances: vec3<f32>,
+}
+
+// Bumps turn the normal of a surface that stays where it is. Light that a turned mirror sends into the surface would
+// get lost, and leave dark rims. So each bump is a small step: the side that the normal belongs to, and a second one that
+// goes straight up from the surface, like a mirror that takes nothing (Schuessler and others 2017). Light can meet the
+// second side before the first one and after it. What still goes down then meets more bumps in reality. Here it comes
+// out as if from a level mirror, so that nothing gets lost.
+struct Tilt {
+    is_on: bool,
+    side: vec3<f32>,        // where the second side faces
+    level: f32,             // cosine and sine between the normal and the surface
+    slope: f32,
+    share: f32,             // of light that meets the first side at once
+    eye: vec3<f32>,         // what the first side sees in the second one
+    facing: f32,
+    boost: Light,
+}
+
+// Which part of the light on its way from or to a direction isn't hidden by the bumps.
+fn unhidden(look: Look, along: vec3<f32>) -> f32 {
+    let first = max(dot(along, look.normal), 0.0);
+    let second = max(dot(along, look.tilt.side), 0.0) * look.tilt.slope;
+    return clamp(dot(along, look.flat) * look.tilt.level / max(first + second, 1e-6), 0.0, 1.0);
+}
+
+fn tilt_of(look: Look, rough: f32) -> Tilt {
+    var tilt: Tilt;
+    tilt.level = dot(look.normal, look.flat);
+    tilt.is_on = tilt.level < 0.9998 && tilt.level > 0.01;
+    if !tilt.is_on {
+        return tilt;
+    }
+    tilt.side = normalize(look.flat * tilt.level - look.normal);
+    tilt.slope = sqrt(max(1.0 - tilt.level * tilt.level, 0.0));
+    let first = max(dot(look.eye, look.normal), 0.0);
+    let second = max(dot(look.eye, tilt.side), 0.0) * tilt.slope;
+    tilt.share = first / max(first + second, 1e-6);
+    tilt.eye = reflect(look.eye, tilt.side);
+    tilt.facing = clamp(dot(tilt.eye, look.normal), 1e-3, 1.0);
+    let table = shine_at(tilt.facing, rough);
+    tilt.boost = 1.0 + look.straight * (1.0 / max(table.x + table.y, 1e-3) - 1.0);
+    return tilt;
 }
 
 // How much all microfacets together reflect: a factor for `straight`, and what comes on top. The other
@@ -67,6 +110,9 @@ fn look_of(spot: Spot, eye: vec3<f32>) -> Look {
     look.kept_mean = min((look.straight * table.z + table.w)
         * (1.0 + look.straight * (1.0 / mean - 1.0)), Light(0.999)) * shines;
     look.straight *= shines;
+    if shines > 0.0 {
+        look.tilt = tilt_of(look, spot.rough);
+    }
     let weights = vec3(
         bright(look.kept),
         bright(look.matte * (1.0 - look.kept)),
@@ -97,9 +143,115 @@ fn facets(cosine: f32, alpha: f32) -> f32 {
 }
 
 // Directions of the shine for the chance with which they are chosen.
-fn shine_chance(look: Look, half: vec3<f32>) -> f32 {
+fn shine_chance(look: Look, half: vec3<f32>, facing: f32) -> f32 {
     let d = facets(dot(look.normal, half), look.alpha);
-    return d / (2.0 * (look.facing + smith(look.facing, look.alpha)));
+    return d / (2.0 * (facing + smith(facing, look.alpha)));
+}
+
+// The shine of a surface without bumps, times the cosine, and in the last number the chance of the direction.
+struct Shine {
+    light: Light,
+    chance: f32,
+}
+
+fn even_shine(look: Look, eye: vec3<f32>, facing: f32, boost: Light, along: vec3<f32>) -> Shine {
+    let cosine = dot(look.normal, along);
+    if cosine <= 0.0 {
+        return Shine(Light(0.0), 0.0);
+    }
+    let half = normalize(along + eye);
+    let d = facets(dot(look.normal, half), look.alpha);
+    // Both sides of the microfacets hide each other (Heitz 2014).
+    let hidden = 0.5 / (cosine * smith(facing, look.alpha) + facing * smith(cosine, look.alpha));
+    return Shine(facet(look, dot(half, along)) * boost * (d * hidden * cosine), shine_chance(look, half, facing));
+}
+
+// The shine of bumps for light that comes to their first side from an eye. It gets out at once, or by the second side.
+fn stepped_shine(look: Look, eye: vec3<f32>, facing: f32, boost: Light, along: vec3<f32>, share: f32) -> Shine {
+    var shine = even_shine(look, eye, facing, boost, along);
+    let seen = unhidden(look, along);
+    shine.light *= seen;
+    shine.chance *= seen;
+    if dot(along, look.tilt.side) > 0.0 {
+        let once = reflect(along, look.tilt.side);
+        let hidden = 1.0 - unhidden(look, once);
+        if hidden > 0.0 {
+            let more = even_shine(look, eye, facing, boost, once);
+            shine.light += more.light * hidden;
+            shine.chance += more.chance * hidden;
+        }
+        let more = even_shine(look, eye, facing, boost, reflect(once, look.flat));
+        shine.light += more.light;
+        shine.chance += more.chance;
+    }
+    return Shine(shine.light * share, shine.chance * share);
+}
+
+fn shine_of(look: Look, along: vec3<f32>) -> Shine {
+    if !look.tilt.is_on {
+        return even_shine(look, look.eye, look.facing, look.boost, along);
+    }
+    let tilt = look.tilt;
+    var shine: Shine;
+    if tilt.share > 0.0 {
+        shine = stepped_shine(look, look.eye, look.facing, look.boost, along, tilt.share);
+    }
+    if tilt.share < 1.0 {
+        let more = stepped_shine(look, tilt.eye, tilt.facing, tilt.boost, along, 1.0 - tilt.share);
+        shine.light += more.light;
+        shine.chance += more.chance;
+    }
+    return shine;
+}
+
+// How light that comes from the first side of a bump gets out.
+fn step_out(look: Look, first: vec3<f32>, dice: f32) -> vec3<f32> {
+    var along = first;
+    if dice >= unhidden(look, along) {
+        along = reflect(along, look.tilt.side);
+    }
+    return along + max(-2.0 * dot(along, look.flat), 0.0) * look.flat;
+}
+
+// Where a facet that an eye sees sends light, or no direction at all if it goes into the surface.
+fn facet_way(look: Look, eye: vec3<f32>, dice: vec2<f32>) -> vec3<f32> {
+    let along = reflect(-eye, visible_facet(look, eye, dice));
+    return select(vec3(0.0), along, dot(along, look.normal) > 0.0);
+}
+
+// A direction of the shine. The last number of the dice is for bumps.
+fn shine_way(look: Look, dice: vec3<f32>) -> vec3<f32> {
+    let share = look.tilt.share;
+    if !look.tilt.is_on {
+        return facet_way(look, look.eye, dice.xy);
+    } else if dice.z < share {
+        return step_out(look, facet_way(look, look.eye, dice.xy), dice.z / share);
+    }
+    return step_out(look, facet_way(look, look.tilt.eye, dice.xy), (dice.z - share) / (1.0 - share));
+}
+
+// Where a smooth mirror sends light, and what is left of it.
+struct Mirrored {
+    along: vec3<f32>,
+    light: Light,
+}
+
+fn mirrored(look: Look, dice: f32) -> Mirrored {
+    var way = Mirrored(reflect(-look.eye, look.normal), Light(0.0));
+    var facing = look.facing;
+    if look.tilt.is_on {
+        let share = look.tilt.share;
+        if dice < share {
+            way.along = step_out(look, way.along, dice / share);
+        } else {
+            facing = look.tilt.facing;
+            way.along = step_out(look, reflect(-look.tilt.eye, look.normal), (dice - share) / (1.0 - share));
+        }
+    }
+    if dot(way.along, look.flat) > 0.0 {
+        way.light = facet(look, facing);
+    }
+    return way;
 }
 
 // How much of the light a rough matte surface reflects into one direction (EON).
@@ -146,21 +298,17 @@ fn parts_of(look: Look, along: vec3<f32>) -> Parts {
         parts.matte_chance = c / PI;
         return parts;
     }
-    if cosine <= 0.0 {
-        return parts;
-    }
-    parts.matte_chance = cosine / PI;
-    if look.chances.y > 0.0 {
-        parts.matte = matte(look, along, cosine) * (1.0 - look.kept) * (1.0 - kept_from(look, cosine))
-            / (1.0 - look.kept_mean) * cosine;
+    if cosine > 0.0 {
+        parts.matte_chance = cosine / PI;
+        if look.chances.y > 0.0 {
+            parts.matte = matte(look, along, cosine) * (1.0 - look.kept) * (1.0 - kept_from(look, cosine))
+                / (1.0 - look.kept_mean) * cosine;
+        }
     }
     if !look.mirror && look.chances.x > 0.0 {
-        let half = normalize(along + look.eye);
-        let d = facets(dot(look.normal, half), look.alpha);
-        // Both sides of the microfacets hide each other (Heitz 2014).
-        let hidden = 0.5 / (cosine * smith(look.facing, look.alpha) + look.facing * smith(cosine, look.alpha));
-        parts.shine = facet(look, dot(half, along)) * look.boost * (d * hidden * cosine);
-        parts.shine_chance = shine_chance(look, half);
+        let shine = shine_of(look, along);
+        parts.shine = shine.light;
+        parts.shine_chance = shine.chance;
     }
     return parts;
 }
@@ -191,9 +339,9 @@ fn kept_from(look: Look, cosine: f32) -> Light {
 }
 
 // A normal of a facet that one can see (Dupuy and Benyoub 2023).
-fn visible_facet(look: Look, dice: vec2<f32>) -> vec3<f32> {
+fn visible_facet(look: Look, from_eye: vec3<f32>, dice: vec2<f32>) -> vec3<f32> {
     let base = frame(look.normal);
-    let eye = look.eye * base;
+    let eye = from_eye * base;
     let v = normalize(vec3(eye.xy * look.alpha, max(eye.z, 1e-4)));
     let turn = 2.0 * PI * dice.x;
     let z = (1.0 - dice.y) * (1.0 + v.z) - v.z;
@@ -214,14 +362,13 @@ fn scatter(look: Look, dice: vec4<f32>) -> Way {
     var way: Way;
     if dice.x < look.chances.x {
         if look.mirror {
-            way.along = reflect(-look.eye, look.normal);
+            let shown = mirrored(look, dice.w);
+            way.along = shown.along;
             way.smooth_way = true;
-            if dot(way.along, look.flat) > 0.0 {
-                way.light = facet(look, look.facing) / look.chances.x;
-            }
+            way.light = shown.light / look.chances.x;
             return way;
         }
-        way.along = reflect(-look.eye, visible_facet(look, dice.yz));
+        way.along = shine_way(look, dice.yzw);
     } else if dice.x < look.chances.x + look.chances.y {
         way.along = around(look.normal, dice.yz);
     } else {
@@ -274,7 +421,7 @@ fn scatter_clear(spot: Spot, eye: vec3<f32>, hue: ptr<function, u32>, from_lamp:
         look.eye = eye;
         look.facing = max(dot(spot.normal, eye), 1e-3);
         look.alpha = square(spot.rough);
-        half = visible_facet(look, dice.yz);
+        half = visible_facet(look, eye, dice.yz);
         way.smooth_way = false;
     }
     let cosine = max(dot(half, eye), 1e-4);

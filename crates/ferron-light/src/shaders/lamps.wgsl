@@ -185,10 +185,14 @@ fn lets_through(at: vec3<f32>, flat: vec3<f32>, beam: Beam) -> Light {
         if spot.solid > 0.0 {
             let matter = matters[spot.matter];
             // Frosted glass sends light somewhere else.
-            if spot.clear * (1.0 - spot.metal) < 1.0 || matter.thin == 0u || spot.rough >= MIRROR {
-                return Light(0.0);
+            var lets = Light(0.0);
+            if spot.clear * (1.0 - spot.metal) >= 1.0 && matter.thin == 1u && spot.rough < MIRROR {
+                lets = sheet_lets(spot, along);
             }
-            left *= sheet_lets(spot, along);
+            left *= mix(Light(1.0), lets, spot.solid);
+            if all(left <= vec4(0.0)) {
+                return left;
+            }
         }
         from_here = met.distance * 1.000001 + 1e-6;
     }

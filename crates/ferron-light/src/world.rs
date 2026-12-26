@@ -338,7 +338,8 @@ pub(crate) struct CornerRow {
     pub normal: u32,
     pub place: [f32; 2],
     pub tangent: u32,
-    pub pad: u32,
+    /// From [`pack_colour`].
+    pub colour: u32,
 }
 
 const _: () = assert!(size_of::<CornerRow>() == 32);
@@ -356,6 +357,12 @@ pub(crate) fn pack_direction(v: Vec3) -> u32 {
     part(x) | part(y) << 16
 }
 
+/// Parts from 0 to 1 in 8 bits each. Their roots are, so that dark ones are as exact as bright ones look.
+fn pack_colour(colour: Bands) -> u32 {
+    let byte = |part: f32| libm::roundf(libm::sqrtf(part.clamp(0.0, 1.0)) * 255.0) as u8;
+    u32::from_le_bytes(colour.0.map(byte))
+}
+
 impl CornerRow {
     pub fn of(mesh: &Mesh) -> impl Iterator<Item = Self> {
         (0..mesh.points.len()).map(|i| {
@@ -367,7 +374,7 @@ impl CornerRow {
                 normal: pack_direction(mesh.normals[i]),
                 place: mesh.places[i].to_array(),
                 tangent: packed | u32::from(tangent.w < 0.0),
-                pad: 0,
+                colour: mesh.colours.get(i).map_or(u32::MAX, |c| pack_colour(*c)),
             }
         })
     }

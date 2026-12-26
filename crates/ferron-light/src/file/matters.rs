@@ -205,24 +205,18 @@ pub fn look_of(
             matter.cut = if pictured { cut } else { 0.0 };
         }
         Some("BLEND") => {
-            let (cut, much) = match textures[0] {
-                Some(texture) => solidity(gallery, texture.image, notes)?,
-                None => (false, 1.0),
+            let solid = part(solid);
+            gone = solid <= 0.0;
+            let pictured = match textures[0] {
+                Some(texture) => gallery
+                    .get(texture.image, notes)?
+                    .is_some_and(|picture| picture.pixels.iter().any(|p| p[3] < 255)),
+                None => false,
             };
-            let solid = part(solid) * much;
-            if cut {
-                matter.cut = 0.5;
-                notes.add(format!(
-                    "{name}: where it is half clear, it is solid or not there"
-                ));
+            if pictured {
+                matter.sheer = Some(solid);
             } else if solid < 1.0 && clear == 0.0 {
                 blend(&mut matter, solid);
-                gone = solid <= 0.0;
-                if textures[0].is_some() {
-                    notes.add(format!(
-                        "{name}: it is as clear everywhere as it is on average"
-                    ));
-                }
             }
         }
         _ => {}
@@ -400,25 +394,6 @@ pub fn look_of(
     })
 }
 
-/// Whether a picture says that things are either there or not. If it doesn't, how solid they are on average.
-fn solidity(gallery: &mut Gallery, image: usize, notes: &mut Notes) -> Found<(bool, f32)> {
-    let Some(picture) = gallery.get(image, notes)? else {
-        return Ok((false, 1.0));
-    };
-    let (mut none, mut all, mut sum) = (0_u64, 0_u64, 0_u64);
-    for [_, _, _, solid] in &picture.pixels {
-        none += u64::from(*solid < 26);
-        all += u64::from(*solid > 229);
-        sum += u64::from(*solid);
-    }
-    let count = picture.pixels.len() as u64;
-    if all == count {
-        return Ok((false, 1.0));
-    }
-    let sharp = 10 * (none + all) > 6 * count && all > 0;
-    Ok((sharp, sum as f32 / count as f32 / 255.0))
-}
-
 /// A surface of which only a part is there, such as a thin cloth. What isn't there lets all light through.
 fn blend(matter: &mut Matter, solid: f32) {
     let gap = 1.0 - solid;
@@ -435,10 +410,9 @@ fn blend(matter: &mut Matter, solid: f32) {
 
 impl Look {
     /// The materials for a shape: the usual one, and that where a picture marks it. `closed` says whether the
-    /// shape has an inside, and `tint` is the colour of its corners.
-    pub fn on(&self, closed: bool, tint: Bands, notes: &mut Notes) -> [Matter; 2] {
+    /// shape has an inside.
+    pub fn on(&self, closed: bool, notes: &mut Notes) -> [Matter; 2] {
         let one = |mut matter: Matter| {
-            matter.colour = matter.colour * tint;
             if matter.clear > 0.0 {
                 let thick = self.thick > 0.0;
                 matter.thin = !(thick && closed);

@@ -38,7 +38,7 @@ struct Corner {
     normal: u32,
     place: vec2<f32>,
     tangent: u32,
-    pad: u32,
+    colour: u32,
 }
 
 struct Matter {
@@ -121,7 +121,7 @@ struct Spot {
     flat: vec3<f32>,    // the normal of the triangle, on the side of the ray
     front: bool,        // whether that is the front
     normal: vec3<f32>,  // the same with everything that bends it
-    solid: f32,
+    solid: f32,         // the part of rays that meet it
     colour: Light,
     glow: Light,
     rough: f32,         // as the material has it
@@ -137,6 +137,12 @@ struct Spot {
 fn corners_of(thing: Thing, part: u32) -> vec3<u32> {
     let first = thing.first_face + 3u * part;
     return thing.first_corner + vec3(faces[first], faces[first + 1u], faces[first + 2u]);
+}
+
+// Its colour, from the 32 bits of `pack_colour` in `world.rs`.
+fn colour_of(corner: Corner) -> Light {
+    let root = unpack4x8unorm(corner.colour);
+    return root * root;
 }
 
 fn turned(thing: Thing, v: vec3<f32>) -> vec3<f32> {
@@ -200,7 +206,11 @@ fn look_at(met: Met, along: vec3<f32>, cone: f32) -> Spot {
     let covered = abs(s.x * o.y - s.y * o.x) / max(double_area, 1e-30) * square(cone / slope);
     let wide = 0.5 * log2(max(covered, 1e-30));
 
+    let whole = 0xffffffffu;
     spot.colour = matter.colour;
+    if (a.colour & b.colour & c.colour) != whole {
+        spot.colour *= share.x * colour_of(a) + share.y * colour_of(b) + share.z * colour_of(c);
+    }
     if matter.pictures.x != NONE {
         spot.colour *= colour_at(matter.pictures.x, place, wide);
     }
@@ -214,16 +224,17 @@ fn look_at(met: Met, along: vec3<f32>, cone: f32) -> Spot {
             spot.glow *= pow(abs(dot(spot.flat, along)), matter.beam);
         }
     }
-    spot.solid = 1.0;
+    var solid = 1.0;
     spot.rough = matter.rough;
     spot.metal = matter.metal;
     spot.clear = matter.clear;
     if matter.pictures.y != NONE {
         let numbers = numbers_at(matter.pictures.y, place, wide);
-        spot.solid = select(1.0, 0.0, numbers.x < matter.cut);
+        solid = numbers.x;
         spot.rough *= numbers.y;
         spot.metal *= numbers.z;
     }
+    spot.solid = select(select(1.0, 0.0, solid < matter.cut), -solid * matter.cut, matter.cut < 0.0);
     if matter.pictures.z != NONE {
         let bumps = numbers_at(matter.pictures.z, place, wide);
         let tangents = share.x * unpack_direction(a.tangent) + share.y * unpack_direction(b.tangent)
@@ -251,6 +262,15 @@ fn look_at(met: Met, along: vec3<f32>, cone: f32) -> Spot {
     return spot;
 }
 
+// Whether a ray meets something that is only partly there. The same ray always finds the same.
+fn is_there(spot: Spot, met: Met) -> bool {
+    if spot.solid <= 0.0 || spot.solid >= 1.0 {
+        return spot.solid > 0.0;
+    }
+    var dice = vec4(bitcast<vec2<u32>>(met.across), bitcast<u32>(met.distance), met.placed ^ (met.part << 12u));
+    return roll(&dice).x < spot.solid;
+}
+
 // What a ray meets first, without what isn't solid there.
 fn find(start: vec3<f32>, along: vec3<f32>, cone_start: f32, spread: f32) -> Spot {
     var spot: Spot;
@@ -261,7 +281,7 @@ fn find(start: vec3<f32>, along: vec3<f32>, cone_start: f32, spread: f32) -> Spo
             break;
         }
         spot = look_at(met, along, cone_start + spread * met.distance);
-        if spot.solid > 0.0 {
+        if is_there(spot, met) {
             return spot;
         }
         from_here = met.distance * 1.000001 + 1e-6;

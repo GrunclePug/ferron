@@ -1410,6 +1410,14 @@ So the picture and smooth mirrors don't use it. What they do costs 0.04 ms to 0.
 
 **Clouds in space**, if they are wanted one day. A grid of 100 m over 20 km holds how dense clouds are, and noise adds what is smaller. Rays of the camera and photons go through them by random steps that are right for the densest place nearby (null collisions [557]). Light that was scattered many times is too slow to follow in a frame, but it changes slowly: the same spherical harmonics as here, on the grid, one more order in each frame, on the graphics card. A map from above says how much sunlight gets through to each place on the ground. The slabs here are the known answer for it. This is weeks of work, and the layer looks right as long as nobody flies through it.
 
+### Surfaces (`ferron-light`)
+
+**Bumps on metal.** A picture of bumps turns the normal of a surface that stays flat. A smooth metal then sends some rays into itself, and with their light lost, each bump has a dark rim. So a bump is a small step here [560]: one side has the turned normal, and a second one goes straight up from the surface like a mirror that takes nothing. A ray meets the first side, or one after the other. We add one thing to the paper: light that still goes down comes out as if from a level mirror, where reality has more bumps. White metal then gives back 99.9% to 100.1% of the light with bumps of 6° to 34°, seen from 6° to 64° over the surface (`bumps_have_no_dark_rims`). What it costs: light doesn't go both ways alike on steep bumps. Matte surfaces keep the simple way, which loses little.
+
+**Things that are partly there**, such as a veil, a feather or a decal: each ray meets them by chance (`Matter::sheer`), and the same ray always finds the same. Rays to lamps don't roll dice but take the part that gets through, so shadows aren't noisier. Seven tenths of the light come through three tenths of a veil within 0.3%.
+
+**Corners** tint the material (`Mesh::colours`), in 8 bits for the root of each band.
+
 ### Worlds from files (`ferron-light`)
 
 `Model::open` reads glTF 2.0 [558], as `.glb` or as `.gltf` with files beside it. `Model::put` puts it into a `World`, as often as one likes with the same shapes. A node is found by its name, so a game can open its door: `Pose` says where each node is, `Placed::set` moves everything there, and bends what has a skin or morph targets. `Model::pose` gives a pose at a time of a motion, and `Pose::mix` goes from one to another.
@@ -1424,10 +1432,9 @@ The reader is our own, with `serde_json` for the text. A file is untrusted: ever
 | --- | --- |
 | Points of light and cones | a ball or a disc with a radius of 3 cm (`Reading::lamp`), or 1/500 of the size of a small model, and as many candela in its middle and lumens in total. Sharp cones become soft beams, and light has no range where it ends |
 | Light of a surface. By the standard, a value of 1 is 1 cd/m², but hardly any file means that | 300 cd/m² (`Reading::glow`), like a bright screen |
-| A picture that is half clear | solid or not there, cut at one half. If the whole surface is about as clear, it becomes a thin sheet that takes a part of the light |
+| A surface that is half clear everywhere | a thin sheet that takes a part of the light |
 | Clear in some places by a picture | each triangle is clear or not |
 | Varnish over matte paint | the shine of the varnish instead of that of the paint. Over metal and over clear matter, it is left out |
-| Colours of corners | their mean for the whole shape |
 | How thick clear matter is | the real shape. The number in the file is for programs that can't follow light through it |
 | Dark corners painted in advance (occlusion) | nothing, as the standard asks of programs that follow light |
 | Faces with one side | the same from behind. A wall doesn't vanish when one walks around it, and lets no light through |
@@ -1435,8 +1442,6 @@ The reader is our own, with `serde_json` for the text. A file is untrusted: ever
 **What is left out**, with a note: velvet, thin films and brushed metal (`KHR_materials_sheen`, `_iridescence`, `_anisotropy`), variants, and points and lines. Files packed with Draco or meshopt, or with KTX2 or WebP pictures, give an error if they can't do without. Many worlds on the web are packed like that, so this is the next thing to add: about 1,200 lines for meshopt, the UASTC pictures in KTX2, and Zstandard, or fewer with a crate for the last one.
 
 `examples/look` writes pictures of a file, the exact way and live. We compared them with those of Khronos' own viewer for the test models that `make light-assets` downloads. For the 29 models that we put side by side, shapes, pictures, motions and materials agree but for what is in the table and the list above. Where the light differs, it is because it is followed here: things shade and tint each other, and glass bends and takes light on each side.
-
-One thing looks worse. Bumps painted on a smooth metal have a dark rim, because a mirrored ray there would have to go into the surface, and its light is lost. Turning the bump's surface together with a second one that faces the other way keeps all light [560]. This belongs into the shader for all surfaces.
 
 ### Coupling (`ferron-coupling`)
 

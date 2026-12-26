@@ -98,8 +98,9 @@ fn look_along(towards: vec3<f32>, dice: ptr<function, vec4<u32>>, by_chance: boo
             }
             seen.bent = true;
             spread += 2.0 * turn;
-            along = reflect(along, spot.normal);
-            seen.left *= facet(look, look.facing) * select(0.0, 1.0, dot(along, spot.flat) > 0.0);
+            let shown = mirrored(look, chance.y);
+            along = shown.along;
+            seen.left *= shown.light;
         }
         if all(seen.left <= vec4(0.0)) {
             break;

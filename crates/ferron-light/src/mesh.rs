@@ -2,7 +2,7 @@
 
 use glam::{Vec2, Vec3, Vec4};
 
-use crate::LightError;
+use crate::{Bands, LightError};
 
 /// Triangles that share corners. The front of a triangle is where its corners go around to the left
 /// (counterclockwise).
@@ -18,6 +18,9 @@ pub struct Mesh {
     /// The direction of `x` in pictures, and in `w` -1 if `y` is mirrored. May be empty: then they
     /// follow from `places`.
     pub tangents: Vec<Vec4>,
+    /// What the colour of the material is multiplied with at each corner, from 0 to 1 in each band. If this is empty,
+    /// it stays as it is.
+    pub colours: Vec<Bands>,
     /// The three corners of each triangle.
     pub faces: Vec<[u32; 3]>,
 }
@@ -37,6 +40,7 @@ impl Mesh {
             ("normals", self.normals.len()),
             ("places", self.places.len()),
             ("tangents", self.tangents.len()),
+            ("colours", self.colours.len()),
         ] {
             if length != 0 && length != count {
                 return wrong(&format!("it has {length} {what} for {count} corners"));
@@ -48,7 +52,8 @@ impl Mesh {
             .chain(&self.normals)
             .all(|v| v.is_finite())
             && self.places.iter().all(|v| v.is_finite())
-            && self.tangents.iter().all(|v| v.is_finite());
+            && self.tangents.iter().all(|v| v.is_finite())
+            && self.colours.iter().flat_map(|c| c.0).all(f32::is_finite);
         if !finite {
             return wrong("a number isn't finite");
         }
@@ -112,6 +117,9 @@ impl Mesh {
                 }
                 if let Some(tangent) = self.tangents.get(i) {
                     flat.tangents.push(*tangent);
+                }
+                if let Some(colour) = self.colours.get(i) {
+                    flat.colours.push(*colour);
                 }
             }
             flat.faces.push([first, first + 1, first + 2]);
@@ -277,8 +285,13 @@ impl Mesh {
         let mut mesh = Self::default();
         let around = around.max(3);
         mesh.sheet([around, (around / 2).max(2)], |p| {
-            let (sin, cos) = libm::sincosf(p.x * std::f32::consts::TAU);
-            let (up, out) = libm::sincosf((p.y - 0.5) * std::f32::consts::PI);
+            let (sin, cos) = on_circle(p.x);
+            // Exactly at the poles, all corners are at the same place, so that the ball has no holes.
+            let (up, out) = match p.y {
+                0.0 => (-1.0, 0.0),
+                1.0 => (1.0, 0.0),
+                y => libm::sincosf((y - 0.5) * std::f32::consts::PI),
+            };
             let normal = Vec3::new(sin * out, up, cos * out);
             (normal * radius, normal)
         });
@@ -326,7 +339,7 @@ impl Mesh {
             let first = mesh.places.len();
             let length = line[i].distance(line[i + 1]);
             mesh.sheet([around, 1], |p| {
-                let (sin, cos) = libm::sincosf(p.x * std::f32::consts::TAU);
+                let (sin, cos) = on_circle(p.x);
                 let turn = |v: Vec2| Vec3::new(sin * v.x, v.y, cos * v.x);
                 let normal = ends[0].lerp(ends[1], p.y);
                 (turn(line[i].lerp(line[i + 1], p.y)), turn(normal))
@@ -415,6 +428,11 @@ impl Mesh {
     }
 }
 
+/// The sine and the cosine of a part of a whole turn, whose end is exactly where it began.
+fn on_circle(part: f32) -> (f32, f32) {
+    libm::sincosf(part % 1.0 * std::f32::consts::TAU)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -443,6 +461,9 @@ mod tests {
             (Mesh::block(Vec3::ONE, 1.0).inside_out(), true),
             (Mesh::floor(Vec2::ONE, 1.0), false),
             (Mesh::wall(Vec2::ONE, 1.0), false),
+            (Mesh::ball(0.3, 7), true),
+            (Mesh::ball(1.7, 96), true),
+            (Mesh::cylinder(0.4, 2.0, 24), true),
         ] {
             assert_eq!(mesh.is_closed(), closed);
         }

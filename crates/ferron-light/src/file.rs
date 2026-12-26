@@ -14,7 +14,7 @@ mod tests;
 
 use std::path::{Path, PathBuf};
 
-use glam::{Affine3A, Mat3, Mat4, Quat, Vec3, Vec3A};
+use glam::{Affine3A, Mat4, Quat, Vec3};
 use thiserror::Error;
 
 pub use motion::{Motion, Pose};
@@ -376,7 +376,7 @@ impl Model {
 
     fn place_of(&self, piece: &Piece, places: &[Affine3A], place: Affine3A) -> Affine3A {
         match piece.kind {
-            Kind::Usual => with_size(places[piece.node] * piece.copy),
+            Kind::Usual => places[piece.node] * piece.copy,
             // The joints say where it is.
             Kind::Skinned => place,
             Kind::Lamp => {
@@ -514,42 +514,6 @@ impl Model {
             matters,
             things,
         })
-    }
-}
-
-/// The same with a tiny size where it has none. Files hide things by making them as small as nothing, and rays need
-/// a way back from a thing's place.
-fn with_size(place: Affine3A) -> Affine3A {
-    if place.inverse().is_finite() {
-        return place;
-    }
-    let at = place.translation.into();
-    let sides = [0, 1, 2].map(|i| place.matrix3.col(i));
-    let longest = sides
-        .map(|side| side.length())
-        .into_iter()
-        .fold(0.0, f32::max);
-    let tiny = 1e-5 * longest.max(1.0);
-    // Each side that is missing goes across the others.
-    let side = |side: Vec3A, a: Vec3A, b: Vec3A| {
-        if side.length() > 1e-6 * longest {
-            return side;
-        }
-        let along = (a + b).normalize_or(Vec3A::X);
-        a.normalize_or_zero()
-            .cross(b.normalize_or_zero())
-            .normalize_or(along.any_orthonormal_vector())
-            * tiny
-    };
-    let [x, y, z] = sides;
-    let x = side(x, y, z);
-    let y = side(y, z, x);
-    let z = side(z, x, y);
-    let found = Affine3A::from_mat3_translation(Mat3::from_cols(x.into(), y.into(), z.into()), at);
-    if found.inverse().is_finite() {
-        found
-    } else {
-        Affine3A::from_scale_rotation_translation(Vec3::splat(tiny), Quat::IDENTITY, at)
     }
 }
 
@@ -896,13 +860,10 @@ impl Model {
                 if look.gone {
                     continue;
                 }
-                let (tint, differ) = raw.tint();
-                if differ {
-                    notes.add(
-                        "corners with different colours all get the mean of their shape".to_owned(),
-                    );
+                if look.matter.sheer.is_some() && raw.has_clear_corners() {
+                    notes.add("how clear corners are is left out".to_owned());
                 }
-                let matters = look.on(raw.is_closed(), tint, notes);
+                let matters = look.on(raw.is_closed(), notes);
                 let marks = look.marked.as_ref();
                 let holds = marks.map(|marked| |corners| marked.holds(corners));
                 let parts = raw.finish(&Finish {

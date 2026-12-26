@@ -445,13 +445,12 @@ fn choose_lobe(look: Look, rough: f32, dice: vec4<f32>) -> Lobe {
         lobe.shines = true;
         lobe.sharp = rough < SHARP;
         if look.mirror {
-            lobe.along = reflect(-look.eye, look.normal);
-            if dot(lobe.along, look.flat) > 0.0 {
-                lobe.light = facet(look, look.facing) / look.chances.x;
-            }
+            let shown = mirrored(look, dice.w);
+            lobe.along = shown.along;
+            lobe.light = shown.light / look.chances.x;
             return lobe;
         }
-        lobe.along = reflect(-look.eye, visible_facet(look, dice.yz));
+        lobe.along = shine_way(look, dice.yzw);
         let parts = parts_of(look, lobe.along);
         lobe.chance = look.chances.x * parts.shine_chance;
         if lobe.chance > 0.0 {

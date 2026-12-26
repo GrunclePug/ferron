@@ -46,7 +46,7 @@ fn measure(note: Note, dice: vec2<f32>, found: ptr<function, Spot>) -> f32 {
         }
         let there = where_is(note.thing, spot.at, spot.flat, note.code & (FINE | WIDE) | face_of(spot.front), 0);
         if all(there.at == note.at) && there.code == note.code {
-            area += across / max(abs(dot(spot.flat, down)), 0.05);
+            area += spot.solid * across / max(abs(dot(spot.flat, down)), 0.05);
             *found = spot;
         }
     }

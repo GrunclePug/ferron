@@ -188,9 +188,10 @@ impl Layers {
             glow,
         } = matter.pictures;
         let number = |id: crate::PictureId| id.0 as usize;
-        let solid = colour
-            .map(number)
-            .filter(|i| matter.cut > 0.0 && pictures[*i].pixels.iter().any(|p| p[3] < 255));
+        let solid = colour.map(number).filter(|i| {
+            (matter.cut > 0.0 || matter.sheer.is_some())
+                && pictures[*i].pixels.iter().any(|p| p[3] < 255)
+        });
         let surface = surface.map(number);
         [
             colour.map(|id| Recipe::Colour(number(id))),
