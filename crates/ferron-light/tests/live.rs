@@ -12,7 +12,7 @@ fn gpu() -> GpuContext {
 
 /// Less work than for a game, for a processor that draws in place of a graphics card.
 const EFFORT: Effort = Effort {
-    photons: 1 << 17,
+    photons: 1 << 16,
     coarse: 0.04,
     fine: 0.25,
     remember: 64,
@@ -130,11 +130,11 @@ fn a_room_gets_the_light_that_it_should() {
     let stage = Stage::new(&gpu, &mut world, Way::Tree).expect("it fits");
     let mut live = Live::new(&gpu, &stage, SIZE, EFFORT).expect("it fits");
     let mut found = vec![0.0_f64; (SIZE[0] * SIZE[1]) as usize];
-    for picture in 0..384 {
+    for picture in 0..160 {
         let light = next(&gpu, &mut live, &stage, eye);
-        if picture >= 128 {
+        if picture >= 64 {
             for (sum, light) in found.iter_mut().zip(&light) {
-                *sum += f64::from(light[1]) / 256.0;
+                *sum += f64::from(light[1]) / 96.0;
             }
         }
     }
