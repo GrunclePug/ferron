@@ -224,9 +224,9 @@ fn sky_direction(place: vec2<f32>) -> vec3<f32> {
     return vec3(s.x * flat * cos(turn), up, s.y * flat * sin(turn));
 }
 
-// What comes through from a lamp to a place on a surface: nothing behind solid things and glass that bends light, and a part
+// What comes through from a lamp to a place on a surface, `inside` something clear or air: nothing behind solid things and glass that bends light, and a part
 // behind clear sheets.
-fn lets_through(at: vec3<f32>, flat: vec3<f32>, skin: f32, beam: Beam) -> Light {
+fn lets_through(at: vec3<f32>, flat: vec3<f32>, skin: f32, inside: vec2<u32>, beam: Beam) -> Light {
     let start = off(at, flat * select(-1.0, 1.0, dot(beam.along, flat) > 0.0), skin);
     var along = beam.along;
     var most = FAR;
@@ -241,7 +241,7 @@ fn lets_through(at: vec3<f32>, flat: vec3<f32>, skin: f32, beam: Beam) -> Light 
     if anything_met_of(SOLID | CLEAR, start, along, 0.0, most) {
         return Light(0.0);
     }
-    var left = Light(1.0);
+    var left = deep(inside.x, beam.distance);
     if world.sheets == 0u {
         return left;
     }

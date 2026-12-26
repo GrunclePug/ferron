@@ -366,7 +366,56 @@ fn smith_both(a: f32, b: f32, alpha: f32) -> f32 {
     return 2.0 * a * b / max(b * smith(a, alpha) + a * smith(b, alpha), 1e-6);
 }
 
-// What clear matter leaves of light after a distance inside it.
+// What clear matter leaves of light after a distance inside it. NONE is air.
 fn deep(matter: u32, distance: f32) -> Light {
+    if matter == NONE {
+        return Light(1.0);
+    }
     return exp(-matters[matter].deep * distance);
+}
+
+// The clear matter that a ray is in, and what is around that, like water around a ball of glass. NONE is
+// air. Nothing has more than two around it here.
+const IN_AIR = vec2(NONE, NONE);
+
+fn has_inside(thing: u32) -> bool {
+    let matter = things[thing].matter;
+    return matters[matter].thin == 0u && matters[matter].clear > 0.0 && things[thing].closed != 0u;
+}
+
+// What a place is in: what a ray from there leaves first.
+fn clear_around(at: vec3<f32>) -> vec2<u32> {
+    if world.depths == 0u {
+        return IN_AIR;
+    }
+    // Up, but not along any edges.
+    const UP = vec3(0.0132, 0.9998, 0.0171);
+    let met = first_met_of(CLEAR, at, UP, 0.0, FAR);
+    if met.distance < 0.0 || !has_inside(met.placed) || look_at(met, UP, 0.0).front {
+        return IN_AIR;
+    }
+    return vec2(things[met.placed].matter, NONE);
+}
+
+// What is left of light on its way to what it met. A ray that meets the back of something was in it.
+fn left_of(spot: Spot, inside: vec2<u32>) -> Light {
+    return deep(select(inside.x, spot.matter, !spot.front && has_inside(spot.thing)), spot.distance);
+}
+
+// The same for where it goes from there.
+fn inside_after(spot: Spot, along: vec3<f32>, inside: vec2<u32>) -> vec2<u32> {
+    if !has_inside(spot.thing) {
+        return inside;
+    }
+    let is_known = inside.x == spot.matter;
+    if dot(along, spot.flat) < 0.0 {
+        if spot.front {
+            return vec2(spot.matter, inside.x);
+        }
+        return vec2(select(NONE, inside.y, is_known), NONE);
+    }
+    if spot.front {
+        return inside;
+    }
+    return vec2(spot.matter, select(NONE, inside.y, is_known));
 }

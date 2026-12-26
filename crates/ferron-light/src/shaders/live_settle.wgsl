@@ -44,7 +44,8 @@ fn measure(note: Note, dice: vec2<f32>, found: ptr<function, Spot>) -> f32 {
         if spot.solid <= 0.0 {
             continue;
         }
-        let there = where_is(note.thing, spot.at, spot.flat, note.code & (FINE | WIDE) | face_of(spot.front), 0);
+        let kind = note.code & (FINE | WIDE) | kind_of(spot.front, clear_around(off(spot.at, spot.flat, spot.skin)));
+        let there = where_is(note.thing, spot.at, spot.flat, kind, 0);
         if all(there.at == note.at) && there.code == note.code {
             area += across / max(abs(dot(spot.flat, down)), 0.05);
             *found = spot;
@@ -54,7 +55,7 @@ fn measure(note: Note, dice: vec2<f32>, found: ptr<function, Spot>) -> f32 {
 }
 
 // Light from the sky on a place. Where a ray meets something else, it looks up what falls there.
-fn sky_on(spot: Spot, dice: ptr<function, vec4<u32>>) -> Light {
+fn sky_on(spot: Spot, is_wet: bool, dice: ptr<function, vec4<u32>>) -> Light {
     let guide = guide_at(spot.thing, spot.at, spot.flat, spot.front);
     let first = guided_way(guide, spot.flat, roll(dice));
     let cosine = dot(spot.flat, first);
@@ -62,16 +63,20 @@ fn sky_on(spot: Spot, dice: ptr<function, vec4<u32>>) -> Light {
         return Light(0.0);
     }
     let chance = guided_chance(guide, cosine, first);
-    let light = sky_from(spot, first, dice);
+    let light = sky_from(spot, is_wet, first, dice);
     if guide != NONE {
         teach_guide(guide, way_of(first), bright(light) * cosine / sqrt(chance), roll(dice).x);
     }
     return light * cosine / chance * taken(look_of(spot, first));
 }
 
-fn sky_from(spot: Spot, first: vec3<f32>, dice: ptr<function, vec4<u32>>) -> Light {
+fn sky_from(spot: Spot, is_wet: bool, first: vec3<f32>, dice: ptr<function, vec4<u32>>) -> Light {
     var along = first;
     var start = off(spot.at, spot.flat, spot.skin);
+    var inside = IN_AIR;
+    if is_wet {
+        inside = clear_around(start);
+    }
     var left = Light(1.0);
     var hue = NONE;
     for (var i = 0u; i < 6u; i++) {
@@ -79,19 +84,18 @@ fn sky_from(spot: Spot, first: vec3<f32>, dice: ptr<function, vec4<u32>>) -> Lig
         if met.distance < 0.0 {
             return left * sky_light(along);
         }
+        left *= left_of(met, inside);
         let what = roll(dice);
         if what.x < met.clear * (1.0 - met.metal) {
-            if !met.front && matters[met.matter].thin == 0u {
-                left *= deep(met.matter, met.distance);
-            }
             let way = scatter_clear(met, -along, &hue, QUICK, roll(dice));
             left *= way.light;
             along = way.along;
+            inside = inside_after(met, along, inside);
         } else {
             let look = look_of(met, -along);
             let lobe = choose_lobe(look, met.rough, roll(dice));
             if lobe.base {
-                let c = seek(where_is(met.thing, met.at, met.flat, face_of(met.front), 0));
+                let c = seek(where_is(met.thing, met.at, met.flat, kind_of(met.front, inside), 0));
                 if c != NONE && notes[c].sky_shown.x >= 0.0 {
                     return left * dull(look) / look.chances.y * notes[c].sky_shown;
                 }
@@ -268,7 +272,7 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     if live.sky != 0u && !is_fine && spot.distance >= 0.0 {
         let rays = select(1u, 4u, is_new);
         for (var i = 0u; i < rays; i++) {
-            note.sky += sky_on(spot, &dice);
+            note.sky += sky_on(spot, (note.code & WET) != 0u, &dice);
         }
         note.rays += f32(rays);
     }

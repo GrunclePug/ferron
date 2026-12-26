@@ -9,7 +9,7 @@ struct World {
     sun: vec4<f32>,
     sun_towards: vec3<f32>,
     sun_radius: f32,
-    pad: u32,
+    depths: u32,        // whether anything takes light from what goes through it, like water
     sky_side: u32,      // pixels on each side of the sky
     sheets: u32,        // whether there are sheets that light can go through on its way to a lamp
     shiners: u32,       // things that shine
@@ -239,8 +239,9 @@ fn look_at(met: Met, along: vec3<f32>, cone: f32) -> Spot {
         let local = bumps.xyz * 2.0 - 1.0;
         // Green goes up, and `y` goes down in the picture.
         spot.normal = normalize(x * local.x - y * local.y + n * max(local.z, 0.01));
-        // What is too small to see makes the surface rougher.
-        let more = square(bumps.w);
+        // What is too small to see makes the surface rougher. Clear sheets don't get frosted: both of their
+        // sides have the same bumps, so light goes straight on.
+        let more = select(square(bumps.w), 0.0, matter.thin == 1u && matter.clear > 0.0);
         spot.rough = sqrt(sqrt(min(square(square(spot.rough)) + more, 1.0)));
     }
     if !spot.front {

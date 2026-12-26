@@ -31,15 +31,15 @@ fn follow(start_at: vec3<f32>, towards: vec3<f32>, dice: ptr<function, vec4<u32>
     var left = Light(1.0);
     var start = start_at;
     var along = towards;
+    var inside = clear_around(start);
     // The chance of the last direction, or 0 if light from lamps can only be found this way.
     var chance = 0.0;
     // How far the path came since then through clear sheets.
     var gone = 0.0;
     var hue = NONE;
     var cone = 0.0;
-    var spread = settings.spread;
     for (var i = 0u; i < settings.most; i++) {
-        let spot = find(start, along, cone, spread);
+        let spot = find(start, along, cone, settings.spread);
         if spot.distance < 0.0 {
             light += left * sky_light(along) * weight(chance, select(0.0, sky_chance(along), chance > 0.0));
             if world.sun_radius > 0.0 && dot(along, world.sun_towards) > cos(world.sun_radius) {
@@ -48,11 +48,9 @@ fn follow(start_at: vec3<f32>, towards: vec3<f32>, dice: ptr<function, vec4<u32>
             }
             break;
         }
-        cone += spread * spot.distance;
+        cone += settings.spread * spot.distance;
         let glass_here = spot.clear * (1.0 - spot.metal);
-        if !spot.front && matters[spot.matter].thin == 0u && matters[spot.matter].clear > 0.0 {
-            left *= deep(spot.matter, spot.distance);
-        }
+        left *= left_of(spot, inside);
         if any(spot.glow > vec4(0.0)) {
             light += left * spot.glow * weight(chance, select(0.0, lamp_chance(spot, along, gone + spot.distance), chance > 0.0));
         }
@@ -70,6 +68,7 @@ fn follow(start_at: vec3<f32>, towards: vec3<f32>, dice: ptr<function, vec4<u32>
                 gone = 0.0;
                 along = way.along;
             }
+            inside = inside_after(spot, along, inside);
             start = off(spot.at, spot.flat * select(-1.0, 1.0, dot(along, spot.flat) > 0.0), spot.skin);
         } else {
             let look = look_of(spot, -along);
@@ -86,14 +85,13 @@ fn follow(start_at: vec3<f32>, towards: vec3<f32>, dice: ptr<function, vec4<u32>
                     continue;
                 }
                 light += left * value.light * beam.light * weight(beam.chance, value.chance)
-                    * lets_through(spot.at, spot.flat, spot.skin, beam);
+                    * lets_through(spot.at, spot.flat, spot.skin, inside, beam);
             }
             let way = scatter(look, roll(dice));
             left *= way.light;
             chance = way.chance;
             gone = 0.0;
             along = way.along;
-            spread = max(spread, 0.25 * square(spot.rough));
             start = select(off(spot.at, -spot.flat, spot.skin), outside, dot(along, spot.flat) > 0.0);
             if all(left <= vec4(0.0)) {
                 break;

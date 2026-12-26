@@ -73,7 +73,7 @@ struct Pixel {
     mirrored_fine: u32,     // like `fine`, for what a smooth surface shows
     wide: u32,              // larger ones around both
     mirrored_wide: u32,
-    pad: u32,
+    inside: u32,            // the clear matter that the eye sees it through at last, or NONE
 }
 
 struct Cell {
@@ -183,8 +183,16 @@ const BACK = 0x2000u;
 const WIDE = 0x4000u;
 const WIDE_LARGER = 3;
 
+// What is in water or glass has cells of its own: along the edge of a pool, it is bright on one side and dark
+// on the other.
+const WET = 0x10000u;
+
 fn face_of(front: bool) -> u32 {
     return select(BACK, 0u, front);
+}
+
+fn kind_of(front: bool, inside: vec2<u32>) -> u32 {
+    return face_of(front) | select(WET, 0u, inside.x == NONE);
 }
 
 // The cell of a place in the world on the side of a surface with the normal `flat`.
@@ -214,7 +222,7 @@ fn where_is(number: u32, at: vec3<f32>, flat: vec3<f32>, kind: u32, larger: i32)
 }
 
 fn hash_of(w: Where) -> vec2<u32> {
-    let h = hash(vec4(bitcast<vec3<u32>>(w.at), w.code ^ w.thing * 0x10000u ^ w.thing >> 16u));
+    let h = hash(vec4(bitcast<vec3<u32>>(w.at), w.code ^ w.thing * 0x20000u ^ w.thing >> 15u));
     return vec2((h.x & live.buckets) * SLOTS, h.y | 1u);
 }
 
