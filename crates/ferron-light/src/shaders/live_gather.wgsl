@@ -128,6 +128,9 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
         let here = where_is(spot.thing, spot.at, spot.flat, FINE | face, 0);
         pixel.fine = touch(where_is(spot.thing, beside(spot.at, spot.flat, here.code, roll(&dice).xy),
             spot.flat, FINE | face, 0), 16u);
+        let around = where_is(spot.thing, spot.at, spot.flat, FINE | WIDE | face, 0);
+        pixel.wide = touch(where_is(spot.thing, beside(spot.at, spot.flat, around.code, roll(&dice).xy),
+            spot.flat, FINE | WIDE | face, 0), 16u);
     }
     let wide = where_is(spot.thing, spot.at, spot.flat, face, GUIDE_LARGER);
     let guide = guide_at(spot.thing, beside(spot.at, spot.flat, wide.code, roll(&dice).xy), spot.flat, spot.front);
@@ -259,6 +262,9 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
                 pixel.mirrored = pixel_part;
                 pixel.mirrored_fine = touch(where_is(met.thing,
                     beside(met.at, met.flat, fine.code, roll(&dice).xy), met.flat, FINE | face_there, 0), 16u);
+                let around = where_is(met.thing, met.at, met.flat, FINE | WIDE | face_there, 0);
+                pixel.mirrored_wide = touch(where_is(met.thing,
+                    beside(met.at, met.flat, around.code, roll(&dice).xy), met.flat, FINE | WIDE | face_there, 0), 16u);
                 all_brought = pixel.mirrored_fine != NONE;
             }
             continue;

@@ -103,7 +103,9 @@ fn see(@builtin(global_invocation_id) id: vec3<u32>) {
     pixel.plain = NONE;
     pixel.fine = NONE;
     pixel.lesson = NONE;
+    pixel.wide = NONE;
     pixel.mirrored_fine = NONE;
+    pixel.mirrored_wide = NONE;
     if seen.spot.distance >= 0.0 {
         pixel.thing = seen.spot.thing;
         pixel.part = seen.spot.part;

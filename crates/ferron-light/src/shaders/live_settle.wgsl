@@ -44,7 +44,7 @@ fn measure(note: Note, dice: vec2<f32>, found: ptr<function, Spot>) -> f32 {
         if spot.solid <= 0.0 {
             continue;
         }
-        let there = where_is(note.thing, spot.at, spot.flat, note.code & FINE | face_of(spot.front), 0);
+        let there = where_is(note.thing, spot.at, spot.flat, note.code & (FINE | WIDE) | face_of(spot.front), 0);
         if all(there.at == note.at) && there.code == note.code {
             area += across / max(abs(dot(spot.flat, down)), 0.05);
             *found = spot;
@@ -113,6 +113,8 @@ fn shorten(note: ptr<function, Note>, most: f32) {
         (*note).frames = most;
         (*note).light *= share;
         (*note).area *= share;
+        (*note).hits *= share;
+        (*note).heaviest *= share;
     }
     if (*note).rays > most {
         (*note).sky *= most / (*note).rays;
@@ -149,6 +151,7 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
         } else if any(abs(light - was) > 0.02 * was) {
             let change = select(Light(1.0), light / was, was > vec4(0.0));
             note.light *= change;
+            note.heaviest *= all_of(light) / all_of(was);
             note.quick_light *= bright(light) / bright(was);
             shorten(&note, 16.0);
         }
@@ -188,6 +191,7 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
         if note.frames > 12.0 && abs(quick - before) > 3.0 * sqrt(note.noise / 11.0) + 0.05 * before {
             shorten(&note, 6.0);
             note.light = select(note.light * (quick / before), light * 6.0, before <= 0.0);
+            note.heaviest = select(note.heaviest * (quick / before), 0.0, before <= 0.0);
         }
     } else {
         note.quick_light = bright(light);
@@ -197,6 +201,8 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     note.light += light;
     note.area += area;
     note.frames += 1.0;
+    note.hits += f32(atomicExchange(&cells[c].hits, 0u));
+    note.heaviest = max(note.heaviest, bitcast<f32>(atomicExchange(&cells[c].heaviest, 0u)));
     // Light that changes all the time gets a short memory.
     let quick = vec4(take_quick(c, 0u), take_quick(c, 1u), take_quick(c, 2u), take_quick(c, 3u));
     if live.any_quick != 0u {

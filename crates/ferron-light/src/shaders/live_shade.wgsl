@@ -20,10 +20,10 @@ fn shade(@builtin(global_invocation_id) id: vec3<u32>) {
         if pixel.fine != NONE {
             let spot = look_at(Met(0.0, pixel.thing, pixel.part, pixel.across), pixel.along, pixel.cone);
             let look = look_of(spot, -pixel.along);
-            light += pixel.left * dull(look) * light_on(pixel.fine);
+            light += pixel.left * dull(look) * bent_light_on(pixel.fine, pixel.wide);
         }
         if pixel.mirrored_fine != NONE {
-            light += pixel.mirrored * light_on(pixel.mirrored_fine);
+            light += pixel.mirrored * bent_light_on(pixel.mirrored_fine, pixel.mirrored_wide);
         }
     }
     // Each part is 1 for white light with a luminance of 1 cd/m².

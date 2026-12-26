@@ -71,9 +71,9 @@ struct Pixel {
     worth: vec4<f32>,       // what a guide learns from the light of the ray
     mirrored: vec4<f32>,    // share of the light on the next one
     mirrored_fine: u32,     // like `fine`, for what a smooth surface shows
-    pad_a: u32,
-    pad_b: u32,
-    pad_c: u32,
+    wide: u32,              // larger ones around both
+    mirrored_wide: u32,
+    pad: u32,
 }
 
 struct Cell {
@@ -84,7 +84,8 @@ struct Cell {
     light: array<atomic<u32>, 4>,
     quick: array<atomic<u32>, 4>,
     was: array<atomic<u32>, 4>,
-    pad: array<u32, 2>,
+    hits: atomic<u32>,      // photons
+    heaviest: atomic<u32>,  // the most lumens that one of them brought, as the bits of an f32
 }
 
 // Which cell a place belongs to.
@@ -110,6 +111,10 @@ struct Note {
     quick_light: f32,       // the same for the last few pictures, as luminous flux
     quick_area: f32,
     noise: f32,
+    hits: f32,              // photons, over `frames`
+    heaviest: f32,          // the most that one of them brought, faded like `light`
+    pad_a: u32,
+    pad_b: u32,
 }
 
 @group(0) @binding(0) var<uniform> live: Live;
@@ -160,6 +165,9 @@ fn size_of(code: u32) -> f32 {
 // sheet of paper that is a thin block has both backs and fronts in the same place.
 const FINE = 0x1000u;
 const BACK = 0x2000u;
+// Larger ones of the first kind, for places where few photons fall.
+const WIDE = 0x4000u;
+const WIDE_LARGER = 3;
 
 fn face_of(front: bool) -> u32 {
     return select(BACK, 0u, front);
@@ -185,7 +193,8 @@ fn where_is(number: u32, at: vec3<f32>, flat: vec3<f32>, kind: u32, larger: i32)
     if facing[side] < 0.0 { side += 3u; }
     let size = max(distance(at, live.eye) * select(live.coarse, live.fine, is_fine),
         select(0.01, 0.002, is_fine));
-    let level = u32(clamp(i32(ceil(log2(size))) + larger, -60, 60) + 64);
+    let more = larger + select(0, WIDE_LARGER, (kind & WIDE) != 0u);
+    let level = u32(clamp(i32(ceil(log2(size))) + more, -60, 60) + 64);
     let code = level | side << 8u | kind;
     return Where(vec3<i32>(floor(own / size_of(level) + GRID)), code, number);
 }
@@ -236,16 +245,50 @@ fn touch(w: Where, wants: u32) -> u32 {
     return NONE;
 }
 
-// Light on a cell in lux.
+// Light on a cell in lux from lamps that rest.
+fn light_at_rest(c: u32) -> Light {
+    let note = &notes[c];
+    let size = size_of((*note).code);
+    let area = max((*note).area, 0.02 * size * size * (*note).frames);
+    return select(Light(0.0), (*note).light / area, (*note).frames > 0.0);
+}
+
+// All light on a cell.
 fn light_on(c: u32) -> Light {
     if c == NONE {
         return Light(0.0);
     }
-    let note = &notes[c];
-    let size = size_of((*note).code);
-    let area = max((*note).area, 0.02 * size * size * (*note).frames);
-    return select(Light(0.0), (*note).light / area, (*note).frames > 0.0)
-        + (*note).quick + (*note).sky / max((*note).rays, 1.0);
+    return light_at_rest(c) + notes[c].quick + notes[c].sky / max(notes[c].rays, 1.0);
+}
+
+fn all_of(light: Light) -> f32 {
+    return light.x + light.y + light.z + light.w;
+}
+
+// The same for light that glass and mirrors bring together. A small cell counts as much as it should have
+// photons, and the larger one around it the rest. All small ones in that count the same, so that no light
+// gets lost. Where one photon brought more than all others together, there are too few, however many: what
+// counts is how many as heavy as that one would bring the same light.
+fn bent_light_on(fine: u32, wide: u32) -> Light {
+    const ENOUGH = 10.0;
+    if wide == NONE {
+        return light_on(fine);
+    }
+    if fine == NONE {
+        return light_on(wide);
+    }
+    let around = &notes[wide];
+    const PART = exp2(-2.0 * f32(WIDE_LARGER));
+    let equal = min(all_of((*around).light) / max((*around).heaviest, 1e-20), (*around).hits)
+        / max((*around).frames, 1.0) * PART;
+    let share = equal / (equal + ENOUGH / max(notes[fine].frames, 1.0));
+    let light = share * light_at_rest(fine) + (1.0 - share) * light_at_rest(wide);
+    if live.any_quick == 0u {
+        return light;
+    }
+    // The memory for this light is three pictures long.
+    let few = 3.0 * (*around).hits / max((*around).frames, 1.0) * PART;
+    return light + mix((*around).quick, notes[fine].quick, few / (few + ENOUGH));
 }
 
 // Whether there is enough surface in a cell to believe it.

@@ -18,7 +18,7 @@ const MOST_SHINERS: u32 = 1024;
 /// Cells that share one place in the table, and bytes in `Cell`, `Note` and `Pixel` in `live.wgsl`.
 const SLOTS: u32 = 8;
 const CELL: u32 = 64;
-const NOTE: u32 = 112;
+const NOTE: u32 = 128;
 const PIXEL: u32 = 160;
 /// Guides for rays, and bytes in a `Guide` in `live_guide.wgsl`.
 const GUIDES: u32 = 1 << 14;
@@ -35,7 +35,7 @@ pub struct Effort {
     pub fine: f32,
     /// Most pictures that cells remember while nothing changes.
     pub remember: u32,
-    /// Most cells, rounded up to a power of two. Each takes 180 bytes.
+    /// Most cells, rounded up to a power of two. Each takes 196 bytes.
     pub cells: u32,
     /// Part of the photons that go where others were useful, instead of everywhere.
     pub learned: f32,

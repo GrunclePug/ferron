@@ -136,7 +136,10 @@ fn land(c: u32, light: Light, photon: Photon, dice: ptr<function, vec4<u32>>) ->
     if wants == 0u {
         return 0.0;
     }
+    atomicAdd(&cells[c].hits, 1u);
     if any(photon.now > vec4(0.0)) {
+        // Whole numbers that belong to floats above 0 are in the same order.
+        atomicMax(&cells[c].heaviest, bitcast<u32>(all_of(light * photon.now)));
         let steps = steps_of(light * photon.now, dice);
         for (var i = 0u; i < 4u; i++) {
             if steps[i] > 0u { atomicAdd(&cells[c].light[i], steps[i]); }
@@ -228,9 +231,14 @@ fn photons(@builtin(global_invocation_id) id: vec3<u32>) {
                 }
             }
             if bent && !dull_before && live.caustics != 0u {
-                let f = seek(where_is(spot.thing, spot.at, spot.flat, FINE | face_of(spot.front), 0));
+                let kind = FINE | face_of(spot.front);
+                let f = seek(where_is(spot.thing, spot.at, spot.flat, kind, 0));
                 if f != NONE {
                     useful += land(f, brings, photon, &dice);
+                }
+                let w = seek(where_is(spot.thing, spot.at, spot.flat, kind | WIDE, 0));
+                if w != NONE {
+                    useful += land(w, brings, photon, &dice);
                 }
             }
             let lobe = choose_lobe(look, spot.rough, roll(&dice));
