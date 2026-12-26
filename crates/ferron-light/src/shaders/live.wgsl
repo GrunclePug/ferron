@@ -123,8 +123,9 @@ struct Note {
     heaviest: f32,          // the most that one of them brought, faded like `light`
     quiet: f32,             // pictures since the last one
     moving: f32,            // pictures since something that moves sent light here, or below 0 if nothing did
-    // Only in the air: `From` for the light of the sky, the same before this picture for other cells, and how much of
-    // each band comes from the main direction. On a surface, the last one has the lines of `live_walls.wgsl`.
+    // In the air: `From` for the light of the sky, the same before this picture for other cells, and how much of each
+    // band comes from the main direction. On a surface, the last one has the lines of `live_walls.wgsl`, and the one
+    // in the middle those that others know, and the mean direction of the light.
     sky_from: vec4<u32>,
     shown_from: vec2<u32>,
     shares: u32,
@@ -485,10 +486,16 @@ fn wider(look: Look, more: f32) -> Look {
 // of it back to where it came from. A cell knows the mean of the directions. That gets split into light
 // from one direction, like the Sun, and light from everywhere, whose mean is 2/3 of the normal.
 fn worth_there(look: Look, c: u32) -> Light {
-    if look.grain <= 0.0 || c == NONE || notes[c].brought <= 0.0 {
+    if c == NONE || notes[c].brought <= 0.0 {
         return dull(look);
     }
-    let mean = notes[c].towards / notes[c].brought;
+    return worth_from(look, notes[c].towards / notes[c].brought);
+}
+
+fn worth_from(look: Look, mean: vec3<f32>) -> Light {
+    if look.grain <= 0.0 {
+        return dull(look);
+    }
     var along = mean;
     var one = 0.0;
     for (var i = 0u; i < 2u; i++) {
