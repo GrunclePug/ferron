@@ -19,7 +19,7 @@ const MOST_SHINERS: u32 = 1024;
 const SLOTS: u32 = 8;
 const CELL: u32 = 32;
 const NOTE: u32 = 80;
-const PIXEL: u32 = 128;
+const PIXEL: u32 = 160;
 /// Guides for rays, and bytes in a `Guide` in `live_guide.wgsl`.
 const GUIDES: u32 = 1 << 14;
 const GUIDE: u32 = 16 + 3 * 1024 + 4 * 128;

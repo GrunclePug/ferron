@@ -234,11 +234,13 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
             side = -met.flat;
         }
         let here = where_is(met.thing, met.at, side, false, 0);
-        if !stepped && !lobe.sharp && !behind && gone < 1.5 * size_of(here.code) {
-            // So close, the light on a cell isn't the light on this place. Take one more step.
+        if !stepped && !behind && (lobe.sharp || gone < 1.5 * size_of(here.code)) {
+            // So close, or in a mirror, the light on a cell isn't the light on this place. Take one more
+            // step.
             stepped = true;
             known_by = guide_at(met.thing, met.at, met.flat);
             pixel.ray += left / there.chances.y * straight_light(there, met.at, known_by, BASE, &dice);
+            let pixel_part = left * part;
             along = guided_way(known_by, met.normal, roll(&dice));
             let cosine = dot(met.normal, along);
             if cosine <= 0.0 || dot(along, met.flat) <= 0.0 {
@@ -250,6 +252,13 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
             bent = false;
             all_found = true;
             all_brought = false;
+            if lobe.sharp && live.caustics != 0u {
+                let fine = where_is(met.thing, met.at, met.flat, true, 0);
+                pixel.mirrored = pixel_part;
+                pixel.mirrored_fine = touch(where_is(met.thing,
+                    beside(met.at, met.flat, fine.code, roll(&dice).xy), met.flat, true, 0), 16u);
+                all_brought = pixel.mirrored_fine != NONE;
+            }
             continue;
         }
         pixel.share = left * part;

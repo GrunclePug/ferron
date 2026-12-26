@@ -60,6 +60,11 @@ struct Pixel {
     lesson: u32,            // for whom the ray is one: the number of a guide * 256 + the way
     ray: vec4<f32>,         // light that the ray found itself
     worth: vec4<f32>,       // what a guide learns from the light of the ray
+    mirrored: vec4<f32>,    // share of the light on the next one
+    mirrored_fine: u32,     // like `fine`, for what a smooth surface shows
+    pad_a: u32,
+    pad_b: u32,
+    pad_c: u32,
 }
 
 struct Cell {

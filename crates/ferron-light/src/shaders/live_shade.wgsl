@@ -22,6 +22,9 @@ fn shade(@builtin(global_invocation_id) id: vec3<u32>) {
             let look = look_of(spot, -pixel.along);
             light += pixel.left * dull(look) * light_on(pixel.fine);
         }
+        if pixel.mirrored_fine != NONE {
+            light += pixel.mirrored * light_on(pixel.mirrored_fine);
+        }
     }
     // Each part is 1 for white light with a luminance of 1 cd/m².
     let seen = vec3(dot(light, SEEN_X) / 0.95047, dot(light, SEEN_Y), dot(light, SEEN_Z) / 1.08883);
