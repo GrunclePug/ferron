@@ -13,7 +13,7 @@ use crate::cells::{CellGrid, Plasma};
 use crate::gas::{Blob, MAX_BLOBS, Radio, Shape};
 use crate::kerr::r_isco;
 use crate::rays::Kerr;
-use crate::refine::{Refine, Room};
+use crate::refine::{First, Refine, Room};
 pub use crate::settings::Eye;
 use crate::settings::Uniforms;
 use crate::synchrotron::{
@@ -271,8 +271,12 @@ impl GasTracer {
             pass.dispatch_workgroups(self.size[0].div_ceil(8), self.size[1].div_ceil(8), 1);
         }
         if let Some((refine, room)) = &self.refine {
-            let buffers = [&self.settings, &self.tables, &self.light];
-            refine.encode(gpu, encoder, buffers, room, cells, second);
+            let first = First {
+                settings: &self.settings,
+                light: &self.light,
+                tables: &self.tables,
+            };
+            refine.encode(gpu, encoder, &first, room, cells, second);
         }
         Ok(())
     }
@@ -413,7 +417,7 @@ fn source(kind: Kind) -> String {
          const RANGE_HEAT: f32 = {:?};\n\
          const LOWEST_X: f32 = {:?};\n\
          const RANGE_X: f32 = {:?};\n\
-         {}{}{}{gas}{}{}",
+         {}{gas}{}",
         kind.polarised,
         kind.polarised && kind.faraday,
         kind.blobs,
@@ -423,11 +427,16 @@ fn source(kind: Kind) -> String {
         HEATS[1] - HEATS[0],
         FREQUENCIES[0],
         FREQUENCIES[1] - FREQUENCIES[0],
-        include_str!("shaders/settings.wgsl"),
-        include_str!("shaders/rays.wgsl"),
-        include_str!("shaders/gas_moves.wgsl"),
-        include_str!("shaders/radio.wgsl"),
-        include_str!("shaders/refine.wgsl"),
+        concat!(
+            include_str!("shaders/settings.wgsl"),
+            include_str!("shaders/tables.wgsl"),
+            include_str!("shaders/rays.wgsl"),
+            include_str!("shaders/gas_moves.wgsl"),
+        ),
+        concat!(
+            include_str!("shaders/radio.wgsl"),
+            include_str!("shaders/refine.wgsl"),
+        ),
     )
 }
 

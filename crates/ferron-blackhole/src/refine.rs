@@ -39,6 +39,14 @@ impl Room {
     }
 }
 
+/// What the shader before this one worked with.
+pub(crate) struct First<'a> {
+    pub settings: &'a wgpu::Buffer,
+    /// What one ray for each pixel saw.
+    pub light: &'a wgpu::Buffer,
+    pub tables: &'a wgpu::Buffer,
+}
+
 impl Refine {
     pub fn new(gpu: &GpuContext, source: &str) -> Self {
         Self {
@@ -47,13 +55,12 @@ impl Refine {
         }
     }
 
-    /// Record both passes. `first` is what one ray for each pixel saw, and `gas` makes the bind
-    /// group 1 for a pipeline whose gas is in cells.
+    /// Record both passes. `gas` makes the bind group 1 for a pipeline that has one.
     pub fn encode(
         &self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
-        [settings, tables, first]: [&wgpu::Buffer; 3],
+        first: &First<'_>,
         room: &Room,
         gas: impl Fn(&wgpu::ComputePipeline) -> Option<wgpu::BindGroup>,
         writes: Option<wgpu::ComputePassTimestampWrites<'_>>,
@@ -63,8 +70,8 @@ impl Refine {
         let group = gpu.bind_group(
             &self.pick,
             &[
-                (0, settings),
-                (2, first),
+                (0, first.settings),
+                (2, first.light),
                 (4, &room.light),
                 (5, &room.list),
                 (6, &room.wanted),
@@ -82,8 +89,8 @@ impl Refine {
         let group = gpu.bind_group(
             &self.look,
             &[
-                (0, settings),
-                (1, tables),
+                (0, first.settings),
+                (1, first.tables),
                 (4, &room.light),
                 (5, &room.list),
             ],
