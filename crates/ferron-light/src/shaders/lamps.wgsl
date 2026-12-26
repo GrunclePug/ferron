@@ -30,6 +30,15 @@ struct Shiner {
     keep: f32,
     alias_to: u32,
     one_way: u32,       // whether all of it faces one direction
+    // Photons bring the light of this picture and that of the one before in one go: the more of both,
+    // and the parts of that which they are.
+    most: vec4<f32>,
+    now: vec4<f32>,
+    was: vec4<f32>,
+    quick: u32,         // 1 if it moves or flickers, and 2 if it did in the picture before
+    pad_a: u32,
+    pad_b: u32,
+    pad_c: u32,
 }
 
 struct Heaven {
@@ -65,7 +74,11 @@ fn on_triangle(dice: vec2<f32>) -> vec2<f32> {
 
 // How brightly a place on a lamp shines into a direction.
 fn lamp_glow(lamp: Lamp, across: vec2<f32>, cosine: f32) -> Light {
-    var glow = lamp.glow;
+    return lamp_glow_of(lamp.glow, lamp, across, cosine);
+}
+
+fn lamp_glow_of(whole: Light, lamp: Lamp, across: vec2<f32>, cosine: f32) -> Light {
+    var glow = whole;
     if lamp.beam > 0.0 {
         glow *= pow(cosine, lamp.beam);
     }

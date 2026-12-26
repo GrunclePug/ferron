@@ -37,12 +37,21 @@ struct Live {
     most: f32,              // pictures that cells remember
     sky: u32,               // whether there is light from it
     caustics: u32,          // whether anything bends light
-    cut: u32,               // whether lamps or the sky changed
+    cut: u32,               // what has changed: some of the following
     white: f32,             // the luminance that looks white
-    pad_a: u32,
-    pad_b: u32,
-    pad_c: u32,
+    any_quick: u32,         // whether lamps move or flicker
+    sun_quick: u32,         // the same as `quick` of a lamp, for the Sun
+    pad: u32,
+    sun_most: vec4<f32>,
+    sun_now: vec4<f32>,
+    sun_was: vec4<f32>,
 }
+
+// Lamps that rest have another light, the sky has, or a lamp is gone.
+const LAMPS_CHANGED = 1u;
+const SKY_CHANGED = 2u;
+const LAMP_GONE = 4u;
+
 
 // What a pixel sees, and what it wants to know.
 struct Pixel {
@@ -70,7 +79,11 @@ struct Pixel {
 struct Cell {
     key: atomic<u32>,                   // 0 if it is free
     wants: atomic<u32>,                 // how much this picture needs it
-    light: array<atomic<u32>, 4>,       // lumens on it in this picture
+    // Lumens on it in this picture: from lamps that rest, from those that move or flicker, and from the
+    // first ones as they were in the picture before.
+    light: array<atomic<u32>, 4>,
+    quick: array<atomic<u32>, 4>,
+    was: array<atomic<u32>, 4>,
     pad: array<u32, 2>,
 }
 
@@ -83,8 +96,10 @@ struct Where {
 
 // What a cell remembers. `light` and `area` are sums over `frames` pictures.
 struct Note {
-    light: vec4<f32>,       // lumens on it
+    light: vec4<f32>,       // lumens on it, from lamps that rest
+    quick: vec4<f32>,       // lux, from the others
     sky: vec4<f32>,         // lux, over `rays`
+    sky_shown: vec4<f32>,   // the mean before this picture, for other cells, or below 0
     at: vec3<i32>,
     code: u32,
     thing: u32,
@@ -196,6 +211,7 @@ fn touch(w: Where, wants: u32) -> u32 {
                 note.code = w.code;
                 note.thing = w.thing;
                 note.last = live.frame;
+                note.sky_shown = vec4(-1.0);
                 notes[c] = note;
                 key = h.y;
             }
@@ -219,7 +235,7 @@ fn light_on(c: u32) -> Light {
     let size = size_of((*note).code);
     let area = max((*note).area, 0.02 * size * size * (*note).frames);
     return select(Light(0.0), (*note).light / area, (*note).frames > 0.0)
-        + (*note).sky / max((*note).rays, 1.0);
+        + (*note).quick + (*note).sky / max((*note).rays, 1.0);
 }
 
 // Whether there is enough surface in a cell to believe it.

@@ -1,5 +1,7 @@
 //! A world on the graphics card.
 
+use std::collections::BTreeMap;
+
 use bytemuck::{Pod, Zeroable};
 use ferron_gpu::{Form, GpuContext, GpuError, Placed, Rays, Way};
 use glam::{Affine3A, Mat3A, Vec3};
@@ -91,9 +93,142 @@ pub(crate) struct ShinerRow {
     alias_to: u32,
     /// Whether it faces one direction.
     flat: u32,
+    most: Bands,
+    now: Bands,
+    was: Bands,
+    quick: u32,
+    pad: [u32; 3],
 }
 
-const _: () = assert!(size_of::<ShinerRow>() == 64);
+const _: () = assert!(size_of::<ShinerRow>() == 128);
+
+/// What a lamp or the Sun did in the last pictures.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Shone {
+    light: Bands,
+    /// Where it is, or the direction of the Sun.
+    place: Affine3A,
+    /// Pictures since something changed.
+    calm: u32,
+    /// Whether it moves or flickers, so that surfaces shouldn't remember its light for long.
+    quick: bool,
+}
+
+/// Pictures without a change after which a lamp counts as one that rests.
+const CALM: u32 = 30;
+
+/// The light that something shines with now and in the picture before.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Shines {
+    /// The more of both in each band, and the parts of that which they are.
+    pub most: Bands,
+    pub now: Bands,
+    pub was: Bands,
+    /// The same as `quick` of `Shiner` in `lamps.wgsl`.
+    pub quick: u32,
+}
+
+impl Shines {
+    /// Whether surfaces have to change what they remember of lamps that rest.
+    fn changes(&self) -> bool {
+        let rests = |part: Bands, bit| {
+            if self.quick & bit == 0 {
+                part
+            } else {
+                Bands::NONE
+            }
+        };
+        let (now, was) = (rests(self.now, 1), rests(self.was, 2));
+        now.0.iter().zip(was.0).any(|(a, b)| (a - b).abs() > 1e-3)
+    }
+}
+
+/// What has changed, as in `live.wgsl`.
+const LAMPS_CHANGED: u32 = 1;
+const SKY_CHANGED: u32 = 2;
+const LAMP_GONE: u32 = 4;
+
+fn lights(light: Bands) -> bool {
+    light.0.iter().any(|b| *b > 0.0)
+}
+
+/// What is known of the pictures before.
+#[derive(Default)]
+struct Past {
+    things: Vec<ThingRow>,
+    /// Lamps by the number of their thing.
+    shone: BTreeMap<u32, Shone>,
+    sun: Option<Shone>,
+    /// What lamps changed in this picture.
+    changed: u32,
+}
+
+impl Past {
+    /// Whether every lamp has been the same for so long that nothing is left to do.
+    fn is_settled(&self) -> bool {
+        self.shone
+            .values()
+            .all(|lamp| lamp.calm > CALM && lights(lamp.light))
+    }
+
+    fn shine_sun(&mut self, world: &World) -> Shines {
+        let sun = world.sky.sun;
+        let place = Affine3A::from_translation(sun.map_or(Vec3::ZERO, |sun| sun.towards));
+        let (state, shines) = shines_now(self.sun, sun.map_or(Bands::NONE, |sun| sun.light), place);
+        self.sun = Some(state);
+        if shines.changes() {
+            self.changed |= LAMPS_CHANGED;
+        }
+        shines
+    }
+}
+
+/// Take in what a lamp does in this picture. Something new shone with nothing before.
+fn shines_now(before: Option<Shone>, light: Bands, place: Affine3A) -> (Shone, Shines) {
+    let old = before.unwrap_or(Shone {
+        light: Bands::NONE,
+        place,
+        calm: CALM,
+        quick: false,
+    });
+    // Something as slow as the Sun in the sky may be remembered.
+    let moved = !old.place.abs_diff_eq(place, 2e-4);
+    let changed = moved || old.light != light;
+    let calm = if changed {
+        0
+    } else {
+        old.calm.saturating_add(1)
+    };
+    let quick = if changed {
+        old.quick || moved || old.calm < CALM
+    } else {
+        old.quick && calm < CALM
+    };
+    let most = Bands(std::array::from_fn(|i| light.0[i].max(old.light.0[i])));
+    let part = |of: Bands| {
+        Bands(std::array::from_fn(|i| {
+            if most.0[i] > 0.0 {
+                of.0[i] / most.0[i]
+            } else {
+                0.0
+            }
+        }))
+    };
+    (
+        Shone {
+            light,
+            place,
+            calm,
+            quick,
+        },
+        Shines {
+            most,
+            now: part(light),
+            was: part(old.light),
+            quick: u32::from(quick) | u32::from(old.quick) << 1,
+        },
+    )
+}
 
 /// `Heaven` in `lamps.wgsl`.
 #[repr(C)]
@@ -163,7 +298,6 @@ pub struct Stage {
     rays: Rays,
     parts: Vec<Part>,
     pictures: Vec<[u32; 4]>,
-    things: Vec<ThingRow>,
     lamps: Vec<LampRow>,
     shiners: Vec<ShinerRow>,
     /// A ball around everything.
@@ -180,13 +314,19 @@ pub struct Stage {
     rays_group: wgpu::BindGroup,
     /// Grows whenever bind groups or layouts are new.
     version: u32,
+    /// Grows with each update.
+    updates: u64,
     row: WorldRow,
     /// Whether places have to be written once more, because things came to rest.
     moved: bool,
     /// Whether the last change switched lamps or the sky, so that everything looks different.
-    relit: bool,
-    /// The mean luminance of the sky, and the light of the Sun.
-    sky_light: [f32; 2],
+    past: Past,
+    sun_shines: Shines,
+    /// Whether lamps at rest changed their light, the sky did, or a lamp is gone, as `cut` in
+    /// `live.wgsl`.
+    changed: u32,
+    /// The mean luminance of the sky.
+    sky_light: f32,
     bends: bool,
 }
 
@@ -234,6 +374,16 @@ impl Stage {
     /// If the device has lower limits than [`Stage::required_limits`], there is nothing in the world, or
     /// it has more pictures than the device takes.
     pub fn new(gpu: &GpuContext, world: &mut World, way: Way) -> Result<Self, LightError> {
+        Self::after(gpu, world, way, Past::default())
+    }
+
+    /// The same with what is known of the pictures before.
+    fn after(
+        gpu: &GpuContext,
+        world: &mut World,
+        way: Way,
+        mut past: Past,
+    ) -> Result<Self, LightError> {
         gpu.require_limits(&Self::required_limits())?;
         if world.meshes.is_empty() {
             return Err(LightError::Mesh("the world has no shapes".to_owned()));
@@ -283,7 +433,9 @@ impl Stage {
             parts: hues,
             ..Zeroable::zeroed()
         };
-        let (things, lamps, shiners) = things_and_lamps(world, &parts, room, &[]);
+        past.changed = 0;
+        let sun_shines = past.shine_sun(world);
+        let (things, lamps, shiners) = things_and_lamps(world, &parts, room, &mut past);
         fill_row(&mut row, world, &lamps, &shiners);
         let buffers = Buffers {
             world: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -338,14 +490,13 @@ impl Stage {
         let rays_layout = rays.layout(gpu);
         let rays_group = rays.group(gpu, &rays_layout);
         world.changes = Changes::default();
-        Ok(Self {
+        let mut stage = Self {
             ball: ball(world, &parts),
             shiners,
             way,
             rays,
             parts,
             pictures,
-            things,
             lamps,
             room,
             buffers,
@@ -357,18 +508,17 @@ impl Stage {
             rays_layout,
             rays_group,
             version: 0,
+            updates: 0,
             row,
             moved: false,
-            relit: true,
-            sky_light: [f32::NAN; 2],
+            changed: past.changed,
+            sun_shines,
+            past,
+            sky_light: f32::NAN,
             bends: bends(world),
-        }
-        .with_sky(world))
-    }
-
-    fn with_sky(mut self, world: &World) -> Self {
-        self.sky_is_close(world);
-        self
+        };
+        stage.sky_is_close(world);
+        Ok(stage)
     }
 
     /// Record what has changed in the world. Call it once for each picture, before anything that uses
@@ -384,14 +534,16 @@ impl Stage {
         world: &mut World,
     ) -> Result<(), LightError> {
         let changes = std::mem::take(&mut world.changes);
-        let lit_before = self.lit();
-        self.relit = false;
         if changes.stock || world.things.len() > self.room {
-            let version = self.version;
-            *self = Self::new(gpu, world, self.way)?;
+            let (version, updates) = (self.version, self.updates);
+            let past = std::mem::take(&mut self.past);
+            *self = Self::after(gpu, world, self.way, past)?;
             self.version = version + 1;
+            self.updates = updates + 1;
             return Ok(());
         }
+        self.updates += 1;
+        self.past.changed = 0;
         if changes.matters {
             self.bends = bends(world);
             let rows = matters(world, &self.pictures);
@@ -409,12 +561,13 @@ impl Stage {
             }
         }
         let moves = changes.places || changes.things || changes.matters;
-        if moves || self.moved {
+        let was_settled = self.past.is_settled();
+        self.sun_shines = self.past.shine_sun(world);
+        if moves || self.moved || !was_settled {
             let (things, lamps, shiners) =
-                things_and_lamps(world, &self.parts, self.room, &self.things);
+                things_and_lamps(world, &self.parts, self.room, &mut self.past);
             gpu.record_write(encoder, &self.buffers.things, &things);
-            self.things = things;
-            if moves {
+            if moves || !was_settled {
                 let bytes: &[u8] = bytemuck::cast_slice(&lamps);
                 if bytes.len() as u64 > self.buffers.lamps.size() {
                     self.buffers.lamps = storage(gpu, "light-lamps", bytes, 2 * bytes.len());
@@ -430,16 +583,21 @@ impl Stage {
                     gpu.record_write(encoder, &self.buffers.shiners, &shiners);
                 }
                 (self.lamps, self.shiners) = (lamps, shiners);
+            }
+            if moves {
                 self.ball = ball(world, &self.parts);
                 self.rays.place(gpu, encoder, &placed(world, self.room))?;
             }
             self.moved = moves;
         }
-        if moves || changes.sky {
+        if moves || !was_settled || changes.sky {
             fill_row(&mut self.row, world, &self.lamps, &self.shiners);
             gpu.record_write(encoder, &self.buffers.world, &[self.row]);
         }
-        self.relit = differs(&lit_before, &self.lit()) || changes.sky && !self.sky_is_close(world);
+        self.changed = self.past.changed;
+        if changes.sky && !self.sky_is_close(world) {
+            self.changed |= SKY_CHANGED;
+        }
         if new_group {
             self.group = group(
                 gpu,
@@ -526,33 +684,38 @@ impl Stage {
         &self.shiners
     }
 
-    /// The lumens of everything that shines.
-    fn lit(&self) -> Vec<f32> {
-        self.shiners.iter().map(|s| s.light.luminance()).collect()
-    }
-
     /// Whether the light of the sky is about as strong as when this was asked before.
     fn sky_is_close(&mut self, world: &World) -> bool {
         let sky = &world.sky;
         let mean = sky.pixels.iter().map(|p| p.luminance()).sum::<f32>() / sky.pixels.len() as f32;
-        let new = [mean, sky.sun.map_or(0.0, |sun| sun.light.luminance())];
-        !differs(&std::mem::replace(&mut self.sky_light, new), &new)
+        let old = std::mem::replace(&mut self.sky_light, mean);
+        (old - mean).abs() <= 0.1 * old.max(mean)
     }
 
-    /// Whether lamps were switched or the sky became another one since the last picture.
-    pub(crate) fn relit(&self) -> bool {
-        self.relit
+    /// What has changed since the last picture, as `cut` in `live.wgsl`.
+    pub(crate) fn changed(&self) -> u32 {
+        self.changed
+    }
+
+    /// Whether some lamps move or flicker.
+    pub(crate) fn any_quick(&self) -> bool {
+        self.sun_shines.quick != 0 || self.shiners.iter().any(|shiner| shiner.quick != 0)
+    }
+
+    /// The light of the Sun now and in the picture before.
+    pub(crate) fn sun_shines(&self) -> &Shines {
+        &self.sun_shines
     }
 
     /// The Sun, if there is one.
     pub(crate) fn sun(&self) -> Option<Vec3> {
-        (self.row.sun_radius > 0.0 && self.row.sun.luminance() > 0.0)
+        (self.row.sun_radius > 0.0 && self.sun_shines.most.luminance() > 0.0)
             .then_some(self.row.sun_towards)
     }
 
     /// The mean luminance of the sky.
     pub(crate) fn sky_light(&self) -> f32 {
-        self.sky_light[0]
+        self.sky_light
     }
 
     /// Whether anything bends or mirrors light, so that it can come together.
@@ -565,19 +728,15 @@ impl Stage {
         self.ball
     }
 
+    /// How often it was updated.
+    pub(crate) fn updates(&self) -> u64 {
+        self.updates
+    }
+
     /// Changes whenever pipelines and bind groups of others have to be made again.
     pub(crate) fn version(&self) -> u32 {
         self.version
     }
-}
-
-/// Whether some of these numbers changed by more than a tenth.
-fn differs(old: &[f32], new: &[f32]) -> bool {
-    old.len() != new.len()
-        || old
-            .iter()
-            .zip(new)
-            .any(|(a, b)| !((a - b).abs() <= 0.1 * a.abs().max(b.abs())))
 }
 
 /// Whether anything is clear or a smooth mirror.
@@ -623,13 +782,16 @@ fn matters(world: &World, pictures: &[[u32; 4]]) -> Vec<MatterRow> {
         .collect()
 }
 
-/// The rows of all things and of all triangles that shine. `old` has the things of the picture before.
+/// The rows of all things and of all triangles that shine.
 fn things_and_lamps(
     world: &World,
     parts: &[Part],
     room: usize,
-    old: &[ThingRow],
+    past: &mut Past,
 ) -> (Vec<ThingRow>, Vec<LampRow>, Vec<ShinerRow>) {
+    let old = std::mem::take(&mut past.things);
+    let before = std::mem::take(&mut past.shone);
+    let mut shone = BTreeMap::new();
     let mut things = vec![ThingRow::zeroed(); room];
     let mut lamps = vec![];
     let mut weights = vec![];
@@ -639,7 +801,9 @@ fn things_and_lamps(
         let matter = &world.matters[thing.matter.0 as usize];
         let part = parts[thing.mesh.0 as usize];
         let place = rows(&thing.place);
-        let shines = matter.glow.0.iter().any(|b| *b > 0.0);
+        let known = before.get(&(number as u32)).copied();
+        // One that was just switched off still counts, to take back what it brought.
+        let shines = lights(matter.glow) || known.is_some_and(|shone| lights(shone.light));
         let row = ThingRow {
             place,
             // A thing that wasn't there has no motion.
@@ -660,16 +824,30 @@ fn things_and_lamps(
         things[number] = row;
         if shines {
             add_lamps(world, thing, number as u32, &mut lamps, &mut weights);
+            let (state, shines) = shines_now(known, matter.glow, thing.place);
+            shone.insert(number as u32, state);
+            if shines.changes() {
+                past.changed |= LAMPS_CHANGED;
+            }
             shiners.push(shiner(
                 &mut lamps,
                 &row,
                 number as u32,
-                matter,
+                &shines,
                 &part,
                 thing,
+                matter,
             ));
         }
     }
+    if before
+        .iter()
+        .any(|(number, old)| !old.quick && lights(old.light) && !shone.contains_key(number))
+    {
+        past.changed |= LAMP_GONE;
+    }
+    past.shone = shone;
+    past.things.clone_from(&things);
     let sum: f64 = weights.iter().sum();
     for ((lamp, weight), (keep, alias_to)) in
         lamps.iter_mut().zip(&weights).zip(alias_table(&weights))
@@ -702,9 +880,10 @@ fn shiner(
     lamps: &mut [LampRow],
     row: &ThingRow,
     number: u32,
-    matter: &Matter,
+    shines: &Shines,
     part: &Part,
     thing: &Thing,
+    matter: &Matter,
 ) -> ShinerRow {
     let own = &mut lamps[row.first_lamp as usize..];
     let mut across = Vec3::ZERO;
@@ -721,7 +900,12 @@ fn shiner(
     let (middle, radius) = placed_ball(part, thing);
     let sides = if matter.thin { 2.0 } else { 1.0 };
     ShinerRow {
-        light: matter.power() * (area * sides),
+        light: Matter {
+            glow: shines.most,
+            ..*matter
+        }
+        .power()
+            * (area * sides),
         middle,
         radius,
         first: row.first_lamp,
@@ -729,6 +913,10 @@ fn shiner(
         thing: number,
         area,
         flat: u32::from(across.length() > 0.99 * area),
+        most: shines.most,
+        now: shines.now,
+        was: shines.was,
+        quick: shines.quick,
         ..ShinerRow::zeroed()
     }
 }

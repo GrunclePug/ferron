@@ -6,7 +6,7 @@ use glam::Vec3;
 
 use crate::layout::{Kind, layout, module};
 use crate::stage::ShinerRow;
-use crate::{Eye, LightError, Stage};
+use crate::{Bands, Eye, LightError, Stage};
 
 /// Bins of directions for each thing that shines, and of places for the Sun, as in
 /// `live_photons.wgsl`.
@@ -17,8 +17,8 @@ const SUN_BINS: u32 = 3 * 64 * 64;
 const MOST_SHINERS: u32 = 1024;
 /// Cells that share one place in the table, and bytes in `Cell`, `Note` and `Pixel` in `live.wgsl`.
 const SLOTS: u32 = 8;
-const CELL: u32 = 32;
-const NOTE: u32 = 80;
+const CELL: u32 = 64;
+const NOTE: u32 = 112;
 const PIXEL: u32 = 160;
 /// Guides for rays, and bytes in a `Guide` in `live_guide.wgsl`.
 const GUIDES: u32 = 1 << 14;
@@ -35,7 +35,7 @@ pub struct Effort {
     pub fine: f32,
     /// Most pictures that cells remember while nothing changes.
     pub remember: u32,
-    /// Most cells, rounded up to a power of two. Each takes 116 bytes.
+    /// Most cells, rounded up to a power of two. Each takes 180 bytes.
     pub cells: u32,
     /// Part of the photons that go where others were useful, instead of everywhere.
     pub learned: f32,
@@ -92,10 +92,15 @@ struct Settings {
     caustics: u32,
     cut: u32,
     white: f32,
-    pad: [u32; 3],
+    any_quick: u32,
+    sun_quick: u32,
+    pad: u32,
+    sun_most: Bands,
+    sun_now: Bands,
+    sun_was: Bands,
 }
 
-const _: () = assert!(size_of::<Settings>() == 240);
+const _: () = assert!(size_of::<Settings>() == 288);
 
 /// What photons use of the bindings in `live.wgsl` and `live_guide.wgsl`.
 const PHOTONS: [u32; 6] = [0, 2, 3, 5, 6, 14];
@@ -134,6 +139,8 @@ pub struct Live {
     seed: u32,
     frame: u32,
     before: Option<(Eye, [Vec3; 3])>,
+    /// Updates of the stage that the last picture had seen.
+    updates: Option<u64>,
     /// Of the stage, for which the pipelines are.
     version: u32,
     source: String,
@@ -166,6 +173,7 @@ struct Pipelines {
     count: wgpu::ComputePipeline,
     photons: wgpu::ComputePipeline,
     settle: wgpu::ComputePipeline,
+    publish: wgpu::ComputePipeline,
     shade: wgpu::ComputePipeline,
     teach: wgpu::ComputePipeline,
     teach_lamps: wgpu::ComputePipeline,
@@ -277,6 +285,7 @@ impl Pipelines {
             let add_up = make(plain, "light-add-up", plan, "add_up");
             let decide = make(plain, "light-decide", plan, "decide");
             let sweep = make(plain, "light-sweep", settle, "sweep");
+            let publish = make(guided, "light-publish", settle, "publish");
             let count = make(&layouts.count, "light-count", settle, "count_wanted");
             let done = |thread: std::thread::ScopedJoinHandle<'_, _>| {
                 thread.join().expect("it only makes a pipeline")
@@ -290,6 +299,7 @@ impl Pipelines {
                 count,
                 photons: done(photons),
                 settle: done(settled),
+                publish,
                 shade: done(shade),
                 teach,
                 teach_lamps,
@@ -489,6 +499,7 @@ impl Live {
             seed: 0,
             frame: 0,
             before: None,
+            updates: None,
             version: stage.version(),
             source,
             pipelines,
@@ -589,6 +600,8 @@ impl Live {
         pass(encoder, &self.groups.guided, &mut |pass| {
             pass.set_pipeline(&made.settle);
             pass.dispatch_workgroups_indirect(&self.buffers.groups, 0);
+            pass.set_pipeline(&made.publish);
+            pass.dispatch_workgroups_indirect(&self.buffers.groups, 0);
         });
         pass(encoder, &self.groups.shade, &mut |pass| {
             pass.set_pipeline(&made.shade);
@@ -607,6 +620,7 @@ impl Live {
             timers.resolve(encoder, 2 * STEPS.len() as u32);
         }
         self.frame += 1;
+        self.updates = Some(stage.updates());
         self.before = Some((eye, eye.axes(width as f32 / height as f32)));
         Ok(())
     }
@@ -620,6 +634,7 @@ impl Live {
         shiners: u32,
         bins: u32,
     ) -> Settings {
+        let shines = stage.sun_shines();
         let [width, height] = self.size;
         let axes = eye.axes(width as f32 / height as f32);
         let (old, [old_right, old_up, old_ahead]) = self.before.unwrap_or((eye, axes));
@@ -674,9 +689,19 @@ impl Live {
             most: self.effort.remember.max(1) as f32,
             sky: u32::from(stage.sky_light() > 0.0),
             caustics: u32::from(stage.bends()),
-            cut: u32::from(stage.relit()),
+            // What changed once isn't new in the next picture.
+            cut: if self.updates == Some(stage.updates()) {
+                0
+            } else {
+                stage.changed()
+            },
             white: 1.0 / exposure.max(1e-12),
-            pad: [0; 3],
+            any_quick: u32::from(stage.any_quick()),
+            sun_quick: shines.quick,
+            pad: 0,
+            sun_most: shines.most,
+            sun_now: shines.now,
+            sun_was: shines.was,
         }
     }
 

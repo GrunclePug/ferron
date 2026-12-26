@@ -4,6 +4,14 @@ fn take_light(c: u32, band: u32) -> f32 {
     return f32(atomicExchange(&cells[c].light[band], 0u)) * live.unit;
 }
 
+fn take_quick(c: u32, band: u32) -> f32 {
+    return f32(atomicExchange(&cells[c].quick[band], 0u)) * live.unit;
+}
+
+fn take_was(c: u32, band: u32) -> f32 {
+    return f32(atomicExchange(&cells[c].was[band], 0u)) * live.unit;
+}
+
 // The surface in a cell, from a ray straight through at a place by chance: on average, what it meets is
 // as large as the surface is. Returns the area, and in `found` one of the places.
 fn measure(note: Note, dice: vec2<f32>, found: ptr<function, Spot>) -> f32 {
@@ -85,8 +93,8 @@ fn sky_from(spot: Spot, first: vec3<f32>, dice: ptr<function, vec4<u32>>) -> Lig
             let lobe = choose_lobe(look, met.rough, roll(dice));
             if lobe.base {
                 let c = seek(where_is(met.thing, met.at, met.flat, false, 0));
-                if c != NONE && notes[c].rays > 0.0 {
-                    return left * dull(look) / look.chances.y * notes[c].sky / notes[c].rays;
+                if c != NONE && notes[c].sky_shown.x >= 0.0 {
+                    return left * dull(look) / look.chances.y * notes[c].sky_shown;
                 }
             }
             left *= lobe.light;
@@ -119,7 +127,9 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
     let c = atomicLoad(&wanted[1u + id.x]);
-    var dice = vec4(c, 33u, live.frame, live.seed << 16u);
+    // The place of a cell in the table isn't the same in each run, but its key is.
+    let name = atomicLoad(&cells[c].key);
+    var dice = vec4(name, 33u, live.frame, live.seed << 16u);
     var note = notes[c];
     let light = vec4(take_light(c, 0u), take_light(c, 1u), take_light(c, 2u), take_light(c, 3u));
     let is_new = note.frames == 0.0;
@@ -127,7 +137,24 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
 
     // One that nobody has asked for, for a while, may be wrong by now.
     shorten(&note, max(live.most - f32(live.frame - note.last), 8.0));
-    if live.cut != 0u {
+    if (live.cut & LAMPS_CHANGED) != 0u {
+        // Each photon brought the light that its lamp has now, and what it had before. The part by which
+        // that changed is less noisy than either (Schied and others 2018 use this for pictures).
+        let was = vec4(take_was(c, 0u), take_was(c, 1u), take_was(c, 2u), take_was(c, 3u));
+        if all(was <= vec4(0.0)) {
+            shorten(&note, select(1.0, 4.0, all(light <= vec4(0.0))));
+        } else if any(abs(light - was) > 0.02 * was) {
+            let change = select(Light(1.0), light / was, was > vec4(0.0));
+            note.light *= change;
+            note.quick_light *= bright(light) / bright(was);
+            shorten(&note, 16.0);
+        }
+    }
+    if (live.cut & SKY_CHANGED) != 0u && note.rays > 2.0 {
+        note.sky *= 2.0 / note.rays;
+        note.rays = 2.0;
+    }
+    if (live.cut & LAMP_GONE) != 0u {
         shorten(&note, 3.0);
     }
     let thing = things[note.thing];
@@ -139,7 +166,7 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     spot.distance = -1.0;
     // Places that fill the cell evenly, going on from picture to picture (Roberts 2018).
     let probes = select(2u, 64u, is_new);
-    let shift = vec4<f32>(hash(vec4(c, 5u, 0u, live.seed)) >> vec4(8u)) * 0x1p-24;
+    let shift = vec4<f32>(hash(vec4(name, 5u, 0u, live.seed)) >> vec4(8u)) * 0x1p-24;
     var area = 0.0;
     for (var i = 0u; i < probes; i++) {
         let turn = f32((live.frame * 2u + i) % 65536u);
@@ -167,6 +194,15 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     note.light += light;
     note.area += area;
     note.frames += 1.0;
+    // Light that changes all the time gets a short memory.
+    let quick = vec4(take_quick(c, 0u), take_quick(c, 1u), take_quick(c, 2u), take_quick(c, 3u));
+    if live.any_quick != 0u {
+        let size = size_of(note.code);
+        let lux = quick * note.frames / max(note.area, 0.02 * size * size * note.frames);
+        note.quick = mix(note.quick, lux, select(0.3, 1.0, is_new));
+    } else {
+        note.quick = Light(0.0);
+    }
 
     if live.sky != 0u && !is_fine && spot.distance >= 0.0 {
         let rays = select(1u, 4u, is_new);
@@ -191,6 +227,17 @@ fn sweep(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     if live.frame - notes[c].last > 120u {
         atomicStore(&cells[c].key, 0u);
+    }
+}
+
+// Let others see the light from the sky, after all have looked.
+@compute @workgroup_size(64)
+fn publish(@builtin(global_invocation_id) id: vec3<u32>) {
+    if id.x < atomicLoad(&wanted[0]) {
+        let c = atomicLoad(&wanted[1u + id.x]);
+        if notes[c].rays > 0.0 {
+            notes[c].sky_shown = notes[c].sky / notes[c].rays;
+        }
     }
 }
 
