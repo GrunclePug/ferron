@@ -118,6 +118,60 @@ pub fn sphere(round: u32, turns: i32, [x, y, z]: [f64; 3]) -> Complex {
     }
 }
 
+/// The chance that an atom is still excited after a time, if it began so with this many photons, for
+/// a coupling and a detuning as in [`crate::AtomSettings`] (Jaynes and Cummings, 1963).
+pub fn still_excited(photons: usize, coupling: f64, detuning: f64, time: f64) -> f64 {
+    let square = 4.0 * coupling * coupling * (photons as f64 + 1.0);
+    let all = square + detuning * detuning;
+    if all == 0.0 {
+        return 1.0;
+    }
+    let sin = libm::sin(0.5 * libm::sqrt(all) * time);
+    1.0 - square / all * sin * sin
+}
+
+/// The same for light with chances for its numbers of photons.
+pub fn still_excited_in(chances: &[f64], coupling: f64, detuning: f64, time: f64) -> f64 {
+    let parts = chances.iter().enumerate();
+    parts
+        .map(|(n, chance)| chance * still_excited(n, coupling, detuning, time))
+        .sum()
+}
+
+/// When an atom in the light of a laser stops to swing, and when it starts again (Eberly, Narozhny and
+/// Sanchez-Mondragon, 1980). The first is when the swings are down to `exp(-1)`. For many photons, and
+/// an atom that begins excited: it adds one photon.
+pub fn collapse_and_revival(photons: f64, coupling: f64) -> [f64; 2] {
+    [
+        libm::sqrt(2.0) / coupling,
+        2.0 * PI * libm::sqrt(photons + 1.0) / coupling,
+    ]
+}
+
+/// How often an atom in a laser sends out a photon a time after another one, by how often it does so
+/// on average (Carmichael and Walls, 1976). `drive` is how fast the laser turns the atom over and
+/// back, and `decay` is as in [`crate::AtomSettings`].
+pub fn after_a_photon(drive: f64, decay: f64, time: f64) -> f64 {
+    let slower = 0.75 * decay;
+    let square = drive * drive - 0.0625 * decay * decay;
+    let turn = libm::sqrt(square.abs()) * time;
+    // Both forms have the same limit in between.
+    let [cos, sin] = if turn < 1e-9 {
+        [1.0, time]
+    } else if square > 0.0 {
+        [libm::cos(turn), libm::sin(turn) / turn * time]
+    } else {
+        [libm::cosh(turn), libm::sinh(turn) / turn * time]
+    };
+    1.0 - libm::exp(-slower * time) * (cos + slower * sin)
+}
+
+/// How much of the time an atom in a laser is excited in the end.
+pub fn mostly_excited(drive: f64, decay: f64, detuning: f64) -> f64 {
+    let strong = 0.5 * drive * drive;
+    0.5 * strong / (detuning * detuning + 0.25 * decay * decay + strong)
+}
+
 impl std::ops::Mul<Complex> for f64 {
     type Output = Complex;
     fn mul(self, value: Complex) -> Complex {

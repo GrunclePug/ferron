@@ -5,12 +5,16 @@
 //! * [`Plate`] is a plate with openings and the light behind it, [`Screen`] is where its photons
 //!   arrive one after the other, and `Photon` has the whole wave on the GPU.
 //! * [`PlainWave`] is one particle with its wave on a grid, in a potential and in magnetic fields.
+//! * [`Mixture`] is an atom with light between two mirrors, and [`Run`] is the same as a single run with
+//!   its clicks. [`Light`] is one mode of light, and [`Wigner`] is a picture of it.
 
+mod atom;
 mod complex;
 mod corral;
 mod fock;
 mod fourier;
 pub mod known;
+mod light;
 mod permanent;
 mod photon;
 mod table;
@@ -18,9 +22,11 @@ mod wave;
 
 use ferron_core::Rng;
 
+pub use atom::{AtomFacts, AtomSettings, Delays, Escaped, Mixture, Run};
 pub use complex::Complex;
 pub use corral::Corral;
 pub use fock::Fock;
+pub use light::{Light, LightState, Wigner};
 pub use permanent::{loose_permanent, permanent, slow_permanent};
 pub use photon::*;
 pub use table::*;
