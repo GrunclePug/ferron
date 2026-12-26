@@ -28,7 +28,7 @@ Not goals: a general game engine, engineering certification, or one framework th
 | `ferron-gravity` | Orbits, and gravity between many bodies | CPU `f64`, many bodies on the GPU | both |
 | `ferron-fluids` | Liquids, smoke, fire, airflow | GPU | both |
 | `ferron-materials` | Sand, snow, mud, elastic solids, simple liquids | GPU | both |
-| `ferron-fields` | Heat, sound, water waves, electromagnetism | GPU | both |
+| `ferron-fields` | Heat, sound, water waves, electromagnetism, lasers and other strong light | GPU | both |
 | `ferron-photons` | Light: refraction, scattering, curved space | GPU | both |
 | `ferron-blackhole` | Rotating black hole renderer | GPU | 3D |
 | `ferron-space` | The solar system: a flat one as a scene for `ferron-photons`, and one in space with its own pictures | CPU, pictures on the GPU | both |
@@ -649,7 +649,7 @@ Light on the grid of `Maxwell` can also meet matter that does more than slow it 
 * **Glow.** A laser has to start from something. Atoms in the upper level push the field at random, after Andreasen and Cao [311, 312]. The strength follows from a balance: warm atoms in a closed box have to give every way in which light can swing there the energy that their temperature says. That is also the test.
 * The rate equations for a laser [313] are the known answer, together with the formula for the first spikes.
 
-**An index that grows with the light in it** (Kerr) is made of the square of the whole field at that moment, so light of other colours comes by itself: the third harmonic and the mixing of waves. A part of it can come late, as atoms do that have to move (Raman). Matter without a middle also answers to the square of the field, which makes light of twice the frequency, and layers of it that point opposite ways keep the two colours in step. A scheme by Bokil et al. [314] would keep the energy exactly at any step, but has to solve for all of space at once. Ours is off by a thousandth in a closed box with strong light, and by a quarter of that with half the step.
+**An index that grows with the light in it** (Kerr) is made of the square of the whole field at that moment, so light of other colours comes by itself: the third harmonic and the mixing of waves. A part of it can come late, as atoms do that have to move (Raman). Matter without a middle also answers to the square of the field, which makes light of twice the frequency, and layers of it that point opposite ways keep the two colours in step. Bokil et al. [314] have schemes whose energy never grows, however long a step is, but they solve for all of space at once. With ours, the energy of strong light in a closed box is off by at most 0.25%, and by 0.10% with half the step.
 
 **Matter that changes in time.** The permittivity can jump, swing, or do that as a wave that runs through the matter. A jump turns a part of the light around in time (Morgenthaler 1958 [316]). Its waves keep their length and get another frequency, and the change itself gives or takes energy. This was first seen with light in 2026, in the infrared [317], two slits in time in 2023 [318], and crystals in time that make light stronger are a proposal [319].
 
