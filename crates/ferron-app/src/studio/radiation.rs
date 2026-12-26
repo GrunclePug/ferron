@@ -3,10 +3,12 @@
 mod chamber;
 mod crystal;
 mod events;
+mod film;
 mod plot;
 mod reactor;
 mod scenes;
 mod shower;
+mod things;
 
 use std::fmt::Write as _;
 
@@ -67,6 +69,16 @@ struct Choices {
     exposure: f32,
     /// What a shower goes through.
     block: shower::Block,
+    /// What X-rays look through, and whether there is a gold ring on it.
+    thing: things::Thing,
+    ring: bool,
+    /// Of X-rays, in one picture \[µGy\].
+    dose: f64,
+    /// How wide the place is that they come from \[m\].
+    spot: f64,
+    /// Whether a panel gets photons one by one, and whether also those that something turned.
+    noise: bool,
+    scattered: bool,
 }
 
 /// Names and values.

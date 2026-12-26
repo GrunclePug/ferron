@@ -5,6 +5,7 @@
 pub mod agx;
 pub mod camera;
 pub mod fields;
+pub mod films;
 pub mod flights;
 pub mod flow;
 pub mod glow;
@@ -15,6 +16,7 @@ pub mod matter;
 pub mod palette;
 pub mod points;
 pub mod ramps;
+pub mod scans;
 pub mod smoke;
 pub mod solids;
 pub mod spectrum;

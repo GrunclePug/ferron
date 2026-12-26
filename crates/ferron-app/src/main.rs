@@ -693,6 +693,8 @@ enum RadiationScene {
     Crystal,
     Shower,
     Pool,
+    #[value(name = "x-ray")]
+    Xray,
     #[value(name = "chamber-2d")]
     Chamber2d,
     #[value(name = "tank-2d")]
@@ -707,6 +709,7 @@ impl RadiationScene {
             Self::Crystal => "crystal",
             Self::Shower => "shower",
             Self::Pool => "pool",
+            Self::Xray => "x-ray",
             Self::Chamber2d => "chamber-2d",
             Self::Tank2d => "tank-2d",
         }

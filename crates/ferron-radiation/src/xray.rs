@@ -507,6 +507,18 @@ impl Xrays {
         Ok(())
     }
 
+    /// Change how many rays each pixel has, how wide the source is, whether there is noise, and the
+    /// numbers behind it.
+    pub fn tune(&mut self, samples: u32, spot: f64, noise: bool, seed: u32) {
+        self.settings = XraySettings {
+            samples: samples.max(1),
+            spot,
+            noise,
+            seed,
+            ..self.settings
+        };
+    }
+
     /// Move the bodies.
     ///
     /// # Errors

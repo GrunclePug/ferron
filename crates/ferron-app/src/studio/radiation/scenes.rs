@@ -8,8 +8,10 @@ use ferron_view::flights::SensorColours;
 use super::chamber::Chamber;
 use super::crystal::Crystal;
 use super::events::{Events, Place};
+use super::film::{WHOLE, XrayFilm};
 use super::reactor::Reactor;
 use super::shower::{Block, Shower};
+use super::things::Thing;
 use super::{Choices, Show};
 use crate::studio::simulation::Scene;
 use crate::studio::view::View;
@@ -30,12 +32,13 @@ const fn scene(
     }
 }
 
-pub static SCENES: [Scene; 7] = [
+pub static SCENES: [Scene; 8] = [
     scene("tank", "Water Tank", "A Tank for Neutrinos", "3D PHOTONS"),
     scene("ice", "Deep Ice", "A Cubic Kilometre of Ice", "3D PHOTONS"),
     scene("crystal", "Crystal", "A Crystal That Flashes", "3D PHOTONS"),
     scene("shower", "Shower", "A Shower in Crystals", "3D PARTICLES"),
     scene("pool", "Reactor Pool", "The Glow of a Reactor", "3D LIGHT"),
+    scene("x-ray", "X-Ray", "An X-Ray Picture", "3D X-RAYS"),
     scene(
         "chamber-2d",
         "Bubble Chamber",
@@ -98,6 +101,12 @@ const PLAIN: Choices = Choices {
     pulse: 0.0,
     exposure: 1.0,
     block: Block::LeadTungstate,
+    thing: Thing::Hand,
+    ring: true,
+    dose: 0.05,
+    spot: 0.6e-3,
+    noise: true,
+    scattered: true,
 };
 
 const SHOOT: &str =
@@ -106,7 +115,7 @@ const LOOK: &str = "Drag Orbit · Scroll Zoom · N Another One · Space Pause ·
 const DRAW: &str =
     "Drag Shoot · Right Drag Move · Scroll Zoom · N Another One · Space Pause · H Hide UI";
 
-pub static PRESETS: [Preset; 7] = [
+pub static PRESETS: [Preset; 8] = [
     Preset {
         camera: from_far(58.0, 0.9, 0.32),
         zoom: [6.0, 200.0],
@@ -197,6 +206,18 @@ pub static PRESETS: [Preset; 7] = [
         },
         show: || Box::new(Reactor::new()),
         hint: "Drag Orbit · Scroll Zoom · Click Fire a Pulse · Space Pause · H Hide UI",
+    },
+    Preset {
+        camera: from_far(WHOLE, 0.0, 0.0),
+        zoom: [0.15, 1.6],
+        flat: false,
+        random: false,
+        choices: Choices {
+            energy: 55.0,
+            ..PLAIN
+        },
+        show: || Box::new(XrayFilm::new()),
+        hint: "Drag Turn · Scroll Zoom · Point Measure · Space Pause · H Hide UI",
     },
     Preset {
         camera: flat(1.7),

@@ -85,6 +85,18 @@ impl Plot {
         painter.line(points, Stroke::new(1.5, colour));
     }
 
+    /// A bar from the left edge to a value, with a text on it. Rows go down from the top.
+    pub fn row(&self, painter: &Painter, row: usize, value: f64, text: &str, colour: Color32) {
+        let top = self.rect.top() + 6.0 + 22.0 * row as f32;
+        let end = self.at(value, 0.0).x;
+        let bar = Rect::from_min_max(Pos2::new(self.rect.left(), top), Pos2::new(end, top + 17.0));
+        painter.rect_filled(bar, 2.0, colour.gamma_multiply(0.55));
+        let font = FontId::proportional(10.5);
+        let at = bar.left_center() + Vec2::new(6.0, 0.0);
+        let white = Color32::from_rgb(222, 229, 240);
+        painter.text(at, Align2::LEFT_CENTER, text, font, white);
+    }
+
     /// An upright line with a name at a value.
     pub fn mark(&self, painter: &Painter, x: f64, name: &str, colour: Color32) {
         let (low, high) = (self.at(x, 0.0), self.at(x, self.top));
