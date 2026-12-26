@@ -397,8 +397,10 @@ pub(crate) struct MatterRow {
     pub beam: f32,
     /// Below 0, this is minus [`Matter::sheer`].
     pub cut: f32,
-    /// Where each picture is, or `u32::MAX`. That of brushing is `brush`.
-    pub pictures: [u32; 4],
+    pub colours: u32,
+    pub surface: u32,
+    pub bumps: u32,
+    pub glows: u32,
     /// 1 for thin sheets.
     pub thin: u32,
     pub fuzz_rough: f32,
@@ -410,10 +412,40 @@ pub(crate) struct MatterRow {
     pub film: f32,
     pub film_bend: f32,
     pub brush: u32,
-    pub room: [u32; 3],
+    pub solid: u32,
+    pub spreads: u32,
+    pub films: u32,
 }
 
 const _: () = assert!(size_of::<MatterRow>() == 208);
+
+/// Where the pictures of a material are, or `u32::MAX`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct MatterPictures {
+    pub colour: u32,
+    /// How rough it is and how much metal, or only the first.
+    pub surface: u32,
+    pub bumps: u32,
+    /// How much rougher the bumps make it from afar.
+    pub spread: u32,
+    pub glow: u32,
+    pub brush: u32,
+    pub solid: u32,
+    pub film: u32,
+}
+
+impl MatterPictures {
+    pub const NONE: Self = Self {
+        colour: u32::MAX,
+        surface: u32::MAX,
+        bumps: u32::MAX,
+        spread: u32::MAX,
+        glow: u32::MAX,
+        brush: u32::MAX,
+        solid: u32::MAX,
+        film: u32::MAX,
+    };
+}
 
 /// Varnish that is smoother looks the same, but lamps would find it too seldom.
 const SMOOTHEST_VARNISH: f32 = 0.05;
@@ -424,7 +456,7 @@ fn part(v: f32) -> f32 {
 }
 
 impl MatterRow {
-    pub fn new(matter: &Matter, pictures: [u32; 5]) -> Self {
+    pub fn new(matter: &Matter, pictures: MatterPictures) -> Self {
         // Cauchy's formula through the wavelengths of the Abbe number, 486, 588 and 656 nm.
         let spread = if matter.abbe > 0.0 && matter.clear > 0.0 && !matter.thin {
             let part = |micrometres: f32| 1.0 / (micrometres * micrometres);
@@ -455,7 +487,10 @@ impl MatterRow {
                 Some(much) => -much.clamp(1e-6, 1.0),
                 None => matter.cut.max(0.0),
             },
-            pictures: [pictures[0], pictures[1], pictures[2], pictures[3]],
+            colours: pictures.colour,
+            surface: pictures.surface,
+            bumps: pictures.bumps,
+            glows: pictures.glow,
             thin: u32::from(matter.thin),
             fuzz_rough: matter.fuzz_rough.clamp(0.1, 1.0),
             brushed: part(matter.brushed),
@@ -464,8 +499,10 @@ impl MatterRow {
             varnish_rough: matter.varnish_rough.clamp(SMOOTHEST_VARNISH, 1.0),
             film: matter.film.map_or(0.0, |film| film.thick.max(0.0)),
             film_bend: matter.film.map_or(1.0, |film| film.bend.max(1.0)),
-            brush: pictures[4],
-            room: [0; 3],
+            brush: pictures.brush,
+            solid: pictures.solid,
+            spreads: pictures.spread,
+            films: pictures.film,
         }
     }
 }

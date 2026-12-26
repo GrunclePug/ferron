@@ -1467,6 +1467,23 @@ That rough metal isn't quite alike both ways comes from Turquin's rule, which on
 
 **Things that are partly there**, such as a veil, a feather or a decal: each ray meets them by chance (`Matter::sheer`), and the same ray always finds the same. Rays to lamps don't roll dice but take the part that gets through, so shadows aren't noisier. Seven tenths of the light come through three tenths of a veil within 0.3%.
 
+**Pictures** (`pack.wgsl`). The card itself turns the pixels of a picture into what shaders need, makes smaller ones for things that are far away, and packs them in blocks of 4x4 pixels, as the formats BC7, BC5 and BC4 say [479]. That happens when a picture is first used. A card or a program that can't read packed pictures gets them as they are.
+
+| Picture | Kept as | Bytes for a pixel, instead of |
+| --- | --- | ---: |
+| Colours and light, in four bands | BC7 | 1, not 4 |
+| How rough, and how much metal | BC5 | 1, not 2 |
+| Only how rough, how solid, or how thick a film is | BC4 | 0.5, not 1 |
+| Bumps: two parts of the normal, and the third follows from them | BC5 | 1, not 2 |
+| How much rougher bumps make things from afar, half as large | BC4 | 0.125 |
+| Which way something is brushed, as long as the brushing is strong | BC5 | 1, not 2 |
+
+* **BC7** puts the pixels of a block on lines through the space of colours. The packer tries one line with 16 steps, two lines with 4 steps for the best of 64 ways to part the block, and a line for three bands next to one for the fourth. For each, it finds the direction in which the colours differ most, and fits the ends to the steps twice. The other five kinds of blocks have no fourth channel, or gain little.
+* **Means** are made from light, from the square of the roughness, and from normals that get shorter where they point in many directions, not from the bytes in the file.
+* **Memory.** `World::forget_pictures` drops the pixels in the program once the card has them, and `Stage::picture_bytes` says how much they take there. See [the numbers](benchmarks.md#pictures-on-surfaces).
+
+A picture bigger than 4096 pixels along a side is made smaller, and one that isn't square, or whose sides aren't powers of two, goes on the next larger square.
+
 **Corners** tint the material (`Mesh::colours`), in 8 bits for the root of each band.
 
 ### Worlds from files (`ferron-light`)
@@ -2034,3 +2051,4 @@ Stages 1 to 10 and 14 are done, light in slow motion from stage 11, and black ho
 476. Christensen and Burley 2015, [Approximate reflectance profiles for efficient subsurface scattering](https://graphics.pixar.com/library/ApproxBSSRDF/), Pixar Technical Memo 15-04.
 477. King, Kulla, Conty and Fajardo 2013, [BSSRDF importance sampling](https://doi.org/10.1145/2504459.2504520), SIGGRAPH Talks.
 478. Zhang and d'Eon 2025, [Real-time subsurface scattering via hybrid ReSTIR path tracing and diffusion](https://www.advances.realtimerendering.com/s2025/content/sss-siggraph-2025-advances-published.pdf), SIGGRAPH course on advances in real-time rendering in games.
+479. Khronos Group 2024, [Khronos Data Format Specification 1.4](https://registry.khronos.org/DataFormat/specs/1.4/dataformat.1.4.html), with the formats BC4, BC5, BC7, ETC1S and UASTC.

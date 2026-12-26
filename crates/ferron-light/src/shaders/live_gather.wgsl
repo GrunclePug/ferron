@@ -226,7 +226,7 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
         }
         let what = roll(&dice);
         if what.x < met.clear * (1.0 - met.metal) {
-            let way = scatter_clear(met, -along, &hue, false, roll(&dice));
+            let way = scatter_clear(met, -along, &hue, QUICK, roll(&dice));
             left *= way.light;
             if !(matters[met.matter].thin == 1u && met.rough < MIRROR && dot(way.along, along) > 0.9999) {
                 bent = true;

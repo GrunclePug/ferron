@@ -84,7 +84,7 @@ fn sky_from(spot: Spot, first: vec3<f32>, dice: ptr<function, vec4<u32>>) -> Lig
             if !met.front && matters[met.matter].thin == 0u {
                 left *= deep(met.matter, met.distance);
             }
-            let way = scatter_clear(met, -along, &hue, false, roll(dice));
+            let way = scatter_clear(met, -along, &hue, QUICK, roll(dice));
             left *= way.light;
             along = way.along;
         } else {

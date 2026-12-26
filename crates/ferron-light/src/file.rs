@@ -13,6 +13,7 @@ mod shapes;
 mod tests;
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use glam::{Affine3A, Mat4, Quat, Vec3};
 use thiserror::Error;
@@ -142,7 +143,7 @@ pub struct Model {
     parts: Vec<Part>,
     /// Their pictures have the numbers of ours.
     matters: Vec<Matter>,
-    pictures: Vec<Picture>,
+    pictures: Vec<Arc<Picture>>,
     skins: Vec<Skin>,
     motions: Vec<Motion>,
     rest: Pose,
@@ -434,7 +435,7 @@ impl Model {
     ) -> Result<Placed, LightError> {
         let mut pictures = Vec::with_capacity(self.pictures.len());
         for picture in &self.pictures {
-            pictures.push(world.add_picture(picture.clone())?);
+            pictures.push(world.share_picture(Arc::clone(picture))?);
         }
         let matters: Vec<MatterId> = self
             .matters
@@ -447,6 +448,7 @@ impl Model {
                     &mut ours.surface,
                     &mut ours.bumps,
                     &mut ours.glow,
+                    &mut ours.brush,
                 ] {
                     *id = id.map(|PictureId(i)| pictures[i as usize]);
                 }
@@ -852,7 +854,10 @@ impl Model {
                 None
             });
         }
-        self.pictures = std::mem::take(&mut gallery.pictures);
+        self.pictures = std::mem::take(&mut gallery.pictures)
+            .into_iter()
+            .map(Arc::new)
+            .collect();
         let mut parts_of: Vec<Vec<usize>> = Vec::new();
         for raws in &raws {
             let mut numbers = Vec::new();

@@ -1,11 +1,13 @@
 //! What there is to light: shapes, materials, things that move, the sky and the Sun.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
 use glam::{Affine3A, Vec3, Vec4};
 
 use crate::air::{Fine, between, square};
+use crate::picture::Shown;
 use crate::{Bands, LightError, Matter, Mesh, Picture};
 
 /// A shape in a [`World`].
@@ -170,7 +172,7 @@ impl Touched {
 pub struct World {
     pub(crate) meshes: Vec<Mesh>,
     pub(crate) matters: Vec<Matter>,
-    pub(crate) pictures: Vec<Picture>,
+    pub(crate) pictures: Vec<Shown>,
     pub(crate) things: Vec<Option<Thing>>,
     /// Numbers of things that were taken away.
     free: Vec<u32>,
@@ -227,9 +229,24 @@ impl World {
     ///
     /// If it doesn't have as many pixels as its size says.
     pub fn add_picture(&mut self, picture: Picture) -> Result<PictureId, LightError> {
-        picture.check()?;
-        self.pictures.push(picture);
+        self.share_picture(Arc::new(picture))
+    }
+
+    /// The same for one that others also need, without a copy of its pixels.
+    ///
+    /// # Errors
+    ///
+    /// The same as for [`World::add_picture`].
+    pub fn share_picture(&mut self, picture: Arc<Picture>) -> Result<PictureId, LightError> {
+        self.pictures.push(Shown::new(picture)?);
         Ok(PictureId(self.pictures.len() as u32 - 1))
+    }
+
+    /// Forget the pixels of all pictures, once a [`Stage`](crate::Stage) has brought them to the graphics
+    /// card, where they need a quarter of the room or less. After that, the world can't go to another
+    /// stage, and no material can use one of these pictures in a new way.
+    pub fn forget_pictures(&mut self) {
+        self.pictures.iter_mut().for_each(Shown::forget);
     }
 
     /// Add a material.

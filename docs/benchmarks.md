@@ -1191,6 +1191,19 @@ After 64 pictures, the live picture of `soft` has 1.0003 of the exact light. Hal
 
 **Compiling.** When a world gets its first thing of a new kind, the graphics driver has to translate the programs again. Once it has them in its cache, the first picture is there after 0.5 s. Without the cache, it took 71 s on a desktop that was busy with other work. These surfaces are 11% of what there is to translate, as counted in instructions of the processor.
 
+## Pictures on surfaces
+
+How well the graphics card [packs pictures](design.md#surfaces-ferron-light), and how long that takes. `FERRON_FILES=<files> cargo test --release -p ferron-light --lib -- --ignored --nocapture picture::tests::report` prints it, here for the pictures of 6 files of `make light-assets` on an RTX 4080: Water Bottle, Toy Car, Lantern, Power plant, A Beautiful Game and Sheen Chair. The numbers are the signal over the noise in decibels, for the numbers as a texture stores them, against the same picture that isn't packed. More is better, and 48 is one step of 255 for each pixel.
+
+| Pictures | How many | Median | Worst | Worst, a quarter as large |
+| --- | ---: | ---: | ---: | ---: |
+| Colours, BC7 | 87 | 52.3 | 43.0 | 39.8 |
+| How rough and how much metal, BC5 | 14 | 55.0 | 44.3 | 42.0 |
+| Bumps, BC5 | 15 | 49.9 | 42.7 | 46.6 |
+| Rougher from afar, BC4 | 15 | 56.5 | 55.4 | 47.3 |
+
+A picture of 4096x4096 takes 24 ms for colours and 13 to 17 ms for the others, with its way to the card and all smaller ones. A hundred of them, a third each for colours, for how rough things are, and for bumps, take 1.53 s and 2.33 GB. As they were, with four bytes for each pixel, they took 8.95 GB.
+
 ## Worlds from files
 
 `examples/look` says how long reading a file took: `cargo run --release -p ferron-light --example look -- file <file> <folder> passes=0`. The files are those of `make light-assets`. The times are the fastest of at least seven tries on a desktop with 32 threads that did other work at the same time. Nearly all of the time goes into the pictures, which up to 8 threads decode.

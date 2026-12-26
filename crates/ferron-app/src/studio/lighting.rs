@@ -501,7 +501,9 @@ impl Simulation for Lighting {
             return;
         };
         if !self.holds {
-            text(middle, "Click to walk around", 15.0);
+            // Not in the middle, where one looks.
+            let low = middle + egui::vec2(0.0, 0.3 * painter.clip_rect().height());
+            text(low, "Click to walk around", 15.0);
             return;
         }
         painter.circle(

@@ -7,8 +7,8 @@
 // microfacets, and over everything the short fibres of velvet. Glass and water are chosen by chance where a
 // material is only partly clear, so there never is a mix of both.
 
-@group(1) @binding(18) var shine_table: texture_2d<f32>;
-@group(1) @binding(19) var smooth_table: sampler;
+@group(1) @binding(23) var shine_table: texture_2d<f32>;
+@group(1) @binding(24) var smooth_table: sampler;
 
 // Below this roughness, a surface is a perfect mirror.
 const MIRROR = 0.04;
@@ -719,9 +719,18 @@ fn chance_of(part: Light) -> f32 {
     return clamp(bright(part) / bright(Light(1.0)), 0.0, 1.0);
 }
 
-// Glass and water. `from_lamp` is for light that comes from a lamp instead of the eye: what one sees
-// gets brighter in glass, because the beams are narrower there, but there isn't more light.
-fn scatter_clear(spot: Spot, eye: vec3<f32>, hue: ptr<function, u32>, from_lamp: bool, dice: vec4<f32>) -> Way {
+// Who asks where glass and water send light: a lamp, an eye whose picture has to be right in the end, or
+// one that wants a picture at once.
+const PHOTON = 0u;
+const EXACT = 1u;
+const QUICK = 2u;
+// Unless a picture has to be exact, all colours go the same way as long as they would part by less than the
+// first angle in radians, and never from the second one on.
+const TOGETHER = vec2(0.010, 0.016);
+
+// Glass and water. What one sees gets brighter in glass, because the beams are narrower there, but there
+// isn't more light, so photons don't.
+fn scatter_clear(spot: Spot, eye: vec3<f32>, hue: ptr<function, u32>, asks: u32, dice: vec4<f32>) -> Way {
     let matter = matters[spot.matter];
     var way: Way;
     way.smooth_way = true;
@@ -771,11 +780,22 @@ fn scatter_clear(spot: Spot, eye: vec3<f32>, hue: ptr<function, u32>, from_lamp:
         way.light = spot.colour * (1.0 - part) / (1.0 - back);
         var bend = matter.bend;
         if matter.spread > 0.0 {
-            if *hue == NONE {
-                // The same number once more, as if it had been rolled again.
-                way.light *= choose_hue(hue, (dice.x - back) / (1.0 - back));
+            // The same number once more, as if it had been rolled again.
+            var again = (dice.x - back) / (1.0 - back);
+            if *hue == NONE && asks != EXACT {
+                let ratio = select(1.0 / bend, bend, spot.front);
+                let sine = (1.0 - cosine * cosine) / (ratio * ratio);
+                let wide = matter.spread * (world.hues[0].x - world.hues[15].w);
+                let part = wide / bend * sqrt(sine / max(1.0 - sine, 1e-4));
+                let chance = clamp((part - TOGETHER.x) / (TOGETHER.y - TOGETHER.x), 0.0, 1.0);
+                again = select(-1.0, again / max(chance, 1e-6), again < chance);
             }
-            bend += matter.spread * world.hues[*hue / 4u][*hue % 4u];
+            if *hue == NONE && again >= 0.0 {
+                way.light *= choose_hue(hue, again);
+            }
+            if *hue != NONE {
+                bend += matter.spread * world.hues[*hue / 4u][*hue % 4u];
+            }
         }
         let ratio = select(1.0 / bend, bend, spot.front);
         let under = 1.0 - (1.0 - cosine * cosine) / (ratio * ratio);
@@ -785,7 +805,7 @@ fn scatter_clear(spot: Spot, eye: vec3<f32>, hue: ptr<function, u32>, from_lamp:
             return way;
         }
         way.along = normalize(-eye / ratio + half * (cosine / ratio - sqrt(under)));
-        if !from_lamp {
+        if asks != PHOTON {
             way.light /= ratio * ratio;
         }
         if dot(way.along, spot.flat) >= 0.0 {

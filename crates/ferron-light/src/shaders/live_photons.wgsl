@@ -84,14 +84,14 @@ fn photon_from(bin: u32, dice: ptr<function, vec4<u32>>) -> Photon {
     return photon;
 }
 
-// The Sun shines on three grids of bins around the eye with squares of 1, 8 and 64 metres. Each square
-// keeps its place while the eye moves.
+// The Sun shines on four grids of bins around the eye with squares of 1/8, 1, 8 and 64 metres. Each
+// square keeps its place while the eye moves.
 fn from_the_sun(bin: u32, dice: ptr<function, vec4<u32>>) -> Photon {
     var photon: Photon;
     photon.thing = NONE;
     let first = roll(dice);
     let grid = bin / (SUN_SIDE * SUN_SIDE);
-    let size = exp2(3.0 * f32(grid));
+    let size = exp2(3.0 * f32(grid) - 3.0);
     let own = vec2<i32>(vec2(bin % SUN_SIDE, bin / SUN_SIDE % SUN_SIDE));
     let side = i32(SUN_SIDE);
     let eye = vec2(dot(live.eye, live.sun_right), dot(live.eye, live.sun_up));
@@ -110,9 +110,13 @@ fn from_the_sun(bin: u32, dice: ptr<function, vec4<u32>>) -> Photon {
     if distance(at, middle) > live.radius {
         return photon;
     }
+    // The bins belong to places as far away as the eye. The Sun is not a point, so from the edge of the
+    // world its light would spread over metres.
     let beam = from_sun(first.zw);
-    let up = dot(live.middle, world.sun_towards) + live.radius;
-    photon.start = at.x * live.sun_right + at.y * live.sun_up + up * world.sun_towards;
+    let depth = dot(live.eye, world.sun_towards);
+    let here = at.x * live.sun_right + at.y * live.sun_up + depth * world.sun_towards;
+    let up = dot(live.middle, world.sun_towards) + live.radius - depth;
+    photon.start = here + max(up, 0.0) * beam.along;
     photon.along = -beam.along;
     photon.light = live.sun_most * (size * size);
     set_parts(&photon, live.sun_now, live.sun_was, live.sun_quick);
@@ -153,7 +157,7 @@ fn land(c: u32, light: Light, photon: Photon, dice: ptr<function, vec4<u32>>) ->
     }
     // Compared with what the cell gets in a picture.
     let usual = (bright(notes[c].light) + bright(notes[c].quick) * notes[c].area) / max(notes[c].frames, 1.0);
-    let much = select(1.0, min(bright(light * (photon.now + photon.quick)) / usual, 4.0), usual > 0.0);
+    let much = select(1.0, min(bright(light * (photon.now + photon.quick)) / usual, 64.0), usual > 0.0);
     return min(f32(wants), 1000.0) * much * much;
 }
 
@@ -172,6 +176,17 @@ fn land_bent(at: Where, light: Light, from_there: vec3<f32>, photon: Photon, dic
         }
     }
     return useful;
+}
+
+// A photon before it meets something.
+struct Fork {
+    start: vec3<f32>,
+    hue: u32,
+    along: vec3<f32>,
+    left: Light,
+    dice: vec4<u32>,
+    bent: bool,
+    dull_before: bool,
 }
 
 @compute @workgroup_size(64)
@@ -209,20 +224,47 @@ fn photons(@builtin(global_invocation_id) id: vec3<u32>) {
     var bent = false;           // by a mirror or glass
     var dull_before = false;    // by something else
     var useful = 0.0;
-    var gone = 0.0;
-    for (var i = 0u; i < 64u; i++) {
-        let spot = find(start, along, 0.01 * gone, 0.01);
-        if spot.distance < 0.0 {
-            break;
+    // Where glass parts the colours, a photon goes on once for each of four hues, with the same dice, so
+    // that they land next to each other. This is what is needed to do the steps from there again.
+    var fork: Fork;
+    var more_hues = 0u;
+    var ended = false;
+    for (var i = 0u; i < 160u; i++) {
+        if ended {
+            if more_hues == 0u {
+                break;
+            }
+            more_hues -= 1u;
+            fork.hue = (fork.hue + 16u) % 64u;
+            hue = fork.hue;
+            left = fork.left * world.parts[hue] * 0.25;
+            start = fork.start;
+            along = fork.along;
+            bent = fork.bent;
+            dull_before = fork.dull_before;
+            dice = fork.dice;
         }
-        gone += spot.distance;
+        ended = true;
+        let here = Fork(start, hue, along, left, dice, bent, dull_before);
+        // Pictures in full detail: over the way from the Sun, a ray that gets wider would see leaves as
+        // sheets without holes.
+        let spot = find(start, along, 0.0, 0.0);
+        if spot.distance < 0.0 {
+            continue;
+        }
         if !spot.front && matters[spot.matter].thin == 0u && matters[spot.matter].clear > 0.0 {
             left *= deep(spot.matter, spot.distance);
         }
         let what = roll(&dice);
         if what.x < spot.clear * (1.0 - spot.metal) {
-            let way = scatter_clear(spot, -along, &hue, true, roll(&dice));
+            let way = scatter_clear(spot, -along, &hue, PHOTON, roll(&dice));
             left *= way.light;
+            if hue != here.hue && way.smooth_way {
+                fork = here;
+                fork.hue = hue;
+                more_hues = 3u;
+                left *= 0.25;
+            }
             if !(matters[spot.matter].thin == 1u && spot.rough < MIRROR && dot(way.along, along) > 0.9999) {
                 bent = true;
             }
@@ -260,9 +302,10 @@ fn photons(@builtin(global_invocation_id) id: vec3<u32>) {
         let bright_now = max(max(left.x, left.y), max(left.z, left.w));
         let go_on = min(bright_now / bright_first * 1.5, 1.0);
         if go_on <= 0.0 || what.w >= go_on {
-            break;
+            continue;
         }
         left /= go_on;
+        ended = false;
         start = off(spot.at, spot.flat * select(-1.0, 1.0, dot(along, spot.flat) > 0.0));
     }
     if useful > 0.0 {

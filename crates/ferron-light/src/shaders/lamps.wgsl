@@ -37,7 +37,7 @@ struct Shiner {
 }
 
 @group(1) @binding(5) var<storage, read> lamps: array<Lamp>;
-@group(1) @binding(20) var<storage, read> shiners: array<Shiner>;
+@group(1) @binding(25) var<storage, read> shiners: array<Shiner>;
 
 // Light for a surface from one place of a lamp.
 struct Beam {
@@ -72,11 +72,11 @@ fn lamp_glow(whole: Light, lamp: Lamp, across: vec2<f32>, cosine: f32) -> Light 
     if matter.beam > 0.0 {
         glow *= pow(cosine, matter.beam);
     }
-    if matter.pictures.w != NONE {
+    if matter.glows != NONE {
         let i = corners_of(things[lamp.thing], lamp.part);
         let place = (1.0 - across.x - across.y) * corners[i.x].place + across.x * corners[i.y].place
             + across.y * corners[i.z].place;
-        glow = glow * colour_at(matter.pictures.w, place, -8.0);
+        glow = glow * colour_at(matter.glows, place, -8.0);
     }
     return glow;
 }
@@ -124,7 +124,7 @@ fn lamp_chance(spot: Spot, along: vec3<f32>, distance: f32) -> f32 {
 
 fn sun_share() -> f32 {
     // How much of the sky the Sun takes.
-    return 2.0 * PI * (1.0 - cos(world.sun_radius));
+    return 4.0 * PI * square(sin(0.5 * world.sun_radius));
 }
 
 fn from_sun(dice: vec2<f32>) -> Beam {
@@ -132,8 +132,10 @@ fn from_sun(dice: vec2<f32>) -> Beam {
     if world.sun_radius <= 0.0 {
         return beam;
     }
-    let cosine = 1.0 - dice.x * (1.0 - cos(world.sun_radius));
-    let out = sqrt(max(1.0 - cosine * cosine, 0.0));
+    // 1 - cosine, which keeps its precision for such a small angle.
+    let far = dice.x * 2.0 * square(sin(0.5 * world.sun_radius));
+    let cosine = 1.0 - far;
+    let out = sqrt(far * (2.0 - far));
     let turn = 2.0 * PI * dice.y;
     beam.along = frame(world.sun_towards) * vec3(out * cos(turn), out * sin(turn), cosine);
     beam.distance = FAR;

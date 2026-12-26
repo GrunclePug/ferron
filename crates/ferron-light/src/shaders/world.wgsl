@@ -57,7 +57,11 @@ struct Matter {
     clear: f32,
     beam: f32,
     cut: f32,
-    pictures: vec4<u32>,
+    // Where each picture is.
+    colours: u32,
+    surface: u32,
+    bumps: u32,
+    glows: u32,
     thin: u32,
     fuzz_rough: f32,
     brushed: f32,
@@ -67,9 +71,9 @@ struct Matter {
     film: f32,
     film_bend: f32,
     brush: u32,
-    room_1: u32,
-    room_2: u32,
-    room_3: u32,
+    solid: u32,
+    spreads: u32,
+    films: u32,
 }
 
 @group(1) @binding(0) var<uniform> world: World;
@@ -83,11 +87,19 @@ struct Matter {
 @group(1) @binding(10) var colours_2: texture_2d_array<f32>;
 @group(1) @binding(11) var colours_3: texture_2d_array<f32>;
 @group(1) @binding(12) var colours_4: texture_2d_array<f32>;
-@group(1) @binding(13) var numbers_0: texture_2d_array<f32>;
-@group(1) @binding(14) var numbers_1: texture_2d_array<f32>;
-@group(1) @binding(15) var numbers_2: texture_2d_array<f32>;
-@group(1) @binding(16) var numbers_3: texture_2d_array<f32>;
-@group(1) @binding(17) var numbers_4: texture_2d_array<f32>;
+@group(1) @binding(13) var pairs_0: texture_2d_array<f32>;
+@group(1) @binding(14) var pairs_1: texture_2d_array<f32>;
+@group(1) @binding(15) var pairs_2: texture_2d_array<f32>;
+@group(1) @binding(16) var pairs_3: texture_2d_array<f32>;
+@group(1) @binding(17) var pairs_4: texture_2d_array<f32>;
+@group(1) @binding(18) var singles_0: texture_2d_array<f32>;
+@group(1) @binding(19) var singles_1: texture_2d_array<f32>;
+@group(1) @binding(20) var singles_2: texture_2d_array<f32>;
+@group(1) @binding(21) var singles_3: texture_2d_array<f32>;
+@group(1) @binding(22) var singles_4: texture_2d_array<f32>;
+
+// Bits 20 and 21 of a picture, for one with only one number.
+const SINGLES = 2u;
 
 // Kinds of things for rays. Everything has one of them.
 const SOLID = 1u;       // light can't get through
@@ -98,29 +110,41 @@ const ALL_KINDS = 7u;
 // A picture in bands. `wide` is how much of it the ray covers, as a power of two.
 fn colour_at(picture: u32, place: vec2<f32>, wide: f32) -> Light {
     let layer = picture & 0xffffu;
-    let stack = picture >> 16u;
-    let level = max(wide + 8.0 + f32(stack), 0.0);
-    var c: vec4<f32>;
-    switch stack {
-        case 0u: { c = textureSampleLevel(colours_0, smooth_picture, place, layer, level); }
-        case 1u: { c = textureSampleLevel(colours_1, smooth_picture, place, layer, level); }
-        case 2u: { c = textureSampleLevel(colours_2, smooth_picture, place, layer, level); }
-        case 3u: { c = textureSampleLevel(colours_3, smooth_picture, place, layer, level); }
-        default: { c = textureSampleLevel(colours_4, smooth_picture, place, layer, level); }
+    let size = picture >> 16u & 15u;
+    let level = max(wide + 8.0 + f32(size), 0.0);
+    switch size {
+        case 0u: { return textureSampleLevel(colours_0, smooth_picture, place, layer, level).wxyz; }
+        case 1u: { return textureSampleLevel(colours_1, smooth_picture, place, layer, level).wxyz; }
+        case 2u: { return textureSampleLevel(colours_2, smooth_picture, place, layer, level).wxyz; }
+        case 3u: { return textureSampleLevel(colours_3, smooth_picture, place, layer, level).wxyz; }
+        default: { return textureSampleLevel(colours_4, smooth_picture, place, layer, level).wxyz; }
     }
-    return c.wxyz;
 }
 
-fn numbers_at(picture: u32, place: vec2<f32>, wide: f32) -> vec4<f32> {
+// Pictures of two numbers and of one.
+fn pair_at(picture: u32, place: vec2<f32>, wide: f32) -> vec2<f32> {
     let layer = picture & 0xffffu;
-    let stack = picture >> 16u;
-    let level = max(wide + 8.0 + f32(stack), 0.0);
-    switch stack {
-        case 0u: { return textureSampleLevel(numbers_0, smooth_picture, place, layer, level); }
-        case 1u: { return textureSampleLevel(numbers_1, smooth_picture, place, layer, level); }
-        case 2u: { return textureSampleLevel(numbers_2, smooth_picture, place, layer, level); }
-        case 3u: { return textureSampleLevel(numbers_3, smooth_picture, place, layer, level); }
-        default: { return textureSampleLevel(numbers_4, smooth_picture, place, layer, level); }
+    let size = picture >> 16u & 15u;
+    let level = max(wide + 8.0 + f32(size), 0.0);
+    switch size {
+        case 0u: { return textureSampleLevel(pairs_0, smooth_picture, place, layer, level).xy; }
+        case 1u: { return textureSampleLevel(pairs_1, smooth_picture, place, layer, level).xy; }
+        case 2u: { return textureSampleLevel(pairs_2, smooth_picture, place, layer, level).xy; }
+        case 3u: { return textureSampleLevel(pairs_3, smooth_picture, place, layer, level).xy; }
+        default: { return textureSampleLevel(pairs_4, smooth_picture, place, layer, level).xy; }
+    }
+}
+
+fn single_at(picture: u32, place: vec2<f32>, wide: f32) -> f32 {
+    let layer = picture & 0xffffu;
+    let size = picture >> 16u & 15u;
+    let level = max(wide + 8.0 + f32(size), 0.0);
+    switch size {
+        case 0u: { return textureSampleLevel(singles_0, smooth_picture, place, layer, level).x; }
+        case 1u: { return textureSampleLevel(singles_1, smooth_picture, place, layer, level).x; }
+        case 2u: { return textureSampleLevel(singles_2, smooth_picture, place, layer, level).x; }
+        case 3u: { return textureSampleLevel(singles_3, smooth_picture, place, layer, level).x; }
+        default: { return textureSampleLevel(singles_4, smooth_picture, place, layer, level).x; }
     }
 }
 
@@ -225,14 +249,14 @@ fn look_at(met: Met, along: vec3<f32>, cone: f32) -> Spot {
     if (a.colour & b.colour & c.colour) != whole {
         spot.colour *= share.x * colour_of(a) + share.y * colour_of(b) + share.z * colour_of(c);
     }
-    if matter.pictures.x != NONE {
-        spot.colour *= colour_at(matter.pictures.x, place, wide);
+    if matter.colours != NONE {
+        spot.colour *= colour_at(matter.colours, place, wide);
     }
     spot.glow = Light(0.0);
     if any(matter.glow > vec4(0.0)) && (spot.front || matter.thin == 1u) {
         spot.glow = matter.glow;
-        if matter.pictures.w != NONE {
-            spot.glow *= colour_at(matter.pictures.w, place, wide);
+        if matter.glows != NONE {
+            spot.glow *= colour_at(matter.glows, place, wide);
         }
         if matter.beam > 0.0 {
             spot.glow *= pow(abs(dot(spot.flat, along)), matter.beam);
@@ -245,17 +269,25 @@ fn look_at(met: Met, along: vec3<f32>, cone: f32) -> Spot {
     if HAS_FILMS {
         spot.film = matter.film;
     }
-    if matter.pictures.y != NONE {
-        let numbers = numbers_at(matter.pictures.y, place, wide);
-        solid = numbers.x;
-        spot.rough *= numbers.y;
-        spot.metal *= numbers.z;
-        spot.film *= numbers.w;
+    if matter.surface != NONE {
+        if matter.surface >> 20u == SINGLES {
+            spot.rough *= single_at(matter.surface, place, wide);
+        } else {
+            let numbers = pair_at(matter.surface, place, wide);
+            spot.rough *= numbers.x;
+            spot.metal *= numbers.y;
+        }
+        if HAS_FILMS && matter.films != NONE {
+            spot.film *= single_at(matter.films, place, wide);
+        }
+    }
+    if matter.solid != NONE {
+        solid = single_at(matter.solid, place, wide);
     }
     spot.solid = select(select(1.0, 0.0, solid < matter.cut), -solid * matter.cut, matter.cut < 0.0);
     spot.even = spot.normal;
     let is_brushed = HAS_BRUSHED && matter.brushed > 0.0;
-    if matter.pictures.z != NONE || is_brushed {
+    if matter.bumps != NONE || is_brushed {
         let tangents = share.x * unpack_direction(a.tangent) + share.y * unpack_direction(b.tangent)
             + share.z * unpack_direction(c.tangent);
         let n = spot.normal;
@@ -263,22 +295,26 @@ fn look_at(met: Met, along: vec3<f32>, cone: f32) -> Spot {
         x = normalize(x - n * dot(n, x));
         // This goes down in the picture.
         let y = cross(n, x) * select(1.0, -1.0, (a.tangent & 1u) == 1u) * mirrored;
-        if matter.pictures.z != NONE {
-            let bumps = numbers_at(matter.pictures.z, place, wide);
-            let local = bumps.xyz * 2.0 - 1.0;
+        if matter.bumps != NONE {
+            let local = pair_at(matter.bumps, place, wide) * 2.0 - 1.0;
             // Green goes up.
-            spot.normal = normalize(x * local.x - y * local.y + n * max(local.z, 0.01));
+            spot.normal = normalize(x * local.x - y * local.y + n * sqrt(max(1.0 - dot(local, local), 1e-4)));
             // What is too small to see makes the surface rougher.
-            let more = square(bumps.w);
-            spot.rough = sqrt(sqrt(min(square(square(spot.rough)) + more, 1.0)));
+            let far = clamp(wide + 8.0 + f32(matter.bumps >> 16u & 15u), 0.0, 1.0);
+            if far > 0.0 {
+                let more = square(far * single_at(matter.spreads, place, wide));
+                spot.rough = sqrt(sqrt(min(square(square(spot.rough)) + more, 1.0)));
+            }
         }
         if is_brushed {
             var turn = vec2(cos(matter.brush_turn), sin(matter.brush_turn));
             spot.brushed = matter.brushed;
             if matter.brush != NONE {
-                let told = numbers_at(matter.brush, place, wide);
-                let way = told.xy * 2.0 - 1.0;
-                spot.brushed *= told.z * min(length(way), 1.0);
+                // This is as long as the brushing is strong.
+                var way = pair_at(matter.brush, place, wide) * 2.0 - 1.0;
+                let much = length(way);
+                spot.brushed *= min(much, 1.0);
+                way /= max(much, 1e-3);
                 turn = vec2(turn.x * way.x - turn.y * way.y, turn.x * way.y + turn.y * way.x);
             }
             // If it isn't brushed here, any direction will do.

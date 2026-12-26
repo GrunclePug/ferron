@@ -30,17 +30,21 @@ impl GpuContext {
             max_buffer_size: 1 << 30,
             max_storage_buffer_binding_size: 1 << 30,
             max_storage_buffers_per_shader_stage: 20,
+            max_sampled_textures_per_shader_stage: 24,
             max_storage_textures_per_shader_stage: 8,
             ..Default::default()
         });
         // lavapipe takes only 128 MiB for one binding.
         let smaller = Rays::hardware_limits(wgpu::Limits {
             max_storage_buffers_per_shader_stage: 20,
+            max_sampled_textures_per_shader_stage: 24,
             max_storage_textures_per_shader_stage: 8,
             ..Default::default()
         });
         let made = block_on(WebGpu::new(
-            Rays::FEATURES | wgpu::Features::TIMESTAMP_QUERY,
+            Rays::FEATURES
+                | wgpu::Features::TIMESTAMP_QUERY
+                | wgpu::Features::TEXTURE_COMPRESSION_BC,
             limits,
         ))
         .or_else(|_| block_on(WebGpu::new(Rays::FEATURES, smaller)))

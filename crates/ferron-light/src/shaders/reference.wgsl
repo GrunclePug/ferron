@@ -76,7 +76,7 @@ fn follow(start_at: vec3<f32>, towards: vec3<f32>, dice: ptr<function, vec4<u32>
         }
         let what = roll(dice);
         if what.x < glass_here {
-            let way = scatter_clear(spot, -along, &hue, false, roll(dice));
+            let way = scatter_clear(spot, -along, &hue, EXACT, roll(dice));
             left *= way.light;
             if all(left <= vec4(0.0)) {
                 break;

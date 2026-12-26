@@ -24,7 +24,7 @@ pub(crate) const TO_XYZ: [[f64; 4]; 3] = [
 ];
 /// How much a surface reflects in each band, from its colour in linear Rec. 709 under daylight. Each
 /// row adds up to 1.
-const OF_COLOUR: [[f64; 3]; 4] = [
+pub(crate) const OF_COLOUR: [[f64; 3]; 4] = [
     [0.03525804, 0.02133595, 0.94340601],
     [-0.05625517, 0.91713284, 0.13912233],
     [0.38261639, 0.65235671, -0.0349731],

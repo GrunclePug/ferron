@@ -9,9 +9,9 @@ use glam::Vec3;
 use crate::air::{Fixed, HeavenRow, plains};
 use crate::bands::{TO_XYZ, hues, unseen};
 use crate::crowd::{Crowd, News, Part, SKY_CHANGED, ShinerRow, Shines, alias_table};
-use crate::matter::{Matter, MatterRow, Special, tables};
+use crate::matter::{Matter, MatterPictures, MatterRow, Special, tables};
 use crate::mesh::Mesh;
-use crate::picture::{Layers, SIZES};
+use crate::picture::{Layers, STACKS};
 use crate::world::{CornerRow, World};
 use crate::{Bands, LightError, daylight};
 
@@ -45,11 +45,11 @@ pub struct Stage {
     used: [usize; 2],
     layers: Layers,
     /// Where the pictures of each material are.
-    pictures: Vec<[u32; 5]>,
+    pictures: Vec<MatterPictures>,
     special: Special,
     crowd: Crowd,
     buffers: Buffers,
-    views: [wgpu::TextureView; 2 * SIZES.len()],
+    views: [wgpu::TextureView; STACKS],
     shine: wgpu::TextureView,
     samplers: [wgpu::Sampler; 2],
     layout: wgpu::BindGroupLayout,
@@ -100,6 +100,7 @@ impl Stage {
     pub fn required_limits() -> wgpu::Limits {
         wgpu::Limits {
             max_storage_buffers_per_shader_stage: 20,
+            max_sampled_textures_per_shader_stage: 24,
             ..wgpu::Limits::default()
         }
     }
@@ -363,7 +364,8 @@ impl Stage {
         if world.matters.len() == had && changed.is_empty() {
             return Ok(false);
         }
-        self.pictures.resize(world.matters.len(), [0; 5]);
+        self.pictures
+            .resize(world.matters.len(), MatterPictures::NONE);
         let mut numbers: Vec<u32> = changed.iter().copied().collect();
         numbers.extend(had as u32..world.matters.len() as u32);
         for number in &numbers {
@@ -543,6 +545,11 @@ impl Stage {
         pass.set_bind_group(2, &self.rays_group, &[]);
     }
 
+    /// How many bytes all pictures take on the graphics card.
+    pub fn picture_bytes(&self) -> u64 {
+        self.layers.bytes()
+    }
+
     /// How rays find things.
     pub fn way(&self) -> Way {
         self.way
@@ -678,13 +685,13 @@ fn layout(gpu: &GpuContext) -> wgpu::BindGroupLayout {
     }));
     entries.push(entry(7, smooth));
     entries.extend(
-        (8..8 + 2 * SIZES.len() as u32)
+        (8..8 + STACKS as u32)
             .map(|binding| entry(binding, texture(wgpu::TextureViewDimension::D2Array))),
     );
-    entries.push(entry(18, texture(wgpu::TextureViewDimension::D2)));
-    entries.push(entry(19, smooth));
+    entries.push(entry(23, texture(wgpu::TextureViewDimension::D2)));
+    entries.push(entry(24, smooth));
     entries.push(entry(
-        20,
+        25,
         buffer(wgpu::BufferBindingType::Storage { read_only: true }),
     ));
     gpu.device
