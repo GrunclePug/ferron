@@ -243,7 +243,7 @@ impl Plan<D2> for Flat {
         facts
     }
 
-    fn marks(&self, _seen: &Seen, _now: &Choices) -> Vec<Mark> {
+    fn marks(&self, _field: &Field<D2>, _seen: &Seen, _now: &Choices) -> Vec<Mark> {
         let names = ["A", "B", "C"].into_iter();
         names
             .zip(self.ears)
@@ -397,7 +397,7 @@ impl Plan<D2> for Dishes {
         facts
     }
 
-    fn marks(&self, _seen: &Seen, _now: &Choices) -> Vec<Mark> {
+    fn marks(&self, _field: &Field<D2>, _seen: &Seen, _now: &Choices) -> Vec<Mark> {
         let middle = 0.5 * DISHES[1];
         let at = Vec3::new(BOTTOMS[1] - FOCUS, middle, 0.0);
         vec![Mark::Dot(at), Mark::Label(at, "Ear".to_owned())]

@@ -18,6 +18,9 @@ ifneq ($(DLSS),)
 export DLSS_SDK VULKAN_SDK
 endif
 
+# Where `make light-assets` puts worlds and models.
+LIGHT_WORLDS ?= $(DLSS_HOME)/worlds
+
 # For Nexus 0.7, see `make tools`. Its version of rust-gpu needs exactly this nightly.
 CARGO_GPU ?= 0.11.0
 SHADER_RUST ?= nightly-2026-07-03

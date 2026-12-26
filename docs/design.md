@@ -28,11 +28,13 @@ Not goals: a general game engine, engineering certification, or one framework th
 | `ferron-gravity` | Orbits, and gravity between many bodies | CPU `f64`, many bodies on the GPU | both |
 | `ferron-fluids` | Liquids, smoke, fire, airflow | GPU | both |
 | `ferron-materials` | Sand, snow, mud, elastic solids, simple liquids | GPU | both |
-| `ferron-fields` | Heat, sound, water waves, electromagnetism | GPU | both |
+| `ferron-fields` | Heat, sound, water waves, electromagnetism, lasers and other strong light | GPU | both |
 | `ferron-photons` | Light: refraction, scattering, curved space | GPU | both |
 | `ferron-blackhole` | Rotating black holes: glowing gas, polarised light, two that merge, and falling into one | GPU, checked on the CPU in `f64` | 3D |
 | `ferron-plasma` | Gas that conducts, in magnetic fields: slow, as fast as light, and around a rotating black hole | GPU, checked on the CPU in `f64` | both |
 | `ferron-quantum` | Single photons on an optical table and in space, matter waves, atoms with light | CPU `f64`, waves also on the GPU | both |
+| `ferron-radiation` | Fast particles, the light they make, X-rays, gamma rays and neutrons, and what detects them | CPU `f64`, light and pictures on the GPU | both |
+| `ferron-light` | Lighting for games by photons: triangle meshes, pictures, lamps, the sky, and what an eye makes of it. Reads glTF | GPU | 3D |
 | `ferron-space` | The solar system: a flat one as a scene for `ferron-photons`, and one in space with its own pictures | CPU, pictures on the GPU | both |
 | `ferron-coupling` | Joins simulations that affect each other: bodies with liquids, air and matter, cloth with air, and smoke with light | both | both |
 | `ferron-app` | The `ferron` binary: studio and command line | both | both |
@@ -47,6 +49,7 @@ gpu           ferron-gpu
 view          ferron-view
 methods       ferron-grid  ferron-denoise
 simulations   particles  bodies  gravity  fluids  materials  fields  photons  blackhole  plasma  quantum
+              radiation  light
 scenes        ferron-space  ferron-coupling
 programs      ferron-app
 ```
@@ -634,9 +637,146 @@ Where a ship's wake ends on water that isn't deep follows Havelock [68], and whi
 
 The formula for the beach is for low waves. Higher ones run up further, by about as much as they are high compared with the depth, which is what Li and Raichlen [66] found.
 
-What it can't do: materials that bend light differently in different directions, light that is strong enough to change them, magnets, sound in solids, wind that carries sound, air that dampens it, heat that shines or flows with air, metal that melts, and waves that break on deep water. Two of the numbers in the studio are only estimates by nature: how long a room sounds (Eyring's formula), and how fast sound comes around corners.
+Matter that gives light energy, that changes, or that has a direction is in [the next part](#strong-and-fast-light-ferron-fields).
+
+What it can't do: sound in solids, wind that carries sound, air that dampens it, heat that shines or flows with air, metal that melts, and waves that break on deep water. Two of the numbers in the studio are only estimates by nature: how long a room sounds (Eyring's formula), and how fast sound comes around corners.
 
 `ferron-photons` traces rays without wave phase, so the two are only comparable where waves don't matter, such as the angle at which light bends at a glass surface.
+
+### Strong and fast light (`ferron-fields`)
+
+Light on the grid of `Maxwell` can also meet matter that does more than slow it down: `Matter::Rich`. Each thing it can do is a field of `Rich`, and they can be combined. The shader gets the code only for what the materials on the map use, so everything else keeps its results to the bit and its speed. For beams there is a second way, `Paraxial`, which follows a beam along its way instead of in time.
+
+**The electric field from the displacement.** In rich matter, the step first moves everything that has a history (atoms, poles, what follows light late) and then finds the electric field for which it and all that it polarises add up to the displacement. If the matter bends light, that is Newton's method, four rounds in each cell from the last field, which is as exact as `f32` can be. Neither the displacement nor the magnetic field jumps when the matter changes, as Maxwell's equations want.
+
+**Atoms that give light energy** have four levels and a dipole that swings with the field, which is the way of Nagra and York [610]. A pump lifts them, and light makes them fall in step with it. The energy that an atom gets or gives is exactly the work of the field on its dipole, so what light wins, the atoms lose. Two levels make an absorber that lets strong light pass.
+
+* **Glow.** A laser has to start from something. Atoms in the upper level push the field at random, after Andreasen and Cao [611, 612]. The strength follows from a balance: warm atoms in a closed box have to give every way in which light can swing there the energy that their temperature says. That is also the test.
+* The rate equations for a laser [613] are the known answer, together with the formula for the first spikes.
+
+**An index that grows with the light in it** (Kerr) is made of the square of the whole field at that moment, so light of other colours comes by itself: the third harmonic and the mixing of waves. A part of it can come late, as atoms do that have to move (Raman). Matter without a middle also answers to the square of the field, which makes light of twice the frequency, and layers of it that point opposite ways keep the two colours in step. Bokil et al. [614] have schemes whose energy never grows, however long a step is, but they solve for all of space at once. With ours, the energy of strong light in a closed box is off by at most 0.25%, and by 0.10% with half the step.
+
+**Matter that changes in time.** The permittivity can jump, swing, or do that as a wave that runs through the matter. A jump turns a part of the light around in time (Morgenthaler 1958 [616]). Its waves keep their length and get another frequency, and the change itself gives or takes energy. This was first seen with light in 2026, in the infrared [617], two slits in time in 2023 [618], and crystals in time that make light stronger are a proposal [619].
+
+**Matter with a direction.** Permittivity and permeability can differ along three axes that point any way, also around a line or away from a point.
+
+* Such matter moves in the middles of the cells. The field gets there as a mean of the edges around it, and the current goes back by the same weights. So whatever the direction, no energy is made, and it stays stable. Werner, Bauer and Cary [639] and Nehls et al. [640] do the same for matter without poles. Here every direction is a set of poles, because a permittivity below 1 is only possible for some frequencies.
+* The magnetic field through a surface is the same on both sides. Half of the matter doesn't have half of the effect there: with a permeability of 1 and −1 on both sides, a simple mean is 0. The field on a face counts for how much the face lies along the surface. Without that, only 14% to 48% of slanted light got through a slab with an index of −1 in three of four tests. Now it is all of it within 0.2%.
+* `Cloak` makes the shell that leads light around a thing, after Pendry, Schurig and Smith [634]. A perfect one needs matter that is infinitely strong at its inner side. So ours makes the thing look smaller instead of invisible, as Kohn et al. propose [635], and says how small.
+
+**Forces.** `Cage` adds up Maxwell's stress on the sides of a box, on the GPU after every step. Only the mean over whole turns is a force on what is in the box.
+
+**Beams, and fluids of light.** Behind a lens or in a laser, light goes nearly straight ahead. Then only its slow changes from place to place count, which takes hundreds of times fewer steps than following every wave, on cells that are wider than a wave. If bright light makes the index smaller, these obey the equation of a superfluid, with the way along the beam in the place of time [622]. The brightness is the density, the slope of the phase is the flow, and sound, vortices and flow without drag are all there.
+
+* **Steps.** Half of the bending of the matter, all of the spreading with Fourier's transform, and the other half (Strang [191]). Each of the two is exact by itself. A step is at most as long as the shortest waves on the grid allow, because otherwise some grow that shouldn't [623].
+* **Tried and removed:** the fourth-order splitting of Blanes and Moan [624]. With 128 × 128 cells both end where `f32` ends, at 2.4e-4, but Strang's gets there with half the transforms. With 256 × 256 the fourth order got from 1.9e-4 to 1.2e-4 for 1.5 times the work. That isn't worth a second method.
+* **The whole beam in 3D** is the stack of its slices. The studio keeps them and draws them as a cloud.
+
+What we measured, all in `make test` on lavapipe. `cargo test -p ferron-fields --test fields -- --nocapture` prints it:
+
+| Test | Result |
+| --- | --- |
+| **All** | |
+| GPU against a plain version on the CPU, with every kind of matter in 2D and 3D | off by at most 9e-7 of the largest value |
+| The same for beams | 2e-5 |
+| **Atoms** | |
+| Pump at which a laser starts | 2.0% lower than the rate equations say |
+| Its steady light at 3 and 4.5 times that pump | off by 0.3% and 0.06% |
+| Its first spikes | 3.8% and 4.7% higher, and at most 2.3% early |
+| Weak light that goes through pumped atoms, over their whole line | off by at most 0.02 of the strength |
+| Strong light in an absorber | what gets through is off by at most 0.012 |
+| Glow of warm atoms in a closed box, in 2D and 3D | off by 2.7% and 0.4% |
+| Energy of light and atoms together | the same within 1.3e-7 |
+| **Matter that light changes** | |
+| How much strong light slows itself down, straight, turning and late | off by 0.40%, 0.30% and 0.42% |
+| Growth of light of a lower frequency (Raman) | off by 0.33% |
+| A sheet of light that holds itself together, after 49 waves | 1.003 times as wide, amplitude off by 0.3%, and the phase that its own strength adds by 0.023 of 0.9 radians |
+| The same sheet a tenth as strong | 1.66 times as wide |
+| Twice the frequency, with layers that are flipped | 3.9% more than the formula, which leaves out the light that comes back |
+| Three times the frequency | off by at most 2.9% |
+| Two colours that make a third | off by 0.45% |
+| Energy in a closed box with strong light | within 2.5e-3, and 1.0e-3 with half the step |
+| **Matter that changes in time** | |
+| Light that a jump sends back and on, and its energy | off by at most 0.02% |
+| Its momentum | the same within 1e-5 |
+| Growth in a crystal in time against Floquet's theory | off by 0.33% |
+| Light that a moving grating sends back, with its new colour [620] | off by 0.48% |
+| **Matter with a direction** | |
+| Speed of light in a crystal, for three directions of its axes | off by at most 1.2% with 16 cells for each wave, and 0.29% with 32 |
+| How far a crystal leads a beam aside | 4.1% less |
+| Energy with slanted poles | the same within 1.4e-7 |
+| A slab with an index of −1, straight on | 98.7% and 100.7% goes through |
+| The same at 30° and 46° | within 0.2% of all of it, crests off by 0.02 radians |
+| A cloak around a metal rod, 24 and 36 cells for each wave | throws 2.7 and 3.9 times less light aside than bare metal, and could reach 6 times |
+| **Forces** | |
+| Push on glass rods, for both polarisations [643] | off by −2.3% to +3.0% |
+| Push on a ball in 3D [644] | 5.4% too low, with stairs on its surface |
+| Pull of a beam on a small rod (Rayleigh) | 2.8% too low |
+| Push of a narrow beam on a rod, in three places | off by at most 0.4% of all light |
+| An empty box | at most 2% of what falls on it |
+| **Beams** | |
+| Width of a beam at 0.1%, 50% and 90% of the critical power [631] | off by at most 0.01% |
+| The critical power [632] | 0.97 of it spreads, and 1.04 collapses |
+| Sound in the fluid, for four lengths [625] | off by at most 0.06% |
+| Dark lines at 0, 0.5 and 0.8 of the speed of sound [626] | keep their shape within 2.2e-4 |
+| How fast dark lines bend [627] | off by 0.35% and 0.01% |
+| Drag on a small dent [629] | 0.2% and 0.9% at 0.5 and 0.8 of the speed of sound, where it should be 0, and off by at most 1.7% above |
+| Two vortices side by side | off by 0.04 healing lengths after 5.2 |
+| Sound at the edge of a waterfall [630] | 2e-6 of it gets out |
+| Half the step | a quarter of the error (order 1.95) |
+| Power, energy and momentum | the same within 2.2e-5, 6.0e-5 and 2.1e-5 of what they should be |
+
+The studio's scenes show their numbers next to formulas. After `ferron fields view --scene <scene> --ahead <seconds>` on an RTX 4080, with the default settings:
+
+| Scene | Ahead | What | Measured | Formula |
+| --- | --- | --- | --- | --- |
+| `laser-2d` | 30 | Light that comes out | 0.117 | 0.140 |
+| | | First spike after | 5355 fs | 4808 fs |
+| `pulses-2d` | 8 | From tick to tick | 172 fs | 173 fs |
+| `microdisc-2d` | 8 | Waves around the disc | 26 | 26 |
+| `doubler-2d` | 18 | Red light that turned blue | 66.8% | 71.4% |
+| `mixing-2d` | 20 | Where red and blue go | −45.0°, 24.0° | −46.5°, 24.4° |
+| `soliton-2d` | 9 | Width of the pulse that holds itself | 3.60 µm | 3.39 µm |
+| | | Width of the one that doesn't | 6.04 µm | 6.02 µm |
+| `timemirror-2d` | 3 | Light that comes back | 95.1% | 97.0% |
+| | | Energy, compared with before | 2.47 | 2.47 |
+| `timeslits-2d` | 14 | Between two stripes in the colours | 45.6 THz | 46.4 THz |
+| `timecrystal-2d` | 10 | Growth in each µm that light goes | 12.4% | at most 13.9% |
+| `grating-2d` | 14 | Where blue and red go | 25.1°, −36.9° | 25.2°, −37.3° |
+| `stir-2d`, *Faster and faster* | 0, then 500 frames | First vortex at this part of the speed of sound | 0.38 | 0.37 |
+| `leapfrog-2d` | 5 | Vortices pass each other after | 13.7 cm | 12.7 cm |
+| `snake-2d` | 11 | Growth of bends | 0.091 /mm | 0.094 /mm |
+| `horizon-2d` | 8 | Flow and sound behind the edge | 1.66, 0.57 | 1.67, 0.60 |
+| `braid-3d` | 3 | Turns of three vortices | 2.11 | 2.14 |
+| `cloak-2d` | 14 | How wide the hidden rod looks to radar | 1.4 cm | 0.9 cm |
+| | | Without the cloak | 9.9 cm | 9.3 cm |
+| `backwards-2d` | 6 | Picture behind the slab | 2.0 cm | 2.0 cm |
+| `split-3d` | 26 | Angle between the beams | 14.5° | 16.4° |
+| `tweezers-2d` | 3 | Push up on the bead | −0.18 pN | −0.16 pN |
+
+The formulas are those of Kogelnik [620] for the moving grating, Love [633] for the vortices that leapfrog, Pendry, Schurig and Smith [634] for the rod that looks smaller, Veselago [637] and Pendry [638] for the flat lens, and sums of flat waves around a rod after Mie [643] and Debye [644] for the bead, which is held as Ashkin et al. [641] first did it. The crystal is calomel, which splits light more than almost anything else [645]. Vortices should come off a large disc at 0.3697 of the speed of sound [621, 628] if its edge is sharp and it is much larger than a vortex.
+
+Where the numbers are further off, we know why. The formula for the laser has light that is the same everywhere across the beam. The one for the vortices takes them as points, while theirs is a hole a few healing lengths wide. The pulse is only a few waves long, and the formula is for long ones. The cloak and the crystal get closer with more cells: the cloak shows 1.2 cm with 1440 cells instead of 960, and the crystal gave 13.1° and 14.5° with 224 and 320 cells.
+
+What isn't as in nature in the scenes:
+
+* The atoms of the lasers stay in their upper level for at most 3 picoseconds. In real ones it is nanoseconds to milliseconds, and a laser takes as much longer to start. What decides how it behaves is the pump against the threshold, and the time in that level against the time that light stays between the mirrors.
+* The mirror in time lets the index of everything fall from 2 to 1 at once. In the first experiment with light [617] it changed by about 1 in 8 femtoseconds, in a layer that was 3 µm thick.
+* In the scenes with solitons and mixing, light changes the index by 0.0015 and 0.011. Quartz glass [615] needs 6 and 40 times 10¹⁶ watts on each square metre for that. Only very short pulses are that strong, and the beams for mixing shine all the time.
+* The lanes of the soliton make short waves faster than long ones as a narrow pipe does, and much more than a glass fibre. In a fibre the same takes metres.
+* In the fluids of light, light changes the index by 6 parts in 100,000, and the way ahead goes up to 90 cm. The labs in the review [622] have 1 part in 100,000 in hot rubidium gas, and cells of 1 to 20 cm.
+* A real bead needs milliseconds to move, in which light swings a hundred billion times. Here the bead has its own clock. When the beam is dragged, both move at up to 2% of the speed of light, and the push is off by about that part of what all of the light could push.
+* The cloak and the slab work for one frequency. The first cloak [636] did that for microwaves of 8.5 GHz, which is what the scene has.
+
+What it can't do:
+
+* Keep slanted matter out of open edges. Some waves in it carry their energy against the way of their crests, and those grow in absorbing layers [642]. The crystal in the studio ends before the edges.
+* Use `Stencil::Simple` where the permeability changes its sign. A wide stencil reaches across the surface, and 1.6 times as much light came out of the slab as went in.
+* Electric matter with a direction has no such care for surfaces as the magnetic one. That costs accuracy when the electric field crosses them, as for [usual matter](#fields-ferron-fields).
+* Atoms swing along each axis by themselves, with a share of the atoms each. Matter doesn't tear apart in strong light, doesn't get warm, and light has no quanta: the glow is noise with the right strength.
+* A beam in `Paraxial` has one colour and one polarisation, and none of it turns around. Light that leans by an angle is off by an eighth of its fourth power, in turns for each wave of way: after 1000 waves at 5°, by 0.007 turns.
+* Forces are measured, but `ferron-bodies` doesn't get them. *Candidate* for `ferron-coupling`.
+* Free electrons that move as particles, for a laser pulse that drives a wake in plasma. *Candidate*, and rather a crate of its own.
 
 ### Light, relativity and space
 
@@ -718,13 +858,86 @@ In the [benchmark](benchmarks.md#light-in-3d), ours beats the plain method at eq
 
 What it can't do or gets wrong:
 
-* Light is rays. There is no diffraction or interference, so no colours of thin films, and no polarisation: glass reflects the mean of both kinds.
+* Light is rays, unless a scene asks for [more](#light-as-a-wave-ferron-photons): glass reflects the mean of both kinds of polarisation, and films, grooves and crystals have to be named as such.
 * Bright patterns are a little blurred in the first passes, by as much as the distance at which paths meet.
 * A scene has at most 48 things, 32 of them clear, and 16 lamps. All rays try all things, which is fast for these numbers and slow for thousands. That is the place for a tree of boxes, or for ray tracing hardware.
 * Space near a mass must be clear, without haze.
 * Gas that glows can't flash, so the studio shows no fire in slow motion.
-* Sapphire has no double refraction, and the stars in the background are made up.
+* Sapphire as a glass has no double refraction. As a [crystal](#light-as-a-wave-ferron-photons) it has. The stars in the background are made up.
 * Stained glass is worked out in red, green and blue, not wavelength by wavelength, because nobody knows the spectrum of three numbers in a deep layer.
+
+### Light as a wave (`ferron-photons`)
+
+Paths of light in 3D are rays, but what each thing does to them can come from waves. `volume::optics` does that for polarised light, thin films, plastic under stress, crystals, grooves, small drops and ice, and at the camera for its opening and for the light of a laser. It works with all ways to join paths, with live pictures and with ray reconstruction.
+
+**Why not trace waves.** Steinberg and Pharr [250] follow waves through a whole scene, which takes from 24 minutes to 13 hours for a picture by their own numbers. They also show what a sum over single paths can have without that: dispersion, any polarisation, Fresnel's equations, thin layers, even gratings, rough surfaces and drops, as long as the sensor adds up light over time and things are far apart next to a wave. That is what we do. Each thing gets the exact answer of Maxwell's equations for itself, and paths join the things. What it leaves out stands below.
+
+**Polarisation.** Each path carries a Stokes vector for its four wavelengths. A path from the eye carries the polarisation of light that would leave the eye the same way backwards. All matter here does the same to light in both directions, so both kinds of paths go through the same functions, and where they meet, one product says how much of the light arrives. Others join polarised paths from both ends with a whole matrix for the paths from the eye [251, 252]. A vector is a quarter of the size, and says the same for a camera with one filter. The weights of the ways to join stay as they were. Fresnel's equations keep their phases, for glass and metals. There are polarising sheets, wave plates with the measured indices of their crystal, a filter for the camera that can be turned, and a sky with the polarisation of Rayleigh's law. Matte things and haze take the polarisation away. Rough metal keeps that of its little mirrors, and small drops change it by Mie's theory.
+
+**Thin films.** A film has up to four layers, which can follow each other 64 times, on glass, metal or water, or between air and air. All reflections between all layers count, by the recursion of Airy and Rouard [253]. Belcour and Barla [254] and Kneiphof et al. [255] average that sum over wavelengths beforehand, because a renderer in red, green and blue gets wrong colours from it. Ours has wavelengths, so the exact sum is right as it is. A map can say how thick a film is at each place. A rough metal with a film is asked for its reflection hundreds of times for each path, so a small shader writes a table of it for each pass.
+
+**A soap film that flows.** `optics::Bubble` moves the film of a bubble on its ball, and the studio lets you stir it with the mouse. The film is so thin that it moves as a sheet that keeps its area, in which thick places sink and thin ones rise [256, 257]. We solve that for the spin of the flow, with a Fourier transform around the ball and a direct solution from top to bottom. Water runs down inside the film, evaporates, and is lost at the drop at the bottom, where thin patches rise into the film [258]. No simple law is known for that last part, so the size and rate of the patches are set by hand. Huang et al. [259] also follow the soap in the film, which we leave out.
+
+**Plastic under stress.** Stress splits light into two parts along its two main directions [260]. A ray through a plate goes through its stress in steps and turns the polarisation at each. The stress comes from a formula, for a disc that is pressed from two sides [261] and a bent beam, or from a map. The ruler has such a map: stress that stays when plastic cools unevenly, made by us so that all forces in it balance.
+
+**Crystals.** In a crystal with one axis, light goes on as two waves, and one of them goes another way than its wave fronts. At each face we solve Maxwell's equations for the waves on both sides, which is two equations with two unknowns, and holds for total reflection too. The published formulas [262, 263] are longer and say the same. A path follows one of the waves, by chance and by its strength. The indices of calcite, quartz, magnesium fluoride and sapphire are measured ones [264-266]. A crystal can also swallow one of the waves more than the other, as tourmaline does.
+
+**Grooves.** Where the light goes follows from the spacing of the tracks. How much goes into each order comes from Maxwell's equations for rectangular grooves in a perfect conductor, as a sum of the waves that fit into a groove [267, 268]. It is exact for grooves as narrow as a wave, where the usual formula for a phase grating is wrong. The aluminium's own reflection is a factor. Below a clear cover, light that the cover throws back meets the grooves again. The tracks of a CD are 1.6 micrometres apart, those of a DVD 0.74 [269].
+
+**Small drops.** Mie's theory [270, 271] gives the light around one drop, by Wiscombe's rule for how many terms it needs [272]. Clouds have drops of many sizes, spread as Hansen and Travis have them [273]. A table over angle and wavelength is worked out on the processor when the drops change, and paths draw their direction from it. Large drops by rays, as before, are the check for it.
+
+**Ice.** Crystals of ice are much larger than a wave, so rays make halos [274-276]. Where the light goes depends on how high the Sun is and how the crystals fall. A shader follows rays through many random crystals, and each pass adds more of them to the table, so its noise goes away together with that of the picture. Crystals tumble, fall flat as plates, lie as columns, or lie with two sides level too. The index of ice is measured [277].
+
+**The opening of the camera.** Light spreads at a small opening. Straight blades make spikes, a round one makes rings. The simple way bends each path from the eye by a random angle, and nearly none of those hits the lamp. Ours lets a second shader look at the light of a whole pass: each pixel picks others by how bright they are and by how much of their light comes over, and weighs both ways together [278]. It adds only the difference to its own light, so an even sky stays exactly as it is. The pattern is the exact Fourier transform of the polygon [279].
+
+**A laser's grains.** All light of a scene can be that of one laser. What is rough then shows grains, because light from places close together adds up as a wave [650]. Their size depends only on the wavelength and the opening. Others work out the statistics of that field from what light meets [651, 652]. For one camera and a rough scene the opening alone decides them, so we add up 128 waves from random places of the opening. The pattern is a factor with a mean of one. It goes on when a picture is shown, after the denoiser, which would take it for noise.
+
+**Only what a scene needs.** Each effect is a shader file with an empty twin, and a scene gets only those that it uses. Scenes without any give the same bytes as before and [take the same time](benchmarks.md#light-in-3d).
+
+Results. `make test` checks all of them on lavapipe:
+
+| Test | Result |
+| --- | --- |
+| Two sheets at an angle, by Malus's law | within 0.00001 |
+| Three sheets, each turned by 45 degrees | 0.12500, and by the law 0.125 |
+| What glass reflects at Brewster's angle, across and within the plane | 0.07416 and 0, and by Fresnel's equations 0.07397 and 0 |
+| A Fresnel rhomb, and plates of a half and a quarter wave | 0.9155 of the light turns round behind the rhomb, exactly 0.9170; plates within 0.00035 |
+| A scene that needs no polarisation, with and without it | the same light |
+| Colours of a film in air over its thickness (Newton's scale) at 0, 45 and 75 degrees | within 0.0040, 0.0046 and 0.0075 of the exact sum |
+| The film in the shader against the sum in `f64`, and that against a second exact method | within 0.000031, and 4e-15 |
+| A pane with and without a quarter wave of magnesium fluoride, light that goes through | 0.9739 and 0.9179, exactly 0.9740 and 0.9187 |
+| A soap film that turns, one that swings, and one that thins | within 0.05%, 0.15% and 0.01% of their formulas |
+| How bright a pressed disc is between polarisers, in three cases | 0.4539, 0.0250 and 0.3441, and by the formula 0.4550, 0.0250 and 0.3449 |
+| Double pictures under calcite, how far apart | 0.05509, and by Snell's law for both waves 0.05510 |
+| Crystals between polarisers, five slabs | within 0.0008 of the exact numbers |
+| Light at the face of a crystal, over all directions | none lost or gained but for rounding (1e-13) |
+| Energy in all orders of a grating | 1 within 1e-12 |
+| Wide grooves against the usual formula for them | within 0.0015 |
+| Mie's efficiencies, and light around a drop, against published tables [271, 272, 653] | the same in all printed digits, for sizes up to 10,000 |
+| Bows inside the rainbow, against Airy's theory of them [654] | within 0.07 degrees |
+| Large drops against rays | within 2% where most of the light goes, and 6% from 70 to 125 degrees |
+| The halo's inner edge in blue and red, at 22 and at 46 degrees | 22.25 and 21.50, 47.00 and 45.25; by formula 22.37 and 21.63, 47.26 and 45.16 degrees |
+| Distance of sundogs from the Sun at a height of 10, 25 and 40 degrees | 22.62, 26.38 and 36.38, by formula 22.48, 26.33 and 36.32 degrees |
+| Height of the arcs that plates and columns make, for three heights of the Sun | within 0.2 degrees of their formulas |
+| Light within the first three dark rings of a round opening | 0.8378, 0.9100 and 0.9377, by Airy [655] 0.838, 0.910 and 0.938 |
+| A star in a picture against the exact pattern | 97.6% to 99.9% of its light in rings, and all of it in the picture within 0.12% |
+| Contrast of a laser's grains, one pattern and two | 0.994 and 0.70, by theory 1 and 0.707 |
+| Contrast when a pixel is larger than the grains | within 0.02 of the integral over the pattern |
+| White furnace with polarisation: glass, films, crystals, clouds and ice that absorb nothing | as bright as the sky within 0.2% |
+| All ways to join paths against the plain one, for each effect | total light within 0.55%, where chance explains 0.2% to 0.8% |
+
+What it can't do or gets wrong:
+
+* **Paths don't meet each other as waves.** So there are no double slits and no interferometers in a scene, no light that is split in one place and joined in another, no bending of light at edges and holes in the scene, no scratches that shine in colours, and no fields closer than a few waves. Steinberg and Pharr's method has most of these, and light at edges alone can also be had by drawing directions near them [656]. The opening of the camera and the grains of a laser only work because they come last, after all paths. In 2D and 3D, [`ferron-fields`](#fields-ferron-fields) solves the waves themselves for small things.
+* **Metal inside of glass or water** counts its surroundings only in scenes with polarisation. Tables of rough metal with a film take air for what is around it.
+* **Stress:** the coefficient is the same for all colours, and light goes straight through.
+* **Crystals** can't touch each other or have things inside of them. The colours of tourmaline in the studio are made up. Quartz doesn't turn light along its axis.
+* **Grooves** go on forever. Real discs have pits, which send a little light everywhere. The depth and width of the pits of a DVD are typical values.
+* **Drops** scatter all colours equally much, only not in the same directions. Really, red is scattered 3% more than blue by drops of 4 micrometres, and 22% more by drops of 1. When the drops change, a picture waits up to some seconds for the table.
+* **Ice** makes halos only for the light of a sun. It isn't polarised, and has no spot of light right at the Sun, because that is diffraction.
+* **The opening** spreads only light that is in the picture. Stars are as sharp as a pixel and no sharper, and a little rough while the camera moves. There is no depth of field, no dust and no lashes. Paths from the lamps that aim at the eye aren't spread, so they are off when the spread is wider than a pixel.
+* **A laser** is all the light or none. Its grains also lie on mirrors and the sky, where there would be none, and don't boil when the eye moves a little.
+* **Denoisers** get the colours of films, but don't know the stripes between crossed polarisers or the second picture in a crystal. They keep these from the light alone, so fine stripes take longer to settle.
 
 ### Ray reconstruction (`ferron-denoise`)
 
@@ -1152,6 +1365,128 @@ The formula for the corral is a round box with hard walls. A fence of 48 atoms l
 * The atom between mirrors has two levels and one mode of light, which has to be much faster than anything that happens to it.
 * Behind the slits for electrons one wave is drawn, and all dots come from it. In the experiment each electron had a wave of its own, one after the other.
 
+### Radiation (`ferron-radiation`)
+
+Particles that are faster than light in water, gamma rays, X-rays, neutrons, what they do in matter, and what detects them. Lengths are in metres, energies in MeV and times in ns. In 2D, every shape of the 3D version is cut at z = 0, and particles and light that are turned stay in that plane. Chances and energies are those of real matter in both.
+
+It has two halves. `Flight` follows particles on the processor in `f64`, one after another on every thread, and works without a GPU. `Neutrons` does the same for neutrons. The feature `gpu` adds what needs very many rays: each photon of visible light, X-ray pictures, scans, PET, and the glow of a reactor.
+
+**Matter** is a mix of the elements 1 to 92, with a density and the energy that it takes to excite it.
+
+* **Photons** scatter off whole atoms or off one electron, free an electron, or become a pair. The chances and the shapes of atoms come from EPDL97 [371] and the tables of Elam, Ravel and Sieber [372], from 1 keV to 100 GeV. What a photon does at an electron is drawn from the formula of Klein and Nishina, the way that Butcher and Messel [379] did it.
+* **Charged particles** lose energy by Bethe's formula. Dense matter weakens it as Sternheimer and Peierls [375] say, with measured numbers for common matter [370], and electrons deep in an atom take part less [376]. The light of electrons that are braked comes from the tables of EEDL [373]. Muons above 100 GeV lose more to their own light and to pairs of particles, by a table for water that is scaled for other matter: right to 2% for lead from 100 GeV on, and 20% too much at 10 GeV, where it is a small part.
+* **Radiation lengths** follow Tsai [377].
+* **The tables** were thinned out to 400 kB, so that lines between the points left stay within 0.8%. The numbers that NIST publishes may not be handed out with a program, so they are only in the tests, to compare with.
+
+**Following particles.** What happens rarely and changes much happens one at a time: electrons that are hit hard, light with much energy, large turns. The rest is put together. The loss is steady, and all small turns of a step become one, at a random place in it. This is how PENELOPE does it [374]. Below a chosen energy, particles stop and leave what they have. Muons and pions decay, and nuclei catch negative pions. A `Ledger` adds up where the energy went, which is what the tests check.
+
+**Light.** `Sparks` watches particles and collects where they shine: along each step by the formula of Frank and Tamm, or as a flash where a crystal gets energy. `Light` then follows every photon in compute shaders until something swallows it or a sensor sees it, and counts for each sensor how many came when. The sensors are like those of Super-Kamiokande [388] and IceCube [391].
+
+* Water has a measured refractive index [382], swallows light as measured [383], and scatters it as in the tank of Super-Kamiokande [389]. Light arrives with the speed of its group, not of its waves [384]. Deep ice follows the measurements of IceCube [390]. Quartz and air have formulas of their own [385, 386].
+* Surfaces bend and mirror light as Fresnel says, or throw it back like paper or metal.
+* With sensors that see at most a fifth of what meets them, four of five photons needn't be followed. The rest is counted for more, which gives the same average and the same noise.
+* A shower that has too much energy to follow shines like a track whose length grows with its energy [391].
+
+**Finding what a photon meets.** `Rays` in `ferron-gpu` holds any number of things, as boxes around shapes with formulas of their own or as triangles [398], and copies of both. There are three ways to search them, which give the same answers: the ray tracing hardware through `wgpu`'s ray queries, a tree of boxes in a buffer [397], and trying everything, which is the reference. If two things are equally far away, the lower number counts in all of them, so the photons end in the same places. Only a ray through the edge of a triangle can go either way with the hardware: 1 of 4,096 did in one of six test scenes.
+
+* **It pays off.** With 11,129 sensors, the tree is about 1,000 times as fast as trying everything on an RTX 4080, and the hardware 1.6 times as fast as the tree ([benchmarks](benchmarks.md#radiation)).
+* **How the hardware is turned on.** `wgpu` counts ray queries as an experiment, and gives out the token for experiments only in `unsafe` code, which ferron doesn't have. `GpuContext::new_headless_with_rays` asks `khal` for the device instead, which comes with Nexus and makes one in a safe function. It can't make a device for a window, so the studio uses the tree. A host that makes its own device can turn ray queries on, and `Way::best` then finds them.
+* **The order of the work.** `Order::AtOnce` follows each photon to its end. `Order::Rounds` follows all of them for some events, and then packs those that still go on together. Galgoczi [396] found that sorting helps when some photons live much longer than others. It is the same here: in ice, where a photon is turned dozens of times, rounds of 16 events are 1.6 times as fast with the tree and 2.3 times with the hardware. In clear water they are slower.
+
+**X-rays.** `Tube` follows electrons into tungsten and gives the light that comes out: what they lose when they are braked, and the X-rays of the element. There is no fitted number in it. `Xrays` takes pictures: for each pixel the way through each matter, a spectrum that is weakened by it, what the panel makes of the photons left, and noise as if they came one by one. Light that was scattered to the panel comes from `scatter`, which follows single photons. `Scanner` makes slices and volumes from pictures all around a thing, by the method of Feldkamp, Davis and Kress [400] with three kernels [401, 402], while the pictures still come in. Thick things look too thin in the middle, because soft light is swallowed first. The scanner corrects that as if everything were water, as hospitals do. With two layers in the panel, a machine tells light elements from heavy ones, as at airports: two shadows give the thickness of a matter and the atomic number that it would have if it were one element.
+
+**The glow of a reactor.** `Pool` is a core of 90 rods in water, with sizes from reactors in Pavia and Vienna [406, 407, 410]. Gamma rays of the fissions [405] hit electrons in the water, and those shine. The grid of where that light starts is finer between the rods than outside. A path tracer then shows it, with the colours that are left after its way through the water. `Pulse` is what happens after a rod is shot out of the core: the power rises 2,000 times above normal, the hot fuel stops it by itself, and half of it is over within 20 ms [408, 409].
+
+**PET.** Some atoms send out a positron when they decay. It meets an electron within a few millimetres, and two photons of 511 keV fly off in almost opposite directions. A ring of crystals sees both at almost the same time, so the decay was somewhere on the line between them. `Ring::for_people` is like a scanner that hospitals have [413]: 60,800 crystals in a ring that is 82 cm wide inside and 26 cm long, which measure times to 214 ps, or 3 cm on the line.
+
+* **Two ways to follow a decay.** `Ring::pairs` has the full physics of `Flight` and is the reference. `Pet` does it on the GPU, with what matters for the picture: where the positron gets to, drawn from ends that `Flight` made, the angle between the photons [415], where they are turned or swallowed, and how well a crystal knows energy and time. A sensor adds up the light of 5 by 5 crystals, so energy that went to a neighbour isn't lost.
+* **Many bodies.** Photons take steps that fit the densest matter around, and at the end of each, chance says whether anything is there that stops them. So they never look for borders, but have to know what is at a point. `Nearby` is a grid with the few bodies that can be in each cell. It gives the same body as trying all of them.
+* **The picture** starts with the same amount everywhere, and asks after each step which pairs it would explain. Cells that explain more than they should get less, and the other way round. Only a part of the pairs is used at a time [420]. Each pair counts with its own line and the place on it that the times say. Lines go from a random point in one crystal to one in the other, so the picture knows how large crystals are. How well each cell is seen comes from a scan of an imaginary thing that glows everywhere, and what is in the way from the exact lengths through each body, as from a CT scan.
+* **The same picture each time.** All sums are of whole numbers, so a picture doesn't depend on the order in which the GPU does things, or on how many decays are followed at once.
+
+**Neutrons** have no charge, so nothing happens to them until they hit a nucleus. `Neutrons` follows them through matter of hydrogen, boron, carbon and oxygen, from 10 MeV until something catches them. Chances and angles come from ENDF/B-VIII.0 [373].
+
+* **Fast ones** hit nuclei at rest, bounce off, leave them excited or break them. Those from the fission of uranium have the spectrum of Cranberg and others [423].
+* **Slow ones** are only as fast as the atoms, and get faster in some hits. Nuclei are then a gas as warm as the room. Below 4 eV that is wrong for the hydrogen of water, whose atoms hang on to each other. It has a table from a model of how water moves [422]: 56 energies before a hit, 48 parts of the energy after it, and 8 angles for each. A neutron takes one of the two rows next to its energy by chance, moved to its own energy. A `Crowd` that is left alone gets the warmth of the water, as it must.
+* **One clock for all.** A `Crowd` steps many neutrons to the same time. Each has random numbers of its own, so all take the same ways however time is cut into pieces.
+
+What we measured, all in `make test` on lavapipe. `cargo test -p ferron-radiation --features gpu -- --nocapture` prints it, and `cargo test -p ferron-app radiation:: -- --nocapture` the elements from two shadows:
+
+| Test | Result |
+| --- | --- |
+| **Matter** | |
+| What photons do in water, lead, sodium iodide and iron, 10 keV to 10 GeV, against NIST's XCOM [411] | within 1.4% |
+| What electrons lose, and how far they get, against ESTAR | within 1.4%, and 0.6% |
+| The same for protons against PSTAR | within 1.5%, and 1.8% |
+| The same for muons against the Particle Data Group [370] | within 1.6%, and 1.0% |
+| **Particles** | |
+| Angles of scattered photons at 30 keV, 662 keV and 10 MeV | chi² of 17.6, 18.7 and 18.5 for 19 degrees of freedom (Klein and Nishina) |
+| How far photons get before something happens | within 0.1% of the tables |
+| How far electrons, muons, pions and protons get | off by at most 0.32% from the formula |
+| Turns by five plates against Highland's formula, which is good to 11% [378] | 0.3% to 5.9% more |
+| Gammas that leave all their energy in a crystal of 3 by 3 inches, at five energies, against measurements [381, 412] | within 2.9% |
+| Where showers in iron, lead and water are strongest, against a formula [380] | within 0.6 radiation lengths |
+| Share of a shower within Molière's radius | 84% to 88%. The rule says about 90% |
+| Energy that is missing | at most 1.4e-14 of the whole |
+| **Light** | |
+| Photons on a centimetre in water, 300 to 700 nm | 213.5, as by hand (Frank and Tamm) |
+| Angle and time of each photon of a track | within 3.6e-4 of the cosine, and 2.2e-5 ns |
+| Photons that arrive, that are never turned, and that come back from surfaces | within 0.002 of the formulas, as shares |
+| Ends of 65,001 photons with the hardware, the tree and by trying everything | the same |
+| **Detectors** | |
+| Walls of the large tank that are covered with sensors | 40.0%, as in Super-Kamiokande [387] |
+| Photons of a ring that sensors see | 0.08% more than by hand, chi² of 611 for 608 sensors |
+| Photons seen for each MeV of an electron | 6.7. Others estimate about 7 [393], and measured 6 sensors that were hit [394] |
+| Light of a shower of 10 GeV | as from 5.29 m of track for each GeV. Published: 5.22 m [391] |
+| **X-rays** | |
+| Aluminium that halves 21 beams of a tube, against a laboratory [399] | within 4.1% from 60 kV on, and 4% to 7% too thin for three beams at 40 and 50 kV |
+| Shadows of the GPU against ways worked out on the CPU | within 5.3e-5 of the open beam |
+| Noise | 3.88e-4 instead of 3.86e-4 |
+| Light that a thin sheet turns to the panel | 1.7% less than by hand |
+| What a scan says about bone, fat, aluminium and water in 2D | within 0.2% |
+| Water in the middle of a thick thing | looks 3.0% thinner than at its edge, and 0.0% after the correction |
+| Element that two shadows give for carbon, aluminium and iron | 6.0, 13.0 and 26.0 |
+| The same for water and quartz | 7.5 and 11.7. The usual rule [403] says 7.4 and 11.6 |
+| **PET** | |
+| Mean energy of the positrons of four atoms, against tables [414] | within 1.0% |
+| How far they get in water | half of those of fluorine end within 0.29 mm of a line through the decay, and 1.7 mm for gallium. Another code says 0.40 and 2.7 mm [417]. On average, those of gallium end 2.5 mm away, where others have 2.2 mm [419]. Codes disagree by 20% and more, and there are few measurements [418] |
+| Pairs that the GPU sees, against the full physics | 0.9% fewer in 3D, and the same within 0.2% in 2D |
+| Pairs that the scanner sees each second for a kBq in a line of 70 cm, in the middle and 10 cm off | 16.3 and 16.1. Measured: 16.4 and 16.3 [413] |
+| Pairs of which a photon was turned before | 35.2%. Measured: 38.7% [413]. A model of the same scanner in GATE says 36.2% [421] |
+| How wide a point looks in a picture | 3.7 mm, if a picture makes it 1.25 times as wide as the lines [416]. Measured: 3.5 to 3.6 mm [413] |
+| What a picture says about water with 5 kBq/ml, a ball with 20, and one with none, in 3D | 5.10, 18.3 and 0.26 |
+| The same in 2D | 4.97, 19.8 and 0.37 |
+| **Neutrons** | |
+| Energy lost by a hit on hydrogen and on oxygen, as a logarithm | 0.9993 ± 0.0019, and 0.1206 ± 0.0005. By hand: 1 and 0.1210 |
+| Energies in water, after a while | as Maxwell says within 0.4% up to 3.5 times the warmth, where about 9 of 10 neutrons are, and within 3.2% up to 6 times |
+| Time until water catches one | 205.5 ± 0.5 µs, and 205.0 by the tables |
+| The same with 0.1% of boron | 70.6 ± 0.2 µs, and 70.3 |
+| How far slow ones get in water (diffusion length) | 2.755 ± 0.005 cm in 3D, and 2.747 ± 0.006 in 2D. Measured: 2.763 ± 0.015 [424] |
+| How far fast ones from uranium get until they have 1.46 eV (age) | 25.7 ± 0.2 cm² in 3D, and 26.3 ± 0.2 in 2D. Measured: 27.3 ± 0.9 [425] |
+| **Reactor** | |
+| A pulse against steps through time | the same 540 MW and 20.1 ms |
+| Light at a place, by the camera and by following photons from where they start | 2.100, and 2.102 ± 0.018 |
+
+The studio shows more of these numbers next to their formulas, such as the angle of a ring, the edge and the peak of a crystal, and what a scan says about each kind of matter.
+
+For comparison, others report: Opticks [395], which this doesn't share code with, follows 100 million photons in about 10 s in the whole detector JUNO, on an RTX card of the third generation. JUNO is far more complicated than the scenes here, so our [photons a second](benchmarks.md#radiation) can't be compared with that.
+
+What it can't do or gets wrong:
+
+* **Nuclei** break nothing here. Protons and pions only lose energy and turn, so there are no showers of hadrons, no neutrons come out, and beams of protons get to the end of their way more often than real ones.
+* **Atoms** are at rest and hold their electrons only in the tables: the Compton edge isn't blurred. Only the innermost shell sends out X-rays, and none of the electrons that atoms can send out instead.
+* **Soft X-rays:** the light of tubes at 40 and 50 kV gets stuck in up to 7% less aluminium than measured. We don't know why yet.
+* **Light in crystals** has no polarisation. Very high energies lack the effect that makes showers longer in dense matter above some TeV (Landau, Pomeranchuk and Migdal).
+* **Made up or guessed:** the curves of the sensors apart from their highest point, how white walls are, the sizes of the bones and the things in the suitcase, and what they are painted like. The shell of the nautilus grows as real ones do [404].
+* **PET** has no pairs of photons from two decays, no dead time and no bed, and light doesn't spread between crystals. How many pairs were turned is known from the scan itself, which a real scanner has to work out. How far positrons get is that in water, everywhere. The head is made of balls and tubes.
+* **Neutrons** know hydrogen, boron, carbon and oxygen, at room temperature. All hydrogen moves like that of water, and carbon like a gas instead of a crystal. A nucleus that was excited sends the neutron anywhere. Nobody follows the gamma rays that come when one is caught: the studio only draws them up to where they would be turned first.
+* **The age** of neutrons from uranium is 1.0 to 1.6 cm² below the measured one, up to twice its error. A separate program with the full tables says 25.9, so it isn't our thinner tables. It could be the spectrum or the data.
+* **Ice** is the same everywhere. The real one has layers of dust. Sensors there are drawn, and followed, five times as large as they are, and see less of what meets them for it, as others do too [392].
+* **The reactor** shines only by the gamma rays that come at the moment of a fission. Those of the fuel's waste would add to that, and stay after it is shut down.
+* The bubbles of the bubble chamber are drawn where a particle leaves energy. Their size isn't physics.
+
+**Data.** XrayDB gives out its copies of the photon tables for any use (CC0). EEDL and the tables for neutrons are parts of ENDF/B-VIII.0, which is published for anyone, without a licence text of its own. `data/elements.py` makes our table for photons and electrons, and `data/neutrons.py` the one for neutrons, with 330 kB. Lines between its points stay within 0.5%.
+
 ### Light, taken further
 
 This is the plan for stages 11 to 18. Everything in it is a *candidate* until its stage is done, and then its text moves to the part of its crate.
@@ -1161,18 +1496,399 @@ This is the plan for stages 11 to 18. Everything in it is a *candidate* until it
 * An observer who moves at almost the speed of light sees places at the time when their light left, brighter and bluer ahead. A ball still has a round outline, and a cube looks turned (Terrell and Penrose, photographed in 2025).
 * A camera that measures when light comes back from a wall can find what is around the corner. Migration in the frequency domain (Lindell, Wetzstein and O'Toole 2019) turns the echoes into a shape.
 
-**Waves in 3D light.** Following waves through a whole scene (Steinberg and Pharr 2026) takes minutes to hours for a picture. Formulas for each thing are exact enough where the waves only matter in a small place: the layers of a film, the lines of a grating, a drop, a crystal. Light then carries its polarisation between them.
+### Lighting for games (`ferron-light`)
 
-**Strong and fast light.** `ferron-fields` follows the field itself, so it can also follow atoms that give light more energy, glass whose index grows with the light in it, and an index that jumps while a wave is inside.
+A game hands over its world, and gets back the light that comes into an eye, in cd/m². There are no light maps, probes, shadow maps, ambient light or made-up fill lights, and nothing is worked out in advance. Photons leave the lamps, the Sun and the sky, and everything one sees comes from what they do: shadows, light that comes back from walls, colours that spread from one thing to the next, the bright patterns behind glass and the rainbow behind a prism. If a door opens, a lamp breaks or a shelf falls, light follows.
 
-**Radiation.** Particles that are faster than light in water make light. A detector is a large tank or a block with thousands of sensors, and each photon is followed until one of them sees it. X-rays go through matter by measured tables. This stage needs far more things in a scene than light in 3D has today, so it is the first to use ray tracing hardware through `wgpu`'s ray queries. They also run on lavapipe, so the tests need no graphics card.
+**A world** (`World`) has shapes made of triangles, pictures, materials, things that put a shape in a place, and a sky with a Sun. All of it is in units that one can look up: metres, lumens for lamps, cd/m² for screens, lux for the Sun, kelvins for the colour of light. `Stage` brings it to the graphics card, and after that only what changed. Things can move, bend, come and go, and lamps can be switched, dimmed and coloured in every frame. There is one copy of a shape however many things use it. The sky is a square map whose pixels all cover the same angle [200].
 
-**Lighting made of photons.** A crate that a game can use instead of traditional lighting: `ferron-light`. Nothing is baked, and there are no probes, shadow maps or ambient light. In each frame, lamps, the Sun and the sky send photons into a world of triangle meshes, and the picture comes from what these do. What it is made of:
+**Four bands.** Light has four bands of wavelengths from blue to red instead of red, green and blue, because four numbers cost a graphics card as much as three. They are made so that daylight, and what each colour of Rec. 709 looks like in daylight, come out exactly. Prisms and gems part light into 64 hues that belong to these bands.
 
-* **Worlds** with meshes, copies of them that move, the materials of glTF with their textures, clear matter, haze, and thousands of lamps in lumens. Rays go through `wgpu`'s ray queries.
-* **Four colours instead of three.** Light has four bands of the spectrum, which cost as much as three on a graphics card. How much closer that is to the full spectrum is measured first.
-* **Photons that are used again.** The starting point is Guided ReSTIR FG+ [134]: photons, sent to where they are needed, light what a ray from each visible place meets, and good finds are shared between pixels and frames. ReSTIR PT Enhanced [135] and ReSTIR BDPT [133] are what it has to beat.
-* **A reference in the same world.** A slow path tracer without any shortcut says how bright each picture has to be. Everything fast is measured against it, and at rest, the picture comes to the same light.
+**Materials** (`Matter`) are what glTF describes, but with real numbers for metals and glass. Microfacets reflect with the GGX distribution over a rough matte base that loses no light (EON [207]), sampled as an eye sees them [144, 206]. What microfacets keep among themselves is given back [208], and the matte base gets what they let through, the same way in both directions [209]. Glass can be rough, coloured and thin. Where a picture of bumps gets too small to see, the surface gets rougher instead [210], and rays know how much of a picture they cover [205].
+
+**The steps of a picture.** All of them run on the graphics card, in this order:
+
+1. **Plan.** Every lamp has 64 bins of directions, and the Sun has 16,384 bins of places: four grids around the eye with squares of 1/8, 1, 8 and 64 m. Each bin gets as many photons as the root of the mean square of what its photons were worth. That is the best share, and it is importance as in Jensen's work [198], but from the eye to the lamps.
+2. **See.** One ray for each pixel finds what the eye sees, through glass and mirrors if there are any.
+3. **Gather.** There, a shadow ray goes to one of six places on lamps, chosen by how much light it would bring [197], and one to the Sun. The places come from tables that take the same time for one lamp or thousands [199]. Another ray goes on to where the rest of the light comes from. If it meets something shiny or very near on its way, one more ray looks for a lamp or the Sun from there, also chosen by the light it would bring. Where it ends, it asks a **cell** how much light falls there.
+4. **Photons.** 131,072 start in each picture, and each goes on until it is gone or leaves the world. Wherever one lands in a cell that somebody asked for, it leaves its lumens.
+5. **Settle.** Cells take in what landed in this picture, and look for light from the sky with one more ray. To know how much surface it holds, a cell tries 8 to 16 places when it is new, and then more in each picture, up to 128 that fill it evenly [204].
+6. **Shade.** Each pixel adds up what its rays and cells found.
+7. **Learn.** Guides take in where light came from.
+
+After that, a denoiser turns one noisy picture of 960x540 into a clear one of 1920x1080: [DLSS or our own network](#ray-reconstruction-ferron-denoise). `Live` hands over what those need, with the motion of things behind mirrors and glass.
+
+**Cells.** Surfaces are cut into small squares, 2% of their distance wide, that belong to a thing and move with it. They live in a table that finds a place by its hash, as in the work of Binder and others [216] and of GI-1.0 [217], and only exist while someone asks for them. So the cost follows from what is in view, not from the size of the world. A cell adds up photons for up to 64 pictures. It holds only matte light, because rays follow all shine, however rough. Each lookup takes a random step to the side, so that no edges show.
+
+Three things about cells took the light in a furnished house from up to 16% off in places to within about 2% nearly everywhere:
+
+* **Only surface that light can reach counts.** Where a table leg stands on a floor, or a book in a shelf, a cell also holds surface that is buried in something else. It would make the rest look darker. So each place that measures a cell looks a short way up, and doesn't count if it is inside of another thing.
+* **A cell knows from where its light comes.** Rough wood and stone send more light back to where it came from. With a mean direction and how much the directions differ, a cell counts as part light from one side and part light from everywhere, and the matte base is worked out for both.
+* **Wet and dry are apart.** What is under water or inside of glass has cells of its own. Otherwise the bright bottom of a pool would leak over the waterline. Rays, photons and shadow rays all know what they are in, and lose light on the way through it, also after they have bounced.
+
+**Sparks.** Now and then a ray finds something very bright that few others find. One such pixel can't be told from a lamp by what makes the picture clear, and flashes. So a ray may bring no more than eight times what looks white and what its place gets straight from lamps (`Effort::brightest`). In the house, this leaves out less light than we can measure. In the church, where a few patches of sunlight light everything, it is up to 4%.
+
+**Light that glass and mirrors bring together** can't be found by rays from the eye, because the way back to the lamp is too narrow. Only photons find it, and that is why lighting with photons looks different from lighting with rays. It lands in cells of its own that are 2.5 pixels wide, each inside one that is eight times as wide. The small one counts as much as it has photons, and the large one for the rest, so that no light is lost where few of them fall. One heavy photon doesn't make a bright spot by itself: a cell is believed from about six of them on, in the spirit of [203]. Each cell also knows from where this light came and how much the directions differ [202], so rough varnish shines in it.
+
+**Guides** know from which of 256 directions light comes to a part of the world a few cells wide, and which of its lamps send photons straight there. Rays go there more often [195, 196], and most shadow rays go to those lamps. In a hall with 120 lamps, that is what keeps the noise low.
+
+**Changes.** What cells remember must not stay behind when a lamp goes out. So each photon of a lamp that changed carries what it brings now and what it would have brought before. The part by which that differs has little noise, and corrects the memory at once (after Schied and others, who do this for pictures [201]). Lamps that flicker all the time have a short memory of their own, and so has all light that came off or through something that moves. When that thing stops, its light goes over into the long memory at once. Where a door opens or a shadow falls, a cell notices that its last six pictures differ from the rest by more than the noise explains, and forgets.
+
+**Rays** go through [`ferron-gpu`](#sharing-a-gpu-device), in one of two ways with the same results: by the hardware for ray tracing, or by a tree of our own [211] that works on every card. Leaves and fences are pictures with holes, and both ways see through them. The hardware knows where a triangle is to about a ten-millionth of its size, and a ray that starts on a very large one can meet it again. On an RTX 4080, that took 7% of the light from a floor of 2 km. So each ray starts as far off its triangle as numbers of 32 bits can be wrong there, after van Antwerpen [219], but with a simpler bound that we measured: with three quarters of it, none of 34 million rays met its own triangle. `make card-test` checks this on a card, because lavapipe is more exact.
+
+**Every run is the same.** Threads on a graphics card do things in any order, so light is added up in whole numbers, cells know their place by their key and not by when they came, and all random numbers follow from the pixel, the photon and the picture. A test checks that two runs give the same bytes.
+
+**The eye** (`Sight`) makes a picture for a screen from light that spans a factor of a billion. It gets used to how bright it is, by the luminance of what light falls on. It gets used to the colour of the light by as much as people do [215], so that a room with warm lamps stays a little warm. Light spreads in it by the equation of the CIE for an eye of 30 years [212], so lamps at night have the glow that they have for us. Denoisers hold no more than 65,504 cd/m², and the wires in bulbs and the Sun are up to 20,000 times brighter. What is cut off there glows, too, because the glare also reads the light from before the denoiser. Below a few cd/m², colours fade and turn blue as rods take over [213, 214], but not those of a lamp that is bright by itself. AgX [218] brings the rest to what a screen can show.
+
+**Pictures on surfaces.** Rays of the live light see them as sharp as a pixel does, however rough the surface is that they left. Wider rays had less noise, but they saw the mean colour of a whole window at once, and behind it, all light had the wrong brightness.
+
+**The exact tracer** (`Reference`) lives in the same crate, with the same world, materials and lamps, and none of the shortcuts: it follows paths from the eye and takes light wherever they find it. Everything above is measured against it, in a room at a time, as a part of `make test` and in the [benchmark](benchmarks.md#lighting-for-games).
+
+| Test | Result |
+| --- | --- |
+| A thing that reflects everything, under a sky that is the same everywhere, can't be seen (exact) | within 0.3% for ten kinds of surface, and 0.8% for solid glass |
+| A ball of 10 cm that shines, at 0.1, 0.4 and 2 m (exact) | 0.9%, 0.3% and 0.04% off |
+| The Sun and the sky on a floor (exact) | 0.01% off |
+| Light that goes straight through coloured glass (exact) | 0.04% off |
+| Light of the sky to the ground under 1 m of coloured water and back up, against a formula (exact and live) | 0.1% off |
+| A closed box whose walls all shine and reflect 20%, 50% or 80%, against the sum of a series (live) | 0.02%, 0.7% and 1% off |
+| A room with every kind of surface and lamp, against the exact tracer (live, on lavapipe) | 0.5% less light as a whole, squares of 8 pixels off by 2.4% on average and 14% at most |
+| A lamp that is turned down to a tenth (live) | there is 9% of the light in the next picture, and 11% on average in the eight after it |
+| A box that is put around the lamp, without telling anyone that this changes the light (live) | less than 0.1% of the light is left after 30 pictures |
+| The light under a glass ball that moves with 0.6 m/s (live) | 4% less than at rest, 5 cm around its bright spot. With one memory for all light it was 81% less |
+| Two runs (live) | the same bytes |
+
+What else we considered:
+
+* **ReSTIR** and what came after it [133, 134, 135] keep good paths from picture to picture, instead of light on surfaces. They are the best known way for light that rays from the eye can find. Guided ReSTIR FG+ [134] also begins with photons. Its paths belong to pixels, so light that is out of view for a moment has to be found again, and what glass brings together needs a memory of its own there, too. We chose cells because they hold both, and because their mean is the right light, which can be checked. We haven't built it to compare.
+* **Probes and cascades** as in many games are cheaper, and need fewer rays. They hold light for a point in the air, not for a surface, so it leaks through walls and misses small things. None of them has patterns behind glass.
+* **A network that learns the light of a world while it runs** is a promising way to hold more than matte light. It takes a card much time to teach it, and it is never quite right, so it can't be checked as well as a sum.
+
+What it can't do or gets wrong:
+
+* Cells blur what is finer than they are: the edge of a bright spot on a wall that one sees in a mirror, or a thin shadow in light that already came back from something.
+* Where a pane divides a surface, such as the opening of a window, a large cell can hold a bit of both sides. In the church, the stone around windows 30 m away is up to a third too bright.
+* The sky counts for cells through one ray for each of them, so its light in dark corners takes some tenths of a second to come to rest.
+* Four bands can't tell apart two lamps that look the same but have other spectra, such as sodium light and an orange LED.
+* Light isn't polarised, and doesn't interfere. `ferron-photons` [has scenes for that](#light-as-a-wave-ferron-photons).
+* Colours that glass bends less than about half a degree apart go on together. So the edge of a lens has no coloured seam.
+* A guide knows 32 lamps. Where more of them light a place, it learns the ones that send most.
+* Shapes and pictures can't be taken out of a world again, only things.
+
+### Haze in games (`ferron-light`)
+
+`World::set_haze` fills the air with fog, dust or smoke. Beams from windows, lamps and torches become visible, and what is far away fades. Haze has no shape of its own: up to one height it is the same everywhere, and above, it gets thinner. It says how much light it sends elsewhere and swallows on a metre in each band, and how large its drops are. `Haze::fog` takes the distance at which one can just see something, by the rule of the World Meteorological Organization [494], and `Haze::of` has the colours of dust and smoke by the formulas of Mie, like [the sky](#the-sky-ferron-light).
+
+**Where drops send light** follows from how large they are, by the formulas of Jendersie and d'Eon [495], which join two older ones [496, 497]. Drops of fog send most of it on within a few degrees. A photon that turns so little still goes where it was going, so haze counts in two ways:
+
+* What an eye looks through is as thick as it really is. That is what one can see through fog, and it is exact.
+* For light on its way to other things, the part that goes nearly straight on counts as if it had met nothing (delta-M [544]). For drops of 15 µm, photons then meet half as many of them, and light arrives in the same places. What this turns by a degree or two is put back where one can see it: as the glow around the Sun, and as a blur on things behind fog.
+
+**The steps of a picture** go on as before, and each knows haze:
+
+* **Haze** comes after what one sees. On the way of each pixel's ray, three places get a shadow ray to the Sun, and one gets a ray to a lamp. That one is the best of eight, half of them chosen by how much haze is before them, and half by how close they are to the lamp [146]. All other light there comes from a cell in the air.
+* **Photons** meet haze on their way, and turn or go on. On each piece of their way they leave light in cells of the air: lumens times metres, which over the volume of a cell is the light in it. This is the estimate by the length of paths [498], and it has far less noise than counting where they turn.
+* **Cells in the air** are four times as wide as those on surfaces, but no wider than a tenth of the way between two drops that matter, because light from above and below would mix in them. Far away behind fog they can be wider. A cell that a wall cuts belongs to the side from which it was asked for, so light doesn't leak through walls.
+
+**A cell knows from where its light comes.** Fog looks brighter towards the Sun than away from it, and a mean over all directions would lose that. A table of directions for each cell would cost too much, so it keeps eight numbers: the mean direction, and the means of its products. Haze sends that on by its own harmonics up to the fourth order. The third and fourth come from the first two, by a rule that is exact for a lobe and for even light with a lobe. For light through a hole or around the Sun, it counts as a lobe. That brought the worst cases from 12% to 20% off to 2% to 6%.
+
+**The fog of a whole valley** can't be filled with photons. Beyond the world of a game, haze is the same in each direction, so its light is known without them: by discrete ordinates [499], in the form with one small matrix for each order [500]. The processor solves that in a few milliseconds when the haze or the Sun changes, and writes a table of the light at 12 heights in 1,024 directions. Rays that leave the world end there.
+
+**Nobody pays for haze that isn't there.** Even asking whether there is any took up to 0.5 ms of a picture, so shaders know nothing of it until a world has some for the first time. Making them takes a driver up to 9 seconds on a device that has never seen them. With `Live::set_waits(false)`, a game goes on without haze until another thread has them ready. The same is true for velvet, thin films and other rare surfaces. An empty haze at the start prepares them.
+
+| Test | Result |
+| --- | --- |
+| White haze that swallows nothing, over white ground under a sky that is the same everywhere, can't be seen | within 1% for drops of 0.03 to 30 µm (exact), and 2% (live) |
+| How much of a lamp is left behind fog that gets thinner with the height, against a formula (exact) | within 0.3% |
+| The glow around a small lamp, against a sum over the way (exact) | within 3% |
+| Light in a layer of fog that goes on forever, against millions of random walks | within 1% |
+| Pictures in the open and in a room, in fog of 60 m and 1 km and in smoke, against the exact tracer (live) | [within 1% in most cases, 3.4% at most](benchmarks.md#lighting-for-games) |
+| The same in fog of 15 m | within 3.1%, and 6.4% for a lamp |
+| A game that doesn't wait for shaders | the picture goes on without haze, and then has it |
+
+What it can't do or gets wrong:
+
+* In smoke so dark that it swallows a third of the light it meets, what comes from the side or below, where it is faintest, can be 10% to 25% too bright.
+* Haze is the same everywhere at one height. A cloud of smoke in one corner of a room, and smoke that moves, need [the next step](#order-of-work).
+* Shadows of clouds with a depth fall on the ground, but not into the fog far away.
+* Below the land around a world, its fog goes on without an end.
+* The exact tracer stops paths after 1,000 turns. In thick haze that swallows nothing, that leaves out a little light, so all tests have some that does.
+
+### The sky (`ferron-light`)
+
+`Air` follows sunlight through the air of a round Earth once, for every height of the Sun, and keeps tables. A game then gets the `Sky` with its `Sun` for any moment by mixing them, in a tenth to a quarter of a millisecond. Nothing is painted: the blue of noon, the red Sun, the blue hour and the dark of a night without the Moon follow from what the air is made of.
+
+**What is in the air.** Molecules by the U.S. Standard Atmosphere [537], which scatter as in Bodhaine and others [538]. Ozone by its measured cross-section [539] and its measured height [540]. Haze as OPAC describes it [541]: mixtures of small balls of soot, dust, salt and droplets, for the country, the city, the sea and the desert. What each ball does with light follows from the formulas of Mie [542], so the glow around the Sun has the shape that real haze gives it. A thin veil of acid lies 20 km up. The ground sends light back, too.
+
+**How light goes through it.** Rays bend, so the Sun is flat and still visible when it is half a degree below the horizon. What the air scatters once is computed exactly for each direction. After that, light is scattered up to five more times, one time after the other [543]. At each height, the light from all sides is kept as spherical harmonics up to the sixth order, because the air can't make anything sharper from it. The narrow peak of haze straight on counts as light that was never scattered [544].
+
+**Colours.** All of this happens at 16 wavelengths, with sunlight as it was measured in space [545]. They become the four bands of ferron-light at the very end. That matters when the Sun is low: 1° above the horizon, four bands from the start give 283 lux instead of 124.
+
+**Why this way.** These were the choices:
+
+| Method | What speaks for it | What against it |
+| --- | --- | --- |
+| Tables for all orders, Bruneton and Neyret [153, 400] | tested against measurements, small error | four-dimensional tables, and haze and air share one direction |
+| Hillaire [154] | tiny tables, quick to change | light that is scattered more than once comes evenly from all sides, and is 7 to 13% off here |
+| Fitted to a simulation, Wilkie and others [531] | all orders and polarisation, right at dusk | 0.1 GB of data for an eye on the ground and 2.2 GB for all heights, with one kind of haze |
+| **Orders of scattering with spherical harmonics** (ours) | within 1% of the slow way by day, 2.5% at dusk, any kind of air, no data | 0.3 s to 1 s when the air itself changes |
+
+Newer work agrees with parts of it: haze by the formulas of Mie, computed in advance, is what Schneegans and others [532] now add to Bruneton's tables. A network can make skies with clouds that look like photographs [533], but it doesn't know how bright they are in lux.
+
+**Time and place.** `Moment::at` gives the Sun and the Moon for a place on Earth and a time, by the short formulas of the Astronomical Almanac and Meeus [546]. The Moon is a lamp with the brightness of its phase [547], including how much brighter it gets close to full [548]. Far from it, there is the glow of the air itself, brighter near the horizon [549], light of the zodiac [550], and the Milky Way as two bands and a bulge whose brightness was measured by Gaia and Hipparcos [551].
+
+**Clouds** are a flat layer at one height that covers a part of the sky, or [heaps with a depth](#clouds-with-a-depth-ferron-light). Its lumps have the sizes of real ones, down to a pixel. Each piece is a flat slab of drops, and how much light a slab lets through and sends back is worked out once for light that is scattered as often as it likes, by adding and doubling [552]. Light that was scattered once keeps the exact glow of the drops, so thin edges shine around the Sun. Clouds take light from the Sun, light the ground, and get light back from it.
+
+**Two ways to look at it.** The map says how much light comes from where, so the world is lit by it, and photons and rays that go anywhere choose their directions from it. A ray that sees less than a pixel of the map (from the eye, through glass, off a smooth mirror) works out the sky in the shader instead, from the tables that the map was made of: 42 heights by 24 directions with eight numbers each (32 KB) for each lamp, and the glow of haze and drops over the angle from the Sun. The exact tracer does so for all of its rays. A mean over the pixels of the map gives the same light:
+
+| Sky | The map against a mean of what one sees | A single pixel, on average |
+| --- | ---: | ---: |
+| Noon, low Sun, dusk, full Moon, from a mountain | -0.21% to -0.03% | 0.12% to 0.18% |
+| A night with stars and no Moon | -0.31% | 2.2% |
+| Clouds by day, as a grey sky, red ones, and at night | -0.04% to +1.6% | 2.5% to 3.2% |
+
+What a ray sees is a mean over its own width, so nothing flickers when the camera moves:
+
+* **Clouds** have nine sizes of lumps, from noise with slopes that turn as the clouds get older [451, 461]. Lumps that are smaller than the ray are left out. In their place, the ray gets the part of the bell curve that would be over the edge, and how deep the clouds are there. So a cover of 40% stays 40% at every distance.
+* **The Sun** is darker and redder towards its rim, by a formula that was fitted to measurements of the real one [462]. The air makes it flat, cuts it off at the horizon, and reddens its lower side. Its mean stays the light of the lamp.
+* **The Moon** shows its phase and its dark plains, with the north where it is at that time. It is lit by the law of Lommel and Seeliger [463], and its dark part by the light of the Earth. The plains are 16 circles with the places and sizes of the real ones [464], so it looks right without a glass, and has no craters.
+* **Stars** are the 1,630 brightest [465] as points with the colours of their heat [466], and spread over little more than a pixel. All others stay in the glow, so together they are as bright as before. `Air::with_stars` takes another list, such as one from `ferron-space`.
+
+| Test | Result |
+| --- | --- |
+| The same air by following single pieces of light backwards, with nothing on a grid | mean error 0.5% to 1.0% with the Sun from 60° to 0°, and 2.5% at -3°, of which 0.3 to 2.1 points are noise |
+| The published model of Wilkie and others [531] with its kind of air | mean error 1.3% to 2.2% with the Sun at 10° and above, 6.3% at the horizon, 8.4% at -4° |
+| The sky over Ithaca, New York, on 27 May 2013, measured in 81 directions [534] | 6.5% to 11.4% mean error with the haze of a city at half its usual amount |
+| Light on the ground by the formula of the U.S. Naval Observatory [535] | 0.5% above it with the Sun at 90°, 5% at 45°, 12% at 20°, 21% at 10°, 30% at 5°, and up to 80% at dusk (this formula goes through measurements of many days, and ours is a clear one) |
+| Brightness straight up at dusk, measured at Paranal [536] | within 0.3 magnitudes from -6° to -15° |
+| Colour of daylight | 5,700 K to 5,800 K with the Sun above 30°, and 9,000 K to 9,800 K for the sky alone |
+| The blue hour | without ozone, the sky straight up at -5° has less than 0.7 times as much blue over red, as Hulburt found [553] |
+| How deep the air is straight up at 400, 550 and 700 nm | 0.3604, 0.0971, 0.0364, where Bodhaine and others have 0.3603, 0.0973, 0.0365 |
+| How much more air there is lower on the sky [554] | within 0.6% down to the horizon |
+| How far the air lifts the Sun | 33.0' at the horizon, and within 4% of the usual formula [555] above it |
+| The haze of OPAC at 550 nm | within 0.004 for its share of scattered light and its direction |
+| Places of the Sun and the Moon | 0.006° and 0.007° from the examples of Meeus, and within 0.004° of NREL's algorithm [556] |
+| Clouds lose no light | what goes through and what comes back add up to all of it within 1%, and match van de Hulst's tables [552] in the third digit |
+| Night without the Moon | 0.00098 lux |
+
+**What it can't do.** Light isn't polarised. Water vapour and oxygen take no light, which is little of what one sees, because their bands lie in the red. Rays from the eye aren't bent, only those of the Sun. There is one lamp in the sky, the Sun or the Moon. The other one is there to see, but lights nothing. Photons of the live picture leave the Sun evenly from all of its disc. Stars don't twinkle, and the live picture smooths away the faintest ones. There are no eclipses. Light of the zodiac close to the Sun is a guess. The flat layer of clouds has a guess for its sides, one Sun for the whole world, and no shadows of single clouds on the ground. The eye has to be below the clouds. At medium angles from the Sun, random walks find up to 29% less light in thin clouds than its tables have.
+
+**How good a map of the sky is.** `Sky` is a square map. Light on the ground is the same within 0.1% with 65, 129 or 257 pixels on a side, so 65 are enough to light a world. They aren't enough to look at. The mean errors against the tables themselves, with the Sun at 5° (a map always has an odd side, because its folds then go through the middles of pixels):
+
+| Side | 0.5° over the horizon | 1° | 2° | 4° | 8° | 0.5° from the Sun |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 65 | 21% | 17% | 13% | 8.2% | 2.1% | 51% |
+| 129 | 21% | 12% | 3.9% | 1.3% | 0.3% | 34% |
+| 257 | 14% | 3.3% | 0.3% | 0.3% | 0.1% | 12% |
+
+So the picture and smooth mirrors don't use it. What they do costs 0.04 ms to 0.27 ms for 1920x1080 pixels that all see the sky, on an RTX 4080 (see [the numbers](benchmarks.md#the-sky)).
+
+**Air between things.** The same tables hold how much light the air scatters towards an eye. A mountain 20 km away needs that, too: light that the way takes, and light that it adds. The shader could get it from a grid of 32 by 32 by 32 in front of the camera, made in each frame as Hillaire does [154], but with our orders of scattering in it.
+
+### Clouds with a depth (`ferron-light`)
+
+With `Clouds::tall` above 0, clouds have a flat bottom and heaps on it, up to that many metres. They hide what is behind them, one lights the other, and their shadows go over the land with the wind. The same clouds from straight below have the same places and nearly the same depths as the flat layer.
+
+**What they are made of.** Real heaps have more and larger drops the higher one gets over their bottom, so how much light they take in a metre grows with the height to the power of 2/3 [490], and how deep they are grows with their height to the power of 5/3. The shapes are made up from noise [451], as they are in games, with lumps in space on their sides. The drops, and what they do with light, are the same as those of the flat layer: Mie's theory for all sizes together.
+
+**How it was done before.** Games take steps along each ray and guess the light that was scattered often. Unreal adds a few weaker copies of the light that was scattered once [486, 487]. Nubis Cubed, for clouds one can fly through, derives it from how deep a place is in its cloud, and takes steps for 2.2 to 4 ms in each frame [485]. A network [488] gets within 1.6% to 3.5% of white of an exact picture with 1024x1024 pixels, in 5 ms on an RTX 2080, after it was trained for it. A grid of spherical harmonics that are kept from frame to frame [489] is closest to what we do, and was made for fog and clouds.
+
+**What we do.** Light that was scattered many times changes slowly from place to place, so grids can hold it. All of it is worked out on the graphics card, a little in each frame:
+
+1. A **plan** from above holds where clouds are and how tall, and a **table of sunlight** how deep the clouds are from each place towards the Sun.
+2. **Two grids** hold the light, a fine one around the middle of the world and a coarse one for the rest, each with 128 by 128 by 20 cells. With the usual size of clouds, their cells are 100 m and 400 m wide. Each cell gathers light from 48 directions (24 that are right for even smoother light than this [492], and the same ones turned). It keeps it as spherical harmonics up to the second order, with one part for the light of the Sun and one for even light from above, so colours can change without gathering again.
+3. Drops send most light nearly straight on. The grids count two thirds of all scattered light as not scattered for that [544]. Light that was only bent a little is added when the clouds are looked at, from a table by the theory of Goudsmit and Saunderson [491]. This is what makes thin edges shine around the Sun. For light that bends once by a larger angle and otherwise a little, there is a curve that was **fitted**: with it, even layers that are 1, 4 and 16 deep are as bright as they are for random walks. Heaps were not used for the fit.
+4. A **picture of half the sky** with 1536x1536 pixels is made from the grids. Two finished ones are shown, and one turns into the other while the next is made. Rays of the eye, of mirrors and through glass look the clouds up there, and a small map that is made from it lights the world. The picture knows how far away each cloud is, so clouds are at the right place for an eye that isn't in the middle of the world, and go on with the wind between two pictures.
+5. **Shadows** come from a map of how much sunlight gets below the clouds. All light of the Sun asks it: rays to the Sun, photons, and the exact tracer.
+
+After 20 times the size of the largest clouds, everything repeats, so the clouds have no end at the horizon.
+
+**How right it is.** Random walks through the same clouds with null collisions [493, 557] take no shortcuts. For heaps they are an independent check. Sunlight and even light from above by themselves, for 48x48 directions over the sky:
+
+| Clouds | Sun, on average | Sun, within 20° of it | Light from above |
+| --- | ---: | ---: | ---: |
+| Heaps, high Sun | -5.8% | +2.5% | +0.7% |
+| Heaps, Sun at 14° | -13.6% | -6.7% | +0.7% |
+| Heaps, Sun at 6° | -29.6% | -22.1% | +0.7% |
+| Thin heaps, high Sun | -2.5% | -1.7% | +0.9% |
+| Nearly all of the sky, high Sun | +0.8% | -0.5% | +1.1% |
+| Heaps, Sun behind the eye | -7.9% | | +0.7% |
+| Nearly all of the sky, Sun behind the eye | -2.5% | | +1.0% |
+
+For a single direction, half of the errors of sunlight are below 6% to 21%, of which the noise of the walks alone makes 6% to 19%. With the Sun at 6° it is 35% to 41%, against 24% to 25%. For light from above, it is 2% to 4%. Even layers that are 1, 4 and 16 deep are within 9% of the walks from everywhere, but for two views of the thinnest one, which are 16% and 28% too bright. The exact tracer of the crate sees the same clouds as the live picture, from the same pictures of the sky. So those two agree within 0.1% on average by day, and within 0.7% with the land and its shadows from a height of 500 m, but that says nothing about the light in the clouds.
+
+**What it can't do.**
+
+* The eye has to be below the clouds, and there is one layer of them. There are no beams of light below them.
+* A low Sun lights clouds too little, as the table says. For the clouds, it is never lower than 6°.
+* Storm clouds let too much light through: 26% to 28% more for layers that are 64 deep with a high Sun, and 66% more with a low one.
+* The pictures are made for an eye in the middle of the world. From 1 km away, clouds are at the right places, but one sees the same sides of them.
+* New light needs time. At 60 pictures per second, heaps have 74% of theirs after 5 seconds and 99% after 40, and towers of 2 km have 90% by then. When clouds appear or jump, all of it is worked out at once, which takes about 0.4 s for the first picture.
+* Photons and rays that go anywhere choose directions as if the clouds were flat. That adds noise, but no error.
+* It needs about 180 MB on the graphics card. Without a card, everything has a quarter of the detail on each side.
+* The shapes are made up. Clouds don't rise or rain.
+
+What it costs is in [the numbers](benchmarks.md#the-sky).
+
+### Surfaces (`ferron-light`)
+
+`Matter` says what a surface does with light, and the exact tracer, the live picture and photons all use the same shader for it (`matter.wgsl`). A surface has up to four layers. From above, they are fibres, varnish, the main shine, and a matte base:
+
+* **The base** is matte, from smooth paper to the Moon (EON [467]). It gets the light that all layers above let through, and what they let out again.
+* **The main shine** comes from many small mirrors (GGX, with the light that several mirrors send on, by Turquin's rule [468]).
+* **Brushed metal** (`Matter::brushed`) has a shine that is drawn out across the lines [469], in one direction or as a picture says. How much of its light comes back is in a table, and directions are chosen as for even metal [144].
+* **Thin films** (`Matter::film`), such as soap, oil on water, or the skin of hot steel. Light goes back and forth in the film, and each time comes out later. Its waves add up or cancel, so the colour depends on how thick the film is and where one looks from. We add these waves for both directions of polarisation. Their means over each of the four bands come from a table, as in Belcour and Barla [470], so it costs no more than any other colour.
+* **Varnish** (`Matter::varnish`) is a clear coat with a shine of its own, which bumps below don't disturb. What is under it loses some of its own shine, because both bend light alike, and looks rougher if the varnish is rough, as in OpenPBR [471].
+* **Velvet, peaches and dust** (`Matter::fuzz`) have short fibres that stand up, and are brightest at their edges. The light in such a layer is a fit to a simulation by Zeltner and others [472]. Their fit differs by up to 70% between the way there and the way back. We take the mean of both, which is alike by itself.
+
+**Layers without a loss.** A layer lets a part of the light in and a part of it out again. For the matte base, the product of both over their mean is exact. For the shine, light leaves close to where a mirror would send it, so the mean has to be one between that of all directions and that of the mirror. Our rule for it is a fit: 1.8% off on average over a white surface, and 6% at worst.
+
+**Light under a surface** (`Matter::under`). In skin, wax, marble and milk, light goes in, is thrown about, and comes out somewhere else. `under` says for each band how far it goes on average before something throws it another way. `Matter::soft` has the numbers of skin, marble and milk from measurements [474]. Only the matte base does this. Light goes through the layers above it on the way in and again on the way out.
+
+* **Exact.** The tracer follows light from one grain to the next until it comes out, as a random walk [475]. `Matter::colour` stays the colour of a flat surface: a formula turns it into how much light each grain takes [471]. The chance to go one way is the same as to come back.
+* **Live.** A long walk is too much for a picture in real time: milk that fills it takes 49 steps for its brightest band. So after eight steps, the light leaps out. We draw a line in a random direction through the place where it is, up to the surface on both sides, and light comes out at one of the two ends. In a thick flat thing, the ends of such lines lie exactly where diffusion brings light. In a flat layer of any thickness, as much light as by diffusion comes out on each side. We have not found this described elsewhere; a way from 2025 also follows the first steps, but then uses a formula [478]. A usual way is a formula for how much light comes out at which distance [476], found with rays through the surface nearby [477]. We built that first. It costs a bit less, but only knows flat and thick things: just 0.37 of the light came through a sheet of skin.
+
+**How good it is.** White surfaces have to give back all light, and light has to go both ways alike. `matter::tests` asks for this on lavapipe, with light from everywhere and an eye 6°, 24° and 64° over the surface:
+
+| White surface | Light that comes back | The way there against the way back, on average |
+| --- | ---: | ---: |
+| Matte, paint, clay | 100.0% to 100.2% | below 0.1% |
+| Mirrors and smooth metal | 99.8% to 100.0% | up to 3% |
+| Rough metal | 100.0% | 5% to 15% |
+| Brushed metal | 99.8% to 100.3% | up to 6% if it is little, 27% if it is much |
+| Varnish on plaster or paint | 99.8% to 100.0% | below 0.1% |
+| Varnish on a mirror or metal | 97.2% to 104.1% | up to 3% |
+| Velvet | 100.0% to 100.2% | below 0.1% |
+| Dust on paint or metal | 98.3% to 101.5% | up to 2% |
+| Varnish and velvet on brushed metal | 101.2% to 103.4% | up to 2% |
+| A film on paint | 99.0% to 100.7% | up to 2% |
+
+That rough metal isn't quite alike both ways comes from Turquin's rule, which only knows of the eye. The exact tracer follows light from the eye with the same rule, so both agree, and only photons see it the other way.
+
+**Films against the whole spectrum.** The test sums up the same waves at every nanometre. For soap, oil on water and a coat on glass, from 100 to 1,900 nm thick and at all angles, the four bands are off by 0.0015 or less on average, as a part of all light. The worst place is soap of 700 nm at a grazing angle, with 0.053.
+
+**Light under a surface, exact and live.** `tests/under.rs` checks that a flat block has the colour of its material (off by 0.003 at most), that a white ball can't be seen before a white sky (within 0.3%), and that the live picture of a thin sheet has as much light as the exact one (within 0.8%). The room `soft` of `examples/compare` has a beam on marble, skin with a lamp behind it, and a ball of wax:
+
+| Place | Live light against exact light | With the formula [476] instead |
+| --- | ---: | ---: |
+| The whole picture | 1.000 | 0.989 |
+| Where the beam meets marble | 0.998 | 1.000 |
+| Marble next to the beam, with 1/100 of the light and less | 0.92 | 0.72 |
+| Skin, 4 mm thick, with the lamp behind | 1.01 | 0.37 |
+| Wax, a ball of 32 mm | 1.06 | 0.83 |
+
+**What it can't do.** Metals under a film count as if they bent light without taking any, which shifts the colours of films on metal a bit. Films don't get thicker by themselves where a liquid runs down. Varnish has no colour of its own, and no bumps. It isn't there on clear matter. Fibres have no direction, so one can't stroke velvet, and hair is something else. Light under a surface is right for closed things in their true size, made of one material all through. Real skin has layers with blood in one of them. In a thin sheet (`Matter::thin`) there is no such light. Photons, and the live picture where it looks at a thing by way of others, take it as matte, so the light that a glass gathers on marble stays sharp. glTF files can't ask for it yet.
+
+**What a kind of surface costs.** The shader only has the parts that the world needs. When the first thing with velvet, varnish, a film or brushed metal comes into a world, its programs are compiled anew, and that stops the picture for half a second, or for much longer when the driver sees them for the first time. So a game puts one such thing into the world from the start. See [the numbers](benchmarks.md#surfaces).
+
+**Round shapes** turn the normals within a triangle. That isn't a bump, but a mirror at the outline would send light into its triangle. It goes up from there instead.
+
+**Bumps on metal.** A picture of bumps turns the normal of a surface that stays flat. A smooth metal then sends some rays into itself, and with their light lost, each bump has a dark rim. So a bump is a small step here [560]: one side has the turned normal, and a second one goes straight up from the surface like a mirror that takes nothing. A ray meets the first side, or one after the other. We add one thing to the paper: light that still goes down comes out as if from a level mirror, where reality has more bumps. White metal then gives back 99.9% to 100.1% of the light with bumps of 6° to 34°, seen from 6° to 64° over the surface (`bumps_have_no_dark_rims`). What it costs: light doesn't go both ways alike on steep bumps. Matte surfaces keep the simple way, which loses little.
+
+**Things that are partly there**, such as a veil, a feather or a decal: each ray meets them by chance (`Matter::sheer`), and the same ray always finds the same. Rays to lamps don't roll dice but take the part that gets through, so shadows aren't noisier. Seven tenths of the light come through three tenths of a veil within 0.3%.
+
+**Pictures** (`pack.wgsl`). The card itself turns the pixels of a picture into what shaders need, makes smaller ones for things that are far away, and packs them in blocks of 4x4 pixels, as the formats BC7, BC5 and BC4 say [479]. That happens when a picture is first used. A card or a program that can't read packed pictures gets them as they are.
+
+| Picture | Kept as | Bytes for a pixel, instead of |
+| --- | --- | ---: |
+| Colours and light, in four bands | BC7 | 1, not 4 |
+| How rough, and how much metal | BC5 | 1, not 2 |
+| Only how rough, how solid, or how thick a film is | BC4 | 0.5, not 1 |
+| Bumps: two parts of the normal, and the third follows from them | BC5 | 1, not 2 |
+| How much rougher bumps make things from afar, half as large | BC4 | 0.125 |
+| Which way something is brushed, as long as the brushing is strong | BC5 | 1, not 2 |
+
+* **BC7** puts the pixels of a block on lines through the space of colours. The packer tries one line with 16 steps, two lines with 4 steps for the best of 64 ways to part the block, and a line for three bands next to one for the fourth. For each, it finds the direction in which the colours differ most, and fits the ends to the steps twice. The other five kinds of blocks have no fourth channel, or gain little.
+* **Means** are made from light, from the square of the roughness, and from normals that get shorter where they point in many directions, not from the bytes in the file.
+* **Memory.** `World::forget_pictures` drops the pixels in the program once the card has them, and `Stage::picture_bytes` says how much they take there. See [the numbers](benchmarks.md#pictures-on-surfaces).
+
+A picture bigger than 4096 pixels along a side is made smaller, and one that isn't square, or whose sides aren't powers of two, goes on the next larger square.
+
+**Corners** tint the material (`Mesh::colours`), in 8 bits for the root of each band.
+
+### Worlds from files (`ferron-light`)
+
+`Model::open` reads glTF 2.0 [558], as `.glb` or as `.gltf` with files beside it. `Model::put` puts it into a `World`, as often as one likes with the same shapes. A node is found by its name, so a game can open its door: `Pose` says where each node is, `Placed::set` moves everything there, and bends what has a skin or morph targets. `Model::pose` gives a pose at a time of a motion, and `Pose::mix` goes from one to another.
+
+The reader is our own, with `serde_json` for the text. A file is untrusted: every number of a thing, offset and length is checked, sizes have limits, a `.gltf` only opens files in its own folder and below it, and an error says which part is wrong. A test changes each number of a file that uses everything, cuts it off everywhere, and damages it at random places. Nothing of it may crash or take long.
+
+**What fits.** Triangles in all their forms, with normals and tangents worked out if they are missing. The tangents are made like those that tools bake bumps with [559]. Metal, roughness, bumps, light, varnish, velvet, brushed metal, thin films, cut-out leaves and both kinds of sides. Clear matter with its bend, colour by depth and dispersion. Lamps with their candela and lux. Cameras. Copies by `EXT_mesh_gpu_instancing`. Our surfaces read all their pictures at one place, so pictures that are moved, turned or mirrored against each other are drawn anew when the file is read.
+
+**What becomes something else.** The reader says so in `Model::notes`:
+
+| In the file | Here |
+| --- | --- |
+| Points of light and cones | a ball or a disc with a radius of 3 cm (`Reading::lamp`), or 1/500 of the size of a small model, and as many candela in its middle and lumens in total. Sharp cones become soft beams, and light has no range where it ends |
+| Light of a surface. By the standard, a value of 1 is 1 cd/m², but hardly any file means that | 300 cd/m² (`Reading::glow`), like a bright screen |
+| A surface that is half clear everywhere | a thin sheet that takes a part of the light |
+| Clear in some places by a picture | each triangle is clear or not |
+| Varnish and fibres with pictures of where they are and how rough | the same everywhere, with the mean of the picture. Over clear matter, varnish is left out, and so are its own bumps |
+| A thin film that is only partly there | all of it from a half on, or nothing |
+| How rough fibres are, by another formula [473] | the number with which ours send back as much, at nearly the same angles |
+| How thick clear matter is | the real shape. The number in the file is for programs that can't follow light through it |
+| Dark corners painted in advance (occlusion) | nothing, as the standard asks of programs that follow light |
+| Faces with one side | the same from behind. A wall doesn't vanish when one walks around it, and lets no light through |
+
+**What is packed** is unpacked by our own code, from the specifications:
+
+* **Tables** packed by meshopt, in both forms of the extension, with all of its modes and filters [482].
+* **Pictures** as KTX2 [481, 483], with the blocks that Basis Universal made: UASTC, also in Zstandard [480], and ETC1S in BasisLZ. A graphics card can't read those, so they become pixels, and the card packs those again like all other pictures. That costs a little quality, and is one way for everything. Copies for afar in the file aren't used, because ours are made from light and not from bytes. If a file has the same picture as PNG or JPEG too, that one is taken.
+
+We compared the pixels with those that Basis Universal itself reads [484], for 36 files that we made with it. They have every kind of block, and are the same but for sRGB in UASTC: there, the specification rounds in another way, which changes some pixels by 1 of 255. For Zstandard, 544 files by the original program came out as they went in, from all its levels. What the specification of meshopt leaves open, the tables with which meshoptimizer tests itself showed.
+
+**What is left out**, with a note: variants, and points and lines. Files packed with Draco, or with WebP or AVIF pictures, give an error if they can't do without.
+
+`examples/look` writes pictures of a file, the exact way and live. We compared them with those of Khronos' own viewer for the test models that `make light-assets` downloads. For the 38 models that we put side by side, shapes, pictures, motions and materials agree but for what is in the table and the list above. Where the light differs, it is because it is followed here: things shade and tint each other, and glass bends and takes light on each side.
+
+### Places made in code (`ferron-light`)
+
+The feature `craft` makes whole places from a seed, with nothing to download: a `house` by day, at sunset and at night, a `street` at night after the rain, and a `hall`, the church of an abbey, by day, in the evening and by candlelight. Each gives back a `Place`: the `World`, where the eye begins, where a person of 1.7 m can walk, and by name everything that one can switch, open, turn or take. A game can also use only the surfaces, the shapes, the lamps or the plants, and build its own place from them.
+
+**Why from code.** Light that is followed shows every mistake of a world: walls without thickness leak, holes in glass break it, and a lamp of "10" is neither dim nor bright. Here everything has its size in metres, its light in lumens and kelvins, and a share of light that it reflects, and tests can check all of it.
+
+**Surfaces.** There are 67, such as parquet, plaster, brick, marble, leather, rust, wet asphalt, bark, book spines and leaded windows. Each comes from one function that says how high, how rough and which colour a point is. So a joint between two bricks is deeper, rougher and paler at the same place. Bumps are the slopes of these heights in metres. The patterns are waves of random slopes [451], cells around random points [452] and random numbers [453], which all begin again after a whole number of steps, so that a surface goes on without a seam. A picture knows how large it is in metres, and shapes lay it out in metres, too.
+
+At the end, the colour is scaled until the whole surface reflects what it should. Only pictures, print, metals, brocade and windows are what their inks, threads and pieces add up to. That matters more than it seems, because light bounces around in a room: with walls that reflect 80% instead of 70%, the light that has bounced off them is up to 1.7 times as bright. Where we have values of others, these are:
+
+| Surface | Reflects here | Elsewhere |
+| --- | ---: | --- |
+| White plaster | 80% | 70 to 85% [440] |
+| Concrete | 32% | 30 to 50% [440], 18 to 35% on roads [441] |
+| Granite | 22% | 10 to 30% [440] |
+| Red bricks | 17% | 10 to 20% [440] |
+| Dry asphalt | 11% | 5% fresh, about 12% old [441] |
+| Wet asphalt | 5% | what is rough gets about half as bright when it is wet [442] |
+| Limestone, two kinds | 45% and 54% | 45 to 58% of all sunlight, from a quarry in Indiana [443] |
+| Leaves | 8%, and 6% go through | the same, for trees that lose their leaves [444] |
+
+**Shapes.** What is solid is closed, with edges that are rounded by millimetres, since these catch the light. Legs, glasses and balusters are turned, mouldings and railings follow a path, and walls get openings with their reveals. What flows, such as cars, statues and an eagle, is a function of the distance to its surface. One corner in each cell that this surface goes through gives the triangles [454]. Everything that is there more than once, from a chair to a twig, is stored once: the house shows 45 million triangles, and has 2.1 million in memory.
+
+**Lamps** are what they are in life: a filament in clear glass, a tube behind a shade, a flame. A candle gives 12 lm at 1,850 K. A measured flame that was a bit smaller than usual had 0.7 cd [445], which is 9 lm if it shines evenly, and a tea light 1,879 K [446]. Neon has 100 to 800 lm in each metre, and makers name 73 to 798 [447]. The prism in the study is of the glass SF10 [448].
+
+**The places:**
+
+| | House | Street | Church |
+| --- | --- | --- | --- |
+| What is there | living room, kitchen, hall with stairs, study, bathroom, a terrace with a pool, a garden, and hills all around | a cinema, a hotel, a bar, six shops, cars, a bus stop, an alley and a railway bridge | a nave 36 m long and 19 m high with ribs and vaults, aisles, choir, organ, and windows of coloured glass |
+| Its light | the Sun 36° or 7° high under the [real sky](#the-sky-ferron-light), or the Moon and lamps | neon, shop windows and street lamps on wet asphalt | the Sun through the windows from the south or from the west, or candles and the Moon |
+| To change by name | 107 parts: lamps, doors, windows, shutters and their slats, curtains, things to take | 134 parts | 51 parts |
+
+The pool has waves of many lengths, each with the speed that its length has in deep water [449]. A smaller `room` with one of everything is ready in milliseconds, for tests.
+
+**What tests check.**
+
+* The same seed makes the same place to the last bit, and another seed another one.
+* Every shape is closed and faces outwards, or is a thin sheet on purpose. No two faces that look the same way are closer than 0.04 mm, because one would flicker through the other.
+* Every surface reflects what it should within 6%. The step over its edges is at most 1.2 times as large as the largest step inside.
+* A picture of a leaded window lets through as much light in all as the glass between the bars of stone does, within 3%. So a ray that is wider than a window gets the right mean colour, too.
+* A walker of 1.7 m starts where the eye begins, with all doors open, and has to get into each room of the house, into the bar and the hotel, and to the choir and both aisles of the church. This found that nobody could enter the rooms upstairs in the house, which no picture had shown.
+* Every part moves, and goes back to exactly where it was.
+
+`make light-places` writes pictures of a place, and `make light-places-compare` says how close the light of a game comes to the exact one there. The results are in the [benchmarks](benchmarks.md#places-made-in-code).
+
+**What is a guess.** We found no measured value for how much light woods, marbles, fields, bark and petals reflect, and for how bright light boxes, televisions and traffic lights are, so these are what looks right next to the things above. Coloured windows let through 5% of the light where they are blue or red, and 70% where they are white. Such windows were measured [450], but we couldn't read the values.
+
+**What it can't do.** Making a place takes 5 to 10 seconds with 32 threads, and 4 to 6 more until it is on the card, so a game does it while it shows something else. Copies are as fine in the distance as nearby. Nobody lives there: the only people are of stone. Things that can be taken know their mass and size, but moving them is up to the program.
 
 ### Coupling (`ferron-coupling`)
 
@@ -1283,11 +1999,11 @@ Stages 1 to 10 and 14 are done, light in slow motion from stage 11, and stage 12
 
 11. **Light in slow motion.** The time that light takes, in `ferron-photons`. Then an observer at almost the speed of light, and seeing around the corner.
 12. **Black holes with gas.** Glowing gas with depth, polarised light, two black holes that merge, and an observer who falls in are done, in [`ferron-blackhole`](#black-holes-ferron-blackhole). The magnetised gas itself is in [`ferron-plasma`](#magnetised-gas-ferron-plasma).
-13. **Waves in 3D light.** Polarised light, thin films, crystals, gratings, small drops and ice, in `ferron-photons`.
+13. **Waves in 3D light.** Polarised light, thin films, stress, crystals, gratings, small drops and ice, stars at the camera's opening and laser light, in [`ferron-photons`](#light-as-a-wave-ferron-photons). Done.
 14. **Single photons.** Photons one by one on an optical table and in space, waves of matter, and atoms with light, in [`ferron-quantum`](#single-photons-and-matter-waves-ferron-quantum).
-15. **Strong and fast light.** Lasers, light that changes what it goes through, and matter that changes while light is in it, in `ferron-fields`.
-16. **Radiation.** Cherenkov light, X-rays, and what detects them, in `ferron-radiation`.
-17. **Lighting for games.** `ferron-light`: photons in real time instead of traditional lighting, in worlds as large and as detailed as those of a game.
+15. **Strong and fast light.** Lasers, light that changes what it goes through, matter that changes while light is in it, fluids of light, cloaks and tweezers, in [`ferron-fields`](#strong-and-fast-light-ferron-fields). Done.
+16. **Radiation.** Cherenkov light, X-rays, PET, neutrons, and what detects them, in `ferron-radiation`. [Done](#radiation-ferron-radiation).
+17. **Lighting for games.** Photons in real time instead of traditional lighting, in [`ferron-light`](#lighting-for-games-ferron-light). Done for rooms, houses and streets, and for fog in them. Smoke and clouds that move, and light in places as large as a landscape, come next.
 18. **A world to walk through.** An environment in the studio that this lights, in first person, with a flashlight, doors, weather, the time of day, and things that obey the physics of the other crates.
 
 ### Foundation
@@ -1497,6 +2213,62 @@ Stages 1 to 10 and 14 are done, light in slow motion from stage 11, and stage 12
 192. Jarabo et al. 2014, [A framework for transient rendering](https://doi.org/10.1145/2661229.2661251), ACM Transactions on Graphics 33(6), 177.
 193. Shapiro 1964, [Fourth test of general relativity](https://doi.org/10.1103/PhysRevLett.13.789), Physical Review Letters 13, 789.
 194. Velten et al. 2013, [Femto-photography: capturing and visualizing the propagation of light](https://doi.org/10.1145/2461912.2461928), ACM Transactions on Graphics 32(4), 44.
+530. Bruneton 2017, [A qualitative and quantitative evaluation of 8 clear sky models](https://doi.org/10.1109/TVCG.2016.2622272), IEEE Transactions on Visualization and Computer Graphics 23(12), 2641.
+531. Wilkie et al. 2021, [A fitted radiance and attenuation model for realistic atmospheres](https://doi.org/10.1145/3450626.3459758), ACM Transactions on Graphics 40(4). Its data come from Vévoda et al. 2022, [A wide spectral range sky radiance model](https://doi.org/10.1111/cgf.14677), Computer Graphics Forum 41(7), 291.
+532. Schneegans, Meyran, Ginkel, Zachmann and Gerndt 2024, [Physically based real-time rendering of atmospheres using Mie theory](https://doi.org/10.1111/cgf.15010), Computer Graphics Forum 43(2), e15010.
+533. Mirbauer, Rittig, Iser, Křivánek and Šikudová 2023, [SkyGAN: realistic cloud imagery for image-based lighting](https://doi.org/10.1111/cgf.14990), Computer Graphics Forum 43(1), e14990.
+534. Kider, Knowlton, Newlin, Li and Greenberg 2014, [A framework for the experimental comparison of solar and skydome illumination](https://doi.org/10.1145/2661229.2661259), ACM Transactions on Graphics 33(6).
+535. Janiczek and DeYoung 1987, Computer programs for Sun and Moon illuminance with contingent tables and diagrams, U.S. Naval Observatory Circular 171.
+536. Patat, Ugolnikov and Postylyakov 2006, [UBVRI twilight sky brightness at ESO-Paranal](https://doi.org/10.1051/0004-6361:20064992), Astronomy & Astrophysics 455, 385.
+537. NOAA, NASA and U.S. Air Force 1976, U.S. Standard Atmosphere, NOAA-S/T 76-1562.
+538. Bodhaine, Wood, Dutton and Slusser 1999, On Rayleigh optical depth calculations, Journal of Atmospheric and Oceanic Technology 16, 1854.
+539. Serdyuchenko, Gorshelev, Weber, Chehade and Burrows 2014, [High spectral resolution ozone absorption cross-sections, part 2](https://doi.org/10.5194/amt-7-625-2014), Atmospheric Measurement Techniques 7, 625.
+540. Krueger and Minzner 1976, [A mid-latitude ozone model for the 1976 U.S. Standard Atmosphere](https://doi.org/10.1029/JC081i024p04477), Journal of Geophysical Research 81, 4477.
+541. Hess, Koepke and Schult 1998, Optical properties of aerosols and clouds: the software package OPAC, Bulletin of the American Meteorological Society 79, 831.
+542. Bohren and Huffman 1983, Absorption and scattering of light by small particles, Wiley.
+543. Van de Hulst 1948, [Scattering in a planetary atmosphere](https://doi.org/10.1086/145005), Astrophysical Journal 107, 220.
+544. Wiscombe 1977, The delta-M method, Journal of the Atmospheric Sciences 34, 1408. Light that was scattered once is put back as in Nakajima and Tanaka 1988, [Algorithms for radiative intensity calculations in moderately thick atmospheres using a truncation approximation](https://doi.org/10.1016/0022-4073(88)90031-3), Journal of Quantitative Spectroscopy and Radiative Transfer 40, 51.
+545. Coddington et al. 2021, [The TSIS-1 hybrid solar reference spectrum](https://doi.org/10.1029/2020GL091709), Geophysical Research Letters 48(12).
+546. Meeus 1998, Astronomical algorithms, second edition, Willmann-Bell.
+547. Allen 1973, Astrophysical quantities, third edition, Athlone Press.
+548. Krisciunas and Schaefer 1991, [A model of the brightness of moonlight](https://doi.org/10.1086/132921), Publications of the Astronomical Society of the Pacific 103, 1033.
+549. Van Rhijn 1921, On the brightness of the sky at night and the total amount of starlight, Publications of the Astronomical Laboratory at Groningen 31.
+550. Leinert et al. 1998, [The 1997 reference of diffuse night sky brightness](https://doi.org/10.1051/aas:1998105), Astronomy and Astrophysics Supplement Series 127, 1.
+551. Masana, Carrasco, Bará and Ribas 2021, [A multiband map of the natural night sky brightness including Gaia and Hipparcos integrated starlight](https://doi.org/10.1093/mnras/staa4005), Monthly Notices of the Royal Astronomical Society 501, 5443.
+552. Van de Hulst 1980, Multiple light scattering: tables, formulas, and applications, Academic Press. Doubling as in Hansen 1971, Multiple scattering of polarized light in planetary atmospheres, part I, Journal of the Atmospheric Sciences 28, 120.
+553. Hulburt 1953, [Explanation of the brightness and color of the sky, particularly the twilight sky](https://doi.org/10.1364/JOSA.43.000113), Journal of the Optical Society of America 43, 113.
+554. Kasten and Young 1989, [Revised optical air mass tables and approximation formula](https://doi.org/10.1364/AO.28.004735), Applied Optics 28, 4735.
+555. Bennett 1982, [The calculation of astronomical refraction in marine navigation](https://doi.org/10.1017/S0373463300022037), Journal of Navigation 35, 255.
+556. Reda and Andreas 2008, [Solar position algorithm for solar radiation applications](https://doi.org/10.2172/15003974), NREL/TP-560-34302.
+557. Galtier et al. 2013, [Integral formulation of null-collision Monte Carlo algorithms](https://doi.org/10.1016/j.jqsrt.2013.04.001), Journal of Quantitative Spectroscopy and Radiative Transfer 125, 57.
+558. Khronos Group 2021, [glTF 2.0 specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html), with its [extensions](https://github.com/KhronosGroup/glTF/tree/main/extensions).
+559. Mikkelsen 2008, Simulation of wrinkled surfaces revisited, University of Copenhagen.
+560. Schüssler, Heitz, Hanika and Dachsbacher 2017, [Microfacet-based normal mapping for robust Monte Carlo path tracing](https://doi.org/10.1145/3130800.3130806), ACM Transactions on Graphics 36(6).
+195. Müller, Gross and Novák 2017, Practical path guiding for efficient light-transport simulation, Computer Graphics Forum 36(4).
+196. Rath, Grittmann, Herholz, Vévoda, Slusallek and Křivánek 2020, Variance-aware path guiding, ACM TOG 39(4).
+197. Talbot, Cline and Egbert 2005, Importance resampling for global illumination, Eurographics Symposium on Rendering.
+198. Jensen 1995, Importance driven path tracing using the photon map, Eurographics Workshop on Rendering.
+199. Walker 1974, New fast method for generating discrete random numbers with arbitrary frequency distributions, Electronics Letters 10, 127. The table is made as in Vose 1991, IEEE Transactions on Software Engineering 17, 972.
+200. Clarberg 2008, Fast equal-area mapping of the (hemi)sphere using SIMD, Journal of Graphics Tools 13(3).
+201. Schied, Peters and Dachsbacher 2018, Gradient estimation for real-time adaptive temporal filtering, Proceedings of the ACM on Computer Graphics and Interactive Techniques 1(2).
+202. Banerjee, Dhillon, Ghosh and Sra 2005, Clustering on the unit hypersphere using von Mises-Fisher distributions, Journal of Machine Learning Research 6.
+203. Zirr, Hanika and Dachsbacher 2018, [Re-weighting firefly samples for improved finite-sample Monte Carlo estimates](https://diglib.eg.org/handle/10.1111/cgf13335), Computer Graphics Forum.
+204. Roberts 2018, The unreasonable effectiveness of quasirandom sequences, on the author's website.
+205. Akenine-Möller, Crassin, Boksansky, Belcour, Panteleev and Wright 2021, Improved shader and texture level of detail using ray cones, Journal of Computer Graphics Techniques 10(1).
+206. Heitz 2018, Sampling the GGX distribution of visible normals, Journal of Computer Graphics Techniques 7(4).
+207. Portsmouth, Kutz and Hill 2025, [EON: a practical energy-preserving rough diffuse BRDF](https://arxiv.org/abs/2410.18026), Journal of Computer Graphics Techniques 14(1), 116.
+208. Turquin 2019, Practical multiple scattering compensation for microfacet models, Industrial Light & Magic.
+209. Kelemen and Szirmay-Kalos 2001, A microfacet based coupled specular-matte BRDF model with importance sampling, Eurographics short presentations.
+210. Toksvig 2005, Mipmapping normal maps, Journal of Graphics Tools 10(3).
+211. Wald 2007, On fast construction of SAH-based bounding volume hierarchies, IEEE Symposium on Interactive Ray Tracing.
+212. Vos and van den Berg 1999, Report on disability glare, CIE Collection 135/1.
+213. Thompson, Shirley and Ferwerda 2002, A spatial post-processing algorithm for images of night scenes, Journal of Graphics Tools 7(1).
+214. CIE 191:2010, Recommended system for mesopic photometry based on visual performance.
+215. CIE 159:2004, A colour appearance model for colour management systems: CIECAM02.
+216. Binder, Fricke and Keller 2019, [Massively parallel path space filtering](https://arxiv.org/abs/1902.05942).
+217. Boissé, Meunier, de Dinechin et al. 2022, [GI-1.0: a fast and scalable two-level radiance caching scheme for real-time global illumination](https://arxiv.org/abs/2310.19855), AMD Technical Report 22-10-9831.
+218. Sobotka 2022, AgX, a display rendering transform.
+219. Van Antwerpen 2023, [Solving self-intersection artifacts in DirectX Raytracing](https://developer.nvidia.com/blog/solving-self-intersection-artifacts-in-directx-raytracing/), NVIDIA.
 220. Zhang and Chen 2026, [KPolaris: GPU-accelerated polarized radiative transfer in general relativity](https://arxiv.org/abs/2609.26298).
 221. Prather et al. 2023, [Comparison of polarized radiative transfer codes used by the EHT Collaboration](https://arxiv.org/abs/2303.12004), ApJ 950, 35.
 222. Gold et al. 2020, Verification of radiative transfer schemes for the EHT, ApJ 897, 148.
@@ -1523,6 +2295,36 @@ Stages 1 to 10 and 14 are done, light in slow motion from stage 11, and stage 12
 243. Page and Thorne 1974, Disk-accretion onto a black hole: time-averaged structure of accretion disk, ApJ 191, 499.
 244. Hammersley 1960, Monte Carlo methods for solving multivariable problems, Annals of the New York Academy of Sciences 86, 844.
 245. Eggleton 1983, Approximations to the radii of Roche lobes, ApJ 268, 368.
+250. Steinberg and Pharr 2025, [Wave tracing: generalizing the path integral to wave optics](https://arxiv.org/abs/2508.17386).
+251. Mojzík, Skřivan, Wilkie and Křivánek 2016, [Bi-directional polarised light transport](https://cgg.mff.cuni.cz/~jaroslav/papers/2016-polarised-bidir/), Eurographics Symposium on Rendering, Experimental Ideas and Implementations.
+252. Jarabo and Arellano 2018, [Bidirectional rendering of vector light transport](https://graphics.unizar.es/projects/Jarabo2018bidirectional/), Computer Graphics Forum 37(6), 96.
+253. Airy 1833, On the phænomena of Newton's rings when formed between two transparent substances of different refractive powers, Philosophical Magazine 2, 20. Rouard 1937, Études des propriétés optiques des lames métalliques très minces, Annales de Physique 11(7), 291, for many layers.
+254. Belcour and Barla 2017, [A practical extension to microfacet theory for the modeling of varying iridescence](https://hal.science/hal-01518344v2), ACM TOG 36(4), 65.
+255. Kneiphof, Golla and Klein 2019, [Real-time image-based lighting of microfacet BRDFs with varying iridescence](https://doi.org/10.1111/cgf.13772), Computer Graphics Forum 38(4), 77.
+256. Couder, Chomaz and Rabaud 1989, On the hydrodynamics of soap films, Physica D 37, 384.
+257. Chomaz 2001, The dynamics of a viscous soap film with soluble surfactant, Journal of Fluid Mechanics 442, 387.
+258. Mysels, Shinoda and Frankel 1959, Soap films: studies of their thinning, Pergamon.
+259. Huang, Iseringhausen, Kneiphof, Qu, Jiang and Hullin 2020, [Chemomechanical simulation of soap film flow on spherical bubbles](https://doi.org/10.1145/3386569.3392094), ACM TOG 39(4).
+260. Maxwell 1853, On the equilibrium of elastic solids, Transactions of the Royal Society of Edinburgh 20, 87.
+261. Hertz 1883, in Timoshenko and Goodier, Theory of Elasticity, section 41. The stress-optic coefficient of polycarbonate is from [DoITPoMS](https://doitpoms.ac.uk/tlplib/photoelasticity/activities.php), University of Cambridge.
+262. McClain, Hillman and Chipman 1993, Polarization ray tracing in anisotropic optically active media, Journal of the Optical Society of America A 10, 2371.
+263. Weidlich and Wilkie 2008, [Realistic rendering of birefringency in uniaxial crystals](https://cgg.mff.cuni.cz/wp-content/uploads/2021/05/weidlich_2007_rrbuc-paper.pdf), ACM TOG 27(1), 6.
+264. Ghosh 1999, Dispersion-equation coefficients for the refractive index and birefringence of calcite and quartz crystals, Optics Communications 163, 95.
+265. Dodge 1984, Refractive properties of magnesium fluoride, Applied Optics 23, 1980.
+266. Malitson and Dodge 1972, Refractive index and birefringence of synthetic sapphire, Journal of the Optical Society of America 62, 1405.
+267. Botten, Craig, McPhedran, Adams and Andrewartha 1981, The dielectric lamellar diffraction grating, Optica Acta 28, 413.
+268. Li 1993, [A modal analysis of lamellar diffraction gratings in conical mountings](https://ntrs.nasa.gov/api/citations/19930006330/downloads/19930006330.pdf), Journal of Modern Optics 40, 553.
+269. [ECMA-130](https://ecma-international.org/publications-and-standards/standards/ecma-130/) for the CD and [ECMA-267](https://ecma-international.org/publications-and-standards/standards/ecma-267/) for the DVD.
+270. Mie 1908, Beiträge zur Optik trüber Medien, speziell kolloidaler Metallösungen, Annalen der Physik 330, 377.
+271. Bohren and Huffman 1983, Absorption and scattering of light by small particles, Wiley. Its appendix A has the example.
+272. Wiscombe 1980, Improved Mie scattering algorithms, Applied Optics 19, 1505, and the test cases of his program MIEV0.
+273. Hansen and Travis 1974, Light scattering in planetary atmospheres, Space Science Reviews 16, 527.
+274. Wegener 1926, Theorie der Haupthalos, Aus dem Archiv der Deutschen Seewarte 43.
+275. Tricker 1970, Introduction to meteorological optics, and Greenler 1980, Rainbows, halos, and glories, Cambridge.
+276. Wendling, Wendling and Weickmann 1979, Scattering of solar radiation by hexagonal ice crystals, Applied Optics 18, 2663.
+277. Warren and Brandt 2008, [Optical constants of ice from the ultraviolet to the microwave](https://atmos.uw.edu/ice_optical_constants/), Journal of Geophysical Research 113, D14220.
+278. Veach and Guibas 1995, Optimally combining sampling techniques for Monte Carlo rendering, Proceedings of SIGGRAPH, 419.
+279. Born and Wolf, Principles of Optics, sections 8.3 and 8.5.
 280. Glynn 2010, The permanent of a square matrix, European Journal of Combinatorics 31, 1887.
 281. Bulmer, Paesani, Chadwick and Quesada 2022, Threshold detection statistics of bosonic states, [arXiv:2202.04600](https://arxiv.org/abs/2202.04600).
 282. Heurtel, Mansfield, Senellart and Valiron 2022, Strong simulation of linear optical processes, [arXiv:2206.10549](https://arxiv.org/abs/2206.10549).
@@ -1599,3 +2401,157 @@ Stages 1 to 10 and 14 are done, light in slow motion from stage 11, and stage 12
 366. Hill 1878, Researches in the lunar theory, American Journal of Mathematics 1, 5.
 367. Cabral and Leedom 1993, Imaging vector fields using line integral convolution, SIGGRAPH 93.
 368. Liska et al. 2022, [H-AMR: A new GPU-accelerated GRMHD code for exascale computing with 3D adaptive mesh refinement and local adaptive time-stepping](https://arxiv.org/abs/1912.10192), ApJS 263, 26.
+370. Groom, Mokhov and Striganov 2001, [Muon stopping power and range tables 10 MeV–100 TeV](https://pdg.web.cern.ch/2020/AtomicNuclearProperties/adndt.pdf), Atomic Data and Nuclear Data Tables 78, 183.
+371. Cullen, Hubbell and Kissel 1997, [EPDL97: the Evaluated Photon Data Library, '97 version](https://www-nds.iaea.org/epics2014/document/EPDL97.pdf), Lawrence Livermore National Laboratory, UCRL-50400 vol. 6, rev. 5.
+372. Elam, Ravel and Sieber 2002, A new atomic database for X-ray spectroscopic calculations, Radiation Physics and Chemistry 63, 121. Taken from [XrayDB](https://xraypy.github.io/XrayDB).
+373. Brown et al. 2018, [ENDF/B-VIII.0](https://doi.org/10.1016/j.nds.2018.02.001), Nuclear Data Sheets 148, 1. Its part about electrons is EEDL. The files are from the [National Nuclear Data Center](https://www.nndc.bnl.gov/endf-b8.0/).
+374. Baró, Sempau, Fernández-Varea and Salvat 1995, [PENELOPE: an algorithm for Monte Carlo simulation of the penetration and energy loss of electrons and positrons in matter](https://doi.org/10.1016/0168-583X(95)00349-5), Nuclear Instruments and Methods in Physics Research B 100, 31.
+375. Sternheimer and Peierls 1971, General expression for the density effect for the ionization loss of charged particles, Physical Review B 3, 3681.
+376. Barkas and Berger 1964, [Tables of energy losses and ranges of heavy charged particles](https://voyager.gsfc.nasa.gov/Library/Energy_Loss_Tables.pdf), NASA SP-3013.
+377. Tsai 1974, Pair production and bremsstrahlung of charged leptons, Reviews of Modern Physics 46, 815.
+378. Lynch and Dahl 1991, Approximations to multiple Coulomb scattering, Nuclear Instruments and Methods in Physics Research B 58, 6.
+379. Butcher and Messel 1960, Electron number distribution in electron-photon showers in air and aluminium absorbers, Nuclear Physics 20, 15.
+380. Longo and Sestili 1975, [Monte Carlo calculation of photon-initiated electromagnetic showers in lead glass](https://doi.org/10.1016/0029-554X(75)90679-5), Nuclear Instruments and Methods 128, 283.
+381. Heath 1964, [Scintillation spectrometry gamma-ray spectrum catalogue](https://inl.gov/content/uploads/2023/07/naicat.pdf), IDO-16880.
+382. Daimon and Masumura 2007, Measurement of the refractive index of distilled water from the near-infrared region to the ultraviolet region, Applied Optics 46, 3811.
+383. Pope and Fry 1997, [Absorption spectrum (380–700 nm) of pure water. II. Integrating cavity measurements](https://doi.org/10.1364/AO.36.008710), Applied Optics 36, 8710.
+384. Price and Woschnagg 2001, [Role of group and phase velocity in high-energy neutrino observatories](https://arxiv.org/abs/hep-ex/0008001), Astroparticle Physics 15, 97.
+385. Malitson 1965, [Interspecimen comparison of the refractive index of fused silica](https://doi.org/10.1364/JOSA.55.001205), Journal of the Optical Society of America 55, 1205.
+386. Ciddor 1996, [Refractive index of air: new equations for the visible and near infrared](https://doi.org/10.1364/AO.35.001566), Applied Optics 35, 1566.
+387. Fukuda et al. 2003, [The Super-Kamiokande detector](https://doi.org/10.1016/S0168-9002(03)00425-X), Nuclear Instruments and Methods in Physics Research A 501, 418.
+388. Abe et al. 2011, [Solar neutrino results in Super-Kamiokande-III](https://arxiv.org/abs/1010.0118), Physical Review D 83, 052010.
+389. Abe et al. 2014, [Calibration of the Super-Kamiokande detector](https://arxiv.org/abs/1307.0162), Nuclear Instruments and Methods in Physics Research A 737, 253.
+390. Aartsen et al. 2013, [Measurement of South Pole ice transparency with the IceCube LED calibration system](https://arxiv.org/abs/1301.5361), Nuclear Instruments and Methods in Physics Research A 711, 73.
+391. Aartsen et al. 2014, [Energy reconstruction methods in the IceCube neutrino telescope](https://arxiv.org/abs/1311.4767), Journal of Instrumentation 9, P03009.
+392. Chirkin 2013, [Photon tracking with GPUs in IceCube](https://icecube.wisc.edu/~dima/work/BKP/DCS/VLVNT11/paper/ppc.pdf).
+393. Rubbia 2009, [Underground neutrino detectors for particle and astroparticle science](https://arxiv.org/abs/0908.1286), Journal of Physics: Conference Series 171, 012020.
+394. Nakahata et al. 1999, [Calibration of Super-Kamiokande using an electron linac](https://arxiv.org/abs/hep-ex/9807027), Nuclear Instruments and Methods in Physics Research A 421, 113.
+395. Blyth 2025, [Opticks: GPU ray traced optical photon simulation](https://doi.org/10.1051/epjconf/202533701093), EPJ Web of Conferences 337, 01093.
+396. Galgoczi 2026, [Mitigating warp divergence in GPU optical photon Monte Carlo](https://arxiv.org/abs/2608.21396).
+397. Wald 2007, [On fast construction of SAH-based bounding volume hierarchies](https://www.sci.utah.edu/~wald/Publications/2007/ParallelBVHBuild/fastbuild.pdf), IEEE Symposium on Interactive Ray Tracing, 33.
+398. Möller and Trumbore 1997, [Fast, minimum storage ray-triangle intersection](https://doi.org/10.1080/10867651.1997.10487468), Journal of Graphics Tools 2(1), 21.
+399. International Atomic Energy Agency, Calibration of reference dosimeters for diagnostic radiology at the IAEA Dosimetry Laboratory, DOLA.013-B, rev. 7, tables I to III.
+400. Feldkamp, Davis and Kress 1984, Practical cone-beam algorithm, Journal of the Optical Society of America A 1(6), 612.
+401. Ramachandran and Lakshminarayanan 1971, [Three-dimensional reconstruction from radiographs and electron micrographs](https://pmc.ncbi.nlm.nih.gov/articles/PMC389392), Proceedings of the National Academy of Sciences 68(9), 2236.
+402. Shepp and Logan 1974, The Fourier reconstruction of a head section, IEEE Transactions on Nuclear Science 21(3), 21.
+403. Spiers 1946, [Effective atomic number and energy absorption in tissues](https://doi.org/10.1259/0007-1285-19-218-52), British Journal of Radiology 19(218), 52.
+404. Bartlett 2018, [Nautilus spirals and the meta-golden ratio chi](https://doi.org/10.1007/s00004-018-0419-3), Nexus Network Journal 21, 641. How fast the chambers grow is worked out there from scans by Tajika et al. 2015.
+405. Lane and Parma 2015, Delayed fission gamma-ray characteristics of 232Th, 233U, 235U, 238U, and 239Pu, Sandia National Laboratories, SAND2015-7024. We use its table of the prompt ones.
+406. Cammi et al. 2015, [Characterization of the TRIGA Mark II reactor full-power steady state](https://arxiv.org/abs/1503.00873).
+407. Dorer et al. 2026, [Reactor operation induced thermal effects on neutron flux measurements using 3He neutron detectors at a TRIGA Mk II research reactor](https://arxiv.org/abs/2606.21744). Only for the size of the pool in Vienna.
+408. Ravnik, [Reactor physics of pulsing: Fuchs-Hansen adiabatic model](https://ric.ijs.si/wp-content/uploads/2026/04/Reactor_Physics_Pulsing.pdf), lecture, Jožef Stefan Institute.
+409. Barros et al. 2026, [Evaluation of the Fuchs-Nordheim model including heat capacity variation for a TRIGA reactor](https://doi.org/10.15392/2319-0612.2026.3071), Brazilian Journal of Radiation Sciences 14(3), e3071.
+410. Castagna et al. 2018, [A new model with Serpent for the first criticality benchmarks of the TRIGA Mark II reactor](https://arxiv.org/abs/1707.05194), Annals of Nuclear Energy 113, 171.
+411. National Institute of Standards and Technology, [XCOM](https://www.nist.gov/pml/xcom-photon-cross-sections-database), and [ESTAR and PSTAR](https://www.nist.gov/pml/data/star/index.cfm).
+412. [Research on detection performance of NaI(Tl) detector based on Monte Carlo method](https://www.mdpi.com/1424-8220/26/12/3913), Sensors 26(12), 3913, 2026. It lists the measured values.
+413. van Sluis et al. 2019, [Performance characteristics of the digital Biograph Vision PET/CT system](https://doi.org/10.2967/jnumed.118.215418), Journal of Nuclear Medicine 60(7), 1031.
+414. Conti and Eriksson 2016, [Physics of pure and non-pure positron emitters for PET: a review and a discussion](https://doi.org/10.1186/s40658-016-0144-5), EJNMMI Physics 3, 8.
+415. Shibuya et al. 2007, [Annihilation photon acollinearity in PET: volunteer and phantom FDG studies](https://doi.org/10.1088/0031-9155/52/17/010), Physics in Medicine and Biology 52(17), 5249.
+416. Moses 2011, [Fundamental limits of spatial resolution in PET](https://doi.org/10.1016/j.nima.2010.11.092), Nuclear Instruments and Methods A 648, S236.
+417. Jødal, Le Loirec and Champion 2012, [Positron range in PET imaging: an alternative approach for assessing and correcting the blurring](https://doi.org/10.1088/0031-9155/57/12/3931), Physics in Medicine and Biology 57(12), 3931.
+418. Cal-González et al. 2013, [Positron range estimations with PeneloPET](https://doi.org/10.1088/0031-9155/58/15/5127), Physics in Medicine and Biology 58(15), 5127.
+419. Gavriilidis et al. 2024, [Performance evaluation of iterative PET reconstruction with resolution recovery incorporating Gallium-68 positron range correction](https://doi.org/10.1002/mp.17259), Medical Physics 51(9), 5927. It says how far the positrons of gallium get, which a test compares with.
+420. Hudson and Larkin 1994, [Accelerated image reconstruction using ordered subsets of projection data](https://doi.org/10.1109/42.363108), IEEE Transactions on Medical Imaging 13(4), 601.
+421. Peña-Acosta et al. 2025, [Application of NEMA protocols to verify GATE models based on the Digital Biograph Vision and the Biograph Vision Quadra scanners](https://doi.org/10.1016/j.zemedi.2024.01.005), Zeitschrift für Medizinische Physik 35(3), 318.
+422. Marquez Damian, Granada and Malaspina 2014, [CAB models for water](https://doi.org/10.1016/j.anucene.2013.11.014), Annals of Nuclear Energy 65, 280.
+423. Cranberg, Frye, Nereson and Rosen 1956, [Fission neutron spectrum of U-235](https://doi.org/10.1103/PhysRev.103.662), Physical Review 103(3), 662.
+424. DeJuren and Rosenwasser 1953, [Diffusion length of thermal neutrons in water](https://doi.org/10.6028/jres.051.027), Journal of Research of the National Bureau of Standards 51(4), 203.
+425. Lombard and Blanchard 1960, [Fission-to-indium age in water](https://doi.org/10.13182/nse60-a25743), Nuclear Science and Engineering 7(5), 448. We only read its summary.
+440. Ganslandt and Hofmann 1992, Handbook of Lighting Design, ERCO and Vieweg. Its table of what materials reflect.
+441. Pomerantz et al. 2003, [Examples of cooler reflective streets for urban heat-island mitigation: Portland cement concrete and chip seals](https://eta-publications.lbl.gov/sites/default/files/lbnl-49283.pdf), Lawrence Berkeley National Laboratory, LBNL-49283.
+442. Lekner and Dorf 1988, [Why some things are darker when wet](https://www.wgtn.ac.nz/scps/staff/pdf/darkerwhenwet.pdf), Applied Optics 27(7), 1278.
+443. Indiana Limestone Company, solar reflectance of its stones, as in [Stone World, February 2017](https://www.stoneworld.com/articles/89318-fact-sheet-shows-sri-advantages-of-indiana-limestone).
+444. Majasalmi and Bright 2019, [Evaluation of leaf-level optical properties employed in land surface models](https://doi.org/10.5194/gmd-12-3923-2019), Geoscientific Model Development 12, 3923.
+445. Masaryk University, [Luminances of a flame of a candle](https://amper.ped.muni.cz/light/luminance/candle/).
+446. FH Münster, [Light sources: candle](https://en.fh-muenster.de/ciw/downloads/personal/juestel/juestel/Light_sources_Information_Leaflet_Candle.pdf), information leaflet.
+447. Sygns, [Neon tube lights](https://sygns.com/blogs/magazine/neon-tube-lights), a maker of signs.
+448. SCHOTT, [optical glass, data sheets](https://uio.no/studier/emner/matnat/fys/FYS2150/v17/kursmateriell/datablader-og-brukermanualer/schott-optical-glass-collection-datasheets-english-17012017.pdf), 2017. SF10 has an index of 1.72825 and an Abbe number of 28.41.
+449. Lamb 1932, Hydrodynamics, chapter 9.
+450. Simmons and Mysak 2010, [Transmissive properties of Medieval and Renaissance stained glass in European churches](https://doi.org/10.3763/asre.2009.0073), Architectural Science Review 53, 251.
+451. Perlin 2002, [Improving noise](https://doi.org/10.1145/566654.566636), ACM Transactions on Graphics 21(3), 681.
+452. Worley 1996, [A cellular texture basis function](https://doi.org/10.1145/237170.237267), SIGGRAPH 1996, 291.
+453. Jarzynski and Olano 2020, [Hash functions for GPU rendering](https://www.jcgt.org/published/0009/03/02/paper.pdf), Journal of Computer Graphics Techniques 9(3).
+454. Gibson 1998, [Constrained elastic surface nets](https://doi.org/10.1007/BFb0056277), MICCAI 1998, 888.
+461. Perlin and Neyret 2001, Flow noise, SIGGRAPH Technical Sketches and Applications, 187.
+462. Hestroffer and Magnan 1998, Wavelength dependency of the solar limb darkening, Astronomy & Astrophysics 333, 338.
+463. Tatum and Fairbairn, [Planetary photometry](https://phys.libretexts.org/Bookshelves/Astronomy__Cosmology/Planetary_Photometry_(Tatum_and_Fairbairn)), chapter 1.
+464. International Astronomical Union, [Gazetteer of planetary nomenclature](https://planetarynames.wr.usgs.gov/), kept by the U.S. Geological Survey.
+465. Hoffleit and Warren 1991, The bright star catalogue, fifth revised edition, Yale University Observatory.
+466. Ballesteros 2012, [New insights into black bodies](https://doi.org/10.1209/0295-5075/97/34008), Europhysics Letters 97, 34008.
+467. Portsmouth, Kutz and Hill 2025, EON: a practical energy-preserving rough diffuse BRDF, Journal of Computer Graphics Techniques 14(1), [arXiv:2410.18026](https://arxiv.org/abs/2410.18026).
+468. Turquin 2019, [Practical multiple scattering compensation for microfacet models](https://blog.selfshadow.com/publications/turquin/ms_comp_final.pdf), Industrial Light & Magic.
+469. Heitz 2014, [Understanding the masking-shadowing function in microfacet-based BRDFs](https://jcgt.org/published/0003/02/03/), Journal of Computer Graphics Techniques 3(2).
+470. Belcour and Barla 2017, [A practical extension to microfacet theory for the modeling of varying iridescence](https://doi.org/10.1145/3072959.3073620), ACM Transactions on Graphics 36(4).
+471. Academy Software Foundation 2024, [OpenPBR surface specification](https://academysoftwarefoundation.github.io/OpenPBR/).
+472. Zeltner, Burley and Chiang 2022, [Practical multiple-scattering sheen using linearly transformed cosines](https://tizianzeltner.com/projects/Zeltner2022Practical/), SIGGRAPH Talks. The formulas are from their [code](https://github.com/tizian/ltc-sheen) and from [MaterialX](https://github.com/AcademySoftwareFoundation/MaterialX), both under the Apache License 2.0.
+473. Estevez and Kulla 2017, [Production friendly microfacet sheen BRDF](https://blog.selfshadow.com/publications/s2017-shading-course/imageworks/s2017_pbs_imageworks_sheen.pdf), SIGGRAPH course on physically based shading.
+474. Jensen, Marschner, Levoy and Hanrahan 2001, [A practical model for subsurface light transport](https://graphics.stanford.edu/papers/bssrdf/), SIGGRAPH.
+475. Chiang, Kutz and Burley 2016, [Practical and controllable subsurface scattering for production path tracing](https://doi.org/10.1145/2897839.2927433), SIGGRAPH Talks.
+476. Christensen and Burley 2015, [Approximate reflectance profiles for efficient subsurface scattering](https://graphics.pixar.com/library/ApproxBSSRDF/), Pixar Technical Memo 15-04.
+477. King, Kulla, Conty and Fajardo 2013, [BSSRDF importance sampling](https://doi.org/10.1145/2504459.2504520), SIGGRAPH Talks.
+478. Zhang and d'Eon 2025, [Real-time subsurface scattering via hybrid ReSTIR path tracing and diffusion](https://www.advances.realtimerendering.com/s2025/content/sss-siggraph-2025-advances-published.pdf), SIGGRAPH course on advances in real-time rendering in games.
+479. Khronos Group 2024, [Khronos Data Format Specification 1.4](https://registry.khronos.org/DataFormat/specs/1.4/dataformat.1.4.html), with the formats BC4, BC5, BC7, ETC1S and UASTC.
+480. Collet and Kucherawy 2021, [RFC 8878: Zstandard compression and the application/zstd media type](https://www.rfc-editor.org/rfc/rfc8878.html), IETF.
+481. Khronos Group 2025, [KTX file format specification 2.0](https://registry.khronos.org/KTX/specs/2.0/ktxspec.v2.html), with BasisLZ in its appendices.
+482. Kapoulkine and others, [KHR_meshopt_compression](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_meshopt_compression), an extension of glTF 2.0, a release candidate. `EXT_meshopt_compression` is its older form.
+483. Khronos Group 2021, [KHR_texture_basisu](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_texture_basisu), an extension of glTF 2.0.
+484. Binomial, [Basis Universal](https://github.com/BinomialLLC/basis_universal), version 2.50. The program only made and read files for tests.
+485. Schneider 2023, [Nubis Cubed](https://advances.realtimerendering.com/s2023/Nubis%20Cubed%20(Advances%202023).pdf), SIGGRAPH course on advances in real-time rendering in games.
+486. Hillaire 2020, [Slides on the atmosphere and clouds of Unreal Engine](https://blog.selfshadow.com/publications/s2020-shading-course/hillaire/s2020_pbs_hillaire_slides.pdf), SIGGRAPH course on physically based shading.
+487. Wrenninge, Kulla and Lundqvist 2013, [Oz: the great and volumetric](https://doi.org/10.1145/2504459.2504518), SIGGRAPH Talks. We only read about it in [486].
+488. Hu, Yu, Liu, Yan, Wu and Jin 2023, [Deep real-time volumetric rendering using multi-feature fusion](https://doi.org/10.1145/3588432.3591493), SIGGRAPH Conference Proceedings.
+489. Stadlbauer et al. 2025, [Adaptive multi-view radiance caching for heterogeneous participating media](https://doi.org/10.1111/cgf.70051), Computer Graphics Forum 44(2), e70051. We only read its summary.
+490. Brenguier et al. 2000, [Radiative properties of boundary layer clouds: droplet effective radius versus number concentration](https://doi.org/10.1175/1520-0469(2000)057%3C0803:RPOBLC%3E2.0.CO;2), Journal of the Atmospheric Sciences 57(6), 803.
+491. Goudsmit and Saunderson 1940, [Multiple scattering of electrons](https://doi.org/10.1103/PhysRev.57.24), Physical Review 57, 24.
+492. Hardin and Sloane 1996, [McLaren's improved snub cube and other new spherical designs in three dimensions](https://doi.org/10.1007/BF02711518), Discrete & Computational Geometry 15, 429.
+493. Novák, Selle and Jarosz 2014, [Residual ratio tracking for estimating attenuation in participating media](https://doi.org/10.1145/2661229.2661292), ACM Transactions on Graphics 33(6).
+494. World Meteorological Organization, [Guide to Instruments and Methods of Observation](https://community.wmo.int/cimo-guide), WMO-No. 8, chapter 9, on visibility.
+495. Jendersie and d'Eon 2023, [An approximate Mie scattering function for fog and cloud rendering](https://research.nvidia.com/labs/rtr/approximate-mie/), SIGGRAPH Talks.
+496. Henyey and Greenstein 1941, [Diffuse radiation in the galaxy](https://doi.org/10.1086/144246), Astrophysical Journal 93, 70.
+497. Draine 2003, [Scattering by interstellar dust grains. I. Optical and ultraviolet](https://doi.org/10.1086/379118), Astrophysical Journal 598, 1017.
+498. Novák, Georgiev, Hanika and Jarosz 2018, [Monte Carlo methods for volumetric light transport simulation](https://doi.org/10.1111/cgf.13383), Computer Graphics Forum 37(2).
+499. Chandrasekhar 1950, Radiative Transfer, Oxford University Press.
+500. Stamnes, Tsay, Wiscombe and Jayaweera 1988, [Numerically stable algorithm for discrete-ordinate-method radiative transfer in multiple scattering and emitting layered media](https://ntrs.nasa.gov/citations/19880058113), Applied Optics 27, 2502.
+610. Nagra and York 1998, FDTD analysis of wave propagation in nonlinear absorbing and gain media, IEEE Transactions on Antennas and Propagation 46, 334.
+611. Andreasen and Cao 2009, Finite-difference time-domain formulation of stochastic noise in macroscopic atomic systems, Journal of Lightwave Technology 27, 4530, [arXiv:0901.0430](https://arxiv.org/abs/0901.0430).
+612. Andreasen and Cao 2010, Numerical study of amplified spontaneous emission and lasing in random media, Physical Review A 82, 063835, [arXiv:1008.3993](https://arxiv.org/abs/1008.3993).
+613. Tang, Statz and deMars 1963, Spectral output and spiking behavior of solid-state lasers, Journal of Applied Physics 34, 2289.
+614. Bokil, Cheng, Jiang, Li and Sakkaplangkul 2018, [High spatial order energy stable FDTD methods for Maxwell's equations in nonlinear optical media in one dimension](https://link.springer.com/doi/10.1007/s10915-018-0716-8), Journal of Scientific Computing 77, 330.
+615. Milam 1998, Review and assessment of measured values of the nonlinear refractive-index coefficient of fused silica, Applied Optics 37, 546.
+616. Morgenthaler 1958, Velocity modulation of electromagnetic waves, IRE Transactions on Microwave Theory and Techniques 6, 167.
+617. Segal et al. 2026, About time: observation of time-reflection at optical frequencies, [arXiv:2605.15632](https://arxiv.org/abs/2605.15632).
+618. Tirole et al. 2023, Double-slit time diffraction at optical frequencies, Nature Physics 19, 999, [arXiv:2206.04362](https://arxiv.org/abs/2206.04362).
+619. Lyubarov, Lumer, Dikopoltsev, Lustig, Sharabi and Segev 2022, Amplified emission and lasing in photonic time crystals, Science 377, 425, [arXiv:2201.12116](https://arxiv.org/abs/2201.12116).
+620. Kogelnik 1969, Coupled wave theory for thick hologram gratings, Bell System Technical Journal 48, 2909.
+621. Pham, Nore and Brachet 2005, Boundary layers and emitted excitations in nonlinear Schrödinger superflow past a disk, Physica D 210, 203, [arXiv:cond-mat/0408113](https://arxiv.org/abs/cond-mat/0408113).
+622. Glorieux, Piekarski, Schibler, Aladjidi and Baker-Rasooli 2025, Paraxial fluids of light, [arXiv:2504.06262](https://arxiv.org/abs/2504.06262).
+623. Weideman and Herbst 1986, Split-step methods for the solution of the nonlinear Schrödinger equation, SIAM Journal on Numerical Analysis 23, 485.
+624. Blanes and Moan 2002, Practical symplectic partitioned Runge-Kutta and Runge-Kutta-Nyström methods, Journal of Computational and Applied Mathematics 142, 313.
+625. Bogoliubov 1947, On the theory of superfluidity, Journal of Physics USSR 11, 23.
+626. Tsuzuki 1971, Nonlinear waves in the Pitaevskii-Gross equation, Journal of Low Temperature Physics 4, 441.
+627. Kuznetsov and Turitsyn 1988, Instability and collapse of solitons in media with a defocusing nonlinearity, JETP 67, 1583.
+628. Rica 2001, A remark on the critical speed for vortex nucleation in the nonlinear Schrödinger equation, Physica D 148, 221.
+629. Astrakharchik and Pitaevskii 2004, Motion of a heavy impurity through a Bose-Einstein condensate, Physical Review A 70, 013608.
+630. Larré, Recati, Carusotto and Pavloff 2012, Quantum fluctuations around black hole horizons in Bose-Einstein condensates, Physical Review A 85, 013621, [arXiv:1110.4464](https://arxiv.org/abs/1110.4464).
+631. Vlasov, Petrishchev and Talanov 1971, Averaged description of wave beams in linear and nonlinear media (the method of moments), Radiophysics and Quantum Electronics 14, 1062.
+632. Fibich and Gaeta 2000, Critical power for self-focusing in bulk media and in hollow waveguides, Optics Letters 25, 335.
+633. Love 1893, On the motion of paired vortices with a common axis, Proceedings of the London Mathematical Society 25, 185.
+634. Pendry, Schurig and Smith 2006, Controlling electromagnetic fields, Science 312, 1780.
+635. Kohn, Shen, Vogelius and Weinstein 2008, Cloaking via change of variables in electric impedance tomography, Inverse Problems 24, 015016.
+636. Schurig et al. 2006, Metamaterial electromagnetic cloak at microwave frequencies, Science 314, 977.
+637. Veselago 1968, The electrodynamics of substances with simultaneously negative values of ε and μ, Soviet Physics Uspekhi 10, 509.
+638. Pendry 2000, Negative refraction makes a perfect lens, Physical Review Letters 85, 3966.
+639. Werner, Bauer and Cary 2013, A more accurate, stable, FDTD algorithm for electromagnetics in anisotropic dielectrics, Journal of Computational Physics 255, 436, [arXiv:1212.4857](https://arxiv.org/abs/1212.4857).
+640. Nehls, Dineen, Liu, Poole, Brio and Moloney 2018, Stable 3D FDTD method for arbitrary fully electric and magnetic anisotropic Maxwell equations, [arXiv:1801.08506](https://arxiv.org/abs/1801.08506).
+641. Ashkin, Dziedzic, Bjorkholm and Chu 1986, Observation of a single-beam gradient force optical trap for dielectric particles, Optics Letters 11, 288.
+642. Bécache, Fauqueux and Joly 2003, Stability of perfectly matched layers, group velocities and anisotropic waves, Journal of Computational Physics 188, 399.
+643. Mie 1908, Beiträge zur Optik trüber Medien, Annalen der Physik 330, 377.
+644. Debye 1909, Der Lichtdruck auf Kugeln von beliebigem Material, Annalen der Physik 335, 57.
+645. MolTech, [Calomel](https://mt-berlin.com/frames_ao/descriptions/calomel.htm), data sheet with its indices.
+650. Goodman 2007, Speckle phenomena in optics, Roberts, section 4.4.
+651. Bar, Alterman, Gkioulekas and Levin 2019, [A Monte Carlo framework for rendering speckle statistics in scattering media](https://arxiv.org/abs/1901.06931), ACM TOG 38(4).
+652. Steinberg and Yan 2022, [Rendering of subjective speckle formed by rough statistical surfaces](https://sites.cs.ucsb.edu/~lingqi/publications/paper_subjective_speckle.pdf), ACM TOG 41(1).
+653. [miepython 3.2](https://github.com/scottprahl/miepython), whose tests list the published numbers.
+654. Airy 1838, On the intensity of light in the neighbourhood of a caustic, Transactions of the Cambridge Philosophical Society 6, 379.
+655. Airy 1835, On the diffraction of an object-glass with circular aperture, Transactions of the Cambridge Philosophical Society 5, 283.
+656. Steinberg, Ramamoorthi, Bitterli, Mollazainali, d'Eon and Pharr 2024, [A free-space diffraction BSDF](https://research.nvidia.com/labs/rtr/publication/steinberg2024diffraction/), ACM TOG 43(4), 113.

@@ -2,6 +2,15 @@
 
 use std::f64::consts::{PI, TAU};
 
+mod fluid;
+mod strong;
+
+pub use fluid::{Fluid, Waterfall, Whirls, beam_width, collapse};
+pub use strong::{
+    Doubling, FlatWaves, Laser, Lasing, Uneven, atoms_permittivity, ball_push, gain, metal_rod,
+    rod_push, sheet_soliton, time_change, time_crystal, time_jump,
+};
+
 /// What part of the power a flat surface sends back, for light in a material with index `from`
 /// that falls on one with index `to` (Fresnel). `sine` is that of the angle between the light and
 /// a line straight out of the surface.
@@ -61,6 +70,33 @@ pub fn film(permittivity: [f64; 2], thick: f64, sine: f64) -> [f64; 2] {
         square(times(back, less(twice))) / below,
         square(times(less(both), once)) / below,
     ]
+}
+
+/// The amplitude of the light that comes back from a stack of clear layers in empty space when a wave
+/// with an amplitude of 1 falls straight on it, as its size and its phase in radians.
+///
+/// Each layer has an index and a thickness, and the first is where the light comes in. `frequency` is in
+/// turns for the time in which light goes one unit of length. The phase is how far the light that comes
+/// back is ahead, so it falls with the frequency, and its slope is how long the light stays inside.
+pub fn layers(layers: &[[f64; 2]], frequency: f64) -> [f64; 2] {
+    let divided = |a: [f64; 2], b: [f64; 2]| {
+        let size = b[0] * b[0] + b[1] * b[1];
+        [
+            (a[0] * b[0] + a[1] * b[1]) / size,
+            (a[1] * b[0] - a[0] * b[1]) / size,
+        ]
+    };
+    // How strong the magnetic field is compared with the electric one, from the last surface on.
+    let mut both = [1.0, 0.0];
+    for [index, thick] in layers.iter().rev() {
+        let (sin, cos) = libm::sincos(TAU * frequency * index * thick);
+        both = divided(
+            [both[0] * cos, both[1] * cos + index * sin],
+            [cos - both[1] * sin / index, both[0] * sin / index],
+        );
+    }
+    let back = divided([1.0 - both[0], -both[1]], [1.0 + both[0], both[1]]);
+    [libm::hypot(back[0], back[1]), libm::atan2(back[1], back[0])]
 }
 
 /// The wave for which light runs around inside the edge of a disc and meets itself in step, as
@@ -270,6 +306,25 @@ mod tests {
         let [along, within] = fresnel(1.0, 1.5, sine);
         assert!(along > 0.1 && within < 1e-12);
         assert_eq!(fresnel(1.5, 1.0, 0.7), [1.0, 1.0]);
+    }
+
+    #[test]
+    fn layers_work_like_a_film() {
+        // One layer is a film.
+        for thick in [0.07, 0.3, 1.1] {
+            let [back, _] = layers(&[[1.7, thick]], 0.8);
+            let [power, _] = film([1.7 * 1.7, 0.0], thick * 0.8, 0.0);
+            assert!((back * back - power).abs() < 1e-12);
+        }
+        // Layers of a quarter of a wave multiply. The first one is slower, so light turns around.
+        let (slow, fast) = ([2.0, 0.125], [1.0, 0.25]);
+        let [back, phase] = layers(&[slow, fast, slow, fast, slow], 1.0);
+        assert!((back - 63.0 / 65.0).abs() < 1e-12 && (phase.abs() - PI).abs() < 1e-9);
+        // In front of a mirror, empty space only makes the way longer.
+        let far = layers(&[[1.0, 0.01], slow, fast, slow], 1.0);
+        let near = layers(&[slow, fast, slow], 1.0);
+        let turned = libm::remainder(far[1] - near[1] + 0.04 * PI, TAU);
+        assert!((far[0] - near[0]).abs() < 1e-12 && turned.abs() < 1e-9);
     }
 
     #[test]

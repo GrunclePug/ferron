@@ -1,13 +1,19 @@
 //! Scenes to start from.
 
+pub mod waves;
+
 use std::f32::consts::{FRAC_PI_2, PI};
 
 use glam::{Quat, Vec3};
 
 use super::clock::LIGHT_SPEED;
-use super::scene::{Colours, Eye, Haze, Lamp, Mass, Matter, Rgb, Scene, Sky, Sun, Thing, Toward};
+use super::optics::{FilmMap, Filter, Opening, StressMap};
+use super::scene::{
+    Colours, Eye, Haze, Lamp, Mass, Matter, Rgb, Scene, SceneError, Sky, Sun, Thing, Toward,
+};
 use super::shape::{Piece, Shape};
 use super::spectrum::{Glass, Metal};
+use super::tracer::{TraceSettings, Tracer};
 
 /// A scene to start from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
@@ -39,6 +45,40 @@ pub enum PresetId {
     Bottle,
     /// White pulses race through air, water, glass and diamond.
     Race,
+    /// Sheets that let light through whose field lies one way.
+    Sheets,
+    /// A filter in front of the camera takes the shine off a pond.
+    Pond,
+    /// A soap bubble whose film flows.
+    Bubble,
+    /// A film of oil on a wet road.
+    Oil,
+    /// Rings of colour in the thin gap below a lens.
+    Newton,
+    /// A beetle whose colour comes from layers.
+    Beetle,
+    /// A lens with a coat that takes away its shine, next to a bare one.
+    Lenses,
+    /// Plastic under load between crossed filters.
+    Stress,
+    /// Stress that stayed in a ruler and other things from school.
+    Ruler,
+    /// A crystal that shows everything twice.
+    Calcite,
+    /// Rings and a cross in a crystal between crossed filters.
+    Cross,
+    /// A disc with music and one with a film, whose grooves make colours.
+    Discs,
+    /// A white bow in fog, and rings around the shadow of one's head.
+    Fog,
+    /// Coloured rings around the Moon behind a thin cloud.
+    Corona,
+    /// Halos, sundogs and arcs in ice crystals around the Sun.
+    Halo,
+    /// Lamps at night that the opening of the camera turns into stars.
+    Night,
+    /// Things in the light of a laser, which has grains.
+    Laser,
 }
 
 /// A scene, and how to look at it.
@@ -64,6 +104,16 @@ pub struct Preset {
     pub bounces: u32,
     /// How to look at it in slow motion.
     pub slow: Slow,
+    /// Maps of films that things name.
+    pub films: Vec<FilmMap>,
+    /// Maps of stress that things name.
+    pub stresses: Vec<StressMap>,
+    /// A filter in front of the camera.
+    pub filter: Option<Filter>,
+    /// The opening of the camera, if light spreads at it.
+    pub opening: Option<Opening>,
+    /// The wavelength of a laser that all light comes from, in nanometres.
+    pub laser: Option<f32>,
 }
 
 /// What to show of a scene in slow motion.
@@ -110,6 +160,11 @@ impl Default for Preset {
             radius: 0.01,
             bounces: 16,
             slow: Slow::default(),
+            films: Vec::new(),
+            stresses: Vec::new(),
+            filter: None,
+            opening: None,
+            laser: None,
         }
     }
 }
@@ -120,7 +175,7 @@ const WARM: f32 = 3200.0;
 
 impl PresetId {
     /// Every scene.
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 30] = [
         Self::Prism,
         Self::Balls,
         Self::Wine,
@@ -134,6 +189,23 @@ impl PresetId {
         Self::Metals,
         Self::Bottle,
         Self::Race,
+        Self::Sheets,
+        Self::Pond,
+        Self::Bubble,
+        Self::Oil,
+        Self::Newton,
+        Self::Beetle,
+        Self::Lenses,
+        Self::Stress,
+        Self::Ruler,
+        Self::Calcite,
+        Self::Cross,
+        Self::Discs,
+        Self::Fog,
+        Self::Corona,
+        Self::Halo,
+        Self::Night,
+        Self::Laser,
     ];
 
     /// Short name, as on the command line.
@@ -152,6 +224,23 @@ impl PresetId {
             Self::Metals => "metals",
             Self::Bottle => "bottle",
             Self::Race => "race",
+            Self::Sheets => "sheets",
+            Self::Pond => "pond",
+            Self::Bubble => "bubble",
+            Self::Oil => "oil",
+            Self::Newton => "newton",
+            Self::Beetle => "beetle",
+            Self::Lenses => "lenses",
+            Self::Stress => "stress",
+            Self::Ruler => "ruler",
+            Self::Calcite => "calcite",
+            Self::Cross => "cross",
+            Self::Discs => "discs",
+            Self::Fog => "fog",
+            Self::Corona => "corona",
+            Self::Halo => "halo",
+            Self::Night => "night",
+            Self::Laser => "laser",
         }
     }
 
@@ -171,11 +260,50 @@ impl PresetId {
             Self::Metals => metals(),
             Self::Bottle => bottle(),
             Self::Race => race(),
+            Self::Sheets => waves::sheets(),
+            Self::Pond => waves::pond(),
+            Self::Bubble => waves::bubble(&waves::fresh_bubble(3)),
+            Self::Oil => waves::oil(),
+            Self::Newton => waves::newton(),
+            Self::Beetle => waves::beetle(),
+            Self::Lenses => waves::lenses(),
+            Self::Stress => waves::stress(),
+            Self::Ruler => waves::ruler(),
+            Self::Calcite => waves::calcite(),
+            Self::Cross => waves::cross(),
+            Self::Discs => waves::discs(),
+            Self::Fog => waves::fog(),
+            Self::Corona => waves::corona(),
+            Self::Halo => waves::halo(),
+            Self::Night => waves::night(),
+            Self::Laser => waves::laser(),
         }
     }
 }
 
 impl Preset {
+    /// Give a tracer the scene, the maps that its things name, the filter, the opening, the laser, the camera
+    /// at its start and the settings.
+    ///
+    /// # Errors
+    ///
+    /// If the scene was changed to one that can't be drawn.
+    pub fn show(&self, tracer: &mut Tracer) -> Result<(), SceneError> {
+        tracer.set_scene(&self.scene)?;
+        tracer.set_films(&self.films);
+        tracer.set_stresses(&self.stresses);
+        tracer.set_filter(self.filter);
+        tracer.set_opening(self.opening);
+        tracer.set_laser(self.laser);
+        tracer.set_eye(self.eye());
+        tracer.set_settings(TraceSettings {
+            bounces: self.bounces,
+            radius: self.radius,
+            ..Default::default()
+        });
+        Ok(())
+    }
+
     /// The camera at its start.
     pub fn eye(&self) -> Eye {
         let [around, up] = self.angles.map(f32::to_radians);

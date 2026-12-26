@@ -1,8 +1,14 @@
 # ferron
 
-Modular physics engine in pure safe Rust, with an interactive studio. So far it simulates airflow, smoke and fire, liquids, sand, snow and mud, rigid and soft bodies, orbits, particle life, flocks, jelly and cloth, heat, sound, water waves and electromagnetic fields in 2D and 3D, and light: glass, metal, water and haze in 3D, the solar system in 3D on real dates, a flat Solar System at exact `1:1` NASA scale or as an exaggerated Orrery, rotating black holes with glowing gas, alone and in pairs that merge, an optical sandbox, and continuous graded-index (GRIN) optics. Single photons, electrons and atoms follow quantum physics, on an optical table that you can build on, and as waves in 2D and 3D. Gas that conducts drags magnetic fields along, in boxes and into a rotating black hole. They also meet: bodies float, fly and drive through sand, flags wave in the wind, and a fire lights up what is around it.
+Modular physics engine in pure safe Rust, with an interactive studio. So far it simulates airflow, smoke and fire, liquids, sand, snow and mud, rigid and soft bodies, orbits, particle life, flocks, jelly and cloth, heat, sound, water waves and electromagnetic fields in 2D and 3D, fast particles with the light they make and what detects them, neutrons, X-rays, CT and PET scans, and light: glass, metal, water and haze in 3D, soap bubbles, crystals, halos and other things that light does because it is a wave, the solar system in 3D on real dates, a flat Solar System at exact `1:1` NASA scale or as an exaggerated Orrery, rotating black holes with glowing gas, alone and in pairs that merge, an optical sandbox, and continuous graded-index (GRIN) optics. Single photons, electrons and atoms follow quantum physics, on an optical table that you can build on, and as waves in 2D and 3D. Gas that conducts drags magnetic fields along, in boxes and into a rotating black hole. They also meet: bodies float, fly and drive through sand, flags wave in the wind, and a fire lights up what is around it.
 
 ![Exaggerated Orrery Solar System with 5778K Sun, all 8 planets, moons, Rayleigh skies, and Saturn rings](docs/solar-system.png)
+
+![A street at night after the rain, whose neon signs shine on the wet road. All light in it is photons, at about 60 pictures a second](docs/place-street.png)
+
+![The church of an abbey in the morning, with the Sun through its coloured windows, also live](docs/place-church.png)
+
+![A kitchen in the light of three bulbs, with a laid table, copper pots and a radio, also live](docs/place-kitchen.png)
 
 ![A dam broke, and 300,000 particles of water hit a block and splash up, with sunlight on the floor below](docs/dam-break.png)
 
@@ -13,6 +19,10 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 ![Glass balls and a gold ring in 3D that gather the light of a lamp on a table](docs/glass-balls.png)
 
 ![Sunlight through the waves of a pool in 3D, with bright lines on its floor](docs/pool.png)
+
+![A soap bubble in 3D whose film drains, with bands of colour from its thin top to its thick bottom](docs/soap-bubble.png)
+
+![A ring and two sundogs around a low Sun, with the arcs that crystals of ice in the air make](docs/ice-halos.png)
 
 ![The same pool while its water moves, on the left with one path of light for each pixel, and on the right after ray reconstruction](docs/ray-reconstruction.png)
 
@@ -25,6 +35,10 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 ![A disk of glowing gas around a black hole that spins. Its far side is bent up over the shadow and its underside shows below](docs/black-hole-disk.png)
 
 ![Two black holes shortly before they merge, each with a small disk of gas, in front of the Milky Way that both bend](docs/black-holes.png)
+
+![A core of 90 fuel rods that glows blue in a deep pool of water](docs/reactor.png)
+
+![A muon in a tank with 11,129 sensors, and the ring of blue light that it makes on them](docs/cherenkov-tank.png)
 
 ![A wrecking ball on a chain that breaks through a brick wall in 3D](docs/wrecking-ball.png)
 
@@ -63,6 +77,10 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 ![A tsunami that has passed an island and is about to reach the coast](docs/tsunami.png)
 
 ![Light as waves, which a glass lens gathers in a spot](docs/field-lens.png)
+
+![A laser: light that runs around in a glass disc full of pumped atoms, and leaves through a strip of glass](docs/disc-laser.png)
+
+![Radar waves that a cloak leads around a metal rod, so that behind it they look as if there was nothing](docs/cloak.png)
 
 ![Particle life in 2D, where 60,000 particles of six species form cells with rings around them](docs/particle-life.png)
 
@@ -113,9 +131,11 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * **ferron-gravity**: Orbits of a few bodies to the limit of `f64`, with general relativity if you like, and gravity between millions of stars on the GPU. Has the solar system on 1 January 2000, eight orbits of three bodies that repeat, star clusters, galaxies and a young universe to start with.
 * **ferron-fluids**: Air that flows around fixed and moving things, with the forces on them, smoke, fire and warm air on a grid, and liquids made of particles, with pressure, viscosity from water to honey, surface tension, several liquids in one tank, and solids that feel the liquid push back.
 * **ferron-materials**: Sand, snow, mud, jelly that can break, and water, made of grains that push each other through a grid, with solid things that can move and feel the push.
-* **ferron-fields**: Heat, sound, water waves, and light and radio waves on grids, in 2D and 3D on the GPU.
+* **ferron-fields**: Heat, sound, water waves, and light and radio waves on grids, in 2D and 3D on the GPU. Light also meets atoms that make it stronger, matter that it changes, matter that changes in time or has a direction, and it pushes things.
 * **ferron-blackhole**: Rotating black holes in 3D: gas that glows and absorbs, radio waves with their polarisation, two holes that merge, and the view of someone who falls in. Gas comes from formulas or from cells that another program fills. Checked against `f64` on the CPU and published tests.
-* **ferron-photons**: Real-time forward-in-time spectral (`380..780 nm`) photon engine for optical sandboxes with many light sources, continuous GRIN eikonal fields, and curved equatorial Ingoing Kerr-Schild spacetime. In 3D, a camera sees glass, gems, metals, water, haze, smoke, drops, surfaces on a grid and a mass that bends light, with paths of light from both ends.
+* **ferron-photons**: Real-time forward-in-time spectral (`380..780 nm`) photon engine for optical sandboxes with many light sources, continuous GRIN eikonal fields, and curved equatorial Ingoing Kerr-Schild spacetime. In 3D, a camera sees glass, gems, metals, water, haze, smoke, drops, surfaces on a grid and a mass that bends light, with paths of light from both ends. Light there can also be polarised, and show the colours of films, stress, crystals, grooves, small drops and ice.
+* **ferron-light**: Lighting for games by photons: triangle meshes with pictures, glass, water, metals and thousands of lamps in lumens, a sky that follows from the air, worlds from glTF files, and what an eye makes of the light. In real time, with nothing baked, and an exact tracer to check it.
+* **ferron-radiation**: Electrons, muons, protons, pions, X-rays and gamma rays in any matter, the light that they make in water and crystals, every photon of it until a sensor sees it, X-ray pictures, CT and PET scans, neutrons in water, and the glow of a reactor. In 2D and 3D.
 * **ferron-denoise**: Ray reconstruction: clear pictures in real time from one path of light for each pixel, up to three times as large on each side, with Intel's open network and shaders that run on any graphics card. On RTX cards, NVIDIA's DLSS can do it instead.
 * **ferron-quantum**: Single photons on an optical table and behind slits and lenses, waves of matter in 2D and 3D, electrons between atoms on copper, two atoms that are entangled when they meet, and atoms with light. Most of it needs no GPU.
 * **ferron-plasma**: Gas that conducts and its magnetic field, in 2D and 3D: slow, about as fast as light, and around a rotating black hole. A field never begins or ends anywhere, to the last bit. Writes the gas around a hole for the pictures of `ferron-blackhole`.
@@ -139,6 +159,13 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * **Independent verification**: Tests GPU black hole outputs against a CPU `f64` Boyer-Lindquist DOPRI5 oracle, alongside unit tests for NASA radii/Kepler's Third Law/eclipse geometry, Fresnel/prism refraction, Planck/Rayleigh physics, GRIN lensing, and headless `lavapipe` determinism.
 * **Light in 3D with real glass**: Bright patterns behind lenses, gems and waves, spectra, rainbows and beams in haze gather while you watch and come closer to the right picture the longer you wait. The bright patterns and beams have [much less noise](docs/benchmarks.md#light-in-3d) after the same time than with plain path tracing, which gives the same light in every test.
 * **Light in slow motion**: Watch a flash cross a bottle of water or a room, stop it, and run it at any speed. Colours fall behind each other in glass by its measured index, and one film holds all moments.
+* **Light as a wave in 3D**: Turn a polarising filter in front of the camera, stir the film of a soap bubble, and see oil on a wet road, the layers of a beetle, stress in plastic, two pictures through calcite, the colours of a CD, a white bow in fog, and halos around the Sun at any height. Each is checked against [its formula or published tables](docs/design.md#light-as-a-wave-ferron-photons), and scenes that don't need it [don't pay for it](docs/benchmarks.md#light-in-3d).
+* **Stars and grains of a camera**: Small bright lights get spikes or rings from the true shape of the camera's opening, and the light of a laser gets its grains.
+* **Lighting for games, made of photons**: Lamps, the Sun and the sky send photons into a world, and what they do is all the light there is: shadows, light from wall to wall, bright patterns behind glass. Nothing is baked and everything can move. Rooms get within 0.5% of the light of [an exact tracer](docs/benchmarks.md#lighting-for-games).
+* **A house, a church and a street to walk through**: In first person, by day and by night. Open doors and shutters, switch lamps, take things and throw them, carry a torch, and let the Sun go down a thousand times as fast. Your eye gets used to the dark, and glare spreads around lamps as it does in an eye.
+* **Fog, dust and smoke**: Photons meet them on their way, so beams from windows and torches hang in the air, lamps get a glow, and streets fade with the distance. They have the thickness and the colours of real ones, and nothing is painted over the picture.
+* **A sky from what the air is made of**: The blue of noon, the red Sun and the blue hour are worked out from molecules, ozone and haze, for any place and time, with the Moon, and with clouds that throw shadows over the land. They are [compared with measurements](docs/design.md#the-sky-ferron-light).
+* **Worlds from files**: Walk through any glTF scene, with its materials, lamps, skins and motions. Shapes and pictures can be packed (meshopt, KTX2).
 * **Ray reconstruction**: Light in 3D, water, sand, jelly, smoke and campfires stay clear while things move. A neural network cleans each picture with the help of those before, and enlarges it. An RTX 4080 makes a picture of 1920x1080 clear in 11 ms, and one path of light for each pixel then comes [closer to the right picture](docs/benchmarks.md#ray-reconstruction) than 32 without it. At rest, the exact picture slowly takes over.
 * **DLSS on RTX cards**: A build with NVIDIA's DLSS Ray Reconstruction makes the same pictures clear in 1.2 ms instead of 11. Water, sand and glass look sharper with it, and fire looks better with ferron's own network. A switch in the studio changes between them while things move ([comparison](docs/benchmarks.md#ray-reconstruction)).
 * **A sandbox of light in 3D**: Take things, move, turn, raise and scale them, add new ones, and change their glass, metal, haze or lamp, next to [formulas and what the scene shows](docs/design.md#light-in-3d-ferron-photons).
@@ -157,8 +184,15 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * **Smoke, fire and warm air in 2D and 3D**: Smoke in the sun that you can stir and push a ball through, a campfire that lights up a clearing at night, rings that leap through each other, and warm air that turns over. Hot air takes up more room, none of the smoke gets lost, and swirls last [much longer](docs/benchmarks.md#smoke-and-fire) than with the usual method. A step with two million cells takes 7 ms on an RTX 4080.
 * **Liquids in 2D and 3D**: Dams, drops, waves, honey, oil on water, fountains and droplets that you can push, pull and pour into. Pressure, waves, drag and wobbling drops are checked [against formulas and an experiment](docs/design.md#fluids-ferron-fluids), with a list of what isn't right yet. A step with 95,000 particles takes 2 ms in 3D on an RTX 4080 ([benchmarks](docs/benchmarks.md#liquids)).
 * **Light, radio waves and sound as waves**: Lenses, slits, photonic crystals, antennas, radar, and rooms with echoes, in 2D and 3D. The numbers on screen stand next to [their formulas](docs/design.md#fields-ferron-fields), and a step for light with 17 million cells in 3D takes 2.4 ms on an RTX 4080 ([benchmarks](docs/benchmarks.md#fields)).
+* **Lasers, solitons and cloaks**: Atoms that make light stronger, red light that turns blue, a mirror and slits in time, a cloak, a flat lens, and a bead that a beam holds and you drag. What a laser needs to start, how fast colours change and how hard light pushes is checked [against theory](docs/design.md#strong-and-fast-light-ferron-fields).
+* **Fluids of light**: Beams that flow like a superfluid, without drag below a critical speed, with vortices that leapfrog and braid, and an edge that sound can't leave, as at a black hole.
 * **Things that push each other, in 2D and 3D**: A barge with a load, a buggy that drives over dunes, cards that flutter through the air and a flag in the wind, all of which you can pull at. However light a thing is for what is around it, both sides move together, and [no momentum gets lost](docs/design.md#coupling-ferron-coupling) between them.
+* **Places lit by photons**: A house by day, at sunset and at night, a street after the rain, and the church of an abbey, for programs that use `ferron-light`. All of it is [made in code](docs/design.md#places-made-in-code-ferron-light) from a seed, with nothing to download: wood, marble, cloth and glass that reflect as much light as real ones, lamps with real lumens, and doors, shutters and switches that move. On an RTX 4080 with DLSS, whole pictures of 1920x1080 take 11 to 17 ms, and in 115 of 124 views the light is within 5% [of the exact one](docs/benchmarks.md#places-made-in-code).
 * **Firelight**: A campfire whose flames are the only lamp. The light that they send is the heat that they lose.
+* **Fast particles and what sees them, in 2D and 3D**: Shoot muons and electrons into a tank of water or a cubic kilometre of ice with thousands of sensors, flash a crystal with gamma rays, watch a shower grow, and look into a reactor's pool. The numbers match [published tables and measurements](docs/design.md#radiation-ferron-radiation), and an RTX 4080 follows [about 500 million photons a second](docs/benchmarks.md#radiation) in the tank, one by one.
+* **X-rays and CT**: Take pictures of a hand or a shell, look into suitcases on a belt with colours by the kind of matter, and turn a scanner around things until the slices appear. All of it comes from the light of a tube and measured tables, with noise and scattered light.
+* **PET**: Watch a picture of a head appear from pairs of photons that a ring of 60,800 crystals sees, with a tracer that you choose and with or without their times. How many pairs it sees and how sharp it is come [close to a real scanner](docs/design.md#radiation-ferron-radiation).
+* **Neutrons**: Let go a burst in the middle of a tank, on a clock that goes from nanoseconds to milliseconds. They slow down, get as warm as the water and are caught, and boron stops them sooner.
 * **Heat and water**: Coolers for chips, floods, tsunamis that run up an island, rain on a pond, and the wake of a boat that you steer. You can make waves, warm things, build walls and dig while it runs.
 * **An optical table for single photons**: Place, turn and remove splitters, crystals and detectors, and count click by click. Ready tables show Bell's test, the quantum eraser, a bomb that is found without touching it, teleportation and more, and [their chances are exact](docs/design.md#single-photons-and-matter-waves-ferron-quantum).
 * **Waves of matter and light, piece by piece, in 2D and 3D**: Photons behind slits and lenses, electrons that tunnel or feel a magnet that they never touch, hydrogen, a corral of atoms, and the light of a single atom. Everything stands next to its formula, and a step with 17 million cells takes 3.2 ms on an RTX 4080 ([benchmarks](docs/benchmarks.md#single-photons-and-matter-waves)).
@@ -175,7 +209,7 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * Rust `1.100` or newer (edition 2024)
 * GNU Make
 * A C++ compiler, once: `make tools` installs [`cargo-gpu`](https://github.com/Rust-GPU/cargo-gpu) and the nightly Rust that it needs through `rustup`, and the first build compiles its shader compiler
-* A Vulkan 1.2+ driver (NVIDIA, AMD, Intel, or Mesa `lavapipe` for software headless verification; `make test` requires `lavapipe`)
+* A Vulkan 1.2+ driver (NVIDIA, AMD, Intel, or Mesa `lavapipe` for software headless verification; `make test` requires `lavapipe`). Mesa 25.2's `lavapipe` crashes in the live lighting; 26.2 and later work
 * Only for DLSS: an RTX card with NVIDIA's driver, a C++ compiler and `libclang`
 
 ### Build
@@ -205,7 +239,7 @@ make build
 
 ### Unified Interactive Studio
 
-Launch the unified studio — it opens in the **Space** tab on the exaggerated **Orrery** Solar System view, with a minimal top bar of tabs (**Space**, **Sandbox**, defaulting to **Prism**, **Particles**, **Bodies**, **Air**, **Liquids**, **Materials**, **Gravity**, **Fields**, **Coupling**, **Quantum** and **Plasma**) and presets inside each tab's controls panel:
+Launch the unified studio — it opens in the **Space** tab on the exaggerated **Orrery** Solar System view, with a minimal top bar of tabs (**Space**, **Sandbox**, defaulting to **Prism**, **Light 3D**, **Lighting**, **Particles**, **Bodies**, **Air**, **Liquids**, **Materials**, **Gravity**, **Fields**, **Coupling**, **Quantum**, **Radiation** and **Plasma**) and presets inside each tab's controls panel:
 
 ```sh
 ferron
@@ -215,6 +249,12 @@ ferron photons view --scene prism
 ferron view --spin 0.95 --radius 22 --inclination 82
 ferron light view
 ferron light view --scene pool
+ferron light view --scene bubble
+ferron lighting view
+ferron lighting view --hour 21 --view kitchen
+ferron lighting view --scene church --fog 60
+ferron lighting view --scene street
+ferron lighting view --file world.glb
 ferron space view --scene shadow
 ferron space view --scene totality --date 2026-08-12T18:28 --place 43.36 -8.41
 ferron blackhole view
@@ -248,6 +288,8 @@ ferron gravity view --scene cosmic-web
 ferron fields view
 ferron fields view --scene tsunami-3d --seed 4
 ferron fields view --scene lens-2d --cells 1280 --ahead 10
+ferron fields view --scene laser-2d
+ferron fields view --scene braid-3d
 ferron coupling view
 ferron coupling view --scene buggy-3d
 ferron coupling view --scene firelight --detail 160
@@ -255,6 +297,12 @@ ferron quantum view
 ferron quantum view --scene bell --seed 7
 ferron quantum view --scene photon-slits-3d --ahead 60
 ferron quantum view --scene hydrogen-3d
+
+ferron radiation view
+ferron radiation view --scene ice --particle electron --energy 1e8
+ferron radiation view --scene luggage
+ferron radiation view --scene pet --tracer gallium
+ferron radiation view --scene neutrons --boron 1000
 ferron plasma view
 ferron plasma view --scene ring-3d --spin 0.5
 ferron plasma view --scene gas-telescope-3d --ahead 700
@@ -263,16 +311,19 @@ ferron plasma view --scene gas-telescope-3d --ahead 700
 Tabs & built-in presets:
 
 * **Space**: `Solar System` (`Orrery` & `Real (1:1)`, `4`), `Black Hole 3D` (`0`), `Kerr Beam` (`9`), `Kerr Pulsar`, and in 3D `Planets 3D`, `Earthrise`, `Eclipse 1999`, `Eclipse 2026`, `Red Moon`, `Ring of Sunsets`, `Earthshine`, `Venus Transit`, `Jupiter and Io`, `Saturn's Rings`, and black holes in `Glowing Disk`, `Bent Stars`, `Falling In`, `M87*`, `Sgr A*`, `Flare`, `Jet`, `Merger`
-* **Sandbox**: `Prism` (`1`, default), `Cavity` (`2`), `Lens` (`3`), `Multi-Lab` (`5`), `Luneburg` (`6`), `Optical BH` (`7`), `Mirage` (`8`), and in 3D `Prism 3D`, `Glass Balls`, `Wine`, `Diamond`, `Rainbow`, `Pool`, `Disco Ball`, `Telescope`, `Einstein Ring`, `Room`, `Metals`
+* **Sandbox**: `Prism` (`1`, default), `Cavity` (`2`), `Lens` (`3`), `Multi-Lab` (`5`), `Luneburg` (`6`), `Optical BH` (`7`), `Mirage` (`8`)
+* **Light 3D**: `Prism 3D`, `Glass Balls`, `Wine`, `Diamond`, `Rainbow`, `Pool`, `Disco Ball`, `Telescope`, `Einstein Ring`, `Room`, `Metals`, `Bottle`, `Race`, `Polarisers`, `Pond`, `Soap Bubble`, `Oil`, `Newton's Rings`, `Beetle`, `Coated Lens`, `Stress`, `Ruler`, `Calcite`, `Crystal Rings`, `CD and DVD`, `Fog Bow`, `Corona`, `Ice Halos`, `Night Lamps`, `Laser Light`
+* **Lighting**: `House` (default), `Church`, `Street` and `Room`, or a file with `--file`
 * **Particles**: `Life 2D` (`L`, default), `Life 3D` (`K`), `Flock 2D` (`B`), `Flock 3D` (`F`), `Vicsek 2D` (`V`), `Vicsek 3D` (`X`), `Lenia 2D` (`U`), `Lenia 3D` (`I`), `Jelly 2D` (`J`), `Jelly 3D` (`G`), `Cloth 2D` (`T`), `Cloth 3D` (`Y`)
 * **Bodies**: `Pyramid 2D` (default), `Pile 2D`, `Bridge 2D`, `Soft 2D`, `Cradle`, `Pendulums`, `Pyramid 3D`, `Pile 3D`, `Bridge 3D`, `Soft 3D`, `Wrecking Ball`, `Ragdolls`, `Free Spin`
 * **Air**: `Wind Tunnel` (default), `Vortex Street`, `Wing`, `Cavity`, `Wind 3D`, `Wing Tips`, `Shear Waves`, `Convection`, `Smoke 2D`, `Fire 2D`, `Leaping Rings`, `Smoke 3D`, `Campfire`, `Convection 3D`
 * **Liquids**: `Dam Break 2D` (default), `Drop 2D`, `Tap`, `Honey 2D`, `Oil 2D`, `Waves 2D`, `Shake 2D`, `Wetting`, `Dam Break 3D`, `Drop 3D`, `Fountain`, `Honey 3D`, `Oil 3D`, `Waves 3D`, `Shake 3D`, `Drops`
 * **Materials**, each in 2D and 3D: `Column` (`Column 3D` is the default), `Hourglass`, `Snowball`, `Roller`, `Sandpit`, `Mud`, `Stretch`, `Bucket`
 * **Gravity**: `Three Bodies` (default), `Pythagorean`, `Relativity`, `Planets`, `Passing Star`, `Tilted Triple`, `Trojans`, `Galaxy`, `Collision`, `Cartwheel`, `Cosmic Web`, `Star Cluster`, `Flat Collapse`
-* **Fields**: `Slits` (default), `Lens`, `Metal Film`, `Crystal`, `Disc`, `Antenna Array`, `Radar`, `Antenna`, `Horn`, `Flat`, `Whispering`, `Room`, `Cooler`, `Cooler 3D`, `Flood`, `Beach`, `Wave Group`, `Tsunami`, `Pond`, `Boat`
+* **Fields**: `Slits` (default), `Lens`, `Metal Film`, `Crystal`, `Disc`, `Antenna Array`, `Radar`, `Antenna`, `Horn`, `Flat`, `Whispering`, `Room`, `Cooler`, `Cooler 3D`, `Flood`, `Beach`, `Wave Group`, `Tsunami`, `Pond`, `Boat`, `Laser`, `Pulses`, `Disc Laser`, `Powder`, `Gap Laser`, `Red to Blue`, `Mixing`, `Soliton`, `Mirror in Time`, `Slits in Time`, `Crystal in Time`, `Moving Waves`, `Superfluid`, `Leapfrog`, `Dark Lines`, `Horizon`, `Vortex Lines`, `Braid`, `Filament`, `Cloak`, `Negative Lens`, `Two Beams`, `Tweezers`
 * **Coupling**: `What Floats`, `Barge`, `Flag`, `Cards` and `Buggy`, each in 2D and 3D (`What Floats 2D` is the default), and `Firelight`
 * **Quantum**: `One photon` (default), `Delayed choice`, `Eraser`, `Two photons meet`, `Bell's test`, `Untouched bomb`, `Three photons`, `Teleportation`, `Boson sampler`, `Your own table`, `Slits`, `Slits 3D`, `Grating`, `Lens`, `Bright spot 3D`, `Tunnel`, `Quantum dot`, `Bowl 3D`, `Hydrogen`, `Electrons`, `Atoms in rows`, `Hidden magnet`, `Corral`, `Atom and light`, `Revival`, `Cat`, `Squeezed`, `One by one`, `Two atoms`
+* **Radiation**: `Tank` (default), `Ice`, `Crystal`, `Shower`, `Pool`, `X-Ray`, `Luggage`, `CT`, `PET`, `Neutrons`, `Bubbles`, `Flat Tank`, `Slice`, `Flat PET`, `Shield`
 * **Plasma**: `Vortices` (default), `Rotor`, `Blast`, `Blast 3D`, `Jet`, `Jet 3D`, `Islands`, `Arch 3D`, `Piece of a disk`, `Ring`, `Ring 3D`, `Spin`, `Jets`, `Held back 3D`, `Telescope`
 
 ### Headless Rendering, Benchmarks & Verification
@@ -347,14 +398,43 @@ ferron --software view --width 640 --height 400 --headless out/ --frames 4
 
 | Flag | Default | Description |
 | --- | --- | --- |
-| `--scene` | `prism` | `prism`, `balls`, `wine`, `diamond`, `rainbow`, `pool`, `disco`, `telescope`, `ring`, `room`, `metals`, `bottle` or `race`. The last two are in slow motion |
+| `--scene` | `prism` | `prism`, `balls`, `wine`, `diamond`, `rainbow`, `pool`, `disco`, `telescope`, `ring`, `room`, `metals`, in slow motion `bottle` and `race`, and where light is a wave `sheets`, `pond`, `bubble`, `oil`, `newton`, `beetle`, `lenses`, `stress`, `ruler`, `calcite`, `cross`, `discs`, `fog`, `corona`, `halo`, `night` or `laser` |
 | `--moment` | off | Stops in slow motion so many nanoseconds after the lamps flash, in any of the scenes. Light goes 30 cm in each |
 | `--seed` | `0` | Start of the random numbers |
 | `--plain` | off | Follows light from the eye only. This is slower, and what the other way is checked against |
 | `--raw` | off | Shows the film as it is, without ray reconstruction |
 | `--bounces` | per scene | Most straight pieces from a lamp to the eye |
 
-Drag things to move them, or the floor and the background to turn the camera. `Shift` + drag turns a thing, and `Shift` + scroll raises it. `Q` and `E` turn it, `[` and `]` change its size, and `Delete` takes it away. In slow motion, `Space` stops time or lets it go on, and `,` and `.` go back and on in small steps.
+Drag things to move them, or the floor and the background to turn the camera. `Shift` + drag turns a thing, and `Shift` + scroll raises it. `Q` and `E` turn it, `[` and `]` change its size, and `Delete` takes it away. In slow motion, `Space` stops time or lets it go on, and `,` and `.` go back and on in small steps. Dragging over the soap bubble stirs its film. The controls panel also has a polarising filter for the camera, its opening, and a laser as the light of a scene whose opening is on.
+
+### Configuration (Lighting)
+
+`ferron lighting view` also takes `--headless`, `--frames`, `--input` and `--times` from the first table.
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--scene` | `house` | `house`, `church`, `street`, `room` or `file` |
+| `--file` | | A glTF file (`.gltf` or `.glb`) to walk through |
+| `--view` | the first one | Where to stand at the start, such as `kitchen`. The panel lists the names |
+| `--hour` | `14.2` | Hour of the day, `0` to `24`. The church begins at `10.6` and the street at `21` |
+| `--clouds` | `0.15` | The part of the sky with clouds, `0` to `1` |
+| `--fog` | | Fills the air with fog in which one can see so many metres, `1` to `100000` |
+| `--raw` | off | Shows light as it comes, without ray reconstruction |
+| `--exact` | off | Follows every path from the eye, without cells. This is slower, and what the light of a game is checked against |
+| `--no-dlss` | off | Uses ferron's own network, even where DLSS is there |
+
+Click to walk around. Then these keys belong to the one who walks:
+
+| Key / Input | Action |
+| --- | --- |
+| Mouse | Look around |
+| `W` `A` `S` `D` or arrows | Walk. `Shift` runs, `C` crouches, `Space` jumps |
+| `E` or right click | Open, switch or take what is in front of you, or put it down |
+| Left click | Throw what you hold, or a ball |
+| `1`-`4` | Which ball: one that glows, glass, a mirror or rubber |
+| `F` | Torch |
+| Scroll wheel | Look closer |
+| `Esc` / `Tab` | Give the mouse back to the panel, which has the time, the weather, fog, dust and smoke, all lamps, shutters and doors, and how long each step of the light takes |
 
 ### Configuration (Space in 3D)
 
@@ -489,10 +569,10 @@ Scenes with many stars run on the GPU. The panel has their number, how exact the
 | Flag | Default | Description |
 | --- | --- | --- |
 | `--scene` | `slits-2d` | One of the scenes below |
-| `--cells` | see below | How many cells there are along the longest side. More are more exact and slower. Each scene has its own limits, and for deep water it is a power of two |
+| `--cells` | see below | How many cells there are along the longest side. More are more exact and slower. Each scene has its own limits, and for deep water and fluids of light it is a power of two |
 | `--speed` | `1` | How many times as fast as normal |
 | `--ahead` | `0` | Start as if it had already run for this many seconds, up to `3600` |
-| `--seed` | `1` | Chooses the land that the tsunami reaches, and where drops fall on the pond |
+| `--seed` | `1` | Chooses the land that the tsunami reaches, where drops fall on the pond, how atoms glow, and what is random in powder and beams |
 
 | Scene | What it shows | Cells |
 | --- | --- | --- |
@@ -515,6 +595,29 @@ Scenes with many stars run on the GPU. The panel has their number, how exact the
 | `tsunami-3d` | A tsunami that reaches an island and a coast | `512` |
 | `pond-3d` | Rain on a pond, or a finger that taps it | `512` |
 | `boat-3d` | A boat with its wake, which you can steer | `1024` |
+| `laser-2d` | Atoms between two mirrors, a pump that you turn up, and the first spikes | `800` |
+| `pulses-2d` | A laser with an absorber in its ring, which makes it tick | `640` |
+| `microdisc-2d` | Light that runs around in a glass disc and gets stronger | `720` |
+| `powder-2d` | A laser without mirrors, out of grains | `720` |
+| `gap-2d` | A laser in the gap of a crystal, with a path out | `800` |
+| `doubler-2d` | Red light that turns blue, in flipped layers or in one piece | `960` |
+| `mixing-2d` | Two colours that cross in glass and make two more | `960` |
+| `soliton-2d` | A pulse that keeps its shape, next to one that spreads | `1280` |
+| `timemirror-2d` | Matter that jumps, so that light turns around and draws a face again. You can draw too | `960` |
+| `timeslits-2d` | A mirror that is there for two moments, and the stripes in the colours | `960` |
+| `timecrystal-2d` | Matter that swings, in which light grows by itself | `720` |
+| `grating-2d` | Waves that run through glass and make light bluer or redder | `960` |
+| `stir-2d` | A thing that moves through a superfluid of light. You can lead it | `1024` |
+| `leapfrog-2d` | Two pairs of vortices that go through each other | `512` |
+| `snake-2d` | Dark lines that bend and break up into vortices | `1024` |
+| `horizon-2d` | Light that flows faster than its sound, so nothing gets back | `1024` |
+| `tank-3d` | Vortex lines behind a rod in a whole beam | `128` |
+| `braid-3d` | Vortices that wind around each other along a beam | `128` |
+| `filament-3d` | A beam in glass that is strong enough to hold itself together | `256` |
+| `cloak-2d` | Radar waves around a rod with a cloak, and without | `960` |
+| `backwards-2d` | A flat slab with an index of −1 that makes a picture | `960` |
+| `split-3d` | A crystal that splits a beam in two | `288` |
+| `tweezers-2d` | A bead that a beam holds, and that you drag along | `640` |
 
 ### Configuration (Air, smoke and fire)
 
@@ -657,6 +760,41 @@ Scenes with many stars run on the GPU. The panel has their number, how exact the
 | `squeezed` | Light that is quieter than a laser's | `128` |
 | `fluorescence-3d` | An atom in a laser whose photons never come in pairs | `128` |
 | `two-atoms` | Two atoms that meet and are entangled after that, as one wave in a plane. Look at one, and see where the other is | `512` |
+
+### Configuration (Radiation)
+
+`ferron radiation view` also takes `--headless`, `--frames`, `--input` and `--times` from the first table. The other flags are for the scene it opens with, and each scene has its own defaults. A line at the bottom says what is real, and what is only drawn for the eye.
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--scene` | `tank` | One of the names below |
+| `--seed` | `1` | Chooses all that is random |
+| `--particle` | see below | `gamma`, `electron`, `positron`, `muon`, `antimuon`, `pion`, `antipion` or `proton`, where that can be chosen |
+| `--energy` | see below | Energy of the particle in MeV, up to `10` for neutrons, or the voltage of the X-ray tube in kV |
+| `--speed` | see below | Nanoseconds that a scene shows in a second. For neutrons, how many times it grows tenfold |
+| `--turn` | `10` | Seconds that a scanner takes to go around |
+| `--cells` | `320`, `120` for `pet`, `212` for `pet-2d` | Cells of a scan from top to bottom, `32` to `640` |
+| `--tracer` | `fluorine` | What decays in a PET scanner: `fluorine`, `carbon`, `oxygen` or `gallium` |
+| `--quick` | `5` in 3D, `10` in 2D | How many seconds of a PET scan pass in one |
+| `--boron` | `0` | Boron in the water around neutrons, in millionths of its mass, up to `100000` |
+
+| Scene | What it shows | Particle | Energy | Speed |
+| --- | --- | --- | --- | --- |
+| `tank` | 32,000 tonnes of water with 11,129 sensors on the walls. Click to shoot | `muon` | `700` | `18` |
+| `ice` | A cubic kilometre of ice with 5,160 sensors | `muon` | `5e7` | `600` |
+| `crystal` | A crystal that flashes when a gamma ray hits it, and how much energy each one left | `gamma` | `0.66166` | `30` |
+| `shower` | One electron that becomes thousands in a block of crystals or metal | `electron` | `20000` | `0.25` |
+| `pool` | The blue glow of a reactor, steady or in a pulse | | | |
+| `x-ray` | A hand or a nautilus shell. Point at it to see what is in the way | | `55` | |
+| `luggage` | Suitcases on a belt, seen from below and from the side | | `160` | |
+| `scanner` | A CT scan in 3D that appears while the machine turns | | `100` | |
+| `pet` | A PET scan of a head, and the pairs of photons that make it | | | `1` |
+| `neutrons` | A burst of neutrons in a tank of water, from fission unless `--energy` is given | | | `0.3` |
+| `chamber-2d` | Tracks in a bubble chamber with a magnet. Drag to shoot | `pion` | `70` | `2` |
+| `tank-2d` | A flat tank whose photons you can follow | `muon` | `1000` | `14` |
+| `scanner-2d` | A slice from rows of shadows. Drag the discs | | `120` | |
+| `pet-2d` | A PET scan of rods in a single ring, to see which can be told apart | | | `1` |
+| `neutrons-2d` | The same burst next to a sheet of boron. Drag to shoot a beam at it | | | `0.3` |
 
 ### Configuration (Plasma)
 
@@ -901,6 +1039,59 @@ liquid.encode(&gpu, &mut encoder, 10);
 // Draw from `liquid.positions()`, and read `liquid.loads()` for the force on each solid.
 ```
 
+Lighting for a game takes a world, and gives back what comes into an eye. A lamp, a glass ball that rolls, and an evening sky:
+
+```rust
+use ferron_light::glam::{Affine3A, Vec3};
+use ferron_light::{Air, AirKind, Bands, Effort, Eye, Live, Look, Matter, Mesh, Moment, Sight, SightKind, Stage, Way, World};
+
+let mut world = World::new();
+let wood = Matter::glossy(Bands::of_srgb([150, 100, 62]), 0.35);
+world.add(Mesh::block(Vec3::new(6.0, 0.1, 6.0), 1.0), wood, Affine3A::from_translation(Vec3::new(0.0, -0.05, 0.0)))?;
+let bulb = Mesh::ball(0.05, 24);
+let warm = Matter::lamp(Bands::of_heat(2700.0), 800.0, bulb.area()); // 2,700 K and 800 lumens
+world.add(bulb, warm, Affine3A::from_translation(Vec3::new(0.6, 1.4, -0.4)))?;
+let ball = world.add(Mesh::ball(0.15, 64), Matter::glass(), Affine3A::IDENTITY)?;
+world.set_sky(Air::new(AirKind::default()).sky(&Moment::sun_at(0.25, 5.4), 0.0));
+
+let mut stage = Stage::new(&gpu, &mut world, Way::best(&gpu))?;
+let mut live = Live::new(&gpu, &stage, [960, 540], Effort::default())?;
+let mut sight = Sight::new(&gpu, SightKind::default(), format);
+
+// In each frame:
+world.move_thing(ball, Affine3A::from_translation(Vec3::new(x, 0.15, 0.0)));
+stage.update(&gpu, &mut encoder, &mut world)?;
+live.encode(&gpu, &mut encoder, &stage, eye, jitter, exposure)?;
+// `ferron-denoise` makes a clear picture of 1920x1080 from it, and then:
+let look = Look { light: denoiser.picture(), matte: Some(live.diffuse()), fov: eye.fov, dt };
+sight.encode(&gpu, &mut encoder, look, (&view, [1920, 1080]));
+```
+
+[`examples/first.rs`](crates/ferron-light/examples/first.rs) is all of it, and runs without a window. `World` also takes [glTF files](docs/design.md#worlds-from-files-ferron-light), and `world.set_haze(Some(Haze::fog(60.0)))` fills the air with fog. With `live.set_waits(false)`, a game never stands still while a driver translates shaders for something new.
+
+Particles need no GPU. With the feature `gpu`, the light that they make is followed until a sensor sees it. Lengths are in metres, energies in MeV and times in ns:
+
+```rust
+use ferron_radiation::{Cuts, Flight, Kind, Light, LightSettings, Matter, Particle, Sparks, Tank};
+
+let tank = Tank::large().detector(Matter::water(), false);
+let space = tank.space()?;
+let muon = Particle {
+    kind: Kind::Muon,
+    at: [0.0; 3],
+    along: [1.0, 0.0, 0.0],
+    energy: 1000.0,
+    time: 0.0,
+};
+let mut sparks = Sparks::new(&space, [300.0, 700.0], 1.0, 1);
+Flight::run(&space, Cuts::default(), &[muon], [1, 0], &mut sparks)?;
+
+let settings = LightSettings::default();
+let mut light = Light::new(&gpu, ferron_gpu::Way::best(&gpu), &tank.scenery, settings)?;
+let tally = light.follow(&gpu, &sparks.sources)?;
+println!("{} sensors saw light", tally.seen.iter().filter(|seen| **seen > 0).count());
+```
+
 Two simulations that affect each other are joined by `ferron-coupling`. A block that is half as dense as water, and floats:
 
 ```rust
@@ -1010,13 +1201,20 @@ make run
 make test       # includes the reference images
 make dlss-sdk   # once, NVIDIA's DLSS, see above
 make dlss-test  # DLSS itself, which needs an RTX card
+make card-test  # what only shows on a card with ray tracing hardware
 make lint
 make fmt
 make fmt-check
 make ci
 make build
-make bench      # every benchmark: blackhole-bench, photons-bench, grid-bench, surface-bench, particles-bench, bodies-bench, gravity-bench, fields-bench, air-bench, smoke-bench, liquids-bench, materials-bench, light-bench, denoise-bench, space-bench, coupling-bench, hole-bench, quantum-bench and plasma-bench
+make bench      # every benchmark: blackhole-bench, photons-bench, grid-bench, surface-bench, particles-bench, bodies-bench, gravity-bench, fields-bench, air-bench, smoke-bench, liquids-bench, materials-bench, light-bench, denoise-bench, space-bench, coupling-bench, hole-bench, quantum-bench, radiation-bench and plasma-bench
 make denoise-compare # how close clear pictures come to the right ones, which takes a quarter of an hour the first time, or only with DLSS with ARGS=--dlss
+make light-compare # the light for games against the exact tracer, with pictures in target/light
+make light-haze   # the same in fog and smoke
+make light-crowd # how long a world with up to 100,000 things takes
+make light-assets # worlds and models to try the lighting with, 240 MB, to ~/.local/share/ferron/worlds
+make light-look # pictures of a place outdoors from noon to full moon, in target/look
+make light-sky-report # everything that the docs say about the sky
 make plasma-accretion # follow gas that falls into a hole for as long as other programs did, which takes half an hour on an RTX 4080
 make render
 make golden     # rewrite the reference images and studio states after an intended change, or some with ONLY=gravity
@@ -1030,6 +1228,7 @@ To add a simulation to the studio, write a module that implements the `Simulatio
 * **Sun, Mercury, Venus, Earth (+ Clouds), Moon, Mars, Jupiter, Saturn (+ Rings), Uranus, Neptune**: [Solar System Scope Textures](https://www.solarsystemscope.com/textures/) (NASA elevation and spacecraft imagery, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
 * **Io & Europa**: NASA / JPL / USGS Galileo and Voyager global mosaics (Public Domain / CC0 via Wikimedia Commons). See [crates/ferron-space/assets/planets/CREDITS.md](crates/ferron-space/assets/planets/CREDITS.md).
 * **Data for the solar system in 3D**: places from [JPL Horizons](https://ssd.jpl.nasa.gov/horizons/), the stars of the [Bright Star Catalogue](https://heasarc.gsfc.nasa.gov/w3browse/star-catalog/bsc5p.html), and Saturn's rings as Cassini's ultraviolet spectrograph measured them (Colwell et al. 2010, [NASA PDS Ring-Moon Systems Node](https://pds-rings.seti.org/)). The tests compare with eclipse predictions by Fred Espenak, NASA's Goddard Space Flight Center.
+* **Data for radiation**: what photons do at each element from [XrayDB](https://github.com/xraypy/XrayDB) (CC0), which has copies of EPDL97 and of the tables of Elam, Ravel and Sieber, and the light of electrons (EEDL) and what neutrons do from [ENDF/B-VIII.0](https://www.nndc.bnl.gov/endf-b8.0/). The design has [all sources](docs/design.md#sources).
 
 The network in `ferron-denoise` is that of [Intel Open Image Denoise 3](https://github.com/RenderKit/oidn), under the Apache License 2.0. See [crates/ferron-denoise/assets/CREDITS.md](crates/ferron-denoise/assets/CREDITS.md).
 

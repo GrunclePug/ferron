@@ -82,6 +82,9 @@ fn fresnel_metal(cosine: f32, n: Light, k: Light) -> Light {
 
 // Reflection of a smooth thing.
 fn shine(thing: u32, cosine: f32) -> Light {
+    if OPTICS && optic_of(thing) != 0u {
+        return optic_shine(thing, cosine);
+    }
     if scene.things[thing].matter == METAL {
         return fresnel_metal(cosine, scene.things[thing].colour, scene.things[thing].other);
     }
@@ -235,6 +238,12 @@ fn lean_of(v: Vertex, direction: vec3<f32>) -> f32 {
 }
 
 const DROPS_LEAN: f32 = 2.0;
+// From here on, clouds of small drops. Each kind has a number and a table.
+const CLOUDS_LEAN: f32 = 3.0;
+// From here on down, ice in the air, in the same way.
+const ICE_LEAN: f32 = -2.0;
+// Mean cosine of the angle that ice turns light by, for light that isn't from the Sun.
+const ICE_AHEAD: f32 = 0.42;
 const DROP_ROWS: u32 = 720u;
 const ROUGH_ROWS: u32 = 32u;
 
@@ -312,6 +321,9 @@ fn masked(cosine: f32, alpha: f32) -> f32 {
 // 2007), with the masking of Smith. Light that bounces between facets more than once is put back
 // evenly, as Kulla and Conty (2017) do, so that a surface that absorbs nothing loses nothing.
 fn rough_lobe(v: Vertex, out: vec3<f32>) -> Lobe {
+    if OPTICS {
+        place_optic(v.place);
+    }
     let c_in = dot(v.normal, v.back);
     let c_out = dot(v.normal, out);
     if c_in <= 0.0 || c_out <= 0.0 {
@@ -348,6 +360,12 @@ fn rough_lobe(v: Vertex, out: vec3<f32>) -> Lobe {
 
 fn lobe(v: Vertex, out: vec3<f32>) -> Lobe {
     if v.thing == NOTHING {
+        if CLOUDS && v.lean >= CLOUDS_LEAN {
+            return cloud_lobe(v.lean, -v.back, out);
+        }
+        if ICE && v.lean <= ICE_LEAN {
+            return ice_lobe(v.lean, -v.back, out);
+        }
         return phase(-dot(v.back, out), v.lean);
     }
     if scene.things[v.thing].matter != MATTE {
@@ -365,7 +383,14 @@ fn lobe(v: Vertex, out: vec3<f32>) -> Lobe {
 fn choose(v: Vertex) -> vec3<f32> {
     let chance = random();
     if v.thing == NOTHING {
-        let cosine = turn_in_fog(v.lean, chance);
+        if CLOUDS && v.lean >= CLOUDS_LEAN {
+            return cloud_choose(v.lean, -v.back, chance);
+        }
+        var lean = v.lean;
+        if ICE && lean <= ICE_LEAN {
+            lean = ICE_AHEAD;
+        }
+        let cosine = turn_in_fog(lean, chance);
         let turn = 2.0 * PI * random().x;
         let across = sqrt(max(1.0 - cosine * cosine, 0.0));
         return frame(-v.back) * vec3(across * cos(turn), across * sin(turn), cosine);
@@ -534,6 +559,9 @@ fn split_for(pixel: vec2<u32>) -> f32 {
 // Reflect at a mirror or go through the surface of glass. Returns false if the path ends.
 // `eye` says that the path comes from the eye.
 fn cross_smooth(walk: ptr<function, Walk>, hit: Hit, eye: bool) -> bool {
+    if OPTICS {
+        return cross_optic(walk, hit, eye);
+    }
     let along = (*walk).along;
     let glass = scene.things[hit.thing].matter == GLASS;
     var after = (*walk).solids;
@@ -616,8 +644,12 @@ fn go_on(walk: ptr<function, Walk>, v: Vertex, sum: Sum) -> bool {
     if v.thing != NOTHING {
         part *= lean;
     }
-    // Paths that carry little end by chance, and the others carry more instead.
-    if (*walk).bounces > 2u {
+    if OPTICS {
+        part *= polar_turn(v, out, turn.light);
+    }
+    // Paths that carry little end by chance, and the others carry more instead. Not in clouds of drops: what
+    // goes towards the Sun there carries little because the next drop makes up for it.
+    if (*walk).bounces > 2u && !(CLOUDS && v.thing == NOTHING && v.lean >= CLOUDS_LEAN) {
         let stay = min(largest(part * (*walk).light) / largest((*walk).light), 1.0);
         if random().x >= stay {
             return false;

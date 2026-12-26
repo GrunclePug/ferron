@@ -6,7 +6,9 @@
 
 use glam::DVec3;
 
-use super::scene::{Mass, Matter, Scene};
+use super::optics::crystal::{Wave, enter, leave};
+use super::optics::{Base, Block, Optic};
+use super::scene::{Mass, Matter, Scene, Thing};
 
 /// Steps past surfaces, so that the next one is found.
 const NUDGE: f64 = 1e-6;
@@ -27,6 +29,18 @@ pub struct Ray {
 /// Follow a ray of one wavelength in nanometres until something that isn't smooth stops it, for
 /// at most `most` turns. `along` is a unit vector.
 pub fn follow(scene: &Scene, from: DVec3, along: DVec3, nanometres: f64, most: usize) -> Ray {
+    follow_as(scene, from, along, nanometres, most, Wave::Ordinary)
+}
+
+/// The same for one of the two rays into which crystals split light.
+pub fn follow_as(
+    scene: &Scene,
+    from: DVec3,
+    along: DVec3,
+    nanometres: f64,
+    most: usize,
+    wave: Wave,
+) -> Ray {
     let mut ray = Ray {
         points: vec![from],
         along,
@@ -43,6 +57,7 @@ pub fn follow(scene: &Scene, from: DVec3, along: DVec3, nanometres: f64, most: u
         };
         let hit = place + ray.along * at;
         ray.points.push(hit);
+        let outward = normal;
         // Against the ray.
         let normal = if normal.dot(ray.along) > 0.0 {
             -normal
@@ -56,7 +71,24 @@ pub fn follow(scene: &Scene, from: DVec3, along: DVec3, nanometres: f64, most: u
             {
                 ray.along = mirrored;
             }
-            Matter::Glass { .. } | Matter::Stained { .. } => {
+            Matter::Optic(Optic::Polariser(_) | Optic::Plate(_) | Optic::Skin(_)) => {}
+            Matter::Optic(Optic::Grating(_)) => ray.along = mirrored,
+            Matter::Optic(Optic::Coated(Base::Metal { roughness: 0.0, .. }, _)) => {
+                ray.along = mirrored;
+            }
+            Matter::Optic(Optic::Crystal(block)) => {
+                ray.along = bent(
+                    &scene.things[thing],
+                    &block,
+                    wave,
+                    nanometres,
+                    outward,
+                    ray.along,
+                );
+            }
+            Matter::Glass { .. }
+            | Matter::Stained { .. }
+            | Matter::Optic(Optic::Stressed(_) | Optic::Coated(Base::Glass(_), _)) => {
                 let front = index_at(scene, hit - NUDGE * ray.along, nanometres);
                 let behind = index_at(scene, hit + NUDGE * ray.along, nanometres);
                 let ratio = front / behind;
@@ -76,6 +108,29 @@ pub fn follow(scene: &Scene, from: DVec3, along: DVec3, nanometres: f64, most: u
         place = hit + NUDGE * ray.along;
     }
     ray
+}
+
+/// Into a crystal in air or out of it, as one of its two rays. `outward` is the normal of its face.
+fn bent(
+    thing: &Thing,
+    block: &Block,
+    wave: Wave,
+    nanometres: f64,
+    outward: DVec3,
+    along: DVec3,
+) -> DVec3 {
+    let index = block.crystal.index(nanometres);
+    let axis = (thing.turn.as_dquat() * block.axis.as_dvec3()).normalize();
+    let which = usize::from(wave == Wave::Other);
+    if outward.dot(along) < 0.0 {
+        return enter(1.0, index, axis, outward, along).ways[which];
+    }
+    let left = leave(1.0, index, axis, outward, wave, along);
+    if left.way == DVec3::ZERO {
+        left.ways[which]
+    } else {
+        left.way
+    }
 }
 
 /// The next surface that a straight ray crosses. Clouds and gas have none.
@@ -105,6 +160,9 @@ fn index_at(scene: &Scene, place: DVec3, nanometres: f64) -> f64 {
                 if thing.contains(place) =>
             {
                 Some(glass.index(nanometres))
+            }
+            Matter::Optic(optic) if thing.contains(place) => {
+                optic.glass().map(|glass| glass.index(nanometres))
             }
             _ => None,
         })
@@ -225,6 +283,28 @@ mod tests {
                 f64::from(meet).to_degrees(),
             );
             assert!((least - f64::from(turn)).abs() < 2e-5);
+        }
+    }
+
+    #[test]
+    fn a_crystal_shows_everything_twice() {
+        let scene = PresetId::Calcite.build().scene;
+        // Straight down through the block onto the paper.
+        let from = DVec3::new(0.0005, 0.1, 0.004);
+        let [first, second] = [Wave::Ordinary, Wave::Other]
+            .map(|wave| follow_as(&scene, from, DVec3::NEG_Y, 589.3, 8, wave));
+        let apart = first.points[3].distance(second.points[3]);
+        // The block is 22 mm high, and one ray leans by 6.2 degrees.
+        let right = 0.022 * libm::tan(6.24_f64.to_radians());
+        println!(
+            "pictures {:.4} mm apart, should be {:.4}",
+            1e3 * apart,
+            1e3 * right
+        );
+        assert!((apart / right - 1.0).abs() < 2e-3);
+        for ray in [first, second] {
+            assert!((ray.along - DVec3::NEG_Y).length() < 1e-6);
+            assert!(ray.stopped.is_some());
         }
     }
 

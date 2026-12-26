@@ -31,10 +31,10 @@ use ferron_view::image::write_rgba8_png;
 
 use crate::studio::{
     AirSetup, BlackHoleView, BodySetup, CouplingSetup, FEWEST_PARTICLES, FieldSetup, GRAINS,
-    GravitySetup, HOLE_SPEED, HOLES_APART, HoleSetup, LightSetup, LiquidSetup, MAX_PARTICLES,
-    MAX_STARS, MOST_PARTICLES, MaterialSetup, PARTICLE_RADIUS, ParticleSetup, PlasmaSetup,
-    QuantumSetup, Setup, SkySetup, StarSetup, StudioConfig, build_elements, is_many, most_things,
-    run_studio, run_studio_headless,
+    GravitySetup, HOLE_SPEED, HOLES_APART, HoleSetup, LightSetup, LightingSetup, LiquidSetup,
+    MAX_PARTICLES, MAX_STARS, MOST_PARTICLES, MaterialSetup, PARTICLE_RADIUS, ParticleSetup,
+    PlasmaSetup, QuantumSetup, RadiationSetup, Setup, SkySetup, StarSetup, StudioConfig,
+    build_elements, is_many, most_things, run_studio, run_studio_headless,
 };
 
 #[derive(Debug, Parser)]
@@ -864,6 +864,152 @@ enum QuantumCommand {
     },
 }
 
+/// What fast particles do.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum RadiationScene {
+    Tank,
+    Ice,
+    Crystal,
+    Shower,
+    Pool,
+    #[value(name = "x-ray")]
+    Xray,
+    Luggage,
+    Scanner,
+    Pet,
+    Neutrons,
+    #[value(name = "chamber-2d")]
+    Chamber2d,
+    #[value(name = "tank-2d")]
+    Tank2d,
+    #[value(name = "scanner-2d")]
+    Scanner2d,
+    #[value(name = "pet-2d")]
+    Pet2d,
+    #[value(name = "neutrons-2d")]
+    Neutrons2d,
+}
+
+impl RadiationScene {
+    fn slug(self) -> &'static str {
+        match self {
+            Self::Tank => "tank",
+            Self::Ice => "ice",
+            Self::Crystal => "crystal",
+            Self::Shower => "shower",
+            Self::Pool => "pool",
+            Self::Xray => "x-ray",
+            Self::Luggage => "luggage",
+            Self::Scanner => "scanner",
+            Self::Pet => "pet",
+            Self::Neutrons => "neutrons",
+            Self::Chamber2d => "chamber-2d",
+            Self::Tank2d => "tank-2d",
+            Self::Scanner2d => "scanner-2d",
+            Self::Pet2d => "pet-2d",
+            Self::Neutrons2d => "neutrons-2d",
+        }
+    }
+}
+
+/// What decays in a PET scanner.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum PetTracer {
+    /// F-18
+    Fluorine,
+    /// C-11
+    Carbon,
+    /// O-15
+    Oxygen,
+    /// Ga-68
+    Gallium,
+}
+
+impl From<PetTracer> for ferron_radiation::Tracer {
+    fn from(tracer: PetTracer) -> Self {
+        match tracer {
+            PetTracer::Fluorine => Self::FLUORINE,
+            PetTracer::Carbon => Self::CARBON,
+            PetTracer::Oxygen => Self::OXYGEN,
+            PetTracer::Gallium => Self::GALLIUM,
+        }
+    }
+}
+
+/// What flies.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum FastParticle {
+    Gamma,
+    Electron,
+    Positron,
+    Muon,
+    Antimuon,
+    Pion,
+    Antipion,
+    Proton,
+}
+
+impl From<FastParticle> for ferron_radiation::Kind {
+    fn from(particle: FastParticle) -> Self {
+        match particle {
+            FastParticle::Gamma => Self::Photon,
+            FastParticle::Electron => Self::Electron,
+            FastParticle::Positron => Self::Positron,
+            FastParticle::Muon => Self::Muon,
+            FastParticle::Antimuon => Self::AntiMuon,
+            FastParticle::Pion => Self::Pion,
+            FastParticle::Antipion => Self::AntiPion,
+            FastParticle::Proton => Self::Proton,
+        }
+    }
+}
+
+#[derive(Debug, Subcommand)]
+enum RadiationCommand {
+    /// Open the studio on one of the scenes with fast particles, X-rays and their detectors. Each has
+    /// its own defaults.
+    View {
+        #[arg(long, value_enum, default_value = "tank")]
+        scene: RadiationScene,
+        /// Chooses all that is random.
+        #[arg(long)]
+        seed: Option<u32>,
+        /// What flies, where that can be chosen.
+        #[arg(long, value_enum)]
+        particle: Option<FastParticle>,
+        /// Energy of its motion in MeV, up to 10 for neutrons, or the voltage of an X-ray tube in kV.
+        #[arg(long)]
+        energy: Option<f64>,
+        /// Time that a scene shows in a second, in nanoseconds. For neutrons, how many times it grows
+        /// tenfold.
+        #[arg(long)]
+        speed: Option<f64>,
+        /// How long a CT scanner takes to go around, in seconds.
+        #[arg(long)]
+        turn: Option<f64>,
+        /// How many cells a scan has from top to bottom.
+        #[arg(long, value_parser = clap::value_parser!(u32).range(32..=640))]
+        cells: Option<u32>,
+        /// What decays in a PET scanner.
+        #[arg(long, value_enum)]
+        tracer: Option<PetTracer>,
+        /// How many seconds of a PET scan pass in one.
+        #[arg(long)]
+        quick: Option<f64>,
+        /// Boron in the water around neutrons, in millionths of its mass.
+        #[arg(long)]
+        boron: Option<f64>,
+        /// Initial window width in pixels.
+        #[arg(long, default_value_t = 1280)]
+        width: u32,
+        /// Initial window height in pixels.
+        #[arg(long, default_value_t = 720)]
+        height: u32,
+        #[command(flatten)]
+        headless: HeadlessArgs,
+    },
+}
+
 /// What magnetised gas does.
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum PlasmaScene {
@@ -1001,6 +1147,52 @@ enum FieldScene {
     Pond3d,
     #[value(name = "boat-3d")]
     Boat3d,
+    #[value(name = "doubler-2d")]
+    Doubler2d,
+    #[value(name = "mixing-2d")]
+    Mixing2d,
+    #[value(name = "soliton-2d")]
+    Soliton2d,
+    #[value(name = "laser-2d")]
+    Laser2d,
+    #[value(name = "microdisc-2d")]
+    Microdisc2d,
+    #[value(name = "powder-2d")]
+    Powder2d,
+    #[value(name = "gap-2d")]
+    Gap2d,
+    #[value(name = "pulses-2d")]
+    Pulses2d,
+    #[value(name = "timemirror-2d")]
+    Timemirror2d,
+    #[value(name = "timeslits-2d")]
+    Timeslits2d,
+    #[value(name = "timecrystal-2d")]
+    Timecrystal2d,
+    #[value(name = "grating-2d")]
+    Grating2d,
+    #[value(name = "stir-2d")]
+    Stir2d,
+    #[value(name = "leapfrog-2d")]
+    Leapfrog2d,
+    #[value(name = "snake-2d")]
+    Snake2d,
+    #[value(name = "horizon-2d")]
+    Horizon2d,
+    #[value(name = "tank-3d")]
+    Tank3d,
+    #[value(name = "filament-3d")]
+    Filament3d,
+    #[value(name = "braid-3d")]
+    Braid3d,
+    #[value(name = "cloak-2d")]
+    Cloak2d,
+    #[value(name = "backwards-2d")]
+    Backwards2d,
+    #[value(name = "split-3d")]
+    Split3d,
+    #[value(name = "tweezers-2d")]
+    Tweezers2d,
 }
 
 impl FieldScene {
@@ -1026,6 +1218,29 @@ impl FieldScene {
             Self::Tsunami3d => "tsunami-3d",
             Self::Pond3d => "pond-3d",
             Self::Boat3d => "boat-3d",
+            Self::Doubler2d => "doubler-2d",
+            Self::Mixing2d => "mixing-2d",
+            Self::Soliton2d => "soliton-2d",
+            Self::Laser2d => "laser-2d",
+            Self::Microdisc2d => "microdisc-2d",
+            Self::Powder2d => "powder-2d",
+            Self::Gap2d => "gap-2d",
+            Self::Pulses2d => "pulses-2d",
+            Self::Timemirror2d => "timemirror-2d",
+            Self::Timeslits2d => "timeslits-2d",
+            Self::Timecrystal2d => "timecrystal-2d",
+            Self::Grating2d => "grating-2d",
+            Self::Stir2d => "stir-2d",
+            Self::Leapfrog2d => "leapfrog-2d",
+            Self::Snake2d => "snake-2d",
+            Self::Horizon2d => "horizon-2d",
+            Self::Tank3d => "tank-3d",
+            Self::Filament3d => "filament-3d",
+            Self::Braid3d => "braid-3d",
+            Self::Cloak2d => "cloak-2d",
+            Self::Backwards2d => "backwards-2d",
+            Self::Split3d => "split-3d",
+            Self::Tweezers2d => "tweezers-2d",
         }
     }
 }
@@ -1413,6 +1628,23 @@ enum LightScene {
     Metals,
     Bottle,
     Race,
+    Sheets,
+    Pond,
+    Bubble,
+    Oil,
+    Newton,
+    Beetle,
+    Lenses,
+    Stress,
+    Ruler,
+    Calcite,
+    Cross,
+    Discs,
+    Fog,
+    Corona,
+    Halo,
+    Night,
+    Laser,
 }
 
 impl LightScene {
@@ -1431,6 +1663,23 @@ impl LightScene {
             Self::Metals => "light-metals",
             Self::Bottle => "light-bottle",
             Self::Race => "light-race",
+            Self::Sheets => "light-sheets",
+            Self::Pond => "light-pond",
+            Self::Bubble => "light-bubble",
+            Self::Oil => "light-oil",
+            Self::Newton => "light-newton",
+            Self::Beetle => "light-beetle",
+            Self::Lenses => "light-lenses",
+            Self::Stress => "light-stress",
+            Self::Ruler => "light-ruler",
+            Self::Calcite => "light-calcite",
+            Self::Cross => "light-cross",
+            Self::Discs => "light-discs",
+            Self::Fog => "light-fog",
+            Self::Corona => "light-corona",
+            Self::Halo => "light-halo",
+            Self::Night => "light-night",
+            Self::Laser => "light-laser",
         }
     }
 }
@@ -1464,6 +1713,68 @@ enum LightCommand {
         #[arg(long, default_value_t = 720)]
         height: u32,
         /// Without a window, each frame follows light for one more pass.
+        #[command(flatten)]
+        headless: HeadlessArgs,
+    },
+}
+
+/// Places lit by photons, to walk through.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum LightingScene {
+    House,
+    Church,
+    Street,
+    Room,
+    File,
+}
+
+impl LightingScene {
+    fn slug(self) -> &'static str {
+        match self {
+            Self::House => "lighting-house",
+            Self::Church => "lighting-church",
+            Self::Street => "lighting-street",
+            Self::Room => "lighting-room",
+            Self::File => "lighting-file",
+        }
+    }
+}
+
+#[derive(Debug, Subcommand)]
+enum LightingCommand {
+    /// Open the studio in one of the places.
+    View {
+        /// With a file, the place in it.
+        #[arg(long, value_enum)]
+        scene: Option<LightingScene>,
+        /// A glTF file (.gltf or .glb) to walk through.
+        #[arg(long)]
+        file: Option<PathBuf>,
+        /// Hour of the day, from 0 to 24.
+        #[arg(long)]
+        hour: Option<f32>,
+        /// The part of the sky with clouds, from 0 to 1.
+        #[arg(long)]
+        clouds: Option<f32>,
+        /// Fill the air with fog in which one can see so many metres.
+        #[arg(long, value_name = "METRES")]
+        fog: Option<f32>,
+        /// Where to stand at the start, such as "kitchen". The panel lists the names.
+        #[arg(long)]
+        view: Option<String>,
+        /// Show light as it comes, without ray reconstruction.
+        #[arg(long)]
+        raw: bool,
+        /// Follow every photon from the eye, without cells. This is slower, and what the light
+        /// of a game is checked against.
+        #[arg(long)]
+        exact: bool,
+        /// Initial window width in pixels.
+        #[arg(long, default_value_t = 1280)]
+        width: u32,
+        /// Initial window height in pixels.
+        #[arg(long, default_value_t = 720)]
+        height: u32,
         #[command(flatten)]
         headless: HeadlessArgs,
     },
@@ -1616,6 +1927,11 @@ enum Command {
         #[command(subcommand)]
         command: GravityCommand,
     },
+    /// Fast particles and the light they make, X-rays, and what detects them.
+    Radiation {
+        #[command(subcommand)]
+        command: RadiationCommand,
+    },
     /// Fields on grids: light, sound, heat and water waves.
     Fields {
         #[command(subcommand)]
@@ -1640,6 +1956,11 @@ enum Command {
     Light {
         #[command(subcommand)]
         command: LightCommand,
+    },
+    /// Places to walk through, lit by photons while everything moves.
+    Lighting {
+        #[command(subcommand)]
+        command: LightingCommand,
     },
     /// The solar system in 3D at its true scale, on any date from 1900 to 2099.
     Space {
@@ -2262,6 +2583,65 @@ fn main() -> Result<()> {
                 &headless,
             )
         }
+        Command::Radiation { command } => {
+            let RadiationCommand::View {
+                scene,
+                seed,
+                particle,
+                energy,
+                speed,
+                cells,
+                turn,
+                tracer,
+                quick,
+                boron,
+                width,
+                height,
+                headless,
+            } = command;
+            anyhow::ensure!(
+                [energy, speed, turn, quick]
+                    .iter()
+                    .flatten()
+                    .all(|v| v.is_finite() && *v > 0.0),
+                "--energy, --speed, --turn and --quick have to be above 0"
+            );
+            let other = !matches!(scene, RadiationScene::Neutrons | RadiationScene::Neutrons2d);
+            anyhow::ensure!(
+                other || energy.is_none_or(|energy| energy <= 10.0),
+                "neutrons have up to 10 MeV"
+            );
+            anyhow::ensure!(
+                boron.is_none_or(|boron| (0.0..=100_000.0).contains(&boron)),
+                "--boron has to be from 0 to 100000"
+            );
+            let scene = Some(scene.slug());
+            launch_studio(
+                StudioConfig {
+                    scene,
+                    setup: Setup {
+                        radiation: RadiationSetup {
+                            scene,
+                            seed,
+                            particle: particle.map(Into::into),
+                            energy,
+                            speed,
+                            cells,
+                            turn,
+                            tracer: tracer.map(Into::into),
+                            quick,
+                            boron,
+                        },
+                        ..Setup::default()
+                    },
+                    width,
+                    height,
+                    force_fallback: cli.software,
+                    dlss: !cli.no_dlss,
+                },
+                &headless,
+            )
+        }
         Command::Fields { command } => {
             let FieldCommand::View {
                 scene,
@@ -2534,6 +2914,65 @@ fn main() -> Result<()> {
                             raw,
                             bounces,
                             moment: moment.map(|time| time * 1e-9),
+                        },
+                        ..Setup::default()
+                    },
+                    width,
+                    height,
+                    force_fallback: cli.software,
+                    dlss: !cli.no_dlss,
+                },
+                &headless,
+            )
+        }
+        Command::Lighting { command } => {
+            let LightingCommand::View {
+                scene,
+                file,
+                hour,
+                clouds,
+                fog,
+                view,
+                raw,
+                exact,
+                width,
+                height,
+                headless,
+            } = command;
+            ensure!(
+                hour.is_none_or(|hour| (0.0..=24.0).contains(&hour)),
+                "--hour needs a number from 0 to 24"
+            );
+            ensure!(
+                clouds.is_none_or(|part| (0.0..=1.0).contains(&part)),
+                "--clouds needs a number from 0 to 1"
+            );
+            ensure!(
+                fog.is_none_or(|sight| (1.0..=1e5).contains(&sight)),
+                "--fog needs a number of metres from 1 to 100000"
+            );
+            let scene = scene.unwrap_or(match file {
+                Some(_) => LightingScene::File,
+                None => LightingScene::House,
+            });
+            ensure!(
+                file.is_some() == matches!(scene, LightingScene::File),
+                "--file and the scene \"file\" go together"
+            );
+            let scene = Some(scene.slug());
+            launch_studio(
+                StudioConfig {
+                    scene,
+                    setup: Setup {
+                        lighting: LightingSetup {
+                            scene,
+                            file,
+                            hour,
+                            cover: clouds,
+                            fog,
+                            view,
+                            raw,
+                            exact,
                         },
                         ..Setup::default()
                     },

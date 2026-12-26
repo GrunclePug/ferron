@@ -24,6 +24,6 @@ fn live(@builtin(global_invocation_id) id: vec3<u32>) {
     let pixel = id.y * settings.width + id.x;
     let found = film[pixel];
     let xyz = found.xyz + vec3(splat(6 * pixel), splat(6 * pixel + 2), splat(6 * pixel + 4));
-    // The largest that the texture holds.
-    textureStore(light, id.xy, vec4(min(xyz * settings.scale, vec3(65504.0)), found.w));
+    // The largest that the texture holds. An opening can take a little too much from a bright pixel.
+    textureStore(light, id.xy, vec4(clamp(xyz * settings.scale, vec3(0.0), vec3(65504.0)), found.w));
 }

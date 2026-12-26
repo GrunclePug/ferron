@@ -1,0 +1,437 @@
+// Light in haze while a game runs. Photons on their way through it bring light to cells in the air, which
+// have a volume instead of an area: lumens times the metres that they went in it. The straight light of the
+// lamps and the Sun is not in there, because a ray finds that with sharp shadows.
+
+// Where haze turns light towards the eye, for one pixel.
+struct Veil {
+    start: vec3<f32>,
+    far: f32,               // how far the ray goes through haze there, or 0
+    along: vec3<f32>,
+    cell: u32,
+    left: vec4<f32>,        // of the light from there on its way to the eye
+    fine: u32,              // for light that glass and mirrors bring together
+    wide: u32,
+    pad_a: u32,
+    pad_b: u32,
+    known: vec4<f32>,       // light of the pixel that doesn't come from its surface
+    // Light that large drops turn by a degree or two on its way to the eye, over what comes straight.
+    ahead: vec4<f32>,
+    turned: vec4<f32>,      // the same for the light of the surface
+}
+
+// How far a ray goes until it leaves the ball around everything. Out there, haze is the same in each direction,
+// and `Mist` knows its light.
+fn way_out(start: vec3<f32>, along: vec3<f32>) -> f32 {
+    let to = start - live.middle;
+    let b = dot(to, along);
+    // The place on the ray that is closest to the middle.
+    let beside = to - b * along;
+    let d = live.radius * live.radius - dot(beside, beside);
+    return select(0.0, max(sqrt(max(d, 0.0)) - b, 0.0), d > 0.0);
+}
+
+// Whether so much haze is between a place and the eye that `Mist` is good enough there, also if there are walls.
+fn is_far(at: vec3<f32>) -> bool {
+    let way = at - live.eye;
+    let far = length(way);
+    let thin = min(min(world.haze_soft.x, world.haze_soft.y), min(world.haze_soft.z, world.haze_soft.w));
+    return far > 1e-3 && haze_depth(live.eye, way / far, far) * thin > 6.0;
+}
+
+// What haze far away sends along a ray that comes from its middle: see `mist.rs`.
+fn mist_light(at: vec3<f32>, along: vec3<f32>) -> Light {
+    const TALL = 12u;
+    const UPS = 32u;
+    const AROUNDS = 32u;
+    let v = sign(along.y) * sqrt(abs(along.y));
+    let tall = clamp((at.y - heavens.mist_low) / heavens.mist_step, 0.0, f32(TALL) - 1.001);
+    let up = clamp((v * 0.5 + 0.5) * f32(UPS) - 0.5, 0.0, f32(UPS) - 1.001);
+    let around = fract(atan2(along.z, along.x) / (2.0 * PI)) * f32(AROUNDS) + f32(AROUNDS) - 0.5;
+    var light = Light(0.0);
+    for (var i = 0u; i < 8u; i++) {
+        let next = vec3(i & 1u, i >> 1u & 1u, i >> 2u);
+        let share = select(1.0 - fract(vec3(tall, up, around)), fract(vec3(tall, up, around)), next == vec3(1u));
+        let place = vec3<u32>(vec3(tall, up, around)) + next;
+        light += share.x * share.y * share.z
+            * heavens.rows[heavens.mist + (place.x * UPS + place.y) * AROUNDS + place.z % AROUNDS];
+    }
+    return light;
+}
+
+// How the light of the Sun arrives at a place: a part of it was turned by drops by a degree or two, any
+// number of times, and doesn't make sharp shadows. The rest comes straight.
+struct Halo {
+    some: Light,        // the part that was turned
+    same: Light,        // the mean cosine of that part
+}
+
+fn halo_at(at: vec3<f32>) -> Halo {
+    let times = (world.haze - world.haze_soft) * haze_depth(at, world.sun_towards, FAR);
+    let g = world.haze_lobes.x;
+    let some = 1.0 - exp(-times);
+    // Each time makes the peak wider: its mean cosine is that of one time to the power of how often.
+    return Halo(some, clamp((exp(-times * (1.0 - g)) - exp(-times)) / max(some, Light(1e-20)), Light(0.0), Light(g)));
+}
+
+// Light of the Sun that drops in the haze far away have turned.
+fn sun_ahead(at: vec3<f32>, along: vec3<f32>) -> Light {
+    if world.sun_radius <= 0.0 || world.sun_towards.y <= 1e-3 {
+        return Light(0.0);
+    }
+    let halo = halo_at(at);
+    let cosine = dot(along, world.sun_towards);
+    let a = max((1.0 - halo.same) * (1.0 - halo.same) + 2.0 * halo.same * (1.0 - cosine), Light(1e-12));
+    return world.sun * sun_passes(at) * haze_lets(at, world.sun_towards, FAR, SOFT) * halo.some
+        * (1.0 - halo.same * halo.same) / (4.0 * PI * a * sqrt(a));
+}
+
+// How light from a direction of the Sun arrives at a place, by chance: from there, or turned by drops. What haze
+// takes away counts elsewhere.
+struct Arrives {
+    along: vec3<f32>,
+    light: Light,       // times this
+}
+
+fn through_drops(at: vec3<f32>, along: vec3<f32>, dice: vec2<f32>) -> Arrives {
+    if !has_haze() || world.sun_towards.y <= 1e-3 {
+        return Arrives(along, Light(1.0));
+    }
+    let halo = halo_at(at);
+    let part = dot(halo.some, vec4(0.25));
+    if dice.x >= part {
+        return Arrives(along, (1.0 - halo.some) / (1.0 - part));
+    }
+    let g = dot(halo.same, vec4(0.25));
+    let next = dice.x / part;
+    var cosine = 2.0 * next - 1.0;
+    if g > 1e-3 {
+        let t = (1.0 - g * g) / (1.0 - g + 2.0 * g * next);
+        cosine = clamp((1.0 + g * g - t * t) / (2.0 * g), -1.0, 1.0);
+    }
+    let out = sqrt(max(1.0 - cosine * cosine, 0.0));
+    let turn = 2.0 * PI * dice.y;
+    return Arrives(normalize(frame(along) * vec3(out * cos(turn), out * sin(turn), cosine)), halo.some / part);
+}
+
+fn from_hazy_sun(at: vec3<f32>, dice: vec4<f32>) -> Beam {
+    var beam = from_sun(at, dice.xy);
+    let arrives = through_drops(at, beam.along, dice.zw);
+    beam.along = arrives.along;
+    beam.light *= arrives.light;
+    return beam;
+}
+
+// Light from the sky through all haze that is far away, and from that haze.
+fn far_light(at: vec3<f32>, along: vec3<f32>, wide: f32) -> Light {
+    let light = sky_seen(at, along, wide);
+    if !has_haze() {
+        return light;
+    }
+    return light * haze_lets(at, along, FAR, FULL) + mist_light(at, along);
+}
+
+// The same for an eye, with the light around the Sun. For all else that counts as light of the Sun.
+// `ahead` is that of `Veil` for the way from there.
+fn far_light_seen(at: vec3<f32>, along: vec3<f32>, wide: f32, ahead: Light) -> Light {
+    let light = sky_seen(at, along, wide);
+    if !has_haze() {
+        return light;
+    }
+    return (light + ahead * sky_light(along)) * haze_lets(at, along, FAR, FULL)
+        + (1.0 + ahead) * (mist_light(at, along) + sun_ahead(at, along));
+}
+
+// A cell in the air for a place. `turn` is 0 or 1: a wall can go through a cell, and then each side has
+// its own.
+fn where_in_air(at: vec3<f32>, kind: u32, turn: u32, larger: i32) -> Where {
+    let more = AIR_LARGER + larger - select(0, WIDE_LARGER_IN_AIR, (kind & (FINE | WIDE)) == FINE);
+    let size = max(distance(at, live.eye) * live.coarse, 0.01);
+    // Less than a tenth of the way between two drops, or cells would mix up light from above and below. Far away
+    // there is more fog in front of them, and they can be larger.
+    let dense = max(dot(world.haze_soft, vec4(0.25)), 1e-6);
+    let longest = i32(floor(log2(0.1 / dense * exp(min(0.5 * dense * distance(at, live.eye), 20.0)))));
+    let level = u32(clamp(min(i32(ceil(log2(size))) + more, longest), -60, 60) + 64);
+    let place = at / size_of(level) + GRID;
+    let low = floor(place);
+    let part = vec3<u32>(clamp((place - low) * 1024.0, vec3(0.0), vec3(1023.0)));
+    return Where(vec3<i32>(low), level | turn << 8u | kind | AIR, NONE,
+        0x80000000u | part.x | part.y << 10u | part.z << 20u);
+}
+
+// The place in a cell from which it was asked for first.
+fn anchor_of(c: u32) -> vec3<f32> {
+    let bits = notes[c].anchor;
+    let part = (vec3<f32>(vec3(bits, bits >> 10u, bits >> 20u) & vec3(1023u)) + 0.5) / 1024.0;
+    return (vec3<f32>(notes[c].at) - GRID + part) * size_of(notes[c].code);
+}
+
+fn sees(from_there: vec3<f32>, to: vec3<f32>) -> bool {
+    let way = to - from_there;
+    let far = length(way);
+    return far < 1e-5 || !anything_met_of(ALL_KINDS, from_there, way / far, 0.0, far);
+}
+
+// Whether something is in a cell, so that not all of it belongs together. In its first picture, nobody
+// knows.
+fn is_cut(c: u32) -> bool {
+    return notes[c].area < 0.99 * extent_of(notes[c].code) * notes[c].frames;
+}
+
+// The cell of a place in the air for photons, which don't make any.
+fn seek_air(at: vec3<f32>, kind: u32) -> u32 {
+    for (var turn = 0u; turn < 2u; turn++) {
+        let c = seek(where_in_air(at, kind, turn, 0));
+        if c == NONE || !is_cut(c) || sees(at, anchor_of(c)) {
+            return c;
+        }
+    }
+    return NONE;
+}
+
+// The cell of a place in the air, which gets made if there is none. Then another one up to half a cell away,
+// so that no edges show, if nothing is between them. In one loop, because each call with a ray in it is
+// as long as all of it for the drivers.
+fn touch_air(at: vec3<f32>, kind: u32, dice: vec3<f32>) -> u32 {
+    var own = NONE;
+    for (var i = 0u; i < 3u; i++) {
+        var there = where_in_air(at, kind, min(i, 1u), 0);
+        var c: u32;
+        if i == 2u {
+            there = where_in_air(at + (dice - 0.5) * size_of(notes[own].code), kind, 0u, 0);
+            c = seek(there);
+            if c == NONE || c == own || notes[c].frames == 0.0 {
+                break;
+            }
+        } else {
+            c = touch(there, 16u);
+            if c == NONE {
+                break;
+            }
+            own = select(own, c, own == NONE);
+        }
+        let is_mine = (!is_cut(c) && (i < 2u || !is_cut(own))) || sees(at, anchor_of(c));
+        if is_mine {
+            own = c;
+            if i == 2u {
+                _ = touch(there, 16u);
+            }
+            // The one next to it comes after this.
+            i = max(i, 1u);
+        }
+    }
+    return own;
+}
+
+// Where the light of a cell in the air comes from, as means over all of it, which stay right with few rays: the
+// direction, and its products xx - 1/3, yy - 1/3, xy, yz and zx.
+struct From {
+    first: vec3<f32>,
+    second: vec2<f32>,
+    third: vec3<f32>,
+}
+
+// What the haze sends along `-along` of such light, for each band.
+fn turned_there(along: vec3<f32>, around: From, shares: u32) -> Light {
+    // Haze can take away one colour more than another, and then less of it comes from the side.
+    let by_band = unpack4x8snorm(shares);
+    let mean = dot(by_band, vec4(0.25));
+    let share = select(Light(1.0), clamp(by_band / mean, Light(0.0), Light(2.5)), mean > 0.1);
+    let long = length(around.first);
+    let main = around.first / max(long, 1e-6);
+    let second = clamp(1.5 * squared(main, around), 1e-4, 1.0);
+    // Harmonics up to the fourth order are good for light from a large part of the sky. How the third and fourth
+    // go on after the first two is right for lobes, for even light with a lobe, and between them.
+    let falls = clamp(log(second) / log(clamp(long, 1e-4, 0.9999)), 1.0, 8.0);
+    let third = pow(max(long, 1e-4), pow(falls, 1.58496));
+    let fourth = pow(max(long, 1e-4), falls * falls);
+    let more = vec4(3.0, 5.0, 7.0, 9.0) * world.haze_soft_means;
+    let c = dot(along, main);
+    let last = more.z * third * (2.5 * c * c - 1.5) * c + more.w * fourth * ((4.375 * c * c - 3.75) * c * c + 0.375);
+    var wide = 1.0 + share * (more.x * dot(along, around.first) + more.y * 1.5 * squared(along, around) + last);
+    // So few orders can go below nothing. Without that there would be too much light, so all of it gets less.
+    let orders = more * vec4(long, second, third, fourth);
+    if orders.x + orders.z > 0.6 {
+        // Legendre's nodes.
+        const NODES = array(-0.9602898565, -0.7966664774, -0.5255324099, -0.1834346425, 0.1834346425, 0.5255324099, 0.7966664774, 0.9602898565);
+        const WORTH = array(0.0506142681, 0.1111905172, 0.1568533229, 0.1813418917, 0.1813418917, 0.1568533229, 0.1111905172, 0.0506142681);
+        var whole = Light(0.0);
+        for (var i = 0u; i < 8u; i++) {
+            let x = NODES[i];
+            let y = x * x;
+            let sum = orders.x * x + orders.y * (1.5 * y - 0.5) + orders.z * (2.5 * y - 1.5) * x
+                + orders.w * ((4.375 * y - 3.75) * y + 0.375);
+            whole += WORTH[i] * max(1.0 + share * sum, Light(0.0));
+        }
+        wide /= max(whole, Light(0.5));
+    }
+    // Light through a hole, and around the Sun, is a lobe with the same means, and some that is even.
+    let narrow = clamp(second / max(long, 0.02), 0.02, 0.97);
+    let part = max(smoothstep(0.65, 0.95, narrow), smoothstep(0.35, 0.55, long) * (1.0 - smoothstep(2.1, 2.5, falls)));
+    if part <= 0.0 {
+        return max(wide, Light(0.0)) * (0.25 / PI);
+    }
+    let turned = haze_sends_all(c, narrow, SOFT);
+    let lobe = mix(Light(0.25 / PI), Light(turned), min(share * long / narrow, Light(1.0)));
+    return mix(max(wide, Light(0.0)) * (0.25 / PI), lobe, part);
+}
+
+// The mean of cosine² - 1/3 to a direction.
+fn squared(along: vec3<f32>, around: From) -> f32 {
+    let own = around.second;
+    return dot(along * along, vec3(own, -own.x - own.y)) + 2.0 * dot(along * along.yzx, around.third);
+}
+
+fn from_of(bits: vec4<u32>) -> From {
+    let a = unpack2x16float(bits.x);
+    let b = unpack2x16float(bits.y);
+    return From(vec3(a, b.x), vec2(b.y, unpack2x16float(bits.z).x), vec3(unpack2x16float(bits.z).y, unpack2x16float(bits.w)));
+}
+
+// For light that photons brought to a cell, of which only the first mean is known.
+fn turned_photons(c: u32, along: vec3<f32>) -> f32 {
+    let sum = notes[c].towards;
+    let long = length(sum);
+    if long <= 0.0 {
+        return 0.25 / PI;
+    }
+    return haze_sends_all(dot(along, sum) / long, min(long / max(notes[c].brought, 1e-20), 1.0), SOFT);
+}
+
+// For light of the sky in a cell.
+fn turned_sky(c: u32, along: vec3<f32>) -> Light {
+    return turned_there(along, from_of(notes[c].sky_from), notes[c].shares);
+}
+
+// For all light of a cell on a ray that haze has turned, as the last picture knew it.
+fn turned_all(c: u32, along: vec3<f32>) -> Light {
+    if c == NONE || notes[c].frames == 0.0 {
+        return Light(0.25 / PI);
+    }
+    let photons = light_at_rest(c) + notes[c].quick;
+    let sky = notes[c].sky / max(notes[c].rays, 1.0);
+    return (photons * turned_photons(c, along) + sky * turned_sky(c, along) + 1e-20 * 0.25 / PI)
+        / (photons + sky + 1e-20);
+}
+
+// Add light of the sky from a direction to what a cell knows about where it comes from.
+fn add_from(note: ptr<function, Note>, along: vec3<f32>, light: Light, dice: vec4<f32>) {
+    (*note).sky += light;
+    let all = all_of(light) / max(all_of((*note).sky), 1e-20);
+    let old = from_of((*note).sky_from);
+    let first = mix(old.first, along, all);
+    let second = mix(old.second, along.xy * along.xy - 1.0 / 3.0, all);
+    let third = mix(old.third, along * along.yzx, all);
+    (*note).sky_from = vec4(pack2x16float(first.xy), pack2x16float(vec2(first.z, second.x)),
+        pack2x16float(vec2(second.y, third.x)), pack2x16float(third.yz));
+    // Rounded up or down by chance, or small steps would get lost.
+    let same = dot(along, first) / max(length(first), 1e-6);
+    let shares = mix(unpack4x8snorm((*note).shares), Light(same), light / max((*note).sky, Light(1e-20)));
+    (*note).shares = pack4x8snorm((floor(shares * 127.0 + dice)) / 127.0);
+}
+
+// Let other cells see where the light of the sky comes from.
+fn show_from(c: u32) {
+    let own = from_of(notes[c].sky_from);
+    notes[c].shown_from = vec2(pack4x8snorm(vec4(own.first, own.second.x)), pack4x8snorm(vec4(own.second.y, own.third)));
+    notes[c].thing = notes[c].shares;
+}
+
+// The light of the sky that other cells know, as haze sends it on.
+fn turned_shown(c: u32, along: vec3<f32>) -> Light {
+    let a = unpack4x8snorm(notes[c].shown_from.x);
+    let b = unpack4x8snorm(notes[c].shown_from.y);
+    return turned_there(along, From(a.xyz, vec2(a.w, b.x), b.yzw), notes[c].thing);
+}
+
+// The light of a cell that haze sends along `-along`, for all haze on a metre together.
+fn light_in_air(c: u32, along: vec3<f32>) -> Light {
+    if c == NONE {
+        return Light(0.0);
+    }
+    var light = (light_at_rest(c) + notes[c].quick) * turned_photons(c, along);
+    if notes[c].rays > 0.0 {
+        light += notes[c].sky / notes[c].rays * turned_sky(c, along);
+    }
+    return light;
+}
+
+// The same for light that glass and mirrors bring together.
+fn bent_light_in_air(fine: u32, wide: u32, along: vec3<f32>) -> Light {
+    let share = small_share(fine, wide);
+    var light = Light(0.0);
+    if any(share > vec2(0.0)) && fine != NONE {
+        light += (share.x * sharp(fine, wide) * light_at_rest(fine) + share.y * notes[fine].quick)
+            * turned_photons(fine, along);
+    }
+    if any(share < vec2(1.0)) && wide != NONE {
+        light += ((1.0 - share.x) * trust(wide) * light_at_rest(wide) + (1.0 - share.y) * notes[wide].quick)
+            * turned_photons(wide, along);
+    }
+    return light;
+}
+
+// How much of the light from one direction the haze at a place sends to an eye, for all haze on a metre, `depth`
+// away from it. What isn't turned much on the way from there still counts.
+fn haze_to_eye(cosine: f32, depth: f32) -> Light {
+    let soft = world.haze_soft * world.haze_soft_keeps * haze_sends(cosine, SOFT);
+    let whole = world.haze * world.haze_keeps * haze_sends(cosine, FULL);
+    return soft * exp(-world.haze_soft * depth) + max(whole - soft, Light(0.0)) * exp(-world.haze * depth);
+}
+
+struct Place {
+    far: f32,
+    depth: f32,
+    chance: f32,        // for a metre of the thickest haze
+}
+
+// A place on a ray through haze: more often where the light from there is brighter, if all places get the
+// same. `part` is from 0 to 1.
+fn haze_place(start: vec3<f32>, along: vec3<f32>, far: f32, part: f32) -> Place {
+    let whole = haze_depth(start, along, far);
+    let mean = dot(world.haze_soft, vec4(0.25));
+    let all = 1.0 - exp(-mean * whole);
+    // Thin haze is the same everywhere, and has no numbers left for the formula.
+    let is_thin = mean * whole < 1e-3;
+    let depth = select(-log(1.0 - part * all) / mean, part * whole, is_thin);
+    let chance = select(mean * exp(-mean * depth) / all, 1.0 / whole, is_thin);
+    return Place(clamp(haze_far(start, along, depth), 0.0, far), depth, chance);
+}
+
+// The guide for lamps at a place in the air.
+fn guide_in_air(at: vec3<f32>) -> u32 {
+    return guide_for(hash_of(where_in_air(at, 0u, 0u, GUIDE_LARGER)));
+}
+
+// Light that comes straight from lamps and the Sun to a place in the haze where it turns a ray along `along`.
+fn straight_in_air(at: vec3<f32>, along: vec3<f32>, guide: u32, dice: ptr<function, vec4<u32>>) -> Light {
+    var light = Light(0.0);
+    for (var from_there = 0u; from_there < 2u; from_there++) {
+        var beam: Beam;
+        var worth = Light(0.0);
+        if from_there == 0u && world.shiners > 0u {
+            const TRIES = 4u;
+            var bright_best = 0.0;
+            var sum = 0.0;
+            let turn = roll(dice).x;
+            for (var i = 0u; i < TRIES; i++) {
+                let tried = from_known_lamp(guide, at, (f32(i) + turn) / f32(TRIES), dice);
+                let value = tried.light * haze_sends(dot(along, tried.along), SOFT) * select(0.0, 1.0, tried.chance > 0.0);
+                let much = max(max(value.x, value.y), max(value.z, value.w));
+                sum += much;
+                if much > 0.0 && roll(dice).x * sum < much {
+                    beam = tried;
+                    worth = value;
+                    bright_best = much;
+                }
+            }
+            worth *= sum / (f32(TRIES) * max(bright_best, 1e-30));
+        } else if from_there == 1u && world.sun_radius > 0.0 {
+            beam = from_hazy_sun(at, roll(dice));
+            worth = beam.light * haze_sends(dot(along, beam.along), SOFT);
+        }
+        if any(worth > vec4(0.0)) {
+            light += worth * lets_through(at, beam.along, 0.0, IN_AIR, beam, SOFT);
+        }
+    }
+    return light;
+}

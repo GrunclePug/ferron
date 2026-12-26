@@ -731,25 +731,29 @@ fn the_shader_meets_the_same_things_as_the_exact_functions() {
         let (mut same, mut asked) = (0, 0);
         for (index, thing) in things.iter().enumerate() {
             let (x, y) = (index as u32 % size[0], index as u32 / size[0]);
-            // The ray is somewhere in the pixel, so ask only where its corners agree.
-            let corners = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)].map(|(dx, dy)| {
+            let meets = |dx: f32, dy: f32| {
                 let at = Vec2::new(
                     (x as f32 + dx) / size[0] as f32 * 2.0 - 1.0,
                     1.0 - (y as f32 + dy) / size[1] as f32 * 2.0,
                 );
                 let way = preset.eye().direction(at, aspect);
-                preset
-                    .scene
-                    .pick(preset.eye().place.as_dvec3(), way)
-                    .map(|met| met.thing)
-            });
-            if corners.iter().all(|corner| *corner == corners[0]) {
+                let met = preset.scene.pick(preset.eye().place.as_dvec3(), way);
+                met.map(|met| met.thing)
+            };
+            // The ray is somewhere in the pixel, so ask only where its corners agree. Something thin can still
+            // stand between them.
+            let corners = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)];
+            let [first, others @ ..] = corners.map(|(dx, dy)| meets(dx, dy));
+            if others.iter().all(|other| *other == first) {
+                let mut inside =
+                    (0..400).map(|at| ((at % 20) as f32 / 19.0, (at / 20) as f32 / 19.0));
                 asked += 1;
-                same += u32::from(*thing == corners[0]);
+                same +=
+                    u32::from(*thing == first || inside.any(|(dx, dy)| meets(dx, dy) == *thing));
             }
         }
         println!("{}: {same} of {asked} pixels agree", id.slug());
-        assert!(asked > 3000 && same + asked / 500 >= asked, "{}", id.slug());
+        assert!(asked > 3000 && same == asked, "{}", id.slug());
     }
 }
 

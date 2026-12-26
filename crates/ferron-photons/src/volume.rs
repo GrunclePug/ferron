@@ -49,6 +49,7 @@ pub mod drops;
 mod guides;
 mod level;
 mod live;
+pub mod optics;
 mod pacer;
 pub mod presets;
 pub mod ray;

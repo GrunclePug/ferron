@@ -1,0 +1,467 @@
+//! Light in haze, against formulas.
+
+use std::f64::consts::PI;
+
+use ferron_gpu::{GpuContext, read_float_texture};
+use ferron_light::{
+    Bands, Effort, Eye, Haze, Live, Matter, Mesh, Reference, Sky, Stage, Sun, Way, World,
+};
+use glam::{Affine3A, Vec2, Vec3};
+
+fn gpu() -> GpuContext {
+    GpuContext::new_headless(true).expect("lavapipe is installed")
+}
+
+/// The mean of a small picture.
+fn look(world: &mut World, eye: Eye, most: u32, passes: u32) -> Bands {
+    let gpu = gpu();
+    let stage = Stage::new(&gpu, world, Way::Tree).expect("the world is fine");
+    let mut picture = Reference::new(&gpu, &stage, [16, 16], eye, 1).expect("it fits");
+    picture.set_most(most);
+    picture.run(&gpu, &stage, passes).expect("the device works");
+    let pixels = picture.read(&gpu).expect("the device works");
+    let mut mean = Bands::NONE;
+    for pixel in &pixels {
+        mean += *pixel * (1.0 / pixels.len() as f32);
+    }
+    mean
+}
+
+fn small_ball(world: &mut World, matter: Matter, at: Vec3) {
+    world
+        .add(Mesh::ball(0.1, 48), matter, Affine3A::from_translation(at))
+        .expect("a ball is fine");
+}
+
+fn floor(world: &mut World, height: f32, matter: Matter) {
+    world
+        .add(
+            Mesh::floor(Vec2::splat(2000.0), 1.0),
+            matter,
+            Affine3A::from_translation(Vec3::new(0.0, height, 0.0)),
+        )
+        .expect("a floor is fine");
+}
+
+/// Haze that swallows nothing can't be seen under a sky that is the same everywhere, whatever it does.
+#[test]
+fn white_haze_vanishes_under_a_white_sky() {
+    std::thread::scope(|scope| {
+        for drops in [0.03, 0.4, 3.0, 30.0] {
+            scope.spawn(move || {
+                let mut world = World::new();
+                world.set_sky(Sky::even(Bands::ALL));
+                small_ball(
+                    &mut world,
+                    Matter::matte(Bands::ALL),
+                    Vec3::new(0.0, 1.0, 0.0),
+                );
+                floor(&mut world, 0.0, Matter::matte(Bands::ALL));
+                world.set_haze(Some(Haze {
+                    sends: Bands([0.2, 0.25, 0.3, 0.4]),
+                    drops,
+                    ..Haze::fog(10.0).up_to(2.0, 1.0)
+                }));
+                let eye = Eye {
+                    fov: 0.4,
+                    ..Eye::towards(Vec3::new(0.0, 1.2, 1.0), Vec3::new(0.0, 1.0, 0.0))
+                };
+                let seen = look(&mut world, eye, 10_000, 256);
+                println!("{drops} µm: {seen:?}");
+                for band in seen.0 {
+                    assert!((band - 1.0).abs() < 0.01, "{drops} µm: {seen:?}");
+                }
+            });
+        }
+    });
+}
+
+/// What one can just see at `sight` metres, and how haze gets thinner with the height.
+#[test]
+fn haze_takes_light_away_as_it_should() {
+    let fog = Haze {
+        // It only swallows light, so that nothing else comes from it.
+        sends: Bands::NONE,
+        takes: Haze::fog(40.0).sends,
+        ..Haze::fog(40.0)
+    };
+    // A bright ball, seen along these ways.
+    let cases = [
+        (
+            "level",
+            Vec3::new(0.0, 1.0, 0.0),
+            Vec3::new(0.0, 1.0, -40.0),
+        ),
+        ("up", Vec3::new(0.0, -10.0, 0.0), Vec3::new(20.0, 50.0, 0.0)),
+        (
+            "down",
+            Vec3::new(5.0, 90.0, 0.0),
+            Vec3::new(20.0, 10.0, 3.0),
+        ),
+        (
+            "above",
+            Vec3::new(0.0, 30.0, 0.0),
+            Vec3::new(30.0, 30.0001, 0.0),
+        ),
+    ];
+    for (name, from, to) in cases {
+        let mut world = World::new();
+        small_ball(&mut world, Matter::lamp(Bands::ALL, PI as f32, 1.0), to);
+        world.set_haze(Some(fog.up_to(5.0, 15.0)));
+        let far = from.distance(to) - 0.1;
+        let eye = Eye {
+            fov: 0.05 / far,
+            ..Eye::towards(from, to)
+        };
+        let seen = look(&mut world, eye, 8, 4);
+        // Add up the haze on the way.
+        let steps = 100_000;
+        let depth: f64 = (0..steps)
+            .map(|i| {
+                let part = (f64::from(i) + 0.5) / f64::from(steps);
+                let height = f64::from(from.y) + part * f64::from((to - from).normalize().y * far);
+                libm::exp(-(height - 5.0).max(0.0) / 15.0) * f64::from(far) / f64::from(steps)
+            })
+            .sum();
+        let want = libm::pow(0.05, depth / 40.0);
+        println!("{name}: {seen:?} for {want}");
+        for band in seen.0 {
+            assert!(
+                (f64::from(band) / want - 1.0).abs() < 0.003,
+                "{name}: {seen:?} for {want}"
+            );
+        }
+    }
+}
+
+/// The glow of thin haze around a small lamp: the integral over the way of the eye.
+#[test]
+fn haze_glows_around_a_lamp() {
+    for drops in [0.02, 1.0, 12.0] {
+        let mut world = World::new();
+        let lamp = Vec3::new(0.0, 1.0, 0.0);
+        let mesh = Mesh::ball(0.01, 48);
+        let area = mesh.area();
+        world
+            .add(
+                mesh,
+                Matter::lamp(Bands::ALL, 1000.0, area),
+                Affine3A::from_translation(lamp),
+            )
+            .expect("a ball is fine");
+        let part = 0.05;
+        world.set_haze(Some(Haze {
+            sends: Bands([part; 4]),
+            takes: Bands::NONE,
+            drops,
+            top: 1e4,
+            fade: 1.0,
+        }));
+        // Something black behind it.
+        floor(&mut world, -1.0, Matter::matte(Bands::NONE));
+        let beside = 0.5;
+        let eye = Eye {
+            fov: 0.02,
+            ..Eye::towards(Vec3::new(beside, 4.0, 0.0), Vec3::new(beside, 0.0, 0.0))
+        };
+        // Only light that the haze has turned once.
+        let seen = look(&mut world, eye, 1, 1024);
+        // The sum over the way of 1000 lm / 4π / r² times what the haze sends to the eye.
+        let steps = 100_000;
+        let step = 5.0 / f64::from(steps);
+        let sum: f64 = (0..steps)
+            .map(|i| {
+                let far = (f64::from(i) + 0.5) * step;
+                let along = far - 3.0;
+                let r = libm::sqrt(along * along + f64::from(beside * beside));
+                // Light goes from the lamp to the place, and then back to the eye.
+                let cosine = -along / r;
+                let left = libm::exp(-f64::from(part) * (far + r));
+                1000.0 / (4.0 * PI) / (r * r)
+                    * left
+                    * sends(f64::from(drops), cosine)
+                    * f64::from(part)
+                    * step
+            })
+            .sum();
+        println!("{drops} µm: {seen:?} for {sum}");
+        for band in seen.0 {
+            assert!(
+                (f64::from(band) / sum - 1.0).abs() < 0.03,
+                "{drops} µm: {seen:?} for {sum}"
+            );
+        }
+    }
+}
+
+/// The formula of Jendersie and d'Eon (2023) once more, on its own.
+fn sends(d: f64, cosine: f64) -> f64 {
+    let l = libm::log(d);
+    let [first, second, alpha, part] = if d <= 0.1 {
+        [
+            13.8 * d * d,
+            1.1456 * d * libm::sin(9.29044 * d),
+            250.0,
+            0.252977 - 312.983 * libm::pow(d, 4.3),
+        ]
+    } else if d < 1.5 {
+        let inner = (l - 0.238604) * (l + 1.00667) / (0.507522 - 0.15677 * l);
+        [
+            0.862 - 0.143 * l * l,
+            0.379685 * libm::cos(1.19692 * libm::cos(inner) + 1.37932 * l + 0.0625835) + 0.344213,
+            250.0,
+            0.146209 * libm::cos(3.38707 * l + 2.11193) + 0.316072 + 0.0778917 * l,
+        ]
+    } else {
+        [
+            libm::exp(-0.0990567 / (d - 1.67154)),
+            libm::exp(-2.20679 / (d + 3.91029) - 0.428934),
+            libm::exp(3.62489 - 8.29288 / (d + 5.52825)),
+            libm::exp(-0.599085 / (d - 0.641583) - 0.665888),
+        ]
+    };
+    let lobe = |g: f64, alpha: f64| {
+        let a = 1.0 + g * g - 2.0 * g * cosine;
+        (1.0 - g * g) / (4.0 * PI * a * libm::sqrt(a)) * (1.0 + alpha * cosine * cosine)
+            / (1.0 + alpha * (1.0 + 2.0 * g * g) / 3.0)
+    };
+    (1.0 - part) * lobe(first, 0.0) + part * lobe(second, alpha)
+}
+
+/// Less work than for a game, for a processor that draws in place of a graphics card.
+const EFFORT: Effort = Effort {
+    photons: 1 << 15,
+    coarse: 0.04,
+    fine: 0.25,
+    remember: 64,
+    cells: 1 << 16,
+    learned: 0.8,
+    brightest: 8.0,
+};
+
+/// The mean of a picture by photons while a game runs, once they know where to go, and of an exact one with so
+/// many points on each side. Of the first, that many frames count, after 32 more.
+fn both(
+    gpu: &GpuContext,
+    world: &mut World,
+    eye: Eye,
+    [side, frames]: [u32; 2],
+    exact: [u32; 2],
+) -> [[f32; 3]; 2] {
+    let stage = Stage::new(gpu, world, Way::Tree).expect("the world is fine");
+    let mut live = Live::new(gpu, &stage, [side; 2], EFFORT).expect("it fits");
+    let mut sum = [0.0; 3];
+    for frame in 0..32 + frames {
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        let jitter = [0.754_877_7, 0.569_840_3].map(|v| v * frame as f32);
+        let jitter = jitter.map(|v| v - libm::floorf(v));
+        live.encode(gpu, &mut encoder, &stage, eye, jitter, 0.01)
+            .expect("the stage is the same");
+        gpu.queue.submit(Some(encoder.finish()));
+        if frame >= 32 {
+            for pixel in read_float_texture(gpu, live.light()).expect("the device works") {
+                for i in 0..3 {
+                    sum[i] += pixel[i] / (side * side * frames) as f32;
+                }
+            }
+        }
+    }
+    let [side, passes] = exact;
+    let mut picture = Reference::new(gpu, &stage, [side; 2], eye, 1).expect("it fits");
+    picture.set_most(1000);
+    picture.run(gpu, &stage, passes).expect("the device works");
+    let mut exact = [0.0; 3];
+    for pixel in picture.read(gpu).expect("the device works") {
+        let [x, y, z] = pixel.to_xyz();
+        for (sum, v) in exact.iter_mut().zip([x / 0.95047, y, z / 1.08883]) {
+            *sum += v / (side * side) as f32;
+        }
+    }
+    [sum, exact]
+}
+
+/// A game goes on without haze until the shaders for it are ready, and then it is there.
+#[test]
+fn a_game_does_not_wait_for_haze() {
+    let gpu = gpu();
+    let mut world = World::new();
+    world.set_sky(Sky::even(Bands::ALL));
+    small_ball(
+        &mut world,
+        Matter::matte(Bands::ALL),
+        Vec3::new(-2.0, 0.0, 0.0),
+    );
+    let mut stage = Stage::new(&gpu, &mut world, Way::Tree).expect("the world is fine");
+    let mut live = Live::new(&gpu, &stage, [16, 16], EFFORT).expect("it fits");
+    live.set_waits(false);
+    let mut picture = |world: &mut World| {
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        stage
+            .update(&gpu, &mut encoder, world)
+            .expect("the world is fine");
+        let eye = Eye::towards(Vec3::ZERO, Vec3::X);
+        live.encode(&gpu, &mut encoder, &stage, eye, [0.5; 2], 1.0)
+            .expect("the stage is the same");
+        gpu.queue.submit(Some(encoder.finish()));
+        let light = read_float_texture(&gpu, live.light()).expect("the device works");
+        (light[0][1], live.is_making())
+    };
+    let (clear, making) = picture(&mut world);
+    assert!(!making && clear > 0.5, "{clear}");
+    world.set_haze(Some(Haze {
+        sends: Bands::NONE,
+        takes: Bands([1.0; 4]),
+        ..Haze::fog(1.0)
+    }));
+    let (first, making) = picture(&mut world);
+    assert!(making && first == clear, "{first} for {clear}");
+    let mut pictures = 1;
+    let last = loop {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        pictures += 1;
+        match picture(&mut world) {
+            (seen, true) => assert!(seen == clear, "{seen} for {clear}"),
+            (seen, false) => break seen,
+        }
+    };
+    println!("{pictures} pictures: {last}");
+    assert!(last < 0.01 * clear, "{last}");
+}
+
+/// The same white haze for photons.
+#[test]
+fn photons_know_that_white_haze_vanishes() {
+    let gpu = gpu();
+    let mut world = World::new();
+    world.set_sky(Sky::even(Bands::ALL));
+    small_ball(
+        &mut world,
+        Matter::matte(Bands::ALL),
+        Vec3::new(0.0, 1.0, 0.0),
+    );
+    floor(&mut world, 0.0, Matter::matte(Bands::ALL));
+    world.set_haze(Some(Haze {
+        sends: Bands([0.2, 0.25, 0.3, 0.4]),
+        drops: 4.0,
+        ..Haze::fog(10.0).up_to(2.0, 1.0)
+    }));
+    let eye = Eye {
+        fov: 0.4,
+        ..Eye::towards(Vec3::new(0.0, 1.2, 1.0), Vec3::new(0.0, 1.0, 0.0))
+    };
+    let [seen, _] = both(&gpu, &mut world, eye, [48, 48], [48, 1]);
+    // What this light looks like.
+    let [x, y, z] = Bands::ALL.to_xyz();
+    let white = [x / 0.95047, y, z / 1.08883];
+    println!("{seen:?} for {white:?}");
+    for (seen, white) in seen.iter().zip(white) {
+        assert!((seen / white - 1.0).abs() < 0.02, "{seen} for {white}");
+    }
+}
+
+/// Fog under a sky, over a ground that ends. Below there is more fog, which is much darker.
+#[test]
+fn photons_light_fog_from_above_and_below() {
+    let gpu = gpu();
+    let mut world = World::new();
+    world.set_sky(Sky::even(Bands([1000.0; 4])));
+    let grey = Matter::matte(Bands([0.4; 4]));
+    world
+        .add(Mesh::floor(Vec2::splat(4.0), 1.0), grey, Affine3A::IDENTITY)
+        .expect("a floor is fine");
+    let eye = Eye {
+        fov: 0.4,
+        ..Eye::towards(Vec3::new(1.7, 1.5, 1.9), Vec3::new(-2.0, 1.5, 0.2))
+    };
+    for drops in [0.5, 15.0] {
+        world.set_haze(Some(Haze {
+            takes: Bands([0.004, 0.005, 0.006, 0.008]),
+            drops,
+            ..Haze::fog(60.0).up_to(20.0, 20.0)
+        }));
+        let [seen, exact] = both(&gpu, &mut world, eye, [48, 48], [48, 512]);
+        println!("{drops} µm: {seen:?} for {exact:?}");
+        for (seen, exact) in seen.iter().zip(exact) {
+            assert!(
+                (seen / exact - 1.0).abs() < 0.05,
+                "{drops} µm: {seen} for {exact}"
+            );
+        }
+    }
+}
+
+/// A room full of haze with a lamp, or a window that the Sun or the sky shines through.
+fn hazy_room(name: &str) -> World {
+    let mut world = World::new();
+    let wall = Matter::matte(Bands([0.6; 4]));
+    let mut block = |size: Vec3, at: Vec3| {
+        world
+            .add(Mesh::block(size, 1.0), wall, Affine3A::from_translation(at))
+            .expect("a block is fine");
+    };
+    // Floor, ceiling and three walls, and one with a hole of one metre.
+    block(Vec3::new(4.0, 0.2, 5.0), Vec3::new(0.0, -0.1, 0.0));
+    block(Vec3::new(4.0, 0.2, 5.0), Vec3::new(0.0, 3.1, 0.0));
+    block(Vec3::new(4.0, 3.4, 0.2), Vec3::new(0.0, 1.5, 2.6));
+    block(Vec3::new(4.0, 3.4, 0.2), Vec3::new(0.0, 1.5, -2.6));
+    block(Vec3::new(0.2, 3.4, 5.0), Vec3::new(2.1, 1.5, 0.0));
+    block(Vec3::new(0.2, 1.2, 5.0), Vec3::new(-2.1, 0.4, 0.0));
+    block(Vec3::new(0.2, 1.2, 5.0), Vec3::new(-2.1, 2.6, 0.0));
+    block(Vec3::new(0.2, 1.0, 2.0), Vec3::new(-2.1, 1.5, 1.5));
+    block(Vec3::new(0.2, 1.0, 2.0), Vec3::new(-2.1, 1.5, -1.5));
+    match name {
+        "lamp" => {
+            let mesh = Mesh::ball(0.1, 24);
+            let lamp = Matter::lamp(Bands::of_heat(2700.0), 800.0, mesh.area());
+            world
+                .add(
+                    mesh,
+                    lamp,
+                    Affine3A::from_translation(Vec3::new(0.5, 2.0, -0.5)),
+                )
+                .expect("a ball is fine");
+        }
+        "sun" => {
+            let mut sky = Sky::even(Bands::NONE);
+            sky.sun = Some(Sun {
+                towards: Vec3::new(-1.0, 0.7, 0.1),
+                light: Bands([5000.0; 4]),
+                radius: 0.01,
+            });
+            world.set_sky(sky);
+        }
+        _ => world.set_sky(Sky::even(Bands([1000.0; 4]))),
+    }
+    world.set_haze(Some(Haze {
+        takes: Bands([0.02, 0.01, 0.01, 0.004]),
+        ..Haze::fog(15.0)
+    }));
+    world
+}
+
+fn photons_light_a_hazy_room(gpu: &GpuContext, name: &str, live: [u32; 2], exact: [u32; 2]) {
+    let eye = Eye::towards(Vec3::new(0.8, 1.6, 2.3), Vec3::new(-0.3, 1.2, -1.0));
+    let [seen, exact] = both(gpu, &mut hazy_room(name), eye, live, exact);
+    println!("{name}: {seen:?} for {exact:?}");
+    for (seen, exact) in seen.iter().zip(exact) {
+        assert!(
+            (seen / exact - 1.0).abs() < 0.07,
+            "{name}: {seen} for {exact}"
+        );
+    }
+}
+
+#[test]
+fn photons_light_haze_around_a_lamp() {
+    photons_light_a_hazy_room(&gpu(), "lamp", [48, 48], [48, 512]);
+}
+
+/// Few of the exact paths find the window, so that this takes hundreds of millions of them.
+#[test]
+#[ignore = "needs a graphics card with ray tracing hardware: make card-test"]
+fn photons_light_haze_through_a_window_on_a_card() {
+    let gpu = GpuContext::new_headless_with_rays().expect("the card has ray queries");
+    for name in ["lamp", "sun", "sky"] {
+        photons_light_a_hazy_room(&gpu, name, [200, 400], [256, 8000]);
+    }
+}

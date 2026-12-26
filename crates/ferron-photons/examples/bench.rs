@@ -2,13 +2,19 @@
 //!
 //! `check` as an argument compares the plain way with the fast one instead, scene by scene, and
 //! names of scenes limit the run to those. `levels` measures water whose surface is given by numbers
-//! on a grid.
+//! on a grid. `times` measures the time for a pass alone, also with paths that carry the polarisation
+//! of their light, and prints a number made from every bit of the light, to see whether a change made a
+//! scene slower or different. `waves` measures what light costs that is a wave: passes of those scenes at
+//! 1600x900, the opening of a camera, the film of a bubble, and tables.
+
+use std::time::Instant;
 
 use ferron_gpu::{GpuContext, Pace};
-use ferron_photons::volume::presets::PresetId;
-use ferron_photons::volume::scene::{Matter, Scene};
+use ferron_photons::volume::optics::{Bubble, Mist, Opening, Soap};
+use ferron_photons::volume::presets::{Preset, PresetId};
+use ferron_photons::volume::scene::{Haze, Matter, Scene, Toward};
 use ferron_photons::volume::shape::{Shape, Wave};
-use ferron_photons::volume::tracer::{Joints, Method, TraceSettings, Tracer};
+use ferron_photons::volume::tracer::{Joints, Look, Method, TraceSettings, Tracer};
 use ferron_photons::volume::{Guides, Level, LevelBuffers, Pacer};
 use glam::Vec3;
 
@@ -32,15 +38,27 @@ fn gather(
     if soft {
         soften(&mut preset.scene);
     }
+    gather_from(gpu, &preset, method, seed, passes, false)
+}
+
+/// The same for a scene that is there, and with polarised light.
+fn gather_from(
+    gpu: &GpuContext,
+    preset: &Preset,
+    method: Method,
+    seed: u32,
+    passes: u32,
+    polarised: bool,
+) -> Result<(Film, f64), Failed> {
     let mut tracer = Tracer::new(gpu, WIDTH, HEIGHT, PIXELS as u32)?;
-    tracer.set_scene(&preset.scene)?;
-    tracer.set_eye(preset.eye());
+    preset.show(&mut tracer)?;
     tracer.set_settings(TraceSettings {
         method,
         bounces: preset.bounces,
         radius: preset.radius,
         seed,
     });
+    tracer.set_polarised(polarised);
     let mut pacer = Pacer::new(gpu, 6.0);
     let mut times = Vec::new();
     for _ in 0..passes {
@@ -60,8 +78,7 @@ fn fast(mut times: Vec<f64>) -> f64 {
 fn guides(gpu: &GpuContext, id: PresetId) -> Result<f64, Failed> {
     let preset = id.build();
     let mut tracer = Tracer::new(gpu, 1920, 1080, 64)?;
-    tracer.set_scene(&preset.scene)?;
-    tracer.set_eye(preset.eye());
+    preset.show(&mut tracer)?;
     let mut guides = Guides::new(gpu, 1920, 1080)?;
     let mut pace = Pace::new(gpu, 6.0, 1, 1, 1);
     let mut times = Vec::new();
@@ -130,6 +147,12 @@ fn main() -> Result<(), Failed> {
     if has("levels") {
         return levels(&gpu);
     }
+    if has("waves") {
+        return waves(&gpu, &scenes);
+    }
+    if has("times") {
+        return times(&gpu, &scenes, has("--software"));
+    }
     println!("{} | {WIDTH}x{HEIGHT}", gpu.adapter_info.name);
     println!("Error after 250 ms on the GPU (milliseconds for a pass), and the milliseconds that");
     println!("`Guides` take at 1920x1080");
@@ -147,6 +170,148 @@ fn main() -> Result<(), Failed> {
             print!(" {:.3} ({time:.2}) |", error(&film, &right));
         }
         println!(" {:.2} |", guides(&gpu, id)?);
+    }
+    Ok(())
+}
+
+/// The time for a pass, and a number from the bits of the light after a few.
+fn times(gpu: &GpuContext, scenes: &[PresetId], software: bool) -> Result<(), Failed> {
+    let passes = if software { 3 } else { 200 };
+    println!("{} | {WIDTH}x{HEIGHT}", gpu.adapter_info.name);
+    println!("| scene | plain | all | all, polarised | light |");
+    for id in scenes {
+        let (first, plain) = gather(gpu, *id, METHODS[0].1, 1, false, passes)?;
+        let (second, all) = gather(gpu, *id, METHODS[5].1, 1, false, passes)?;
+        let (_, polar) = gather_from(gpu, &id.build(), METHODS[5].1, 1, passes, true)?;
+        // FNV-1a.
+        let bits = (first.iter().chain(&second).flatten())
+            .fold(0xcbf2_9ce4_8422_2325_u64, |sum, part| {
+                (sum ^ u64::from(part.to_bits())).wrapping_mul(0x0100_0000_01b3)
+            });
+        println!(
+            "| {} | {plain:.3} | {all:.3} | {polar:.3} | {bits:016x} |",
+            id.slug()
+        );
+    }
+    Ok(())
+}
+
+/// Milliseconds of the processor, the fastest of a few times.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a benchmark measures how long things take"
+)]
+fn milliseconds(times: u32, mut work: impl FnMut() -> Result<(), Failed>) -> Result<f64, Failed> {
+    let mut fastest = f64::INFINITY;
+    for _ in 0..times {
+        let start = Instant::now();
+        work()?;
+        fastest = fastest.min(1000.0 * start.elapsed().as_secs_f64());
+    }
+    Ok(fastest)
+}
+
+/// Milliseconds to turn a film into a picture.
+fn show(gpu: &GpuContext, [width, height]: [u32; 2], laser: Option<f32>) -> Result<f64, Failed> {
+    let mut tracer = Tracer::new(gpu, width, height, 64)?;
+    PresetId::Laser.build().show(&mut tracer)?;
+    tracer.set_laser(laser);
+    let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("bench-picture"),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba16Float,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
+    let view = texture.create_view(&Default::default());
+    let mut pace = Pace::new(gpu, 6.0, 1, 1, 1);
+    let mut times = Vec::new();
+    for _ in 0..24 {
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        pace.start(&mut encoder);
+        tracer.encode_picture(gpu, &mut encoder, &view, &Look::default());
+        pace.stop(&mut encoder, 0, 1);
+        gpu.queue.submit(Some(encoder.finish()));
+        times.push(pace.wait(gpu)?);
+    }
+    Ok(fast(times))
+}
+
+/// What light costs that is a wave.
+fn waves(gpu: &GpuContext, scenes: &[PresetId]) -> Result<(), Failed> {
+    const SIZE: [u32; 2] = [1600, 900];
+    const PATHS: u32 = SIZE[0] * SIZE[1] / 3;
+    println!(
+        "{} | {} by {} pixels, {PATHS} paths from the lamps",
+        gpu.adapter_info.name, SIZE[0], SIZE[1]
+    );
+    println!("| scene | ms to prepare it | ms for a pass | with an opening | for a denoiser |");
+    // The scenes before the first one with polarised light.
+    let first = PresetId::ALL.iter().position(|id| *id == PresetId::Sheets);
+    for id in scenes {
+        if PresetId::ALL.iter().position(|other| other == id) < first && scenes.len() > 11 {
+            continue;
+        }
+        let preset = id.build();
+        let mut tracer = Tracer::new(gpu, SIZE[0], SIZE[1], PATHS)?;
+        let ready = milliseconds(3, || Ok(preset.show(&mut tracer)?))?;
+        let mut pass = |opening: Option<Opening>| -> Result<f64, Failed> {
+            tracer.set_opening(opening);
+            let mut pacer = Pacer::new(gpu, 8.0);
+            let mut times = Vec::new();
+            for _ in 0..40 {
+                times.push(pacer.pass(gpu, &mut tracer)?);
+            }
+            Ok(fast(times))
+        };
+        let without = pass(None)?;
+        let with = pass(Some(Opening::default()))?;
+        println!(
+            "| {} | {ready:.1} | {without:.2} | {with:.2} | {:.2} |",
+            id.slug(),
+            guides(gpu, *id)?
+        );
+    }
+    println!("| ms to show a picture | with a laser's grains |");
+    println!(
+        "| {:.2} | {:.2} |",
+        show(gpu, SIZE, None)?,
+        show(gpu, SIZE, Some(532.0))?
+    );
+    println!("| film of a bubble, rows | ms for a step of 1/60 s |");
+    for rows in [64, 128, 256] {
+        let mut film = Bubble::new(Soap::default(), rows, 700.0, 3);
+        let time = milliseconds(20, || {
+            film.step(1.0 / 60.0);
+            Ok(())
+        })?;
+        println!("| {rows} | {time:.2} |");
+    }
+    println!("| drops, micrometres | ms for their table |");
+    for radius in [2.0, 8.0, 20.0, 100.0, 300.0] {
+        let mut scene = PresetId::Fog.build().scene;
+        let cloud = (scene.things.iter_mut()).find_map(|thing| match &mut thing.matter {
+            Matter::Cloud(Haze { toward, .. }) => Some(toward),
+            _ => None,
+        });
+        let mist = Mist {
+            radius,
+            spread: 0.05,
+        };
+        *cloud.expect("fog has a cloud") = Toward::Small(mist);
+        let time = milliseconds(3, || {
+            // A new tracer, because this one would keep the table.
+            let mut tracer = Tracer::new(gpu, 8, 8, 64)?;
+            Ok(tracer.set_scene(&scene)?)
+        })?;
+        println!("| {radius} | {time:.0} |");
     }
     Ok(())
 }

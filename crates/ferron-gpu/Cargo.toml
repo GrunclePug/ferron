@@ -10,10 +10,15 @@ repository.workspace = true
 [lints]
 workspace = true
 
+[features]
+# `GpuContext::new_headless_with_rays`, a device with the ray tracing hardware turned on.
+ray-device = ["dep:khal"]
+
 [dependencies]
 bytemuck.workspace = true
 ferron-core.workspace = true
 libm.workspace = true
+khal = { workspace = true, optional = true }
 log.workspace = true
 thiserror.workspace = true
 wgpu.workspace = true

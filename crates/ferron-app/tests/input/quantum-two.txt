@@ -6,7 +6,7 @@
 12 dump
 
 # Again and again, in a bowl, with other luck.
-14 cursor 476 349
+14 cursor 476 279
 15 press left
 16 release left
 18 cursor 150 200

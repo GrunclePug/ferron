@@ -27,7 +27,7 @@ fn prepare(@builtin(global_invocation_id) id: vec3<u32>) {
     if any(pixel >= textureDimensions(light_in)) {
         return;
     }
-    let light = settings.there * clean(textureLoad(light_in, pixel, 0).rgb);
+    let light = settings.there * sound(textureLoad(light_in, pixel, 0).rgb);
     let depth = min(textureLoad(motion_in, pixel, 0).z, FAR);
     // NVIDIA's guide asks for grey where there is only sky.
     let diffuse = select(textureLoad(diffuse_in, pixel, 0).rgb, vec3(0.5), depth == FAR);

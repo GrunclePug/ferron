@@ -1,52 +1,52 @@
 # Five slits instead of two, which starts the light again.
-5 cursor 442 257
-6 press left
-7 release left
-10 dump
+19 cursor 442 279
+20 press left
+21 release left
+24 dump
 
 # Another distance between them.
-11 cursor 555 284
-12 press left
-13 cursor 590 284
-14 release left
-16 dump
+25 cursor 555 306
+26 press left
+27 cursor 590 306
+28 release left
+30 dump
 
 # Make waves with the right button. Every other wave needs some way or time.
-17 cursor 200 200
-18 press right
-19 cursor 202 200
-20 cursor 260 200
-21 release right
-22 dump
+31 cursor 200 200
+32 press right
+33 cursor 202 200
+34 cursor 260 200
+35 release right
+36 dump
 
 # Scroll the panel, draw metal, and look at the mean brightness.
-23 cursor 480 300
-24 scroll -30
-38 cursor 447 196
-39 press left
-40 release left
-42 cursor 200 120
-43 press right
-44 cursor 220 160
-45 cursor 240 280
-46 release right
-47 cursor 350 298
-48 press left
-49 release left
-51 dump
+37 cursor 480 300
+38 scroll -30
+52 cursor 447 196
+53 press left
+54 release left
+56 cursor 200 120
+57 press right
+58 cursor 220 160
+59 cursor 240 280
+60 release right
+61 cursor 350 298
+62 press left
+63 release left
+65 dump
 
 # Dragging moves the camera, and the wheel zooms.
-52 cursor 100 100
-53 press left
-54 cursor 140 130
-55 release left
-56 scroll 3
-57 dump
+66 cursor 100 100
+67 press left
+68 cursor 140 130
+69 release left
+70 scroll 3
+71 dump
 
 # Time stands still, and then everything starts over.
-58 key Space
-60 dump
-61 key Space
-62 key KeyC
-64 dump
-65 key KeyR
+72 key Space
+74 dump
+75 key Space
+76 key KeyC
+78 dump
+79 key KeyR

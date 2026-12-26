@@ -101,6 +101,26 @@ impl<D: Dim> Map<D> {
         mostly(self.cells[index])
     }
 
+    /// Fill whole cells. The function says what is in one from the place of its middle, or nothing if it
+    /// stays as it is. Use it for matter that changes slowly from cell to cell.
+    pub fn fill_cells(&mut self, material: impl Fn(D::Vec) -> Option<u8>) {
+        let mut at = D::per_axis(|_| 0_u32);
+        for index in 0..self.cells.len() {
+            if let Some(material) = material(self.centre(at)) {
+                self.cells[index] = u32::from(material);
+                self.edges.remove(&index);
+            }
+            // The first axis is the fastest.
+            for axis in 0..D::AXES {
+                at[axis] += 1;
+                if at[axis] < self.size[axis] {
+                    break;
+                }
+                at[axis] = 0;
+            }
+        }
+    }
+
     /// Put `material` where `shape` is. Cells on its edge keep a part of what they had: of all other
     /// materials that with most left.
     ///

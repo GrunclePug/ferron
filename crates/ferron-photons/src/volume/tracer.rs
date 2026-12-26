@@ -3,12 +3,19 @@
 use bytemuck::{Pod, Zeroable};
 use ferron_gpu::{CountingSort, GpuContext, GpuError, RANDOM, write_out_loops};
 use ferron_view::agx::AgxPresentPass;
-use glam::{DVec3, Vec3};
+use glam::{DVec3, Vec2, Vec3};
 
 use super::clock::{self, Clock, Moment, Timed, Timing};
 use super::level::{Level, LevelBuffers, Levels};
 use super::live::LiveFilm;
-use super::scene::{Eye, Gas, Haze, Lamp, Matter, Scene, SceneError, Sky, Toward};
+use super::optics::grating::{Grating, Table as OrderTable};
+use super::optics::ice::{Ice, IceTable, TABLE_ROWS as ICE_ROWS};
+use super::optics::mie::{self, Table as MistTable};
+use super::optics::{
+    self, FilmMap, Filter, Maps, Mirror, MirrorFill, Mist, Needs, Opening, OpeningPass, Optic,
+    PLACES, SkyPolar, Speckle, Spread, StressMap,
+};
+use super::scene::{Eye, Gas, Haze, Lamp, MOST_THINGS, Matter, Scene, SceneError, Sky, Toward};
 use super::shape::{Piece, Shape};
 use super::slow::SlowFilm;
 use super::spectrum::{Spectrum, develop};
@@ -25,10 +32,17 @@ const CELLS: u32 = 1 << 18;
 /// First row of the table of rough surfaces, then of the shapes.
 const ROUGH: usize = 2 * drops::ROWS;
 const SHAPES: usize = ROUGH + rough::ROWS * rough::ROWS;
+/// First row of what optics are made of: for the film, then for the [`super::Guides`].
+const OPTICS: usize = SHAPES + MOST_ROWS;
+/// Rows of each of the two.
+const OPTIC_ROWS: usize = 16_384;
+const _: () = assert!(optics::HEAD + MOST_THINGS * optics::MOST_OPTIC_ROWS <= OPTIC_ROWS);
+/// First row of the maps of films, and then those of stress.
+const MAPS: usize = OPTICS + 2 * OPTIC_ROWS;
 /// The surfaces that the shader takes for smooth, `SMOOTH` there.
 pub const SMOOTH: f32 = 0.06;
 /// Metal below this roughness makes patterns that are sharp enough to aim at it.
-const GUIDED: f32 = 0.35;
+pub(super) const GUIDED: f32 = 0.35;
 
 /// Radius of the spot in which paths meet if a picture has a single pass, in pixels, and at least as
 /// a part of the radius that the settings say.
@@ -162,11 +176,19 @@ struct ShowRow {
     chosen: u32,
     /// Part of the film in a clear picture, or of the light if that is a moment in slow motion.
     share: f32,
-    slow: u32,
-    pad: u32,
+    /// Patterns of grains that lie on each other, or 0 if the light isn't that of a laser.
+    patterns: u32,
+    strength: f32,
     /// X, Y and Z of white light.
     white: Vec3,
-    pad_white: u32,
+    slow: u32,
+    across: Vec3,
+    pad_across: u32,
+    along: Vec3,
+    pad_along: u32,
+    edge: [f32; 2],
+    pad_edge: [u32; 2],
+    places: [[f32; 4]; PLACES],
 }
 
 // Layouts must match the WGSL structs byte for byte.
@@ -180,8 +202,9 @@ const _: () = {
     assert!(std::mem::offset_of!(ThingRow, colour) == 64);
     assert!(size_of::<LampRow>() == 64);
     assert!(size_of::<SceneRows>() == 48 * 160 + 16 * 64 + 48 * 4);
-    assert!(size_of::<ShowRow>() == 96);
+    assert!(size_of::<ShowRow>() == 144 + 16 * PLACES);
     assert!(std::mem::offset_of!(ShowRow, white) == 80);
+    assert!(std::mem::offset_of!(ShowRow, places) == 144);
 };
 
 /// How paths of light are made.
@@ -323,6 +346,28 @@ pub struct Tracer {
     settings: TraceSettings,
     eye: Eye,
     scene: Prepared,
+    filter: Option<Filter>,
+    /// The opening of the camera, and what lets light go through it.
+    opening: Option<Opening>,
+    /// The only wavelength of all light in nanometres.
+    laser: Option<f32>,
+    spread: Option<Spread>,
+    /// Whether paths carry their polarisation even if nothing needs it.
+    polar: bool,
+    films: Vec<FilmMap>,
+    films_changed: bool,
+    stresses: Vec<StressMap>,
+    stresses_changed: bool,
+    /// Of the gratings in the scene.
+    orders: Vec<(Grating, OrderTable)>,
+    orders_changed: bool,
+    /// Of the clouds in the scene.
+    mists: Vec<(Mist, MistTable)>,
+    /// Of the ice in the scene.
+    ices: Vec<IceTable>,
+    /// Of rough surfaces with a film of changing thickness, and what fills them.
+    mirrors: Vec<Mirror>,
+    mirror_fill: Option<MirrorFill>,
     tables_changed: bool,
     /// Whether places for marks beyond those of `paths` may hold old ones.
     old_marks: bool,
@@ -375,6 +420,7 @@ impl Grids {
 /// The kernels that follow light, and those that prepare the marks.
 struct Kernels {
     grids: Grids,
+    needs: Needs,
     light: Kernel,
     count_crowds: Kernel,
     thin_crowds: Kernel,
@@ -395,21 +441,46 @@ fn clock_source(timing: Timing) -> String {
 }
 
 impl Kernels {
-    fn new(gpu: &GpuContext, buffers: &Buffers, grids: Grids) -> Self {
+    fn new(gpu: &GpuContext, buffers: &Buffers, grids: Grids, needs: Needs) -> Self {
         let scene = [
             grids.first_line(),
+            &needs.first_lines(OPTICS),
             include_str!("../shaders/volume_scene.wgsl"),
         ];
         let scene = &*scene.concat();
         let sums = [scene, include_str!("../shaders/volume_sums.wgsl")].concat();
         let matter = include_str!("../shaders/volume_matter.wgsl");
         let timing = buffers.timed.as_ref().map_or(Timing::None, |t| t.timing);
-        let shared = [scene, RANDOM, matter, grids.stain(), &clock_source(timing)].concat();
+        let shared = [
+            scene,
+            RANDOM,
+            matter,
+            grids.stain(),
+            &needs.shader(),
+            &clock_source(timing),
+        ]
+        .concat();
         let joined = [&shared, include_str!("../shaders/volume_marks.wgsl")].concat();
-        let light = [&joined, include_str!("../shaders/volume_light.wgsl")].concat();
+        let light = [
+            &joined,
+            needs.light_shader(),
+            include_str!("../shaders/volume_light.wgsl"),
+        ]
+        .concat();
         let thin = [&joined, include_str!("../shaders/volume_thin.wgsl")].concat();
-        let eyes = [&joined, include_str!("../shaders/volume_eye.wgsl")].concat();
-        let reference = [&shared, include_str!("../shaders/volume_reference.wgsl")].concat();
+        let eyes = [
+            &joined,
+            needs.eye_shader(),
+            needs.keep_shader(),
+            include_str!("../shaders/volume_eye.wgsl"),
+        ]
+        .concat();
+        let reference = [
+            &shared,
+            needs.keep_shader(),
+            include_str!("../shaders/volume_reference.wgsl"),
+        ]
+        .concat();
         let kernel = |source: &str, entry: &str, bound: &[(u32, &wgpu::Buffer)]| {
             let pipeline = gpu.compute_pipeline(&write_out_loops(source), entry);
             let group = gpu.bind_group(&pipeline, bound);
@@ -421,6 +492,7 @@ impl Kernels {
             let eyes = scope.spawn(|| kernel(&eyes, "eye_paths", &buffers.for_eyes()));
             Self {
                 grids,
+                needs,
                 reference: kernel(&reference, "reference", &buffers.for_reference()),
                 count_crowds: kernel(&thin, "count_crowds", &buffers.for_counting()),
                 thin_crowds: kernel(&thin, "thin_crowds", &buffers.for_thinning()),
@@ -456,6 +528,8 @@ struct Buffers {
     settings: wgpu::Buffer,
     scene: wgpu::Buffer,
     tables: wgpu::Buffer,
+    /// Rows that fit in it.
+    table_rows: usize,
     crowds: wgpu::Buffer,
     /// The cells of gas, which belong to the caller. One empty cell until there are some.
     gas: wgpu::Buffer,
@@ -464,10 +538,14 @@ struct Buffers {
     levels: Levels,
     /// Pixels that fit in the next two.
     pixels: u32,
+    /// Whether there is room for the light of a pass behind the film.
+    keeps: bool,
     film: wgpu::Buffer,
     splats: wgpu::Buffer,
     /// Paths from lamps that fit in the next two.
     paths: u32,
+    /// Whether there is room for the polarisation at each mark.
+    polar: bool,
     marks: wgpu::Buffer,
     sort: CountingSort,
     timed: Option<Timed>,
@@ -483,41 +561,53 @@ impl Buffers {
                 mapped_at_creation: false,
             })
         };
-        let [film, splats] = Self::film(gpu, pixels);
-        let (marks, sort) = Self::marks(gpu, paths);
+        let [film, splats] = Self::film(gpu, pixels, false);
+        let (marks, sort) = Self::marks(gpu, paths, false);
         Self {
             settings: words("volume-settings", size_of::<SettingsRow>()),
             scene: words("volume-scene", size_of::<SceneRows>()),
-            tables: gpu.storage_buffer("volume-tables", 4 * (SHAPES + MOST_ROWS) as u32),
+            tables: Self::tables(gpu, MAPS),
+            table_rows: MAPS,
             crowds: gpu.storage_buffer("volume-crowds", CELLS),
             gas: gpu.storage_buffer("volume-no-gas", 4),
             gas_sums: Self::gas_sums(gpu, 1),
             levels: Levels::new(gpu),
             pixels,
+            keeps: false,
             film,
             splats,
             paths,
+            polar: false,
             marks,
             sort,
             timed: Timed::new(gpu, timing, pixels, paths * SLOTS),
         }
     }
 
+    fn tables(gpu: &GpuContext, rows: usize) -> wgpu::Buffer {
+        gpu.storage_buffer("volume-tables", 4 * rows as u32)
+    }
+
     fn gas_sums(gpu: &GpuContext, pairs: u32) -> (wgpu::Buffer, u32) {
         (gpu.storage_buffer("volume-gas-sums", 2 * pairs), pairs)
     }
 
-    fn film(gpu: &GpuContext, pixels: u32) -> [wgpu::Buffer; 2] {
+    fn film(gpu: &GpuContext, pixels: u32, keeps: bool) -> [wgpu::Buffer; 2] {
+        // The light of two pixels takes the room of one.
+        let kept = if keeps { pixels.div_ceil(2) } else { 0 };
         [
-            gpu.storage_buffer("volume-film", 4 * pixels),
+            gpu.storage_buffer("volume-film", 4 * (pixels + kept)),
             gpu.storage_buffer("volume-splats", 6 * pixels),
         ]
     }
 
-    fn marks(gpu: &GpuContext, paths: u32) -> (wgpu::Buffer, CountingSort) {
+    fn marks(gpu: &GpuContext, paths: u32, polar: bool) -> (wgpu::Buffer, CountingSort) {
         let slots = paths * SLOTS;
         (
-            gpu.storage_buffer("volume-marks", slots * MARK_WORDS),
+            gpu.storage_buffer(
+                "volume-marks",
+                (slots + polar_marks(slots, polar)) * MARK_WORDS,
+            ),
             CountingSort::new(gpu, slots, CELLS + 2 * slots.div_ceil(64)),
         )
     }
@@ -619,6 +709,11 @@ struct Show {
 /// Bytes of a `Mark` in `shaders/volume_marks.wgsl`.
 const MARK_WORDS: u32 = 12;
 
+/// The room of so many marks holds the polarisation at all marks, if there is one.
+fn polar_marks(slots: u32, polar: bool) -> u32 {
+    if polar { slots.div_ceil(2) } else { 0 }
+}
+
 /// Limits that a device needs for a film of this size, with this many paths from lamps in a pass.
 pub fn required_limits(width: u32, height: u32, paths: u32) -> wgpu::Limits {
     limits_with(width, height, paths, Timing::None)
@@ -626,7 +721,9 @@ pub fn required_limits(width: u32, height: u32, paths: u32) -> wgpu::Limits {
 
 pub(super) fn limits_with(width: u32, height: u32, paths: u32, timing: Timing) -> wgpu::Limits {
     let defaults = wgpu::Limits::default();
-    let marks = u64::from(paths) * u64::from(SLOTS) * u64::from(MARK_WORDS) * 4;
+    let slots = u64::from(paths) * u64::from(SLOTS);
+    // Scenes that need the polarisation of light have half as much again.
+    let marks = (slots + slots.div_ceil(2)) * u64::from(MARK_WORDS) * 4;
     // The splats are the largest per pixel, with 6 words.
     let film = u64::from(width) * u64::from(height) * 24;
     let largest = marks.max(film);
@@ -680,7 +777,7 @@ impl Tracer {
         let (width, height) = (width.max(1), height.max(1));
         let paths = paths.max(1);
         let buffers = Buffers::new(gpu, width * height, paths, timing);
-        let kernels = Kernels::new(gpu, &buffers, grids);
+        let kernels = Kernels::new(gpu, &buffers, grids, Needs::default());
         let show = Show::new(gpu, &buffers);
         Ok(Self {
             width,
@@ -694,6 +791,21 @@ impl Tracer {
             settings: TraceSettings::default(),
             eye: Eye::looking(Vec3::Z, Vec3::ZERO, 1.0),
             scene: Prepared::new(&Scene::default()),
+            filter: None,
+            opening: None,
+            laser: None,
+            spread: None,
+            polar: false,
+            films: Vec::new(),
+            films_changed: false,
+            stresses: Vec::new(),
+            stresses_changed: false,
+            orders: Vec::new(),
+            orders_changed: false,
+            mists: Vec::new(),
+            ices: Vec::new(),
+            mirrors: Vec::new(),
+            mirror_fill: None,
             tables_changed: true,
             old_marks: false,
             buffers,
@@ -725,7 +837,7 @@ impl Tracer {
         let more_pixels = width * height > buffers.pixels;
         if more_pixels {
             buffers.pixels = width * height;
-            [buffers.film, buffers.splats] = Buffers::film(gpu, buffers.pixels);
+            [buffers.film, buffers.splats] = Buffers::film(gpu, buffers.pixels, buffers.keeps);
             if let Some(timed) = &mut buffers.timed {
                 timed.slices = Timed::slices(gpu, timed.timing, buffers.pixels);
             }
@@ -734,7 +846,7 @@ impl Tracer {
         let more_paths = paths > buffers.paths;
         if more_paths {
             buffers.paths = paths;
-            (buffers.marks, buffers.sort) = Buffers::marks(gpu, paths);
+            (buffers.marks, buffers.sort) = Buffers::marks(gpu, paths, buffers.polar);
             if let Some(timed) = &mut buffers.timed {
                 timed.ways = Timed::ways(gpu, paths * SLOTS);
             }
@@ -763,6 +875,9 @@ impl Tracer {
             return Err(SceneError::TooManyRows(prepared.shapes.len()));
         }
         self.scene = prepared;
+        self.find_orders();
+        self.find_mists();
+        self.find_mirrors();
         self.buffers.levels.clear();
         self.tables_changed = true;
         self.restart();
@@ -815,7 +930,7 @@ impl Tracer {
             Grids::Surfaces
         };
         if self.kernels.grids < needed {
-            self.kernels = Kernels::new(gpu, &self.buffers, needed);
+            self.kernels = Kernels::new(gpu, &self.buffers, needed, self.kernels.needs);
         } else if old != *self.buffers.levels.numbers() {
             self.kernels.bind(gpu, &self.buffers);
         }
@@ -845,6 +960,85 @@ impl Tracer {
             self.eye = eye;
             self.restart();
         }
+    }
+
+    /// Put a filter in front of the camera, or take it away. The picture starts over if this changes
+    /// anything.
+    ///
+    /// The first pass with a filter or with an [`super::optics::Optic`] in the scene has to compile
+    /// other shaders, which can take a second or more. So does the first one without.
+    pub fn set_filter(&mut self, filter: Option<Filter>) {
+        if self.filter != filter {
+            self.filter = filter;
+            self.restart();
+        }
+    }
+
+    /// Let light spread at the opening of the camera, so that small bright lights become stars, or don't.
+    /// The picture starts over if this changes anything. The first pass with an opening has to compile
+    /// other shaders, as with a filter.
+    ///
+    /// Light of paths from the lamps that aim at the eye doesn't spread. It comes from things that aren't
+    /// smooth, and those are hardly ever bright enough for a star. If the opening is so small that it blurs
+    /// the whole picture by more than a pixel, such paths don't aim at the eye. The other ways to join paths
+    /// find the same light then, with more noise.
+    pub fn set_opening(&mut self, opening: Option<Opening>) {
+        if self.opening != opening {
+            self.opening = opening;
+            self.restart();
+        }
+    }
+
+    /// Let all light come from a laser with this wavelength in nanometres instead, as bright as it was,
+    /// or don't. The picture starts over if this changes anything.
+    ///
+    /// Behind an opening ([`Tracer::set_opening`]), a picture of such light has grains when it is shown.
+    /// [`Tracer::read`] returns the light without them. Behind a filter there is one pattern of grains, and
+    /// without one there are two that lie on each other.
+    pub fn set_laser(&mut self, laser: Option<f32>) {
+        if self.laser != laser {
+            self.laser = laser;
+            self.restart();
+        }
+    }
+
+    /// Let paths carry the polarisation of their light even if nothing in the scene needs that. Light
+    /// that glass and metal have reflected before is brighter or darker with it after they reflect it
+    /// again, as in nature. Otherwise they treat all light as if it weren't polarised. The picture
+    /// starts over if this changes anything.
+    pub fn set_polarised(&mut self, polar: bool) {
+        if self.polar != polar {
+            self.polar = polar;
+            self.restart();
+        }
+    }
+
+    /// Set how thick the films of the scene are at each place, for each [`FilmMap`] that they name. The
+    /// picture starts over.
+    ///
+    /// Maps that name more or fewer numbers than their size count as if their last ones were 0.
+    pub fn set_films(&mut self, films: &[FilmMap]) {
+        // The maps of stress follow those of the films, and move if there is more or less of these.
+        let size = |films: &[FilmMap]| films.iter().map(FilmMap::rows).sum::<usize>();
+        let moved = size(&self.films) != size(films);
+        self.stresses_changed |= moved;
+        self.orders_changed |= moved;
+        self.films.resize(films.len(), FilmMap::default());
+        for (own, film) in self.films.iter_mut().zip(films) {
+            own.clone_from(film);
+        }
+        self.films_changed = true;
+        self.find_mirrors();
+        self.restart();
+    }
+
+    /// Set the stress in plates that name a [`StressMap`]. The picture starts over.
+    pub fn set_stresses(&mut self, stresses: &[StressMap]) {
+        // The tables of gratings follow these.
+        self.orders_changed = true;
+        self.stresses = stresses.to_vec();
+        self.stresses_changed = true;
+        self.restart();
     }
 
     /// Whether these are the eye and the settings of the picture so far.
@@ -922,6 +1116,9 @@ impl Tracer {
     /// The wavelengths of this pass.
     fn waves(&self) -> Waves {
         let number = self.number();
+        if let Some(length) = self.laser {
+            return Waves::of_laser(length.into());
+        }
         match &self.balance {
             None => Waves::of_pass(number),
             Some(balance) => {
@@ -1016,6 +1213,9 @@ impl Tracer {
         // A dispatch can't have more groups than this. Each one follows 64 paths.
         const MOST_GROUPS: u32 = 65_535;
         let waves = self.waves();
+        if self.next == Step::Start {
+            self.fit(gpu);
+        }
         let mut settings = self.settings_row(&waves);
         let plain = matches!(self.settings.method, Method::Plain { .. });
         if self.next == Step::Start {
@@ -1092,11 +1292,121 @@ impl Tracer {
                 64 * groups
             }
         };
+        if self.next == Step::Start {
+            self.spread_light(gpu, encoder, &settings, &waves);
+        }
         Slice {
             from_eye: matches!(step, Step::Eye(_)),
             paths: followed,
             whole: self.next == Step::Start,
         }
+    }
+
+    /// What the shaders have to know for this scene and camera.
+    fn needs(&self) -> Needs {
+        let own = Needs {
+            polar: self.polar || self.filter.is_some(),
+            opening: self.opening.is_some(),
+            ..Needs::default()
+        };
+        self.scene.needs.and(own)
+    }
+
+    /// Get the shaders and buffers that the scene needs.
+    fn fit(&mut self, gpu: &GpuContext) {
+        let needs = self.scene.needs;
+        let map_rows = self.film_rows()
+            + self.stress_rows()
+            + self.order_rows()
+            + self.mists.len() * mie::ROWS
+            + self.scene.ices.len() * ICE_ROWS
+            + self.mirrors.iter().map(Mirror::rows).sum::<usize>();
+        if (needs.films || needs.stress || needs.gratings || needs.clouds || needs.ice)
+            && MAPS + map_rows > self.buffers.table_rows
+        {
+            self.buffers.table_rows = MAPS + map_rows;
+            self.buffers.tables = Buffers::tables(gpu, MAPS + map_rows);
+            self.tables_changed = true;
+            self.films_changed = true;
+            self.stresses_changed = true;
+            self.orders_changed = true;
+            self.kernels.bind(gpu, &self.buffers);
+        }
+        let needs = self.needs();
+        if needs == self.kernels.needs {
+            return;
+        }
+        let buffers = &mut self.buffers;
+        if needs.polar != buffers.polar {
+            buffers.polar = needs.polar;
+            (buffers.marks, buffers.sort) = Buffers::marks(gpu, buffers.paths, needs.polar);
+            self.old_marks = self.paths < buffers.paths;
+        }
+        if needs.opening && !buffers.keeps {
+            buffers.keeps = true;
+            [buffers.film, buffers.splats] = Buffers::film(gpu, buffers.pixels, true);
+            self.show.bind(gpu, buffers);
+        }
+        self.kernels = Kernels::new(gpu, buffers, self.kernels.grids, needs);
+    }
+
+    /// Work out the tables of the gratings in the scene that are new.
+    fn find_orders(&mut self) {
+        let mut before = std::mem::take(&mut self.orders);
+        for thing in &self.scene.things {
+            let Matter::Optic(Optic::Grating(grating)) = thing.source.matter else {
+                continue;
+            };
+            if self.orders.iter().any(|(own, _)| *own == grating) {
+                continue;
+            }
+            let old = before.iter().position(|(_, table)| table.is_for(&grating));
+            let table = old.map_or_else(|| grating.table(), |old| before.swap_remove(old).1);
+            self.orders.push((grating, table));
+        }
+        self.orders_changed = true;
+    }
+
+    /// The same for the clouds.
+    fn find_mists(&mut self) {
+        let mut before = std::mem::take(&mut self.mists);
+        for mist in &self.scene.mists {
+            let old = before.iter().position(|(own, _)| own == mist);
+            let table = old.map_or_else(|| mist.table(), |old| before.swap_remove(old).1);
+            self.mists.push((*mist, table));
+        }
+    }
+
+    /// The same for rough surfaces with films.
+    fn find_mirrors(&mut self) {
+        let optics = (self.scene.things.iter().enumerate()).filter_map(|(at, thing)| {
+            let Matter::Optic(optic) = &thing.source.matter else {
+                return None;
+            };
+            let (film, map) = optic.varied(&self.films)?;
+            Some(Mirror::new(at, &film, map))
+        });
+        self.mirrors = optics.collect();
+    }
+
+    /// Rows of all maps of films. Those of the stresses follow them.
+    fn film_rows(&self) -> usize {
+        self.films.iter().map(FilmMap::rows).sum()
+    }
+
+    /// Rows of all maps of stress. Those of the gratings follow them.
+    fn stress_rows(&self) -> usize {
+        self.stresses.iter().map(StressMap::rows).sum()
+    }
+
+    /// First row of the tables of the clouds.
+    fn cloud_rows(&self) -> usize {
+        MAPS + self.film_rows() + self.stress_rows() + self.order_rows()
+    }
+
+    /// Rows of the tables of all gratings. Those of the clouds follow them.
+    fn order_rows(&self) -> usize {
+        self.orders.iter().map(|(_, table)| table.rows.len()).sum()
     }
 
     /// Number of this pass, with those of the pictures before.
@@ -1133,13 +1443,76 @@ impl Tracer {
             self.old_marks = false;
         }
         encoder.clear_buffer(&self.buffers.crowds, 0, None);
-        gpu.record_write(encoder, &self.buffers.scene, &[self.scene.rows(waves)]);
+        gpu.record_write(
+            encoder,
+            &self.buffers.scene,
+            &[self.scene.rows(waves, OPTICS)],
+        );
         self.write_tables(gpu, encoder);
+        self.write_optics(gpu, encoder, waves.lengths, OPTICS);
+        self.fill_mirrors(gpu, encoder);
         if self.scene.has_drops {
             gpu.record_write(encoder, &self.buffers.tables, &drops::tables(waves.lengths));
         }
+        let first = self.cloud_rows();
+        for (at, (_, table)) in self.mists.iter().enumerate() {
+            let rows = table.rows(waves.lengths);
+            gpu.record_write_at(encoder, &self.buffers.tables, first + at * mie::ROWS, &rows);
+        }
+        self.fill_ice(gpu, encoder, waves);
         self.sum_gas(gpu, encoder, waves);
         self.buffers.levels.encode(gpu, encoder);
+    }
+
+    /// Work out what rough surfaces with films reflect at the wavelengths of this pass.
+    fn fill_mirrors(&mut self, gpu: &GpuContext, encoder: &mut wgpu::CommandEncoder) {
+        if self.mirrors.is_empty() {
+            return;
+        }
+        let fill = (self.mirror_fill).get_or_insert_with(|| MirrorFill::new(gpu, OPTICS));
+        let buffers = [&self.buffers.scene, &self.buffers.tables];
+        fill.encode(gpu, encoder, &self.mirrors, buffers);
+    }
+
+    /// Let the light of a pass that is done go through the opening of the camera.
+    fn spread_light(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        settings: &SettingsRow,
+        waves: &Waves,
+    ) {
+        let Some(opening) = &self.opening else {
+            return;
+        };
+        let pass = OpeningPass {
+            size: [settings.width, settings.height],
+            edges: [settings.right, settings.up],
+            lengths: waves.lengths,
+            to_xyz: [settings.to_x, settings.to_y, settings.to_z],
+            seed: settings.seed,
+            number: settings.pass_number,
+        };
+        let spread = self.spread.get_or_insert_with(|| Spread::new(gpu));
+        spread.encode(gpu, encoder, opening, &pass, &self.buffers.film);
+    }
+
+    /// Follow light through more crystals of ice.
+    fn fill_ice(&mut self, gpu: &GpuContext, encoder: &mut wgpu::CommandEncoder, waves: &Waves) {
+        let first = self.cloud_rows() + self.mists.len() * mie::ROWS;
+        self.ices.truncate(self.scene.ices.len());
+        let Some(sun) = self.scene.sun else {
+            return;
+        };
+        for (at, ice) in self.scene.ices.iter().enumerate() {
+            if at == self.ices.len() {
+                self.ices.push(IceTable::new(gpu, *ice, sun));
+            }
+            let table = &mut self.ices[at];
+            table.set(*ice, sun);
+            let rows = (&self.buffers.tables, first + at * ICE_ROWS);
+            table.encode(gpu, encoder, waves.lengths, rows);
+        }
     }
 
     /// Find out which parts of the gas send how much light, to aim at the brightest ones.
@@ -1178,6 +1551,80 @@ impl Tracer {
             gpu.record_write_at(encoder, &self.buffers.tables, ROUGH, &rough::REFLECTED);
             self.tables_changed = false;
         }
+        if self.films_changed && self.scene.needs.films {
+            let rows: Vec<_> = self.films.iter().flat_map(FilmMap::packed).collect();
+            if !rows.is_empty() {
+                gpu.record_write_at(encoder, &self.buffers.tables, MAPS, &rows);
+            }
+            self.films_changed = false;
+        }
+        if self.stresses_changed && self.scene.needs.stress {
+            let rows: Vec<_> = self.stresses.iter().flat_map(StressMap::packed).collect();
+            if !rows.is_empty() {
+                let first = MAPS + self.film_rows();
+                gpu.record_write_at(encoder, &self.buffers.tables, first, &rows);
+            }
+            self.stresses_changed = false;
+        }
+        if self.orders_changed && self.scene.needs.gratings {
+            let mut first = MAPS + self.film_rows() + self.stress_rows();
+            for (_, table) in &self.orders {
+                gpu.record_write_at(encoder, &self.buffers.tables, first, &table.rows);
+                first += table.rows.len();
+            }
+            self.orders_changed = false;
+        }
+    }
+
+    /// What the optics are made of at the wavelengths of a pass.
+    fn write_optics(
+        &self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        lengths: [f64; 4],
+        first: usize,
+    ) {
+        if !self.needs().polar {
+            return;
+        }
+        let mut next = MAPS;
+        let mut place = |rows: usize, [across, down]: [u32; 2]| {
+            let first = next as u32;
+            next += rows;
+            [first, across, down]
+        };
+        let films = self.films.iter().map(|map| place(map.rows(), map.size));
+        let films = films.collect();
+        let stresses = self.stresses.iter().map(|map| place(map.rows(), map.size));
+        let stresses = stresses.collect();
+        let gratings = (self.orders.iter())
+            .map(|(grating, table)| (*grating, place(table.rows.len(), [0; 2])[0]))
+            .collect();
+        let mut maps = Maps {
+            mirror: None,
+            films,
+            stresses,
+            gratings,
+            halves: self.stresses.iter().map(|map| map.half).collect(),
+        };
+        let edges = self.eye.edges(1.0);
+        let clouds = self.cloud_rows();
+        let skies = [clouds, clouds + self.mists.len() * mie::ROWS].map(|row| row as u32);
+        let mut rows = optics::head(self.filter, edges, self.scene.sky_polar, skies).to_vec();
+        let mut mirrors = clouds + self.mists.len() * mie::ROWS + self.scene.ices.len() * ICE_ROWS;
+        for (at, thing) in self.scene.things.iter().enumerate() {
+            if let Matter::Optic(optic) = &thing.source.matter {
+                // Only for the paths. The guides have another wavelength.
+                let own = self.mirrors.iter().find(|own| own.thing == at);
+                maps.mirror = own.filter(|_| first == OPTICS).map(|own| {
+                    let first = mirrors as u32;
+                    mirrors += own.rows();
+                    (*own, first)
+                });
+                rows.extend(optic.rows(&thing.source.shape, lengths, &maps));
+            }
+        }
+        gpu.record_write_at(encoder, &self.buffers.tables, first, &rows);
     }
 
     /// Settings and things for one wavelength in nanometres, and the table and the numbers of
@@ -1188,12 +1635,17 @@ impl Tracer {
         encoder: &mut wgpu::CommandEncoder,
         nanometres: f64,
     ) -> (SettingsRow, SceneRows, [&wgpu::Buffer; 3]) {
+        // There may have been no pass yet.
+        self.fit(gpu);
         self.write_tables(gpu, encoder);
         self.buffers.levels.encode(gpu, encoder);
         let waves = Waves::only(nanometres);
+        // The colours of films need more than one.
+        let own = super::guides::FILM_LENGTHS;
+        self.write_optics(gpu, encoder, own, OPTICS + OPTIC_ROWS);
         (
             self.settings_row(&waves),
-            self.scene.rows(&waves),
+            self.scene.rows(&waves, OPTICS + OPTIC_ROWS),
             [
                 &self.buffers.tables,
                 &self.buffers.gas,
@@ -1207,6 +1659,12 @@ impl Tracer {
         self.kernels.grids
     }
 
+    /// The first lines of the shader of the [`super::Guides`], and what it needs besides.
+    pub(super) fn guide_needs(&self) -> (String, Needs) {
+        let needs = self.needs();
+        (needs.first_lines(OPTICS + OPTIC_ROWS), needs)
+    }
+
     /// The camera.
     pub(super) fn eye(&self) -> Eye {
         self.eye
@@ -1218,7 +1676,8 @@ impl Tracer {
         self.scene.order.iter().copied().zip(things)
     }
 
-    fn show_row(&self, look: &Look) -> ShowRow {
+    /// How a picture with this many pixels is shown.
+    fn show_row(&self, look: &Look, size: [u32; 2]) -> ShowRow {
         let white = look.white().xyz();
         let to_rgb = develop(white).transpose();
         let row = |row: DVec3| row.as_vec3().extend(0.0).to_array();
@@ -1226,6 +1685,18 @@ impl Tracer {
             .chosen
             .and_then(|chosen| self.scene.order.iter().position(|index| *index == chosen))
             .map_or(0, |place| place as u32 + 1);
+        let edges = self.eye.edges(self.width as f32 / self.height as f32);
+        let edge = Vec2::from_array(edges.map(Vec3::length));
+        let speckle = self.laser.zip(self.opening).map(|(length, opening)| {
+            let pixel = 2.0 * edge / Vec2::from_array(size.map(|size| size.max(1) as f32));
+            Speckle::new(&self.eye, &opening, length.into(), pixel)
+        });
+        let patterns = match (&speckle, self.filter) {
+            (None, _) => 0,
+            (Some(_), Some(_)) => 1,
+            (Some(_), None) => 2,
+        };
+        let speckle = speckle.unwrap_or(Speckle::NONE);
         ShowRow {
             to_rgb: [row(to_rgb.x_axis), row(to_rgb.y_axis), row(to_rgb.z_axis)],
             size: [self.width as f32, self.height as f32],
@@ -1233,10 +1704,17 @@ impl Tracer {
             paths: self.paths as f32,
             chosen,
             share: 0.0,
-            slow: 0,
-            pad: 0,
+            patterns,
+            strength: speckle.strength,
             white: white.as_vec3(),
-            pad_white: 0,
+            slow: 0,
+            across: speckle.across,
+            pad_across: 0,
+            along: speckle.along,
+            pad_along: 0,
+            edge: edge.to_array(),
+            pad_edge: [0; 2],
+            places: speckle.places,
         }
     }
 
@@ -1249,7 +1727,8 @@ impl Tracer {
         target: &wgpu::TextureView,
         look: &Look,
     ) {
-        gpu.record_write(encoder, &self.show.settings, &[self.show_row(look)]);
+        let size = [target.texture().width(), target.texture().height()];
+        gpu.record_write(encoder, &self.show.settings, &[self.show_row(look, size)]);
         draw_show(encoder, &self.show.pipeline, &self.show.group, target);
     }
 
@@ -1303,11 +1782,13 @@ impl Tracer {
         // without lamps.
         let joints = |on: bool| on && !bent && lamps > 0;
         let on = |on: bool, value: f32| if on { value } else { 0.0 };
+        let pixel = 2.0 * up.length() / self.height as f32;
+        let blurred = (self.opening).is_some_and(|opening| opening.blur() > pixel);
         let (aim_lamp, aim_eye, connect, merge) = match self.settings.method {
             Method::Plain { aim } => (on(joints(aim), 1.0), 0.0, 0.0, 0.0),
             Method::Joined(ways) => (
                 on(joints(true), 1.0),
-                on(joints(ways.aim_eye), paths),
+                on(joints(ways.aim_eye) && !blurred, paths),
                 on(joints(ways.connect), 1.0),
                 on((ways.merge || bent) && lamps > 0, paths),
             ),
@@ -1347,10 +1828,10 @@ impl Tracer {
             first: 0,
             fog_absorb: [0.0; 4],
             fog_scatter: scene.air.scatter,
-            fog_lean: lean(scene.air),
+            fog_lean: lean(scene.air, (&scene.mists, &scene.ices)),
             sky_kind: match scene.sky {
                 Sky::Even(_) => 0,
-                Sky::Day { .. } => 1,
+                Sky::Day { .. } | Sky::Clear { .. } => 1,
                 Sky::Stars(_) => 2,
             },
             drops: 0,
@@ -1411,11 +1892,14 @@ fn split_in(seed: u32, pass: u32) -> f32 {
 }
 
 /// How the shader is told where haze sends light: up to 1 is the number of the formula, 2 is the
-/// table for drops.
-fn lean(haze: Haze) -> f32 {
+/// table for drops, and from 3 on there is a table for each kind of small drops. From -2 on down, there is
+/// one for each kind of ice.
+fn lean(haze: Haze, (mists, ices): (&[Mist], &[Ice])) -> f32 {
     match haze.toward {
         Toward::Ahead(lean) => lean.clamp(-0.98, 0.98),
         Toward::Drops => 2.0,
+        Toward::Small(mist) => 3.0 + mists.iter().position(|own| *own == mist).unwrap_or(0) as f32,
+        Toward::Ice(ice) => -2.0 - ices.iter().position(|own| *own == ice).unwrap_or(0) as f32,
     }
 }
 
@@ -1431,12 +1915,20 @@ struct Prepared {
     shapes: Vec<[f32; 4]>,
     air: Haze,
     sky: Sky,
+    /// Towards the Sun, and the radius of its disc in degrees.
+    sun: Option<(Vec3, f32)>,
     sky_low: Spectrum,
     sky_high: Spectrum,
     mass: [f32; 4],
     middle: Vec3,
     farthest: f32,
     has_drops: bool,
+    /// All kinds of small drops in it.
+    mists: Vec<Mist>,
+    /// All kinds of ice.
+    ices: Vec<Ice>,
+    needs: Needs,
+    sky_polar: SkyPolar,
 }
 
 struct PreparedThing {
@@ -1446,6 +1938,8 @@ struct PreparedThing {
     other: Spectrum,
     glass: Option<super::spectrum::Glass>,
     absorb: Spectrum,
+    /// First of its rows, after the first ones of all optics.
+    optic: Option<u32>,
 }
 
 struct PreparedLamp {
@@ -1460,15 +1954,37 @@ impl Prepared {
     fn new(scene: &Scene) -> Self {
         let mut order: Vec<usize> = (0..scene.things.len()).collect();
         order.sort_by_key(|index| !scene.things[*index].is_clear());
+        let hazes = scene.things.iter().filter_map(|thing| match thing.matter {
+            Matter::Cloud(haze) | Matter::Glass { haze, .. } => Some(haze),
+            _ => None,
+        });
+        let hazes: Vec<Haze> = std::iter::once(scene.air)
+            .chain(hazes)
+            .filter(|haze| haze.scatter > 0.0)
+            .collect();
+        let (mut mists, mut ices) = (Vec::new(), Vec::new());
+        for haze in &hazes {
+            match haze.toward {
+                Toward::Small(mist) if !mists.contains(&mist) => mists.push(mist),
+                Toward::Ice(ice) if !ices.contains(&ice) => ices.push(ice),
+                _ => {}
+            }
+        }
         let mut shapes = Vec::new();
         let mut things = Vec::new();
         for index in &order {
-            things.push(prepare_thing(&scene.things[*index], &mut shapes));
+            things.push(prepare_thing(
+                &scene.things[*index],
+                &mut shapes,
+                (&mists, &ices),
+            ));
         }
         let (middle, reach) = scene.bounds();
         let (sky_low, sky_high) = match scene.sky {
             Sky::Even(radiance) => (Spectrum([radiance; 32]), BLACK),
-            Sky::Day { low, high } => (bright_colour(low), bright_colour(high)),
+            Sky::Day { low, high } | Sky::Clear { low, high, .. } => {
+                (bright_colour(low), bright_colour(high))
+            }
             // Stars from red giants to hot blue ones. The shader reads the colours of the
             // second one backwards for blue stars.
             Sky::Stars(radiance) => (
@@ -1484,6 +2000,7 @@ impl Prepared {
             shapes,
             air: scene.air,
             sky: scene.sky,
+            sun: scene.sun.map(|sun| (sun.toward, sun.radius)),
             sky_low,
             sky_high,
             mass: scene
@@ -1492,19 +2009,49 @@ impl Prepared {
             middle,
             farthest: 1.5 * reach,
             has_drops: false,
+            mists: Vec::new(),
+            ices: Vec::new(),
+            needs: Needs::default(),
+            sky_polar: SkyPolar::default(),
         };
-        let is_drops = |haze: Haze| haze.scatter > 0.0 && haze.toward == Toward::Drops;
-        prepared.has_drops = is_drops(scene.air)
-            || scene.things.iter().any(|thing| match thing.matter {
-                Matter::Cloud(haze) | Matter::Glass { haze, .. } => is_drops(haze),
-                _ => false,
-            });
+        if let Some(sun) = scene.sun {
+            prepared.sky_polar = SkyPolar {
+                sun: sun.toward.normalize(),
+                near: 1.05 * sun.radius.to_radians(),
+                most: 0.0,
+            };
+            if let Sky::Clear { most, .. } = scene.sky {
+                prepared.needs.polar = true;
+                prepared.sky_polar.most = most.clamp(0.0, 1.0);
+            }
+        }
+        // Where the rows of each optic are, after those for the whole scene.
+        let mut optic_rows = optics::HEAD;
+        for thing in &mut prepared.things {
+            if let Matter::Optic(optic) = &thing.source.matter {
+                prepared.needs = prepared.needs.and(optic.needs());
+                thing.optic = Some(optic_rows as u32);
+                let shape = &thing.source.shape;
+                optic_rows += optic.rows(shape, [550.0; 4], &Maps::default()).len();
+            }
+        }
+        if !mists.is_empty() {
+            prepared.needs.polar = true;
+            prepared.needs.clouds = true;
+        }
+        if !ices.is_empty() {
+            prepared.needs.polar = true;
+            prepared.needs.ice = true;
+        }
+        (prepared.mists, prepared.ices) = (mists, ices);
+        prepared.has_drops = hazes.iter().any(|haze| haze.toward == Toward::Drops);
         for (place, thing) in prepared.things.iter().enumerate() {
             let smooth = match thing.source.matter {
                 Matter::Glass { .. } | Matter::Stained { .. } => true,
                 Matter::Metal { roughness, .. } | Matter::Mirror { roughness, .. } => {
                     roughness < GUIDED
                 }
+                Matter::Optic(optic) => optic.is_smooth(),
                 _ => false,
             };
             if smooth {
@@ -1637,11 +2184,14 @@ impl Prepared {
         })
     }
 
-    /// Everything at the wavelengths of a pass.
-    fn rows(&self, waves: &Waves) -> SceneRows {
+    /// Everything at the wavelengths of a pass. The rows of the optics start at `optics`.
+    fn rows(&self, waves: &Waves, optics: usize) -> SceneRows {
         let mut rows = SceneRows::zeroed();
         for (row, thing) in rows.things.iter_mut().zip(&self.things) {
             *row = thing.row;
+            if let Some(first) = thing.optic {
+                row.lamp = optics as u32 + first;
+            }
             if let Matter::Gas(gas) = thing.source.matter {
                 let parts = waves.glow();
                 row.colour = parts.map(|[light, _]| gas.brightness * light as f32);
@@ -1650,7 +2200,7 @@ impl Prepared {
                 row.index = [1.0; 4];
                 continue;
             }
-            [row.colour, row.other] = if matches!(thing.source.matter, Matter::Metal { .. }) {
+            [row.colour, row.other] = if thing.row.matter == 1 {
                 waves.metal([&thing.colour, &thing.other])
             } else {
                 [&thing.colour, &thing.other].map(|part| waves.part(part))
@@ -1659,9 +2209,22 @@ impl Prepared {
             row.index = match thing.glass {
                 Some(glass) => {
                     let flat = matches!(thing.source.shape, Shape::Cut(_));
-                    waves.bent(|length| glass.index(length), flat)
+                    let index = waves.bent(|length| glass.index(length), flat);
+                    // The next number, so that a plate under stress has faces even in a liquid with
+                    // the same index. Lines that join paths ignore faces between equals, and they
+                    // don't know what stress does.
+                    match thing.source.matter {
+                        Matter::Optic(Optic::Stressed(_)) => index.map(f32::next_up),
+                        _ => index,
+                    }
                 }
-                None => [1.0; 4],
+                None => match thing.source.matter {
+                    Matter::Optic(Optic::Crystal(block)) => {
+                        let index = |length| block.crystal.index(length)[0];
+                        waves.lengths.map(|length| (index(length) as f32).next_up())
+                    }
+                    _ => [1.0; 4],
+                },
             };
         }
         for (row, lamp) in rows.lamps.iter_mut().zip(&self.lamps) {
@@ -1697,7 +2260,11 @@ fn bright_colour(rgb: [f32; 3]) -> Spectrum {
     scaled(Spectrum::colour(rgb.map(|part| part / most)), most)
 }
 
-fn prepare_thing(thing: &super::scene::Thing, shapes: &mut Vec<[f32; 4]>) -> PreparedThing {
+fn prepare_thing(
+    thing: &super::scene::Thing,
+    shapes: &mut Vec<[f32; 4]>,
+    kinds: (&[Mist], &[Ice]),
+) -> PreparedThing {
     let first = (SHAPES + shapes.len()) as u32;
     let (shape, size) = match &thing.shape {
         Shape::Ball(radius) => (0, [*radius, 0.0, 0.0, 0.0]),
@@ -1770,6 +2337,7 @@ fn prepare_thing(thing: &super::scene::Thing, shapes: &mut Vec<[f32; 4]>) -> Pre
         other: BLACK,
         glass: None,
         absorb: BLACK,
+        optic: None,
     };
     let row = &mut prepared.row;
     match thing.matter {
@@ -1804,7 +2372,7 @@ fn prepare_thing(thing: &super::scene::Thing, shapes: &mut Vec<[f32; 4]>) -> Pre
         } => {
             row.matter = 3;
             row.scatter = haze.scatter;
-            row.lean = lean(haze);
+            row.lean = lean(haze, kinds);
             prepared.glass = Some(glass);
             // What is left after `depth` gives the part absorbed for each metre.
             let left = Spectrum::colour(tint);
@@ -1816,7 +2384,7 @@ fn prepare_thing(thing: &super::scene::Thing, shapes: &mut Vec<[f32; 4]>) -> Pre
         Matter::Cloud(haze) => {
             row.matter = 4;
             row.scatter = haze.scatter;
-            row.lean = lean(haze);
+            row.lean = lean(haze, kinds);
         }
         Matter::Gas(gas) => {
             // Without its cells, gas is a cloud.
@@ -1828,13 +2396,25 @@ fn prepare_thing(thing: &super::scene::Thing, shapes: &mut Vec<[f32; 4]>) -> Pre
             row.size = half.extend(0.0).to_array();
         }
         Matter::Lamp(_) => row.matter = 5,
+        Matter::Optic(optic) => {
+            row.matter = optic.matter();
+            row.roughness = optic.roughness();
+            prepared.glass = optic.glass();
+            if let Some(index) = optic.metal() {
+                [prepared.colour, prepared.other] = index;
+            }
+        }
     }
     prepared
 }
 
 /// Fills the target with `entry` of `shaders/volume_show.wgsl`.
 fn show_pipeline(gpu: &GpuContext, entry: &str) -> wgpu::RenderPipeline {
-    let source = include_str!("../shaders/volume_show.wgsl");
+    let source = [
+        include_str!("../shaders/volume_show.wgsl"),
+        include_str!("../shaders/volume_speckle.wgsl"),
+    ]
+    .concat();
     let shader = gpu
         .device
         .create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -2008,7 +2588,7 @@ impl Developer {
         let (film, share) = clear.film.unwrap_or((clear.live.film(), 0.0));
         let row = ShowRow {
             share,
-            ..film.show_row(look)
+            ..film.show_row(look, size)
         };
         let light = clear.live.light().create_view(&Default::default());
         self.encode_upscaled(
@@ -2044,7 +2624,7 @@ impl Developer {
         let row = ShowRow {
             share,
             slow: 1,
-            ..slow.film().show_row(look)
+            ..slow.film().show_row(look, size)
         };
         let film = (slow.film(), row);
         self.encode_upscaled(gpu, encoder, [clear, &light], film, look, target, size);

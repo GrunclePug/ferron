@@ -87,6 +87,58 @@ pub fn tone(values: &[[f32; 2]], frequency: f64) -> [f32; 2] {
     [strength as f32, (libm::atan2(sin, cos) / TAU) as f32]
 }
 
+/// How strong each frequency is in what an antenna or a microphone got.
+#[derive(Debug, Clone)]
+pub struct Spectrum {
+    range: [f64; 2],
+    /// Frequencies and strengths.
+    pub lines: Vec<[f32; 2]>,
+    pictures: u32,
+}
+
+impl Spectrum {
+    /// For frequencies from the first to the second.
+    pub fn new(range: [f64; 2]) -> Self {
+        Self {
+            range,
+            lines: vec![],
+            pictures: 0,
+        }
+    }
+
+    /// Look again, but not for each picture.
+    pub fn follow(&mut self, values: impl FnOnce() -> Vec<[f32; 2]>) {
+        const LINES: u32 = 160;
+        self.pictures += 1;
+        if self.pictures % 24 != 1 {
+            return;
+        }
+        let values = values();
+        // Some values for each turn are enough.
+        let step = values
+            .first()
+            .zip(values.last())
+            .map_or(1.0, |(a, b)| f64::from(b[0] - a[0]) / values.len() as f64);
+        let every = (0.3 / self.range[1] / step).max(1.0) as usize;
+        let values: Vec<[f32; 2]> = values.into_iter().step_by(every).collect();
+        self.lines = (0..LINES)
+            .map(|i| {
+                let part = f64::from(i) / f64::from(LINES - 1);
+                let frequency = self.range[0] + part * (self.range[1] - self.range[0]);
+                [frequency as f32, tone(&values, frequency)[0]]
+            })
+            .collect();
+    }
+
+    /// The strongest frequency, and how wide it is where it has half of its power.
+    pub fn strongest(&self) -> Option<[f32; 2]> {
+        let power: Vec<f32> = self.lines.iter().map(|line| line[1] * line[1]).collect();
+        let [at, _] = highest(&power)?;
+        let step = (self.range[1] - self.range[0]) as f32 / (self.lines.len() - 1) as f32;
+        Some([self.range[0] as f32 + at * step, width(&power)? * step])
+    }
+}
+
 /// The same values, but so that the highest is 1.
 pub fn normalised(values: &[f32]) -> Vec<f32> {
     let highest = values.iter().copied().fold(f32::MIN_POSITIVE, f32::max);

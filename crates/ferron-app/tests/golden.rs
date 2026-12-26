@@ -66,6 +66,18 @@ const TURNING: &str = "2 cursor 240 150
 12 cursor 276 150
 ";
 
+/// A pointer that goes over the film of the soap bubble, across its middle.
+const STIRRING: &str = "2 cursor 200 125
+3 press left
+4 cursor 212 125
+5 cursor 224 126
+6 cursor 236 127
+7 cursor 248 128
+8 cursor 260 129
+9 cursor 272 130
+10 release left
+";
+
 /// Samples of each pixel before the pictures of the solar system in 3D.
 const LOOKS: u32 = 16;
 
@@ -81,6 +93,8 @@ struct Case {
 impl Case {
     fn is_clear(&self) -> bool {
         self.name.starts_with("clear-")
+            || self.name.starts_with("lighting-")
+            || self.name == "wave-stirred"
     }
 
     /// Whether the image shows random paths of light that rounding sends elsewhere.
@@ -285,6 +299,42 @@ fn cases() -> Vec<Case> {
             script: Some("1 key KeyH\n".to_owned()),
         });
     }
+    // Strong and fast light. Lasers start from noise and need many steps, so these are the first
+    // moments in which they shine.
+    for (scene, cells, ahead) in [
+        ("laser-2d", 320, 1.2),
+        ("pulses-2d", 320, 1.5),
+        ("microdisc-2d", 320, 1.0),
+        ("powder-2d", 320, 1.5),
+        ("gap-2d", 320, 2.0),
+        ("doubler-2d", 480, 9.0),
+        ("mixing-2d", 480, 9.0),
+        ("soliton-2d", 640, 2.2),
+        ("timemirror-2d", 320, 2.6),
+        ("timeslits-2d", 320, 5.0),
+        ("timecrystal-2d", 320, 11.0),
+        ("grating-2d", 320, 6.0),
+        ("stir-2d", 256, 14.0),
+        ("leapfrog-2d", 128, 4.0),
+        ("snake-2d", 256, 11.0),
+        ("horizon-2d", 512, 5.0),
+        ("tank-3d", 64, 1.0),
+        ("braid-3d", 64, 1.0),
+        ("filament-3d", 64, 1.0),
+        ("cloak-2d", 240, 5.0),
+        ("backwards-2d", 240, 5.0),
+        ("split-3d", 96, 9.0),
+        ("tweezers-2d", 240, 2.0),
+    ] {
+        cases.push(Case {
+            name: format!("strong-{scene}"),
+            args: format!(
+                "fields view --scene {scene} --cells {cells} --ahead {ahead:?} --width 640 --height 400 --frames 4"
+            ),
+            studio: true,
+            script: Some("1 key KeyH\n".to_owned()),
+        });
+    }
     // Scene, cells, frames, and how fast: a lot of steps in each frame, because every one is drawn.
     for (scene, cells, frames, speed) in [
         ("wind-tunnel", 192, 20, "24"),
@@ -436,6 +486,26 @@ fn cases() -> Vec<Case> {
             script: Some("1 key KeyH\n".to_owned()),
         });
     }
+    // Light as a wave. The last one is a film that a pointer stirs, with ray reconstruction.
+    for scene in [
+        "sheets", "pond", "bubble", "oil", "newton", "beetle", "lenses", "stress", "ruler",
+        "calcite", "cross", "discs", "fog", "corona", "halo", "night", "laser",
+    ] {
+        cases.push(Case {
+            name: format!("wave-{scene}"),
+            args: format!(
+                "light view --scene {scene} --width 320 --height 200 --frames {PASSES} --raw"
+            ),
+            studio: true,
+            script: Some("1 key KeyH\n".to_owned()),
+        });
+    }
+    cases.push(Case {
+        name: "wave-stirred".to_owned(),
+        args: "light view --scene bubble --width 480 --height 300 --frames 24".to_owned(),
+        studio: true,
+        script: Some(format!("1 key KeyH\n{STIRRING}")),
+    });
     // The same with ray reconstruction: waves, a camera that turns, something at rest, and smoke,
     // fire, liquids and materials that move. Some of them stop on the way.
     for (name, view, frames, script) in [
@@ -483,6 +553,45 @@ fn cases() -> Vec<Case> {
             args: format!("{view} --width 480 --height 300 --frames {frames}"),
             studio: true,
             script: Some(format!("1 key KeyH\n{script}")),
+        });
+    }
+    for (scene, frames, more) in [
+        ("tank", 60, "--speed 105"),
+        ("ice", 40, "--speed 4000 --energy 1e7"),
+        ("crystal", 48, ""),
+        ("shower", 50, "--speed 1.6 --energy 5000"),
+        ("pool", 6, ""),
+        ("x-ray", 30, ""),
+        ("luggage", 4, ""),
+        ("scanner", 64, "--cells 96 --turn 1"),
+        ("chamber-2d", 50, "--speed 9"),
+        ("tank-2d", 50, "--speed 60"),
+        ("scanner-2d", 64, "--cells 128 --turn 1"),
+        ("pet", 40, "--cells 64 --quick 1"),
+        ("pet-2d", 30, "--cells 106 --quick 2"),
+        ("neutrons", 160, "--speed 2"),
+        ("neutrons-2d", 150, "--speed 2"),
+    ] {
+        cases.push(Case {
+            name: format!("radiation-{scene}"),
+            args: format!(
+                "radiation view --scene {scene} {more} --width 640 --height 400 --frames {frames}"
+            ),
+            studio: true,
+            script: Some("1 key KeyH\n".to_owned()),
+        });
+    }
+    // Long enough for the light to come to rest.
+    for (name, more) in [
+        ("room", ""),
+        ("evening", "--hour 21 --view mirror"),
+        ("fog", "--view door --fog 12"),
+    ] {
+        cases.push(Case {
+            name: format!("lighting-{name}"),
+            args: format!("lighting view --scene room {more} --width 400 --height 250 --frames 48"),
+            studio: true,
+            script: Some("1 key KeyH\n".to_owned()),
         });
     }
     for scene in [

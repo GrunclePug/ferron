@@ -153,7 +153,7 @@ impl Plan<D2> for Crystal {
         ]
     }
 
-    fn marks(&self, _seen: &Seen, _now: &Choices) -> Vec<Mark> {
+    fn marks(&self, _field: &Field<D2>, _seen: &Seen, _now: &Choices) -> Vec<Mark> {
         vec![]
     }
 }

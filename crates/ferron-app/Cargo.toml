@@ -29,6 +29,7 @@ ferron-fluids.workspace = true
 ferron-fields.workspace = true
 ferron-gpu.workspace = true
 ferron-grid.workspace = true
+ferron-light = { workspace = true, features = ["craft"] }
 ferron-gravity = { workspace = true, features = ["gpu"] }
 ferron-materials.workspace = true
 ferron-particles.workspace = true
@@ -36,6 +37,7 @@ ferron-view.workspace = true
 ferron-photons.workspace = true
 ferron-plasma.workspace = true
 ferron-quantum = { workspace = true, features = ["gpu"] }
+ferron-radiation = { workspace = true, features = ["gpu"] }
 ferron-space.workspace = true
 clap.workspace = true
 egui.workspace = true

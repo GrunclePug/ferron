@@ -9,105 +9,105 @@
 5 release left
 6 dump
 7 skip
-7 cursor 523 355
+7 cursor 523 300
 8 skip
-8 press left
+8 scroll -2.9
 9 skip
-9 release left
 10 skip
-10 dump
+11 skip
+12 skip
+13 skip
+14 skip
+15 skip
+16 skip
+17 skip
+18 skip
+19 skip
+20 skip
+21 skip
+22 skip
+22 cursor 523 332
+23 skip
+23 press left
+24 skip
+24 release left
+25 skip
+25 dump
 
 # Turn it by hand and with a key, lift it, make it larger, and take it away.
-11 skip
-11 cursor 180 240
-12 skip
-12 shift on
-13 skip
-13 press left
-14 skip
-14 cursor 220 250
-15 skip
-15 release left
-16 skip
-16 scroll 5
-17 skip
-17 shift off
-18 skip
-18 key KeyQ
-19 skip
-19 key BracketRight
-20 skip
-20 dump
-21 skip
-21 key Delete
-22 skip
-22 dump
+26 skip
+26 cursor 180 240
+27 skip
+27 shift on
+28 skip
+28 press left
+29 skip
+29 cursor 220 250
+30 skip
+30 release left
+31 skip
+31 scroll 5
+32 skip
+32 shift off
+33 skip
+33 key KeyQ
+34 skip
+34 key BracketRight
+35 skip
+35 dump
+36 skip
+36 key Delete
+37 skip
+37 dump
 
 # The floor can be chosen, but dragging over it moves the camera, as the right button does.
-23 skip
-23 cursor 60 300
-24 skip
-24 press left
-25 skip
-25 release left
-26 skip
-26 dump
-27 skip
-27 press left
-28 skip
-28 cursor 90 290
-29 skip
-29 release left
-30 skip
-30 press right
-31 skip
-31 cursor 60 300
-32 skip
-32 cursor 40 310
-33 skip
-33 release right
-34 skip
-34 scroll 3
-35 skip
-35 key Equal
-36 skip
-36 dump
-
-# Start over, and add a prism to the scene.
-37 skip
-37 key KeyR
 38 skip
-38 cursor 390 270
+38 cursor 60 300
 39 skip
 39 press left
+40 skip
 40 release left
 41 skip
 41 dump
-
-# Waves on the pool, which stop where they are.
 42 skip
-42 key KeyR
+42 press left
 43 skip
-43 cursor 509 170
+43 cursor 90 290
 44 skip
-44 press left
+44 release left
 45 skip
-45 release left
+45 press right
 46 skip
-46 key Space
+46 cursor 60 300
 47 skip
+47 cursor 40 310
 48 skip
+48 release right
 49 skip
+49 scroll 3
 50 skip
+50 key Equal
 51 skip
+51 dump
+
+# Start over, and add a prism to the scene.
 52 skip
+52 key KeyR
 53 skip
+53 cursor 390 223
 54 skip
-55 skip
+54 press left
+55 release left
 56 skip
+56 dump
+
+# Waves on the pool, which stop where they are. The panel takes a while to scroll.
 57 skip
+57 key KeyR
 58 skip
+58 cursor 469 200
 59 skip
+59 scroll 5
 60 skip
 61 skip
 62 skip
@@ -124,9 +124,45 @@
 73 skip
 74 skip
 75 skip
+75 cursor 415 147
 76 skip
-76 key Space
+76 press left
 77 skip
+77 release left
 78 skip
+78 key Space
 79 skip
-80 dump
+80 skip
+81 skip
+82 skip
+83 skip
+84 skip
+85 skip
+86 skip
+87 skip
+88 skip
+89 skip
+90 skip
+91 skip
+92 skip
+93 skip
+94 skip
+95 skip
+96 skip
+97 skip
+98 skip
+99 skip
+100 skip
+101 skip
+102 skip
+103 skip
+104 skip
+105 skip
+106 skip
+107 skip
+108 skip
+108 key Space
+109 skip
+110 skip
+111 skip
+112 dump

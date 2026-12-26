@@ -40,9 +40,9 @@
 # A test of Bell's inequality, from the panel, with more pulses.
 85 cursor 450 300
 86 scroll 60
-88 cursor 476 147
+88 cursor 477 215
 89 press left
 90 release left
-92 cursor 560 349
+92 cursor 560 325
 93 press left
 94 release left

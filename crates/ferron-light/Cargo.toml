@@ -1,0 +1,45 @@
+[package]
+name = "ferron-light"
+description = "Lighting for games and pictures by simulated photons"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# Surfaces, shapes and whole places that are made in code, to build worlds from.
+craft = []
+# To compare pictures that DLSS made clear, too: see `ferron-denoise`.
+dlss = ["ferron-denoise/dlss"]
+
+[dependencies]
+bytemuck.workspace = true
+ferron-gpu.workspace = true
+ferron-view.workspace = true
+glam = { workspace = true, features = ["bytemuck", "libm"] }
+libm.workspace = true
+png.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+wgpu.workspace = true
+zune-jpeg.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+ferron-denoise.workspace = true
+ferron-photons.workspace = true
+env_logger.workspace = true
+ferron-gpu = { workspace = true, features = ["ray-device"] }
+
+[[example]]
+name = "compare"
+required-features = ["craft"]
+
+[[example]]
+name = "places"
+required-features = ["craft"]

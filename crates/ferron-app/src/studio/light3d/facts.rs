@@ -5,18 +5,22 @@ use std::f64::consts::PI;
 use ferron_core::glam::{DVec3, Vec3};
 use ferron_photons::volume::clock::LIGHT_SPEED;
 use ferron_photons::volume::drops::bow;
+use ferron_photons::volume::optics::Optic;
+use ferron_photons::volume::optics::crystal::Wave;
 use ferron_photons::volume::presets::{
     LANES, Preset, PresetId, einstein_ring, focal_length, least_turn,
 };
-use ferron_photons::volume::ray::follow;
+use ferron_photons::volume::ray::{follow, follow_as};
 use ferron_photons::volume::scene::{Eye, Mass, Matter, Scene, Thing};
 use ferron_photons::volume::shape::Shape;
 use ferron_photons::volume::spectrum::{Glass, Metal};
 
-type Row = (&'static str, String);
+use super::waves::Waves;
+
+pub type Row = (&'static str, String);
 
 /// Yellow light, where eyes see best.
-const MIDDLE: f64 = 560.0;
+pub const MIDDLE: f64 = 560.0;
 
 /// Most times that a ray may turn.
 const TURNS: usize = 40;
@@ -72,11 +76,20 @@ pub fn beams(scene: &Scene, chosen: Option<usize>) -> Vec<(Vec<Vec3>, [u8; 3])> 
             }
         }
     }
-    starts
+    // Crystals split light into two rays.
+    let splits =
+        (scene.things.iter()).any(|thing| matches!(thing.matter, Matter::Optic(Optic::Crystal(_))));
+    let waves = if splits {
+        &[Wave::Ordinary, Wave::Other][..]
+    } else {
+        &[Wave::Ordinary]
+    };
+    waves
         .iter()
-        .flat_map(|&(from, along)| {
+        .flat_map(|wave| starts.iter().map(move |start| (*start, *wave)))
+        .flat_map(|((from, along), wave)| {
             RAINBOW.map(|(length, colour)| {
-                let mut ray = follow(scene, from, along, length, TURNS);
+                let mut ray = follow_as(scene, from, along, length, TURNS, wave);
                 if ray.stopped.is_none() && scene.mass.is_none() {
                     let end = ray.points[ray.points.len() - 1];
                     ray.points.push(end + 20.0 * ray.along);
@@ -88,7 +101,7 @@ pub fn beams(scene: &Scene, chosen: Option<usize>) -> Vec<(Vec<Vec3>, [u8; 3])> 
         .collect()
 }
 
-fn degrees(angle: f64) -> String {
+pub fn degrees(angle: f64) -> String {
     format!("{:.2}°", angle.to_degrees())
 }
 
@@ -150,15 +163,22 @@ pub fn of_thing(thing: &Thing) -> Vec<Row> {
                 format!("{:.0}% {:.0}% {:.0}%", back[0], back[1], back[2]),
             ));
         }
+        Matter::Optic(optic) => rows.extend(super::optics::facts(&optic)),
         _ => {}
     }
     rows
 }
 
 /// What is known about a scene, for an eye and the direction of the pointer.
-pub fn of_scene(id: PresetId, world: &Preset, eye: &Eye, pointer: Option<DVec3>) -> Vec<Row> {
+pub fn of_scene(
+    id: PresetId,
+    world: &Preset,
+    own: &Waves,
+    eye: &Eye,
+    pointer: Option<DVec3>,
+) -> Vec<Row> {
     let scene = &world.scene;
-    match id {
+    let mut rows = match id {
         PresetId::Prism => prism(scene),
         PresetId::Balls => balls(scene),
         PresetId::Wine => wine(scene),
@@ -183,7 +203,10 @@ pub fn of_scene(id: PresetId, world: &Preset, eye: &Eye, pointer: Option<DVec3>)
             ]
         }),
         PresetId::Race => race(),
-    }
+        _ => vec![],
+    };
+    rows.extend(super::theory::of_scene(id, world, own, eye, pointer));
+    rows
 }
 
 /// The first piece of glass, with its number.

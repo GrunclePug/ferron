@@ -1,0 +1,157 @@
+// Fog, dust and smoke in the air. Up to some height they are the same everywhere, and above it they get
+// thinner. Depths here are metres of the thickest haze that take away as much light.
+
+fn has_haze() -> bool {
+    return HAS_HAZE && world.hazy != 0u;
+}
+
+// How much haze there is over a height, counted from the place where it begins to get thinner.
+fn haze_sum(height: f32) -> f32 {
+    return min(height, 0.0) + world.haze_fade * (1.0 - exp(-max(height, 0.0) / world.haze_fade));
+}
+
+fn haze_depth(start: vec3<f32>, along: vec3<f32>, far: f32) -> f32 {
+    let height = start.y - world.haze_top;
+    let up = along.y * far;
+    if abs(up) < 1e-3 * world.haze_fade {
+        return far * exp(-max(height + 0.5 * up, 0.0) / world.haze_fade);
+    }
+    return (haze_sum(height + up) - haze_sum(height)) / along.y;
+}
+
+// The way back: where a ray has gone through so much haze. More than FAR if it never does.
+fn haze_far(start: vec3<f32>, along: vec3<f32>, depth: f32) -> f32 {
+    let height = start.y - world.haze_top;
+    let straight = depth * exp(max(height, 0.0) / world.haze_fade);
+    if abs(along.y * straight) < 1e-3 * world.haze_fade {
+        return straight;
+    }
+    let sum = haze_sum(height) + depth * along.y;
+    if sum >= world.haze_fade {
+        return 2.0 * FAR;
+    }
+    let end = select(-world.haze_fade * log(1.0 - sum / world.haze_fade), sum, sum < 0.0);
+    return (end - height) / along.y;
+}
+
+// Haze counts in two ways. FULL is what an eye sees. SOFT is for its light on other things: what large drops
+// turn by a degree or two counts as if it went straight on.
+const FULL = 0u;
+const SOFT = 1u;
+
+struct Hazy {
+    out: Light,
+    keeps: Light,
+    lobes: vec4<f32>,
+}
+
+fn haze_as(how: u32) -> Hazy {
+    if how == FULL {
+        return Hazy(world.haze, world.haze_keeps, world.haze_lobes);
+    }
+    return Hazy(world.haze_soft, world.haze_soft_keeps, world.haze_soft_lobes);
+}
+
+// What is left of light after some way.
+fn haze_lets(start: vec3<f32>, along: vec3<f32>, far: f32, how: u32) -> Light {
+    if !has_haze() || far <= 0.0 {
+        return Light(1.0);
+    }
+    return exp(-haze_as(how).out * haze_depth(start, along, far));
+}
+
+// How far a ray went through haze until it met something, or `most`: nothing inside of glass and water. A ray
+// that meets the back of something was in it.
+fn way_in_haze(spot: Spot, inside: vec2<u32>, most: f32) -> f32 {
+    if !has_haze() || inside.x != NONE {
+        return 0.0;
+    }
+    if spot.distance < 0.0 {
+        return most;
+    }
+    return select(spot.distance, 0.0, !spot.front && has_inside(spot.thing));
+}
+
+// How much of the light goes into each direction (Draine 2003). `cosine` is between the old and the new one.
+fn haze_lobe(cosine: f32, g: f32, alpha: f32) -> f32 {
+    let a = max(square(1.0 - g) + 2.0 * g * (1.0 - cosine), 1e-12);
+    return (1.0 - g * g) / (4.0 * PI * a * sqrt(a))
+        * (1.0 + alpha * cosine * cosine) / (1.0 + alpha * (1.0 + 2.0 * g * g) / 3.0);
+}
+
+// Small balls of water: two such lobes (Jendersie and d'Eon 2023). It is also the chance of `haze_turn`.
+fn haze_sends(cosine: f32, how: u32) -> f32 {
+    let lobes = haze_as(how).lobes;
+    return mix(haze_lobe(cosine, lobes.x, 0.0), haze_lobe(cosine, lobes.y, lobes.z), lobes.w);
+}
+
+// The mean of the second polynomial of Legendre over cosine² times a lobe of Henyey and Greenstein.
+fn second_of(g: f32) -> f32 {
+    let g2 = g * g;
+    return 2.0 / 15.0 + g2 * (11.0 / 21.0 + 12.0 / 35.0 * g2);
+}
+
+// The same for light from many directions around one, spread like the lobe of Henyey and Greenstein with the mean
+// cosine `narrow`. Each order of the harmonics of the result is the product of both. For one more such lobe, that is
+// one again, with both numbers multiplied. For that of Draine, this finds the one with the right first two orders.
+fn haze_sends_all(cosine: f32, narrow: f32, how: u32) -> f32 {
+    let lobes = haze_as(how).lobes;
+    let whole = 1.0 + lobes.z * (1.0 + 2.0 * lobes.y * lobes.y) / 3.0;
+    let first = narrow * lobes.y * (1.0 + lobes.z * (3.0 + 2.0 * lobes.y * lobes.y) / 5.0) / whole;
+    let second = narrow * narrow * (lobes.y * lobes.y + lobes.z * second_of(lobes.y)) / whole;
+    var g = lobes.y * narrow;
+    var alpha = 0.0;
+    for (var i = 0u; i < 2u; i++) {
+        let g2 = g * g;
+        alpha = clamp((second - g2) / max(second_of(g) - second * (1.0 + 2.0 * g2) / 3.0, 1e-4), 0.0, 1000.0);
+        g = first * (1.0 + alpha * (1.0 + 2.0 * g2) / 3.0) / (1.0 + alpha * (3.0 + 2.0 * g2) / 5.0);
+    }
+    return mix(haze_lobe(cosine, lobes.x * narrow, 0.0), haze_lobe(cosine, g, alpha), lobes.w);
+}
+
+// The direction in which light goes on.
+fn haze_turn(along: vec3<f32>, how: u32, dice: ptr<function, vec4<u32>>) -> vec3<f32> {
+    let lobes = haze_as(how).lobes;
+    let second = roll(dice).x < lobes.w;
+    let g = select(lobes.x, lobes.y, second);
+    let alpha = select(0.0, lobes.z, second);
+    var cosine = 0.0;
+    var turn = 0.0;
+    // The first lobe, of which the second one keeps some more often. The formula of the paper for the second
+    // one isn't exact enough with 32 bits for small balls.
+    for (var i = 0u; i < 40u; i++) {
+        let next = roll(dice);
+        turn = 2.0 * PI * next.y;
+        cosine = 2.0 * next.x - 1.0;
+        if abs(g) > 1e-3 {
+            let t = (1.0 - g * g) / (1.0 - g + 2.0 * g * next.x);
+            cosine = clamp((1.0 + g * g - t * t) / (2.0 * g), -1.0, 1.0);
+        }
+        if next.z * (1.0 + alpha) <= 1.0 + alpha * cosine * cosine {
+            break;
+        }
+    }
+    let out = sqrt(max(1.0 - cosine * cosine, 0.0));
+    return normalize(frame(along) * vec3(out * cos(turn), out * sin(turn), cosine));
+}
+
+// Whether haze sends light elsewhere before it has gone this far: the distance, or below 0. `left` changes
+// so that the mean of both ways is right for all bands.
+fn meet_haze(start: vec3<f32>, along: vec3<f32>, far: f32, how: u32, left: ptr<function, Light>, dice: vec4<f32>) -> f32 {
+    if far <= 0.0 {
+        return -1.0;
+    }
+    let whole = haze_depth(start, along, far);
+    let hazy = haze_as(how);
+    let sends = hazy.out * hazy.keeps;
+    // The bands with the most light decide.
+    let share = *left / max(dot(*left, Light(1.0)), 1e-30);
+    let band = 3u - u32(dice.x < share.x + share.y + share.z) - u32(dice.x < share.x + share.y) - u32(dice.x < share.x);
+    let depth = -log(1.0 - dice.y) / max(sends[band], 1e-20);
+    if depth >= whole {
+        *left *= exp(-hazy.out * whole) / max(dot(share, exp(-sends * whole)), 1e-30);
+        return -1.0;
+    }
+    *left *= sends * exp(-hazy.out * depth) / max(dot(share, sends * exp(-sends * depth)), 1e-30);
+    return min(haze_far(start, along, depth), far);
+}

@@ -20,7 +20,7 @@ use ferron_denoise::dlss::{Colours, Dlss, Opening, Quality, RayReconstruction};
 use ferron_denoise::{Denoiser, Frame, wgpu};
 use ferron_gpu::{GpuContext, GpuError};
 use ferron_photons::volume::presets::{Preset, PresetId, pool};
-use ferron_photons::volume::tracer::{Clear, Developer, Look, Method, TraceSettings, Tracer};
+use ferron_photons::volume::tracer::{Clear, Developer, Look, Tracer};
 use ferron_photons::volume::{LiveFilm, Pacer};
 
 use simple::SimpleFilter;
@@ -145,14 +145,7 @@ fn live_paths([width, height]: [u32; 2]) -> u32 {
 }
 
 fn set(tracer: &mut Tracer, world: &Preset) -> Result<(), Error> {
-    tracer.set_scene(&world.scene)?;
-    tracer.set_settings(TraceSettings {
-        method: Method::default(),
-        bounces: world.bounces,
-        radius: world.radius,
-        seed: 0,
-    });
-    tracer.set_eye(world.eye());
+    world.show(tracer)?;
     Ok(())
 }
 

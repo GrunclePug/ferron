@@ -6,7 +6,7 @@ use std::process::Command;
 use std::thread;
 
 /// Script name, the arguments that open the Studio, and how many frames to run.
-const SCRIPTS: [(&str, &str, u32); 39] = [
+const SCRIPTS: [(&str, &str, u32); 50] = [
     (
         "air",
         "air view --scene wind-tunnel --cells 96 --speed 12",
@@ -38,11 +38,11 @@ const SCRIPTS: [(&str, &str, u32); 39] = [
         "coupling view --scene firelight --detail 32",
         14,
     ),
-    ("field", "fields view --scene slits-2d --cells 160", 68),
+    ("field", "fields view --scene slits-2d --cells 160", 82),
     (
         "field-water",
         "fields view --scene tsunami-3d --cells 128 --ahead 2",
-        66,
+        80,
     ),
     ("flocks", "particles view --scene flock-2d --count 2000", 44),
     ("gravity", "gravity view --scene planets", 192),
@@ -71,10 +71,17 @@ const SCRIPTS: [(&str, &str, u32); 39] = [
         "materials view --scene stretch-3d --count 3000",
         38,
     ),
-    ("light", "light view --scene balls", 80),
+    ("light", "light view --scene balls", 112),
     ("light-panel", "light view --scene metals", 30),
     ("light-slow", "light view --scene bottle", 40),
-    ("modes", "view", 56),
+    ("lighting", "lighting view --scene room", 334),
+    (
+        "lighting-church",
+        "lighting view --scene church --view altar",
+        316,
+    ),
+    ("lighting-fog", "lighting view --scene room", 48),
+    ("modes", "view", 125),
     ("particles", "particles view --count 2000", 39),
     ("plasma", "plasma view --scene vortices-2d --cells 64", 100),
     ("plasma-hole", "plasma view --scene ring-3d --cells 24", 88),
@@ -94,8 +101,15 @@ const SCRIPTS: [(&str, &str, u32); 39] = [
         "quantum view --scene photon-slits-2d --cells 256",
         100,
     ),
+    ("radiation", "radiation view --scene chamber-2d", 65),
+    (
+        "radiation-neutrons",
+        "radiation view --scene neutrons-2d --speed 1",
+        150,
+    ),
+    ("radiation-xray", "radiation view --scene x-ray", 55),
     ("sandbox", "photons view --scene sandbox", 21),
-    ("sandbox-panel", "photons view --scene sandbox", 17),
+    ("sandbox-panel", "photons view --scene sandbox", 50),
     ("stars", "gravity view --scene galaxy --count 1500", 60),
     ("soft", "particles view --scene jelly-2d --count 1500", 55),
     ("space", "photons view --scene solar-system", 19),
@@ -106,6 +120,23 @@ const SCRIPTS: [(&str, &str, u32); 39] = [
         64,
     ),
     ("space3d", "space view --scene shadow", 266),
+    (
+        "strong",
+        "fields view --scene tweezers-2d --cells 240 --ahead 1",
+        60,
+    ),
+    (
+        "strong-fluid",
+        "fields view --scene leapfrog-2d --cells 128",
+        46,
+    ),
+    (
+        "strong-whole",
+        "fields view --scene braid-3d --cells 64 --ahead 0.4",
+        42,
+    ),
+    ("wave", "light view --scene bubble", 87),
+    ("wave-ice", "light view --scene halo", 66),
 ];
 
 /// Run a script and return the state it ends in, without the version lines.
@@ -140,25 +171,31 @@ fn play(dir: &Path, name: &str, args: &str, frames: u32) -> String {
         .collect()
 }
 
-/// The first line that differs, with the frame it belongs to.
-fn first_difference(actual: &str, expected: &str) -> Option<String> {
+/// The lines that differ, and after how many frames. One change can shift many, so not all of them.
+fn differences(actual: &str, expected: &str) -> Option<String> {
+    const MOST: usize = 24;
     let mut frame = "";
+    let mut found = Vec::new();
     let (mut a, mut e) = (actual.lines(), expected.lines());
     loop {
         match (a.next(), e.next()) {
-            (None, None) => return None,
+            (None, None) => break,
             (a, e) if a == e => {
                 frame = a.filter(|l| l.starts_with("frames: ")).unwrap_or(frame);
             }
-            (a, e) => {
-                return Some(format!(
-                    "after {frame}\n  expected {}\n  got      {}",
-                    e.unwrap_or("the end"),
-                    a.unwrap_or("the end")
-                ));
-            }
+            (a, e) => found.push(format!(
+                "after {frame}\n  expected {}\n  got      {}",
+                e.unwrap_or("the end"),
+                a.unwrap_or("the end")
+            )),
         }
     }
+    let more = found.len().saturating_sub(MOST);
+    found.truncate(MOST);
+    if more > 0 {
+        found.push(format!("and {more} more lines"));
+    }
+    (!found.is_empty()).then(|| found.join("\n"))
 }
 
 #[test]
@@ -180,7 +217,7 @@ fn scripts_end_in_the_recorded_state() {
                         return None;
                     }
                     let expected = std::fs::read_to_string(&recorded).unwrap_or_default();
-                    first_difference(&actual, &expected).map(|d| format!("{name}: {d}"))
+                    differences(&actual, &expected).map(|d| format!("{name}: {d}"))
                 })
             })
             .collect();

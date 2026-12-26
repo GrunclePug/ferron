@@ -33,8 +33,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let gpu = GpuContext::new_headless(has("software"))?;
     let preset = id.build();
     let mut tracer = Tracer::new(&gpu, width, height, number(5, 1 << 18))?;
-    tracer.set_scene(&preset.scene)?;
-    tracer.set_eye(preset.eye());
+    preset.show(&mut tracer)?;
     tracer.set_settings(TraceSettings {
         method: if has("plain") {
             Method::Plain { aim: true }

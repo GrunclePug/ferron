@@ -9,7 +9,7 @@ use ferron_photons::volume::scene::{Colours, Haze, Lamp, Matter, Scene, Thing};
 use ferron_photons::volume::shape::Shape;
 use ferron_photons::volume::spectrum::{Glass, Metal};
 
-use super::facts;
+use super::{facts, optics};
 use crate::studio::widgets::{chip, exact_slider, short};
 
 /// Whether a thing stays where it is when the pointer drags over it: floors, walls and water.
@@ -50,6 +50,7 @@ pub fn name(thing: &Thing) -> String {
         Matter::Cloud(_) => "cloud".to_owned(),
         Matter::Gas(_) => "gas".to_owned(),
         Matter::Lamp(_) => "lamp".to_owned(),
+        Matter::Optic(ref optic) => optics::matter(optic),
     };
     format!("{shape}, {matter}")
 }
@@ -68,8 +69,20 @@ pub fn rows(ui: &mut egui::Ui, rows: &[(&'static str, String)]) {
 }
 
 /// The things that can be added.
-const NEW: [&str; 9] = [
-    "Ball", "Prism", "Cube", "Lens", "Diamond", "Ring", "Mirror", "Lamp", "Beam",
+const NEW: [&str; 13] = [
+    "Ball",
+    "Prism",
+    "Cube",
+    "Lens",
+    "Diamond",
+    "Ring",
+    "Mirror",
+    "Lamp",
+    "Beam",
+    "Bubble",
+    "Crystal",
+    "Polariser",
+    "Disc",
 ];
 
 /// Buttons for new things. Returns the one that was chosen, near the middle of the picture.
@@ -137,6 +150,26 @@ pub fn add(
             bulb(0.12 * size, 0.3, exposure),
             facing(Vec3::X),
         ),
+        "Bubble" => (
+            Shape::Ball(size),
+            Matter::Optic(optics::new("Bubble")),
+            Quat::IDENTITY,
+        ),
+        "Crystal" => (
+            Shape::block(Vec3::splat(0.7 * size)),
+            Matter::Optic(optics::new("Crystal")),
+            Quat::from_rotation_y(0.4),
+        ),
+        "Polariser" => (
+            Shape::Sheet([size; 2]),
+            Matter::Optic(optics::new("Polariser")),
+            Quat::IDENTITY,
+        ),
+        "Disc" => (
+            Shape::Disc(size, 0.37 * size),
+            Matter::Optic(optics::new("Grooves")),
+            facing(Vec3::new(0.2, 0.6, 1.0)),
+        ),
         _ => (Shape::Ball(size), clear(Glass::Crown), Quat::IDENTITY),
     };
     let mut place = middle;
@@ -183,10 +216,14 @@ fn bulb(radius: f32, spread: f32, exposure: f32) -> Matter {
 fn kinds(thing: &Thing) -> &'static [&'static str] {
     match thing.shape {
         Shape::Water { .. } => &["Glass"],
-        Shape::Sheet(_) | Shape::Disc(..) => &["Matte", "Metal", "Mirror", "Lamp"],
+        Shape::Sheet(_) | Shape::Disc(..) => {
+            &["Matte", "Metal", "Mirror", "Lamp", "Polariser", "Grooves"]
+        }
         Shape::Tiled(..) => &["Matte", "Metal", "Mirror"],
-        Shape::Ball(_) => &["Matte", "Metal", "Mirror", "Glass", "Lamp"],
-        _ => &["Matte", "Metal", "Mirror", "Glass"],
+        Shape::Ball(_) => &[
+            "Matte", "Metal", "Mirror", "Glass", "Lamp", "Bubble", "Crystal",
+        ],
+        _ => &["Matte", "Metal", "Mirror", "Glass", "Crystal"],
     }
 }
 
@@ -199,10 +236,11 @@ fn kind(matter: &Matter) -> &'static str {
             "Glass"
         }
         Matter::Lamp(_) => "Lamp",
+        Matter::Optic(optic) => optics::kind(optic),
     }
 }
 
-fn small_chips(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+pub fn small_chips(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = egui::Vec2::splat(2.5);
         ui.spacing_mut().button_padding = egui::Vec2::new(5.0, 2.2);
@@ -230,7 +268,12 @@ pub fn thing(ui: &mut egui::Ui, thing: &mut Thing, exposure: f32) -> (bool, bool
     });
     let before = kind(&thing.matter);
     small_chips(ui, |ui| {
-        for &name in kinds(thing) {
+        let kinds = kinds(thing);
+        // Some kinds need more than a button to make.
+        if !kinds.contains(&before) {
+            chip(ui, before, true);
+        }
+        for &name in kinds {
             if chip(ui, name, name == before) && name != before {
                 thing.matter = match name {
                     "Metal" => Matter::Metal {
@@ -243,6 +286,9 @@ pub fn thing(ui: &mut egui::Ui, thing: &mut Thing, exposure: f32) -> (bool, bool
                     },
                     "Glass" => clear(Glass::Crown),
                     "Lamp" => bulb(thing.shape.reach(), 90.0, exposure),
+                    "Bubble" | "Crystal" | "Polariser" | "Grooves" => {
+                        Matter::Optic(optics::new(name))
+                    }
                     _ => matte([0.7; 3]),
                 };
                 changed = true;
@@ -308,6 +354,7 @@ pub fn thing(ui: &mut egui::Ui, thing: &mut Thing, exposure: f32) -> (bool, bool
             changed |= exact_slider(ui, "Strength", &mut lamp.radiance, 0.1..=1e8, true, short);
             changed |= exact_slider(ui, "Spread", &mut lamp.spread, 0.1..=90.0, true, short);
         }
+        Matter::Optic(optic) => changed |= optics::edit(ui, optic, &mut thing.turn),
         Matter::Painted | Matter::Stained { .. } | Matter::Cloud(_) | Matter::Gas(_) => {}
     }
     rows(ui, &facts::of_thing(thing));

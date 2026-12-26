@@ -21,6 +21,8 @@ pub(super) struct Waves {
     pub(super) lengths: [f64; 4],
     pub(super) to_xyz: [DVec3; 4],
     balance: Option<Balance>,
+    /// All light has the same wavelength.
+    laser: bool,
 }
 
 /// Makes each pass show the right colours, not only all of them together.
@@ -146,6 +148,18 @@ impl Waves {
             lengths: [nanometres; 4],
             to_xyz: [DVec3::ZERO; 4],
             balance: None,
+            laser: false,
+        }
+    }
+
+    /// The wavelength of a laser, four times.
+    pub(super) fn of_laser(length: f64) -> Self {
+        let xyz = DVec3::from_array(cie_1931_xyz(length));
+        Self {
+            lengths: [length; 4],
+            to_xyz: [0.25 * xyz / xyz.y.max(1e-9); 4],
+            balance: None,
+            laser: true,
         }
     }
 
@@ -161,6 +175,7 @@ impl Waves {
             lengths,
             to_xyz,
             balance: None,
+            laser: false,
         }
     }
 
@@ -216,6 +231,9 @@ impl Waves {
 
     /// Light of a lamp or of the sky.
     pub(super) fn light(&self, light: &Spectrum) -> [f32; 4] {
+        if self.laser {
+            return [light.xyz().y as f32; 4];
+        }
         let Some(balance) = &self.balance else {
             return self.of(light);
         };

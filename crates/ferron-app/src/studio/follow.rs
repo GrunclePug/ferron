@@ -11,7 +11,8 @@ use ferron_photons::volume::scene::{Eye, Scene};
 use ferron_photons::volume::tracer::{Developer, Look, Method, TraceSettings};
 use ferron_photons::volume::{Grids, Pacer, Tracer};
 
-use super::clear::{Budget, ClearLater, Shot, lamp_paths};
+use super::cleaner::{Budget, Shot};
+use super::clear::{ClearLater, lamp_paths};
 use super::simulation::Target;
 use super::widgets::chip;
 
@@ -209,9 +210,8 @@ impl Follower {
             canvas,
             moving,
             patient: target.patient,
-            lamps: has_lamps(shown.settings),
         };
-        let tracer = clear.begin(target.gpu, shot)?;
+        let tracer = clear.begin(target.gpu, shot, has_lamps(shown.settings))?;
         if other {
             tracer.set_scene(shown.scene).context("build the scene")?;
             self.seen = Some(shown.scene.clone());

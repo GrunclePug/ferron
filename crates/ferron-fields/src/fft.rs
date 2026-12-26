@@ -41,7 +41,7 @@ pub(crate) fn stages(gpu: &GpuContext, field: &wgpu::Buffer, size: [u32; 2]) -> 
 
 /// A turn as `f32`, rounded so that its size is as near to 1 as it gets. What is wrong with the
 /// size would come back in every step, and waves would slowly grow or fade.
-fn rounded(turn: [f64; 2]) -> [f32; 2] {
+pub(crate) fn rounded(turn: [f64; 2]) -> [f32; 2] {
     let around = |value: f64| {
         let near = value as f32;
         [near, near.next_down(), near.next_up()]
