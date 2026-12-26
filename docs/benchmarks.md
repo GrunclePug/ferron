@@ -1081,7 +1081,7 @@ Dates are times on one thread of a Ryzen 9 5950X. Going to a date means to follo
 
 ## Radiation
 
-How fast `ferron-radiation` follows particles and light, and takes X-ray pictures. `make radiation-bench`, 25 December 2026, version 0.26.0, on an NVIDIA GeForce RTX 4080, driver 620.85.02, and a Ryzen 9 5950X. Each number is the best of three runs, and nothing else was using the graphics card when they began.
+How fast `ferron-radiation` follows particles and light, and takes X-ray and PET pictures. `make radiation-bench`, 25 December 2026, version 0.26.0, on an NVIDIA GeForce RTX 4080, driver 620.85.02, and a Ryzen 9 5950X. Each number is the best of three runs, and nothing else was using the graphics card when they began.
 
 **Photons of visible light**, in millions a second, by how a ray finds [what it meets](design.md#radiation-ferron-radiation) (`ARGS=rays`):
 
@@ -1122,7 +1122,35 @@ The studio uses the tree, and rounds of 16 in ice. From run to run the numbers d
 | A scan: 360 pictures of 512x512, and all of them spread over 256³ cells | 212 ms, or 28 billion cells a second |
 | The glow of a reactor at 1600x900 | 142 million rays a second |
 
-**In the studio**, a frame of 1600x900 takes 1 to 5 ms in most scenes, 10 ms for `pool` and up to 16 ms for `scanner-2d`. `ferron radiation view --scene pool --frames 150 --width 1600 --height 900 --headless DIR --times`, with a debug build while other work kept the processor busy.
+**PET** (`ARGS=pet`): decays in a bottle of water with six balls that hold more, and the picture that the pairs of photons make. The bottle has 0.8 MBq in 2D and 39.6 MBq in 3D. The best of three runs, during which nothing else used the graphics card:
+
+| What | 2D | 3D |
+| --- | --- | --- |
+| Decays | 474 million a second | 742 million a second |
+| Cells of a picture, 2 mm wide | 200 x 200 | 200 x 200 x 131 |
+| Until a picture can begin: how well each cell is seen | 0.30 s | 0.26 s |
+| A step of a picture, with the times of the photons | 2.9 ms, 362 million pairs a second | 3.8 ms, 273 million pairs a second |
+| The same without times | 7.3 ms, 143 million pairs a second | 10.2 ms, 103 million pairs a second |
+
+How good these pictures are with 8.4 million pairs, which is 17 s of a scan in 3D. Contrast says how much of the difference between a ball and the water around it is left:
+
+| Picture | Water with 5 kBq/ml | Noise from cell to cell | Contrast of balls of 10 | 13 | 17 | 22 | 28 | 37 mm |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2D, with times | 4.93 | 6% | 68% | 72% | 76% | 81% | 85% | 87% |
+| 2D, without | 4.97 | 7% | 55% | 61% | 70% | 75% | 81% | 86% |
+| 3D, with times | 4.97 | 23% | 51% | 71% | 69% | 75% | 82% | 84% |
+| 3D, without | 5.05 | 22% | 29% | 59% | 62% | 67% | 73% | 81% |
+
+**Neutrons** in water (`ARGS=neutrons`), a million at a time on all 32 threads, until each is caught. This was measured while other work kept the processor busy, so an idle one is faster:
+
+| Neutrons | A second | Million hits a second |
+| --- | --- | --- |
+| From the fission of uranium, in 3D | 470,000 | 84 |
+| The same in 2D | 530,000 | 95 |
+| Of 2.45 MeV, from fusion | 440,000 | 80 |
+| As warm as the water | 420,000 | 68 |
+
+**In the studio**, a frame of 1600x900 takes 1 to 5 ms in most scenes, 7 to 13 ms for `neutrons`, `neutrons-2d`, `pet` and `pet-2d`, 10 ms for `pool` and up to 16 ms for `scanner-2d`. `ferron radiation view --scene pool --frames 150 --width 1600 --height 900 --headless DIR --times`, with a debug build while other work kept the processor busy.
 
 ## Counting sort against radix sort
 
