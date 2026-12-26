@@ -39,7 +39,7 @@ struct Live {
     caustics: u32,          // whether anything bends light
     cut: u32,               // what has changed: some of the following
     white: f32,             // the luminance that looks white
-    any_quick: u32,         // whether lamps move or flicker
+    any_quick: u32,         // whether lamps move or flicker (1), and whether other things move (2)
     sun_quick: u32,         // the same as `quick` of a lamp, for the Sun
     pad: u32,
     sun_most: vec4<f32>,
@@ -84,7 +84,7 @@ struct Cell {
     light: array<atomic<u32>, 4>,
     quick: array<atomic<u32>, 4>,
     was: array<atomic<u32>, 4>,
-    hits: atomic<u32>,      // photons
+    hits: atomic<u32>,      // photons, and maybe FROM_MOVING
     heaviest: atomic<u32>,  // the most lumens that one of them brought, as the bits of an f32
     towards: array<atomic<i32>, 3>, // where light came from that glass and mirrors sent, times its lumens
     // Only for the first one of a bucket: how many that belong into it found no room.
@@ -119,7 +119,14 @@ struct Note {
     hits: f32,              // photons, over `frames`
     heaviest: f32,          // the most that one of them brought, faded like `light`
     quiet: f32,             // pictures since the last one
-    pad: u32,
+    moving: f32,            // pictures since something that moves sent light here, or below 0 if nothing did
+}
+
+const FROM_MOVING = 0x80000000u;
+
+fn moves(thing: Thing) -> bool {
+    return any(thing.x != thing.old_x) || any(thing.y != thing.old_y) || any(thing.z != thing.old_z)
+        || thing.old_corner != thing.first_corner;
 }
 
 @group(0) @binding(0) var<uniform> live: Live;
@@ -266,6 +273,7 @@ fn touch(w: Where, wants: u32) -> u32 {
                 note.thing = w.thing;
                 note.last = live.frame;
                 note.sky_shown = vec4(-1.0);
+                note.moving = -1.0;
                 notes[c] = note;
                 key = h.y;
                 if i >= SLOTS {
@@ -308,7 +316,8 @@ fn all_of(light: Light) -> f32 {
 // have photons. The larger one around it counts for the rest. All small ones in that count the same, so
 // that no light gets lost. Where one photon brought more than all others together, there are too few,
 // however many: what counts is how many as heavy as that one would bring the same light. The second
-// number is for lamps that move or flicker, for which the memory is three pictures long.
+// number is for lamps that move or flicker, for which the memory is three pictures long, or one if the light
+// won't be there any more in the next.
 fn small_share(fine: u32, wide: u32) -> vec2<f32> {
     const ENOUGH = 10.0;
     if wide == NONE {
@@ -321,7 +330,7 @@ fn small_share(fine: u32, wide: u32) -> vec2<f32> {
     let part = exp2(-2.0 * f32(WIDE_LARGER)) / max((*around).frames, 1.0);
     let equal = min(all_of((*around).light) / max((*around).heaviest, 1e-20), (*around).hits)
         * part * notes[fine].frames;
-    let few = (*around).hits * part * 3.0;
+    let few = (*around).hits * part * select(3.0, 1.0, (*around).moving >= 0.0);
     return vec2(equal / (equal + ENOUGH), few / (few + ENOUGH));
 }
 
@@ -350,10 +359,10 @@ fn sharp(fine: u32, wide: u32) -> f32 {
 fn bent_light_on(fine: u32, wide: u32) -> Light {
     let share = small_share(fine, wide);
     var light = Light(0.0);
-    if share.x > 0.0 && fine != NONE {
+    if any(share > vec2(0.0)) && fine != NONE {
         light += share.x * sharp(fine, wide) * light_at_rest(fine) + share.y * notes[fine].quick;
     }
-    if share.x < 1.0 {
+    if any(share < vec2(1.0)) {
         light += (1.0 - share.x) * trust(wide) * light_at_rest(wide) + (1.0 - share.y) * notes[wide].quick;
     }
     return light;
@@ -363,12 +372,12 @@ fn bent_light_on(fine: u32, wide: u32) -> Light {
 fn bent_light_from(look: Look, fine: u32, wide: u32) -> Light {
     let share = small_share(fine, wide);
     var light = Light(0.0);
-    if share.x > 0.0 && fine != NONE {
+    if any(share > vec2(0.0)) && fine != NONE {
         let worth = bent_worth(look, fine);
         light += (share.x * sharp(fine, wide) * light_at_rest(fine) + share.y * notes[fine].quick)
             * (worth.matte + worth.shine + worth.coat);
     }
-    if share.x < 1.0 {
+    if any(share < vec2(1.0)) {
         let worth = bent_worth(look, wide);
         light += ((1.0 - share.x) * trust(wide) * light_at_rest(wide) + (1.0 - share.y) * notes[wide].quick)
             * (worth.matte + worth.shine + worth.coat);

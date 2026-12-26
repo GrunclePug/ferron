@@ -21,6 +21,7 @@ struct Photon {
     now: Light,
     quick: Light,
     was: Light,
+    moved: bool,            // whether something that moves has turned it
 }
 
 fn set_parts(photon: ptr<function, Photon>, now: Light, was: Light, quick: u32) {
@@ -135,6 +136,9 @@ fn land(c: u32, light: Light, photon: Photon, dice: ptr<function, vec4<u32>>) ->
         return 0.0;
     }
     atomicAdd(&cells[c].hits, 1u);
+    if photon.moved {
+        atomicOr(&cells[c].hits, FROM_MOVING);
+    }
     if any(photon.now > vec4(0.0)) {
         // Whole numbers that belong to floats above 0 are in the same order.
         atomicMax(&cells[c].heaviest, bitcast<u32>(all_of(light * photon.now)));
@@ -298,6 +302,13 @@ fn photons(@builtin(global_invocation_id) id: vec3<u32>) {
             left *= lobe.light * min(turn, 8.0);
             along = lobe.along;
             if lobe.sharp { bent = true; } else { dull_before = true; }
+        }
+        if !photon.moved && moves(things[spot.thing]) {
+            // Such light is somewhere else in the next picture, like that of a lamp that moves.
+            photon.moved = true;
+            photon.quick += photon.now;
+            photon.now = Light(0.0);
+            photon.was = Light(0.0);
         }
         let bright_now = max(max(left.x, left.y), max(left.z, left.w));
         let go_on = min(bright_now / bright_first * 1.5, 1.0);

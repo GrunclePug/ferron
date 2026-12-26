@@ -99,6 +99,7 @@ fn simulations(setup: Setup, aspect: f64) -> Vec<Box<dyn Simulation>> {
         Box::new(BlackHole::new(setup.black_hole)),
         Box::new(Sandbox::new(setup.photon_scene, setup.photon_settings)),
         Box::new(Light3d::new(setup.light)),
+        Box::new(Lighting::new(setup.lighting)),
         Box::new(Space3d::new(setup.sky)),
     ];
     simulations.extend(black_hole::worlds(setup.holes));
@@ -113,7 +114,6 @@ fn simulations(setup: Setup, aspect: f64) -> Vec<Box<dyn Simulation>> {
     simulations.push(Box::new(Joins::new(setup.coupling)));
     simulations.push(Box::new(Quantum::new(setup.quantum)));
     simulations.push(Box::new(Radiation::new(setup.radiation)));
-    simulations.push(Box::new(Lighting::new(setup.lighting)));
     simulations
 }
 

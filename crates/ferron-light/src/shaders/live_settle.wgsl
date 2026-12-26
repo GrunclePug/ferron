@@ -168,9 +168,24 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     if (live.cut & LAMP_GONE) != 0u {
         shorten(&note, 3.0);
     }
-    let thing = things[note.thing];
-    if any(thing.x != thing.old_x) || any(thing.y != thing.old_y) || any(thing.z != thing.old_z) {
+    if moves(things[note.thing]) {
         shorten(&note, 8.0);
+    }
+    let raw_hits = atomicExchange(&cells[c].hits, 0u);
+    if (raw_hits & FROM_MOVING) != 0u {
+        note.moving = 0.0;
+    } else if note.moving >= 0.0 {
+        note.moving += 1.0;
+    }
+    if note.moving >= 0.0 {
+        // The rest has to be ready for when that thing stops.
+        shorten(&note, 8.0);
+        if (live.any_quick & 2u) == 0u || note.moving > 8.0 {
+            // It did. What it sent goes on as the light of something at rest.
+            note.light += note.quick * note.area;
+            note.quick = Light(0.0);
+            note.moving = -1.0;
+        }
     }
 
     var spot: Spot;
@@ -213,7 +228,7 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     note.light += light;
     note.area += area;
     note.frames += 1.0;
-    let hits = f32(atomicExchange(&cells[c].hits, 0u));
+    let hits = f32(raw_hits & ~FROM_MOVING);
     note.hits += hits;
     note.quiet = select(note.quiet + 1.0, 0.0, hits > 0.0);
     note.heaviest = max(note.heaviest, bitcast<f32>(atomicExchange(&cells[c].heaviest, 0u)));
@@ -230,7 +245,8 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     if live.any_quick != 0u {
         let size = size_of(note.code);
         let lux = quick * note.frames / max(note.area, 0.02 * size * size * note.frames);
-        note.quick = mix(note.quick, lux, select(0.3, 1.0, is_new));
+        // With many photons, one picture says enough.
+        note.quick = mix(note.quick, lux, select(max(0.3, hits / (hits + 20.0)), 1.0, is_new));
     } else {
         note.quick = Light(0.0);
     }

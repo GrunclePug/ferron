@@ -748,7 +748,7 @@ impl Live {
                 stage.changed()
             },
             white: 1.0 / exposure.max(1e-12),
-            any_quick: u32::from(stage.any_quick()),
+            any_quick: stage.any_quick(),
             sun_quick: shines.quick,
             pad: 0,
             sun_most: shines.most,

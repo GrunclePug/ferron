@@ -66,6 +66,18 @@ const TURNING: &str = "2 cursor 240 150
 12 cursor 276 150
 ";
 
+/// A pointer that goes over the film of the soap bubble, across its middle.
+const STIRRING: &str = "2 cursor 200 125
+3 press left
+4 cursor 212 125
+5 cursor 224 126
+6 cursor 236 127
+7 cursor 248 128
+8 cursor 260 129
+9 cursor 272 130
+10 release left
+";
+
 /// Samples of each pixel before the pictures of the solar system in 3D.
 const LOOKS: u32 = 16;
 
@@ -81,6 +93,8 @@ struct Case {
 impl Case {
     fn is_clear(&self) -> bool {
         self.name.starts_with("clear-")
+            || self.name.starts_with("lighting-")
+            || self.name == "wave-stirred"
     }
 
     /// Whether the image shows random paths of light that rounding sends elsewhere.
@@ -472,6 +486,26 @@ fn cases() -> Vec<Case> {
             script: Some("1 key KeyH\n".to_owned()),
         });
     }
+    // Light as a wave. The last one is a film that a pointer stirs, with ray reconstruction.
+    for scene in [
+        "sheets", "pond", "bubble", "oil", "newton", "beetle", "lenses", "stress", "ruler",
+        "calcite", "cross", "discs", "fog", "corona", "halo", "night", "laser",
+    ] {
+        cases.push(Case {
+            name: format!("wave-{scene}"),
+            args: format!(
+                "light view --scene {scene} --width 320 --height 200 --frames {PASSES} --raw"
+            ),
+            studio: true,
+            script: Some("1 key KeyH\n".to_owned()),
+        });
+    }
+    cases.push(Case {
+        name: "wave-stirred".to_owned(),
+        args: "light view --scene bubble --width 480 --height 300 --frames 24".to_owned(),
+        studio: true,
+        script: Some(format!("1 key KeyH\n{STIRRING}")),
+    });
     // The same with ray reconstruction: waves, a camera that turns, something at rest, and smoke,
     // fire, liquids and materials that move. Some of them stop on the way.
     for (name, view, frames, script) in [
@@ -543,6 +577,15 @@ fn cases() -> Vec<Case> {
             args: format!(
                 "radiation view --scene {scene} {more} --width 640 --height 400 --frames {frames}"
             ),
+            studio: true,
+            script: Some("1 key KeyH\n".to_owned()),
+        });
+    }
+    // Long enough for the light to come to rest.
+    for (name, more) in [("room", ""), ("evening", "--hour 21 --view mirror")] {
+        cases.push(Case {
+            name: format!("lighting-{name}"),
+            args: format!("lighting view --scene room {more} --width 400 --height 250 --frames 48"),
             studio: true,
             script: Some("1 key KeyH\n".to_owned()),
         });
