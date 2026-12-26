@@ -27,7 +27,11 @@ struct Waves {
     turn: f32,
     // Where sheets across x are, and how many cells they have. The second one's come after those of
     // the first.
-    sheets: vec4<f32>,
+    sheets: vec2<f32>,
+    // The power of the chance that brightness goes with.
+    curve: f32,
+    // The chance at the outermost skin, or 0 for no skins.
+    skin: f32,
     sheet_cells: vec4<u32>,
     // Turns for each unit of length that are taken away from all phases.
     carrier: vec3<f32>,
@@ -49,6 +53,11 @@ fn hue(value: vec2<f32>, at: vec3<f32>) -> vec3<f32> {
     let place = fract(turns) * 256.0;
     let low = u32(place) & 255u;
     return mix(wheel[low].rgb, wheel[(low + 1u) & 255u].rgb, fract(place));
+}
+
+// How strong the light is for a chance.
+fn strength(chance: f32) -> f32 {
+    return pow(max(chance, 0.0) * waves.bright, waves.curve);
 }
 
 // Light of a colour that is this strong. Strong light gets white instead of clipped.
@@ -119,7 +128,7 @@ fn flat_colour(at: vec2<f32>) -> vec3<f32> {
     }
     for (var i = 0u; i < waves.parts; i++) {
         let value = here.values[i];
-        colour += shine(hue(value, vec3(at, 0.0)), dot(value, value) * waves.bright);
+        colour += shine(hue(value, vec3(at, 0.0)), strength(dot(value, value)));
     }
     return colour;
 }
@@ -175,6 +184,21 @@ fn jitter(pixel: vec2<f32>) -> f32 {
 }
 
 const MOST_STEPS: u32 = 500u;
+// The chance at a skin is this many times the one at the skin around it.
+const SKINS: array<f32, 3> = array<f32, 3>(1.0, 8.0, 64.0);
+
+// How the chance in space changes at a place, which is from 0 to 1.
+fn slope(at: vec3<f32>) -> vec3<f32> {
+    let cell = 1.0 / vec3<f32>(waves.size);
+    var change: vec3<f32>;
+    for (var axis = 0; axis < 3; axis++) {
+        var off = vec3(0.0);
+        off[axis] = cell[axis];
+        change[axis] = textureSampleLevel(first, smooth_sampler, at + off, 0.0).b
+            - textureSampleLevel(first, smooth_sampler, at - off, 0.0).b;
+    }
+    return change;
+}
 
 @fragment
 fn deep_fill(@builtin(position) pixel: vec4<f32>) -> @location(0) vec4<f32> {
@@ -206,6 +230,7 @@ fn deep_fill(@builtin(position) pixel: vec4<f32>) -> @location(0) vec4<f32> {
     let step = max(0.7 * waves.spacing, (end - start) / f32(MOST_STEPS));
     var far = start + step * jitter(pixel.xy);
     let inside = end > start;
+    var before = 0.0;
     loop {
         let done = !inside || far > end || clear < 0.01;
         // Sheets up to this place.
@@ -229,19 +254,38 @@ fn deep_fill(@builtin(position) pixel: vec4<f32>) -> @location(0) vec4<f32> {
         }
         let at = (from_corner + along * far) / wide;
         let here = textureSampleLevel(first, smooth_sampler, at, 0.0);
-        var strong = here.b * waves.bright;
+        var strong = strength(here.b);
         let place = waves.eye + along * far;
         var light = shine(hue(here.rg, place), strong);
         if waves.parts > 1u {
             let other = textureSampleLevel(second, smooth_sampler, at, 0.0);
-            light += shine(hue(other.rg, place), other.b * waves.bright);
-            strong += other.b * waves.bright;
+            light += shine(hue(other.rg, place), strength(other.b));
+            strong += strength(other.b);
         }
         if strong > 1e-3 {
             let cover = 1.0 - exp(-waves.density * strong / (1.0 + strong) * step);
             // Weak light has the same colour, but hides less.
             colour += clear * cover * light / max(strong / (1.0 + strong), 1e-6);
             clear *= 1.0 - cover;
+        }
+        // Skins that the step went through, seen best from the side, as with a bubble.
+        if waves.skin > 0.0 {
+            for (var i = 0; i < 3; i++) {
+                let level = waves.skin * SKINS[i];
+                if (before < level) != (here.b < level) {
+                    let part = (level - before) / (here.b - before);
+                    let there = at - along * step * (1.0 - part) / wide;
+                    let value = textureSampleLevel(first, smooth_sampler, there, 0.0).rg;
+                    let out = slope(there);
+                    let facing = abs(dot(out, along)) / max(length(out), 1e-20);
+                    let edge = pow(1.0 - facing, 2.5);
+                    let cover = 0.10 + 0.75 * edge;
+                    let colour_here = hue(value, place - along * step * (1.0 - part));
+                    colour += clear * cover * colour_here * (0.7 + 0.9 * edge);
+                    clear *= 1.0 - cover;
+                }
+            }
+            before = here.b;
         }
         far += step;
     }

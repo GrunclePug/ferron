@@ -5,7 +5,8 @@ use ferron_core::glam::{Vec2, Vec3};
 use ferron_gpu::GpuContext;
 use ferron_view::camera::Camera;
 
-use super::{Choices, Stage, Tool, bench, photon};
+use super::matter::{FEMTOSECONDS, PICOSECONDS};
+use super::{Choices, Stage, Tool, bench, matter, photon};
 use crate::studio::simulation::Scene;
 use crate::studio::view::View;
 
@@ -144,6 +145,13 @@ const fn orbit(target: [f32; 3], distance: f32, azimuth: f32, elevation: f32) ->
     }
 }
 
+const fn flat([x, y]: [f32; 2], height: f32) -> Camera {
+    Camera::Flat {
+        centre: Vec2::new(x, y),
+        height,
+    }
+}
+
 /// A camera that shows a table of this size beside the panel.
 const fn above([wide, high]: [f32; 2]) -> Camera {
     let deep = if 0.62 * wide > high {
@@ -187,10 +195,7 @@ const TABLE: Preset = Preset {
 /// What photons in space share. They are in wavelengths.
 const PHOTON: Preset = Preset {
     build: photon::slits,
-    camera: Camera::Flat {
-        centre: Vec2::new(44.5, 0.0),
-        height: 66.0,
-    },
+    camera: flat([44.5, 0.0], 66.0),
     picks: &[],
     knobs: &[photons(100.0)],
     cells: Some([256, 1024, 2048]),
@@ -206,9 +211,26 @@ const fn photons(start: f32) -> Knob {
         .live()
 }
 
+const PUSH: &[(Tool, &str)] = &[(Tool::Move, "Push away"), (Tool::Pull, "Pull closer")];
+
+/// What waves of matter share.
+const MATTER: Preset = Preset {
+    build: matter::hill,
+    knobs: &[],
+    camera: flat([20.0, 0.0], 128.0),
+    cells: Some([256, 512, 1024]),
+    pace: 60.0,
+    steps: 64,
+    time: Some(FEMTOSECONDS),
+    measures: "ELECTRON",
+    tools: PUSH,
+    random: false,
+    ..TABLE
+};
+
 const SWEEP: Option<(&str, bool)> = Some(("Count at every value of the curve", true));
 
-pub const SCENES: [Scene; 15] = [
+pub const SCENES: [Scene; 22] = [
     scene(
         "one-photon",
         "One photon",
@@ -273,6 +295,28 @@ pub const SCENES: [Scene; 15] = [
         "Bright spot 3D",
         "LIGHT IN THE SHADOW",
         "3D wave",
+    ),
+    scene("tunnel-2d", "Tunnel", "THROUGH THE HILL", "electron"),
+    scene("bowl-2d", "Quantum dot", "AN ELECTRON IN A DOT", "2D wave"),
+    scene("bowl-3d", "Bowl 3D", "AN ELECTRON IN A BOWL", "3D wave"),
+    scene("hydrogen-3d", "Hydrogen", "HYDROGEN", "orbitals"),
+    scene(
+        "electrons-2d",
+        "Electrons",
+        "ELECTRONS, TWO SLITS",
+        "2D wave",
+    ),
+    scene(
+        "bragg-2d",
+        "Atoms in rows",
+        "AN ELECTRON AT A CRYSTAL",
+        "Davisson, Germer",
+    ),
+    scene(
+        "coil-2d",
+        "Hidden magnet",
+        "THE HIDDEN MAGNET",
+        "Aharonov, Bohm",
     ),
 ];
 
@@ -434,6 +478,111 @@ pub const PRESETS: [Preset; SCENES.len()] = [
         ],
         cells: Some([128, 256, 256]),
         ..PHOTON
+    },
+    Preset {
+        build: matter::hill,
+        says: "This electron is too slow to get over the hill, and a part of its wave comes out behind it \
+               anyway. Each single electron is found on one side or on the other, never on both.",
+        knobs: &[
+            Knob::new("Energy (eV)", [1.0, 8.0], 3.0),
+            Knob::new("Hill (eV)", [0.5, 10.0], 4.0),
+            Knob::new("Width (nm)", [0.02, 0.5], 0.1).log(),
+        ],
+        ..MATTER
+    },
+    Preset {
+        build: matter::bowl,
+        camera: flat([1.6, 0.0], 12.0),
+        says: "Lines of equal height show the bowl, and the orange ring a ball that follows Newton. The \
+               middle of the wave goes where the ball goes (Ehrenfest, 1927), until you push it.",
+        picks: &["One packet", "Two halves meet", "Too narrow"],
+        knobs: &[
+            Knob::new("Starts at (nm)", [0.0, 80.0], 65.0),
+            Knob::new("Steeper along y", [0.5, 3.0], 1.0),
+            Knob::new("Magnet (T)", [-6.0, 6.0], 0.0).live(),
+        ],
+        cells: Some([64, 128, 256]),
+        pace: 1.6,
+        time: Some(PICOSECONDS),
+        ..MATTER
+    },
+    Preset {
+        build: matter::deep_bowl,
+        camera: orbit([1.0, 0.0, 0.0], 24.0, 0.5, 0.45),
+        says: "Two halves of one electron go around each other in a bowl. Where they meet they make \
+               stripes, as light does. Colour is the phase, and brightness the chance.",
+        picks: &["Two halves meet", "One packet", "Too narrow"],
+        knobs: &[
+            Knob::new("Starts at (nm)", [0.0, 65.0], 50.0),
+            Knob::new("Steeper along y", [0.5, 2.0], 1.0),
+            Knob::new("Magnet (T)", [-6.0, 6.0], 0.0).live(),
+        ],
+        cells: Some([32, 64, 128]),
+        pace: 0.8,
+        time: Some(PICOSECONDS),
+        ..MATTER
+    },
+    Preset {
+        build: matter::hydrogen,
+        camera: orbit([5.0, 0.0, 0.0], 56.0, 0.6, 0.3),
+        says: "The electron is in two states of hydrogen at once, so its cloud goes back and forth, which \
+               is what sends out light. Skins show where the chance is equal. No electron flies along \
+               a path in there.",
+        picks: &["1s and 2p", "2s and 3p", "2p and 3d turn", "Light lifts it"],
+        knobs: &[
+            Knob::new("Light (V/nm)", [1.0, 40.0], 12.0).log(),
+            Knob::new("Out of tune (%)", [-15.0, 15.0], 0.0),
+        ],
+        cells: Some([64, 128, 256]),
+        pace: 6.0,
+        time: Some(FEMTOSECONDS),
+        ..MATTER
+    },
+    Preset {
+        build: matter::slits,
+        camera: flat([82.0, 0.0], 196.0),
+        says: "Electrons make the same stripes as light, one dot after the other (Tonomura and others, \
+               1989). Most of them hit the wall. The wave stands for each of them alone.",
+        knobs: &[
+            Knob::new("Electrons a wave", [1.0, 20000.0], 300.0)
+                .log()
+                .live()
+                .whole(),
+            Knob::new("Slit distance (nm)", [1.0, 3.0], 1.7),
+            Knob::new("Slit width (nm)", [0.2, 1.0], 0.5),
+        ],
+        random: true,
+        ..MATTER
+    },
+    Preset {
+        build: matter::crystal,
+        camera: flat([20.0, 0.0], 240.0),
+        says: "A crystal sends an electron back only where the waves from all rows of atoms agree, which \
+               showed in 1927 that it is a wave. Orange lines are the angles from the formula.",
+        knobs: &[
+            Knob::new("Energy (eV)", [8.0, 40.0], 20.0),
+            Knob::new("Atoms apart (nm)", [0.2, 0.7], 0.42),
+            Knob::new("Turned by (°)", [-25.0, 25.0], 0.0),
+            Knob::new("Atoms pull (eV)", [5.0, 100.0], 60.0),
+        ],
+        ..MATTER
+    },
+    Preset {
+        build: matter::coil,
+        camera: flat([82.0, 0.0], 196.0),
+        says: "A thin coil hides behind the wall, and its magnetic field stays inside. The electron never \
+               gets there, and still the stripes move (Aharonov and Bohm, 1959). Whole turns do nothing.",
+        knobs: &[
+            Knob::new("Electrons a wave", [1.0, 20000.0], 1000.0)
+                .log()
+                .live()
+                .whole(),
+            Knob::new("Slit distance (nm)", [1.5, 3.0], 1.9),
+            Knob::new("Slit width (nm)", [0.2, 1.0], 0.5),
+            Knob::new("Magnet (h/e)", [-1.0, 1.0], 0.5).live(),
+        ],
+        random: true,
+        ..MATTER
     },
 ];
 

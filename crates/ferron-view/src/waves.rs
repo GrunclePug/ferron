@@ -17,6 +17,9 @@ const WHEEL: usize = 256;
 pub struct WaveStyle {
     /// How bright a cell with a chance of 1 is. From 1 on, light gets white.
     pub bright: f32,
+    /// The power of the chance that brightness goes with: 1 for the chance itself, and less to see
+    /// weak and strong places in the same picture.
+    pub curve: f32,
     /// How much a bright cloud in space hides for each unit of length.
     pub density: f32,
     /// Added to all phases, in turns.
@@ -26,6 +29,9 @@ pub struct WaveStyle {
     pub carrier: Vec3,
     /// A cloud in space ends at this z, so that one can look into it. Infinite for all of it.
     pub cut: f32,
+    /// Thin skins in space where the chance is this, 8 times this and 64 times this, or 0 for none. They
+    /// show the form of a cloud.
+    pub skin: f32,
     /// Linear sRGB of full ground.
     pub ground: [f32; 3],
     /// How far apart lines of equal ground are, or 0 for none. Flat worlds only.
@@ -81,7 +87,9 @@ struct Uniform {
     lines: f32,
     ground: [f32; 3],
     turn: f32,
-    sheets: [f32; 4],
+    sheets: [f32; 2],
+    curve: f32,
+    skin: f32,
     sheet_cells: [u32; 4],
     carrier: [f32; 3],
     cut: f32,
@@ -202,7 +210,9 @@ impl WaveRenderer {
             lines: style.lines,
             ground: style.ground,
             turn: style.turn,
-            sheets: [place(0), place(1), 0.0, 0.0],
+            sheets: [place(0), place(1)],
+            curve: style.curve,
+            skin: style.skin,
             sheet_cells: [a, b, c, d],
             carrier: style.carrier.to_array(),
             cut: style.cut.clamp(-1e9, 1e9),
@@ -380,10 +390,12 @@ mod tests {
     const SIZE: u32 = 64;
     const STYLE: WaveStyle = WaveStyle {
         bright: 1.0,
+        curve: 1.0,
         density: 0.0,
         turn: 0.0,
         carrier: Vec3::ZERO,
         cut: f32::INFINITY,
+        skin: 0.0,
         ground: [0.5; 3],
         lines: 0.0,
         background: [0.0; 3],
@@ -516,6 +528,47 @@ mod tests {
             sheets: &[],
         });
         assert!(close(pixels[32 * 64 + 10], [0.5; 3]) && close(pixels[32 * 64 + 50], [0.0; 3]));
+    }
+
+    /// The outline of a skin is where the chance is as high as asked for.
+    #[test]
+    fn skins_are_where_the_chance_is() {
+        let parts = (0..16 * 16 * 16).map(|i| {
+            let at = [i % 16, i / 16 % 16, i / 256].map(|cell| (cell as f32 - 7.5) * 0.5);
+            let square: f32 = at.iter().map(|x| x * x).sum();
+            [libm::expf(-0.25 * square), 0.0]
+        });
+        let level = 0.12_f32;
+        let pixels = draw(&Case {
+            size: [16; 3],
+            parts: parts.collect(),
+            ground: None,
+            camera: Camera::Orbit {
+                target: Vec3::ZERO,
+                distance: 200.0,
+                azimuth: 0.0,
+                elevation: 0.0,
+                fov: 0.04,
+            },
+            style: WaveStyle {
+                bright: 1e-6,
+                skin: level,
+                ..STYLE
+            },
+            sheets: &[],
+        });
+        let row: Vec<u8> = (0..64).map(|column| pixels[32 * 64 + column][0]).collect();
+        let edge = row
+            .iter()
+            .position(|red| *red > 0)
+            .expect("a skin is there");
+        // How far a pixel sees at the middle, and where the chance has the level.
+        let wide = 2.0 * 200.0 * libm::tanf(0.02) / 64.0;
+        let found = (32.0 - edge as f32) * wide;
+        let expected = libm::sqrtf(-2.0 * libm::logf(level));
+        println!("skin at {found:.2}, chance at {expected:.2}");
+        assert!((found - expected).abs() < 1.5 * wide);
+        assert!(row[edge + 1] > row[32], "{row:?}");
     }
 
     #[test]

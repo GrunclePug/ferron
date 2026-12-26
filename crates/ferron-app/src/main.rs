@@ -708,6 +708,20 @@ enum QuantumScene {
     PhotonLens2d,
     #[value(name = "photon-spot-3d")]
     PhotonSpot3d,
+    #[value(name = "tunnel-2d")]
+    Tunnel2d,
+    #[value(name = "bowl-2d")]
+    Bowl2d,
+    #[value(name = "bowl-3d")]
+    Bowl3d,
+    #[value(name = "hydrogen-3d")]
+    Hydrogen3d,
+    #[value(name = "electrons-2d")]
+    Electrons2d,
+    #[value(name = "bragg-2d")]
+    Bragg2d,
+    #[value(name = "coil-2d")]
+    Coil2d,
 }
 
 impl QuantumScene {
@@ -728,6 +742,13 @@ impl QuantumScene {
             Self::PhotonGrating2d => "photon-grating-2d",
             Self::PhotonLens2d => "photon-lens-2d",
             Self::PhotonSpot3d => "photon-spot-3d",
+            Self::Tunnel2d => "tunnel-2d",
+            Self::Bowl2d => "bowl-2d",
+            Self::Bowl3d => "bowl-3d",
+            Self::Hydrogen3d => "hydrogen-3d",
+            Self::Electrons2d => "electrons-2d",
+            Self::Bragg2d => "bragg-2d",
+            Self::Coil2d => "coil-2d",
         }
     }
 }

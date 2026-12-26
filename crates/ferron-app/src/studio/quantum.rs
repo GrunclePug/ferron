@@ -3,9 +3,11 @@
 //! [`Quantum`] does what all scenes need, and there is a [`Stage`] for each kind.
 
 mod bench;
+mod matter;
 mod models;
 mod photon;
 mod scenes;
+mod strip;
 mod studies;
 
 use std::fmt::Write as _;
@@ -131,6 +133,8 @@ enum Mark {
     Label(Vec3, String, Color32),
     /// Many, with this radius in pixels.
     Dots(Vec<Vec3>, f32, Color32),
+    /// All between two corners.
+    Sheet(Vec3, Vec3, Color32),
     /// Around a place, with this radius in pixels.
     Ring(Vec3, f32, Color32),
     /// With this width in pixels.
@@ -548,6 +552,11 @@ impl Simulation for Quantum {
                     let size = egui::Vec2::splat(2.0 * radius);
                     for at in places.into_iter().filter_map(on_canvas) {
                         painter.rect_filled(egui::Rect::from_center_size(at, size), 0.0, colour);
+                    }
+                }
+                Mark::Sheet(from, to, colour) => {
+                    if let (Some(from), Some(to)) = (on_canvas(from), on_canvas(to)) {
+                        painter.rect_filled(egui::Rect::from_two_pos(from, to), 0.0, colour);
                     }
                 }
                 Mark::Ring(place, radius, colour) => {

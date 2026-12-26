@@ -65,6 +65,28 @@ fn a_free_packet_spreads_as_it_should() {
 }
 
 /// States on a spring only turn their phase, as fast as their energy says.
+/// The chances for all momenta add up, and their mean is the momentum.
+#[test]
+fn momenta_are_chances_too() {
+    let settings = WaveSettings::new([64, 32, 1], 0.5);
+    let wave = wave(
+        &settings,
+        packet([1.0, -0.5, 0.0], 1.5, [1.1, -0.6, 0.0]),
+        |_| 0.0,
+    );
+    let chances = settings.momenta(wave.field());
+    let sum: f64 = chances.iter().sum();
+    let mean = |axis: usize| -> f64 {
+        let parts = chances.iter().enumerate();
+        parts
+            .map(|(i, part)| part * settings.momentum(i)[axis])
+            .sum()
+    };
+    println!("sum {sum:.9}, mean {:.6} {:.6}", mean(0), mean(1));
+    assert!((sum - 1.0).abs() < 1e-9);
+    assert!((mean(0) - 1.1).abs() < 1e-4 && (mean(1) + 0.6).abs() < 1e-4);
+}
+
 #[test]
 fn a_spring_has_its_levels() {
     let mut settings = WaveSettings::new([64, 64, 1], 0.3);

@@ -12,7 +12,8 @@ use ferron_quantum::{Complex, Photon, PhotonSettings, Plate, Screen};
 use ferron_view::camera::{Camera, Picture};
 use ferron_view::waves::{Sheet, WaveBuffers, WaveRenderer, WaveStyle};
 
-use super::{Choices, Fact, KNOWN, MEASURED, Mark, NIGHT, Plot, Stage, Tool, Touch};
+use super::strip::{BINS, Strip};
+use super::{Choices, Fact, Mark, NIGHT, Plot, Stage, Tool, Touch};
 use crate::studio::simulation::{Canvas, Target};
 
 /// Steps in a second.
@@ -23,10 +24,6 @@ const SINGLE: f64 = 4.0;
 const LENGTH: f64 = 4.0;
 /// How far from the middle the screen reaches.
 const WIDE: f64 = 31.0;
-/// How many dots the strip beside a flat world shows.
-const DOTS: usize = 6000;
-/// Bars of the plot.
-const BINS: usize = 124;
 
 /// What the plate is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,11 +72,8 @@ pub struct Behind {
     flight: Option<(f64, [f64; 2])>,
     /// The time for it, in periods since its middle was at the plate.
     time: f64,
-    count: u64,
-    /// The last dots: where on the screen, and a random place across the strip.
-    dots: Vec<[f32; 3]>,
-    next: usize,
-    bins: Vec<u64>,
+    /// The dots by where they are along y, or by how far they are from the middle.
+    strip: Strip,
     /// For the screen in space, how many photons came to each cell.
     hits: Vec<f32>,
     sheets: [Vec<[f32; 4]>; 2],
@@ -169,10 +163,11 @@ impl Behind {
             owed: 0.0,
             flight: None,
             time: 0.0,
-            count: 0,
-            dots: vec![],
-            next: 0,
-            bins: vec![0; BINS],
+            strip: Strip::new(if form == Form::Spot {
+                [0.0, 0.5 * WIDE]
+            } else {
+                [-WIDE, WIDE]
+            }),
             hits: vec![0.0; if deep { cells } else { 0 }],
             sheets: [vec![], vec![]],
         };
@@ -356,10 +351,7 @@ impl Behind {
     }
 
     fn forget(&mut self) {
-        self.count = 0;
-        self.dots.clear();
-        self.next = 0;
-        self.bins.fill(0);
+        self.strip.clear();
         self.hits.fill(0.0);
         self.flight = None;
         self.owed = 0.0;
@@ -525,17 +517,13 @@ impl Behind {
 
     /// One photon arrives.
     fn arrive(&mut self, [y, z]: [f64; 2]) {
-        self.count += 1;
-        let bin = |at: f64, from: f64, to: f64| ((at - from) / (to - from) * BINS as f64) as usize;
-        let bin = if self.form == Form::Spot {
-            let middle = 0.5 * self.settings.spacing;
-            bin(libm::hypot(y - middle, z - middle), 0.0, 0.5 * WIDE)
+        let at = if self.form == Form::Spot {
+            self.out_from([y, z])
         } else {
-            bin(y, -WIDE, WIDE)
+            y
         };
-        if let Some(count) = self.bins.get_mut(bin) {
-            *count += 1;
-        }
+        let across = self.rng.next_f32();
+        self.strip.add(at, across);
         if self.deep() {
             let [high, deep] = [self.settings.size[1], self.settings.size[2]].map(|n| n as i32);
             let cell =
@@ -551,14 +539,6 @@ impl Behind {
                         self.hits[(b * high + a) as usize] += much as f32;
                     }
                 }
-            }
-        } else {
-            let dot = [y as f32, z as f32, self.rng.next_f32()];
-            if self.dots.len() < DOTS {
-                self.dots.push(dot);
-            } else {
-                self.dots[self.next] = dot;
-                self.next = (self.next + 1) % DOTS;
             }
         }
     }
@@ -596,13 +576,19 @@ impl Behind {
         }
     }
 
-    /// The chance for a dot in each bin of the plot, as many as there would be.
+    /// How far a place on the screen is from the middle of a cell that is on the axis.
+    fn out_from(&self, [y, z]: [f64; 2]) -> f64 {
+        let middle = 0.5 * self.settings.spacing;
+        libm::hypot(y - middle, z - middle)
+    }
+
+    /// The chance for a dot in each part of the strip.
     fn expected(&self, chances: &[f64]) -> Vec<f64> {
         let high = self.settings.size[1] as usize;
         let mut bins = vec![0.0; BINS];
-        let middle = 0.5 * self.settings.spacing;
-        // Bins may be finer than cells, so each cell gives to several places.
+        // Parts of the strip may be finer than cells, so each cell gives to several places.
         const FINE: usize = 4;
+        let within = |i: usize| ((i as f64 + 0.5) / FINE as f64 - 0.5) * self.settings.spacing;
         for (cell, chance) in chances.iter().enumerate() {
             if *chance == 0.0 {
                 continue;
@@ -610,51 +596,34 @@ impl Behind {
             let y = self.settings.along(1, cell % high);
             let z = self.settings.along(2, cell / high);
             for i in 0..FINE {
-                let within =
-                    |i: usize| ((i as f64 + 0.5) / FINE as f64 - 0.5) * self.settings.spacing;
                 if self.form == Form::Spot {
                     for j in 0..FINE {
-                        let far = libm::hypot(y + within(i) - middle, z + within(j) - middle);
-                        let bin = (far / (0.5 * WIDE) * BINS as f64) as usize;
-                        if let Some(sum) = bins.get_mut(bin) {
-                            *sum += chance / (FINE * FINE) as f64;
+                        let at = self.out_from([y + within(i), z + within(j)]);
+                        if let Some(bin) = self.strip.bin(at) {
+                            bins[bin] += chance / (FINE * FINE) as f64;
                         }
                     }
-                } else {
-                    let bin = ((y + within(i) + WIDE) / (2.0 * WIDE) * BINS as f64) as usize;
-                    if let Some(sum) = bins.get_mut(bin) {
-                        *sum += chance / FINE as f64;
-                    }
+                } else if let Some(bin) = self.strip.bin(y + within(i)) {
+                    bins[bin] += chance / FINE as f64;
                 }
             }
         }
         bins
     }
 
-    /// Where a bin is, and by what to divide what is in it.
-    fn bin(&self, bin: usize) -> [f64; 2] {
-        let part = (bin as f64 + 0.5) / BINS as f64;
-        if self.form == Form::Spot {
-            let far = 0.5 * WIDE * part;
-            [far, far * BINS as f64 / WIDE]
-        } else {
-            [2.0 * WIDE * (part - 0.5), 1.0]
-        }
-    }
-
     /// How clear the stripes of the dots are, from 0 to 1, with its error. Marks only change how much
     /// of the stripes there is, so this is the share that makes the dots likeliest.
     fn clear(&self) -> Option<[f64; 2]> {
         let [plain, stripes] = &self.stripes;
-        if self.count < 20 || plain.is_empty() {
+        if self.strip.count < 20 || plain.is_empty() {
             return None;
         }
         let total = |bins: &[f64]| bins.iter().sum::<f64>();
         let whole = [total(plain), total(stripes)];
-        let count = self.count as f64;
+        let count = self.strip.count as f64;
         // The slope of the logarithm of the chance, which only falls.
         let slope = |clear: f64| -> f64 {
-            let parts = self.bins.iter().zip(plain).zip(stripes);
+            let parts = self.strip.bins.iter().zip(plain).zip(stripes);
             let sum: f64 = parts
                 .filter(|((count, _), _)| **count > 0)
                 .map(|((count, a), b)| *count as f64 * b / (a + clear * b).max(1e-12))
@@ -770,6 +739,7 @@ impl Stage for Behind {
         };
         let style = WaveStyle {
             bright: if gone { 0.0 } else { bright * now.bright },
+            curve: 1.0,
             density: 0.8,
             turn: if single {
                 0.0
@@ -780,6 +750,7 @@ impl Stage for Behind {
             carrier: if self.deep() { Vec3::X } else { Vec3::ZERO },
             // The front half is away, to look into it.
             cut: 0.0,
+            skin: 0.0,
             ground: [0.12, 0.14, 0.18],
             lines: 0.0,
             background: NIGHT,
@@ -841,7 +812,10 @@ impl Stage for Behind {
     }
 
     fn facts(&self, now: &Choices) -> Vec<Fact> {
-        let mut facts = vec![Fact::new("Photons on the screen", self.count.to_string())];
+        let mut facts = vec![Fact::new(
+            "Photons on the screen",
+            self.strip.count.to_string(),
+        )];
         if self.settings.beam.is_finite() {
             let passes = format!("{:.3}", self.plate.passes());
             facts.push(Fact::new("Light through the plate", passes));
@@ -877,12 +851,11 @@ impl Stage for Behind {
     }
 
     fn marks(&self, now: &Choices) -> Vec<Mark> {
-        let white = Color32::from_rgb(226, 234, 246);
-        let far = self.far() as f32;
         let mut marks = vec![];
         if self.deep() {
             return marks;
         }
+        let far = self.far() as f32;
         if now.on {
             for path in &self.paths {
                 marks.push(Mark::Line(
@@ -892,72 +865,24 @@ impl Stage for Behind {
                 ));
             }
         }
-        let wide = WIDE as f32;
-        for x in [far, far + 8.0] {
-            let line = [-wide, wide].map(|y| Vec3::new(x, y, 0.0)).to_vec();
-            marks.push(Mark::Line(line, 1.0, Color32::from_gray(90)));
-        }
-        let dots = self.dots.iter();
-        marks.push(Mark::Dots(
-            dots.map(|[y, _, across]| Vec3::new(far + 0.4 + 7.2 * across, *y, 0.0))
-                .collect(),
-            1.1,
-            Color32::from_rgb(205, 232, 255),
-        ));
-        // How many came, beside how many should have.
-        let expected = self.expected(self.screen.chances());
-        let most = expected.iter().copied().fold(1e-12, f64::max);
-        let place = |bin: usize, part: f64| {
-            let [y, _] = self.bin(bin);
-            Vec3::new(far + 9.0 + (12.0 * part / most) as f32, y as f32, 0.0)
-        };
-        let curve = |parts: &[f64]| (0..BINS).map(|i| place(i, parts[i])).collect();
-        if self.count >= 200 {
-            let of = self.count as f64;
-            let counted: Vec<f64> = self.bins.iter().map(|count| *count as f64 / of).collect();
-            marks.push(Mark::Line(curve(&counted), 1.0, MEASURED));
-        }
-        marks.push(Mark::Line(curve(&expected), 1.5, KNOWN));
-        for (at, text) in [(4.0, "Screen"), (15.0, "Dots and chances")] {
-            let below = Vec3::new(far + at, -wide - 1.8, 0.0);
-            marks.push(Mark::Label(below, text.to_owned(), white));
-        }
+        marks.extend(self.strip.marks(far, &self.expected(self.screen.chances())));
         marks
     }
 
     fn plots(&self, _now: &Choices) -> Vec<Plot> {
-        let of = self.count.max(1) as f64;
-        let line = |value: &dyn Fn(usize) -> f64| -> Vec<[f32; 2]> {
-            (0..BINS)
-                .map(|bin| {
-                    let [at, by] = self.bin(bin);
-                    [at as f32, (value(bin) / by) as f32]
-                })
-                .collect()
-        };
-        let expected = self.expected(self.screen.chances());
-        let curve = line(&|bin| expected[bin]);
-        let top = curve.iter().map(|[_, y]| *y).fold(0.0, f32::max);
-        let title = if self.form == Form::Spot {
-            "DOTS BY THE DISTANCE FROM THE MIDDLE, AND CHANCES"
+        let chances = self.expected(self.screen.chances());
+        vec![if self.form == Form::Spot {
+            let title = "DOTS BY THE DISTANCE FROM THE MIDDLE, AND CHANCES";
+            self.strip.plot(title, &chances, |far| far)
         } else {
-            "DOTS ALONG THE SCREEN, AND THEIR CHANCES"
-        };
-        vec![Plot {
-            title: title.to_owned(),
-            bars: (
-                line(&|bin| self.bins[bin] as f64 / of),
-                (self.bin(1)[0] - self.bin(0)[0]) as f32,
-            ),
-            curves: vec![(curve, KNOWN)],
-            range: Some([0.0, 1.35 * top]),
-            ..Plot::default()
+            let title = "DOTS ALONG THE SCREEN, AND THEIR CHANCES";
+            self.strip.plot(title, &chances, |_| 1.0)
         }]
     }
 
     fn dump(&self, out: &mut String) {
-        let _ = writeln!(out, "photons: {}", self.count);
-        let _ = writeln!(out, "bins: {:?}", self.bins);
+        let _ = writeln!(out, "photons: {}", self.strip.count);
+        let _ = writeln!(out, "bins: {:?}", self.strip.bins);
         let _ = writeln!(out, "through the plate: {:.6}", self.plate.passes());
         let open = self.values.iter().map(|[a, b]| a.power() + b.power());
         let _ = writeln!(out, "open cells: {:.2}", open.sum::<f64>());

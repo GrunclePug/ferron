@@ -13,6 +13,9 @@ mod splitting;
 
 use thiserror::Error;
 
+use crate::Complex;
+use crate::fourier::{Fourier, each_line, wave_number};
+
 #[cfg(feature = "gpu")]
 pub use gpu::{Drive, Touch, Wave};
 pub use magnet::{Gauge, Magnet, Tube};
@@ -123,6 +126,31 @@ impl WaveSettings {
     /// A value for each cell, from where it is.
     pub fn sample<T>(&self, value: impl Fn([f64; 3]) -> T) -> Vec<T> {
         (0..self.cells()).map(|i| value(self.place(i))).collect()
+    }
+
+    /// The chance for each momentum of a wave that has one value for each cell. They add up to the
+    /// chance to be on the grid, and [`WaveSettings::momentum`] says which one a number is for.
+    ///
+    /// # Panics
+    ///
+    /// If there isn't a value for each cell.
+    pub fn momenta(&self, field: &[Complex]) -> Vec<f64> {
+        assert_eq!(field.len(), self.cells(), "a value for each cell");
+        let size = self.size.map(|n| n as usize);
+        let mut waves = field.to_vec();
+        for (axis, long) in size.into_iter().enumerate() {
+            let fourier = Fourier::new(long);
+            each_line(&mut waves, size, axis, |_, _, line| fourier.there(line));
+        }
+        let by = self.volume() / self.cells() as f64;
+        waves.iter().map(|value| value.power() * by).collect()
+    }
+
+    /// The momentum that a number of [`WaveSettings::momenta`] is for.
+    pub fn momentum(&self, number: usize) -> [f64; 3] {
+        let [wide, high, _] = self.size.map(|n| n as usize);
+        let at = [number % wide, number / wide % high, number / wide / high];
+        std::array::from_fn(|axis| wave_number(at[axis], self.size[axis] as usize, self.spacing))
     }
 
     /// How large a cell is: a length, an area or a volume.
