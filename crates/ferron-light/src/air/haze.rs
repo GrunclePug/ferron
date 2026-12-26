@@ -468,6 +468,8 @@ impl Drops {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Bands;
+    use crate::haze::{known, lobes, sends};
 
     /// How much a ball takes, from Bohren and Huffman's own example (appendix A): a radius of 0.525 µm
     /// with 1.55 at 0.6328 µm.
@@ -521,6 +523,58 @@ mod tests {
                     "{kind:?}: {found:?}, {want:?}"
                 );
             }
+        }
+    }
+
+    /// The table in `../haze.rs`, for haze that one walks through.
+    #[test]
+    fn haze_nearby_does_the_same() {
+        let nodes = Nodes::default();
+        let bands = |values: &Waves| {
+            Bands::of_surface(|nanometres| {
+                let at = ((nanometres - 390.0) / 22.0).clamp(0.0, WAVES as f64 - 1.001);
+                let i = at as usize;
+                f64::from(values[i]) + f64::from(values[i + 1] - values[i]) * (at - i as f64)
+            })
+        };
+        for kind in HazeKind::ALL {
+            let drops = Drops::haze(kind, &nodes);
+            // The measure of Jendersie and d'Eon (2023), for some sizes of balls.
+            let off = |lobes: [f64; 4]| -> f64 {
+                (1..180)
+                    .map(|degrees| {
+                        let (sin, cos) = libm::sincos(f64::from(degrees).to_radians());
+                        let want = f64::from(drops.glow_550.at(cos as f32));
+                        let miss = libm::log(sends(lobes, cos) / want);
+                        cos.abs() * sin * miss * miss
+                    })
+                    .sum()
+            };
+            let sizes = (0..120).map(|i| 0.05 * libm::pow(1000.0, f64::from(i) / 119.0));
+            let best = sizes
+                .min_by(|a, b| off(lobes(*a)).total_cmp(&off(lobes(*b))))
+                .expect("there are some");
+            let mean = |lobes: [f64; 4]| -> f64 {
+                (0..20_000)
+                    .map(|i| {
+                        let cosine = (f64::from(i) + 0.5) / 10_000.0 - 1.0;
+                        sends(lobes, cosine) * cosine * 2.0 * PI / 10_000.0
+                    })
+                    .sum()
+            };
+            let (out, goes_on) = (bands(&drops.out), bands(&drops.goes_on));
+            println!(
+                "{kind:?}: {out:?}, {goes_on:?}, {best:.3}; off by {:.2}, mean cosine {:.3} for {:.3}",
+                off(lobes(best)),
+                mean(lobes(best)),
+                drops.glow_550.moment(1)
+            );
+            let ([known_out, known_goes_on], known_size) = known(kind);
+            for band in 0..4 {
+                assert!((known_out[band] / out.0[band] - 1.0).abs() < 0.01);
+                assert!((known_goes_on[band] - goes_on.0[band]).abs() < 0.002);
+            }
+            assert!((f64::from(known_size) / best - 1.0).abs() < 0.03);
         }
     }
 }

@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use bytemuck::{Pod, Zeroable};
 use glam::{Affine3A, Vec3, Vec4};
 
-use crate::{Bands, LightError, Matter, Mesh, Picture};
+use crate::{Bands, Haze, LightError, Matter, Mesh, Picture};
 
 /// A shape in a [`World`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -116,6 +116,8 @@ pub(crate) struct Changes {
     pub things: Touched,
     /// The sky or the Sun.
     pub sky: bool,
+    /// The haze.
+    pub haze: bool,
 }
 
 /// Numbers of things, each once.
@@ -156,6 +158,7 @@ pub struct World {
     /// Numbers of things that were taken away.
     free: Vec<u32>,
     pub(crate) sky: Sky,
+    pub(crate) haze: Option<Haze>,
     pub(crate) changes: Changes,
 }
 
@@ -295,6 +298,19 @@ impl World {
     /// What is all around.
     pub fn sky(&self) -> &Sky {
         &self.sky
+    }
+
+    /// Fill the air with fog, dust or smoke, or clean it.
+    pub fn set_haze(&mut self, haze: Option<Haze>) {
+        if self.haze != haze {
+            self.haze = haze;
+            self.changes.haze = true;
+        }
+    }
+
+    /// What is in the air.
+    pub fn haze(&self) -> Option<&Haze> {
+        self.haze.as_ref()
     }
 
     /// Add a shape, a material and a thing at once.

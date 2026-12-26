@@ -9,10 +9,19 @@ struct World {
     sun: vec4<f32>,
     sun_towards: vec3<f32>,
     sun_radius: f32,
-    pad: u32,
+    hazy: u32,          // whether there is haze
     sky_side: u32,      // pixels on each side of the sky
     sheets: u32,        // whether there are sheets that light can go through on its way to a lamp
     shiners: u32,       // things that shine
+    // The parts of light that haze takes away on a metre, and that it sends elsewhere.
+    haze: vec4<f32>,
+    haze_keeps: vec4<f32>,
+    // Where it sends light: the mean cosines of both lobes, `alpha` of the second one, and its part.
+    haze_lobes: vec4<f32>,
+    haze_top: f32,      // up to there, it is the same everywhere
+    haze_fade: f32,     // above, there is less by a factor of e for each time so many metres
+    pad_a: u32,
+    pad_b: u32,
 }
 
 struct Thing {

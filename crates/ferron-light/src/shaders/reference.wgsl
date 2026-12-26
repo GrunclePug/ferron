@@ -26,6 +26,16 @@ fn weight(chance: f32, other: f32) -> f32 {
     return select(a / (a + other * other), 1.0, other <= 0.0 || a > 1e30);
 }
 
+// Paths with little light left end by chance.
+fn goes_on(step: u32, left: ptr<function, Light>, dice: f32) -> bool {
+    if step <= 3u {
+        return true;
+    }
+    let go_on = min(max(max((*left).x, (*left).y), max((*left).z, (*left).w)), 0.95);
+    *left /= max(go_on, 1e-30);
+    return dice < go_on;
+}
+
 fn follow(start_at: vec3<f32>, towards: vec3<f32>, dice: ptr<function, vec4<u32>>) -> Light {
     var light = Light(0.0);
     var left = Light(1.0);
@@ -40,6 +50,32 @@ fn follow(start_at: vec3<f32>, towards: vec3<f32>, dice: ptr<function, vec4<u32>
     var spread = settings.spread;
     for (var i = 0u; i < settings.most; i++) {
         let spot = find(start, along, cone, spread);
+        var hazy = -1.0;
+        if world.hazy != 0u {
+            hazy = meet_haze(start, along, way_in_haze(spot), &left, roll(dice));
+        }
+        if hazy >= 0.0 {
+            // Haze sends the light elsewhere.
+            let at = start + hazy * along;
+            var beams = array(from_lamp(at, roll(dice), roll(dice).xy), from_sky(roll(dice)), from_sun(roll(dice).xy));
+            for (var j = 0u; j < 3u; j++) {
+                let beam = beams[j];
+                if beam.chance > 0.0 && any(beam.light > vec4(0.0)) {
+                    let part = haze_sends(dot(along, beam.along));
+                    light += left * part * beam.light * weight(beam.chance, part)
+                        * lets_through(at, beam.along, beam);
+                }
+            }
+            let next = haze_turn(along, dice);
+            chance = haze_sends(dot(along, next));
+            along = next;
+            start = at;
+            gone = 0.0;
+            if !goes_on(i, &left, roll(dice).x) {
+                break;
+            }
+            continue;
+        }
         if spot.distance < 0.0 {
             light += left * sky_light(along) * weight(chance, select(0.0, sky_chance(along), chance > 0.0));
             if world.sun_radius > 0.0 && dot(along, world.sun_towards) > cos(world.sun_radius) {
@@ -99,13 +135,8 @@ fn follow(start_at: vec3<f32>, towards: vec3<f32>, dice: ptr<function, vec4<u32>
                 break;
             }
         }
-        // Paths with little light left end by chance.
-        if i > 3u {
-            let go_on = min(max(max(left.x, left.y), max(left.z, left.w)), 0.95);
-            if what.w >= go_on {
-                break;
-            }
-            left /= go_on;
+        if !goes_on(i, &left, what.w) {
+            break;
         }
     }
     return light;

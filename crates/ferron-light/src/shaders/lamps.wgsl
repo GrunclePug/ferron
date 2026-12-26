@@ -224,8 +224,9 @@ fn sky_direction(place: vec2<f32>) -> vec3<f32> {
     return vec3(s.x * flat * cos(turn), up, s.y * flat * sin(turn));
 }
 
-// What comes through from a lamp to a place on a surface: nothing behind solid things and glass that bends light, and a part
-// behind clear sheets.
+// What comes through from a lamp to a place: nothing behind solid things and glass that bends light, and a
+// part behind clear sheets and through haze. For a place on a surface, `flat` is its normal, and otherwise
+// the direction of the lamp.
 fn lets_through(at: vec3<f32>, flat: vec3<f32>, beam: Beam) -> Light {
     let start = off(at, flat * select(-1.0, 1.0, dot(beam.along, flat) > 0.0));
     var along = beam.along;
@@ -241,7 +242,7 @@ fn lets_through(at: vec3<f32>, flat: vec3<f32>, beam: Beam) -> Light {
     if anything_met_of(SOLID | CLEAR, start, along, 0.0, most) {
         return Light(0.0);
     }
-    var left = Light(1.0);
+    var left = haze_lets(start, along, most);
     if world.sheets == 0u {
         return left;
     }

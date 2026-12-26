@@ -5,7 +5,8 @@ use ferron_gpu::{Form, GpuContext, GpuError, Placed, Rays, Way};
 use glam::Vec3;
 
 use crate::bands::{TO_XYZ, hues};
-use crate::crowd::{Crowd, News, Part, SKY_CHANGED, ShinerRow, Shines, alias_table};
+use crate::crowd::{Crowd, LAMP_GONE, News, Part, SKY_CHANGED, ShinerRow, Shines, alias_table};
+use crate::haze::{Haze, HazeRow};
 use crate::matter::{Matter, MatterRow};
 use crate::mesh::Mesh;
 use crate::picture::{Layers, SIZES};
@@ -24,13 +25,14 @@ struct WorldRow {
     sun: Bands,
     sun_towards: Vec3,
     sun_radius: f32,
-    pad: u32,
+    hazy: u32,
     sky_side: u32,
     sheets: u32,
     shiners: u32,
+    haze: HazeRow,
 }
 
-const _: () = assert!(size_of::<WorldRow>() == 1328);
+const _: () = assert!(size_of::<WorldRow>() == 1392);
 
 /// `Heaven` in `lamps.wgsl`.
 #[repr(C)]
@@ -294,8 +296,15 @@ impl Stage {
                 self.changed |= SKY_CHANGED;
             }
         }
+        if changes.haze {
+            // It changes how much light there is everywhere.
+            self.changed |= SKY_CHANGED | LAMP_GONE;
+        }
+        let haze = world.haze.as_ref().map(Haze::row);
         let sun = world.sky.sun;
         let row = WorldRow {
+            hazy: haze.is_some_and(|haze| haze.out.0 != [0.0; 4]).into(),
+            haze: haze.unwrap_or_default(),
             sun: sun.map_or(Bands::NONE, |sun| sun.light),
             sun_towards: sun.map_or(Vec3::Y, |sun| sun.towards.normalize_or(Vec3::Y)),
             sun_radius: sun.map_or(0.0, |sun| sun.radius.clamp(1e-3, 1.0)),
@@ -471,6 +480,7 @@ impl Stage {
             + include_str!("shaders/common.wgsl")
             + include_str!("shaders/world.wgsl")
             + include_str!("shaders/matter.wgsl")
+            + include_str!("shaders/haze.wgsl")
             + include_str!("shaders/lamps.wgsl")
     }
 
@@ -559,6 +569,11 @@ impl Stage {
     /// Whether anything bends or mirrors light, so that it can come together.
     pub(crate) fn bends(&self) -> bool {
         self.crowd.bends
+    }
+
+    /// Whether there is haze.
+    pub(crate) fn hazy(&self) -> bool {
+        self.row.hazy != 0
     }
 
     /// The middle and the radius of a ball around everything.
