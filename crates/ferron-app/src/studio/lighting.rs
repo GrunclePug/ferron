@@ -16,7 +16,7 @@ use super::widgets::{card_frame, checkbox, chip, labeled_slider, section_label};
 use super::worker::Worker;
 use person::Wants;
 use show::{Method, Show};
-use visit::{Ball, Fog, Goal, Visit, Weather};
+use visit::{Ball, Filled, Goal, Visit, Weather};
 
 mod fire;
 mod person;
@@ -149,7 +149,7 @@ impl Lighting {
             weather.cover = cover;
         }
         if let Some(sight) = self.setup.fog {
-            (weather.fog, weather.sight) = (Fog::Fog, sight);
+            (weather.fog, weather.sight) = (Filled::Fog, sight);
         }
         weather
     }
@@ -308,13 +308,13 @@ impl Lighting {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = egui::Vec2::splat(2.5);
             ui.spacing_mut().button_padding = egui::Vec2::new(5.0, 2.2);
-            for fog in Fog::ALL {
+            for fog in Filled::ALL {
                 if chip(ui, fog.name(), weather.fog == fog) && weather.fog != fog {
                     (weather.fog, weather.sight) = (fog, fog.usual());
                 }
             }
         });
-        if weather.fog != Fog::None {
+        if weather.fog != Filled::None {
             labeled_slider(
                 ui,
                 "One can see (m)",

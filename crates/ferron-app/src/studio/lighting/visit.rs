@@ -98,7 +98,7 @@ impl Ball {
 
 /// What fills the air from the ground up, in the open and in houses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Fog {
+pub enum Filled {
     None,
     /// Up to the knees.
     Ground,
@@ -107,7 +107,7 @@ pub enum Fog {
     Smoke,
 }
 
-impl Fog {
+impl Filled {
     pub const ALL: [Self; 5] = [Self::None, Self::Ground, Self::Fog, Self::Dust, Self::Smoke];
 
     pub fn name(self) -> &'static str {
@@ -153,7 +153,7 @@ pub struct Weather {
     pub cover: f32,
     pub haze: HazeKind,
     pub haziness: f32,
-    pub fog: Fog,
+    pub fog: Filled,
     /// How far one can see in the fog, in metres.
     pub sight: f32,
 }
@@ -167,8 +167,8 @@ impl Weather {
             cover: 0.15,
             haze: HazeKind::Usual,
             haziness: 1.0,
-            fog: Fog::None,
-            sight: Fog::None.usual(),
+            fog: Filled::None,
+            sight: Filled::None.usual(),
         }
     }
 

@@ -230,7 +230,7 @@ fn light_stays_on_its_side_of_a_wall() {
     for (mesh, matter, place) in [
         (
             Mesh::block(Vec3::new(4.0, 2.5, 4.0), 1.0).inside_out(),
-            half.clone(),
+            half,
             Affine3A::IDENTITY,
         ),
         (Mesh::block(Vec3::new(0.02, 2.6, 6.0), 1.0), half, across),
