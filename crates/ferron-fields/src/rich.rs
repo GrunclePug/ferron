@@ -196,6 +196,7 @@ impl Rich {
         }
         let lowest = self.lowest();
         check("the lowest permittivity", lowest, lowest > 0.0, "above 0")?;
+        self.grain.check()?;
         for slants in [&self.electric, &self.permeable] {
             let few = slants.len() <= 4;
             check("the number of poles", slants.len() as u32, few, "at most 4")?;
@@ -482,6 +483,18 @@ pub enum Grain {
 }
 
 impl Grain {
+    fn check(&self) -> Result<(), FieldError> {
+        let (centre, axis, across) = match *self {
+            Self::Along { first, third } => (Vec3::ZERO, third, third.cross(first).length()),
+            Self::Around { centre, axis } => (centre, axis, 1.0),
+            Self::From { centre } => (centre, Vec3::X, 1.0),
+        };
+        check_positive("the length of an axis of matter", axis.length())?;
+        check_positive("what is between two axes of matter", across)?;
+        let place = centre.length();
+        check("the centre of matter", place, place.is_finite(), "a number")
+    }
+
     fn rows(&self, scales: &Scales) -> [[f64; 4]; 3] {
         let cells = |centre: Vec3| centre.to_array().map(|x| f64::from(x) / scales.spacing);
         let long = |v: [f64; 3]| [v[0], v[1], v[2], 0.0];

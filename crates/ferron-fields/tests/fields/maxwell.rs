@@ -4,8 +4,9 @@ use std::f64::consts::{PI, TAU};
 
 use ferron_core::glam::{Vec2, Vec3};
 use ferron_fields::{
-    Beam, D2, D3, Dim, Edge, Envelope, Gate, Map, Matter, Maxwell, MaxwellSettings, MaxwellSource,
-    Polarisation, Pole, Shape, Signal, Stencil, Weights, known,
+    Atoms, Beam, Change, D2, D3, Dim, Edge, Envelope, FieldError, Gate, Grain, Late, Map, Matter,
+    Maxwell, MaxwellSettings, MaxwellSource, Polarisation, Pole, Rich, Shape, Signal, Slant,
+    Stencil, Weights, known,
 };
 use ferron_gpu::GpuContext;
 
@@ -1298,6 +1299,155 @@ fn bad_settings_are_refused() {
     ] {
         assert!(refuse(matter, slower).is_some());
     }
+}
+
+#[test]
+fn matter_that_makes_no_sense_is_refused() {
+    let gpu = lavapipe();
+    let glass = || Rich::glass(1.5);
+    let atoms = Atoms {
+        frequency: 0.05,
+        width: 0.02,
+        strength: 0.01,
+        energy: 1.0,
+        density: f32::INFINITY,
+        pump: 0.0,
+        stays: [1.0, 100.0, 1.0],
+        two: false,
+        seed: 1,
+    };
+    let late = Late {
+        strength: 0.1,
+        frequency: 0.01,
+        friction: 0.01,
+    };
+    let slant = Slant {
+        strengths: [0.1; 3],
+        frequency: 0.2,
+        friction: 0.0,
+    };
+    let along = |first, third| Grain::Along { first, third };
+    let refused = |matter: Vec<Matter>| {
+        // A step that is short enough for all of them.
+        let settings = MaxwellSettings {
+            time_step: 0.1,
+            ..MaxwellSettings::<D2>::new(matter, 1.0)
+        };
+        Maxwell::new(&gpu, settings, Map::new([64, 64], 1.0)).err()
+    };
+    let good = Rich {
+        atoms: Some(atoms),
+        late: Some(late),
+        electric: vec![slant],
+        permeable: vec![slant],
+        changes: vec![Change::jump(-1.0, 0.0, 1.0)],
+        ..glass()
+    };
+    assert!(refused(vec![good.into()]).is_none());
+    let with = |change: fn(&mut Atoms)| {
+        let mut other = atoms;
+        change(&mut other);
+        Rich {
+            atoms: Some(other),
+            ..glass()
+        }
+    };
+    let bad = [
+        Rich {
+            permittivity: -1.0,
+            ..glass()
+        },
+        Rich {
+            permittivity: f32::NAN,
+            ..glass()
+        },
+        Rich {
+            conductivity: -0.1,
+            ..glass()
+        },
+        Rich {
+            kerr: f32::INFINITY,
+            ..glass()
+        },
+        Rich {
+            square: [0.0, f32::NAN, 0.0],
+            ..glass()
+        },
+        with(|atoms| atoms.frequency = 0.0),
+        with(|atoms| atoms.width = 0.0),
+        with(|atoms| atoms.strength = -0.1),
+        with(|atoms| atoms.energy = 0.0),
+        with(|atoms| atoms.density = 0.0),
+        with(|atoms| atoms.pump = -1.0),
+        with(|atoms| atoms.stays[1] = 0.0),
+        Rich {
+            late: Some(Late {
+                frequency: 0.0,
+                ..late
+            }),
+            ..glass()
+        },
+        // It would go below nothing.
+        Rich {
+            changes: vec![Change::jump(-2.5, 0.0, 1.0)],
+            ..glass()
+        },
+        Rich {
+            changes: vec![Change::jump(0.1, 0.0, 1.0); 5],
+            ..glass()
+        },
+        Rich {
+            electric: vec![slant; 5],
+            ..glass()
+        },
+        Rich {
+            permeable: vec![Slant {
+                strengths: [0.1, -0.1, 0.1],
+                ..slant
+            }],
+            ..glass()
+        },
+        Rich {
+            grain: along(Vec3::X, Vec3::ZERO),
+            ..glass()
+        },
+        Rich {
+            grain: along(Vec3::X, 2.0 * Vec3::X),
+            ..glass()
+        },
+        Rich {
+            grain: Grain::From {
+                centre: Vec3::splat(f32::NAN),
+            },
+            ..glass()
+        },
+    ];
+    for matter in bad {
+        let error = refused(vec![matter.clone().into()]);
+        assert!(
+            matches!(error, Some(FieldError::Setting { .. })),
+            "{error:?} for {matter:?}"
+        );
+    }
+    // Poles that swing too fast for the step.
+    let fast = Rich {
+        electric: vec![Slant {
+            frequency: 20.0,
+            ..slant
+        }],
+        ..glass()
+    };
+    assert!(matches!(
+        refused(vec![fast.into()]),
+        Some(FieldError::TimeStep { .. })
+    ));
+    // Too many changes together.
+    let many = Rich {
+        changes: vec![Change::jump(0.1, 0.0, 1.0); 4],
+        ..glass()
+    };
+    assert!(refused(vec![many.clone().into(); 15]).is_none());
+    assert!(refused(vec![many.into(); 16]).is_some());
 }
 
 /// Two colours that go opposite ways can be told apart, with their phases, also after a long time.
