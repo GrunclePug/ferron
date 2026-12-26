@@ -294,7 +294,44 @@ fn photons_know_that_white_haze_vanishes() {
         ..Eye::towards(Vec3::new(0.0, 1.2, 1.0), Vec3::new(0.0, 1.0, 0.0))
     };
     let [seen, _] = both(&gpu, &mut world, eye, 1);
-    println!("{seen:?}");
+    // What this light looks like.
+    let [x, y, z] = Bands::ALL.to_xyz();
+    let white = [x / 0.95047, y, z / 1.08883];
+    println!("{seen:?} for {white:?}");
+    for (seen, white) in seen.iter().zip(white) {
+        assert!((seen / white - 1.0).abs() < 0.02, "{seen} for {white}");
+    }
+}
+
+/// Fog under a sky, over a ground that ends. Below there is more fog, which is much darker.
+#[test]
+fn photons_light_fog_from_above_and_below() {
+    let gpu = gpu();
+    let mut world = World::new();
+    world.set_sky(Sky::even(Bands([1000.0; 4])));
+    let grey = Matter::matte(Bands([0.4; 4]));
+    world
+        .add(Mesh::floor(Vec2::splat(4.0), 1.0), grey, Affine3A::IDENTITY)
+        .expect("a floor is fine");
+    let eye = Eye {
+        fov: 0.4,
+        ..Eye::towards(Vec3::new(1.7, 1.5, 1.9), Vec3::new(-2.0, 1.5, 0.2))
+    };
+    for drops in [0.5, 15.0] {
+        world.set_haze(Some(Haze {
+            takes: Bands([0.004, 0.01, 0.02, 0.03]),
+            drops,
+            ..Haze::fog(60.0).up_to(20.0, 20.0)
+        }));
+        let [seen, exact] = both(&gpu, &mut world, eye, 512);
+        println!("{drops} µm: {seen:?} for {exact:?}");
+        for (seen, exact) in seen.iter().zip(exact) {
+            assert!(
+                (seen / exact - 1.0).abs() < 0.05,
+                "{drops} µm: {seen} for {exact}"
+            );
+        }
+    }
 }
 
 /// A room full of haze with a lamp, and a window that the Sun shines through.

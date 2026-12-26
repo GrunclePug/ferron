@@ -76,6 +76,8 @@ fn blur(@builtin(global_invocation_id) id: vec3<u32>) {
         let same = min((exp(-times * (1.0 - g)) - exp(-times)) / max(1.0 - exp(-times), 1e-6), g);
         // If that was close to the surface, it comes from close to its place in the picture.
         let sharp = 1.0 - (1.0 - same) / 3.0;
+        // What haze takes away over what of that it only turns a little, in one metre.
+        let long = world.haze / max(world.haze - world.haze_soft, vec4(1e-20));
         for (var i = 0u; i < PLACES; i++) {
             let first = roll(&dice);
             let t = (1.0 - sharp * sharp) / (1.0 - sharp + 2.0 * sharp * first.x);
@@ -87,8 +89,14 @@ fn blur(@builtin(global_invocation_id) id: vec3<u32>) {
             at = size - abs(size - at % (2.0 * size));
             let p = min(vec2<u32>(at), vec2(live.width, live.height) - 1u);
             let there = veils[p.y * live.width + p.x];
-            // Only the haze in front of both can do it.
-            light += there.turned * min(own / max(there.ahead, vec4(1e-20)), vec4(1.0)) / f32(PLACES);
+            // Its light, as if it were as far away as this one.
+            let other = there.ahead;
+            let nearer = exp(clamp(long * log((1.0 + other) / (1.0 + own)), vec4(-60.0), vec4(60.0)));
+            let light_there = there.turned * own * nearer / max(other, vec4(1e-6));
+            // If it is closer, only the haze in front of both can do it. What the haze behind it turns comes from
+            // surfaces that can't be seen: take those as bright as here.
+            let share = min(other * (1.0 + own) / (max(own, vec4(1e-20)) * (1.0 + other)), vec4(1.0));
+            light += mix(veils[number].turned, light_there, select(vec4(0.0), share, other > vec4(1e-6))) / f32(PLACES);
         }
     }
     write_light(id.xy, light);

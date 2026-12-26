@@ -144,7 +144,11 @@ fn axes(mut a: Square<N>) -> ([f64; N], Square<N>) {
 /// lost like `exp(-steep * t)`: `(exp(-fades * depth) - exp(-steep * depth)) / (1 - fades / steep)`.
 fn from_above(fades: f64, steep: f64, depth: f64) -> f64 {
     let y = (steep - fades).abs() * depth;
-    let part = if y < 1e-6 { 1.0 - y / 2.0 } else { -libm::expm1(-y) / y };
+    let part = if y < 1e-6 {
+        1.0 - y / 2.0
+    } else {
+        -libm::expm1(-y) / y
+    };
     steep * depth * libm::exp(-fades.min(steep) * depth) * part
 }
 
@@ -197,8 +201,10 @@ impl Mode {
         let mut from_top = [[0.0; N]; N];
         let mut parts = [[0.0; ORDERS]; N];
         for n in 0..N {
-            let times = |a: &Square<N>, i: usize| (0..N).map(|k| a[i][k] * turned[k][n]).sum::<f64>();
-            let mut sum: [f64; N] = std::array::from_fn(|i| times(&across, i) / squares[n].max(1e-14));
+            let times =
+                |a: &Square<N>, i: usize| (0..N).map(|k| a[i][k] * turned[k][n]).sum::<f64>();
+            let mut sum: [f64; N] =
+                std::array::from_fn(|i| times(&across, i) / squares[n].max(1e-14));
             let mut difference: [f64; N] =
                 std::array::from_fn(|i| times(&root, i) / (nodes[i].0 * fades[n]));
             let most = sum.iter().fold(0.0_f64, |most, v| most.max(v.abs()));
@@ -305,7 +311,9 @@ impl Mist {
             })
         };
         // The Sun, if it is up: the light on a surface that faces it, its height, and the angle around.
-        let sun = sky.sun.filter(|sun| sun.towards.normalize_or_zero().y > 1e-3);
+        let sun = sky
+            .sun
+            .filter(|sun| sun.towards.normalize_or_zero().y > 1e-3);
         let sun = sun.map(|sun| {
             let towards = sun.towards.normalize_or_zero().as_dvec3();
             (sun.light.0.map(f64::from), towards)
@@ -423,12 +431,15 @@ impl Mist {
                         0.0
                     };
                     let once = steep_sun.map_or(0.0, |fades| {
-                        known.keeps * sun.map_or(0.0, |(light, _)| light[band]) * way(fades, steep, depth)
+                        known.keeps
+                            * sun.map_or(0.0, |(light, _)| light[band])
+                            * way(fades, steep, depth)
                     });
                     for a in 0..AROUNDS {
                         let mut light = 0.0;
                         for m in 0..ORDERS {
-                            light += sums[h][m][0] * waves[m][a][0] + sums[h][m][1] * waves[m][a][1];
+                            light +=
+                                sums[h][m][0] * waves[m][a][0] + sums[h][m][1] * waves[m][a][1];
                         }
                         light += once * lobe_there[r * AROUNDS + a]
                             + turned * f64::from(sky_there[r * AROUNDS + a][band]);
@@ -491,7 +502,15 @@ impl Band {
         let difference = std::array::from_fn(|i| both[N + i] / nodes[i].1.sqrt());
         (
             std::array::from_fn(|i| (sum[i] + difference[i]) / 2.0),
-            spread(m, self.keeps, &self.moments, nodes, &shapes, &sum, &difference),
+            spread(
+                m,
+                self.keeps,
+                &self.moments,
+                nodes,
+                &shapes,
+                &sum,
+                &difference,
+            ),
         )
     }
 }
@@ -532,8 +551,16 @@ mod tests {
     }
 
     /// A direction after haze has turned the light, as `haze_turn` in `haze.wgsl`.
-    fn turn(along: glam::DVec3, [first, second, alpha, part]: [f64; 4], dice: &mut Dice) -> glam::DVec3 {
-        let (g, alpha) = if dice.roll() < part { (second, alpha) } else { (first, 0.0) };
+    fn turn(
+        along: glam::DVec3,
+        [first, second, alpha, part]: [f64; 4],
+        dice: &mut Dice,
+    ) -> glam::DVec3 {
+        let (g, alpha) = if dice.roll() < part {
+            (second, alpha)
+        } else {
+            (first, 0.0)
+        };
         let cosine = loop {
             let v = dice.roll();
             let cosine = if g.abs() < 1e-3 {
@@ -622,14 +649,19 @@ mod tests {
             takes: Bands([0.02; 4]),
             ..Haze::fog(40.0)
         };
-        for (name, haze) in [("soot", soot), ("thin", thin), ("smoke", smoke), ("fog", fog)] {
+        for (name, haze) in [
+            ("soot", soot),
+            ("thin", thin),
+            ("smoke", smoke),
+            ("fog", fog),
+        ] {
             let mist = Mist::new(&haze);
             for height in [0.0_f32, 25.0] {
                 let table = mist.light(&sky, &[height]);
                 for (r, a) in [(4, 3), (12, 20), (17, 9), (22, 28), (30, 10)] {
                     let up = up_of(r);
                     let from = direction(up, 2.0 * PI * (a as f64 + 0.5) / AROUNDS as f64);
-                    let truth = walks(&haze, &sky, f64::from(height), from, 1_000_000);
+                    let truth = walks(&haze, &sky, f64::from(height), from, 200_000);
                     let mut found = f64::from(table[r * AROUNDS + a][1]);
                     if up > 0.0 {
                         // What came from the sky and only turned a little is a part of it.
@@ -638,7 +670,6 @@ mod tests {
                     }
                     found /= truth;
                     println!("{name}, {height} m, {up:.2}: {found:.4} of {truth:.1}");
-                    if true { continue; }
                     assert!((found - 1.0).abs() < 0.08, "{name} {height} {up}: {found}");
                 }
             }

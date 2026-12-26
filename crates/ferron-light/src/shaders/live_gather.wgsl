@@ -94,7 +94,7 @@ fn straight_light(look: Look, at: vec3<f32>, inside: u32, guide: u32, part: u32,
         light += choice.light * (choice.sum / choice.much) * lets_through(at, look.flat, look.skin, vec2(inside, NONE), choice.beam);
     }
     if world.sun_radius > 0.0 {
-        let beam = from_sun(at, roll(dice).xy);
+        let beam = from_hazy_sun(at, roll(dice));
         let value = worth(look, beam, guide, part);
         if any(value > vec4(0.0)) {
             light += value * lets_through(at, look.flat, look.skin, vec2(inside, NONE), beam);
@@ -107,7 +107,7 @@ fn straight_light(look: Look, at: vec3<f32>, inside: u32, guide: u32, part: u32,
 fn straight_light_there(look: Look, at: vec3<f32>, inside: u32, guide: u32, part: u32, dice: ptr<function, vec4<u32>>) -> Light {
     var choice = choose_beam(look, at, guide, part, 3u, dice);
     if world.sun_radius > 0.0 {
-        let beam = from_sun(at, roll(dice).xy);
+        let beam = from_hazy_sun(at, roll(dice));
         let value = worth(look, beam, guide, part);
         let much = most_of(value);
         choice.sum += much;

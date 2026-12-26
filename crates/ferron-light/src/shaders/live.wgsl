@@ -111,7 +111,7 @@ struct Note {
     code: u32,
     towards: vec3<f32>,     // where the light comes from, times its lumens, of all lamps
     brought: f32,           // the same lumens
-    thing: u32,             // or, in the air, where the light of the sky comes from: see `publish`
+    thing: u32,             // or, in the air, `shares` before this picture
     last: u32,              // the picture that wanted it
     area: f32,
     frames: f32,
@@ -123,8 +123,11 @@ struct Note {
     heaviest: f32,          // the most that one of them brought, faded like `light`
     quiet: f32,             // pictures since the last one
     moving: f32,            // pictures since something that moves sent light here, or below 0 if nothing did
-    // Only in the air: where the light of the sky comes from, times its lux, and a place that belongs to it.
-    sky_from: vec3<f32>,
+    // Only in the air: `From` for the light of the sky, the same before this picture for other cells, how much of
+    // each band comes from the main direction, and a place that belongs to the cell.
+    sky_from: vec4<u32>,
+    shown_from: vec2<u32>,
+    shares: u32,
     anchor: u32,
 }
 

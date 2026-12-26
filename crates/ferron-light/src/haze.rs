@@ -90,20 +90,15 @@ impl Haze {
     /// Which part of the light that it sends elsewhere nearly goes straight on.
     pub(crate) fn split(&self) -> Split {
         let [first, second, alpha, part] = lobes(f64::from(self.drops));
-        // The peak of balls that are much larger than the light is a degree or two wide. Of smaller ones, only what
-        // 16 orders of Legendre can't show (delta-M, Wiscombe 1977).
-        let whole = Split {
-            ahead: 0.0,
-            lobes: [first, second, alpha, part],
-        };
-        let ahead = if first >= 0.9 {
-            1.0 - part
-        } else {
-            whole.moments::<17>()[16].clamp(0.0, 1.0 - part)
-        };
+        // Of the first lobe, that is what 16 orders of Legendre can't show (delta-M, Wiscombe 1977). The rest of it
+        // gets wider, so that light still turns as much on average.
+        let peak = 1.0 - part;
+        let ahead = peak * libm::pow(first, 16.0);
+        let left = peak - ahead;
+        let wider = if left > 0.0 { (peak * first - ahead) / left } else { 0.0 };
         Split {
             ahead,
-            lobes: [first, second, alpha, part / (1.0 - ahead)],
+            lobes: [wider, second, alpha, part / (1.0 - ahead)],
         }
     }
 }
@@ -124,12 +119,18 @@ impl Split {
         let mut all = [0.0; M];
         for (x, weight) in gauss(128) {
             for cosine in [x, -x] {
-                let much = 2.0 * std::f64::consts::PI * weight * lobe(cosine, self.lobes[1], self.lobes[2]);
+                let much = 2.0
+                    * std::f64::consts::PI
+                    * weight
+                    * lobe(cosine, self.lobes[1], self.lobes[2]);
                 let (mut before, mut now) = (0.0, 1.0);
                 for (l, sum) in all.iter_mut().enumerate() {
                     *sum += much * now * self.lobes[3];
                     let l = l as f64;
-                    (before, now) = (now, ((2.0 * l + 1.0) * cosine * now - l * before) / (l + 1.0));
+                    (before, now) = (
+                        now,
+                        ((2.0 * l + 1.0) * cosine * now - l * before) / (l + 1.0),
+                    );
                 }
             }
         }
@@ -163,6 +164,8 @@ pub(crate) struct HazeRow {
     pub soft: Bands,
     pub soft_keeps: Bands,
     pub soft_lobes: [f32; 4],
+    /// The means of the first two polynomials of Legendre, and a gap.
+    pub soft_means: [f32; 4],
     /// The same once light goes in all directions, as if it were sent to each of them equally often.
     pub even: Bands,
     pub even_keeps: Bands,
@@ -173,20 +176,20 @@ impl HazeRow {
         let less = |ahead: f64| {
             let sent: [f32; 4] =
                 std::array::from_fn(|i| self.out.0[i] * self.keeps.0[i] * (1.0 - ahead) as f32);
-            let out: [f32; 4] = std::array::from_fn(|i| {
-                self.out.0[i] * (1.0 - self.keeps.0[i]) + sent[i]
-            });
+            let out: [f32; 4] =
+                std::array::from_fn(|i| self.out.0[i] * (1.0 - self.keeps.0[i]) + sent[i]);
             let keeps = std::array::from_fn(|i| sent[i] / out[i].max(1e-20));
             (Bands(out), Bands(keeps))
         };
         let (soft, soft_keeps) = less(split.ahead);
         // The similarity of haze with and without a direction (van de Hulst 1980).
-        let same = split.moments::<2>()[1];
+        let [_, same, second] = split.moments::<3>();
         let (even, even_keeps) = less(1.0 - (1.0 - split.ahead) * (1.0 - same));
         Self {
             soft,
             soft_keeps,
             soft_lobes: split.lobes.map(|v| v as f32),
+            soft_means: [same as f32, second as f32, 0.0, 0.0],
             even,
             even_keeps,
             ..self

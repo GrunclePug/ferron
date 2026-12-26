@@ -135,12 +135,12 @@ fn sky_from(first_start: vec3<f32>, is_wet: bool, first: vec3<f32>, dice: ptr<fu
                     // Haze shines in the Sun. Photons don't bring this light, because too few of them get through
                     // thick fog. If light is turned less often, its straight way has to be longer, too, but what
                     // a cell knows is all but the light that came the usual straight way.
-                    let sun = from_sun(start, roll(dice).xy);
+                    let sun = from_hazy_sun(start, roll(dice));
                     light += left * sun.light * haze_sends(dot(along, sun.along), how)
                         * lets_through_as(start, sun.along, 0.0, IN_AIR, sun, select(how, SOFT, is_known));
                 }
                 if is_known {
-                    return light + left * notes[c].sky_shown * turned_packed(along, notes[c].thing, how);
+                    return light + left * notes[c].sky_shown * turned_shown(c, along, how);
                 }
                 along = haze_turn(along, how, dice);
                 turned++;
@@ -196,7 +196,6 @@ fn shorten(note: ptr<function, Note>, most: f32) {
     }
     if (*note).rays > most {
         (*note).sky *= most / (*note).rays;
-        (*note).sky_from *= most / (*note).rays;
         (*note).rays = most;
     }
 }
@@ -241,7 +240,6 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     if (live.cut & SKY_CHANGED) != 0u && note.rays > 2.0 {
         note.sky *= 2.0 / note.rays;
-        note.sky_from *= 2.0 / note.rays;
         note.rays = 2.0;
     }
     if (live.cut & LAMP_GONE) != 0u {
@@ -374,8 +372,7 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
             if in_air {
                 var along: vec3<f32>;
                 let sky = much * sky_in_air(spot.at, &dice, &along);
-                note.sky += sky;
-                note.sky_from += along * all_of(sky);
+                add_from(&note, along, sky, roll(&dice));
                 continue;
             }
             var towards: vec3<f32>;
@@ -424,7 +421,7 @@ fn publish(@builtin(global_invocation_id) id: vec3<u32>) {
         if notes[c].rays > 0.0 {
             notes[c].sky_shown = notes[c].sky / notes[c].rays;
             if (notes[c].code & AIR) != 0u {
-                notes[c].thing = pack_from(notes[c].sky_from, all_of(notes[c].sky));
+                show_from(c);
             }
         }
     }

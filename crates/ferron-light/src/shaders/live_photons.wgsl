@@ -122,9 +122,17 @@ fn from_the_sun(bin: u32, dice: ptr<function, vec4<u32>>) -> Photon {
     let here = at.x * live.sun_right + at.y * live.sun_up + depth * world.sun_towards;
     let up = dot(live.middle, world.sun_towards) + live.radius - depth;
     let beam = from_sun(here, first.zw);
-    photon.start = here + max(up, 0.0) * beam.along;
     photon.along = -beam.along;
-    photon.light = live.sun_most * (size * size * sun_passes(here)) * haze_lets(photon.start, beam.along, FAR, SOFT);
+    photon.start = here + max(up, 0.0) * beam.along;
+    photon.light = live.sun_most * (size * size * sun_passes(here));
+    if world.hazy != 0u {
+        // Drops turn some of the light so much that it comes from the side.
+        let arrives = through_drops(here, beam.along, roll(dice).xy);
+        photon.along = -arrives.along;
+        photon.start = here + way_out(here, arrives.along) * arrives.along;
+        photon.light *= arrives.light * max(dot(arrives.along, world.sun_towards), 0.0)
+            * haze_lets(photon.start, arrives.along, FAR, SOFT);
+    }
     set_parts(&photon, live.sun_now, live.sun_was, live.sun_quick);
     return photon;
 }

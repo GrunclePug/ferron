@@ -18,7 +18,7 @@ const MOST_SHINERS: u32 = 1 << 14;
 /// Cells that share one place in the table, and bytes in `Cell`, `Note` and `Pixel` in `live.wgsl`.
 const SLOTS: u32 = 8;
 const CELL: u32 = 84;
-const NOTE: u32 = 160;
+const NOTE: u32 = 176;
 const PIXEL: u32 = 160;
 /// Bytes in a `Veil` in `live_haze.wgsl`.
 const VEIL: u32 = 112;

@@ -86,12 +86,28 @@ fn haze_sends(cosine: f32, how: u32) -> f32 {
     return mix(haze_lobe(cosine, lobes.x, 0.0), haze_lobe(cosine, lobes.y, lobes.z), lobes.w);
 }
 
-// The same for light from many directions around one: `same` is the mean cosine to that one. If the light
-// is spread like the lobe of Henyey and Greenstein, their product is one again, with both numbers
-// multiplied.
-fn haze_sends_all(cosine: f32, same: f32, how: u32) -> f32 {
+// The mean of the second polynomial of Legendre over cosine² times a lobe of Henyey and Greenstein.
+fn second_of(g: f32) -> f32 {
+    let g2 = g * g;
+    return 2.0 / 15.0 + g2 * (11.0 / 21.0 + 12.0 / 35.0 * g2);
+}
+
+// The same for light from many directions around one, spread like the lobe of Henyey and Greenstein with the mean
+// cosine `narrow`. Each order of the harmonics of the result is the product of both. For one more such lobe, that is
+// one again, with both numbers multiplied. For that of Draine, this finds the one with the right first two orders.
+fn haze_sends_all(cosine: f32, narrow: f32, how: u32) -> f32 {
     let lobes = haze_as(how).lobes;
-    return mix(haze_lobe(cosine, lobes.x * same, 0.0), haze_lobe(cosine, lobes.y * same, lobes.z * same * same), lobes.w);
+    let whole = 1.0 + lobes.z * (1.0 + 2.0 * lobes.y * lobes.y) / 3.0;
+    let first = narrow * lobes.y * (1.0 + lobes.z * (3.0 + 2.0 * lobes.y * lobes.y) / 5.0) / whole;
+    let second = narrow * narrow * (lobes.y * lobes.y + lobes.z * second_of(lobes.y)) / whole;
+    var g = lobes.y * narrow;
+    var alpha = 0.0;
+    for (var i = 0u; i < 2u; i++) {
+        let g2 = g * g;
+        alpha = clamp((second - g2) / max(second_of(g) - second * (1.0 + 2.0 * g2) / 3.0, 1e-4), 0.0, 1000.0);
+        g = first * (1.0 + alpha * (1.0 + 2.0 * g2) / 3.0) / (1.0 + alpha * (3.0 + 2.0 * g2) / 5.0);
+    }
+    return mix(haze_lobe(cosine, lobes.x * narrow, 0.0), haze_lobe(cosine, g, alpha), lobes.w);
 }
 
 // The direction in which light goes on.

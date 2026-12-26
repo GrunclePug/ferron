@@ -12,8 +12,8 @@ use crate::cloudscape::{Cloudscape, LightMap, deep};
 use crate::crowd::{Crowd, LAMP_GONE, News, Part, SKY_CHANGED, ShinerRow, Shines, alias_table};
 use crate::haze::{Haze, HazeRow};
 use crate::matter::{Matter, MatterPictures, MatterRow, Special, tables};
-use crate::mist::{self, Mist};
 use crate::mesh::Mesh;
+use crate::mist::{self, Mist};
 use crate::picture::{Layers, STACKS};
 use crate::world::{CornerRow, World};
 use crate::{Bands, LightError, daylight};
@@ -34,7 +34,7 @@ struct WorldRow {
     haze: HazeRow,
 }
 
-const _: () = assert!(size_of::<WorldRow>() == 1472);
+const _: () = assert!(size_of::<WorldRow>() == 1488);
 
 /// Buffers and textures of a [`World`], for the shaders of this crate.
 ///
@@ -657,7 +657,8 @@ impl Stage {
     /// Whether the light of the sky is about as strong as when this was asked before.
     fn sky_is_close(&mut self, world: &World) -> bool {
         let sky = &world.sky;
-        let mut mean = sky.pixels.iter().map(|p| p.luminance()).sum::<f32>() / sky.pixels.len() as f32;
+        let mut mean =
+            sky.pixels.iter().map(|p| p.luminance()).sum::<f32>() / sky.pixels.len() as f32;
         if let Some(sun) = sky.sun.filter(|_| self.mist.is_some()) {
             // Far haze sends it to all sides.
             mean += sun.light.luminance() * sun.towards.normalize_or_zero().y.max(0.0)
