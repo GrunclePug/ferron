@@ -31,8 +31,8 @@ const _: () = assert!(size_of::<Rules>() == 48);
 
 /// `Clock` in `clock.wgsl`.
 #[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
-struct Clock {
+#[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
+pub(crate) struct Clock {
     time: f32,
     lost: f32,
     step: f32,
@@ -52,6 +52,28 @@ pub struct Progress {
     pub step: f64,
     /// How many steps there were. Those that had no time left don't count.
     pub steps: u32,
+}
+
+impl From<Clock> for Progress {
+    fn from(clock: Clock) -> Self {
+        Self {
+            time: f64::from(clock.time) - f64::from(clock.lost),
+            step: clock.step.into(),
+            steps: clock.steps,
+        }
+    }
+}
+
+/// From the numbers in [`Plasma::values`].
+impl From<[f32; 8]> for State<f32> {
+    fn from([density, pressure, x, y, z, a, b, c]: [f32; 8]) -> Self {
+        Self {
+            density,
+            pressure,
+            speed: [x, y, z],
+            field: [a, b, c],
+        }
+    }
 }
 
 /// Binding numbers, the same in all shaders.
@@ -616,27 +638,16 @@ impl Plasma {
     /// Wait for the time that the run has come to.
     pub fn read_progress(&self, gpu: &GpuContext) -> Result<Progress, PlasmaError> {
         let clock: Vec<Clock> = read_buffer(gpu, self.buffers.get(bind::CLOCK), 1)?;
-        Ok(Progress {
-            time: f64::from(clock[0].time) - f64::from(clock[0].lost),
-            step: clock[0].step.into(),
-            steps: clock[0].steps,
-        })
+        Ok(clock[0].into())
     }
 
     /// Wait for the gas in all cells of the grid, in the order of [`Plasma::places`].
     pub fn read_gas(&self, gpu: &GpuContext) -> Result<Vec<State<f32>>, PlasmaError> {
         let len = self.plan.len();
         let values: Vec<[f32; 8]> = read_buffer(gpu, self.values(), len)?;
-        let gas = values.into_iter().enumerate().filter_map(|(index, q)| {
-            let [density, pressure, x, y, z, a, b, c] = q;
-            self.plan.inside(self.plan.place(index)).then_some(State {
-                density,
-                pressure,
-                speed: [x, y, z],
-                field: [a, b, c],
-            })
-        });
-        Ok(gas.collect())
+        let gas = values.into_iter().enumerate();
+        let own = gas.filter(|(index, _)| self.plan.inside(self.plan.place(*index)));
+        Ok(own.map(|(_, q)| q.into()).collect())
     }
 
     /// The coordinates of the middles of all cells of the grid.

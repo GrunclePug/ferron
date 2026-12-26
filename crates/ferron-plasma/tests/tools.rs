@@ -443,3 +443,32 @@ fn cells_for_the_picture_of_a_hole() {
     // By hand, from the radius of the largest pressure.
     assert!(most - least < 1e-5 && most > 4.0 && most < 4.7);
 }
+
+/// What comes back some frames later is what waiting for it gives.
+#[test]
+fn numbers_some_frames_later() {
+    let gpu = gpu();
+    let counts = [32, 16, 8];
+    let begin = Start::new(&ring).potential(&loops);
+    let mut plasma = start(&gpu, hole(counts), &begin);
+    plasma.watch(&gpu, 2.0, 2);
+    let mut encoder = gpu.device.create_command_encoder(&Default::default());
+    plasma.encode(&gpu, &mut encoder, 10);
+    plasma.encode_progress(&gpu, &mut encoder);
+    plasma.encode_falls(&gpu, &mut encoder);
+    plasma.encode_row(&gpu, &mut encoder, [7, 3]);
+    gpu.queue.submit(Some(encoder.finish()));
+    let progress = plasma.take_progress(&gpu, true).expect("the device works");
+    let falls = plasma.take_falls(&gpu, true).expect("the device works");
+    let row = plasma.take_row(&gpu, true).expect("the device works");
+    let known = plasma.read_progress(&gpu).expect("the device works");
+    assert!(known.steps == 10 && progress == Some(known));
+    let known = plasma.read_falls(&gpu).expect("the device works");
+    assert!(known.len() == 5 && falls == Some(known));
+    let gas = plasma.read_gas(&gpu).expect("the device works");
+    let first = (3 * 16 + 7) * 32;
+    assert_eq!(row.as_deref(), Some(&gas[first..first + 32]));
+    // Nothing else is on its way.
+    let after = plasma.take_row(&gpu, true).expect("the device works");
+    assert!(after.is_none());
+}

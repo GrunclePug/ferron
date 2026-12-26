@@ -3,10 +3,10 @@
 use bytemuck::{Pod, Zeroable};
 use ferron_gpu::{GpuContext, Later, read_buffer};
 
-use crate::PlasmaError;
-use crate::gas::{CLOCK, Library, PRIMS, PRIMS_OUT, Plasma, STOCK, bind, rows, wider};
+use crate::gas::{CLOCK, Clock, Library, PRIMS, PRIMS_OUT, Plasma, STOCK, bind, rows, wider};
 use crate::plan::Plan;
 use crate::stage::{Draft, Stage, compute_pass};
+use crate::{PlasmaError, Progress, State};
 
 /// Steps that are remembered of what fell into a hole.
 const HISTORY: u32 = 4096;
@@ -151,7 +151,11 @@ const _: () = assert!(size_of::<RawPoke>() == 48);
 #[derive(Default)]
 pub(crate) struct Tools {
     totals: Vec<Stage>,
-    later: Later<[f32; 4]>,
+    /// What is on its way back: the totals, the clock, what fell in, and a row of gas.
+    sums: Later<[f32; 4]>,
+    clock: Later<Clock>,
+    falls: Later<[f32; 8]>,
+    row: Later<[f32; 8]>,
     /// The first ones write numbers, the second ones arrows too.
     looks: [Option<(Stage, wgpu::Buffer)>; 2],
     gauge: Vec<Stage>,
@@ -205,6 +209,24 @@ fn totals(plan: &Plan, library: &Library) -> Vec<Draft> {
     ]
 }
 
+/// What fell in, in the order of time, from the numbers of `gauge.wgsl`.
+fn falls_from(numbers: &[[f32; 8]]) -> Vec<Fall> {
+    let mut falls: Vec<_> = numbers.iter().filter(|fall| fall[6] > 0.0).collect();
+    falls.sort_by(|a, b| a[4].total_cmp(&b[4]));
+    let falls = falls.into_iter().map(|fall| {
+        let [mass, energy, momentum, field, time, step, ..] = fall.map(f64::from);
+        Fall {
+            time,
+            step,
+            mass,
+            energy,
+            momentum,
+            field,
+        }
+    });
+    falls.collect()
+}
+
 impl Plasma {
     /// Where the totals are in their buffer.
     fn total_place(&self) -> usize {
@@ -244,7 +266,7 @@ impl Plasma {
         self.encode_sums(gpu, encoder);
         let place = self.total_place();
         let sums = self.buffers.get(bind::SUMS);
-        self.tools.later.encode(gpu, encoder, sums, place, 3);
+        self.tools.sums.encode(gpu, encoder, sums, place, 3);
     }
 
     /// The last totals that have arrived. With `patient`, it waits for those on their way.
@@ -253,7 +275,7 @@ impl Plasma {
         gpu: &GpuContext,
         patient: bool,
     ) -> Result<Option<Totals>, PlasmaError> {
-        let sums = self.tools.later.take(gpu, patient)?;
+        let sums = self.tools.sums.take(gpu, patient)?;
         Ok(sums.map(|sums| self.total_from(&sums)))
     }
 
@@ -315,20 +337,70 @@ impl Plasma {
         }
         let buffer = self.buffers.get(bind::HISTORY);
         let numbers: Vec<[f32; 8]> = read_buffer(gpu, buffer, HISTORY as usize)?;
-        let mut falls: Vec<_> = numbers.into_iter().filter(|fall| fall[6] > 0.0).collect();
-        falls.sort_by(|a, b| a[4].total_cmp(&b[4]));
-        let falls = falls.into_iter().map(|fall| {
-            let [mass, energy, momentum, field, time, step, ..] = fall.map(f64::from);
-            Fall {
-                time,
-                step,
-                mass,
-                energy,
-                momentum,
-                field,
-            }
-        });
-        Ok(falls.collect())
+        Ok(falls_from(&numbers))
+    }
+
+    /// Copy what fell in since [`Plasma::watch`]. [`Plasma::take_falls`] has it some frames later.
+    pub fn encode_falls(&mut self, gpu: &GpuContext, encoder: &mut wgpu::CommandEncoder) {
+        if !self.tools.gauge.is_empty() {
+            let buffer = self.buffers.get(bind::HISTORY);
+            let falls = &mut self.tools.falls;
+            falls.encode(gpu, encoder, buffer, 0, HISTORY as usize);
+        }
+    }
+
+    /// The last ones that have arrived, in the order of time. With `patient`, it waits for those on
+    /// their way.
+    pub fn take_falls(
+        &mut self,
+        gpu: &GpuContext,
+        patient: bool,
+    ) -> Result<Option<Vec<Fall>>, PlasmaError> {
+        let numbers = self.tools.falls.take(gpu, patient)?;
+        Ok(numbers.map(|numbers| falls_from(&numbers)))
+    }
+
+    /// Copy the time that the run has come to. [`Plasma::take_progress`] has it some frames later.
+    pub fn encode_progress(&mut self, gpu: &GpuContext, encoder: &mut wgpu::CommandEncoder) {
+        self.prepare(gpu, encoder);
+        let clock = self.buffers.get(bind::CLOCK);
+        self.tools.clock.encode(gpu, encoder, clock, 0, 1);
+    }
+
+    /// The last time that has arrived. With `patient`, it waits for the one on its way.
+    pub fn take_progress(
+        &mut self,
+        gpu: &GpuContext,
+        patient: bool,
+    ) -> Result<Option<Progress>, PlasmaError> {
+        let clock = self.tools.clock.take(gpu, patient)?;
+        Ok(clock.map(|clock| Progress::from(clock[0])))
+    }
+
+    /// Copy the gas in a row of cells along the first axis, at these places along the others.
+    /// [`Plasma::take_row`] has it some frames later.
+    pub fn encode_row(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        [y, z]: [u32; 2],
+    ) {
+        self.prepare(gpu, encoder);
+        let at = |axis: usize, place: u32| (place as usize).min(self.plan.cells[axis] - 1);
+        let first = self.plan.index([0, at(1, y) as i32, at(2, z) as i32]);
+        let gas = self.buffers.get(bind::PRIMS);
+        let row = &mut self.tools.row;
+        row.encode(gpu, encoder, gas, first, self.plan.cells[0]);
+    }
+
+    /// The last row that has arrived. With `patient`, it waits for the one on its way.
+    pub fn take_row(
+        &mut self,
+        gpu: &GpuContext,
+        patient: bool,
+    ) -> Result<Option<Vec<State<f32>>>, PlasmaError> {
+        let row = self.tools.row.take(gpu, patient)?;
+        Ok(row.map(|row| row.into_iter().map(State::from).collect()))
     }
 
     /// Write numbers for all cells of the grid into a buffer, to draw them: neighbours along the
