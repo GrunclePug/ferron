@@ -358,7 +358,9 @@ impl Film {
             self.film.encode_moment(gpu, target.encoder, &moment, look);
             let passes = self.film.film().passes();
             if !raw && (1..CLEAN).contains(&passes) {
-                share = passes as f32 / CLEAN as f32;
+                // Little at first, because a film has bright specks for a long time.
+                let part = passes as f32 / CLEAN as f32;
+                share = part * part;
                 self.clean(target, look)?;
             }
         }

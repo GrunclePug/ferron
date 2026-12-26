@@ -20,6 +20,8 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 
 ![Saturn in 3D with the shadow that it throws on its rings](docs/saturn-3d.png)
 
+![A flash of light that is half way through a bottle of water, 750 trillionths of a second after it started](docs/slow-light.png)
+
 ![A wrecking ball on a chain that breaks through a brick wall in 3D](docs/wrecking-ball.png)
 
 ![A fire at night whose flames are the only light on the stones, a log, a rock and a tarp around it](docs/firelight.png)
@@ -120,6 +122,7 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * **High-FPS stochastic strided spectral splatting**: Accumulates strictly non-negative fixed-point CIE 1931 XYZ with unbiased strided arc-length splatting, smooth temporal EMA for animated orbits, and automatic idle convergence.
 * **Independent verification**: Tests GPU black hole outputs against a CPU `f64` Boyer-Lindquist DOPRI5 oracle, alongside unit tests for NASA radii/Kepler's Third Law/eclipse geometry, Fresnel/prism refraction, Planck/Rayleigh physics, GRIN lensing, and headless `lavapipe` determinism.
 * **Light in 3D with real glass**: Bright patterns behind lenses, gems and waves, spectra, rainbows and beams in haze gather while you watch and come closer to the right picture the longer you wait. The bright patterns and beams have [much less noise](docs/benchmarks.md#light-in-3d) after the same time than with plain path tracing, which gives the same light in every test.
+* **Light in slow motion**: Watch a flash cross a bottle of water or a room, stop it, and run it at any speed. Colours fall behind each other in glass by its measured index, and one film holds all moments.
 * **Ray reconstruction**: Light in 3D, water, sand, jelly, smoke and campfires stay clear while things move. A neural network cleans each picture with the help of those before, and enlarges it. An RTX 4080 makes a picture of 1920x1080 clear in 11 ms, and one path of light for each pixel then comes [closer to the right picture](docs/benchmarks.md#ray-reconstruction) than 32 without it. At rest, the exact picture slowly takes over.
 * **DLSS on RTX cards**: A build with NVIDIA's DLSS Ray Reconstruction makes the same pictures clear in 1.2 ms instead of 11. Water, sand and glass look sharper with it, and fire looks better with ferron's own network. A switch in the studio changes between them while things move ([comparison](docs/benchmarks.md#ray-reconstruction)).
 * **A sandbox of light in 3D**: Take things, move, turn, raise and scale them, add new ones, and change their glass, metal, haze or lamp, next to [formulas and what the scene shows](docs/design.md#light-in-3d-ferron-photons).
@@ -312,13 +315,14 @@ ferron --software view --width 640 --height 400 --headless out/ --frames 4
 
 | Flag | Default | Description |
 | --- | --- | --- |
-| `--scene` | `prism` | `prism`, `balls`, `wine`, `diamond`, `rainbow`, `pool`, `disco`, `telescope`, `ring`, `room` or `metals` |
+| `--scene` | `prism` | `prism`, `balls`, `wine`, `diamond`, `rainbow`, `pool`, `disco`, `telescope`, `ring`, `room`, `metals`, `bottle` or `race`. The last two are in slow motion |
+| `--moment` | off | Stops in slow motion so many nanoseconds after the lamps flash, in any of the scenes. Light goes 30 cm in each |
 | `--seed` | `0` | Start of the random numbers |
 | `--plain` | off | Follows light from the eye only. This is slower, and what the other way is checked against |
 | `--raw` | off | Shows the film as it is, without ray reconstruction |
 | `--bounces` | per scene | Most straight pieces from a lamp to the eye |
 
-Drag things to move them, or the floor and the background to turn the camera. `Shift` + drag turns a thing, and `Shift` + scroll raises it. `Q` and `E` turn it, `[` and `]` change its size, and `Delete` takes it away.
+Drag things to move them, or the floor and the background to turn the camera. `Shift` + drag turns a thing, and `Shift` + scroll raises it. `Q` and `E` turn it, `[` and `]` change its size, and `Delete` takes it away. In slow motion, `Space` stops time or lets it go on, and `,` and `.` go back and on in small steps.
 
 ### Configuration (Space in 3D)
 
@@ -616,6 +620,25 @@ for _ in 0..100 {
     pacer.pass(&gpu, &mut tracer)?;
 }
 let film = tracer.read(&gpu)?; // X, Y and Z of each pixel
+```
+
+A `SlowFilm` also remembers when the light came, so it can show any moment of a flash:
+
+```rust
+use ferron_photons::volume::clock::{Clock, Moment, Pulse, Watch};
+use ferron_photons::volume::{Grids, Pacer, SlowFilm, tracer::Look};
+
+let mut film = SlowFilm::new(&gpu, [640, 360], 100_000, 160, Grids::None)?;
+film.tracer().set_scene(&scene)?;
+film.tracer().set_eye(eye);
+// 160 slices of 25 picoseconds.
+film.set_clock(Clock { watch: Watch::There, start: 0.0, step: 25e-12, white: 1.0 });
+for _ in 0..100 {
+    pacer.pass(&gpu, film.tracer())?;
+}
+let moment = Moment { now: 1.5e-9, pulse: Pulse::Flash(80e-12), still: 0.0 };
+film.encode_moment(&gpu, &mut encoder, &moment, &Look::default());
+// film.light() is the picture of this moment.
 ```
 
 When things move there is no time for a film. A `LiveFilm` makes noisy pictures with one path for each pixel, and a `Denoiser` makes them clear, here at twice the width and height:

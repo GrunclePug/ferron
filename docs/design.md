@@ -670,6 +670,8 @@ What we do differently from the papers:
 * **Only what a scene needs.** Shaders are compiled for what a scene has on grids: nothing, surfaces, or stained matter as well. A graphics card takes longer with code that it never runs: colours inside of glass made light in a pool without any take 1.5 times as long, before short loops were [written out](#speed).
 * **Glowing gas.** Paths aim at flames, too, by how bright each part of them is. The method and its limits are in [Coupling](#coupling-ferron-coupling).
 * **For denoisers.** `volume::Guides` draws what a denoiser or an upscaler wants to know besides the light of a single pass: the colours, normal, roughness and depth of the first surface that isn't smooth, seen through glass and in mirrors, and how it moved on the picture since the frame before. It is a pass of its own, so it costs nothing until a program calls it. `volume::LiveFilm` makes the light that goes with them, for [ray reconstruction](#ray-reconstruction-ferron-denoise).
+* **Light in slow motion.** `volume::SlowFilm` cuts time into slices, and each path puts its light into the slice of the moment when it arrives, as in transient rendering [192]. One film then shows a flash at every moment, forwards, backwards or as a flash of another length, without following any light again. Light in glass moves by its group index, `n - λ dn/dλ`, near a mass by the delay of Shapiro [193], and from the sky and the Sun as flat waves. There are two ways to count time. By when light reaches the eye, near things light up first, as for a real camera. By when it was at the place that is seen, a flash looks as it does in space. That is the "time unwarping" of the first films of light on its way [194], whose bottle is one of our scenes. `LiveFilm::of_moments` makes noisy pictures of a single moment for ray reconstruction while the camera moves.
+* **A flash and a denoiser.** One that keeps its last picture smears a flash along its way. So the studio only does that while the camera moves. At rest it takes the moment from the film, and ferron's network cleans it without knowing any other picture. More and more of the film itself is mixed in, and after 4,096 passes it is alone.
 * **Short pieces.** The first version blocked the graphics card for seconds and made its driver stop the program. A path could bounce back and forth forever at the joint of two pieces of the wine glass. Now every loop in a shader has a hard limit, and `volume::Pacer` cuts a pass into pieces, measures them, and keeps each one near a set time. A pass gives the same bytes however it is cut.
 
 The physics:
@@ -704,6 +706,12 @@ Results. `make test` checks all of them on lavapipe:
 | Stained glass on a grid | within 0.02 of tinted glass as deep as its colours are meant for, and within 0.03 at three times that |
 | Light through gas on a grid, for three amounts | 0.86936, 0.49658 and 0.12246, and by the law of Beer and Lambert 0.86936, 0.49659 and 0.12246 |
 
+| A flash in a room, over all its slices, against the picture that the lamp gives when it stays on | the same light within 0.004% |
+| When a flash has gone over a lamp, a wall and back, by its way over the speed of light | within 9 mm of way at the place that is seen, and 16 mm at the eye, with slices of 10 mm |
+| A flash through 2 m of air and 4 m of flint glass at 450 and 640 nm, or water at 550 nm | takes as long as 10.013, 9.409 and 7.419 m in a vacuum, and by the measured group index 10.006, 9.405 and 7.419 m |
+| Light that passes a mass, by the formula of Shapiro | 24.5 mm late, and by the formula 24.0 mm |
+| Sunlight on a floor | arrives as a flat wave, with a slope of -0.602 for -0.6 |
+
 In the [benchmark](benchmarks.md#light-in-3d), ours beats the plain method at equal time where light goes through glass or from mirrors to walls, except in the diamond. There, and where a simple lamp shines on simple things, it loses a little. Joining by lines is the part that gains least: without it, the pictures are about as good.
 
 What it can't do or gets wrong:
@@ -712,6 +720,7 @@ What it can't do or gets wrong:
 * Bright patterns are a little blurred in the first passes, by as much as the distance at which paths meet.
 * A scene has at most 48 things, 32 of them clear, and 16 lamps. All rays try all things, which is fast for these numbers and slow for thousands. That is the place for a tree of boxes, or for ray tracing hardware.
 * Space near a mass must be clear, without haze.
+* Gas that glows can't flash, so the studio shows no fire in slow motion.
 * Sapphire has no double refraction, and the stars in the background are made up.
 * Stained glass is worked out in red, green and blue, not wavelength by wavelength, because nobody knows the spectrum of three numbers in a deep layer.
 
@@ -826,13 +835,12 @@ What it can't do or gets wrong:
 
 ### Light, taken further
 
-This is the plan for stages 11 to 17. Everything in it is a *candidate* until its stage is done, and then its text moves to the part of its crate.
+This is the plan for stages 11 to 18. Everything in it is a *candidate* until its stage is done, and then its text moves to the part of its crate.
 
-**Light in slow motion.** Every path also carries the time that its light took, with the group index of the glass. The film gets a slice for each moment, so a flash is followed once and can then be watched forwards, backwards and from the same place at any speed. What it is checked against: a flash in a room must add up to the picture that the same lamp gives when it stays on, echoes arrive after their length over the speed of light, and blue falls behind red in glass by the measured index. Three things follow from it:
+**What follows from slow motion.** [Light in slow motion](#light-in-3d-ferron-photons) is there. Two things build on it:
 
 * An observer who moves at almost the speed of light sees places at the time when their light left, brighter and bluer ahead. A ball still has a round outline, and a cube looks turned (Terrell and Penrose, photographed in 2025).
 * A camera that measures when light comes back from a wall can find what is around the corner. Migration in the frequency domain (Lindell, Wetzstein and O'Toole 2019) turns the echoes into a shape.
-* A flash that moves is the wrong thing for a denoiser that keeps its last picture. Slices are cleaned by gathering more light, and ray reconstruction stays for pictures that move without a flash.
 
 **Black holes with gas.** Light is gathered along each ray through gas that glows and absorbs, with its polarisation carried along the ray. The published tests between the codes of the Event Horizon Telescope are the known answers. Two black holes use the metric of Combi and Ressler (2024), which adds two boosted black holes and joins them to the one that is left. The gas itself needs magnetohydrodynamics in the metric of Kerr. That is a crate of its own, `ferron-plasma`, whose cells the renderer reads.
 
@@ -844,7 +852,12 @@ This is the plan for stages 11 to 17. Everything in it is a *candidate* until it
 
 **Radiation.** Particles that are faster than light in water make light. A detector is a large tank or a block with thousands of sensors, and each photon is followed until one of them sees it. X-rays go through matter by measured tables. This stage needs far more things in a scene than light in 3D has today, so it is the first to use ray tracing hardware through `wgpu`'s ray queries. They also run on lavapipe, so the tests need no graphics card.
 
-**Light in large scenes.** Then light in 3D gets the same hardware, which lifts its limit of 48 things. Whether paths that are used again (ReSTIR with paths from both ends, 2025) beat ours at the same time is measured first.
+**Lighting made of photons.** A crate that a game can use instead of traditional lighting: `ferron-light`. Nothing is baked, and there are no probes, shadow maps or ambient light. In each frame, lamps, the Sun and the sky send photons into a world of triangle meshes, and the picture comes from what these do. What it is made of:
+
+* **Worlds** with meshes, copies of them that move, the materials of glTF with their textures, clear matter, haze, and thousands of lamps in lumens. Rays go through `wgpu`'s ray queries.
+* **Four colours instead of three.** Light has four bands of the spectrum, which cost as much as three on a graphics card. How much closer that is to the full spectrum is measured first.
+* **Photons that are used again.** The starting point is Guided ReSTIR FG+ [134]: photons, sent to where they are needed, light what a ray from each visible place meets, and good finds are shared between pixels and frames. ReSTIR PT Enhanced [135] and ReSTIR BDPT [133] are what it has to beat.
+* **A reference in the same world.** A slow path tracer without any shortcut says how bright each picture has to be. Everything fast is measured against it, and at rest, the picture comes to the same light.
 
 ### Coupling (`ferron-coupling`)
 
@@ -951,15 +964,16 @@ Each stage is finished, tested, benchmarked and usable in the studio before the 
 9. **Coupling.** A boat that floats, wind on cloth, hot gas that glows. Momentum and energy are checked across each join, as well as inside each side.
 10. **Ray reconstruction.** Clean pictures from a few paths of light for each pixel. Done for light in 3D, smoke, fire, liquids and matter.
 
-Stages 1 to 10 are done. The next ones take light further. What they build on is in [Light, taken further](#light-taken-further).
+Stages 1 to 10 are done, and light in slow motion from stage 11. The next ones take light further. What they build on is in [Light, taken further](#light-taken-further).
 
-11. **Light in slow motion.** The time that light takes, in `ferron-photons`.
+11. **Light in slow motion.** The time that light takes, in `ferron-photons`. Then an observer at almost the speed of light, and seeing around the corner.
 12. **Black holes with gas.** `ferron-blackhole` gets glowing gas with depth, polarised light, two black holes that merge, and an observer who falls in. Then the magnetised gas itself, in `ferron-plasma`.
 13. **Waves in 3D light.** Polarised light, thin films, crystals, gratings, small drops and ice, in `ferron-photons`.
 14. **Single photons.** `ferron-quantum`.
 15. **Strong and fast light.** Lasers, light that changes what it goes through, and matter that changes while light is in it, in `ferron-fields`.
 16. **Radiation.** Cherenkov light, X-rays, and what detects them, in `ferron-radiation`.
-17. **Light in large scenes.** The ray tracing hardware of graphics cards, and paths that are used again in the next picture.
+17. **Lighting for games.** `ferron-light`: photons in real time instead of traditional lighting, in worlds as large and as detailed as those of a game.
+18. **A world to walk through.** An environment in the studio that this lights, in first person, with a flashlight, doors, weather, the time of day, and things that obey the physics of the other crates.
 
 ### Foundation
 
@@ -1165,3 +1179,6 @@ Stages 1 to 10 are done. The next ones take light further. What they build on is
 189. Keller et al. 2017, [The Iray light transport simulation and rendering system](https://arxiv.org/abs/1705.01263).
 190. Mallett and Yuksel 2019, [Spectral primary decomposition for rendering with sRGB reflectance](https://diglib.eg.org/items/bbffa865-e99c-4c1f-bd33-70102dc8af78/full), Eurographics Symposium on Rendering.
 191. Strang 1968, On the construction and comparison of difference schemes, SIAM Journal on Numerical Analysis 5, 506.
+192. Jarabo et al. 2014, [A framework for transient rendering](https://doi.org/10.1145/2661229.2661251), ACM Transactions on Graphics 33(6), 177.
+193. Shapiro 1964, [Fourth test of general relativity](https://doi.org/10.1103/PhysRevLett.13.789), Physical Review Letters 13, 789.
+194. Velten et al. 2013, [Femto-photography: capturing and visualizing the propagation of light](https://doi.org/10.1145/2461912.2461928), ACM Transactions on Graphics 32(4), 44.
