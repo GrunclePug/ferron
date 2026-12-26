@@ -22,50 +22,90 @@
 10 dump
 11 key Backquote
 
-# The tabs at the top go back to the scene last used there.
+# The menu at the top, which holds the tabs in a narrow window, goes back to the scene last used there.
 12 key Digit4
 12 key BracketRight
-13 cursor 110 29
+13 cursor 319 29
 14 press left
 15 release left
-16 dump
-17 cursor 57 29
+17 cursor 326 78
 18 press left
 19 release left
 20 dump
-21 cursor 168 29
+21 cursor 319 29
 22 press left
 23 release left
-24 dump
-25 cursor 221 29
+25 cursor 326 57
 26 press left
 27 release left
 28 dump
-29 cursor 261 29
+29 cursor 319 29
 30 press left
 31 release left
-32 dump
-33 cursor 301 29
+33 cursor 326 99
 34 press left
 35 release left
 36 dump
-37 cursor 357 29
+37 cursor 319 29
 38 press left
 39 release left
-40 dump
-41 cursor 412 29
+41 cursor 326 120
 42 press left
 43 release left
 44 dump
-45 cursor 460 29
+45 cursor 319 29
 46 press left
 47 release left
-48 dump
-49 cursor 511 29
+49 cursor 326 141
 50 press left
 51 release left
 52 dump
-53 cursor 573 29
+53 cursor 319 29
 54 press left
 55 release left
-56 dump
+57 cursor 326 162
+58 press left
+59 release left
+60 dump
+61 cursor 319 29
+62 press left
+63 release left
+65 cursor 326 183
+66 press left
+67 release left
+68 dump
+69 cursor 319 29
+70 press left
+71 release left
+73 cursor 326 204
+74 press left
+75 release left
+76 dump
+77 cursor 319 29
+78 press left
+79 release left
+81 cursor 326 225
+82 press left
+83 release left
+84 dump
+85 cursor 319 29
+86 press left
+87 release left
+89 cursor 326 246
+90 press left
+91 release left
+92 dump
+93 cursor 319 29
+94 press left
+95 release left
+97 cursor 326 267
+98 press left
+99 release left
+100 dump
+101 cursor 319 29
+102 press left
+103 release left
+105 cursor 326 288
+106 press left
+107 release left
+108 dump

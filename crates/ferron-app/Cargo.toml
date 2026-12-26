@@ -35,6 +35,7 @@ ferron-particles.workspace = true
 ferron-view.workspace = true
 ferron-photons.workspace = true
 ferron-quantum = { workspace = true, features = ["gpu"] }
+ferron-radiation = { workspace = true, features = ["gpu"] }
 ferron-space.workspace = true
 clap.workspace = true
 egui.workspace = true

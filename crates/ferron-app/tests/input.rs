@@ -6,7 +6,7 @@ use std::process::Command;
 use std::thread;
 
 /// Script name, the arguments that open the Studio, and how many frames to run.
-const SCRIPTS: [(&str, &str, u32); 37] = [
+const SCRIPTS: [(&str, &str, u32); 43] = [
     (
         "air",
         "air view --scene wind-tunnel --cells 96 --speed 12",
@@ -38,11 +38,11 @@ const SCRIPTS: [(&str, &str, u32); 37] = [
         "coupling view --scene firelight --detail 32",
         14,
     ),
-    ("field", "fields view --scene slits-2d --cells 160", 68),
+    ("field", "fields view --scene slits-2d --cells 160", 82),
     (
         "field-water",
         "fields view --scene tsunami-3d --cells 128 --ahead 2",
-        66,
+        80,
     ),
     ("flocks", "particles view --scene flock-2d --count 2000", 44),
     ("gravity", "gravity view --scene planets", 192),
@@ -74,7 +74,7 @@ const SCRIPTS: [(&str, &str, u32); 37] = [
     ("light", "light view --scene balls", 80),
     ("light-panel", "light view --scene metals", 30),
     ("light-slow", "light view --scene bottle", 40),
-    ("modes", "view", 56),
+    ("modes", "view", 109),
     ("particles", "particles view --count 2000", 39),
     ("quantum", "quantum view --scene your-table --seed 3", 100),
     (
@@ -92,6 +92,13 @@ const SCRIPTS: [(&str, &str, u32); 37] = [
         "quantum view --scene photon-slits-2d --cells 256",
         100,
     ),
+    ("radiation", "radiation view --scene chamber-2d", 65),
+    (
+        "radiation-neutrons",
+        "radiation view --scene neutrons-2d --speed 1",
+        150,
+    ),
+    ("radiation-xray", "radiation view --scene x-ray", 55),
     ("sandbox", "photons view --scene sandbox", 21),
     ("sandbox-panel", "photons view --scene sandbox", 17),
     ("stars", "gravity view --scene galaxy --count 1500", 60),
@@ -104,6 +111,21 @@ const SCRIPTS: [(&str, &str, u32); 37] = [
         64,
     ),
     ("space3d", "space view --scene shadow", 266),
+    (
+        "strong",
+        "fields view --scene tweezers-2d --cells 240 --ahead 1",
+        60,
+    ),
+    (
+        "strong-fluid",
+        "fields view --scene leapfrog-2d --cells 128",
+        46,
+    ),
+    (
+        "strong-whole",
+        "fields view --scene braid-3d --cells 64 --ahead 0.4",
+        42,
+    ),
 ];
 
 /// Run a script and return the state it ends in, without the version lines.

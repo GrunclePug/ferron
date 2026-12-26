@@ -247,6 +247,14 @@ const LIGHT: Preset = Preset {
 
 const SWEEP: Option<(&str, bool)> = Some(("Count at every value of the curve", true));
 
+/// Parts of the menu, each with its first scene.
+pub const PARTS: [(&str, &str); 4] = [
+    ("Optical table", "one-photon"),
+    ("Waves of light", "photon-slits-2d"),
+    ("Electrons", "tunnel-2d"),
+    ("Atoms and light", "swing"),
+];
+
 pub const SCENES: [Scene; 29] = [
     scene(
         "one-photon",

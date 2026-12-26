@@ -5,11 +5,12 @@
 use std::f64::consts::TAU;
 use std::time::Instant;
 
-use ferron_core::glam::Vec2;
+use ferron_core::glam::{Vec2, Vec3};
 use ferron_fields::{
-    D2, D3, Deep, DeepSettings, Dim, Edge, Floor, Flow, Heat, HeatSettings, Map, Matter, Maxwell,
-    MaxwellSettings, Medium, Shallow, ShallowSettings, Shape, Sound, SoundSettings, Stencil,
-    Stepping, Substance,
+    Atoms, Cage, Change, D2, D3, Deep, DeepSettings, Dim, Edge, Floor, Flow, Grain, Heat,
+    HeatSettings, Late, Map, Matter, Maxwell, MaxwellSettings, Medium, Paraxial, ParaxialSettings,
+    Pole, Rich, Shallow, ShallowSettings, Shape, Sound, SoundSettings, Stencil, Stepping,
+    Substance,
 };
 use ferron_gpu::{GpuContext, read_buffer};
 
@@ -96,6 +97,112 @@ fn waves<D: Dim>(gpu: &GpuContext, cells: u32) {
             light.encode(gpu, encoder, steps);
         });
     }
+}
+
+/// Light in matter that fills everything and does more than slow it down.
+fn rich<D: Dim>(gpu: &GpuContext, cells: u32) {
+    let glass = Rich::glass(1.5);
+    let atoms = |density| Rich {
+        atoms: Some(Atoms {
+            frequency: 1.0,
+            width: 0.2,
+            strength: 0.01,
+            energy: 1.0,
+            density,
+            pump: 0.01,
+            stays: [0.1, 100.0, 0.1],
+            two: false,
+            seed: 1,
+        }),
+        ..glass.clone()
+    };
+    let slanted = Grain::Along {
+        first: Vec3::new(1.0, 0.5, 0.0),
+        third: Vec3::Z,
+    };
+    let index = |permeable: f64| Rich::tensor(slanted, [2.0, 3.0, 4.0], [permeable, 1.0, 1.0], 1.0);
+    let kinds: [(&str, Matter); 9] = [
+        ("glass", Matter::glass(1.5)),
+        (
+            "glass with a pole",
+            Matter::Clear {
+                permittivity: 2.0,
+                conductivity: 0.0,
+                poles: vec![Pole::Lorentz {
+                    strength: 0.2,
+                    frequency: 3.0,
+                    friction: 0.0,
+                }],
+            },
+        ),
+        (
+            "an index that grows",
+            Rich {
+                kerr: 0.01,
+                ..glass.clone()
+            }
+            .into(),
+        ),
+        (
+            "an index that grows late",
+            Rich {
+                late: Some(Late {
+                    strength: 0.01,
+                    frequency: 0.1,
+                    friction: 0.1,
+                }),
+                ..glass.clone()
+            }
+            .into(),
+        ),
+        (
+            "an index that changes",
+            Rich {
+                changes: vec![Change::jump(0.5, 1.0, 1.0)],
+                ..glass.clone()
+            }
+            .into(),
+        ),
+        ("atoms", atoms(f32::INFINITY).into()),
+        ("atoms that glow", atoms(1e6).into()),
+        ("slanted crystal", index(1.0).into()),
+        ("slanted in both fields", index(2.0).into()),
+    ];
+    let settings = |matter| MaxwellSettings::<D> {
+        edges: D::per_axis(|_| [Edge::Wrap; 2]),
+        ..MaxwellSettings::new(vec![matter], 0.05)
+    };
+    let sizes = vec![cells; D::AXES];
+    let map = || Map::<D>::new(D::per_axis(|_| cells), 0.05);
+    for (name, matter) in kinds {
+        let mut light = Maxwell::new(gpu, settings(matter), map()).expect("good settings");
+        steps(gpu, &format!("Light, {name}"), &sizes, |encoder, steps| {
+            light.encode(gpu, encoder, steps);
+        });
+    }
+    let mut light = Maxwell::new(gpu, settings(Matter::empty()), map()).expect("good settings");
+    let wide = cells as f32 * 0.05;
+    let cage = Cage {
+        lower: D::vec(|_| 0.45 * wide),
+        upper: D::vec(|_| 0.55 * wide),
+    };
+    light.set_cages(gpu, &[cage], 20);
+    let name = "Light, nothing, with a box that measures forces";
+    steps(gpu, name, &sizes, |encoder, steps| {
+        light.encode(gpu, encoder, steps);
+    });
+}
+
+/// Whole beams, in steps along their way.
+fn beams(gpu: &GpuContext, cells: u32) {
+    let settings = ParaxialSettings {
+        bend: -0.1,
+        ..ParaxialSettings::new([cells; 2], 1.0, 1.0)
+    };
+    let mut light = Paraxial::new(gpu, settings).expect("good settings");
+    steps(gpu, "Beam", &[cells; 2], |encoder, steps| {
+        light.encode(gpu, encoder, steps);
+    });
 }
 
 fn heat<D: Dim>(gpu: &GpuContext, cells: u32) {
@@ -348,6 +455,15 @@ fn main() {
     heat::<D2>(&gpu, flat);
     heat::<D3>(&gpu, deep);
     water(&gpu, flat);
+
+    println!("\nLight in matter that fills everything, with closed edges and wide slopes:");
+    println!("\n| Field | Cells | Step (ms) | Billion cells a second |");
+    println!("| --- | --- | --- | --- |");
+    rich::<D2>(&gpu, flat);
+    rich::<D3>(&gpu, deep);
+    for cells in [flat / 4, flat / 2, flat] {
+        beams(&gpu, cells);
+    }
 
     let [wide, narrow] = if software { [16, 6] } else { [128, 32] };
     println!("\nA wave that goes 12 times its length, in a square {wide} waves wide");

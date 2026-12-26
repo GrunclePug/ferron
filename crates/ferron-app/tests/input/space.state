@@ -10,7 +10,7 @@ solar_counts: emitters=1 segments=2 circles=18
 companion: CompanionStar { enabled: false, class: BlueGiant, semi_major_au: 3.35, period_s: 28.0, phase_0: -0.58, radius_au: 0.72, power: 1.0, pos_au: [2.8, -1.84] }
 black_hole: RogueBlackHole { enabled: false, pos_au: [-3.4, 2.2], mass_au: 0.26, mass_scale: 1.0 }
 solar: time_s=0.03333333507180214 warp=1.0 view_half_height_au=8.9 paused=false
-egui: shapes=1206 textures_set=1
+egui: shapes=1186 textures_set=1
 frames: 5
 size: 640x400
 mode: Solar System [solar-system]
@@ -23,7 +23,7 @@ solar_counts: emitters=1 segments=2 circles=18
 companion: CompanionStar { enabled: false, class: BlueGiant, semi_major_au: 3.35, period_s: 28.0, phase_0: -0.58, radius_au: 0.72, power: 1.0, pos_au: [2.8, -1.84] }
 black_hole: RogueBlackHole { enabled: false, pos_au: [-3.4, 2.2], mass_au: 0.26, mass_scale: 1.0 }
 solar: time_s=0.05000000260770321 warp=1.0 view_half_height_au=6.726475298955957 paused=false
-egui: shapes=1200 textures_set=1
+egui: shapes=1180 textures_set=1
 frames: 7
 size: 640x400
 mode: Solar System [solar-system]
@@ -36,7 +36,7 @@ solar_counts: emitters=1 segments=2 circles=18
 companion: CompanionStar { enabled: false, class: BlueGiant, semi_major_au: 3.35, period_s: 28.0, phase_0: -0.58, radius_au: 0.72, power: 1.0, pos_au: [2.8, -1.84] }
 black_hole: RogueBlackHole { enabled: false, pos_au: [-3.4, 2.2], mass_au: 0.26, mass_scale: 1.0 }
 solar: time_s=0.03333333507180214 warp=1.0 view_half_height_au=8.9 paused=false
-egui: shapes=1206 textures_set=1
+egui: shapes=1186 textures_set=1
 frames: 9
 size: 640x400
 mode: Solar System [solar-system]
@@ -49,7 +49,7 @@ solar_counts: emitters=1 segments=2 circles=17
 companion: CompanionStar { enabled: false, class: BlueGiant, semi_major_au: 3.35, period_s: 28.0, phase_0: -0.58, radius_au: 0.72, power: 1.0, pos_au: [2.8, -1.84] }
 black_hole: RogueBlackHole { enabled: false, pos_au: [-3.4, 2.2], mass_au: 0.26, mass_scale: 1.0 }
 solar: time_s=0.05000000260770321 warp=0.5 view_half_height_au=2.1 paused=false
-egui: shapes=1161 textures_set=2
+egui: shapes=1141 textures_set=2
 frames: 11
 size: 640x400
 mode: Solar System [solar-system]
@@ -62,7 +62,7 @@ solar_counts: emitters=1 segments=2 circles=17
 companion: CompanionStar { enabled: false, class: BlueGiant, semi_major_au: 3.35, period_s: 28.0, phase_0: -0.58, radius_au: 0.72, power: 1.0, pos_au: [2.8, -1.84] }
 black_hole: RogueBlackHole { enabled: false, pos_au: [-3.4, 2.2], mass_au: 0.26, mass_scale: 1.0 }
 solar: time_s=0.11666667275130749 warp=2.0 view_half_height_au=2.1 paused=false
-egui: shapes=1161 textures_set=3
+egui: shapes=1141 textures_set=3
 frames: 14
 size: 640x400
 mode: Solar System [solar-system]
@@ -75,7 +75,7 @@ solar_counts: emitters=1 segments=2 circles=17
 companion: CompanionStar { enabled: false, class: BlueGiant, semi_major_au: 3.35, period_s: 28.0, phase_0: -0.58, radius_au: 0.72, power: 1.0, pos_au: [2.8, -1.84] }
 black_hole: RogueBlackHole { enabled: false, pos_au: [-3.4, 2.2], mass_au: 0.26, mass_scale: 1.0 }
 solar: time_s=0.11666667275130749 warp=2.0 view_half_height_au=2.1 paused=true
-egui: shapes=1161 textures_set=4
+egui: shapes=1141 textures_set=4
 frames: 18
 size: 640x400
 mode: Solar System [solar-system]
@@ -88,7 +88,7 @@ solar_counts: emitters=1 segments=2 circles=17
 companion: CompanionStar { enabled: false, class: BlueGiant, semi_major_au: 3.35, period_s: 28.0, phase_0: -0.58, radius_au: 0.72, power: 1.0, pos_au: [2.8, -1.84] }
 black_hole: RogueBlackHole { enabled: false, pos_au: [-3.4, 2.2], mass_au: 0.26, mass_scale: 1.0 }
 solar: time_s=0.18333334289491177 warp=1.0 view_half_height_au=2.1 paused=false
-egui: shapes=1161 textures_set=5
+egui: shapes=1141 textures_set=5
 frames: 19
 size: 640x400
 mode: Solar System [solar-system]
@@ -101,4 +101,4 @@ solar_counts: emitters=1 segments=2 circles=17
 companion: CompanionStar { enabled: false, class: BlueGiant, semi_major_au: 3.35, period_s: 28.0, phase_0: -0.58, radius_au: 0.72, power: 1.0, pos_au: [2.8, -1.84] }
 black_hole: RogueBlackHole { enabled: false, pos_au: [-3.4, 2.2], mass_au: 0.26, mass_scale: 1.0 }
 solar: time_s=0.20000001043081284 warp=1.0 view_half_height_au=2.1 paused=false
-egui: shapes=1161 textures_set=5
+egui: shapes=1141 textures_set=5

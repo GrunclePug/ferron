@@ -4,8 +4,9 @@ use std::f64::consts::{PI, TAU};
 
 use ferron_core::glam::{Vec2, Vec3};
 use ferron_fields::{
-    Beam, D2, D3, Dim, Edge, Envelope, Gate, Map, Matter, Maxwell, MaxwellSettings, MaxwellSource,
-    Polarisation, Pole, Shape, Signal, Stencil, Weights, known,
+    Atoms, Beam, Change, D2, D3, Dim, Edge, Envelope, FieldError, Gate, Grain, Late, Map, Matter,
+    Maxwell, MaxwellSettings, MaxwellSource, Polarisation, Pole, Rich, Shape, Signal, Slant,
+    Stencil, Weights, known,
 };
 use ferron_gpu::GpuContext;
 
@@ -16,7 +17,7 @@ use crate::common::{
 const WIDE: Stencil = Stencil::Wide { shortest: 4.0 };
 
 /// A closed metal box with steps of some part of the longest.
-fn cavity<D: Dim>(matter: Vec<Matter>, stencil: Stencil, part: f32) -> MaxwellSettings<D> {
+pub fn cavity<D: Dim>(matter: Vec<Matter>, stencil: Stencil, part: f32) -> MaxwellSettings<D> {
     let mut settings = MaxwellSettings::new(matter, 1.0);
     settings.edges = D::per_axis(|_| [Edge::Wall; 2]);
     settings.stencil = stencil;
@@ -24,12 +25,12 @@ fn cavity<D: Dim>(matter: Vec<Matter>, stencil: Stencil, part: f32) -> MaxwellSe
     settings
 }
 
-fn run<D: Dim>(gpu: &GpuContext, maxwell: &mut Maxwell<D>, steps: u32) {
+pub fn run<D: Dim>(gpu: &GpuContext, maxwell: &mut Maxwell<D>, steps: u32) {
     submit(gpu, |encoder| maxwell.encode(gpu, encoder, steps));
 }
 
 /// Where the parts of both fields are among the values.
-fn parts<D: Dim>(settings: &MaxwellSettings<D>) -> [[Option<usize>; 3]; 2] {
+pub fn parts<D: Dim>(settings: &MaxwellSettings<D>) -> [[Option<usize>; 3]; 2] {
     let [out, flat] = [[None, None, Some(0)], [Some(1), Some(2), None]];
     match (D::AXES, settings.polarisation) {
         (3, _) => [[Some(0), Some(1), Some(2)], [Some(3), Some(4), Some(5)]],
@@ -39,7 +40,7 @@ fn parts<D: Dim>(settings: &MaxwellSettings<D>) -> [[Option<usize>; 3]; 2] {
 }
 
 /// Strength, friction and stiffness.
-fn numbers(pole: &Pole) -> [f64; 3] {
+pub fn numbers(pole: &Pole) -> [f64; 3] {
     let square = |frequency: f32| {
         let w = TAU * f64::from(frequency);
         w * w
@@ -63,20 +64,20 @@ fn numbers(pole: &Pole) -> [f64; 3] {
 
 /// The same method on the CPU with `f64`. Cells hold one material each, and those with poles don't
 /// touch others with poles.
-struct Plain<'a, D: Dim> {
-    settings: &'a MaxwellSettings<D>,
-    map: &'a Map<D>,
-    size: [usize; 3],
-    weights: Weights,
+pub struct Plain<'a, D: Dim> {
+    pub settings: &'a MaxwellSettings<D>,
+    pub map: &'a Map<D>,
+    pub size: [usize; 3],
+    pub weights: Weights,
 }
 
 impl<D: Dim> Plain<'_, D> {
-    fn count(&self) -> usize {
+    pub fn count(&self) -> usize {
         self.size.iter().product()
     }
 
     /// The cell next to another one, or nothing at the walls around the grid.
-    fn next(&self, cell: usize, axis: usize, up: bool) -> Option<usize> {
+    pub fn next(&self, cell: usize, axis: usize, up: bool) -> Option<usize> {
         let strides = [1, self.size[0], self.size[0] * self.size[1]];
         let at = cell / strides[axis] % self.size[axis];
         let last = self.size[axis] - 1;
@@ -105,33 +106,42 @@ impl<D: Dim> Plain<'_, D> {
         around
     }
 
-    fn matter(&self, cell: usize) -> &Matter {
+    pub fn matter(&self, cell: usize) -> &Matter {
         &self.settings.matter[usize::from(self.map.material(cell))]
     }
 
-    fn dead(&self, cell: usize, c: usize) -> bool {
+    pub fn dead(&self, cell: usize, c: usize) -> bool {
         self.around(cell, c)
             .iter()
             .any(|(cell, _)| cell.is_none_or(|cell| *self.matter(cell) == Matter::Metal))
     }
 
     /// The mean of a function of the permittivity in cells around an edge that aren't metal.
-    fn mean(&self, cell: usize, c: usize, side: Option<(usize, bool)>, of: fn(f64) -> f64) -> f64 {
+    pub fn mean(
+        &self,
+        cell: usize,
+        c: usize,
+        side: Option<(usize, bool)>,
+        of: fn(f64) -> f64,
+    ) -> f64 {
         let (mut sum, mut many) = (0.0, 0.0);
         for (cell, sides) in self.around(cell, c) {
             if side.is_some_and(|(axis, up)| sides[axis] != up) {
                 continue;
             }
-            if let Some(Matter::Clear { permittivity, .. }) = cell.map(|cell| self.matter(cell)) {
-                sum += of(f64::from(*permittivity));
-                many += 1.0;
-            }
+            let permittivity = match cell.map(|cell| self.matter(cell)) {
+                Some(Matter::Clear { permittivity, .. }) => *permittivity,
+                Some(Matter::Rich(rich)) => rich.permittivity,
+                Some(Matter::Metal) | None => continue,
+            };
+            sum += of(f64::from(permittivity));
+            many += 1.0;
         }
         if many == 0.0 { 0.0 } else { sum / many }
     }
 
     /// How much of the cells around an edge is one material.
-    fn share(&self, cell: usize, c: usize, material: usize) -> f64 {
+    pub fn share(&self, cell: usize, c: usize, material: usize) -> f64 {
         let around = self.around(cell, c);
         let same = around.iter().filter(|(cell, _)| {
             cell.is_some_and(|cell| usize::from(self.map.material(cell)) == material)
@@ -139,8 +149,22 @@ impl<D: Dim> Plain<'_, D> {
         same.count() as f64 / around.len() as f64
     }
 
+    /// The conductivity on an edge.
+    pub fn loss(&self, cell: usize, c: usize) -> f64 {
+        let each = self.settings.matter.iter().enumerate();
+        each.map(|(number, matter)| {
+            let conductivity = match matter {
+                Matter::Clear { conductivity, .. } => *conductivity,
+                Matter::Rich(rich) => rich.conductivity,
+                Matter::Metal => 0.0,
+            };
+            self.share(cell, c, number) * f64::from(conductivity)
+        })
+        .sum()
+    }
+
     /// The permittivity on an edge.
-    fn permittivity(&self, cell: usize, c: usize) -> f64 {
+    pub fn permittivity(&self, cell: usize, c: usize) -> f64 {
         let mean = self.mean(cell, c, None, |x| x);
         let has_poles = |(number, matter): (usize, &Matter)| {
             matches!(matter, Matter::Clear { poles, .. } if !poles.is_empty())
@@ -176,7 +200,7 @@ impl<D: Dim> Plain<'_, D> {
     }
 
     /// Slopes of a part along an axis. `up` for those in the middle of values on faces.
-    fn slopes(&self, values: &[f64], axis: usize, electric: usize, up: bool) -> Vec<f64> {
+    pub fn slopes(&self, values: &[f64], axis: usize, electric: usize, up: bool) -> Vec<f64> {
         let weights = self.weights;
         let mut out = vec![0.0; values.len()];
         lines(self.size, axis, |cells| {
@@ -367,7 +391,7 @@ fn gpu_and_cpu_agree() {
 
 /// A plane wave at time 0, as exactly as the grid can hold it. `wave` has its radians for each
 /// length, `index` is that of the material, and `envelope` says how strong it is where.
-fn plane<D: Dim>(
+pub fn plane<D: Dim>(
     settings: &MaxwellSettings<D>,
     map: &Map<D>,
     wave: [f64; 3],
@@ -913,8 +937,8 @@ fn two_slits_make_the_known_pattern() {
 }
 
 /// How strong the waves are that come back from and go through a layer of something, by what the
-/// field says: once with it, once without.
-fn film(matter: Matter, thick: f32, long: f32) -> [f64; 2] {
+/// field says: once with it, once without. Its atoms, if it has any, start in these levels.
+pub fn film(matter: Matter, levels: [f32; 3], thick: f32, long: f32) -> [f64; 2] {
     let gpu = lavapipe();
     let period = 100;
     let heard = [true, false].map(|there| {
@@ -949,6 +973,7 @@ fn film(matter: Matter, thick: f32, long: f32) -> [f64; 2] {
                 electric: Vec3::Z,
             }],
         );
+        submit(&gpu, |encoder| maxwell.encode_levels(&gpu, encoder, levels));
         let places = [60.5, 60.5 + long / 4.0, 190.5].map(|x| Vec2::new(x, 4.5));
         maxwell.set_antennas(&gpu, &places, 2, period);
         run(&gpu, &mut maxwell, period * 24);
@@ -964,8 +989,7 @@ fn film(matter: Matter, thick: f32, long: f32) -> [f64; 2] {
 }
 
 /// The same from the formula for a layer.
-fn film_formula(matter: &Matter, thick: f64, long: f64) -> [f64; 2] {
-    let [real, imaginary] = matter.permittivity(1.0 / long);
+pub fn film_formula([real, imaginary]: [f64; 2], thick: f64, long: f64) -> [f64; 2] {
     let one = Complex(1.0, 0.0);
     let index = Complex(real, imaginary).root();
     let back = (one - index) / (one + index);
@@ -1018,8 +1042,9 @@ fn metals_and_coloured_glass_do_what_their_formulas_say() {
         ("something that conducts", clear(vec![], 0.2), 10.0),
         ("glass", Matter::glass(1.5), 17.0),
     ] {
-        let got = film(matter.clone(), thick, long);
-        let expected = film_formula(&matter, f64::from(thick), f64::from(long));
+        let got = film(matter.clone(), [0.0; 3], thick, long);
+        let permittivity = matter.permittivity(1.0 / f64::from(long));
+        let expected = film_formula(permittivity, f64::from(thick), f64::from(long));
         println!(
             "{name}: {:.4} comes back, {:.4}; {:.4} goes through, {:.4}",
             got[0], expected[0], got[1], expected[1]
@@ -1273,5 +1298,203 @@ fn bad_settings_are_refused() {
         (vec![], 1.0),
     ] {
         assert!(refuse(matter, slower).is_some());
+    }
+}
+
+#[test]
+fn matter_that_makes_no_sense_is_refused() {
+    let gpu = lavapipe();
+    let glass = || Rich::glass(1.5);
+    let atoms = Atoms {
+        frequency: 0.05,
+        width: 0.02,
+        strength: 0.01,
+        energy: 1.0,
+        density: f32::INFINITY,
+        pump: 0.0,
+        stays: [1.0, 100.0, 1.0],
+        two: false,
+        seed: 1,
+    };
+    let late = Late {
+        strength: 0.1,
+        frequency: 0.01,
+        friction: 0.01,
+    };
+    let slant = Slant {
+        strengths: [0.1; 3],
+        frequency: 0.2,
+        friction: 0.0,
+    };
+    let along = |first, third| Grain::Along { first, third };
+    let refused = |matter: Vec<Matter>| {
+        // A step that is short enough for all of them.
+        let settings = MaxwellSettings {
+            time_step: 0.1,
+            ..MaxwellSettings::<D2>::new(matter, 1.0)
+        };
+        Maxwell::new(&gpu, settings, Map::new([64, 64], 1.0)).err()
+    };
+    let good = Rich {
+        atoms: Some(atoms),
+        late: Some(late),
+        electric: vec![slant],
+        permeable: vec![slant],
+        changes: vec![Change::jump(-1.0, 0.0, 1.0)],
+        ..glass()
+    };
+    assert!(refused(vec![good.into()]).is_none());
+    let with = |change: fn(&mut Atoms)| {
+        let mut other = atoms;
+        change(&mut other);
+        Rich {
+            atoms: Some(other),
+            ..glass()
+        }
+    };
+    let bad = [
+        Rich {
+            permittivity: -1.0,
+            ..glass()
+        },
+        Rich {
+            permittivity: f32::NAN,
+            ..glass()
+        },
+        Rich {
+            conductivity: -0.1,
+            ..glass()
+        },
+        Rich {
+            kerr: f32::INFINITY,
+            ..glass()
+        },
+        Rich {
+            square: [0.0, f32::NAN, 0.0],
+            ..glass()
+        },
+        with(|atoms| atoms.frequency = 0.0),
+        with(|atoms| atoms.width = 0.0),
+        with(|atoms| atoms.strength = -0.1),
+        with(|atoms| atoms.energy = 0.0),
+        with(|atoms| atoms.density = 0.0),
+        with(|atoms| atoms.pump = -1.0),
+        with(|atoms| atoms.stays[1] = 0.0),
+        Rich {
+            late: Some(Late {
+                frequency: 0.0,
+                ..late
+            }),
+            ..glass()
+        },
+        // It would go below nothing.
+        Rich {
+            changes: vec![Change::jump(-2.5, 0.0, 1.0)],
+            ..glass()
+        },
+        Rich {
+            changes: vec![Change::jump(0.1, 0.0, 1.0); 5],
+            ..glass()
+        },
+        Rich {
+            electric: vec![slant; 5],
+            ..glass()
+        },
+        Rich {
+            permeable: vec![Slant {
+                strengths: [0.1, -0.1, 0.1],
+                ..slant
+            }],
+            ..glass()
+        },
+        Rich {
+            grain: along(Vec3::X, Vec3::ZERO),
+            ..glass()
+        },
+        Rich {
+            grain: along(Vec3::X, 2.0 * Vec3::X),
+            ..glass()
+        },
+        Rich {
+            grain: Grain::From {
+                centre: Vec3::splat(f32::NAN),
+            },
+            ..glass()
+        },
+    ];
+    for matter in bad {
+        let error = refused(vec![matter.clone().into()]);
+        assert!(
+            matches!(error, Some(FieldError::Setting { .. })),
+            "{error:?} for {matter:?}"
+        );
+    }
+    // Poles that swing too fast for the step.
+    let fast = Rich {
+        electric: vec![Slant {
+            frequency: 20.0,
+            ..slant
+        }],
+        ..glass()
+    };
+    assert!(matches!(
+        refused(vec![fast.into()]),
+        Some(FieldError::TimeStep { .. })
+    ));
+    // Too many changes together.
+    let many = Rich {
+        changes: vec![Change::jump(0.1, 0.0, 1.0); 4],
+        ..glass()
+    };
+    assert!(refused(vec![many.clone().into(); 15]).is_none());
+    assert!(refused(vec![many.into(); 16]).is_some());
+}
+
+/// Two colours that go opposite ways can be told apart, with their phases, also after a long time.
+#[test]
+fn colours_are_told_apart() {
+    let gpu = lavapipe();
+    let map = Map::<D2>::new([128, 32], 1.0 / 16.0);
+    let settings = MaxwellSettings {
+        edges: [[Edge::Open; 2], [Edge::Wrap; 2]],
+        ..MaxwellSettings::new(vec![Matter::empty()], map.spacing())
+    };
+    let mut light = Maxwell::new(&gpu, settings, map.clone()).expect("good settings");
+    let beam = |at: f32, towards: f32, amplitude: f32, frequency: f32| MaxwellSource::Beam {
+        beam: Beam {
+            at: Vec2::new(at, 1.0),
+            towards: Vec2::new(towards, 0.0),
+            width: f32::INFINITY,
+            focus: None,
+            amplitude,
+            signal: Signal::tone(frequency),
+        },
+        electric: Vec3::Z,
+    };
+    light.set_sources(&gpu, &[beam(1.0, 1.0, 1.0, 1.0), beam(7.0, -1.0, 0.5, 1.7)]);
+    submit(&gpu, |encoder| light.encode(&gpu, encoder, 500));
+    // Ten turns of the difference, and as many whole ones of both.
+    light.set_tones(&gpu, &[1.0, 1.7], 20.0).expect("fits");
+    let steps = (20.0 / light.settings().time_step).round() as u32;
+    submit(&gpu, |encoder| light.encode(&gpu, encoder, steps));
+    let count = map.cells().len();
+    let tones = read(&gpu, light.tones(), 0, 4 * count);
+    let at = |tone: usize, x: u32| {
+        let i = map.index([x, 16]);
+        Complex(
+            tones[2 * tone * count + i],
+            tones[(2 * tone + 1) * count + i],
+        )
+    };
+    for (tone, strong, turns) in [(0, 1.0, 1.0), (1, 0.5, -1.7)] {
+        let (a, b) = (at(tone, 40), at(tone, 44));
+        close("strength", a.size(), strong, 0.02);
+        // The phase grows along the way of the wave: here a quarter of a unit of length.
+        let ahead = Complex(b.0 * a.0 + b.1 * a.1, b.1 * a.0 - b.0 * a.1);
+        let expected = turns * 0.25 * TAU;
+        let got = libm::atan2(ahead.1, ahead.0);
+        let off = (got - expected) / TAU;
+        println!("phase {got:.3}, {expected:.3} expected");
+        assert!((off - off.round()).abs() < 0.01);
     }
 }

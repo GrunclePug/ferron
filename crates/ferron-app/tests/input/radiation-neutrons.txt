@@ -1,0 +1,29 @@
+# Neutrons fly apart and slow down.
+2 dump
+60 dump
+
+# A drag shoots all of them one way, through the sheet.
+61 cursor 100 260
+62 press left
+64 cursor 160 250
+65 release left
+100 dump
+
+# Time stands still, and then a new burst begins.
+101 key Space
+104 dump
+105 key Space
+106 key KeyN
+112 dump
+
+# Neutrons from fusion, from the middle again, and no sheet.
+113 cursor 416 252
+114 press left
+115 release left
+117 cursor 390 308
+118 press left
+119 release left
+121 cursor 350 355
+122 press left
+123 release left
+149 dump

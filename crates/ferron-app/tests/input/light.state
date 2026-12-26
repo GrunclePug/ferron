@@ -16,7 +16,7 @@ Focus of the ball: 0.7326 m
 By the formula: 0.7326 m
 passes: 0
 camera: Orbit { target: Vec3(0.1, 0.25, 0.3), distance: 4.2, azimuth: 0.20943952, elevation: 0.5934119, fov: 0.62831855 }
-egui: shapes=110 textures_set=3
+egui: shapes=90 textures_set=3
 frames: 10
 size: 640x400
 mode: Glass Balls and a Gold Ring [light-balls]
@@ -35,7 +35,7 @@ Focus of the ball: 0.7326 m
 By the formula: 0.7326 m
 passes: 0
 camera: Orbit { target: Vec3(0.1, 0.25, 0.3), distance: 4.2, azimuth: 0.20943952, elevation: 0.5934119, fov: 0.62831855 }
-egui: shapes=110 textures_set=5
+egui: shapes=90 textures_set=5
 frames: 20
 size: 640x400
 mode: Glass Balls and a Gold Ring [light-balls]
@@ -54,7 +54,7 @@ Focus of the ball: 0.7326 m
 By the formula: 0.7326 m
 passes: 0
 camera: Orbit { target: Vec3(0.1, 0.25, 0.3), distance: 4.2, azimuth: 0.20943952, elevation: 0.5934119, fov: 0.62831855 }
-egui: shapes=110 textures_set=5
+egui: shapes=90 textures_set=5
 frames: 22
 size: 640x400
 mode: Glass Balls and a Gold Ring [light-balls]
@@ -72,7 +72,7 @@ Focus of the ball: 0.7326 m
 By the formula: 0.7326 m
 passes: 0
 camera: Orbit { target: Vec3(0.1, 0.25, 0.3), distance: 4.2, azimuth: 0.20943952, elevation: 0.5934119, fov: 0.62831855 }
-egui: shapes=110 textures_set=5
+egui: shapes=90 textures_set=5
 frames: 26
 size: 640x400
 mode: Glass Balls and a Gold Ring [light-balls]
@@ -90,7 +90,7 @@ Focus of the ball: 0.7326 m
 By the formula: 0.7326 m
 passes: 0
 camera: Orbit { target: Vec3(0.1, 0.25, 0.3), distance: 4.2, azimuth: 0.20943952, elevation: 0.5934119, fov: 0.62831855 }
-egui: shapes=98 textures_set=6
+egui: shapes=78 textures_set=6
 frames: 36
 size: 640x400
 mode: Glass Balls and a Gold Ring [light-balls]
@@ -108,7 +108,7 @@ Focus of the ball: 0.7326 m
 By the formula: 0.7326 m
 passes: 0
 camera: Orbit { target: Vec3(0.1, 0.25, 0.3), distance: 3.1114364, azimuth: 0.32943952, elevation: 0.6534119, fov: 0.62831855 }
-egui: shapes=98 textures_set=6
+egui: shapes=78 textures_set=6
 frames: 41
 size: 640x400
 mode: Glass Balls and a Gold Ring [light-balls]
@@ -128,7 +128,7 @@ Focus of the ball: 0.7326 m
 By the formula: 0.7326 m
 passes: 0
 camera: Orbit { target: Vec3(0.1, 0.25, 0.3), distance: 4.2, azimuth: 0.20943952, elevation: 0.5934119, fov: 0.62831855 }
-egui: shapes=108 textures_set=7
+egui: shapes=88 textures_set=7
 frames: 80
 size: 640x400
 mode: Sunlight on the Floor of a Pool [light-pool]
@@ -154,4 +154,4 @@ The same in the water: 21.79°
 No way out beyond: 48.56°
 passes: 0
 camera: Orbit { target: Vec3(0.0, -0.75, 0.0), distance: 6.4, azimuth: 0.41887903, elevation: 0.83775806, fov: 0.7330383 }
-egui: shapes=110 textures_set=8
+egui: shapes=90 textures_set=8

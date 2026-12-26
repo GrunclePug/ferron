@@ -22,9 +22,12 @@
 # Out of a corral with 48 atoms, move one, and take another one away.
 51 cursor 450 300
 52 scroll 60
-54 cursor 452 262
-55 press left
-56 release left
+53 cursor 530 124
+54 press left
+55 release left
+56 cursor 364 238
+57 press left
+58 release left
 60 dump
 61 cursor 229 308
 62 press right
@@ -45,8 +48,11 @@
 # Photons that keep their distance, with other luck.
 85 cursor 450 300
 86 scroll 60
-88 cursor 466 285
-89 press left
-90 release left
+87 cursor 386 147
+88 press left
+89 release left
+90 cursor 375 215
+91 press left
+92 release left
 100 dump
 101 key KeyN

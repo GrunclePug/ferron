@@ -90,6 +90,13 @@ pub trait Simulation {
     /// Its entries in the scene menu, always the same ones. At least one.
     fn scenes(&self) -> &'static [Scene];
 
+    /// Parts of a long menu, each with its name and the slug of its first scene, in the order of
+    /// [`Self::scenes`]. The first part starts with the first scene. Without any, the menu shows
+    /// all scenes at once.
+    fn parts(&self) -> &'static [(&'static str, &'static str)] {
+        &[]
+    }
+
     /// Show `scenes()[scene]`. `fresh` is false when the user returns to a tab instead of
     /// picking the scene, so a simulation can carry on where it was.
     fn open(&mut self, scene: usize, fresh: bool, canvas: &Canvas);

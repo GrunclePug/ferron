@@ -20,7 +20,7 @@
 # An electron at a hill, which gets another hill in its way.
 37 cursor 450 300
 38 scroll 60
-40 cursor 449 216
+40 cursor 530 124
 41 press left
 42 release left
 50 dump
@@ -44,9 +44,9 @@
 # Hydrogen that light lifts.
 85 cursor 450 300
 86 scroll 60
-88 cursor 370 239
+88 cursor 552 192
 89 press left
 90 release left
-92 cursor 573 349
+92 cursor 573 302
 93 press left
 94 release left

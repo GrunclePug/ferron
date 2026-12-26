@@ -16,7 +16,7 @@ Gone with the wave: 4.7 suns
 wave: 0.012720177 -0.012485106
 camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 34.0, azimuth: 0.0, elevation: 0.2, fov: 0.7330383 }
 paused: false
-egui: shapes=102 textures_set=1
+egui: shapes=82 textures_set=1
 frames: 11
 size: 640x400
 mode: Two Holes Become One [hole-merger]
@@ -35,7 +35,7 @@ Gone with the wave: 4.7 suns
 wave: 0.036159090 -0.006936531
 camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 34.0, azimuth: 0.0, elevation: 0.2, fov: 0.7330383 }
 paused: false
-egui: shapes=104 textures_set=1
+egui: shapes=84 textures_set=1
 frames: 19
 size: 640x400
 mode: Two Holes Become One [hole-merger]
@@ -54,7 +54,7 @@ Gone with the wave: 4.7 suns
 wave: 0.047098199 0.019509845
 camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 27.836845, azimuth: 6.1031857, elevation: 0.62, fov: 0.7330383 }
 paused: false
-egui: shapes=104 textures_set=1
+egui: shapes=84 textures_set=1
 frames: 25
 size: 640x400
 mode: Two Holes Become One [hole-merger]
@@ -73,7 +73,7 @@ Gone with the wave: 717973 suns
 wave: 0.047098199 0.019509845
 camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 27.836845, azimuth: 6.1031857, elevation: 0.62, fov: 0.7330383 }
 paused: true
-egui: shapes=104 textures_set=3
+egui: shapes=84 textures_set=3
 frames: 38
 size: 640x400
 mode: Two Holes Become One [hole-merger]
@@ -92,7 +92,7 @@ Gone with the wave: 717973 suns
 wave: 0.041624327 -0.015210546
 camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 27.836845, azimuth: 6.1031857, elevation: 0.62, fov: 0.7330383 }
 paused: false
-egui: shapes=102 textures_set=3
+egui: shapes=82 textures_set=3
 frames: 40
 size: 640x400
 mode: Two Holes Become One [hole-merger]
@@ -111,4 +111,4 @@ Gone with the wave: 717973 suns
 wave: 0.042471881 -0.013340714
 camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 27.836845, azimuth: 6.1031857, elevation: 0.62, fov: 0.7330383 }
 paused: false
-egui: shapes=102 textures_set=3
+egui: shapes=82 textures_set=3
