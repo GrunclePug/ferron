@@ -201,7 +201,7 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * Rust `1.100` or newer (edition 2024)
 * GNU Make
 * A C++ compiler, once: `make tools` installs [`cargo-gpu`](https://github.com/Rust-GPU/cargo-gpu) and the nightly Rust that it needs through `rustup`, and the first build compiles its shader compiler
-* A Vulkan 1.2+ driver (NVIDIA, AMD, Intel, or Mesa `lavapipe` for software headless verification; `make test` requires `lavapipe`)
+* A Vulkan 1.2+ driver (NVIDIA, AMD, Intel, or Mesa `lavapipe` for software headless verification; `make test` requires `lavapipe`). Mesa 25.2's `lavapipe` crashes in the live lighting; 26.2 and later work
 * Only for DLSS: an RTX card with NVIDIA's driver, a C++ compiler and `libclang`
 
 ### Build
