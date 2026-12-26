@@ -277,8 +277,9 @@ impl Mesh {
         let mut mesh = Self::default();
         let around = around.max(3);
         mesh.sheet([around, (around / 2).max(2)], |p| {
-            let (sin, cos) = libm::sincosf(p.x * std::f32::consts::TAU);
+            let (sin, cos) = turned_by(p.x);
             let (up, out) = libm::sincosf((p.y - 0.5) * std::f32::consts::PI);
+            let out = if p.y == 0.0 || p.y == 1.0 { 0.0 } else { out };
             let normal = Vec3::new(sin * out, up, cos * out);
             (normal * radius, normal)
         });
@@ -326,7 +327,7 @@ impl Mesh {
             let first = mesh.places.len();
             let length = line[i].distance(line[i + 1]);
             mesh.sheet([around, 1], |p| {
-                let (sin, cos) = libm::sincosf(p.x * std::f32::consts::TAU);
+                let (sin, cos) = turned_by(p.x);
                 let turn = |v: Vec2| Vec3::new(sin * v.x, v.y, cos * v.x);
                 let normal = ends[0].lerp(ends[1], p.y);
                 (turn(line[i].lerp(line[i + 1], p.y)), turn(normal))
@@ -415,6 +416,12 @@ impl Mesh {
     }
 }
 
+/// The sine and cosine of a part of a whole turn, which ends exactly where it began.
+fn turned_by(part: f32) -> (f32, f32) {
+    let part = if part == 1.0 { 0.0 } else { part };
+    libm::sincosf(part * std::f32::consts::TAU)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -441,6 +448,8 @@ mod tests {
         for (mesh, closed) in [
             (Mesh::block(Vec3::ONE, 1.0), true),
             (Mesh::block(Vec3::ONE, 1.0).inside_out(), true),
+            (Mesh::ball(0.3, 24), true),
+            (Mesh::cylinder(0.2, 1.0, 17), true),
             (Mesh::floor(Vec2::ONE, 1.0), false),
             (Mesh::wall(Vec2::ONE, 1.0), false),
         ] {

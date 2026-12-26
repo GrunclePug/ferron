@@ -348,6 +348,52 @@ fn coloured_glass_takes_light() {
     }
 }
 
+/// The ground below a metre of water under an even sky, from above the water and from inside it. The water
+/// doesn't bend light, so that a formula says how much gets there and back.
+#[test]
+fn water_takes_light_on_its_way_to_the_ground_and_back() {
+    let deep = Bands([2.0, 0.5, 0.1, 0.0]);
+    let mut world = World::new();
+    let water = Matter {
+        deep,
+        abbe: 0.0,
+        bend: 1.0,
+        ..Matter::water()
+    };
+    for (matter, thick, middle) in [
+        (water, 2.0, -1.0),
+        (Matter::matte(Bands([0.5; 4])), 0.2, -1.1),
+    ] {
+        world
+            .add(
+                Mesh::block(Vec3::new(400.0, thick, 400.0), 1.0),
+                matter,
+                at(0.0, middle, 0.0),
+            )
+            .expect("a block is fine");
+    }
+    world.set_sky(Sky::even(Bands::ALL));
+    for (high, way) in [(1.0, 1.0), (-0.75, 0.25)] {
+        let eye = Eye {
+            fov: 0.02,
+            ..Eye::towards(Vec3::Y * high, Vec3::new(0.0, -1.0, 0.001))
+        };
+        let seen = look(&mut world, [16, 16], eye, 400);
+        for (found, deep) in seen.mean.0.iter().zip(deep.0) {
+            // From all directions, each through its own length of water.
+            let steps = 1000;
+            let mut falls = 0.0;
+            for i in 0..steps {
+                let cosine = (i as f32 + 0.5) / steps as f32;
+                falls += 2.0 * cosine * libm::expf(-deep / cosine) / steps as f32;
+            }
+            let want = 0.5 * falls * libm::expf(-deep * way);
+            println!("{found} instead of {want}");
+            assert!((found - want).abs() < 0.01 * want + 0.0005);
+        }
+    }
+}
+
 /// A mirror doubles a lamp, whether light finds it by chance or not.
 #[test]
 fn mirrors_show_what_is_behind_the_eye() {

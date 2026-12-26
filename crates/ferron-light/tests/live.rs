@@ -73,6 +73,58 @@ fn light_adds_up_in_a_closed_box() {
     });
 }
 
+/// The ground below a metre of water that doesn't bend light, under an even sky: from above the water, and
+/// from inside it.
+#[test]
+fn water_takes_light_on_its_way_to_the_ground_and_back() {
+    const DEEP: f64 = 0.5;
+    let water = Matter {
+        deep: Bands([DEEP as f32; 4]),
+        abbe: 0.0,
+        bend: 1.0,
+        ..Matter::water()
+    };
+    let ground = Matter::matte(Bands([0.5; 4]));
+    let mut world = World::new();
+    for (matter, thick, middle) in [(water, 2.0, -1.0), (ground, 0.2, -1.1)] {
+        let place = Affine3A::from_translation(Vec3::Y * middle);
+        world
+            .add(
+                Mesh::block(Vec3::new(400.0, thick, 400.0), 1.0),
+                matter,
+                place,
+            )
+            .expect("a block is fine");
+    }
+    world.set_sky(Sky::even(Bands::ALL));
+    let gpu = gpu();
+    let stage = Stage::new(&gpu, &mut world, Way::Tree).expect("it fits");
+    // From all directions, each through its own length of water.
+    let steps = 1000;
+    let falls: f64 = (0..steps)
+        .map(|i| (f64::from(i) + 0.5) / f64::from(steps))
+        .map(|cosine| 2.0 * cosine * libm::exp(-DEEP / cosine) / f64::from(steps))
+        .sum();
+    for (high, way) in [(1.0, 1.0), (-0.75, 0.25)] {
+        let mut live = Live::new(&gpu, &stage, [48, 48], EFFORT).expect("it fits");
+        let eye = Eye {
+            fov: 0.1,
+            ..Eye::towards(Vec3::Y * high, Vec3::new(0.0, -1.0, 0.001))
+        };
+        let mut sum = 0.0;
+        for picture in 0..40 {
+            let light = next(&gpu, &mut live, &stage, eye);
+            if picture >= 16 {
+                sum += mean(&light) / 24.0;
+            }
+        }
+        let found = sum / f64::from(Bands::ALL.luminance());
+        let want = 0.5 * falls * libm::exp(-DEEP * way);
+        println!("{found} instead of {want}");
+        assert!((found / want - 1.0).abs() < 0.01, "{found} for {want}");
+    }
+}
+
 #[path = "../examples/compare/rooms.rs"]
 #[expect(dead_code, reason = "the example needs more rooms than the tests")]
 mod rooms;
