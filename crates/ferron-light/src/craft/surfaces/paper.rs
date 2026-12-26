@@ -2,6 +2,7 @@
 
 use glam::{IVec2, Vec2, Vec3};
 
+use crate::bands::to_srgb;
 use crate::craft::letters::{to_lines, words};
 use crate::craft::noise::{Dice, cells, hash, layers, smooth, unit, waves};
 use crate::craft::paint::{Canvas, Dot, Surface, bright, srgb};
@@ -287,6 +288,51 @@ pub fn writing(seed: u32, printed: bool, side: u32) -> Surface {
     })
 }
 
+/// Words to print on a picture.
+#[derive(Clone, Copy, Debug)]
+pub struct Word<'a> {
+    /// The words, of the letters that signs have: A to Z, digits and `. - ' ! &`.
+    pub text: &'a str,
+    /// Their middle in metres, from the upper left corner of the picture.
+    pub middle: Vec2,
+    /// Height of the letters in metres.
+    pub high: f32,
+    /// How wide the strokes are, as a part of the height.
+    pub thick: f32,
+    /// In sRGB.
+    pub colour: [u8; 3],
+}
+
+/// Print words on a surface.
+pub fn printed(mut surface: Surface, texts: &[Word]) -> Surface {
+    let [w, h] = surface.colour.size;
+    let dot = surface.metres / Vec2::new(w as f32, h as f32);
+    for word in texts {
+        let (wide, lines) = words(word.text, 0.24);
+        let half = Vec2::new(wide / 2.0 + word.thick, 0.5 + word.thick) * word.high;
+        let low = ((word.middle - half) / dot).max(Vec2::ZERO).as_uvec2();
+        let high = ((word.middle + half) / dot).max(Vec2::ZERO).as_uvec2();
+        let [r, g, b] = word.colour;
+        let ink = srgb(r, g, b);
+        let soft = 0.5 * dot.max_element() / word.high;
+        for y in low.y..high.y.min(h) {
+            for x in low.x..high.x.min(w) {
+                let p = (Vec2::new(x as f32, y as f32) + 0.5) * dot - word.middle;
+                let q = Vec2::new(p.x, -p.y) / word.high + Vec2::new(wide / 2.0, 0.5);
+                let edge = to_lines(q, &lines) - word.thick / 2.0;
+                let on = 1.0 - smooth(-soft, soft, edge);
+                if on > 0.0 {
+                    let pixel = &mut surface.colour.pixels[(y * w + x) as usize];
+                    let paper = srgb(pixel[0], pixel[1], pixel[2]);
+                    let [r, g, b] = paper.lerp(ink, on).to_array().map(to_srgb);
+                    *pixel = [r, g, b, 255];
+                }
+            }
+        }
+    }
+    surface
+}
+
 /// What a [`painting`] shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scene {
@@ -442,21 +488,21 @@ pub fn painting(seed: u32, scene: Scene, metres: Vec2, side: u32) -> Surface {
                 let ridge = |base: f32, high: f32, count: i32, s: u32| {
                     base - high * veins_line(x, count, seed ^ s)
                 };
-                let mut colour = srgb(96, 138, 178).lerp(srgb(232, 222, 206), t / line);
+                let mut colour = srgb(58, 84, 128).lerp(srgb(238, 176, 120), smooth(0.05, line, t));
                 let cloud = smooth(0.1, 0.6, noise(Vec2::new(x, t), 3, 9, 5, 8));
-                colour = colour.lerp(srgb(246, 242, 236), 0.7 * cloud);
+                colour = colour.lerp(srgb(236, 168, 140), 0.55 * cloud);
                 let far = ridge(0.42, 0.3, 3, 9);
                 let snow = smooth(
                     0.0,
                     0.2,
-                    noise(Vec2::new(x, t), 24, 24, 4, 10) + (0.36 - t) * 3.0,
+                    noise(Vec2::new(x, t), 24, 24, 4, 10) + (0.25 - t) * 5.0,
                 );
                 colour = colour.lerp(
-                    srgb(92, 104, 122).lerp(srgb(240, 240, 244), snow),
+                    srgb(62, 68, 96).lerp(srgb(232, 206, 200), snow),
                     smooth(far, far + 0.004, t),
                 );
                 let near = ridge(0.56, 0.12, 5, 11);
-                let wood = srgb(40, 62, 46) * (1.0 + 0.5 * noise(Vec2::new(x, t), 70, 50, 3, 12));
+                let wood = srgb(28, 40, 42) * (1.0 + 0.5 * noise(Vec2::new(x, t), 70, 50, 3, 12));
                 colour = colour.lerp(wood, smooth(near, near + 0.004, t));
                 if p.y > line {
                     colour * 0.72 + srgb(20, 34, 44) * 0.3

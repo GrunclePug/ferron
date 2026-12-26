@@ -17,6 +17,7 @@ fn kelvins(k: f64) -> Bands {
 pub fn write(gpu: &GpuContext, folder: &Path, passes: u32, names: &[String]) -> Result<(), Failed> {
     const SIZE: Size = [1600, 900];
     for name in [
+        "car",
         "fittings",
         "furniture",
         "kitchen",
@@ -117,6 +118,28 @@ pub fn write(gpu: &GpuContext, folder: &Path, passes: u32, names: &[String]) -> 
             ..Eye::towards(Vec3::new(0.0, 1.55, 4.4), Vec3::new(0.0, 0.95, 0.0))
         };
         match name {
+            "car" => {
+                let plain = |kit: &mut Kit, colour, rough| {
+                    kit.plain(Matter::glossy(Bands::of_srgb(colour), rough))
+                };
+                let own = car(&CarSkins {
+                    paint: plain(&mut kit, [92, 24, 28], 0.0),
+                    chrome: kit.plain(Matter::metal(Metal::Aluminium, 0.02)),
+                    glass: pane,
+                    red: kit.plain(Matter {
+                        thin: true,
+                        colour: Bands([0.01, 0.01, 0.08, 0.9]),
+                        ..Matter::glass()
+                    }),
+                    rubber: plain(&mut kit, [44, 44, 45], 0.55),
+                    white: plain(&mut kit, [226, 224, 214], 0.4),
+                    leather,
+                    dark: plain(&mut kit, [18, 18, 19], 0.4),
+                });
+                let model = kit.model(own.body)?;
+                kit.put(&model, turned(-1.6, 0.0, 0.8, 50.0));
+                kit.put(&model, turned(2.4, 0.0, 1.2, 215.0));
+            }
             "fittings" => {
                 let skins = WindowSkins {
                     wood: white,
@@ -450,13 +473,28 @@ pub fn write(gpu: &GpuContext, folder: &Path, passes: u32, names: &[String]) -> 
         let begin = now();
         let stage = Stage::new(gpu, &mut kit.world, Way::best(gpu))?;
         let staged = since(begin);
-        let film = film::exact(gpu, &stage, SIZE, eye, passes)?;
-        let white = film::white(&film);
-        film::write(
-            &folder.join(format!("things-{name}.png")),
-            SIZE,
-            &film::shown(&film, white, Bands::of_light(daylight)),
-        )?;
+        // Other eyes: x,y,z,x,y,z,fov from where to where, with a semicolon between two.
+        let mut eyes = vec![eye];
+        if let Ok(all) = std::env::var("EYE") {
+            eyes.clear();
+            for at in all.split(';') {
+                let v: Vec<f32> = at.split(',').map(str::parse).collect::<Result<_, _>>()?;
+                let [a, b, c, d, e, f, fov] = v[..] else {
+                    return Err("each EYE needs seven numbers".into());
+                };
+                let eye = Eye::towards([a, b, c].into(), [d, e, f].into());
+                eyes.push(Eye { fov, ..eye });
+            }
+        }
+        for (number, eye) in eyes.into_iter().enumerate() {
+            let film = film::exact(gpu, &stage, SIZE, eye, passes)?;
+            let white = film::white(&film);
+            film::write(
+                &folder.join(format!("things-{name}-{number}.png")),
+                SIZE,
+                &film::shown(&film, white, Bands::of_light(daylight)),
+            )?;
+        }
         println!(
             "{name:<10} {triangles:7} triangles, made in {made:.0} ms, staged in {staged:.0} ms, all in {:.0} ms",
             since(start)

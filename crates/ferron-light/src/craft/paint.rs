@@ -4,7 +4,7 @@ use glam::{IVec2, Vec2, Vec3};
 
 use crate::bands::to_srgb;
 use crate::craft::noise::{cells, hash, layers, mix, smooth, unit};
-use crate::{LightError, Matter, MatterId, Picture, World};
+use crate::{Bands, LightError, Matter, MatterId, Picture, World};
 
 /// One place on a surface.
 #[derive(Clone, Copy, Debug)]
@@ -183,6 +183,17 @@ impl Canvas {
     pub fn finish(self, matter: Matter) -> Surface {
         let side = self.side as usize;
         let size = [self.side; 2];
+        // A sheet can't send out more than it gets, back and through, not even at its brightest dot.
+        let most = self
+            .dots
+            .iter()
+            .fold(Vec3::ZERO, |most, dot| most.max(dot.colour));
+        let most = Bands::of_colour(most.to_array());
+        let part = Bands(std::array::from_fn(|i| {
+            (0.98 / (most.0[i] + matter.through.0[i]).max(0.98)).min(1.0)
+        }));
+        let part = if matter.thin { part } else { Bands::ALL };
+        let through = Bands(std::array::from_fn(|i| matter.through.0[i] * part.0[i]));
         let step = self.metres / self.side as f32;
         let mut colour = vec![[0; 4]; side * side];
         in_rows(&mut colour, side, |y, row| {
@@ -233,8 +244,9 @@ impl Canvas {
             },
             metres: self.metres,
             matter: Matter {
-                colour: crate::Bands::ALL,
+                colour: part,
                 rough: 1.0,
+                through,
                 ..matter
             },
         }

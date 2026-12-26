@@ -1,10 +1,11 @@
-//! Places to walk through: a [`house`]. Each is a function that
+//! Places to walk through: a [`house`] and a [`street`] at night. Each is a function that
 //! returns the world, where to begin, where one can walk, and what one can switch, open or take.
 
 mod building;
 mod house;
 mod land;
 mod skies;
+mod street;
 mod walk;
 mod water;
 
@@ -18,6 +19,7 @@ use crate::{Bands, Eye, LightError, Matter, MatterId, Mesh, ThingId, World};
 
 pub use house::{Hour, house};
 pub use skies::{clear_sky, moonlit_sky};
+pub use street::street;
 pub use walk::{EYES, Slope, Solid, TALL, Walk};
 pub use water::Water;
 
@@ -477,15 +479,16 @@ fn leaning(at: Vec3, turn: f32, lean: f32) -> Affine3A {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::craft::check::world_faults;
+    use crate::craft::check::{gains, world_faults};
 
     fn is_whole(place: &Place) {
-        let faults = world_faults(&place.world);
+        let mut faults = world_faults(&place.world);
+        faults.extend(gains(&place.world));
         assert!(
             faults.is_empty(),
             "{} faults:\n{}",
             faults.len(),
-            faults[..faults.len().min(60)].join("\n")
+            faults[..faults.len().min(150)].join("\n")
         );
     }
 
@@ -495,9 +498,15 @@ mod tests {
     }
 
     #[test]
+    fn the_street_is_whole() {
+        is_whole(&street(1).unwrap());
+    }
+
+    #[test]
     #[ignore = "only prints"]
     fn largest() {
-        let place = house(Hour::Day, 1).unwrap();
+        let place = street(1).unwrap();
+        println!("{:?} {}", place.counts(), place.parts.len());
         let mut all: Vec<_> = place
             .world
             .meshes

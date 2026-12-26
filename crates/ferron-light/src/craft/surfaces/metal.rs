@@ -4,6 +4,7 @@ use glam::{IVec2, Vec2, Vec3};
 
 use crate::craft::noise::{cells, hash, layers, mix, smooth, unit, waves};
 use crate::craft::paint::{Canvas, Dot, Surface, srgb};
+use crate::craft::surfaces::sub;
 use crate::{Bands, Matter, Metal};
 
 /// What the pictures multiply.
@@ -101,6 +102,37 @@ pub fn rust(seed: u32, side: u32) -> Surface {
     .finish(Matter {
         bend: 1.5,
         grain: 0.7,
+        ..Matter::default()
+    })
+}
+
+/// Clean varnish with drops of rain that stand on it, from 1 to 9 mm wide, 40 cm wide and high.
+pub fn beaded(seed: u32, colour: [u8; 3], reflects: f32, side: u32) -> Surface {
+    let [r, g, b] = colour;
+    let paint = srgb(r, g, b);
+    let metres = 0.4;
+    Canvas::new(side, Vec2::splat(metres), |p| {
+        let mut height: f32 = 0.0;
+        for (i, (count, some)) in [(30, 0.09), (58, 0.12)].into_iter().enumerate() {
+            let seed = sub(seed, i as u32);
+            let cell = cells(p * count as f32, IVec2::splat(count), 0.0, seed);
+            if unit(hash(cell.id, 1, 1)) > some {
+                continue;
+            }
+            // Large drops are a bit out of shape.
+            let bent = 1.0 + 0.10 * layers(p * 90.0, IVec2::splat(90), 2, seed ^ 5);
+            let half = (0.12 + 0.25 * unit(hash(cell.id, 2, 2))) * bent;
+            let part = cell.near / half;
+            if part < 1.0 {
+                let wide = half / count as f32 * metres;
+                height = height.max(0.62 * wide * libm::powf(1.0 - part * part, 0.62));
+            }
+        }
+        Dot::new(paint, 0.0, height)
+    })
+    .reflecting(reflects)
+    .finish(Matter {
+        bend: 1.5,
         ..Matter::default()
     })
 }

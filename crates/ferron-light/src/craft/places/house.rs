@@ -356,7 +356,7 @@ fn all_skins(kit: &mut Kit, seed: u32) -> Result<Skins, LightError> {
                     [[238, 234, 224], [242, 238, 230]],
                     0.0009,
                     0.45,
-                    0.42,
+                    0.38,
                     1024,
                 )
             }),
@@ -366,7 +366,7 @@ fn all_skins(kit: &mut Kit, seed: u32) -> Result<Skins, LightError> {
                     [[222, 206, 172], [228, 214, 184]],
                     0.0011,
                     0.45,
-                    0.35,
+                    0.32,
                     512,
                 )
             }),
@@ -410,7 +410,7 @@ fn all_skins(kit: &mut Kit, seed: u32) -> Result<Skins, LightError> {
         kit,
         [
             Box::new(move || paper(s(50), [236, 226, 202], 0.62, 0.0, 512)),
-            Box::new(move || paper(s(51), [250, 245, 234], 0.6, 0.35, 512)),
+            Box::new(move || paper(s(51), [250, 245, 234], 0.58, 0.33, 512)),
             Box::new(move || books(s(52), 2048)),
             Box::new(move || writing(s(53), true, 1024)),
             Box::new(move || writing(s(54), false, 1024)),

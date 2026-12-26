@@ -266,10 +266,10 @@ pub fn bark(seed: u32, side: u32) -> Surface {
 }
 
 /// Petals of flowers, in 4 x 4 fields as in [`foliage`]. `colours` are those of the edge and of the
-/// heart.
+/// heart. A third as much light as comes back goes through them.
 pub fn petals(seed: u32, colours: [[u8; 3]; 2], reflects: f32, side: u32) -> Surface {
     let [edge, heart] = colours.map(|[r, g, b]| srgb(r, g, b));
-    let through = Bands::of_colour((edge * (0.9 * reflects / bright(edge))).to_array());
+    let through = Bands::of_colour((edge * (0.33 * reflects / bright(edge))).to_array());
     Canvas::new(side, Vec2::ONE, |p| {
         let at = p * 4.0;
         let field = Vec2::new(libm::floorf(at.x), libm::floorf(at.y));

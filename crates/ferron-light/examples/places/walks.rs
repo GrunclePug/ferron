@@ -5,7 +5,7 @@ use std::path::Path;
 use ferron_denoise::dlss::{Colours, Dlss, Quality, RayReconstruction};
 use ferron_denoise::{Denoiser, Frame, halton, wgpu};
 use ferron_gpu::{GpuContext, read_float_texture};
-use ferron_light::craft::places::{Hour, Place, house};
+use ferron_light::craft::places::{Hour, Place, house, street};
 use ferron_light::{Bands, Effort, Eye, Live, Stage, Way};
 
 use super::film::{self, Size};
@@ -16,10 +16,11 @@ const SIZE: Size = [1600, 900];
 
 /// What a place is called on the command line, and what makes it.
 type Maker = fn(u32) -> Result<Place, ferron_light::LightError>;
-const PLACES: [(&str, Maker); 3] = [
+const PLACES: [(&str, Maker); 4] = [
     ("day", |seed| house(Hour::Day, seed)),
     ("evening", |seed| house(Hour::Evening, seed)),
     ("night", |seed| house(Hour::Night, seed)),
+    ("street", street),
 ];
 
 fn number(name: &str, usual: u32) -> u32 {
@@ -127,6 +128,15 @@ pub fn write(
         let start = now();
         let mut place = make(seed)?;
         let made = since(start);
+        // Such as SET="desk lamp=0;study door=1".
+        for change in std::env::var("SET").unwrap_or_default().split(';') {
+            if let Some((name, amount)) = change.split_once('=') {
+                let part = place
+                    .find(name)
+                    .ok_or("SET names a part that isn't there")?;
+                place.set(part, amount.parse()?);
+            }
+        }
         let [seen, stored, things] = place.counts();
         let start = now();
         let stage = Stage::new(gpu, &mut place.world, Way::best(gpu))?;
@@ -137,19 +147,26 @@ pub fn write(
             stage.lamps(),
             place.parts.len(),
         );
-        let mut views = place.views.clone();
-        if let Ok(at) = std::env::var("EYE") {
-            // x,y,z,x,y,z,fov: from where to where.
-            let v: Vec<f32> = at.split(',').map(str::parse).collect::<Result<_, _>>()?;
-            let [a, b, c, d, e, f, fov] = v[..] else {
-                return Err("EYE needs seven numbers".into());
-            };
-            let eye = Eye::towards([a, b, c].into(), [d, e, f].into());
-            views = vec![("eye", Eye { fov, ..eye })];
+        let mut views: Vec<(String, Eye)> = place
+            .views
+            .iter()
+            .map(|(name, eye)| ((*name).into(), *eye))
+            .collect();
+        if let Ok(eyes) = std::env::var("EYE") {
+            // x,y,z,x,y,z,fov: from where to where. Several with semicolons between them.
+            views.clear();
+            for (i, at) in eyes.split(';').enumerate() {
+                let v: Vec<f32> = at.split(',').map(str::parse).collect::<Result<_, _>>()?;
+                let [a, b, c, d, e, f, fov] = v[..] else {
+                    return Err("EYE needs seven numbers".into());
+                };
+                let eye = Eye::towards([a, b, c].into(), [d, e, f].into());
+                views.push((format!("eye{i}"), Eye { fov, ..eye }));
+            }
         }
         let some = views.iter().any(|(view, _)| is_named(view));
         for (view, eye) in views {
-            if some && !is_named(view) {
+            if some && !is_named(&view) {
                 continue;
             }
             let path = folder.join(format!("{name}-{view}.png"));

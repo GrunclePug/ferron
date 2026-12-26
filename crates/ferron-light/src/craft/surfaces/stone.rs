@@ -339,8 +339,8 @@ pub fn marble(seed: u32, kind: Marble, side: u32) -> Surface {
             }
             Marble::Black => {
                 let base = srgb(24, 23, 24) * (1.0 + 0.3 * mist);
-                base.lerp(srgb(206, 196, 178), (0.85 * small + 0.5 * hair).min(0.9))
-                    .lerp(srgb(150, 116, 72), 0.8 * large)
+                base.lerp(srgb(206, 202, 194), (0.85 * small + 0.5 * hair).min(0.9))
+                    .lerp(srgb(150, 143, 130), 0.40 * large)
             }
             Marble::Green => {
                 let base = srgb(34, 62, 46).lerp(srgb(18, 36, 30), smooth(-0.4, 0.5, mist));
