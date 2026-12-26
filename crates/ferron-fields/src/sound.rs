@@ -235,7 +235,6 @@ fn kind<D: Dim>() -> Kind {
         parts: D::AXES as u32 + 1,
         poles: 0,
         slots: 2,
-        storage: 8,
     }
 }
 

@@ -6,6 +6,7 @@ use std::f64::consts::TAU;
 use ferron_core::glam::Vec3;
 
 use crate::error::{check, check_not_negative, check_positive};
+use crate::lattice::MOMENTS;
 use crate::maxwell::Pole;
 use crate::{Envelope, FieldError, Signal};
 
@@ -667,6 +668,7 @@ impl Traits {
              const LATE: bool = {};\n\
              const CHANGES: u32 = {}u;\n\
              const CHANGING: u32 = {}u;\n\
+             const MOMENTS: u32 = {}u;\n\
              const SLANTS = vec2<u32>({}u, {}u);\n",
             self.magnetic,
             self.atoms,
@@ -676,6 +678,7 @@ impl Traits {
             self.late,
             self.changes,
             self.changing,
+            MOMENTS as usize * self.changing.max(1),
             self.slants[0],
             self.slants[1],
         )

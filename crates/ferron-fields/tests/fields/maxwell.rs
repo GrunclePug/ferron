@@ -16,7 +16,7 @@ use crate::common::{
 const WIDE: Stencil = Stencil::Wide { shortest: 4.0 };
 
 /// A closed metal box with steps of some part of the longest.
-fn cavity<D: Dim>(matter: Vec<Matter>, stencil: Stencil, part: f32) -> MaxwellSettings<D> {
+pub fn cavity<D: Dim>(matter: Vec<Matter>, stencil: Stencil, part: f32) -> MaxwellSettings<D> {
     let mut settings = MaxwellSettings::new(matter, 1.0);
     settings.edges = D::per_axis(|_| [Edge::Wall; 2]);
     settings.stencil = stencil;
@@ -24,12 +24,12 @@ fn cavity<D: Dim>(matter: Vec<Matter>, stencil: Stencil, part: f32) -> MaxwellSe
     settings
 }
 
-fn run<D: Dim>(gpu: &GpuContext, maxwell: &mut Maxwell<D>, steps: u32) {
+pub fn run<D: Dim>(gpu: &GpuContext, maxwell: &mut Maxwell<D>, steps: u32) {
     submit(gpu, |encoder| maxwell.encode(gpu, encoder, steps));
 }
 
 /// Where the parts of both fields are among the values.
-fn parts<D: Dim>(settings: &MaxwellSettings<D>) -> [[Option<usize>; 3]; 2] {
+pub fn parts<D: Dim>(settings: &MaxwellSettings<D>) -> [[Option<usize>; 3]; 2] {
     let [out, flat] = [[None, None, Some(0)], [Some(1), Some(2), None]];
     match (D::AXES, settings.polarisation) {
         (3, _) => [[Some(0), Some(1), Some(2)], [Some(3), Some(4), Some(5)]],
@@ -39,7 +39,7 @@ fn parts<D: Dim>(settings: &MaxwellSettings<D>) -> [[Option<usize>; 3]; 2] {
 }
 
 /// Strength, friction and stiffness.
-fn numbers(pole: &Pole) -> [f64; 3] {
+pub fn numbers(pole: &Pole) -> [f64; 3] {
     let square = |frequency: f32| {
         let w = TAU * f64::from(frequency);
         w * w
@@ -63,20 +63,20 @@ fn numbers(pole: &Pole) -> [f64; 3] {
 
 /// The same method on the CPU with `f64`. Cells hold one material each, and those with poles don't
 /// touch others with poles.
-struct Plain<'a, D: Dim> {
-    settings: &'a MaxwellSettings<D>,
-    map: &'a Map<D>,
-    size: [usize; 3],
-    weights: Weights,
+pub struct Plain<'a, D: Dim> {
+    pub settings: &'a MaxwellSettings<D>,
+    pub map: &'a Map<D>,
+    pub size: [usize; 3],
+    pub weights: Weights,
 }
 
 impl<D: Dim> Plain<'_, D> {
-    fn count(&self) -> usize {
+    pub fn count(&self) -> usize {
         self.size.iter().product()
     }
 
     /// The cell next to another one, or nothing at the walls around the grid.
-    fn next(&self, cell: usize, axis: usize, up: bool) -> Option<usize> {
+    pub fn next(&self, cell: usize, axis: usize, up: bool) -> Option<usize> {
         let strides = [1, self.size[0], self.size[0] * self.size[1]];
         let at = cell / strides[axis] % self.size[axis];
         let last = self.size[axis] - 1;
@@ -105,33 +105,42 @@ impl<D: Dim> Plain<'_, D> {
         around
     }
 
-    fn matter(&self, cell: usize) -> &Matter {
+    pub fn matter(&self, cell: usize) -> &Matter {
         &self.settings.matter[usize::from(self.map.material(cell))]
     }
 
-    fn dead(&self, cell: usize, c: usize) -> bool {
+    pub fn dead(&self, cell: usize, c: usize) -> bool {
         self.around(cell, c)
             .iter()
             .any(|(cell, _)| cell.is_none_or(|cell| *self.matter(cell) == Matter::Metal))
     }
 
     /// The mean of a function of the permittivity in cells around an edge that aren't metal.
-    fn mean(&self, cell: usize, c: usize, side: Option<(usize, bool)>, of: fn(f64) -> f64) -> f64 {
+    pub fn mean(
+        &self,
+        cell: usize,
+        c: usize,
+        side: Option<(usize, bool)>,
+        of: fn(f64) -> f64,
+    ) -> f64 {
         let (mut sum, mut many) = (0.0, 0.0);
         for (cell, sides) in self.around(cell, c) {
             if side.is_some_and(|(axis, up)| sides[axis] != up) {
                 continue;
             }
-            if let Some(Matter::Clear { permittivity, .. }) = cell.map(|cell| self.matter(cell)) {
-                sum += of(f64::from(*permittivity));
-                many += 1.0;
-            }
+            let permittivity = match cell.map(|cell| self.matter(cell)) {
+                Some(Matter::Clear { permittivity, .. }) => *permittivity,
+                Some(Matter::Rich(rich)) => rich.permittivity,
+                Some(Matter::Metal) | None => continue,
+            };
+            sum += of(f64::from(permittivity));
+            many += 1.0;
         }
         if many == 0.0 { 0.0 } else { sum / many }
     }
 
     /// How much of the cells around an edge is one material.
-    fn share(&self, cell: usize, c: usize, material: usize) -> f64 {
+    pub fn share(&self, cell: usize, c: usize, material: usize) -> f64 {
         let around = self.around(cell, c);
         let same = around.iter().filter(|(cell, _)| {
             cell.is_some_and(|cell| usize::from(self.map.material(cell)) == material)
@@ -139,8 +148,22 @@ impl<D: Dim> Plain<'_, D> {
         same.count() as f64 / around.len() as f64
     }
 
+    /// The conductivity on an edge.
+    pub fn loss(&self, cell: usize, c: usize) -> f64 {
+        let each = self.settings.matter.iter().enumerate();
+        each.map(|(number, matter)| {
+            let conductivity = match matter {
+                Matter::Clear { conductivity, .. } => *conductivity,
+                Matter::Rich(rich) => rich.conductivity,
+                Matter::Metal => 0.0,
+            };
+            self.share(cell, c, number) * f64::from(conductivity)
+        })
+        .sum()
+    }
+
     /// The permittivity on an edge.
-    fn permittivity(&self, cell: usize, c: usize) -> f64 {
+    pub fn permittivity(&self, cell: usize, c: usize) -> f64 {
         let mean = self.mean(cell, c, None, |x| x);
         let has_poles = |(number, matter): (usize, &Matter)| {
             matches!(matter, Matter::Clear { poles, .. } if !poles.is_empty())
@@ -176,7 +199,7 @@ impl<D: Dim> Plain<'_, D> {
     }
 
     /// Slopes of a part along an axis. `up` for those in the middle of values on faces.
-    fn slopes(&self, values: &[f64], axis: usize, electric: usize, up: bool) -> Vec<f64> {
+    pub fn slopes(&self, values: &[f64], axis: usize, electric: usize, up: bool) -> Vec<f64> {
         let weights = self.weights;
         let mut out = vec![0.0; values.len()];
         lines(self.size, axis, |cells| {

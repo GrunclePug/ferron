@@ -4,5 +4,7 @@ mod common;
 mod deep;
 mod heat;
 mod maxwell;
+mod rich;
 mod shallow;
 mod sound;
+mod strong;

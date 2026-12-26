@@ -20,10 +20,10 @@
 // Places in `poles`, by values for each cell: all electric poles, then those of the names below.
 
 // Steps since `moments` were written, and steps ever.
-@group(0) @binding(14) var<storage, read> clock: array<u32>;
+@group(0) @binding(14) var<uniform> clock: vec4<u32>;
 // For each step and each signal of a change: its turns without the whole ones and the time since it
 // began, before the step and after it.
-@group(0) @binding(21) var<storage, read> moments: array<vec4<f32>>;
+@group(0) @binding(21) var<uniform> moments: array<vec4<f32>, MOMENTS>;
 
 const TAU = 6.283185307179586;
 

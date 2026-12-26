@@ -328,6 +328,9 @@ impl<D: Dim> MaxwellSettings<D> {
         let range = "from 1 to 256, and not all metal";
         check("the number of materials", count as u32, ok, range)?;
         check_materials(map, count)?;
+        let changing = self.traits().changing as u32;
+        let range = "at most 60 in all materials together";
+        check("the number of changes", changing, changing <= 60, range)?;
         let longest = self.longest_time_step(map.spacing());
         if self.time_step > longest {
             return Err(FieldError::TimeStep {
@@ -475,7 +478,6 @@ impl<D: Dim> MaxwellSettings<D> {
             parts: D::AXES as u32 * 3 - 3,
             poles: traits.values(parts),
             slots: 4,
-            storage: 8,
         };
         if !traits.rich {
             names += &format!("const ROWS: u32 = {}u;\n", 1 + poles);
@@ -513,8 +515,6 @@ impl<D: Dim> MaxwellSettings<D> {
             names,
             halves: [magnetic, electric],
             measures,
-            // The last one is for the sums.
-            storage: 10,
             ..common
         }
     }

@@ -93,8 +93,6 @@ pub(crate) struct Kind {
     pub poles: u32,
     /// Slopes across an axis that need their own memory in open edges.
     pub slots: u32,
-    /// How many storage buffers one of its functions uses at most.
-    pub storage: u32,
 }
 
 /// What a simulation tells the grid about its settings.
@@ -225,9 +223,6 @@ pub(crate) fn required_limits<D: Dim>(size: D::PerAxis<u32>, kind: &Kind) -> wgp
         max_compute_workgroups_per_dimension: base
             .max_compute_workgroups_per_dimension
             .max(longest),
-        max_storage_buffers_per_shader_stage: base
-            .max_storage_buffers_per_shader_stage
-            .max(kind.storage),
         ..base
     }
 }
@@ -295,6 +290,9 @@ pub(crate) struct Emitter {
 
 /// The steps that one upload of beats is for.
 const BEATS: u32 = 64;
+
+/// The moments that materials know: one more, for what is measured after the last step.
+pub(crate) const MOMENTS: u32 = BEATS + 1;
 
 /// What makes waves, before and after the second half of a step.
 struct Sources {
@@ -445,6 +443,8 @@ impl Lattice {
         };
         let uniform = with_rules(uniform, &rules);
         let rows = size[1] * size[2];
+        let mut moments = moments_from(&rules.changes, 0, 1, time_step);
+        moments.resize(MOMENTS as usize * rules.changes.len().max(1), [0.0; 4]);
         let buffers = Buffers {
             uniform: uniform_buffer(gpu, "lattice", bytemuck::bytes_of(&uniform)),
             waves: gpu.storage_buffer("waves", count * kind.parts),
@@ -457,18 +457,16 @@ impl Lattice {
             rows: gpu.storage_buffer("rows", rows * 4),
             total: gpu.storage_buffer("total", 4),
             counted: gpu.storage_buffer("counted", 4),
-            moments: if rules.changes.is_empty() {
-                gpu.storage_buffer("moments", 4)
-            } else {
-                // One more than the steps, for what is measured after the last one.
-                let most = 4 * (BEATS + 1) * rules.changes.len() as u32;
-                let moments = gpu.storage_buffer("moments", most);
-                let first = moments_from(&rules.changes, 0, 1, time_step);
-                gpu.queue
-                    .write_buffer(&moments, 0, bytemuck::cast_slice(&first));
-                moments
-            },
-            clock: gpu.storage_buffer("clock", 2),
+            moments: uniform_buffer(gpu, "moments", bytemuck::cast_slice(&moments)),
+            // Shaders for matter only read it.
+            clock: gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("clock"),
+                size: 16,
+                usage: wgpu::BufferUsages::STORAGE
+                    | wgpu::BufferUsages::UNIFORM
+                    | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }),
             ears: gpu.storage_buffer("ears", 1),
             heard: gpu.storage_buffer("heard", 1),
             flows: gpu.storage_buffer("flows", 1),
