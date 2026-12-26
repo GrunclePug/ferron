@@ -172,18 +172,21 @@ pub(crate) fn looks_like(bands: [f64; 4], seen: [f64; 3]) -> [f64; 4] {
     std::array::from_fn(|i| bands[i] + (0..3).map(|a| rows[a][i] * turn[a]).sum::<f64>())
 }
 
-/// The same light with bands that aren't below nothing. It looks the same if there is such light.
-pub(crate) fn above_nothing(mut exact: [f64; 4]) -> [f64; 4] {
-    let rows = TO_XYZ;
-    // A pure colour can end up below nothing. There is one direction in which the bands can change
-    // without the eye seeing it.
-    let unseen: [f64; 4] = std::array::from_fn(|i| {
+/// The one direction in which the bands of light can change without the eye seeing it.
+pub(crate) fn unseen() -> [f64; 4] {
+    std::array::from_fn(|i| {
         let rest: Vec<usize> = (0..4).filter(|j| *j != i).collect();
         let minor = DMat3::from_cols_array_2d(&std::array::from_fn(|a| {
-            std::array::from_fn(|b| rows[b][rest[a]])
+            std::array::from_fn(|b| TO_XYZ[b][rest[a]])
         }));
         minor.determinant() * if i % 2 == 0 { 1.0 } else { -1.0 }
-    });
+    })
+}
+
+/// The same light with bands that aren't below nothing. It looks the same if there is such light.
+pub(crate) fn above_nothing(mut exact: [f64; 4]) -> [f64; 4] {
+    // A pure colour can end up below nothing.
+    let unseen = unseen();
     let (mut least, mut most) = (f64::NEG_INFINITY, f64::INFINITY);
     for i in 0..4 {
         let bound = -exact[i] / unseen[i];

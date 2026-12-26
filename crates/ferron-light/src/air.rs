@@ -7,24 +7,35 @@
 mod almanac;
 mod clouds;
 mod dome;
+mod face;
+mod fine;
 #[cfg(test)]
 mod follow;
 mod gases;
 mod haze;
 mod night;
 mod orders;
+mod stars;
 mod waves;
 
 use std::f32::consts::PI;
 use std::num::NonZero;
+use std::sync::Arc;
 
 use glam::Vec3;
 
 pub use almanac::{Moment, Moon, Place};
 pub use clouds::Clouds;
+pub(crate) use face::plains;
+pub(crate) use fine::{Fine, Fixed, HeavenRow};
 pub use haze::HazeKind;
+pub(crate) use night::{between, square};
+pub use stars::Star;
 
+use clouds::Layer;
 use dome::{Beam, Dome, Spread};
+use face::Face;
+use fine::{Lit, Night, Veil};
 use gases::{AIR, Columns, Contents, GROUND, Gases, HAZE, HIGH, OZONES, SUN};
 use haze::Drops;
 use night::Beyond;
@@ -75,27 +86,26 @@ impl Default for AirKind {
 pub struct Air {
     kind: AirKind,
     levels: Vec<Level>,
-    /// How haze scatters light into a pixel, and into a direction.
+    /// How haze and the drops of clouds scatter light into a pixel of the map.
     spread: Spread,
-    sharp: Spread,
-    beyond: Beyond,
+    cloud_spread: Spread,
     /// Bands of moonlight over those of sunlight, if both are as bright.
     moon: [f32; 4],
-    /// Bands of light from stars and dust, and of the air's own glow, for 1 cd/m².
-    faint: [f32; 4],
-    own: [f32; 4],
-    ground: Bands,
-    slab: clouds::Slab,
-    cloud_spread: Spread,
+    /// How much darker the Sun is to its rim: see [`Face`].
+    rim: [f32; 4],
+    /// Everything that the sky at full detail needs, too.
+    fixed: Arc<Fixed>,
     /// Light of the Sun at heights where clouds are, in km.
     beams: Vec<(f32, Beam)>,
 }
 
 /// Everything for one height of the eye.
 #[derive(Clone, Debug)]
-struct Level {
+pub(crate) struct Level {
     dome: Dome,
     beam: Beam,
+    /// The air in front of stars and clouds.
+    veil: Veil,
     pixels: Vec<Pixel>,
     rows: Vec<(u32, f32)>,
 }
@@ -156,14 +166,19 @@ impl Air {
             kind.heights.clone()
         };
         let side = kind.side.max(1);
-        let levels = heights
+        let levels: Vec<Level> = heights
             .iter()
             .map(|metres| {
                 let height = f64::from(metres.clamp(0.0, 90_000.0)) * 1e-3;
                 let dome = Dome::new(&gases, &columns, &orders.all, &ground, height, threads);
-                let (pixels, rows) = pixels(&gases, &columns, &dome, side);
+                let depths = |over: f32| depths(&gases, &columns, height, over);
+                // The layer that glows is 90 km up (van Rhijn 1921).
+                let part = (GROUND + height) / (GROUND + 90.0);
+                let veil = Veil::new(dome.dip, (part * part) as f32, depths);
+                let (pixels, rows) = pixels(&dome, side, depths);
                 Level {
                     beam: Beam::new(&gases, &columns, height),
+                    veil,
                     pixels,
                     rows,
                     dome,
@@ -186,17 +201,27 @@ impl Air {
             0.35 + 1.6 * line(558.0) + 0.7 * line(589.0) + if at > 610.0 { 0.9 } else { 0.0 }
         }));
         let slab = clouds::Slab::new();
+        // The cosine to the rim to the power of this (Hestroffer and Magnan 1998), with wavelengths in µm.
+        let all = gases.nodes.bands(&[1.0; WAVES]);
+        let rim = gases
+            .nodes
+            .bands(&gases.nodes.map(|at| 0.292 / (at * 1e-3) - 0.023));
         Self {
-            sharp: Spread::new(&gases.haze.glow_550, 0.001),
             spread: Spread::new(&gases.haze.glow_550, 2.0 / f64::from(side)),
-            levels,
-            beyond: Beyond::new(),
-            moon: std::array::from_fn(|i| red[i] / white[i]),
-            faint: red,
-            own,
-            ground: kind.ground,
             cloud_spread: slab.spread(2.0 / f64::from(side)),
-            slab,
+            moon: std::array::from_fn(|i| red[i] / white[i]),
+            rim: std::array::from_fn(|i| rim[i] / all[i]),
+            fixed: Arc::new(Fixed {
+                haze: Spread::new(&gases.haze.glow_550, 0.001),
+                drops: slab.spread(0.001),
+                slab,
+                beyond: Beyond::new(&Star::brightest()),
+                veils: levels.iter().map(|level| level.veil.clone()).collect(),
+                faint: red,
+                own,
+                ground: kind.ground,
+            }),
+            levels,
             beams: [0.0, 1.0, 2.0, 4.0, 8.0, 14.0]
                 .into_iter()
                 .map(|height| (height as f32, Beam::new(&gases, &columns, height)))
@@ -208,6 +233,21 @@ impl Air {
     /// What it was made from.
     pub fn kind(&self) -> &AirKind {
         &self.kind
+    }
+
+    /// The same air with other stars above it, instead of [`Star::brightest`]. Stars that aren't among them are a
+    /// part of the faint glow of the night, so all together stay as bright.
+    pub fn with_stars(mut self, stars: &[Star]) -> Self {
+        let old = &self.fixed;
+        self.fixed = Arc::new(Fixed {
+            haze: old.haze.clone(),
+            drops: old.drops.clone(),
+            slab: old.slab.clone(),
+            beyond: Beyond::new(stars),
+            veils: old.veils.clone(),
+            ..*old.as_ref()
+        });
+        self
     }
 
     /// The Sun as one sees it from a height in metres: where, how bright, and how large. There is none when
@@ -292,19 +332,49 @@ impl Air {
     /// The same with clouds.
     pub fn sky_with(&self, moment: &Moment, height: f32, clouds: Option<&Clouds>) -> Sky {
         let (i, share) = self.level(height);
-        let mut pixels = self.map(&self.levels[i], moment);
+        let mut levels = vec![(i, 1.0 - share)];
         if share > 0.0 {
-            for (pixel, more) in pixels.iter_mut().zip(self.map(&self.levels[i + 1], moment)) {
-                for (pixel, more) in pixel.iter_mut().zip(more) {
-                    *pixel += (more - *pixel) * share;
-                }
+            levels.push((i + 1, share));
+        }
+        let (mut lit, mut night) = (vec![], vec![]);
+        let mut pixels = vec![[0.0; 4]; self.levels[i].pixels.len()];
+        for (i, share) in levels {
+            let level = &self.levels[i];
+            for (source, scale) in self.sources(moment) {
+                let lamp = Lit {
+                    source,
+                    dip: level.dome.dip,
+                    scale: scale.map(|scale| scale * share),
+                    mixed: level.dome.mix(libm::asinf(source.y.clamp(-1.0, 1.0))),
+                };
+                self.add_lit(level, &lamp, &mut pixels);
+                lit.push(lamp);
+            }
+            if moment.sun.y < -0.05 {
+                let even = self.add_faint(level, moment, share, &mut pixels);
+                night.push(Night {
+                    even,
+                    share,
+                    dip: level.veil.dip,
+                    bend: level.veil.bend,
+                    veil: i as u32,
+                });
             }
         }
         let (sun, moon) = (self.sun(moment, height), self.moon(moment, height));
         let bright = |lamp: &Option<Sun>| lamp.map_or(0.0, |lamp| lamp.light.luminance());
         let by_moon = bright(&moon) > bright(&sun);
-        let mut lamp = if by_moon { moon } else { sun };
-        if let Some(clouds) = clouds {
+        let moon = moon.zip(moment.moon).map(|(seen, moon)| {
+            let shape = self.shape(moon.towards, height);
+            (seen, Face::moon(&moon, moment, &seen, shape))
+        });
+        let mut lamp = sun.map(|sun| (sun, Face::sun(self.rim, self.shape(moment.sun, height))));
+        let mut other = moon;
+        if by_moon {
+            // There may be some light left of the Sun, but less than that of the Moon.
+            lamp = other.take();
+        }
+        let layer = clouds.and_then(|clouds| {
             // Clouds are lit after the Sun has set for the eye.
             let near = 1.0 / moment.sun_far.max(0.01);
             let (source, scale) = match moment.moon {
@@ -314,40 +384,44 @@ impl Air {
                 }
                 _ => (moment.sun, [near * near; 4]),
             };
-            self.cover(
-                clouds,
-                &self.levels[i],
-                &mut pixels,
-                &mut lamp,
-                source,
-                scale,
-            );
+            Layer::new(self, clouds, &self.levels[i], &pixels, source, scale)
+        });
+        if let Some(layer) = &layer {
+            self.cover(layer, &self.levels[i], &mut pixels);
+            lamp = lamp.and_then(|(sun, face)| {
+                let left = layer.leaves(sun.towards);
+                let light = sun.light * left;
+                (left >= 1e-5).then_some((Sun { light, ..sun }, face))
+            });
         }
         Sky {
             pixels: pixels.into_iter().map(settle).collect(),
             side: self.kind.side.max(1),
-            sun: lamp,
+            sun: lamp.map(|(sun, _)| sun),
+            fine: Some(Fine {
+                fixed: self.fixed.clone(),
+                lit,
+                veil: i,
+                night,
+                to_stars: moment.stars.transpose(),
+                sun_there: moment.stars.transpose() * moment.sun,
+                lamp: lamp.map_or_else(Face::default, |(_, face)| face),
+                other,
+                layer,
+            }),
         }
     }
 
-    /// Light of the clear sky from one direction in cd/m², without the size of the map's pixels and without the
-    /// disc of the Sun. Below the horizon, it is that of the ground.
-    pub fn light_from(&self, moment: &Moment, height: f32, towards: Vec3) -> Bands {
-        let level = &self.levels[self.level(height).0];
-        let dip = level.dome.dip;
-        let (row, share) = dome::row_of(libm::asinf(towards.y.clamp(-1.0, 1.0)) + dip, dip);
-        let rows = [(row as u32, 1.0 - share), (row as u32 + 1, share)];
-        let mut found = [0.0; 4];
-        for (source, scale) in self.sources(moment) {
-            let mixed = level.dome.mix(libm::asinf(source.y.clamp(-1.0, 1.0)));
-            let turn = libm::atan2f(towards.x, towards.z) - libm::atan2f(source.x, source.z);
-            let parts = mixed.at(&rows, PI - (turn.abs() - PI).abs());
-            let haze = self.sharp.at(towards.dot(source));
-            for (band, found) in found.iter_mut().enumerate() {
-                *found += (parts[band] + parts[band + 4] * haze) * scale[band];
-            }
+    /// How the air changes the disc of a lamp.
+    fn shape(&self, towards: Vec3, height: f32) -> face::Shape {
+        let (i, share) = self.level(height);
+        let over = libm::asinf(towards.y.clamp(-1.0, 1.0));
+        let shape = self.levels[i].beam.shape(over);
+        if share > 0.0 {
+            shape.mix(self.levels[i + 1].beam.shape(over), share)
+        } else {
+            shape
         }
-        settle(found)
     }
 
     /// What lights the air: directions, and how bright each band is over that of the Sun at its mean distance.
@@ -369,30 +443,30 @@ impl Air {
         sources
     }
 
-    /// Light from every pixel of the map.
-    fn map(&self, level: &Level, moment: &Moment) -> Vec<[f32; 4]> {
-        let mut found = vec![[0.0; 4]; level.pixels.len()];
-        for (towards, scale) in self.sources(moment) {
-            let mixed = level.dome.mix(libm::asinf(towards.y.clamp(-1.0, 1.0)));
-            let around = libm::atan2f(towards.x, towards.z);
-            for (found, pixel) in found.iter_mut().zip(&level.pixels) {
-                let turn = PI - ((pixel.around - around).abs() - PI).abs();
-                let (first, count) = pixel.rows;
-                let parts = mixed.at(&level.rows[first as usize..][..count as usize], turn);
-                let haze = self.spread.at(pixel.towards.dot(towards));
-                for (band, found) in found.iter_mut().enumerate() {
-                    *found += (parts[band] + parts[band + 4] * haze) * scale[band];
-                }
+    /// Add light of the air by one lamp to every pixel of the map.
+    fn add_lit(&self, level: &Level, lit: &Lit, pixels: &mut [[f32; 4]]) {
+        let around = libm::atan2f(lit.source.x, lit.source.z);
+        for (light, pixel) in pixels.iter_mut().zip(&level.pixels) {
+            let turn = PI - ((pixel.around - around).abs() - PI).abs();
+            let (first, count) = pixel.rows;
+            let rows = &level.rows[first as usize..][..count as usize];
+            let parts = lit.mixed.at(rows, turn);
+            let haze = self.spread.at(pixel.towards.dot(lit.source));
+            for (band, light) in light.iter_mut().enumerate() {
+                *light += (parts[band] + parts[band + 4] * haze) * lit.scale[band];
             }
         }
-        if moment.sun.y < -0.05 {
-            self.add_faint(level, moment, &mut found);
-        }
-        found
     }
 
-    /// Add the light that is there without Sun and Moon.
-    fn add_faint(&self, level: &Level, moment: &Moment, pixels: &mut [[f32; 4]]) {
+    /// Add the light that is there without Sun and Moon. Returns how much of it comes from everywhere evenly.
+    fn add_faint(
+        &self,
+        level: &Level,
+        moment: &Moment,
+        share: f32,
+        pixels: &mut [[f32; 4]],
+    ) -> [f32; 4] {
+        let fixed = &self.fixed;
         let to_stars = moment.stars.transpose();
         let sun = to_stars * moment.sun;
         let mut on_ground = [0.0; 4];
@@ -403,30 +477,78 @@ impl Air {
                 if pixel.falls <= 0.0 {
                     return [0.0; 4];
                 }
-                let [dust, stars] = self.beyond.at(to_stars * pixel.towards, sun);
+                let (dust, [_, stars]) = fixed.beyond.at(to_stars * pixel.towards, sun);
                 let own = night::OWN as f32 * pixel.own;
                 std::array::from_fn(|band| {
-                    let light = (dust + stars) * self.faint[band] + own * self.own[band];
+                    let light = (dust + stars) * fixed.faint[band] + own * fixed.own[band];
                     on_ground[band] += light * pixel.falls;
                     light
                 })
             })
             .collect();
         // Of what the air scatters out of the way, about half still comes down, from everywhere evenly.
+        let even = on_ground.map(|light| light / PI);
         for (light, pixel) in light.iter_mut().zip(&level.pixels) {
             for band in 0..4 {
-                let even = on_ground[band] / PI;
                 if pixel.falls > 0.0 {
-                    light[band] =
-                        light[band] * pixel.clear[band] + 0.5 * even * (1.0 - pixel.clear[band]);
+                    let clear = pixel.clear[band];
+                    light[band] = light[band] * clear + 0.5 * even[band] * (1.0 - clear);
                 } else {
-                    light[band] = even * self.ground.0[band] * 0.9;
+                    light[band] = even[band] * fixed.ground.0[band] * 0.9;
                 }
             }
         }
         for (pixel, light) in pixels.iter_mut().zip(light) {
             for (pixel, light) in pixel.iter_mut().zip(light) {
-                *pixel += light;
+                *pixel += light * share;
+            }
+        }
+        even
+    }
+
+    /// Put clouds in front of the map.
+    fn cover(&self, layer: &Layer, level: &Level, pixels: &mut [[f32; 4]]) {
+        let side = self.kind.side as usize;
+        let whole = 3.5 / side as f32;
+        let mut looks = Vec::new();
+        for (i, (light, pixel)) in pixels.iter_mut().zip(&level.pixels).enumerate() {
+            // A thin place in the clouds next to the Sun can be brighter than the whole rest of the sky, so pixels
+            // there get this many looks on each side.
+            let near = match pixel.towards.dot(layer.source) {
+                _ if pixel.over <= 0.0 => 0,
+                0.998.. => 20,
+                0.99.. => 8,
+                _ => 0,
+            };
+            looks.clear();
+            if near > 0 {
+                let place = |i: usize, part: usize| {
+                    (i as f32 + (part as f32 + 0.5) / near as f32) / side as f32
+                };
+                looks.extend((0..near * near).map(|part| {
+                    Sky::direction(place(i % side, part % near), place(i / side, part / near))
+                }));
+            } else {
+                looks.extend_from_slice(&pixel.looks);
+            }
+            let spread = if near > 0 {
+                &self.fixed.drops
+            } else {
+                &self.cloud_spread
+            };
+            let clear = *light;
+            let share = 1.0 / looks.len() as f32;
+            // Each look is as wide as its part of the pixel.
+            let wide = whole * share.sqrt();
+            *light = [0.0; 4];
+            for look in &looks {
+                let glow = spread.at(look.dot(layer.source));
+                let depths = [pixel.air, pixel.haze];
+                let slab = &self.fixed.slab;
+                let (found, _) = layer.cover(slab, clear, depths, pixel.over, *look, wide, glow);
+                for (light, found) in light.iter_mut().zip(found) {
+                    *light += found * share;
+                }
             }
         }
     }
@@ -449,12 +571,26 @@ fn moonlight(moon: &Moon, sun_far: f32) -> f32 {
     part as f32 / (sun_far * sun_far)
 }
 
+/// How deep molecules with ozone, and haze are for each band, in a direction at an angle over the horizon.
+fn depths(gases: &Gases, columns: &Columns, height: f64, over: f32) -> [[f32; 4]; 2] {
+    let sums = columns.sums(height, f64::from(over.max(0.0)));
+    [&[AIR, OZONES], &[HAZE, HIGH]].map(|kinds| {
+        let left = waves::exp(&std::array::from_fn(|wave| {
+            -kinds
+                .iter()
+                .map(|kind| sums[*kind] * gases.takes_all[*kind][wave])
+                .sum::<f32>()
+        }));
+        let (after, before) = (gases.nodes.bands(&left), gases.nodes.bands(&[1.0; WAVES]));
+        std::array::from_fn(|i| -libm::logf((after[i] / before[i]).clamp(1e-20, 1.0)))
+    })
+}
+
 /// The directions of the map for an eye at a height, and their rows in the tables.
 fn pixels(
-    gases: &Gases,
-    columns: &Columns,
     dome: &Dome,
     side: u32,
+    depths: impl Fn(f32) -> [[f32; 4]; 2],
 ) -> (Vec<Pixel>, Vec<(u32, f32)>) {
     let place = |i: u32, part: f32| (i as f32 + part) / side as f32;
     let over = |towards: Vec3| libm::asinf(towards.y.clamp(-1.0, 1.0)) + dome.dip;
@@ -486,18 +622,7 @@ fn pixels(
                 }
             }
             let over = over(towards);
-            let sums = columns.sums(dome.height, f64::from(over.max(0.0)));
-            let depth = |kinds: &[usize]| -> [f32; 4] {
-                let left = waves::exp(&std::array::from_fn(|wave| {
-                    -kinds
-                        .iter()
-                        .map(|kind| sums[*kind] * gases.takes_all[*kind][wave])
-                        .sum::<f32>()
-                }));
-                let (after, before) = (gases.nodes.bands(&left), gases.nodes.bands(&[1.0; WAVES]));
-                std::array::from_fn(|i| -libm::logf((after[i] / before[i]).clamp(1e-20, 1.0)))
-            };
-            let (air, haze) = (depth(&[AIR, OZONES]), depth(&[HAZE, HIGH]));
+            let [air, haze] = depths(over);
             // The layer that glows is 90 km up (van Rhijn 1921).
             let part = (GROUND + dome.height) / (GROUND + 90.0);
             let flat = 1.0 - towards.y * towards.y;
@@ -523,5 +648,7 @@ fn pixels(
     (pixels, rows)
 }
 
+#[cfg(test)]
+mod look_tests;
 #[cfg(test)]
 mod tests;

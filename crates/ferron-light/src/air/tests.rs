@@ -161,10 +161,7 @@ fn directions_agree_with_the_map() {
             let (sin, cos) = libm::sincosf(i as f32);
             let towards = Vec3::new(sin, 0.4 + 0.05 * i as f32, cos).normalize();
             if towards.dot(moment.sun) < 0.95 {
-                let (map, one) = (
-                    look_up(&sky, towards),
-                    air.light_from(&moment, 0.0, towards),
-                );
+                let (map, one) = (look_up(&sky, towards), sky.light_from(towards));
                 let off = map.luminance() / one.luminance() - 1.0;
                 assert!(off.abs() < 0.03, "{degrees}°, {towards}: {off}");
             }
@@ -313,7 +310,8 @@ fn threads_change_nothing() {
         });
         air.sky_with(&sun_at(7.0), 0.0, Some(&Clouds::default()))
     };
-    assert_eq!(sky(3), sky(8));
+    let (some, more) = (sky(3), sky(8));
+    assert!(some.pixels == more.pixels && some.sun == more.sun);
 }
 
 /// Everything that the docs say about the sky. Run it with `make light-sky-report`.
@@ -609,7 +607,8 @@ fn report_map() {
         .collect();
     for sun in [50.0_f32, 5.0, -5.0] {
         let moment = sun_at(sun);
-        let exact = |towards: Vec3| airs[0].light_from(&moment, 0.0, towards);
+        let exact_sky = airs[0].sky(&moment, 0.0);
+        let exact = |towards: Vec3| exact_sky.light_from(towards);
         for air in &airs {
             let sky = air.sky(&moment, 0.0);
             let off = |towards: &dyn Fn(f32) -> Vec3| {

@@ -1,10 +1,13 @@
 //! A world on the graphics card.
 
+use std::sync::Arc;
+
 use bytemuck::{Pod, Zeroable};
 use ferron_gpu::{Form, GpuContext, GpuError, Placed, Rays, Way};
 use glam::Vec3;
 
-use crate::bands::{TO_XYZ, hues};
+use crate::air::{Fixed, HeavenRow, plains};
+use crate::bands::{TO_XYZ, hues, unseen};
 use crate::crowd::{Crowd, News, Part, SKY_CHANGED, ShinerRow, Shines, alias_table};
 use crate::matter::{Matter, MatterRow};
 use crate::mesh::Mesh;
@@ -31,19 +34,6 @@ struct WorldRow {
 }
 
 const _: () = assert!(size_of::<WorldRow>() == 1328);
-
-/// `Heaven` in `lamps.wgsl`.
-#[repr(C)]
-#[derive(Clone, Copy, Pod, Zeroable)]
-struct HeavenRow {
-    light: Bands,
-    chance: f32,
-    keep: f32,
-    alias_to: u32,
-    pad: u32,
-}
-
-const _: () = assert!(size_of::<HeavenRow>() == 32);
 
 /// Buffers and textures of a [`World`], for the shaders of this crate.
 ///
@@ -78,6 +68,8 @@ pub struct Stage {
     changed: u32,
     /// The mean luminance of the sky.
     sky_light: f32,
+    /// Tables of the sky that the graphics card has, and how many rows they are.
+    sky_tables: Option<(Arc<Fixed>, usize)>,
 }
 
 struct Buffers {
@@ -218,6 +210,7 @@ impl Stage {
             sun_shines,
             changed: 0,
             sky_light: f32::NAN,
+            sky_tables: None,
         };
         let mut encoder = device.create_command_encoder(&Default::default());
         stage.update(gpu, &mut encoder, world)?;
@@ -282,10 +275,7 @@ impl Stage {
         self.sun_shines = self.crowd.shine_sun(world);
         self.changed = self.crowd.changed;
         if changes.sky {
-            let rows = heavens(world);
-            let bytes = size_of_val(rows.as_slice()) as u64;
-            anew |= gpu.make_room(encoder, &mut self.buffers.heavens, bytes)?;
-            gpu.record_write(encoder, &self.buffers.heavens, &rows);
+            anew |= self.bring_sky(gpu, encoder, world)?;
             if !self.sky_is_close(world) {
                 self.changed |= SKY_CHANGED;
             }
@@ -319,6 +309,46 @@ impl Stage {
         }
         self.version += u32::from(anew || new_rays);
         Ok(())
+    }
+
+    /// Write the sky: `Heavens` in `sky.wgsl`, then tables that stay the same, the map, and tables for this
+    /// moment.
+    fn bring_sky(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        world: &World,
+    ) -> Result<bool, LightError> {
+        const HEAD: usize = size_of::<HeavenRow>() / 16;
+        let fine = world.sky.fine.as_ref();
+        let mut fixed_rows = None;
+        match (fine, &self.sky_tables) {
+            (Some(fine), Some((old, _))) if Arc::ptr_eq(old, &fine.fixed) => {}
+            (Some(fine), _) => {
+                let rows = fine.fixed.rows();
+                self.sky_tables = Some((fine.fixed.clone(), rows.len()));
+                fixed_rows = Some(rows);
+            }
+            (None, _) => {}
+        }
+        // A sky without tables leaves those of another one where they are.
+        let first = self.sky_tables.as_ref().map_or(0, |(_, count)| *count);
+        let mut rows = map_rows(world);
+        let mut head = HeavenRow::default();
+        if let Some(fine) = fine {
+            let (row, more) = fine.rows(first + rows.len());
+            head = row;
+            rows.extend(more);
+        }
+        head.map = first as u32;
+        let bytes = ((HEAD + first + rows.len()) * 16) as u64;
+        let anew = gpu.make_room(encoder, &mut self.buffers.heavens, bytes)?;
+        gpu.record_write(encoder, &self.buffers.heavens, &[head]);
+        if let Some(fixed) = fixed_rows {
+            gpu.record_write_at(encoder, &self.buffers.heavens, HEAD, &fixed);
+        }
+        gpu.record_write_at(encoder, &self.buffers.heavens, HEAD + first, &rows);
+        Ok(anew)
     }
 
     /// Bring new and changed materials with their pictures. Like the ones below, this returns whether
@@ -461,6 +491,8 @@ impl Stage {
             + &row("SEEN_Y", TO_XYZ[1])
             + &row("SEEN_Z", TO_XYZ[2])
             + &row("DAYLIGHT", Bands::of_light(daylight).0.map(f64::from))
+            + &row("UNSEEN", unseen())
+            + &plains_source()
             + &row("SEEN_RED", colour([3.2404542, -1.5371385, -0.4985314]))
             + &row("SEEN_GREEN", colour([-0.969266, 1.8760108, 0.041556]))
             + &row("SEEN_BLUE", colour([0.0556434, -0.2040259, 1.0572252]))
@@ -468,6 +500,7 @@ impl Stage {
             + include_str!("shaders/world.wgsl")
             + include_str!("shaders/matter.wgsl")
             + include_str!("shaders/lamps.wgsl")
+            + include_str!("shaders/sky.wgsl")
     }
 
     /// Pipelines for shaders that begin with [`Stage::source`]. Their own bindings are in group 0.
@@ -572,7 +605,9 @@ impl Stage {
     }
 }
 
-fn heavens(world: &World) -> Vec<HeavenRow> {
+/// The map of the sky in two rows for each pixel: its light, and then the chance to choose it over its part of the
+/// sky, with an alias table for that.
+fn map_rows(world: &World) -> Vec<[f32; 4]> {
     let sky = &world.sky;
     // Every direction has some chance, because the light between two pixels isn't that of either.
     let bright: Vec<f64> = sky
@@ -588,18 +623,24 @@ fn heavens(world: &World) -> Vec<HeavenRow> {
         .iter()
         .zip(&weights)
         .zip(alias_table(&weights))
-        .map(|((light, weight), (keep, alias_to))| HeavenRow {
-            light: *light,
-            chance: if sum > 0.0 {
+        .flat_map(|((light, weight), (keep, alias_to))| {
+            let chance = if sum > 0.0 {
                 (weight / sum / solid) as f32
             } else {
                 0.0
-            },
-            keep,
-            alias_to,
-            pad: 0,
+            };
+            [light.0, [chance, keep, f32::from_bits(alias_to), 0.0]]
         })
         .collect()
+}
+
+/// The dark plains of the Moon for `face_at` in `sky.wgsl`.
+fn plains_source() -> String {
+    let rows: Vec<String> = plains()
+        .iter()
+        .map(|[x, y, z, radius]| format!("vec4<f32>({x:?}, {y:?}, {z:?}, {radius:?})"))
+        .collect();
+    format!("const PLAINS = array({});\n", rows.join(", "))
 }
 
 fn layout(gpu: &GpuContext) -> wgpu::BindGroupLayout {

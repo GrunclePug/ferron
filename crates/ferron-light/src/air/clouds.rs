@@ -7,6 +7,7 @@
 
 use std::f32::consts::PI;
 
+use bytemuck::{Pod, Zeroable};
 use glam::{Vec2, Vec3};
 
 use super::dome::Spread;
@@ -14,7 +15,6 @@ use super::gases::GROUND;
 use super::haze::{Drops, legendre};
 use super::orders::gauss;
 use super::{Air, Level};
-use crate::Sun;
 
 /// A layer of clouds. The eye has to be below it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -49,17 +49,22 @@ impl Default for Clouds {
 }
 
 impl Clouds {
-    /// How deep the cloud is at a place, in metres to the east and to the south. Lumps smaller than `fine`
-    /// metres may be left out.
-    fn depth_at(&self, place: Vec2, fine: f32, edge: f32, mean: f32) -> f32 {
+    /// The part of a place that has clouds, and how deep they are there on average. The place is in metres to the
+    /// east and to the south, and `fine` metres wide.
+    fn at(&self, place: Vec2, fine: f32, edge: f32, mean: f32) -> (f32, f32) {
         let size = self.size.max(1.0);
         let place = (place - self.drift) / size;
-        let over = noise(Vec3::new(place.x, place.y, self.age), fine / size) - edge;
-        if over <= 0.0 {
-            0.0
-        } else {
-            self.depth.max(0.0) * over / mean
+        let (value, rest) = noise(place, self.age, fine / size, edge);
+        // What is smaller than the place goes up and down like a bell curve. This is how much of it is over the
+        // edge, and by how much.
+        let over = (value - edge) / rest;
+        if over < -4.0 {
+            return (0.0, 0.0);
         }
+        let bell = libm::expf(-0.5 * over * over) * 0.398_942_3;
+        let share = 0.5 * libm::erfcf(-over * std::f32::consts::FRAC_1_SQRT_2);
+        let much = rest * (bell + over * share);
+        (share, self.depth.max(0.0) * much / (share * mean))
     }
 
     /// Above which value of the noise there are clouds, and how far they are above it on average.
@@ -81,52 +86,78 @@ impl Clouds {
     }
 }
 
+/// How many times the noise gets finer, each time by a half, and lower, by this much.
+const OCTAVES: u32 = 9;
+const LOWER: f32 = 0.6;
+const HIGHEST: f32 = 3.7087;
+/// The mean square of `lumps`.
+const LUMPS: f32 = 0.046_531;
+
 /// Even noise with a mean of 0 and a mean square of 1, whose lumps have a size of about 1 and less, down to
-/// `fine`.
-fn noise(at: Vec3, fine: f32) -> f32 {
-    let (mut sum, mut high, mut size, mut place) = (0.0, 4.05, 1.0, at);
-    for octave in 0..5 {
-        sum += lumps(place, octave) * high;
-        high *= 0.6;
-        size *= 0.5;
-        if size < fine {
+/// `fine`. The second number is the root of the mean square of what is finer. It may end earlier where all of it
+/// stays far below `edge`.
+fn noise(at: Vec2, age: f32, fine: f32, edge: f32) -> (f32, f32) {
+    let (mut sum, mut high, mut size) = (0.0, HIGHEST, 1.0);
+    let (mut place, mut age) = (at, age);
+    let mut rest = HIGHEST * HIGHEST * LUMPS / (1.0 - LOWER * LOWER);
+    for octave in 0..OCTAVES {
+        // They fade before they get finer than that. The largest ones are always there.
+        let share = if octave == 0 {
+            1.0
+        } else {
+            (size / fine.max(1e-9) - 1.0).clamp(0.0, 1.0)
+        };
+        if share <= 0.0 {
             break;
         }
+        sum += lumps(place, age, octave) * high * share;
+        rest = (rest - high * high * LUMPS * share * share).max(1e-6);
+        if (edge - sum) * (edge - sum).abs() > 20.0 * rest {
+            break;
+        }
+        high *= LOWER;
+        size *= 0.5;
         // Turned a little each time, so that the grids don't line up.
-        let (x, z) = (1.6 * place.x + 1.2 * place.y, 1.6 * place.y - 1.2 * place.x);
-        place = Vec3::new(x, z, place.z * 1.6);
+        place = Vec2::new(1.6 * place.x + 1.2 * place.y, 1.6 * place.y - 1.2 * place.x);
+        age *= 1.6;
     }
-    sum
+    (sum, rest.sqrt())
 }
 
-/// Lumps between random slopes on a grid (Perlin 2002).
+/// Lumps between random slopes on a grid (Perlin 2002), which turn with the age, each at its own speed (Perlin and
+/// Neyret 2001).
 #[inline]
-fn lumps(at: Vec3, seed: u32) -> f32 {
+fn lumps(at: Vec2, age: f32, seed: u32) -> f32 {
     let down = |x: f32| {
         let i = x as i32;
         i - i32::from(i as f32 > x)
     };
-    let corner = [down(at.x), down(at.y), down(at.z)];
-    let part = at - Vec3::new(corner[0] as f32, corner[1] as f32, corner[2] as f32);
+    let corner = [down(at.x), down(at.y)];
+    let part = at - Vec2::new(corner[0] as f32, corner[1] as f32);
     let soft = part * part * part * (part * (part * 6.0 - 15.0) + 10.0);
-    // Each number of a corner is mixed by itself first, so that all eight are quick.
-    let along = |i: i32, by: u32| (i as u32).wrapping_mul(by);
-    let slope = |x: i32, y: i32, z: i32| {
-        let mut mixed = along(corner[0] + x, 0x8da6_b343)
-            ^ along(corner[1] + y, 0xd816_3841)
-            ^ along(corner[2] + z, 0xcb1a_b31f)
+    let slope = |x: i32, y: i32| {
+        let mut mixed = ((corner[0] + x) as u32).wrapping_mul(0x8da6_b343)
+            ^ ((corner[1] + y) as u32).wrapping_mul(0xd816_3841)
             ^ seed.wrapping_mul(0x9e37_79b9);
         mixed = (mixed ^ (mixed >> 15)).wrapping_mul(0x85eb_ca6b);
         mixed = (mixed ^ (mixed >> 13)).wrapping_mul(0xc2b2_ae35);
-        let number = |shift: u32| ((mixed >> shift) & 0x3ff) as f32 * (2.0 / 1023.0) - 1.0;
-        number(2) * (part.x - x as f32)
-            + number(12) * (part.y - y as f32)
-            + number(22) * (part.z - z as f32)
+        // Whole turns: where it is at the start, and how fast it goes, in one direction or the other.
+        let start = (mixed >> 16) as f32 / 65536.0;
+        let speed = (mixed & 0xffff) as f32 / 65536.0 - 0.5;
+        let turn = start + age * speed;
+        (part.x - x as f32) * wave(turn + 0.25) + (part.y - y as f32) * wave(turn)
     };
     let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
-    let row = |y: i32, z: i32| mix(slope(0, y, z), slope(1, y, z), soft.x);
-    let sheet = |z: i32| mix(row(0, z), row(1, z), soft.y);
-    mix(sheet(0), sheet(1), soft.z)
+    let row = |y: i32| mix(slope(0, y), slope(1, y), soft.x);
+    mix(row(0), row(1), soft.y)
+}
+
+/// About the sine of so many turns, within 0.001, with nothing but sums and products.
+#[inline]
+fn wave(turns: f32) -> f32 {
+    let x = 2.0 * (turns - libm::floorf(turns + 0.5));
+    let y = 4.0 * x * (1.0 - x.abs());
+    y * (0.775 + 0.225 * y.abs())
 }
 
 /// Directions on each side of the slab.
@@ -142,7 +173,7 @@ type Matrix = Box<[[f64; N]; N]>;
 
 /// What slabs of drops do with light, by their depth and by the cosines of directions with straight up.
 #[derive(Clone, Debug)]
-pub(super) struct Slab {
+pub(crate) struct Slab {
     /// Cosines, falling, and their weights.
     ups: [f32; N],
     table: Vec<Depth>,
@@ -290,6 +321,27 @@ impl Slab {
         once(depth * (1.0 - self.peak), up, beam) / (1.0 - self.peak)
     }
 
+    /// All of it for the graphics card: the cosines, light from everywhere evenly for each depth, and then that of
+    /// beams for each depth, direction and beam, once through the slab and once sent back.
+    pub fn numbers(&self) -> Vec<f32> {
+        let ups = self.ups.iter().copied();
+        let even = self
+            .table
+            .iter()
+            .flat_map(|slab| slab.from_above.iter().zip(&slab.from_below))
+            .flat_map(|(above, below)| [*above, *below]);
+        let beams = self.table.iter().flat_map(|slab| {
+            let rows = slab.through.iter().zip(&slab.returns);
+            rows.flat_map(|(through, returns)| through.iter().zip(returns))
+                .flat_map(|(through, returns)| [*through, *returns])
+        });
+        ups.chain(even).chain(beams).collect()
+    }
+
+    pub fn peak(&self) -> f32 {
+        self.peak
+    }
+
     pub fn spread(&self, radius: f64) -> Spread {
         Spread::new(&self.drops.glow_550, radius)
     }
@@ -405,42 +457,78 @@ fn invert(matrix: &Matrix) -> Matrix {
     right
 }
 
-impl Air {
-    /// Put clouds in front of a clear sky, and in front of the lamp in it.
-    pub(super) fn cover(
-        &self,
+/// A layer of clouds at a moment, with all light that falls on it.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Layer {
+    clouds: Clouds,
+    /// The direction of the Sun or the Moon.
+    pub source: Vec3,
+    /// From `Clouds::edge`.
+    edge: f32,
+    mean: f32,
+    /// Its height over the eye, and that of the eye over the middle of the Earth, in km.
+    high: f32,
+    round: f32,
+    /// The parts of haze and of the other air that are below it.
+    below: [f32; 2],
+    /// Light of the source on a surface that faces it, by the cosine of its angle with straight up around that
+    /// at the eye.
+    beams: [[f32; 4]; BEAMS],
+    /// Even light from above and from below.
+    even_above: [f32; 4],
+    even_below: [f32; 4],
+    /// How much less light the ground and the air below the clouds get.
+    dimmer: [f32; 4],
+}
+
+const BEAMS: usize = 32;
+/// How far the cosines of [`Layer::beams`] go to both sides. A layer 14 km up is seen up to 420 km away.
+const BEAMS_REACH: f32 = 0.07;
+
+/// `Layer` in `sky.wgsl`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
+pub(crate) struct LayerRow {
+    source: Vec3,
+    /// 0 if there is none.
+    depth: f32,
+    drift: Vec2,
+    size: f32,
+    age: f32,
+    edge: f32,
+    mean: f32,
+    high: f32,
+    round: f32,
+    below: [f32; 2],
+    /// Where [`Layer::beams`] are, and the part of light that goes nearly straight on from a drop.
+    beams: u32,
+    peak: f32,
+    even_above: [f32; 4],
+    even_below: [f32; 4],
+    dimmer: [f32; 4],
+}
+
+impl Layer {
+    /// Work out the light on clouds from that of the clear sky. There are none if the eye is above them.
+    pub fn new(
+        air: &Air,
         clouds: &Clouds,
         level: &Level,
-        pixels: &mut [[f32; 4]],
-        lamp: &mut Option<Sun>,
+        pixels: &[[f32; 4]],
         source: Vec3,
         scale: [f32; 4],
-    ) {
+    ) -> Option<Self> {
         let eye = level.dome.height as f32;
         let high = clouds.height * 1e-3 - eye;
         if high <= 0.0 || clouds.cover <= 0.0 || clouds.depth <= 0.0 {
-            return;
+            return None;
         }
         let (edge, mean) = clouds.edge();
-        let round = GROUND as f32 + eye;
-        // From the eye to the layer above the round Earth, with straight up there.
-        let meet = |towards: Vec3| {
-            let from = round * towards.y;
-            let far = high * (2.0 * round + high)
-                / (from + (from * from + high * (2.0 * round + high)).sqrt());
-            let at = towards * far;
-            (at, (at + Vec3::Y * round) / (round + high))
-        };
-        let depth_at =
-            |at: Vec3, fine: f32| clouds.depth_at(Vec2::new(at.x, at.z) * 1000.0, fine, edge, mean);
-        // How wide a pixel is on a layer straight above, over its distance.
-        let wide = 3.5 / self.kind.side as f32;
-        let beam = self.beam_at(clouds.height * 1e-3);
+        let beam = air.beam_at(clouds.height * 1e-3);
         let light_at = |up: f32| {
             let light = beam.at(libm::asinf(up.clamp(-1.0, 1.0))).0;
             std::array::from_fn::<f32, 4, _>(|i| light[i] * scale[i])
         };
-
         // Light of the clear sky on flat ground.
         let mut sky = [0.0; 4];
         for (light, pixel) in pixels.iter().zip(&level.pixels) {
@@ -451,101 +539,153 @@ impl Air {
         // What gets through the layer on average, at places all over it.
         let up = source.y.max(0.0);
         let (mut passes, mut even, mut back) = (0.0, 0.0, 0.0);
-        const PLACES: usize = 128;
+        const PLACES: usize = 256;
         for i in 0..PLACES {
             // Spread evenly (Roberts 2018).
             let part = |by: f32| (i as f32 * by).fract() * 40.0 * clouds.size;
-            let depth = clouds.depth_at(
-                Vec2::new(part(0.754_877_7), part(0.569_840_3)),
-                0.0,
-                edge,
-                mean,
-            );
-            if depth > 0.0 {
-                let (beam, sent_back) = self.slab.passes(depth, up);
-                passes += beam;
-                even += 1.0 - sent_back;
-                back += sent_back;
-            } else {
-                passes += 1.0;
-                even += 1.0;
-            }
+            let place = Vec2::new(part(0.754_877_7), part(0.569_840_3));
+            let (share, depth) = clouds.at(place, 0.1 * clouds.size, edge, mean);
+            let (beam, sent_back) = air.fixed.slab.passes(depth, up);
+            passes += 1.0 - share * (1.0 - beam);
+            even += 1.0 - share * sent_back;
+            back += share * sent_back;
         }
         let [passes, even, back] = [passes, even, back].map(|sum: f32| sum / PLACES as f32);
         let direct = light_at(source.y).map(|light| light * up);
         // Light on the ground, with what goes up and comes back again.
+        let albedo = air.kind.ground.0;
         let ground: [f32; 4] = std::array::from_fn(|band| {
-            (direct[band] * passes + sky[band] * even) / (1.0 - self.ground.0[band] * back)
+            (direct[band] * passes + sky[band] * even) / (1.0 - albedo[band] * back)
         });
-        let dimmer: [f32; 4] = std::array::from_fn(|band| {
-            (ground[band] / (direct[band] + sky[band]).max(1e-20)).min(1.5)
-        });
+        Some(Self {
+            clouds: *clouds,
+            source,
+            edge,
+            mean,
+            high,
+            round: GROUND as f32 + eye,
+            below: [8.0, air.kind.haze.height() as f32]
+                .map(|high_as| 1.0 - libm::expf(-high / high_as)),
+            beams: std::array::from_fn(|i| {
+                let part = i as f32 / (BEAMS - 1) as f32;
+                light_at(source.y + (2.0 * part - 1.0) * BEAMS_REACH)
+            }),
+            even_above: sky.map(|sky| sky / PI),
+            even_below: std::array::from_fn(|band| ground[band] * albedo[band] / PI),
+            dimmer: std::array::from_fn(|band| {
+                (ground[band] / (direct[band] + sky[band]).max(1e-20)).min(1.5)
+            }),
+        })
+    }
 
-        for (light, pixel) in pixels.iter_mut().zip(&level.pixels) {
-            if pixel.over <= 0.0 {
-                // The ground is darker where the clouds take light.
-                for band in 0..4 {
-                    light[band] *= dimmer[band];
-                }
-                continue;
-            }
-            let clear = *light;
-            let mut sum = [0.0; 4];
-            let share = 1.0 / pixel.looks.len() as f32;
+    pub fn row(&self, first: u32, peak: f32) -> LayerRow {
+        LayerRow {
+            source: self.source,
+            depth: self.clouds.depth,
+            drift: self.clouds.drift,
+            size: self.clouds.size.max(1.0),
+            age: self.clouds.age,
+            edge: self.edge,
+            mean: self.mean,
+            high: self.high,
+            round: self.round,
+            below: self.below,
+            beams: first,
+            peak,
+            even_above: self.even_above,
+            even_below: self.even_below,
+            dimmer: self.dimmer,
+        }
+    }
+
+    pub fn beams(&self) -> &[[f32; 4]] {
+        &self.beams
+    }
+
+    /// Light of the source up there, by the cosine of its angle with straight up.
+    fn light_at(&self, up: f32) -> [f32; 4] {
+        let part = ((up - self.source.y) / BEAMS_REACH * 0.5 + 0.5).clamp(0.0, 1.0);
+        let at = (part * (BEAMS - 1) as f32).min(BEAMS as f32 - 1.001);
+        let (i, share) = (at as usize, at.fract());
+        let (a, b) = (self.beams[i], self.beams[i + 1]);
+        std::array::from_fn(|band| a[band] + (b[band] - a[band]) * share)
+    }
+
+    /// Where a ray from the eye meets the layer over the round Earth, in km, and straight up there.
+    fn meet(&self, towards: Vec3) -> (Vec3, Vec3) {
+        let from = self.round * towards.y;
+        let more = self.high * (2.0 * self.round + self.high);
+        let at = towards * (more / (from + (from * from + more).sqrt()));
+        (at, (at + Vec3::Y * self.round) / (self.round + self.high))
+    }
+
+    /// The part with clouds and their depth, where a ray that is `wide` radians wide meets the layer.
+    fn depth(&self, at: Vec3, up: f32, wide: f32) -> (f32, f32) {
+        let place = Vec2::new(at.x, at.z) * 1000.0;
+        let fine = wide * 1000.0 * at.length() / up.sqrt();
+        self.clouds.at(place, fine, self.edge, self.mean)
+    }
+
+    /// Put the clouds in front of light from the clear sky. `depths` are those of the air in this direction, `over`
+    /// is the angle over the horizon, and `glow` the light of the drops for the angle to the source. Also returns
+    /// how much of a small light beyond the clouds one still sees.
+    #[expect(clippy::too_many_arguments, reason = "everything about one direction")]
+    pub fn cover(
+        &self,
+        slab: &Slab,
+        clear: [f32; 4],
+        [air, haze]: [[f32; 4]; 2],
+        over: f32,
+        towards: Vec3,
+        wide: f32,
+        glow: f32,
+    ) -> ([f32; 4], f32) {
+        if over <= 0.0 {
+            // The ground is darker where the clouds take light.
+            return (
+                std::array::from_fn(|band| clear[band] * self.dimmer[band]),
+                0.0,
+            );
+        }
+        let (at, zenith) = self.meet(towards);
+        let up = zenith.dot(towards).max(0.02);
+        let (share, depth) = self.depth(at, up, wide);
+        let mut seen = Seen::default();
+        let mut lit = [0.0; 4];
+        if share > 0.0 {
+            // Clouds have sides, so light that comes along the layer still meets them.
+            let beam_up = zenith.dot(self.source);
+            let slope = beam_up.abs().max(SIDES);
+            seen = slab.seen(depth, up, slope);
+            let once = slab.once(depth, up, slope) * glow;
+            // When the Sun is lower than the layer, it lights the clouds from below.
+            let above = ((beam_up + SIDES) / (2.0 * SIDES)).clamp(0.0, 1.0);
+            let glows = above * (seen.through + once) + (1.0 - above) * seen.returns;
+            lit = self.light_at(beam_up).map(|light| light * glows);
+        }
+        let left = 1.0 - share * (1.0 - seen.behind);
+        let light = std::array::from_fn(|band| {
             // Of the air, the part below the clouds.
-            let front: [f32; 4] = std::array::from_fn(|band| {
-                let haze = 1.0 - libm::expf(-high / self.kind.haze.height() as f32);
-                let air = 1.0 - libm::expf(-high / 8.0);
-                libm::expf(-(pixel.air[band] * air + pixel.haze[band] * haze))
-            });
-            for look in &pixel.looks {
-                let (at, zenith) = meet(*look);
-                let up = zenith.dot(*look).max(0.02);
-                let depth = if look.y > -0.01 {
-                    depth_at(at, wide * 1000.0 * at.length() / up.sqrt())
-                } else {
-                    0.0
-                };
-                let beam_up = zenith.dot(source);
-                let mut seen = Seen {
-                    behind: 1.0,
-                    ..Seen::default()
-                };
-                let mut lit = [0.0; 4];
-                if depth > 0.0 {
-                    // Clouds have sides, so light that comes along the layer still meets them.
-                    let slope = beam_up.abs().max(SIDES);
-                    seen = self.slab.seen(depth, up, slope);
-                    let once =
-                        self.slab.once(depth, up, slope) * self.cloud_spread.at(look.dot(source));
-                    // When the Sun is lower than the layer, it lights the clouds from below.
-                    let above = ((beam_up + SIDES) / (2.0 * SIDES)).clamp(0.0, 1.0);
-                    let glow = above * (seen.through + once) + (1.0 - above) * seen.returns;
-                    lit = light_at(beam_up).map(|light| light * glow);
-                }
-                for band in 0..4 {
-                    let all = 1.0 - libm::expf(-(pixel.air[band] + pixel.haze[band]));
-                    let near = ((1.0 - front[band]) / all.max(1e-6)).min(1.0);
-                    // Air in front of the clouds gets as much less light as the ground.
-                    let air = clear[band] * near * dimmer[band].min(1.0);
-                    let behind = clear[band] * (1.0 - near);
-                    let cloud = lit[band]
-                        + sky[band] / PI * seen.from_above
-                        + ground[band] * self.ground.0[band] / PI * seen.from_below;
-                    sum[band] += (air + behind * seen.behind + cloud * front[band]) * share;
-                }
-            }
-            *light = sum;
-        }
-        if let Some(sun) = lamp {
-            let (at, zenith) = meet(sun.towards);
-            let left = libm::expf(-depth_at(at, 0.0) / zenith.dot(sun.towards).max(0.02));
-            if left < 1e-5 {
-                *lamp = None;
-            } else {
-                sun.light = sun.light * left;
-            }
-        }
+            let front = libm::expf(-(air[band] * self.below[0] + haze[band] * self.below[1]));
+            let all = 1.0 - libm::expf(-(air[band] + haze[band]));
+            let near = ((1.0 - front) / all.max(1e-6)).min(1.0);
+            let cloud = lit[band]
+                + self.even_above[band] * seen.from_above
+                + self.even_below[band] * seen.from_below;
+            // Air in front of the clouds gets as much less light as the ground.
+            clear[band] * near * self.dimmer[band].min(1.0)
+                + clear[band] * (1.0 - near) * left
+                + cloud * front * share
+        });
+        (light, left)
+    }
+
+    /// What the clouds leave of a lamp in the sky, for the eye.
+    pub fn leaves(&self, towards: Vec3) -> f32 {
+        let (at, zenith) = self.meet(towards);
+        let up = zenith.dot(towards).max(0.02);
+        let (share, depth) = self.depth(at, up, 0.0);
+        1.0 - share * (1.0 - libm::expf(-depth / up))
     }
 }
 
@@ -594,7 +734,7 @@ mod tests {
         let count = 40_000;
         let place = |i: usize| Vec2::new((i % 200) as f32, (i / 200) as f32) * 0.37;
         for i in 0..count {
-            let found = noise(place(i).extend(0.3), 0.0);
+            let found = noise(place(i), 0.3, 0.0, -100.0).0;
             mean += found / count as f32;
             square += found * found / count as f32;
         }
@@ -606,14 +746,21 @@ mod tests {
                 ..Clouds::default()
             };
             let (edge, mean) = clouds.edge();
-            let depths: Vec<f32> = (0..count)
-                .map(|i| clouds.depth_at(place(i), 0.0, edge, mean))
-                .collect();
-            let found = depths.iter().filter(|depth| **depth > 0.0).count() as f32 / count as f32;
-            let deep = depths.iter().sum::<f32>() / count as f32 / found;
-            println!("{cover}: {found}, deep {deep}");
-            assert!((found - cover).abs() < 0.05);
-            assert!((deep / clouds.depth - 1.0).abs() < 0.2);
+            // A wider look finds as much, however little of the lumps it can tell apart.
+            for fine in [0.0, 0.05, 0.3, 2.0] {
+                let (mut found, mut deep) = (0.0, 0.0);
+                for i in 0..count {
+                    let (share, depth) = clouds.at(place(i), fine, edge, mean);
+                    found += share / count as f32;
+                    deep += share * depth / count as f32;
+                }
+                println!(
+                    "{cover}, looking {fine} wide: {found}, deep {}",
+                    deep / found
+                );
+                assert!((found - cover).abs() < 0.05);
+                assert!((deep / found / clouds.depth - 1.0).abs() < 0.2);
+            }
         }
     }
 }

@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use bytemuck::{Pod, Zeroable};
 use glam::{Affine3A, Vec3, Vec4};
 
+use crate::air::{Fine, between, square};
 use crate::{Bands, LightError, Matter, Mesh, Picture};
 
 /// A shape in a [`World`].
@@ -55,6 +56,8 @@ pub struct Sky {
     pub(crate) side: u32,
     /// The Sun, if it is up.
     pub sun: Option<Sun>,
+    /// The same sky without pixels, for looking at it.
+    pub(crate) fine: Option<Fine>,
 }
 
 impl Default for Sky {
@@ -70,6 +73,7 @@ impl Sky {
             pixels: vec![light],
             side: 1,
             sun: None,
+            fine: None,
         }
     }
 
@@ -83,7 +87,22 @@ impl Sky {
                 .collect(),
             side,
             sun: None,
+            fine: None,
         }
+    }
+
+    /// Luminance in cd/m² from a direction, without the disc of the [`Sun`]. A sky from [`Air`](crate::Air) has it
+    /// for every direction by itself, with small clouds, but without single stars. Others are mixed between their
+    /// pixels.
+    pub fn light_from(&self, towards: Vec3) -> Bands {
+        let towards = towards.normalize_or(Vec3::Y);
+        if let Some(fine) = &self.fine {
+            return fine.light(towards, 0.01);
+        }
+        let side = self.side as usize;
+        Bands(between(square(towards), self.side as i32, |x, y| {
+            self.pixels[y * side + x].0
+        }))
     }
 
     /// The direction for a place on the square from 0 to 1. Equal areas on the square are equally large

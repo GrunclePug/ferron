@@ -3,6 +3,7 @@
 use std::f64::consts::PI;
 use std::num::NonZero;
 
+use super::face::Shape;
 use super::haze::Drops;
 use super::orders::share;
 use super::waves::{Nodes, WAVES, Waves};
@@ -423,6 +424,40 @@ impl Columns {
         let angle = middle - over + PI / 2.0 - f64::from(libm::acosf(up as f32));
         let light = super::waves::exp(&powers).map(|part| part * seen);
         Some((light, angle + f64::from(sums[LIFT])))
+    }
+
+    /// What the air makes of the disc of the Sun, in radii of the disc: how far its middle is over that of the
+    /// part one sees, how flat it is, where the horizon cuts it, and how much brighter it gets upwards.
+    pub fn disc_seen(&self, gases: &Gases, height: f64, up: f64) -> Shape {
+        let over = self.over(height, up);
+        let middle = if over < SUN {
+            (over.max(-SUN) + SUN) / 2.0
+        } else {
+            over
+        };
+        let flat = f64::from(self.sums(height, middle)[FLAT]);
+        let part = |over: f64| {
+            let sums = self.sums(height, over);
+            gases
+                .nodes
+                .bands(&super::waves::exp(&std::array::from_fn(|wave| {
+                    -(0..KINDS)
+                        .map(|kind| sums[kind] * gases.takes_all[kind][wave])
+                        .sum::<f32>()
+                })))
+        };
+        let (low, high) = ((middle - 0.5 * SUN).max(0.0), middle + 0.5 * SUN);
+        let (dim, bright) = (part(low), part(high));
+        let radii = ((high - low) / SUN * flat) as f32;
+        Shape {
+            middle: ((over - middle) / SUN * flat) as f32,
+            flat: flat as f32,
+            cut: (-middle / SUN * flat) as f32,
+            slope: std::array::from_fn(|band| {
+                let (dim, bright) = (dim[band].max(1e-6), bright[band].max(1e-6));
+                (libm::logf(bright / dim) / radii).clamp(-6.0, 6.0)
+            }),
+        }
     }
 }
 

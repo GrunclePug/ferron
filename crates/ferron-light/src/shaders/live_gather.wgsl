@@ -160,10 +160,10 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
         }
         let shares = !bent && !all_found && chance > 0.0;
         if met.distance < 0.0 {
-            pixel.ray += left * sky_light(along);
-            if world.sun_radius > 0.0 && counts > 0.0 && dot(along, world.sun_towards) > cos(world.sun_radius) {
-                let share = sun_share();
-                pixel.ray += left * world.sun / share * select(1.0, weigh(chance, 1.0 / share), shares);
+            pixel.ray += left * sky_seen(along, spread);
+            let sun = sun_seen(along);
+            if counts > 0.0 && any(sun > vec4(0.0)) {
+                pixel.ray += left * sun * select(1.0, weigh(chance, 1.0 / sun_share()), shares);
             }
             break;
         }

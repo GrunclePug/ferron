@@ -1,0 +1,377 @@
+//! The sky of one moment for rays from the eye, in every direction by itself. `sky.wgsl` does the same on the
+//! graphics card with the same tables.
+
+use std::f32::consts::{FRAC_PI_2, PI};
+use std::sync::Arc;
+
+use bytemuck::{Pod, Zeroable};
+use glam::{Mat3, Vec2, Vec3};
+
+use super::clouds::{Layer, LayerRow, Slab};
+use super::dome::{Mixed, Spread, row_of};
+use super::face::{self, Face};
+use super::night::{self, Beyond};
+use super::stars::REACH;
+use super::waves::settle;
+use crate::{Bands, Sun};
+
+type Four = [f32; 4];
+
+/// How deep the air is in a direction: molecules with ozone, and haze.
+type Depths = [Four; 2];
+
+/// What the air takes from light in each direction, for an eye at one height.
+#[derive(Clone, Debug)]
+pub(crate) struct Veil {
+    /// By how much the horizon is below the flat one, in radians.
+    pub dip: f32,
+    /// For the air's own glow: the square of how much closer to the middle of the Earth the eye is than the glow.
+    pub bend: f32,
+    table: Vec<Depths>,
+}
+
+impl Veil {
+    pub const ROWS: usize = 64;
+
+    pub fn new(dip: f32, bend: f32, depths: impl Fn(f32) -> Depths) -> Self {
+        Self {
+            dip,
+            bend,
+            table: (0..Self::ROWS)
+                .map(|i| {
+                    let part = i as f32 / (Self::ROWS - 1) as f32;
+                    depths((FRAC_PI_2 + dip) * part * part)
+                })
+                .collect(),
+        }
+    }
+
+    fn at(&self, over: f32) -> Depths {
+        let part = (over / (FRAC_PI_2 + self.dip)).clamp(0.0, 1.0);
+        let at = (part.sqrt() * (Self::ROWS - 1) as f32).min(Self::ROWS as f32 - 1.001);
+        let (i, share) = (at as usize, at.fract());
+        let (a, b) = (self.table[i], self.table[i + 1]);
+        std::array::from_fn(|kind| {
+            std::array::from_fn(|band| a[kind][band] + (b[kind][band] - a[kind][band]) * share)
+        })
+    }
+
+    /// How much brighter the air's own glow is in a direction than straight up.
+    fn own(&self, up: f32) -> f32 {
+        1.0 / (1.0 - self.bend * (1.0 - up * up)).max(1e-3).sqrt()
+    }
+}
+
+/// Everything that stays the same from moment to moment.
+#[derive(Debug)]
+pub(crate) struct Fixed {
+    pub haze: Spread,
+    pub drops: Spread,
+    pub slab: Slab,
+    pub beyond: Beyond,
+    pub veils: Vec<Veil>,
+    /// Bands of light from stars and dust, and of the air's own glow, for 1 cd/m².
+    pub faint: Four,
+    pub own: Four,
+    pub ground: Bands,
+}
+
+/// Where each table begins in the rows of the graphics card.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
+struct Tables {
+    haze: u32,
+    drops: u32,
+    slab: u32,
+    dust: u32,
+    stars: u32,
+    cells: u32,
+    points: u32,
+    veils: u32,
+}
+
+/// Four numbers in a row.
+fn packed(numbers: impl IntoIterator<Item = f32>) -> Vec<Four> {
+    let numbers: Vec<f32> = numbers.into_iter().collect();
+    numbers
+        .chunks(4)
+        .map(|some| std::array::from_fn(|i| some.get(i).copied().unwrap_or(0.0)))
+        .collect()
+}
+
+impl Fixed {
+    /// All rows that stay the same, which come first.
+    pub fn rows(&self) -> Vec<Four> {
+        self.tables().1
+    }
+
+    fn tables(&self) -> (Tables, Vec<Four>) {
+        let mut rows = Vec::new();
+        let mut put = |more: Vec<Four>| {
+            let first = rows.len() as u32;
+            rows.extend(more);
+            first
+        };
+        let points = &self.beyond.points;
+        let tables = Tables {
+            haze: put(packed(self.haze.table.iter().copied())),
+            drops: put(packed(self.drops.table.iter().copied())),
+            slab: put(packed(self.slab.numbers())),
+            dust: put(packed(self.beyond.dust.iter().flatten().copied())),
+            stars: put(packed(self.beyond.stars.iter().flatten().copied())),
+            cells: put(packed(
+                points.cells.iter().flatten().map(|n| f32::from_bits(*n)),
+            )),
+            points: put(points
+                .stars
+                .iter()
+                .flat_map(|(towards, light)| [towards.extend(0.0).to_array(), light.0])
+                .collect()),
+            veils: put(self
+                .veils
+                .iter()
+                .flat_map(|veil| veil.table.iter().flatten().copied())
+                .collect()),
+        };
+        (tables, rows)
+    }
+}
+
+/// The light of the air by one lamp, seen from one height.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Lit {
+    pub source: Vec3,
+    pub dip: f32,
+    pub scale: Four,
+    pub mixed: Mixed,
+}
+
+/// The faint light of a night for one height.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
+pub(crate) struct Night {
+    /// Light that comes from everywhere evenly.
+    pub even: Four,
+    /// How much of this height there is.
+    pub share: f32,
+    pub dip: f32,
+    pub bend: f32,
+    /// Which [`Veil`] is in front.
+    pub veil: u32,
+}
+
+/// The sky at a moment.
+#[derive(Clone, Debug)]
+pub(crate) struct Fine {
+    pub fixed: Arc<Fixed>,
+    pub lit: Vec<Lit>,
+    /// Which [`Veil`] is in front of stars and clouds.
+    pub veil: usize,
+    pub night: Vec<Night>,
+    /// Turns directions of the world into those among the stars.
+    pub to_stars: Mat3,
+    /// The Sun among the stars.
+    pub sun_there: Vec3,
+    /// How the lamp in the sky looks.
+    pub lamp: Face,
+    /// The Moon, if it isn't the lamp.
+    pub other: Option<(Sun, Face)>,
+    pub layer: Option<Layer>,
+}
+
+impl PartialEq for Fine {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.fixed, &other.fixed)
+            && self.lit == other.lit
+            && self.veil == other.veil
+            && self.night == other.night
+            && (self.to_stars, self.sun_there) == (other.to_stars, other.sun_there)
+            && (self.lamp, self.other) == (other.lamp, other.other)
+            && self.layer == other.layer
+    }
+}
+
+/// `Dome` in `sky.wgsl`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
+struct DomeRow {
+    source: Vec3,
+    dip: f32,
+    scale: Four,
+    first: u32,
+    pad: [u32; 3],
+}
+
+/// `Disc` in `sky.wgsl`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
+struct DiscRow {
+    light: Bands,
+    towards: Vec3,
+    /// 0 if there is none.
+    radius: f32,
+    face: Face,
+}
+
+/// `Heavens` in `sky.wgsl` without its rows.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
+pub(crate) struct HeavenRow {
+    tables: Tables,
+    /// Where the map begins.
+    pub map: u32,
+    /// How many [`DomeRow`] there are.
+    domes: u32,
+    nights: u32,
+    /// Whether there is more than the map.
+    fine: u32,
+    domes_at: [DomeRow; HeavenRow::DOMES],
+    nights_at: [Night; 2],
+    faint: Four,
+    own: Four,
+    ground: Bands,
+    to_stars: [Four; 3],
+    sun_there: Vec3,
+    veil: u32,
+    lamp: Face,
+    other: DiscRow,
+    layer: LayerRow,
+}
+
+impl HeavenRow {
+    /// The Sun and the Moon, each from two heights.
+    pub const DOMES: usize = 4;
+}
+
+impl Fine {
+    /// What the shader has to know, and the rows that change with the moment. They begin at the row `first`.
+    pub fn rows(&self, first: usize) -> (HeavenRow, Vec<Four>) {
+        let mut rows = Vec::new();
+        let mut domes_at = [DomeRow::default(); HeavenRow::DOMES];
+        for (dome, lit) in domes_at.iter_mut().zip(&self.lit) {
+            *dome = DomeRow {
+                source: lit.source,
+                dip: lit.dip,
+                scale: lit.scale,
+                first: (first + rows.len()) as u32,
+                pad: [0; 3],
+            };
+            rows.extend(bytemuck::cast_slice(lit.mixed.table.as_slice()));
+        }
+        let mut nights_at = [Night::default(); 2];
+        for (row, night) in nights_at.iter_mut().zip(&self.night) {
+            *row = *night;
+        }
+        let layer = self.layer.as_ref().map_or_else(LayerRow::default, |layer| {
+            let row = layer.row((first + rows.len()) as u32, self.fixed.slab.peak());
+            rows.extend(layer.beams());
+            row
+        });
+        let row = HeavenRow {
+            tables: self.fixed.tables().0,
+            map: 0,
+            domes: self.lit.len().min(HeavenRow::DOMES) as u32,
+            nights: self.night.len().min(2) as u32,
+            fine: 1,
+            domes_at,
+            nights_at,
+            faint: self.fixed.faint,
+            own: self.fixed.own.map(|own| own * night::OWN as f32),
+            ground: self.fixed.ground,
+            to_stars: [0, 1, 2].map(|i| self.to_stars.row(i).extend(0.0).to_array()),
+            sun_there: self.sun_there,
+            veil: self.veil as u32,
+            lamp: self.lamp,
+            other: self
+                .other
+                .map_or_else(DiscRow::default, |(moon, face)| DiscRow {
+                    light: moon.light,
+                    towards: moon.towards,
+                    radius: moon.radius,
+                    face,
+                }),
+            layer,
+        };
+        (row, rows)
+    }
+
+    /// Light of the clear sky without stars and discs.
+    fn clear(&self, towards: Vec3, wide: f32) -> Four {
+        let mut found = [0.0; 4];
+        let up = libm::asinf(towards.y.clamp(-1.0, 1.0));
+        for lit in &self.lit {
+            let (row, share) = row_of(up + lit.dip, lit.dip);
+            let rows = [(row as u32, 1.0 - share), (row as u32 + 1, share)];
+            let turn =
+                libm::atan2f(towards.x, towards.z) - libm::atan2f(lit.source.x, lit.source.z);
+            let parts = lit.mixed.at(&rows, PI - (turn.abs() - PI).abs());
+            let haze = self.fixed.haze.at(towards.dot(lit.source));
+            for (band, found) in found.iter_mut().enumerate() {
+                *found += (parts[band] + parts[band + 4] * haze) * lit.scale[band];
+            }
+        }
+        for night in &self.night {
+            let light = self.faint(night, towards, up, usize::from(0.75 * wide > REACH));
+            for band in 0..4 {
+                found[band] += light[band] * night.share;
+            }
+        }
+        found
+    }
+
+    /// The light that is there without Sun and Moon: `which` says whether it is that of all stars.
+    fn faint(&self, night: &Night, towards: Vec3, up: f32, which: usize) -> Four {
+        let fixed = &self.fixed;
+        if up + night.dip <= 0.0 {
+            return std::array::from_fn(|band| night.even[band] * fixed.ground.0[band] * 0.9);
+        }
+        let veil = &fixed.veils[night.veil as usize];
+        let [air, haze] = veil.at(up + night.dip);
+        let (dust, stars) = fixed.beyond.at(self.to_stars * towards, self.sun_there);
+        let own = night::OWN as f32 * veil.own(towards.y);
+        std::array::from_fn(|band| {
+            let light = (dust + stars[which]) * fixed.faint[band] + own * fixed.own[band];
+            let clear = libm::expf(-air[band] - 0.5 * haze[band]);
+            light * clear + 0.5 * night.even[band] * (1.0 - clear)
+        })
+    }
+
+    /// Light from a direction in cd/m², but for the disc of the lamp. `wide` is how wide the ray is in radians:
+    /// what is smaller than that is a mean.
+    pub fn light(&self, towards: Vec3, wide: f32) -> Bands {
+        let mut found = self.clear(towards, wide);
+        let up = libm::asinf(towards.y.clamp(-1.0, 1.0));
+        let veil = &self.fixed.veils[self.veil];
+        let over = up + veil.dip;
+        let depths = veil.at(over);
+        // What the clouds leave of light from beyond them.
+        let mut left = 1.0;
+        if let Some(layer) = &self.layer {
+            let glow = self.fixed.drops.at(towards.dot(layer.source));
+            (found, left) = layer.cover(&self.fixed.slab, found, depths, over, towards, wide, glow);
+        }
+        if over > 0.0 {
+            let mut beyond = Bands::NONE;
+            let mut hidden = false;
+            if let Some((moon, face)) = &self.other {
+                let to = face::disc(moon.towards).transpose() * towards;
+                let at = Vec2::new(to.x, to.y) / libm::sinf(moon.radius);
+                hidden = at.length_squared() < 1.0 && to.z < 0.0;
+                if hidden {
+                    let share = 2.0 * PI * (1.0 - libm::cosf(moon.radius));
+                    beyond += moon.light * Bands(face.at(at)) * (1.0 / share);
+                }
+            }
+            if !self.night.is_empty() && !hidden && 0.75 * wide <= REACH {
+                let [air, haze] = depths;
+                let clear = Bands(std::array::from_fn(|i| libm::expf(-air[i] - haze[i])));
+                let radius = (0.75 * wide).max(1e-5);
+                beyond += self.fixed.beyond.points.at(self.to_stars * towards, radius) * clear;
+            }
+            for band in 0..4 {
+                found[band] += beyond.0[band] * left;
+            }
+        }
+        settle(found)
+    }
+}

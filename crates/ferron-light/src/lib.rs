@@ -19,7 +19,7 @@ mod reference;
 mod stage;
 mod world;
 
-pub use air::{Air, AirKind, Clouds, HazeKind, Moment, Moon, Place};
+pub use air::{Air, AirKind, Clouds, HazeKind, Moment, Moon, Place, Star};
 pub use bands::{Bands, daylight};
 pub use eye::Eye;
 pub use ferron_gpu::Way;

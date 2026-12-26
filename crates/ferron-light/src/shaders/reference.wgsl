@@ -40,10 +40,10 @@ fn follow(start_at: vec3<f32>, towards: vec3<f32>, dice: ptr<function, vec4<u32>
     for (var i = 0u; i < settings.most; i++) {
         let spot = find(start, along, cone, spread);
         if spot.distance < 0.0 {
-            light += left * sky_light(along) * weight(chance, select(0.0, sky_chance(along), chance > 0.0));
-            if world.sun_radius > 0.0 && dot(along, world.sun_towards) > cos(world.sun_radius) {
-                let share = sun_share();
-                light += left * world.sun / share * weight(chance, select(0.0, 1.0 / share, chance > 0.0));
+            light += left * sky_exact(along, spread) * weight(chance, select(0.0, sky_chance(along), chance > 0.0));
+            let sun = sun_seen(along);
+            if any(sun > vec4(0.0)) {
+                light += left * sun * weight(chance, select(0.0, 1.0 / sun_share(), chance > 0.0));
             }
             break;
         }
