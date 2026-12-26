@@ -17,8 +17,8 @@ const SUN_BINS: u32 = 3 * 64 * 64;
 const MOST_SHINERS: u32 = 1024;
 /// Cells that share one place in the table, and bytes in `Cell`, `Note` and `Pixel` in `live.wgsl`.
 const SLOTS: u32 = 8;
-const CELL: u32 = 64;
-const NOTE: u32 = 128;
+const CELL: u32 = 80;
+const NOTE: u32 = 144;
 const PIXEL: u32 = 160;
 /// Guides for rays, and bytes in a `Guide` in `live_guide.wgsl`.
 const GUIDES: u32 = 1 << 14;

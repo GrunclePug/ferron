@@ -86,6 +86,8 @@ struct Cell {
     was: array<atomic<u32>, 4>,
     hits: atomic<u32>,      // photons
     heaviest: atomic<u32>,  // the most lumens that one of them brought, as the bits of an f32
+    towards: array<atomic<i32>, 3>, // where light came from that glass and mirrors sent, times its lumens
+    pad: u32,
 }
 
 // Which cell a place belongs to.
@@ -103,6 +105,8 @@ struct Note {
     sky_shown: vec4<f32>,   // the mean before this picture, for other cells, or below 0
     at: vec3<i32>,
     code: u32,
+    towards: vec3<f32>,     // where the light comes from, times its lumens, of all lamps
+    brought: f32,           // the same lumens
     thing: u32,
     last: u32,              // the picture that wanted it
     area: f32,
@@ -134,6 +138,7 @@ const GRID = vec3(0.3819660, 0.2763932, 0.4270510);
 // Photons follow the shine of smoother things than this from the lamps to where it falls. For rougher
 // ones, rays from the eye find the lamps.
 const SHARP = 0.3;
+const HAZY = 0.15;
 
 fn hash(p: vec4<u32>) -> vec4<u32> {
     var v = p * 1664525u + 1013904223u;
@@ -265,30 +270,97 @@ fn all_of(light: Light) -> f32 {
     return light.x + light.y + light.z + light.w;
 }
 
-// The same for light that glass and mirrors bring together. A small cell counts as much as it should have
-// photons, and the larger one around it the rest. All small ones in that count the same, so that no light
-// gets lost. Where one photon brought more than all others together, there are too few, however many: what
-// counts is how many as heavy as that one would bring the same light.
-fn bent_light_on(fine: u32, wide: u32) -> Light {
+// How much a small cell counts of the light that glass and mirrors bring together: as much as it should
+// have photons. The larger one around it counts for the rest. All small ones in that count the same, so
+// that no light gets lost. Where one photon brought more than all others together, there are too few,
+// however many: what counts is how many as heavy as that one would bring the same light. The second
+// number is for lamps that move or flicker, for which the memory is three pictures long.
+fn small_share(fine: u32, wide: u32) -> vec2<f32> {
     const ENOUGH = 10.0;
     if wide == NONE {
-        return light_on(fine);
+        return vec2(1.0);
     }
     if fine == NONE {
-        return light_on(wide);
+        return vec2(0.0);
     }
     let around = &notes[wide];
-    const PART = exp2(-2.0 * f32(WIDE_LARGER));
+    let part = exp2(-2.0 * f32(WIDE_LARGER)) / max((*around).frames, 1.0);
     let equal = min(all_of((*around).light) / max((*around).heaviest, 1e-20), (*around).hits)
-        / max((*around).frames, 1.0) * PART;
-    let share = equal / (equal + ENOUGH / max(notes[fine].frames, 1.0));
-    let light = share * light_at_rest(fine) + (1.0 - share) * light_at_rest(wide);
-    if live.any_quick == 0u {
-        return light;
+        * part * notes[fine].frames;
+    let few = (*around).hits * part * 3.0;
+    return vec2(equal / (equal + ENOUGH), few / (few + ENOUGH));
+}
+
+// That light in lux.
+fn bent_light_on(fine: u32, wide: u32) -> Light {
+    let share = small_share(fine, wide);
+    var light = Light(0.0);
+    if share.x > 0.0 && fine != NONE {
+        light += share.x * light_at_rest(fine) + share.y * notes[fine].quick;
     }
-    // The memory for this light is three pictures long.
-    let few = 3.0 * (*around).hits / max((*around).frames, 1.0) * PART;
-    return light + mix((*around).quick, notes[fine].quick, few / (few + ENOUGH));
+    if share.x < 1.0 {
+        light += (1.0 - share.x) * light_at_rest(wide) + (1.0 - share.y) * notes[wide].quick;
+    }
+    return light;
+}
+
+// And what a surface sends to the eye of it.
+fn bent_light_from(look: Look, fine: u32, wide: u32) -> Light {
+    let share = small_share(fine, wide);
+    var light = Light(0.0);
+    if share.x > 0.0 && fine != NONE {
+        let worth = bent_worth(look, fine);
+        light += (share.x * light_at_rest(fine) + share.y * notes[fine].quick) * (worth.matte + worth.shine);
+    }
+    if share.x < 1.0 {
+        let worth = bent_worth(look, wide);
+        light += ((1.0 - share.x) * light_at_rest(wide) + (1.0 - share.y) * notes[wide].quick)
+            * (worth.matte + worth.shine);
+    }
+    return light;
+}
+
+// What a surface sends to the eye of each lux that glass and mirrors bring to a cell. The cell knows from
+// where that comes on average, and how much the directions differ. That difference makes the shine wider,
+// as if the surface was rougher.
+struct Worth {
+    matte: Light,
+    shine: Light,       // nothing for smooth surfaces, whose rays find such light
+}
+
+fn bent_worth(look: Look, c: u32) -> Worth {
+    var worth: Worth;
+    worth.matte = dull(look);
+    let hazy = is_hazy(look);
+    if hazy {
+        worth.shine = look.kept / PI;
+    }
+    if c == NONE {
+        return worth;
+    }
+    let sum = length(notes[c].towards);
+    let same = min(sum / max(notes[c].brought, 1e-20), 0.99999);
+    if same < 0.05 {
+        return worth;
+    }
+    let along = notes[c].towards / sum;
+    let straight = max(dot(look.flat, along), 0.05);
+    worth.matte = mix(worth.matte, parts_of(look, along).matte / straight, same);
+    if hazy {
+        // The sharpness of a von Mises-Fisher distribution with this mean (Banerjee and others 2005). A
+        // facet turns half as much as the light.
+        let sharp = same * (3.0 - same * same) / (1.0 - same * same);
+        var wider = look;
+        wider.alpha = min(sqrt(look.alpha * look.alpha + 0.5 / sharp), 1.0);
+        worth.shine = parts_of(wider, along).shine / straight;
+    }
+    return worth;
+}
+
+// Whether shine is so rough that cells know enough about light that glass and mirrors bring together.
+// Rays from there would find a lamp behind them too seldom.
+fn is_hazy(look: Look) -> bool {
+    return look.chances.x > 0.0 && look.alpha >= HAZY * HAZY;
 }
 
 // Whether there is enough surface in a cell to believe it.

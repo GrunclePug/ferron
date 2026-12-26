@@ -74,24 +74,62 @@ fn light_adds_up_in_a_closed_box() {
 }
 
 #[path = "../examples/compare/rooms.rs"]
+#[expect(dead_code, reason = "the example needs more rooms than the tests")]
 mod rooms;
 use rooms::small as room;
+
+const SIZE: [u32; 2] = [64, 48];
+const TILE: usize = 8;
+
+/// The mean luminance of squares of pixels. A glint that is smaller than a pixel is as bright as it happens
+/// to hit the pixel, so no pixel counts for more than this.
+fn tiles(light: &[f64]) -> Vec<f64> {
+    const MOST: f64 = 200.0;
+    let width = SIZE[0] as usize;
+    (0..light.len() / (TILE * TILE))
+        .map(|tile| {
+            let (x, y) = (tile % (width / TILE) * TILE, tile / (width / TILE) * TILE);
+            let sum: f64 = (0..TILE * TILE)
+                .map(|i| light[(y + i / TILE) * width + x + i % TILE].min(MOST))
+                .sum();
+            sum / (TILE * TILE) as f64
+        })
+        .collect()
+}
+
+/// The exact light in the room, a number for each tile. The tracer needs so many passes for it that a
+/// graphics card has to make it: `FERRON_BLESS=1 cargo test --release -p ferron-light --test live room`.
+fn exact_room() -> Vec<f64> {
+    const FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/room.txt");
+    if std::env::var_os("FERRON_BLESS").is_some() {
+        let (mut world, _, eye) = room();
+        let gpu = GpuContext::new_headless(false).expect("there is a graphics card");
+        let stage = Stage::new(&gpu, &mut world, Way::Tree).expect("it fits");
+        let mut exact = Reference::new(&gpu, &stage, SIZE, eye, 1).expect("it fits");
+        for _ in 0..400 {
+            exact.run(&gpu, &stage, 512).expect("the device works");
+        }
+        let exact = exact.read(&gpu).expect("the device works");
+        let exact: Vec<f64> = exact.iter().map(|l| f64::from(l.luminance())).collect();
+        let lines: Vec<String> = tiles(&exact).iter().map(|v| format!("{v:.4}\n")).collect();
+        std::fs::write(FILE, lines.concat()).expect("the folder is there");
+    }
+    std::fs::read_to_string(FILE)
+        .expect("the file is in the repository")
+        .lines()
+        .map(|line| line.parse().expect("each line is a number"))
+        .collect()
+}
 
 /// Every kind of surface and lamp in one picture, against the exact tracer.
 #[test]
 fn a_room_gets_the_light_that_it_should() {
-    const SIZE: [u32; 2] = [64, 48];
-    const TILE: usize = 8;
+    let exact = exact_room();
     let (mut world, _, eye) = room();
     let gpu = gpu();
     let stage = Stage::new(&gpu, &mut world, Way::Tree).expect("it fits");
-    let mut exact = Reference::new(&gpu, &stage, SIZE, eye, 1).expect("it fits");
-    exact.run(&gpu, &stage, 1024).expect("the device works");
-    let exact = exact.read(&gpu).expect("the device works");
-    let exact: Vec<f64> = exact.iter().map(|l| f64::from(l.luminance())).collect();
-
     let mut live = Live::new(&gpu, &stage, SIZE, EFFORT).expect("it fits");
-    let mut found = vec![0.0_f64; exact.len()];
+    let mut found = vec![0.0_f64; (SIZE[0] * SIZE[1]) as usize];
     for picture in 0..160 {
         let light = next(&gpu, &mut live, &stage, eye);
         if picture >= 32 {
@@ -100,29 +138,23 @@ fn a_room_gets_the_light_that_it_should() {
             }
         }
     }
+    let found = tiles(&found);
     let whole = found.iter().sum::<f64>() / exact.iter().sum::<f64>();
     println!("whole: {whole}");
-    assert!((whole - 1.0).abs() < 0.015, "{whole} of the right light");
-    let width = SIZE[0] as usize;
-    let mut worst = 0.0_f64;
-    for tile in 0..exact.len() / (TILE * TILE) {
-        let (x, y) = (tile % (width / TILE) * TILE, tile / (width / TILE) * TILE);
-        let sum = |light: &[f64]| -> f64 {
-            (0..TILE * TILE)
-                .map(|i| light[(y + i / TILE) * width + x + i % TILE])
-                .sum()
-        };
-        let off = sum(&found) / sum(&exact) - 1.0;
-        worst = if off.abs() > worst.abs() { off } else { worst };
-        assert!(off.abs() < 0.12, "{off} at {x}, {y}");
+    for (one, other) in found.chunks(8).zip(exact.chunks(8)) {
+        let off = one.iter().zip(other).map(|(a, b)| 100.0 * (a / b - 1.0));
+        println!("{}", off.map(|v| format!("{v:7.1}")).collect::<String>());
     }
-    println!("worst: {worst}");
+    assert!((whole - 1.0).abs() < 0.015, "{whole} of the right light");
+    for (tile, (found, exact)) in found.iter().zip(&exact).enumerate() {
+        let off = found / exact - 1.0;
+        assert!(off.abs() < 0.12, "{off} in tile {tile}");
+    }
 }
 
 /// What changes is seen at once, and light that it left on the walls doesn't stay.
 #[test]
 fn light_follows_what_changes() {
-    const SIZE: [u32; 2] = [64, 48];
     let (mut world, lamp, eye) = room();
     world.set_sky(Sky::even(Bands::NONE));
     let gpu = gpu();

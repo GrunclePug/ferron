@@ -163,6 +163,23 @@ fn land(c: u32, light: Light, photon: Photon, dice: ptr<function, vec4<u32>>) ->
     return min(f32(wants), 1000.0) * much * much;
 }
 
+// The same for light that glass and mirrors bring together. The cell learns where it comes from, too.
+fn land_bent(at: Where, light: Light, from_there: vec3<f32>, photon: Photon, dice: ptr<function, vec4<u32>>) -> f32 {
+    let c = seek(at);
+    if c == NONE {
+        return 0.0;
+    }
+    let useful = land(c, light, photon, dice);
+    if useful > 0.0 {
+        let much = min(all_of(light * (photon.now + photon.quick)) / live.unit, 1e9);
+        let steps = vec3<i32>(floor(from_there * much + roll(dice).xyz));
+        for (var i = 0u; i < 3u; i++) {
+            if steps[i] != 0 { atomicAdd(&cells[c].towards[i], steps[i]); }
+        }
+    }
+    return useful;
+}
+
 @compute @workgroup_size(64)
 fn photons(@builtin(global_invocation_id) id: vec3<u32>) {
     let total = plan[live.bins];
@@ -219,10 +236,10 @@ fn photons(@builtin(global_invocation_id) id: vec3<u32>) {
         } else {
             // Those that go through a surface with holes or glass in it miss here, so the others bring more.
             let look = look_of(spot, -along);
-            let brings = left * taken(look) / (1.0 - spot.clear * (1.0 - spot.metal));
+            let whole = left / (1.0 - spot.clear * (1.0 - spot.metal));
             let c = seek(where_is(spot.thing, spot.at, spot.flat, face_of(spot.front), 0));
             if c != NONE {
-                useful += land(c, brings, photon, &dice);
+                useful += land(c, whole * taken(look), photon, &dice);
             }
             if !bent && !dull_before && photon.thing != NONE {
                 let g = guide_of(spot.thing, spot.at, spot.flat, spot.front);
@@ -232,14 +249,10 @@ fn photons(@builtin(global_invocation_id) id: vec3<u32>) {
             }
             if bent && !dull_before && live.caustics != 0u {
                 let kind = FINE | face_of(spot.front);
-                let f = seek(where_is(spot.thing, spot.at, spot.flat, kind, 0));
-                if f != NONE {
-                    useful += land(f, brings, photon, &dice);
-                }
-                let w = seek(where_is(spot.thing, spot.at, spot.flat, kind | WIDE, 0));
-                if w != NONE {
-                    useful += land(w, brings, photon, &dice);
-                }
+                let small = where_is(spot.thing, spot.at, spot.flat, kind, 0);
+                let large = where_is(spot.thing, spot.at, spot.flat, kind | WIDE, 0);
+                useful += land_bent(small, whole, -along, photon, &dice);
+                useful += land_bent(large, whole, -along, photon, &dice);
             }
             let lobe = choose_lobe(look, spot.rough, roll(&dice));
             // Normals from pictures and between corners treat light on its way from a lamp otherwise

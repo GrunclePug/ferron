@@ -124,7 +124,7 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
     let spot = look_at(Met(0.0, pixel.thing, pixel.part, pixel.across), pixel.along, pixel.cone);
     let look = look_of(spot, -pixel.along);
     let face = face_of(spot.front);
-    if live.caustics != 0u {
+    if live.caustics != 0u && (look.chances.y > 0.0 || is_hazy(look)) {
         let here = where_is(spot.thing, spot.at, spot.flat, FINE | face, 0);
         pixel.fine = touch(where_is(spot.thing, beside(spot.at, spot.flat, here.code, roll(&dice).xy),
             spot.flat, FINE | face, 0), 16u);
@@ -161,7 +161,7 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
     var known_by = guide;
     var gone = 0.0;
     var all_found = false;
-    var all_brought = !lobe.shines;
+    var all_brought = lobe.base || lobe.shines && is_hazy(look);
     // Whether a mirror or glass changed the way since then.
     var bent = false;
     var stepped = false;
@@ -221,6 +221,19 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
                 bent = false;
                 all_found = false;
                 all_brought = false;
+                if live.caustics != 0u {
+                    let around = where_is(met.thing, met.at, met.flat, face_of(met.front) | FINE | WIDE, 0);
+                    if pixel.mirrored_wide != NONE {
+                        // The second one like this on the way counts as even.
+                        pixel.share = left / there.chances.x * there.kept / PI;
+                        pixel.plain = touch(where_is(met.thing, met.at, met.flat, face_of(met.front), 0), 16u);
+                        pixel.cell = pixel.plain;
+                        break;
+                    }
+                    pixel.mirrored_wide = touch(around, 16u);
+                    pixel.mirrored = left / there.chances.x * bent_worth(there, pixel.mirrored_wide).shine;
+                    all_brought = true;
+                }
             }
             left *= next.light;
             along = next.along;
@@ -239,13 +252,14 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
         }
         let face_there = face_of(met.front != behind);
         let here = where_is(met.thing, met.at, side, face_there, 0);
-        if !stepped && !behind && (lobe.sharp || gone < 1.5 * size_of(here.code)) {
+        if !stepped && !behind && pixel.mirrored_wide == NONE
+            && (lobe.sharp || gone < 1.5 * size_of(here.code)) {
             // So close, or in a mirror, the light on a cell isn't the light on this place. Take one more
             // step.
             stepped = true;
             known_by = guide_at(met.thing, met.at, met.flat, met.front);
             pixel.ray += left / there.chances.y * straight_light(there, met.at, known_by, BASE, &dice);
-            let pixel_part = left * part;
+            let before = left / there.chances.y;
             along = guided_way(known_by, met.normal, roll(&dice));
             let cosine = dot(met.normal, along);
             if cosine <= 0.0 || dot(along, met.flat) <= 0.0 {
@@ -257,15 +271,17 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
             bent = false;
             all_found = true;
             all_brought = false;
-            if lobe.sharp && live.caustics != 0u {
-                let fine = where_is(met.thing, met.at, met.flat, FINE | face_there, 0);
-                pixel.mirrored = pixel_part;
-                pixel.mirrored_fine = touch(where_is(met.thing,
-                    beside(met.at, met.flat, fine.code, roll(&dice).xy), met.flat, FINE | face_there, 0), 16u);
+            if live.caustics != 0u {
                 let around = where_is(met.thing, met.at, met.flat, FINE | WIDE | face_there, 0);
                 pixel.mirrored_wide = touch(where_is(met.thing,
                     beside(met.at, met.flat, around.code, roll(&dice).xy), met.flat, FINE | WIDE | face_there, 0), 16u);
-                all_brought = pixel.mirrored_fine != NONE;
+                pixel.mirrored = before * bent_worth(there, pixel.mirrored_wide).matte;
+                if lobe.sharp {
+                    let fine = where_is(met.thing, met.at, met.flat, FINE | face_there, 0);
+                    pixel.mirrored_fine = touch(where_is(met.thing,
+                        beside(met.at, met.flat, fine.code, roll(&dice).xy), met.flat, FINE | face_there, 0), 16u);
+                }
+                all_brought = true;
             }
             continue;
         }

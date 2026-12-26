@@ -15,32 +15,60 @@ struct Seen {
     bent: bool,             // whether there was glass or a mirror
 }
 
-// Follow a ray from the eye to the first thing that keeps light. Without dice it takes the way with the
+// How much the normal turns on the way over a triangle, in radians for each metre. Above 0 if the ray meets
+// the outside of the bend.
+fn curve_of(spot: Spot) -> f32 {
+    let thing = things[spot.thing];
+    let i = corners_of(thing, spot.part);
+    let a = corners[i.x];
+    var bend = 0.0;
+    for (var j = 1u; j < 3u; j++) {
+        let b = corners[i[j]];
+        let way = b.at - a.at;
+        let turn = unpack_direction(b.normal) - unpack_direction(a.normal);
+        let long = length(turned(thing, way));
+        bend += 0.5 * sign(dot(turn, way)) * length(turn) / max(long, 1e-9);
+    }
+    return select(-bend, bend, spot.front);
+}
+
+// Follow a ray from the eye to the first thing that keeps light. It is as wide as a pixel, and curved glass
+// and mirrors make it wider or narrower (after Akenine-Moeller and others 2021). Where it is wider than the
+// Sun, it always gets a part of the light, instead of all of it once in a while: a glint on a small ball
+// would flash otherwise.
+//
+// Without dice it takes the way with the
 // most light at each glass.
 fn look_along(towards: vec3<f32>, dice: ptr<function, vec4<u32>>, by_chance: bool) -> Seen {
     var seen: Seen;
     seen.left = Light(1.0);
+    var spread = live.spread;
+    var width = 0.0;        // below 0 behind a focus
+    var sun_found = false;
     var start = live.eye;
     var along = towards;
     var hue = NONE;
     for (var i = 0u; i < 12u; i++) {
-        let spot = find(start, along, seen.cone, live.spread);
+        let spot = find(start, along, seen.cone, abs(spread));
         seen.along = along;
         seen.spot = spot;
         if spot.distance < 0.0 {
             seen.light += seen.left * sky_light(along);
-            if world.sun_radius > 0.0 && dot(along, world.sun_towards) > cos(world.sun_radius) {
+            if !sun_found && world.sun_radius > 0.0 && dot(along, world.sun_towards) > cos(world.sun_radius) {
                 seen.light += seen.left * world.sun / sun_share();
             }
             return seen;
         }
         seen.far += spot.distance;
-        seen.cone += live.spread * spot.distance;
+        width += spread * spot.distance;
+        seen.cone = abs(width);
         if !spot.front && matters[spot.matter].thin == 0u && matters[spot.matter].clear > 0.0 {
             seen.left *= deep(spot.matter, spot.distance);
         }
         seen.light += seen.left * spot.glow;
         let glass = spot.clear * (1.0 - spot.metal);
+        let slope = max(-dot(spot.normal, along), 0.1);
+        let turn = curve_of(spot) * width / sqrt(slope);
         var chance = roll(dice);
         if !by_chance {
             chance = vec4(0.5);
@@ -55,6 +83,12 @@ fn look_along(towards: vec3<f32>, dice: ptr<function, vec4<u32>>, by_chance: boo
             }
             let way = scatter_clear(spot, -along, &hue, false, rolled);
             seen.left *= way.light;
+            if dot(way.along, spot.flat) > 0.0 {
+                spread += 2.0 * turn;
+            } else if matters[spot.matter].thin == 0u {
+                let bend = select(1.0 / matters[spot.matter].bend, matters[spot.matter].bend, spot.front);
+                spread = spread / bend - turn * (1.0 - 1.0 / bend);
+            }
             along = way.along;
         } else {
             let look = look_of(spot, -along);
@@ -63,13 +97,26 @@ fn look_along(towards: vec3<f32>, dice: ptr<function, vec4<u32>>, by_chance: boo
                 return seen;
             }
             seen.bent = true;
+            spread += 2.0 * turn;
             along = reflect(along, spot.normal);
             seen.left *= facet(look, look.facing) * select(0.0, 1.0, dot(along, spot.flat) > 0.0);
         }
         if all(seen.left <= vec4(0.0)) {
             break;
         }
-        start = off(spot.at, spot.flat * select(-1.0, 1.0, dot(along, spot.flat) > 0.0));
+        let outwards = spot.flat * select(-1.0, 1.0, dot(along, spot.flat) > 0.0);
+        start = off(spot.at, outwards);
+        if by_chance && world.sun_radius > 0.0 && (dot(along, spot.flat) > 0.0) == spot.front
+            && matters[spot.matter].thin == 0u {
+            // The circle with the same area as the square of the pixel.
+            let radius = min(sqrt(square(world.sun_radius) + square(spread * 0.5642)), 1.5);
+            if dot(along, world.sun_towards) > cos(radius) {
+                let share = 2.0 * PI * (1.0 - cos(radius));
+                seen.light += seen.left * world.sun / share
+                    * lets_through(spot.at, outwards, from_sun(roll(dice).xy));
+            }
+            sun_found = true;
+        }
     }
     seen.spot.distance = -1.0;
     return seen;

@@ -115,6 +115,8 @@ fn shorten(note: ptr<function, Note>, most: f32) {
         (*note).area *= share;
         (*note).hits *= share;
         (*note).heaviest *= share;
+        (*note).towards *= share;
+        (*note).brought *= share;
     }
     if (*note).rays > most {
         (*note).sky *= most / (*note).rays;
@@ -151,7 +153,10 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
         } else if any(abs(light - was) > 0.02 * was) {
             let change = select(Light(1.0), light / was, was > vec4(0.0));
             note.light *= change;
-            note.heaviest *= all_of(light) / all_of(was);
+            let whole = all_of(light) / all_of(was);
+            note.heaviest *= whole;
+            note.towards *= whole;
+            note.brought *= whole;
             note.quick_light *= bright(light) / bright(was);
             shorten(&note, 16.0);
         }
@@ -205,6 +210,14 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     note.heaviest = max(note.heaviest, bitcast<f32>(atomicExchange(&cells[c].heaviest, 0u)));
     // Light that changes all the time gets a short memory.
     let quick = vec4(take_quick(c, 0u), take_quick(c, 1u), take_quick(c, 2u), take_quick(c, 3u));
+    if is_fine {
+        note.towards += live.unit * vec3(
+            f32(atomicExchange(&cells[c].towards[0], 0)),
+            f32(atomicExchange(&cells[c].towards[1], 0)),
+            f32(atomicExchange(&cells[c].towards[2], 0)),
+        );
+        note.brought += all_of(light + quick);
+    }
     if live.any_quick != 0u {
         let size = size_of(note.code);
         let lux = quick * note.frames / max(note.area, 0.02 * size * size * note.frames);
