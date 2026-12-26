@@ -35,9 +35,9 @@ fn rays_in_form(met: ptr<function, Met>, placed: u32, start: vec3<f32>, along: v
                 nearest: f32, furthest: f32, any: bool) {
     let ray = ray_in_form(placed, start, along);
     let slope = rays_slope(ray.along);
-    let root = rays_placings[placed].root;
-    let parts = rays_placings[placed].parts;
-    let copies = arrayLength(&rays_placings);
+    let root = rays_root(placed);
+    let parts = rays_parts(placed);
+    let copies = rays_copies();
     var waiting: array<u32, RAYS_DEEPEST>;
     var where_from: array<f32, RAYS_DEEPEST>;
     var left = 0u;

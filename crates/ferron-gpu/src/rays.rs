@@ -361,8 +361,13 @@ struct Bottom {
 /// ```
 ///
 /// If two are equally far away, the one with the lower numbers counts, however the search is done.
+///
+/// The shader has up to four storage buffers from this. A single form that stays where it is needs only
+/// two for boxes, or three for triangles.
 pub struct Rays {
     way: Way,
+    /// One form that stays where it is, which needs no copies.
+    single: bool,
     forms: Vec<Grown>,
     placed: Vec<Placed>,
     /// Of each form in its own coordinates.
@@ -460,6 +465,7 @@ impl Rays {
         let placings = placings_of(placed, &grown);
         let mut rays = Self {
             way,
+            single: placed == [Placed::still(0)],
             branches: buffer("rays-branches", bytemuck::cast_slice(&all)),
             order: buffer("rays-order", bytemuck::cast_slice(&all_order)),
             faces: buffer("rays-faces", bytemuck::cast_slice(&faces)),
@@ -486,30 +492,49 @@ impl Rays {
         self.way
     }
 
+    fn has_triangles(&self) -> bool {
+        self.forms.iter().any(|form| form.triangles.is_some())
+    }
+
     /// WGSL to put in front of a shader, whose buffers are in bind group `group`. A shader for the
     /// hardware has to begin with this.
     pub fn source(&self, group: u32) -> String {
-        let part = include_str!("shaders/rays_part.wgsl");
-        let search = match self.way {
-            Way::Plain => format!("{part}{}", include_str!("shaders/rays_plain.wgsl")),
-            Way::Tree => format!("{part}{}", include_str!("shaders/rays_tree.wgsl")),
-            Way::Hardware => include_str!("shaders/rays_hardware.wgsl").to_owned(),
-        };
-        let enable = match self.way {
-            Way::Hardware => "enable wgpu_ray_query;\n",
-            _ => "",
-        };
         // What a scene doesn't have needn't be in its shader.
-        let single = self.placed.len() == 1 && self.placed[0] == Placed::still(0);
         let boxes = self.forms.iter().any(|form| form.triangles.is_none());
-        let triangles = self.forms.iter().any(|form| form.triangles.is_some());
-        format!(
-            "{enable}const RAYS_SINGLE = {single};\nconst RAYS_BOXES = {boxes};\n\
-             const RAYS_TRIANGLES = {triangles};\nconst RAYS_DEEPEST = {DEEPEST}u;\n{}\n{search}{}",
-            include_str!("shaders/rays.wgsl"),
-            include_str!("shaders/rays_ends.wgsl"),
-        )
-        .replace("RAYS_GROUP", &group.to_string())
+        let triangles = self.has_triangles();
+        let mut source = String::new();
+        if self.way == Way::Hardware {
+            source += "enable wgpu_ray_query;\n";
+        }
+        source += &format!(
+            "const RAYS_SINGLE = {};\nconst RAYS_BOXES = {boxes};\n\
+             const RAYS_TRIANGLES = {triangles};\nconst RAYS_DEEPEST = {DEEPEST}u;\n\
+             const RAYS_COUNT = {}u;\n",
+            self.single,
+            self.forms[0].tree.order.len()
+        );
+        source += include_str!("shaders/rays.wgsl");
+        source += if self.single {
+            include_str!("shaders/rays_single.wgsl")
+        } else {
+            include_str!("shaders/rays_copies.wgsl")
+        };
+        if self.way != Way::Hardware {
+            source += if triangles {
+                include_str!("shaders/rays_faces.wgsl")
+            } else {
+                "fn rays_triangle(found: ptr<function, Met>, face: u32, ray: RayInForm, \
+                 nearest: f32, reach: f32) {}\n"
+            };
+            source += include_str!("shaders/rays_part.wgsl");
+        }
+        source += match self.way {
+            Way::Plain => include_str!("shaders/rays_plain.wgsl"),
+            Way::Tree => include_str!("shaders/rays_tree.wgsl"),
+            Way::Hardware => include_str!("shaders/rays_hardware.wgsl"),
+        };
+        source += include_str!("shaders/rays_ends.wgsl");
+        source.replace("RAYS_GROUP", &group.to_string())
     }
 
     /// The buffers of [`Rays::source`] for a pipeline whose shader has one of the two functions.
@@ -522,9 +547,13 @@ impl Rays {
         let buffers = [&self.placings, &self.branches, &self.order, &self.faces];
         let mut entries: Vec<_> = (0..)
             .zip(buffers)
-            // The hardware has its own tree.
-            .filter(|(binding, _)| self.hardware.is_none() || *binding == 0)
-            .filter(|(binding, _)| self.way != Way::Plain || *binding != 1)
+            .filter(|(binding, _)| match binding {
+                0 => !self.single,
+                1 => self.way == Way::Tree,
+                // The hardware has its own tree.
+                2 => self.way != Way::Hardware,
+                _ => self.way != Way::Hardware && self.has_triangles(),
+            })
             .map(|(binding, buffer)| wgpu::BindGroupEntry {
                 binding,
                 resource: buffer.as_entire_binding(),
@@ -593,7 +622,8 @@ impl Rays {
     ///
     /// # Errors
     ///
-    /// If there are more or fewer, or one names a form that isn't there.
+    /// If there are more or fewer, or one names a form that isn't there. A single form that began as
+    /// [`Placed::still`] has to stay, because the shader doesn't look where it is.
     pub fn place(
         &mut self,
         gpu: &GpuContext,
@@ -604,6 +634,11 @@ impl Rays {
         if placed.len() != self.placed.len() {
             return Err(GpuError::Unsupported(
                 "the number of copies can't change".to_owned(),
+            ));
+        }
+        if self.single && placed != self.placed.as_slice() {
+            return Err(GpuError::Unsupported(
+                "a single form that began at its own place stays there".to_owned(),
             ));
         }
         self.placed.copy_from_slice(placed);

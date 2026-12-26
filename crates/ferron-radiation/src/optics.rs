@@ -20,6 +20,9 @@ pub struct Row {
     pub mie: f64,
     /// Mean cosine of the angle that those turn by.
     pub forward: f64,
+    /// Share of those that turn after a formula for larger dust (Liu), instead of the one of Henyey and
+    /// Greenstein.
+    pub liu: f64,
 }
 
 /// What a kind of matter does with light, by its wavelength.
@@ -71,6 +74,7 @@ impl Optics {
                 rayleigh,
                 mie,
                 forward,
+                liu,
             } = *row;
             (1.0..10.0).contains(&index)
                 && (1.0..10.0).contains(&group)
@@ -78,6 +82,7 @@ impl Optics {
                     .iter()
                     .all(|v| *v >= 0.0 && v.is_finite())
                 && (-1.0..1.0).contains(&forward)
+                && (0.0..=1.0).contains(&liu)
         };
         if let Some(i) = rows.iter().position(|row| !fine(row)) {
             return Err(RadiationError::Optics(first + step * i as f64));
@@ -100,6 +105,7 @@ impl Optics {
             rayleigh: mix(|r| r.rayleigh),
             mie: mix(|r| r.mie),
             forward: mix(|r| r.forward),
+            liu: mix(|r| r.liu),
         }
     }
 }
@@ -165,7 +171,7 @@ pub fn clean_water(nm: f64) -> Row {
         mie: p6 * (1.0 + p7 / fourth * (nm - p8) * (nm - p8)),
         // Its light goes to the front only, with the cosine as its weight.
         forward: 2.0 / 3.0,
-        group: 0.0,
+        ..Default::default()
     }
 }
 
@@ -185,7 +191,8 @@ pub fn deep_ice(nm: f64, scatter: f64, absorb: f64) -> Row {
         rayleigh: 0.0,
         mie: effective / (1.0 - forward),
         forward,
-        group: 0.0,
+        liu: 0.45,
+        ..Default::default()
     }
 }
 

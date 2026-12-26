@@ -4,6 +4,7 @@ mod charged;
 mod dice;
 mod elements;
 mod flight;
+mod light;
 mod matter;
 mod optics;
 mod photons;
@@ -15,6 +16,10 @@ pub use charged::{
 };
 pub use dice::{Dice, Vec3};
 pub use flight::{Cuts, Flight, Ledger, Particle, Shower, Step, Watcher, histories};
+pub use light::{
+    End, Fate, Finish, Light, LightSettings, Order, Scenery, Sensor, Source, Sparks, Tally, Thing,
+    cherenkov, cherenkov_cosine, required_limits,
+};
 pub use matter::{Matter, PHOTON_FATES, Screening};
 pub use optics::{Flash, Optics, Row, WAVELENGTHS, air, clean_water, clear, deep_ice, quartz};
 pub use photons::{
