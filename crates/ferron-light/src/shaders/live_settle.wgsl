@@ -89,7 +89,7 @@ fn sky_from(spot: Spot, first: vec3<f32>, dice: ptr<function, vec4<u32>>) -> Lig
             along = way.along;
         } else {
             let look = look_of(met, -along);
-            let lobe = choose_lobe(look, met.rough, roll(dice));
+            let lobe = choose_lobe(look, roll(dice));
             if lobe.base {
                 let c = seek(where_is(met.thing, met.at, met.flat, face_of(met.front), 0));
                 if c != NONE && notes[c].sky_shown.x >= 0.0 {

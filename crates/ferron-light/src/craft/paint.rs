@@ -269,6 +269,7 @@ impl Surface {
             surface: Some(world.add_picture(self.rough)?),
             bumps: Some(world.add_picture(self.bumps)?),
             glow: None,
+            brush: None,
         };
         Ok(Skin {
             matter: world.add_matter(Matter {

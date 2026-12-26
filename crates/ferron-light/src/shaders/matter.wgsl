@@ -3,8 +3,9 @@
 // Most are opaque: microfacets (GGX, with visible normals after Heitz 2018) that reflect, over a rough
 // matte base (EON, Portsmouth and others 2025). What the microfacets keep among themselves is given
 // back (Turquin 2019), and the base gets what they let through, the same way in both directions
-// (Kelemen and Szirmay-Kalos 2001). Glass and water are chosen by chance where a material is only partly
-// clear, so there never is a mix of both.
+// (Kelemen and Szirmay-Kalos 2001). Over both there can be varnish, which is a second layer of
+// microfacets, and over everything the short fibres of velvet. Glass and water are chosen by chance where a
+// material is only partly clear, so there never is a mix of both.
 
 @group(1) @binding(18) var shine_table: texture_2d<f32>;
 @group(1) @binding(19) var smooth_table: sampler;
@@ -15,7 +16,8 @@ const MIRROR = 0.04;
 // A surface as seen from one side.
 struct Look {
     normal: vec3<f32>,
-    flat: vec3<f32>,
+    flat: vec3<f32>,        // the normal of the triangle, below which no light goes out
+    up: vec3<f32>,          // the normal without bumps
     eye: vec3<f32>,         // where the path came from
     facing: f32,            // cosine between the normal and that
     matte: Light,           // what the base reflects
@@ -23,14 +25,42 @@ struct Look {
     straight: Light,        // reflected when one looks straight at it
     dip: Light,             // how much less at a grazing angle (Hoffman 2023)
     boost: Light,           // for light that the microfacets reflect more than once
-    kept: Light,            // not let through to the base from the eye's side, and on average
-    kept_mean: Light,
+    kept: Light,            // what comes back from the shine of light from everywhere
+    lets: Light,            // what gets through all layers to the base from the eye's side, and on average
+    lets_mean: Light,
+    dull: Light,            // what comes back from the base and from velvet of light from everywhere
     alpha: f32,
+    rough: f32,             // the root of it, or a mean for brushed metal
     grain: f32,
     mirror: bool,
+    // Brushed metal: where to its shine is drawn out, the alpha there, what that adds to the square of
+    // `alpha`, and the same for the inverse, over that of `alpha`.
+    brush: vec3<f32>,
+    along: f32,
+    stretch: f32,
+    squeeze: f32,
+    film: f32,              // thickness in nanometres, or 0
+    film_bend: f32,
+    fuzz: Light,
+    fuzz_rough: f32,
+    fuzz_lets: f32,         // what gets through velvet to the eye, and on average
+    fuzz_mean: f32,
+    coat: Coat,
     tilt: Tilt,
-    // Chances to choose the shine, the base and the other side.
-    chances: vec3<f32>,
+    // Chances to choose the shine, the base, the other side, and the shine of varnish.
+    chances: vec4<f32>,
+}
+
+// Varnish over a surface.
+struct Coat {
+    much: f32,              // the part of the surface that has it
+    normal: vec3<f32>,
+    facing: f32,
+    alpha: f32,
+    boost: f32,
+    lets: f32,              // what gets through it to the eye, and on average
+    lets_mean: f32,
+    kept: f32,              // what comes back of light from everywhere
 }
 
 // Bumps turn the normal of a surface that stays where it is. Light that a turned mirror sends into the surface would
@@ -53,17 +83,17 @@ struct Tilt {
 fn unhidden(look: Look, along: vec3<f32>) -> f32 {
     let first = max(dot(along, look.normal), 0.0);
     let second = max(dot(along, look.tilt.side), 0.0) * look.tilt.slope;
-    return clamp(dot(along, look.flat) * look.tilt.level / max(first + second, 1e-6), 0.0, 1.0);
+    return clamp(dot(along, look.up) * look.tilt.level / max(first + second, 1e-6), 0.0, 1.0);
 }
 
 fn tilt_of(look: Look, rough: f32) -> Tilt {
     var tilt: Tilt;
-    tilt.level = dot(look.normal, look.flat);
+    tilt.level = dot(look.normal, look.up);
     tilt.is_on = tilt.level < 0.9998 && tilt.level > 0.01;
     if !tilt.is_on {
         return tilt;
     }
-    tilt.side = normalize(look.flat * tilt.level - look.normal);
+    tilt.side = normalize(look.up * tilt.level - look.normal);
     tilt.slope = sqrt(max(1.0 - tilt.level * tilt.level, 0.0));
     let first = max(dot(look.eye, look.normal), 0.0);
     let second = max(dot(look.eye, tilt.side), 0.0) * tilt.slope;
@@ -71,16 +101,156 @@ fn tilt_of(look: Look, rough: f32) -> Tilt {
     tilt.eye = reflect(look.eye, tilt.side);
     tilt.facing = clamp(dot(tilt.eye, look.normal), 1e-3, 1.0);
     let table = shine_at(tilt.facing, rough);
-    tilt.boost = 1.0 + look.straight * (1.0 / max(table.x + table.y, 1e-3) - 1.0);
+    var once = table.x + table.y;
+    if HAS_BRUSHED && look.stretch > 0.0 {
+        once = dot(brushed_at(look, tilt.eye, tilt.facing, rough), vec2(1.0));
+    }
+    tilt.boost = 1.0 + look.straight * (1.0 / max(once, 1e-3) - 1.0);
     return tilt;
 }
 
 // How much all microfacets together reflect: a factor for `straight`, and what comes on top. The other
 // two are averages over all directions.
 fn shine_at(facing: f32, rough: f32) -> vec4<f32> {
-    let side = vec2<f32>(textureDimensions(shine_table));
-    let at = (vec2(facing, rough) * (side - 1.0) + 0.5) / side;
+    let at = (vec2(facing, rough) * (f32(SHINE) - 1.0) + 0.5) / vec2<f32>(TABLES);
     return textureSampleLevel(shine_table, smooth_table, at, 0.0);
+}
+
+// The part of light from everywhere that velvet reflects, and the average of that over all directions.
+fn velvet_at(facing: f32, rough: f32) -> vec2<f32> {
+    let at = (vec2(clamp(facing, 0.0, 1.0), rough) * (f32(SHINE) - 1.0) + vec2(f32(SHINE) + 0.5, 0.5)) / vec2<f32>(TABLES);
+    return textureSampleLevel(shine_table, smooth_table, at, 0.0).xy;
+}
+
+// The first two numbers of `shine_at` for brushed metal.
+fn brushed_at(look: Look, eye: vec3<f32>, facing: f32, rough: f32) -> vec2<f32> {
+    let strong = sqrt(clamp((look.along - look.alpha) / max(1.0 - look.alpha, 1e-6), 0.0, 1.0));
+    let turn = square(dot(eye, look.brush)) / max(1.0 - facing * facing, 1e-6);
+    let place = clamp(vec2(strong, turn), vec2(0.0), vec2(1.0)) * vec2<f32>(BRUSH_TILES - 1u);
+    let tile = min(floor(place), vec2<f32>(BRUSH_TILES - 2u));
+    let part = place - tile;
+    let own = vec2(sqrt(facing), rough) * (f32(BRUSH_TILE) - 1.0) + vec2(0.5, 0.5 + f32(SHINE));
+    var sum = vec2(0.0);
+    for (var i = 0u; i < 4u; i++) {
+        let step = vec2(f32(i & 1u), f32(i >> 1u));
+        let share = mix(1.0 - part, part, step);
+        sum += share.x * share.y * textureSampleLevel(shine_table, smooth_table,
+            (own + (tile + step) * f32(BRUSH_TILE)) / vec2<f32>(TABLES), 0.0).xy;
+    }
+    return sum;
+}
+
+// The mean over each band of a wave that is late by so many nanometres, as a complex number.
+struct Wave {
+    re: Light,
+    im: Light,
+}
+
+fn film_wave(late: f32) -> Wave {
+    let row = f32(SHINE + BRUSH_TILES.y * BRUSH_TILE) + 0.5;
+    let at = min(late / FILM_STEP, f32(TABLES.x) - 1.0) + 0.5;
+    let c = textureSampleLevel(shine_table, smooth_table, vec2(at, row) / vec2<f32>(TABLES), 0.0);
+    let s = textureSampleLevel(shine_table, smooth_table, vec2(at, row + 1.0) / vec2<f32>(TABLES), 0.0);
+    let turn = 2.0 * PI * fract(late * FILM_TURNS);
+    let x = cos(turn);
+    let y = sin(turn);
+    return Wave(c * x - s * y, c * y + s * x);
+}
+
+// The sum of all waves after the third, each over the one before it by `q` and as late as the third is after the second.
+fn film_rest(q: Light, last: Wave, before: Wave) -> Light {
+    let long2 = max(before.re * before.re + before.im * before.im, Light(1e-4));
+    var re = (last.re * before.re + last.im * before.im) / long2;
+    var im = (last.im * before.re - last.re * before.im) / long2;
+    let fit = q / max(sqrt(re * re + im * im), Light(1.0));
+    re *= fit;
+    im *= fit;
+    // last * r / (1 - r)
+    let low = (1.0 - re) * (1.0 - re) + im * im;
+    let x = (re * (1.0 - re) - im * im) / low;
+    let y = im / low;
+    return last.re * x - last.im * y;
+}
+
+// How much a surface reflects that has a thin film. `under` is how much what is below bends light. Light goes back and
+// forth in the film (Airy), and each time adds a wave that is late by the same distance. The means of these waves over
+// each band are known (Belcour and Barla 2017), so there is no need to go through all wavelengths.
+fn film_shine(thick: f32, bend: f32, under: Light, cosine: f32) -> Light {
+    let flat2 = 1.0 - cosine * cosine;
+    let inside = sqrt(1.0 - flat2 / (bend * bend));
+    let below = sqrt(1.0 - flat2 / (under * under));
+    // What the front and the back reflect, for both directions of the electric field.
+    let front_s = (cosine - bend * inside) / (cosine + bend * inside);
+    let front_p = (bend * cosine - inside) / (bend * cosine + inside);
+    let back_s = (bend * inside - under * below) / (bend * inside + under * below);
+    let back_p = (under * inside - bend * below) / (under * inside + bend * below);
+    let late = 2.0 * bend * thick * inside;
+    let q_s = -front_s * back_s;
+    let q_p = -front_p * back_p;
+    let t_s = (1.0 - front_s * front_s) * back_s;
+    let t_p = (1.0 - front_p * front_p) * back_p;
+    let more_s = t_s * t_s / (1.0 - q_s * q_s);
+    let more_p = t_p * t_p / (1.0 - q_p * q_p);
+    let first = film_wave(late);
+    let second = film_wave(2.0 * late);
+    let third = film_wave(3.0 * late);
+    let waves_s = first.re + q_s * (second.re + q_s * (third.re + film_rest(q_s, third, second)));
+    let waves_p = first.re + q_p * (second.re + q_p * (third.re + film_rest(q_p, third, second)));
+    let sum = 0.5 * (front_s * front_s + front_p * front_p + more_s + more_p)
+        + (front_s * t_s + more_s * q_s) * waves_s + (front_p * t_p + more_p * q_p) * waves_p;
+    return clamp(sum, Light(0.0), Light(1.0));
+}
+
+// Varnish bends light as much as most glass, and reflects this part of light that falls straight on it.
+const VARNISH_BEND = 1.5;
+const VARNISH = 0.04;
+
+fn coat_of(spot: Spot, eye: vec3<f32>, much: f32, rough: f32) -> Coat {
+    var coat: Coat;
+    coat.much = much;
+    coat.normal = spot.even;
+    coat.facing = clamp(dot(spot.even, eye), 1e-3, 1.0);
+    coat.alpha = square(rough);
+    let table = shine_at(coat.facing, rough);
+    coat.boost = 1.0 + VARNISH * (1.0 / max(table.x + table.y, 1e-3) - 1.0);
+    coat.kept = much * min((VARNISH * table.x + table.y) * coat.boost, 1.0);
+    coat.lets = 1.0 - coat.kept;
+    let mean = max(table.z + table.w, 1e-3);
+    coat.lets_mean = 1.0 - much * (VARNISH * table.z + table.w) * (1.0 + VARNISH * (1.0 / mean - 1.0));
+    return coat;
+}
+
+// What varnish lets through from a direction.
+fn coat_lets(look: Look, cosine: f32) -> f32 {
+    let table = shine_at(cosine, sqrt(look.coat.alpha));
+    return 1.0 - look.coat.much
+        * min((VARNISH * table.x + table.y) * (1.0 + VARNISH * (1.0 / max(table.x + table.y, 1e-3) - 1.0)), 1.0);
+}
+
+fn most_of(light: Light) -> f32 {
+    return max(max(light.x, light.y), max(light.z, light.w));
+}
+
+fn fuzz_lets(look: Look, cosine: f32) -> f32 {
+    return 1.0 - most_of(look.fuzz) * velvet_at(cosine, look.fuzz_rough).x;
+}
+
+// What all layers let through to the base from a direction. The cosines are to the normal with bumps, and to that of
+// varnish.
+fn lets_from(look: Look, cosine: f32, even: f32) -> Light {
+    var lets = Light(1.0);
+    if any(look.straight > vec4(0.0)) {
+        let table = shine_at(cosine, look.rough);
+        let once = max(table.x + table.y, 1e-3);
+        lets -= min((look.straight * table.x + table.y) * (1.0 + look.straight * (1.0 / once - 1.0)), Light(1.0));
+    }
+    if HAS_VARNISH && look.coat.much > 0.0 {
+        lets *= coat_lets(look, even);
+    }
+    if HAS_VELVET && any(look.fuzz > vec4(0.0)) {
+        lets *= fuzz_lets(look, cosine);
+    }
+    return lets;
 }
 
 fn look_of(spot: Spot, eye: vec3<f32>) -> Look {
@@ -88,12 +258,35 @@ fn look_of(spot: Spot, eye: vec3<f32>) -> Look {
     var look: Look;
     look.normal = spot.normal;
     look.flat = spot.flat;
+    look.up = spot.even;
     look.eye = eye;
     look.facing = clamp(dot(spot.normal, eye), 1e-3, 1.0);
-    look.alpha = max(square(spot.rough), 1e-4);
-    look.mirror = spot.rough < MIRROR;
+    var rough = spot.rough;
+    let varnished = HAS_VARNISH && matter.varnish > 0.0;
+    if varnished {
+        look.coat = coat_of(spot, eye, matter.varnish, matter.varnish_rough);
+        // Rough varnish makes what is under it look rougher (as in OpenPBR).
+        rough = max(sqrt(sqrt(min(square(square(rough)) + 2.0 * matter.varnish * square(look.coat.alpha), 1.0))), 0.05);
+    }
+    look.alpha = max(square(rough), 1e-4);
+    look.rough = rough;
+    look.mirror = rough < MIRROR;
+    look.along = look.alpha;
+    if HAS_BRUSHED && spot.brushed > 0.0 {
+        look.along = mix(look.alpha, 1.0, square(spot.brushed));
+        look.brush = normalize(spot.brush - spot.normal * dot(spot.brush, spot.normal));
+        look.stretch = square(look.along) - square(look.alpha);
+        look.squeeze = square(look.alpha / look.along) - 1.0;
+        look.rough = sqrt(sqrt(0.5 * (square(look.along) + square(look.alpha))));
+        look.mirror = false;
+    }
     look.grain = matter.grain;
-    let plain = square((matter.bend - 1.0) / (matter.bend + 1.0));
+    var plain = square((matter.bend - 1.0) / (matter.bend + 1.0));
+    if varnished {
+        // What is under varnish shines less, because both bend light alike.
+        plain = select(mix(plain, square((matter.bend - VARNISH_BEND) / (matter.bend + VARNISH_BEND)), matter.varnish),
+            0.0, matter.bend == 1.0);
+    }
     look.straight = mix(Light(plain), spot.colour, spot.metal);
     // The formula has its lowest point at a cosine of 1/7.
     let there = look.straight + (1.0 - look.straight) * pow(6.0 / 7.0, 5.0);
@@ -101,30 +294,81 @@ fn look_of(spot: Spot, eye: vec3<f32>) -> Look {
     look.matte = spot.colour * (1.0 - spot.metal);
     look.through = matter.through * (1.0 - spot.metal);
     // Without a difference in the bend there is no surface to shine.
-    let shines = select(0.0, 1.0, matter.bend > 1.0 || spot.metal > 0.0);
-    let table = shine_at(look.facing, spot.rough) * shines;
-    let once = max(table.x + table.y, 1e-3);
-    look.boost = 1.0 + look.straight * (1.0 / once - 1.0) * shines;
-    look.kept = min((look.straight * table.x + table.y) * look.boost, Light(1.0));
-    let mean = max(table.z + table.w, 1e-3);
-    look.kept_mean = min((look.straight * table.z + table.w)
-        * (1.0 + look.straight * (1.0 / mean - 1.0)), Light(0.999)) * shines;
-    look.straight *= shines;
-    if shines > 0.0 {
-        look.tilt = tilt_of(look, spot.rough);
+    look.film = spot.film;
+    look.film_bend = matter.film_bend;
+    let has_shine = plain > 0.0 || spot.metal > 0.0;
+    let shines = select(0.0, 1.0, has_shine || spot.film > 0.0);
+    var table = shine_at(look.facing, look.rough) * shines;
+    if HAS_BRUSHED && look.stretch > 0.0 {
+        table = vec4(brushed_at(look, eye, look.facing, rough), table.zw);
     }
-    let weights = vec3(
+    let once = max(table.x + table.y, 1e-3);
+    var glance = look.straight;
+    if HAS_FILMS && spot.film > 0.0 {
+        // A facet with the usual angle to the eye: the table knows the mean of the fifth power for all of them.
+        glance = facet(look, 1.0 - pow(table.y / once, 0.2));
+    }
+    look.boost = 1.0 + glance * (1.0 / once - 1.0) * shines;
+    if HAS_FILMS && spot.film > 0.0 {
+        look.kept = min(glance * once * look.boost, Light(1.0));
+    } else {
+        look.kept = min((glance * table.x + table.y) * look.boost, Light(1.0));
+    }
+    let mean = max(table.z + table.w, 1e-3);
+    look.lets = 1.0 - look.kept;
+    look.lets_mean = 1.0 - min((look.straight * table.z + table.w)
+        * (1.0 + look.straight * (1.0 / mean - 1.0)), Light(0.999)) * select(0.0, 1.0, has_shine);
+    look.straight *= shines;
+    look.fuzz_lets = 1.0;
+    if varnished {
+        look.lets *= look.coat.lets;
+        look.kept *= look.coat.lets;
+    }
+    let fuzzy = HAS_VELVET && any(matter.fuzz > vec4(0.0));
+    if fuzzy {
+        look.fuzz = matter.fuzz;
+        look.fuzz_rough = matter.fuzz_rough;
+        let much = velvet_at(look.facing, look.fuzz_rough);
+        look.fuzz_lets = 1.0 - most_of(look.fuzz) * much.x;
+        look.fuzz_mean = 1.0 - most_of(look.fuzz) * much.y;
+        look.lets *= look.fuzz_lets;
+        look.kept *= look.fuzz_lets;
+        look.coat.kept *= look.fuzz_lets;
+    }
+    if varnished || fuzzy {
+        // The mean over all directions, from four of them (Gauss and Legendre).
+        var cosines = vec4(0.0694318, 0.3300095, 0.6699905, 0.9305682);
+        var weights = vec4(0.024152, 0.2152142, 0.4369311, 0.3237027);
+        look.lets_mean = Light(0.0);
+        for (var i = 0u; i < 4u; i++) {
+            look.lets_mean += weights[i] * lets_from(look, cosines[i], cosines[i]);
+        }
+        look.lets_mean = max(look.lets_mean, Light(0.001));
+    }
+    look.dull = look.matte * look.lets;
+    if fuzzy {
+        look.dull += look.fuzz * velvet_at(look.facing, look.fuzz_rough).x;
+    }
+    if shines > 0.0 {
+        look.tilt = tilt_of(look, rough);
+    }
+    let chances = vec4(
         bright(look.kept),
-        bright(look.matte * (1.0 - look.kept)),
-        bright(look.through * (1.0 - look.kept)),
+        bright(look.dull),
+        bright(look.through * look.lets),
+        bright(Light(look.coat.kept)),
     );
-    let sum = weights.x + weights.y + weights.z;
-    look.chances = select(vec3(0.0, 1.0, 0.0), weights / sum, sum > 0.0);
+    let sum = dot(chances, vec4(1.0));
+    look.chances = select(vec4(0.0, 1.0, 0.0, 0.0), chances / sum, sum > 0.0);
     return look;
 }
 
 // How much a facet reflects at an angle.
 fn facet(look: Look, cosine: f32) -> Light {
+    if HAS_FILMS && look.film > 0.0 {
+        let root = sqrt(min(look.straight, Light(0.998)));
+        return film_shine(look.film, look.film_bend, (1.0 + root) / (1.0 - root), cosine);
+    }
     let c = clamp(1.0 - cosine, 0.0, 1.0);
     let c2 = c * c;
     let c5 = c2 * c2 * c;
@@ -136,72 +380,117 @@ fn smith(cosine: f32, alpha: f32) -> f32 {
     return sqrt(alpha * alpha + (1.0 - alpha * alpha) * cosine * cosine);
 }
 
-fn facets(cosine: f32, alpha: f32) -> f32 {
-    let a = alpha * alpha;
-    let d = cosine * cosine * (a - 1.0) + 1.0;
-    return a / (PI * d * d);
+// The shine of a surface and that of its varnish, times the cosine, each with the chance of the direction.
+struct Shines {
+    shine: Light,
+    shine_chance: f32,
+    coat: Light,
+    coat_chance: f32,
 }
 
-// Directions of the shine for the chance with which they are chosen.
-fn shine_chance(look: Look, half: vec3<f32>, facing: f32) -> f32 {
-    let d = facets(dot(look.normal, half), look.alpha);
-    return d / (2.0 * (facing + smith(facing, look.alpha)));
-}
-
-// The shine of a surface without bumps, times the cosine, and in the last number the chance of the direction.
-struct Shine {
-    light: Light,
-    chance: f32,
-}
-
-fn even_shine(look: Look, eye: vec3<f32>, facing: f32, boost: Light, along: vec3<f32>) -> Shine {
-    let cosine = dot(look.normal, along);
-    if cosine <= 0.0 {
-        return Shine(Light(0.0), 0.0);
-    }
-    let half = normalize(along + eye);
-    let d = facets(dot(look.normal, half), look.alpha);
-    // Both sides of the microfacets hide each other (Heitz 2014).
-    let hidden = 0.5 / (cosine * smith(facing, look.alpha) + facing * smith(cosine, look.alpha));
-    return Shine(facet(look, dot(half, along)) * boost * (d * hidden * cosine), shine_chance(look, half, facing));
-}
-
-// The shine of bumps for light that comes to their first side from an eye. It gets out at once, or by the second side.
-fn stepped_shine(look: Look, eye: vec3<f32>, facing: f32, boost: Light, along: vec3<f32>, share: f32) -> Shine {
-    var shine = even_shine(look, eye, facing, boost, along);
-    let seen = unhidden(look, along);
-    shine.light *= seen;
-    shine.chance *= seen;
-    if dot(along, look.tilt.side) > 0.0 {
-        let once = reflect(along, look.tilt.side);
-        let hidden = 1.0 - unhidden(look, once);
-        if hidden > 0.0 {
-            let more = even_shine(look, eye, facing, boost, once);
-            shine.light += more.light * hidden;
-            shine.chance += more.chance * hidden;
+// Light comes to a bump by its first side or by the second one, and leaves it in one of three ways: past the
+// second side, by it, or by it and then up from the surface. What an even surface would send into its triangle goes
+// up instead, too. All of these are the same formula for other directions. It is there only once, in a loop,
+// because graphics drivers put a copy of it wherever this function is used.
+fn shines_of(look: Look, along: vec3<f32>) -> Shines {
+    const VARNISHED = 6u;
+    var shines: Shines;
+    let has_shine = look.chances.x > 0.0 && !look.mirror;
+    let has_coat = HAS_VARNISH && look.coat.much > 0.0;
+    let is_tilted = look.tilt.is_on;
+    var once = along;
+    var shares = vec3(1.0, 0.0, 0.0);
+    if is_tilted {
+        shares.x = unhidden(look, along);
+        if dot(along, look.tilt.side) > 0.0 {
+            once = reflect(along, look.tilt.side);
+            shares.y = 1.0 - unhidden(look, once);
+            shares.z = 1.0;
         }
-        let more = even_shine(look, eye, facing, boost, reflect(once, look.flat));
-        shine.light += more.light;
-        shine.chance += more.chance;
     }
-    return Shine(shine.light * share, shine.chance * share);
+    let last = select(select(2u, VARNISHED, is_tilted), VARNISHED + 2u, has_coat);
+    for (var i = select(VARNISHED, 0u, has_shine); i < last; i++) {
+        var normal = look.normal;
+        var eye = look.eye;
+        var facing = look.facing;
+        var alpha = look.alpha;
+        var stretch = vec2(look.stretch, look.squeeze);
+        var way = along;
+        var share = 1.0;
+        if i >= VARNISHED {
+            normal = look.coat.normal;
+            facing = look.coat.facing;
+            alpha = look.coat.alpha;
+            stretch = vec2(0.0);
+            if i > VARNISHED {
+                if dot(normal, look.flat) > 0.9998 {
+                    break;
+                }
+                way = reflect(along, look.flat);
+            }
+        } else if is_tilted {
+            share = shares[i % 3u];
+            if i >= 3u {
+                eye = look.tilt.eye;
+                facing = look.tilt.facing;
+                share *= 1.0 - look.tilt.share;
+            } else {
+                share *= look.tilt.share;
+            }
+            if i % 3u > 0u {
+                way = once;
+            }
+            if i % 3u == 2u {
+                way = reflect(once, look.up);
+            }
+        } else if i == 1u && dot(normal, look.flat) < 0.9998 {
+            way = reflect(along, look.flat);
+        } else if i > 0u {
+            continue;
+        }
+        let cosine = dot(normal, way);
+        if share <= 0.0 || cosine <= 0.0 {
+            continue;
+        }
+        let half = normalize(way + eye);
+        let up = dot(normal, half);
+        let a = alpha * alpha;
+        let s = up * up * (a - 1.0) + 1.0 + stretch.y * square(dot(look.brush, half));
+        // Facets with this normal, times the part that the eye sees. Both sides of the facets hide each other
+        // (Heitz 2014).
+        let facets = a / (PI * s * s) * select(alpha / look.along, 1.0, i >= VARNISHED) * share;
+        let here = sqrt(a + (1.0 - a) * facing * facing + stretch.x * square(dot(look.brush, eye)));
+        let there = sqrt(a + (1.0 - a) * cosine * cosine + stretch.x * square(dot(look.brush, way)));
+        let much = facets * 0.5 * cosine / (cosine * here + facing * there);
+        let chance = facets / (2.0 * (facing + here));
+        let turned = dot(half, way);
+        if i < VARNISHED {
+            shines.shine += facet(look, turned) * select(look.boost, look.tilt.boost, i >= 3u) * much;
+            shines.shine_chance += chance;
+        } else {
+            let c = clamp(1.0 - turned, 0.0, 1.0);
+            let part = VARNISH + (1.0 - VARNISH) * square(square(c)) * c;
+            shines.coat += Light(look.coat.much * part * look.coat.boost * much);
+            shines.coat_chance += chance;
+        }
+    }
+    if has_coat {
+        shines.shine *= through_layer(look.coat.lets, coat_lets(look, max(dot(look.coat.normal, along), 0.0)),
+            look.coat.lets_mean, look.rough);
+    }
+    if HAS_VELVET && any(look.fuzz > vec4(0.0)) {
+        let lets = fuzz_lets(look, max(dot(look.normal, along), 0.0));
+        shines.shine *= through_layer(look.fuzz_lets, lets, look.fuzz_mean, look.rough);
+        shines.coat *= through_layer(look.fuzz_lets, lets, look.fuzz_mean, sqrt(look.coat.alpha));
+    }
+    return shines;
 }
 
-fn shine_of(look: Look, along: vec3<f32>) -> Shine {
-    if !look.tilt.is_on {
-        return even_shine(look, look.eye, look.facing, look.boost, along);
-    }
-    let tilt = look.tilt;
-    var shine: Shine;
-    if tilt.share > 0.0 {
-        shine = stepped_shine(look, look.eye, look.facing, look.boost, along, tilt.share);
-    }
-    if tilt.share < 1.0 {
-        let more = stepped_shine(look, tilt.eye, tilt.facing, tilt.boost, along, 1.0 - tilt.share);
-        shine.light += more.light;
-        shine.chance += more.chance;
-    }
-    return shine;
+// What of shine gets through a layer above it that lets some light through from each side, and `mean` on average. A
+// mirror sends light out at the angle at which it came in, and a rough surface anywhere. With this mean of both, light
+// goes both ways alike, and 2% of it get lost or come on top (6% at worst; `docs/design.md` has more on this).
+fn through_layer(there: f32, back: f32, mean: f32, rough: f32) -> f32 {
+    return there * back / max(sqrt(mix(there, mean, rough) * mix(back, mean, rough)), 1e-6);
 }
 
 // How light that comes from the first side of a bump gets out.
@@ -210,12 +499,21 @@ fn step_out(look: Look, first: vec3<f32>, dice: f32) -> vec3<f32> {
     if dice >= unhidden(look, along) {
         along = reflect(along, look.tilt.side);
     }
+    return along + max(-2.0 * dot(along, look.up), 0.0) * look.up;
+}
+
+// Shapes look round because their normals change within a triangle. At their outlines, light would go into the triangle.
+fn lifted(look: Look, along: vec3<f32>) -> vec3<f32> {
     return along + max(-2.0 * dot(along, look.flat), 0.0) * look.flat;
 }
 
 // Where a facet that an eye sees sends light, or no direction at all if it goes into the surface.
 fn facet_way(look: Look, eye: vec3<f32>, dice: vec2<f32>) -> vec3<f32> {
-    let along = reflect(-eye, visible_facet(look, eye, dice));
+    var base = frame(look.normal);
+    if HAS_BRUSHED && look.stretch > 0.0 {
+        base = mat3x3(look.brush, cross(look.normal, look.brush), look.normal);
+    }
+    let along = reflect(-eye, visible_facet(base, vec2(look.along, look.alpha), eye, dice));
     return select(vec3(0.0), along, dot(along, look.normal) > 0.0);
 }
 
@@ -223,11 +521,21 @@ fn facet_way(look: Look, eye: vec3<f32>, dice: vec2<f32>) -> vec3<f32> {
 fn shine_way(look: Look, dice: vec3<f32>) -> vec3<f32> {
     let share = look.tilt.share;
     if !look.tilt.is_on {
-        return facet_way(look, look.eye, dice.xy);
+        return lifted(look, facet_way(look, look.eye, dice.xy));
     } else if dice.z < share {
         return step_out(look, facet_way(look, look.eye, dice.xy), dice.z / share);
     }
     return step_out(look, facet_way(look, look.tilt.eye, dice.xy), (dice.z - share) / (1.0 - share));
+}
+
+// The same for varnish.
+fn varnish_way(look: Look, dice: vec2<f32>) -> vec3<f32> {
+    let coat = look.coat;
+    let along = reflect(-look.eye, visible_facet(frame(coat.normal), vec2(coat.alpha), look.eye, dice));
+    if dot(along, coat.normal) <= 0.0 {
+        return vec3(0.0);
+    }
+    return lifted(look, along);
 }
 
 // Where a smooth mirror sends light, and what is left of it.
@@ -248,9 +556,8 @@ fn mirrored(look: Look, dice: f32) -> Mirrored {
             way.along = step_out(look, reflect(-look.tilt.eye, look.normal), (dice - share) / (1.0 - share));
         }
     }
-    if dot(way.along, look.flat) > 0.0 {
-        way.light = facet(look, facing);
-    }
+    way.along = lifted(look, way.along);
+    way.light = facet(look, facing) * look.fuzz_lets;
     return way;
 }
 
@@ -279,38 +586,30 @@ fn matte(look: Look, along: vec3<f32>, cosine: f32) -> Light {
     return once + more / PI * lost;
 }
 
-// Light that comes from a direction and goes to the eye, times the cosine, by the base (or what comes
-// through) and by the shine, each with the chance of the direction. Perfect mirrors don't count.
-struct Parts {
-    matte: Light,
-    matte_chance: f32,
-    shine: Light,
-    shine_chance: f32,
+// Light that comes from a direction and goes to the eye, times the cosine, by the base and by velvet, or from
+// the other side of a sheet, with the chance of the direction.
+struct Dull {
+    light: Light,
+    chance: f32,
 }
 
-fn parts_of(look: Look, along: vec3<f32>) -> Parts {
+fn dull_of(look: Look, along: vec3<f32>) -> Dull {
     let cosine = dot(look.normal, along);
-    var parts: Parts;
-    if dot(look.flat, along) <= 0.0 {
-        // The other side of a sheet.
-        let c = max(-cosine, 0.0);
-        parts.matte = look.through * (1.0 - look.kept) * (1.0 - kept_from(look, c)) / (1.0 - look.kept_mean) * c / PI;
-        parts.matte_chance = c / PI;
-        return parts;
+    let is_above = dot(look.flat, along) > 0.0;
+    if is_above && (cosine <= 0.0 || look.chances.y <= 0.0) {
+        return Dull(Light(0.0), max(cosine, 0.0) / PI);
     }
-    if cosine > 0.0 {
-        parts.matte_chance = cosine / PI;
-        if look.chances.y > 0.0 {
-            parts.matte = matte(look, along, cosine) * (1.0 - look.kept) * (1.0 - kept_from(look, cosine))
-                / (1.0 - look.kept_mean) * cosine;
-        }
+    let c = abs(select(min(cosine, 0.0), cosine, is_above));
+    let even = select(c, max(dot(look.coat.normal, along), 0.0), is_above);
+    var light = look.through / PI;
+    if is_above {
+        light = matte(look, along, c);
     }
-    if !look.mirror && look.chances.x > 0.0 {
-        let shine = shine_of(look, along);
-        parts.shine = shine.light;
-        parts.shine_chance = shine.chance;
+    light *= look.lets * lets_from(look, c, even) / look.lets_mean * c;
+    if HAS_VELVET && is_above && any(look.fuzz > vec4(0.0)) {
+        light += look.fuzz * (velvet(look.facing, c, dot(look.eye, along), look.fuzz_rough) * c);
     }
-    return parts;
+    return Dull(light, c / PI);
 }
 
 // All of it, with the chance that `scatter` chooses this direction.
@@ -320,34 +619,26 @@ struct Value {
 }
 
 fn value_of(look: Look, along: vec3<f32>) -> Value {
-    let parts = parts_of(look, along);
-    let base = select(look.chances.z, look.chances.y, dot(look.flat, along) > 0.0);
+    let dull = dull_of(look, along);
+    if dot(look.flat, along) <= 0.0 {
+        return Value(dull.light, look.chances.z * dull.chance);
+    }
+    let shines = shines_of(look, along);
     return Value(
-        parts.matte + parts.shine,
-        base * parts.matte_chance + look.chances.x * parts.shine_chance,
+        dull.light + shines.shine + shines.coat,
+        look.chances.y * dull.chance + look.chances.x * shines.shine_chance + look.chances.w * shines.coat_chance,
     );
 }
 
-// What the shine keeps from the base for light from another direction.
-fn kept_from(look: Look, cosine: f32) -> Light {
-    if all(look.straight == vec4(0.0)) {
-        return Light(0.0);
-    }
-    let table = shine_at(cosine, sqrt(look.alpha));
-    let once = max(table.x + table.y, 1e-3);
-    return min((look.straight * table.x + table.y) * (1.0 + look.straight * (1.0 / once - 1.0)), Light(1.0));
-}
-
 // A normal of a facet that one can see (Dupuy and Benyoub 2023).
-fn visible_facet(look: Look, from_eye: vec3<f32>, dice: vec2<f32>) -> vec3<f32> {
-    let base = frame(look.normal);
+fn visible_facet(base: mat3x3<f32>, alpha: vec2<f32>, from_eye: vec3<f32>, dice: vec2<f32>) -> vec3<f32> {
     let eye = from_eye * base;
-    let v = normalize(vec3(eye.xy * look.alpha, max(eye.z, 1e-4)));
+    let v = normalize(vec3(eye.xy * alpha, max(eye.z, 1e-4)));
     let turn = 2.0 * PI * dice.x;
     let z = (1.0 - dice.y) * (1.0 + v.z) - v.z;
     let out = sqrt(clamp(1.0 - z * z, 0.0, 1.0));
     let h = vec3(out * cos(turn), out * sin(turn), z) + v;
-    return base * normalize(vec3(h.xy * look.alpha, max(h.z, 1e-6)));
+    return base * normalize(vec3(h.xy * alpha, max(h.z, 1e-6)));
 }
 
 // Where light goes on.
@@ -369,7 +660,9 @@ fn scatter(look: Look, dice: vec4<f32>) -> Way {
             return way;
         }
         way.along = shine_way(look, dice.yzw);
-    } else if dice.x < look.chances.x + look.chances.y {
+    } else if dice.x < look.chances.x + look.chances.w {
+        way.along = varnish_way(look, dice.yz);
+    } else if dice.x < 1.0 - look.chances.z {
         way.along = around(look.normal, dice.yz);
     } else {
         way.along = around(-look.normal, dice.yz);
@@ -397,14 +690,29 @@ fn fresnel(cosine: f32, bend: f32) -> f32 {
 
 // What a clear sheet lets through. Light goes back and forth between its two sides.
 fn sheet_lets(spot: Spot, along: vec3<f32>) -> Light {
-    let once = fresnel(abs(dot(spot.normal, along)), matters[spot.matter].bend);
-    return spot.colour * (1.0 - 2.0 * once / (1.0 + once));
+    return spot.colour * (1.0 - sheet_back(spot, abs(dot(spot.normal, along))));
+}
+
+// And what it reflects. A film is on one of its sides.
+fn sheet_back(spot: Spot, cosine: f32) -> Light {
+    let matter = matters[spot.matter];
+    let once = fresnel(cosine, matter.bend);
+    if HAS_FILMS && spot.film > 0.0 {
+        let front = film_shine(spot.film, matter.film_bend, Light(matter.bend), cosine);
+        return front + (1.0 - front) * (1.0 - front) * once / (1.0 - front * once);
+    }
+    return Light(2.0 * once / (1.0 + once));
 }
 
 // One of the wavelengths of light, for a path that has all of them. Returns what is left.
 fn choose_hue(hue: ptr<function, u32>, dice: f32) -> Light {
     *hue = min(u32(dice * 64.0), 63u);
     return world.parts[*hue];
+}
+
+// The chance to choose a part of light: how bright it is. For a part without a colour, that is the part itself.
+fn chance_of(part: Light) -> f32 {
+    return clamp(bright(part) / bright(Light(1.0)), 0.0, 1.0);
 }
 
 // Glass and water. `from_lamp` is for light that comes from a lamp instead of the eye: what one sees
@@ -421,20 +729,20 @@ fn scatter_clear(spot: Spot, eye: vec3<f32>, hue: ptr<function, u32>, from_lamp:
         look.eye = eye;
         look.facing = max(dot(spot.normal, eye), 1e-3);
         look.alpha = square(spot.rough);
-        half = visible_facet(look, eye, dice.yz);
+        half = visible_facet(frame(look.normal), vec2(look.alpha), eye, dice.yz);
         way.smooth_way = false;
     }
     let cosine = max(dot(half, eye), 1e-4);
     if matter.thin == 1u {
-        let once = fresnel(cosine, matter.bend);
-        let back = 2.0 * once / (1.0 + once);
+        let part = sheet_back(spot, cosine);
+        let back = chance_of(part);
         let mirrored = reflect(-eye, half);
         if dice.x < back {
             way.along = mirrored;
-            way.light = Light(1.0);
+            way.light = part / back;
         } else {
             way.along = select(-eye, mirrored - 2.0 * dot(mirrored, spot.normal) * spot.normal, is_rough);
-            way.light = spot.colour;
+            way.light = spot.colour * (1.0 - part) / (1.0 - back);
         }
         if (dot(way.along, spot.flat) > 0.0) != (dice.x < back) {
             way.light = Light(0.0);
@@ -442,15 +750,21 @@ fn scatter_clear(spot: Spot, eye: vec3<f32>, hue: ptr<function, u32>, from_lamp:
         return way;
     }
     let mean = select(1.0 / matter.bend, matter.bend, spot.front);
-    let back = fresnel(cosine, mean);
+    var part = Light(fresnel(cosine, mean));
+    if HAS_FILMS && spot.film > 0.0 && part.x < 1.0 {
+        // It is the same from both sides. The formula wants the angle outside.
+        let outer = select(sqrt(1.0 - (1.0 - cosine * cosine) * square(matter.bend)), cosine, spot.front);
+        part = film_shine(spot.film, matter.film_bend, Light(matter.bend), outer);
+    }
+    let back = chance_of(part);
     if dice.x < back {
         way.along = reflect(-eye, half);
-        way.light = Light(1.0);
+        way.light = part / back;
         if dot(way.along, spot.flat) <= 0.0 {
             way.light = Light(0.0);
         }
     } else {
-        way.light = spot.colour;
+        way.light = spot.colour * (1.0 - part) / (1.0 - back);
         var bend = matter.bend;
         if matter.spread > 0.0 {
             if *hue == NONE {

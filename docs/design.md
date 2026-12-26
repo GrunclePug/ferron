@@ -1412,6 +1412,42 @@ So the picture and smooth mirrors don't use it. What they do costs 0.04 ms to 0.
 
 ### Surfaces (`ferron-light`)
 
+`Matter` says what a surface does with light, and the exact tracer, the live picture and photons all use the same shader for it (`matter.wgsl`). A surface has up to four layers. From above, they are fibres, varnish, the main shine, and a matte base:
+
+* **The base** is matte, from smooth paper to the Moon (EON [467]). It gets the light that all layers above let through, and what they let out again.
+* **The main shine** comes from many small mirrors (GGX, with the light that several mirrors send on, by Turquin's rule [468]).
+* **Brushed metal** (`Matter::brushed`) has a shine that is drawn out across the lines [469], in one direction or as a picture says. How much of its light comes back is in a table, and directions are chosen as for even metal [144].
+* **Thin films** (`Matter::film`), such as soap, oil on water, or the skin of hot steel. Light goes back and forth in the film, and each time comes out later. Its waves add up or cancel, so the colour depends on how thick the film is and where one looks from. We add these waves for both directions of polarisation. Their means over each of the four bands come from a table, as in Belcour and Barla [470], so it costs no more than any other colour.
+* **Varnish** (`Matter::varnish`) is a clear coat with a shine of its own, which bumps below don't disturb. What is under it loses some of its own shine, because both bend light alike, and looks rougher if the varnish is rough, as in OpenPBR [471].
+* **Velvet, peaches and dust** (`Matter::fuzz`) have short fibres that stand up, and are brightest at their edges. The light in such a layer is a fit to a simulation by Zeltner and others [472]. Their fit differs by up to 70% between the way there and the way back. We take the mean of both, which is alike by itself.
+
+**Layers without a loss.** A layer lets a part of the light in and a part of it out again. For the matte base, the product of both over their mean is exact. For the shine, light leaves close to where a mirror would send it, so the mean has to be one between that of all directions and that of the mirror. Our rule for it is a fit: 1.8% off on average over a white surface, and 6% at worst.
+
+**How good it is.** White surfaces have to give back all light, and light has to go both ways alike. `matter::tests` asks for this on lavapipe, with light from everywhere and an eye 6°, 24° and 64° over the surface:
+
+| White surface | Light that comes back | The way there against the way back, on average |
+| --- | ---: | ---: |
+| Matte, paint, clay | 100.0% to 100.2% | below 0.1% |
+| Mirrors and smooth metal | 99.8% to 100.0% | up to 3% |
+| Rough metal | 100.0% | 5% to 15% |
+| Brushed metal | 99.8% to 100.3% | up to 6% if it is little, 27% if it is much |
+| Varnish on plaster or paint | 99.8% to 100.0% | below 0.1% |
+| Varnish on a mirror or metal | 97.2% to 104.1% | up to 3% |
+| Velvet | 100.0% to 100.2% | below 0.1% |
+| Dust on paint or metal | 98.3% to 101.5% | up to 2% |
+| Varnish and velvet on brushed metal | 101.2% to 103.4% | up to 2% |
+| A film on paint | 99.0% to 100.7% | up to 2% |
+
+That rough metal isn't quite alike both ways comes from Turquin's rule, which only knows of the eye. The exact tracer follows light from the eye with the same rule, so both agree, and only photons see it the other way.
+
+**Films against the whole spectrum.** The test sums up the same waves at every nanometre. For soap, oil on water and a coat on glass, from 100 to 1,900 nm thick and at all angles, the four bands are off by 0.0015 or less on average, as a part of all light. The worst place is soap of 700 nm at a grazing angle, with 0.053.
+
+**What it can't do.** Metals under a film count as if they bent light without taking any, which shifts the colours of films on metal a bit. Films don't get thicker by themselves where a liquid runs down. Varnish has no colour of its own, and no bumps. It isn't there on clear matter. Fibres have no direction, so one can't stroke velvet, and hair is something else.
+
+**What a kind of surface costs.** The shader only has the parts that the world needs. When the first thing with velvet, varnish, a film or brushed metal comes into a world, its programs are compiled anew, and that stops the picture for half a second, or for much longer when the driver sees them for the first time. So a game puts one such thing into the world from the start. See [the numbers](benchmarks.md#surfaces).
+
+**Round shapes** turn the normals within a triangle. That isn't a bump, but a mirror at the outline would send light into its triangle. It goes up from there instead.
+
 **Bumps on metal.** A picture of bumps turns the normal of a surface that stays flat. A smooth metal then sends some rays into itself, and with their light lost, each bump has a dark rim. So a bump is a small step here [560]: one side has the turned normal, and a second one goes straight up from the surface like a mirror that takes nothing. A ray meets the first side, or one after the other. We add one thing to the paper: light that still goes down comes out as if from a level mirror, where reality has more bumps. White metal then gives back 99.9% to 100.1% of the light with bumps of 6° to 34°, seen from 6° to 64° over the surface (`bumps_have_no_dark_rims`). What it costs: light doesn't go both ways alike on steep bumps. Matte surfaces keep the simple way, which loses little.
 
 **Things that are partly there**, such as a veil, a feather or a decal: each ray meets them by chance (`Matter::sheer`), and the same ray always finds the same. Rays to lamps don't roll dice but take the part that gets through, so shadows aren't noisier. Seven tenths of the light come through three tenths of a veil within 0.3%.
@@ -1424,7 +1460,7 @@ So the picture and smooth mirrors don't use it. What they do costs 0.04 ms to 0.
 
 The reader is our own, with `serde_json` for the text. A file is untrusted: every number of a thing, offset and length is checked, sizes have limits, a `.gltf` only opens files in its own folder and below it, and an error says which part is wrong. A test changes each number of a file that uses everything, cuts it off everywhere, and damages it at random places. Nothing of it may crash or take long.
 
-**What fits.** Triangles in all their forms, with normals and tangents worked out if they are missing. The tangents are made like those that tools bake bumps with [559]. Metal, roughness, bumps, light, cut-out leaves and both kinds of sides. Clear matter with its bend, colour by depth and dispersion. Lamps with their candela and lux. Cameras. Copies by `EXT_mesh_gpu_instancing`. Our surfaces read all their pictures at one place, so pictures that are moved, turned or mirrored against each other are drawn anew when the file is read.
+**What fits.** Triangles in all their forms, with normals and tangents worked out if they are missing. The tangents are made like those that tools bake bumps with [559]. Metal, roughness, bumps, light, varnish, velvet, brushed metal, thin films, cut-out leaves and both kinds of sides. Clear matter with its bend, colour by depth and dispersion. Lamps with their candela and lux. Cameras. Copies by `EXT_mesh_gpu_instancing`. Our surfaces read all their pictures at one place, so pictures that are moved, turned or mirrored against each other are drawn anew when the file is read.
 
 **What becomes something else.** The reader says so in `Model::notes`:
 
@@ -1434,14 +1470,16 @@ The reader is our own, with `serde_json` for the text. A file is untrusted: ever
 | Light of a surface. By the standard, a value of 1 is 1 cd/m², but hardly any file means that | 300 cd/m² (`Reading::glow`), like a bright screen |
 | A surface that is half clear everywhere | a thin sheet that takes a part of the light |
 | Clear in some places by a picture | each triangle is clear or not |
-| Varnish over matte paint | the shine of the varnish instead of that of the paint. Over metal and over clear matter, it is left out |
+| Varnish and fibres with pictures of where they are and how rough | the same everywhere, with the mean of the picture. Over clear matter, varnish is left out, and so are its own bumps |
+| A thin film that is only partly there | all of it from a half on, or nothing |
+| How rough fibres are, by another formula [473] | the number with which ours send back as much, at nearly the same angles |
 | How thick clear matter is | the real shape. The number in the file is for programs that can't follow light through it |
 | Dark corners painted in advance (occlusion) | nothing, as the standard asks of programs that follow light |
 | Faces with one side | the same from behind. A wall doesn't vanish when one walks around it, and lets no light through |
 
-**What is left out**, with a note: velvet, thin films and brushed metal (`KHR_materials_sheen`, `_iridescence`, `_anisotropy`), variants, and points and lines. Files packed with Draco or meshopt, or with KTX2 or WebP pictures, give an error if they can't do without. Many worlds on the web are packed like that, so this is the next thing to add: about 1,200 lines for meshopt, the UASTC pictures in KTX2, and Zstandard, or fewer with a crate for the last one.
+**What is left out**, with a note: variants, and points and lines. Files packed with Draco or meshopt, or with KTX2 or WebP pictures, give an error if they can't do without. Many worlds on the web are packed like that, so this is the next thing to add: about 1,200 lines for meshopt, the UASTC pictures in KTX2, and Zstandard, or fewer with a crate for the last one.
 
-`examples/look` writes pictures of a file, the exact way and live. We compared them with those of Khronos' own viewer for the test models that `make light-assets` downloads. For the 29 models that we put side by side, shapes, pictures, motions and materials agree but for what is in the table and the list above. Where the light differs, it is because it is followed here: things shade and tint each other, and glass bends and takes light on each side.
+`examples/look` writes pictures of a file, the exact way and live. We compared them with those of Khronos' own viewer for the test models that `make light-assets` downloads. For the 38 models that we put side by side, shapes, pictures, motions and materials agree but for what is in the table and the list above. Where the light differs, it is because it is followed here: things shade and tint each other, and glass bends and takes light on each side.
 
 ### Coupling (`ferron-coupling`)
 
@@ -1969,3 +2007,10 @@ Stages 1 to 10 and 14 are done, light in slow motion from stage 11, and black ho
 464. International Astronomical Union, [Gazetteer of planetary nomenclature](https://planetarynames.wr.usgs.gov/), kept by the U.S. Geological Survey.
 465. Hoffleit and Warren 1991, The bright star catalogue, fifth revised edition, Yale University Observatory.
 466. Ballesteros 2012, [New insights into black bodies](https://doi.org/10.1209/0295-5075/97/34008), Europhysics Letters 97, 34008.
+467. Portsmouth, Kutz and Hill 2025, EON: a practical energy-preserving rough diffuse BRDF, Journal of Computer Graphics Techniques 14(1), [arXiv:2410.18026](https://arxiv.org/abs/2410.18026).
+468. Turquin 2019, [Practical multiple scattering compensation for microfacet models](https://blog.selfshadow.com/publications/turquin/ms_comp_final.pdf), Industrial Light & Magic.
+469. Heitz 2014, [Understanding the masking-shadowing function in microfacet-based BRDFs](https://jcgt.org/published/0003/02/03/), Journal of Computer Graphics Techniques 3(2).
+470. Belcour and Barla 2017, [A practical extension to microfacet theory for the modeling of varying iridescence](https://doi.org/10.1145/3072959.3073620), ACM Transactions on Graphics 36(4).
+471. Academy Software Foundation 2024, [OpenPBR surface specification](https://academysoftwarefoundation.github.io/OpenPBR/).
+472. Zeltner, Burley and Chiang 2022, [Practical multiple-scattering sheen using linearly transformed cosines](https://tizianzeltner.com/projects/Zeltner2022Practical/), SIGGRAPH Talks. The formulas are from their [code](https://github.com/tizian/ltc-sheen) and from [MaterialX](https://github.com/AcademySoftwareFoundation/MaterialX), both under the Apache License 2.0.
+473. Estevez and Kulla 2017, [Production friendly microfacet sheen BRDF](https://blog.selfshadow.com/publications/s2017-shading-course/imageworks/s2017_pbs_imageworks_sheen.pdf), SIGGRAPH course on physically based shading.

@@ -248,7 +248,7 @@ fn photons(@builtin(global_invocation_id) id: vec3<u32>) {
                 useful += land_bent(small, whole, -along, photon, &dice);
                 useful += land_bent(large, whole, -along, photon, &dice);
             }
-            let lobe = choose_lobe(look, spot.rough, roll(&dice));
+            let lobe = choose_lobe(look, roll(&dice));
             // Normals from pictures and between corners treat light on its way from a lamp otherwise
             // than light on its way to the eye (Veach 1997).
             let turn = abs(dot(along, spot.normal) * dot(lobe.along, spot.flat))

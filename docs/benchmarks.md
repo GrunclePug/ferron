@@ -1166,6 +1166,20 @@ A frame here stands for a sixtieth of a second, however long it takes. In a wind
 | 5° | 8,510 lux, 2,663 K | 8,950 lux, 2,743 K |
 | 1° | 124 lux, 851 K | 283 lux, 1,146 K |
 
+## Surfaces
+
+What [varnish, velvet, brushed metal and thin films](design.md#surfaces-ferron-light) cost. `cargo run --release -p ferron-light --example compare -- <folder> 24 16 <rooms>` prints it, for pictures of 960x540 on an RTX 4080. The room `surfaces` has eight balls with all of these, and the others have none of them:
+
+| Room | Before there were these surfaces | With them in the shaders, but not in the room | With their parts in use everywhere |
+| --- | ---: | ---: | ---: |
+| `evening`, a room with lamps | 3.91 ms | 3.98 ms | 4.19 ms |
+| `hall`, with many lamps | 5.20 ms | 5.05 ms | 5.61 ms |
+| `surfaces` | | | 5.19 ms |
+
+In `surfaces`, the live picture has 0.9998 of the light of the exact one after 64 pictures. Half of its pixels are off by less than 1.3%, 90% by less than 4.0%, and 99% by less than 11.5% (`compare <folder> 64 1024 surfaces`).
+
+**Compiling.** When a world gets its first thing of a new kind, the graphics driver has to translate the programs again. Once it has them in its cache, the first picture is there after 0.5 s. Without the cache, it took 71 s on a desktop that was busy with other work. These surfaces are 11% of what there is to translate, as counted in instructions of the processor.
+
 ## Worlds from files
 
 `examples/look` says how long reading a file took: `cargo run --release -p ferron-light --example look -- file <file> <folder> passes=0`. The files are those of `make light-assets`. The times are the fastest of at least seven tries on a desktop with 32 threads that did other work at the same time. Nearly all of the time goes into the pictures, which up to 8 threads decode.

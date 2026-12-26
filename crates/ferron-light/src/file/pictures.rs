@@ -95,6 +95,8 @@ pub enum Use {
     Numbers,
     /// Directions, with their height over that in the file.
     Bumps(f32),
+    /// Directions on the surface in red and green, and a number in blue.
+    Brush,
 }
 
 /// A part of the surface from which a new picture is made.
@@ -147,12 +149,17 @@ impl<'a> Gallery<'a> {
             .flat_map(|material| {
                 let metallic = &material.pbr_metallic_roughness;
                 let clear = material.extensions.transmission.as_ref();
+                let film = material.extensions.film.as_ref();
+                let brush = material.extensions.brush.as_ref();
                 [
                     metallic.base_color_texture.as_ref(),
                     metallic.metallic_roughness_texture.as_ref(),
                     material.normal_texture.as_ref(),
                     material.emissive_texture.as_ref(),
                     clear.and_then(|clear| clear.transmission_texture.as_ref()),
+                    film.and_then(|film| film.iridescence_texture.as_ref()),
+                    film.and_then(|film| film.iridescence_thickness_texture.as_ref()),
+                    brush.and_then(|brush| brush.anisotropy_texture.as_ref()),
                 ]
             })
             .flatten()
@@ -361,6 +368,50 @@ impl<'a> Gallery<'a> {
     }
 }
 
+impl Gallery<'_> {
+    /// Put how thick a film is into the last channel of a picture of how rough the surface is.
+    pub fn with_film(&mut self, rough: Option<usize>, film: FilmPictures) -> Found<usize> {
+        let [rough, thick, there] =
+            [rough, film.thick, film.there].map(|i| i.map(|i| &self.pictures[i]));
+        let size = std::array::from_fn(|i| {
+            let sides = [rough, thick, there].map(|p| p.map_or(1, |picture| picture.size[i]));
+            sides[0].max(sides[1]).max(sides[2])
+        });
+        take(&self.pixels_left, u64::from(size[0]) * u64::from(size[1]))?;
+        let at = |picture, x, y| look(picture, [Wrap::Repeat; 2], Vec2::new(x, y), Use::Numbers);
+        let made = Picture::from_fn(size, |x, y| {
+            let [black, white] = film.parts;
+            let is_there = there.is_none_or(|there| film.much * at(there, x, y)[0] >= 0.5);
+            let part = match thick {
+                _ if !is_there => 0.0,
+                Some(thick) => black + (white - black) * at(thick, x, y)[1],
+                None => white,
+            };
+            let [_, green, blue, _] = rough.map_or([1.0; 4], |rough| at(rough, x, y));
+            [1.0, green, blue, part].map(|v| (v * 255.0 + 0.5) as u8)
+        });
+        // Nothing else asks for this one.
+        self.made.push(Key {
+            image: usize::MAX,
+            kind: Use::Numbers,
+            bake: None,
+        });
+        self.pictures.push(made);
+        Ok(self.pictures.len() - 1)
+    }
+}
+
+/// Where a thin film is, and how thick. All pictures are at the same places as that of how rough the surface is.
+#[derive(Clone, Copy, Debug)]
+pub struct FilmPictures {
+    /// How much of the film there is, and a picture that has more of this in red. It is there from a half on.
+    pub much: f32,
+    pub there: Option<usize>,
+    /// Which part of the most it has where this one is black in green, and where it is white.
+    pub thick: Option<usize>,
+    pub parts: [f32; 2],
+}
+
 /// Take pixels from those that are left.
 fn take(left: &AtomicU64, pixels: u64) -> Found<()> {
     let less = |left: u64| left.checked_sub(pixels);
@@ -386,6 +437,12 @@ fn as_numbers(pixel: [u8; 4], kind: Use) -> [f32; 4] {
         Use::Colour => [light(r), light(g), light(b), plain(a)],
         Use::Numbers => pixel.map(plain),
         Use::Bumps(_) => [r, g, b, a].map(|v| 2.0 * plain(v) - 1.0),
+        Use::Brush => [
+            2.0 * plain(r) - 1.0,
+            2.0 * plain(g) - 1.0,
+            plain(b),
+            plain(a),
+        ],
     }
 }
 
@@ -394,7 +451,7 @@ fn pixel(source: &Picture, wrap: [Wrap; 2], x: i64, y: i64, kind: Use) -> [f32; 
     let [wide, high] = source.size.map(i64::from);
     let ((x, over), (y, under)) = (wrap[0].pixel(x, wide), wrap[1].pixel(y, high));
     let mut found = as_numbers(source.pixels[(y * wide + x) as usize], kind);
-    if matches!(kind, Use::Bumps(_)) {
+    if matches!(kind, Use::Bumps(_) | Use::Brush) {
         // In a mirror, bumps lean the other way.
         if over {
             found[0] = -found[0];
@@ -530,6 +587,10 @@ fn as_bytes(numbers: [f32; 4], kind: Use, back: Mat2) -> [u8; 4] {
             let normal = Vec3::new(across.x, -across.y, b.max(1e-3)).normalize_or(Vec3::Z);
             let half = |v: f32| plain(v / 2.0 + 0.5);
             [half(normal.x), half(normal.y), half(normal.z), 255]
+        }
+        Use::Brush => {
+            let across = back * Vec2::new(r, -g);
+            [across.x / 2.0 + 0.5, 0.5 - across.y / 2.0, b, a].map(plain)
         }
     }
 }

@@ -47,6 +47,8 @@ struct Matter {
     deep: vec4<f32>,
     through: vec4<f32>,
     glow: vec4<f32>,
+    fuzz: vec4<f32>,
+    under: vec4<f32>,
     rough: f32,
     metal: f32,
     bend: f32,
@@ -57,9 +59,17 @@ struct Matter {
     cut: f32,
     pictures: vec4<u32>,
     thin: u32,
-    pad_a: u32,
-    pad_b: u32,
-    pad_c: u32,
+    fuzz_rough: f32,
+    brushed: f32,
+    brush_turn: f32,
+    varnish: f32,
+    varnish_rough: f32,
+    film: f32,
+    film_bend: f32,
+    brush: u32,
+    room_1: u32,
+    room_2: u32,
+    room_3: u32,
 }
 
 @group(1) @binding(0) var<uniform> world: World;
@@ -121,6 +131,10 @@ struct Spot {
     flat: vec3<f32>,    // the normal of the triangle, on the side of the ray
     front: bool,        // whether that is the front
     normal: vec3<f32>,  // the same with everything that bends it
+    even: vec3<f32>,    // and without the bumps of a picture
+    brush: vec3<f32>,   // where to a brush draws out the shine
+    brushed: f32,       // and how much
+    film: f32,          // thickness in nanometres, or 0
     solid: f32,         // the part of rays that meet it
     colour: Light,
     glow: Light,
@@ -228,38 +242,63 @@ fn look_at(met: Met, along: vec3<f32>, cone: f32) -> Spot {
     spot.rough = matter.rough;
     spot.metal = matter.metal;
     spot.clear = matter.clear;
+    if HAS_FILMS {
+        spot.film = matter.film;
+    }
     if matter.pictures.y != NONE {
         let numbers = numbers_at(matter.pictures.y, place, wide);
         solid = numbers.x;
         spot.rough *= numbers.y;
         spot.metal *= numbers.z;
+        spot.film *= numbers.w;
     }
     spot.solid = select(select(1.0, 0.0, solid < matter.cut), -solid * matter.cut, matter.cut < 0.0);
-    if matter.pictures.z != NONE {
-        let bumps = numbers_at(matter.pictures.z, place, wide);
+    spot.even = spot.normal;
+    let is_brushed = HAS_BRUSHED && matter.brushed > 0.0;
+    if matter.pictures.z != NONE || is_brushed {
         let tangents = share.x * unpack_direction(a.tangent) + share.y * unpack_direction(b.tangent)
             + share.z * unpack_direction(c.tangent);
         let n = spot.normal;
         var x = turned(thing, tangents);
         x = normalize(x - n * dot(n, x));
+        // This goes down in the picture.
         let y = cross(n, x) * select(1.0, -1.0, (a.tangent & 1u) == 1u) * mirrored;
-        let local = bumps.xyz * 2.0 - 1.0;
-        // Green goes up, and `y` goes down in the picture.
-        spot.normal = normalize(x * local.x - y * local.y + n * max(local.z, 0.01));
-        // What is too small to see makes the surface rougher.
-        let more = square(bumps.w);
-        spot.rough = sqrt(sqrt(min(square(square(spot.rough)) + more, 1.0)));
+        if matter.pictures.z != NONE {
+            let bumps = numbers_at(matter.pictures.z, place, wide);
+            let local = bumps.xyz * 2.0 - 1.0;
+            // Green goes up.
+            spot.normal = normalize(x * local.x - y * local.y + n * max(local.z, 0.01));
+            // What is too small to see makes the surface rougher.
+            let more = square(bumps.w);
+            spot.rough = sqrt(sqrt(min(square(square(spot.rough)) + more, 1.0)));
+        }
+        if is_brushed {
+            var turn = vec2(cos(matter.brush_turn), sin(matter.brush_turn));
+            spot.brushed = matter.brushed;
+            if matter.brush != NONE {
+                let told = numbers_at(matter.brush, place, wide);
+                let way = told.xy * 2.0 - 1.0;
+                spot.brushed *= told.z * min(length(way), 1.0);
+                turn = vec2(turn.x * way.x - turn.y * way.y, turn.x * way.y + turn.y * way.x);
+            }
+            // If it isn't brushed here, any direction will do.
+            spot.brush = turn.x * x - turn.y * y + 1e-4 * x;
+        }
     }
     if !spot.front {
         spot.flat = -spot.flat;
         spot.normal = -spot.normal;
+        spot.even = -spot.even;
     }
-    // Between the corners, a normal can point away from the ray although the triangle doesn't.
-    let facing = -dot(spot.normal, along);
-    if facing < 0.02 {
-        spot.normal = normalize(spot.normal - along * (0.02 - facing));
-    }
+    spot.normal = facing_back(spot.normal, along);
+    spot.even = facing_back(spot.even, along);
     return spot;
+}
+
+// Between the corners, a normal can point away from the ray although the triangle doesn't.
+fn facing_back(normal: vec3<f32>, along: vec3<f32>) -> vec3<f32> {
+    let facing = -dot(normal, along);
+    return select(normal, normalize(normal - along * (0.02 - facing)), facing < 0.02);
 }
 
 // Whether a ray meets something that is only partly there. The same ray always finds the same.

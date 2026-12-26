@@ -1,7 +1,7 @@
 //! Places to try light in.
 
 use ferron_light::glam::{Affine3A, Quat, Vec2, Vec3};
-use ferron_light::{Bands, Eye, Matter, Mesh, Metal, Sky, Sun, ThingId, World, daylight};
+use ferron_light::{Bands, Eye, Film, Matter, Mesh, Metal, Sky, Sun, ThingId, World, daylight};
 
 pub struct Room {
     pub world: World,
@@ -10,7 +10,9 @@ pub struct Room {
     pub white: f32,
 }
 
-pub const NAMES: [&str; 6] = ["evening", "morning", "glass", "hall", "corner", "small"];
+pub const NAMES: [&str; 7] = [
+    "evening", "morning", "glass", "hall", "corner", "surfaces", "small",
+];
 
 pub fn room(name: &str) -> Option<Room> {
     Some(match name {
@@ -19,6 +21,7 @@ pub fn room(name: &str) -> Option<Room> {
         "glass" => glass(),
         "hall" => hall(),
         "corner" => corner(),
+        "surfaces" => surfaces(),
         "small" => {
             let (world, _, eye) = small();
             Room {
@@ -330,6 +333,106 @@ fn corner() -> Room {
         world,
         eye: Eye::towards(Vec3::new(-2.0, 1.5, 2.8), Vec3::new(1.0, 1.2, -0.5)),
         white: 60.0,
+    }
+}
+
+/// Balls of everything that surfaces can be, in front of a wall, with a wide lamp and a small one.
+fn surfaces() -> Room {
+    let mut world = World::new();
+    block(
+        &mut world,
+        [6.0, 0.1, 4.0],
+        [0.0, -0.05, 0.0],
+        paint(150, 146, 140),
+    );
+    block(
+        &mut world,
+        [6.0, 2.6, 0.1],
+        [0.0, 1.3, -1.6],
+        paint(92, 104, 120),
+    );
+    let steel = Matter {
+        rough: 0.25,
+        ..Matter::metal(Metal::Silver, 0.25)
+    };
+    let film = |thick, bend| Some(Film { thick, bend });
+    let velvet = Matter::velvet(
+        Bands::of_srgb([96, 12, 24]),
+        Bands::of_srgb([226, 120, 130]),
+    );
+    let dusty = Matter {
+        fuzz: Bands::of_srgb([150, 140, 128]),
+        fuzz_rough: 1.0,
+        ..Matter::glossy(Bands::of_srgb([30, 60, 44]), 0.2)
+    };
+    let brushed = Matter {
+        brushed: 0.7,
+        ..steel
+    };
+    let car = Matter {
+        colour: Bands::of_srgb([190, 24, 20]),
+        rough: 0.45,
+        varnish: 1.0,
+        ..steel
+    };
+    let wood = Matter {
+        varnish: 1.0,
+        varnish_rough: 0.12,
+        ..Matter::glossy(Bands::of_srgb([150, 92, 48]), 0.6)
+    };
+    let hot = Matter {
+        film: film(140.0, 2.2),
+        ..Matter::metal(Metal::Aluminium, 0.15)
+    };
+    let oil = Matter {
+        film: film(420.0, 1.6),
+        ..Matter::glossy(Bands::of_srgb([14, 14, 16]), 0.1)
+    };
+    let rows = [
+        [velvet, dusty, brushed, car],
+        [wood, hot, oil, Matter::soap(420.0)],
+    ];
+    for (row, matters) in rows.into_iter().enumerate() {
+        for (i, matter) in matters.into_iter().enumerate() {
+            put(
+                &mut world,
+                Mesh::ball(0.27, 96),
+                matter,
+                at(
+                    -0.99 + 0.66 * i as f32,
+                    0.271 + 0.62 * (1 - row) as f32,
+                    0.55 * row as f32 - 0.55,
+                ),
+            );
+        }
+    }
+    for x in [-1.0, -0.33, 0.33, 1.0] {
+        block(
+            &mut world,
+            [0.3, 0.6, 0.3],
+            [x, 0.3, -0.55],
+            paint(200, 200, 200),
+        );
+    }
+    let lamp = |world: &mut World, side: f32, lumens, from: Vec3| {
+        let turn = Quat::from_rotation_arc(Vec3::Y, (Vec3::new(0.0, 0.4, 0.0) - from).normalize());
+        put(
+            world,
+            Mesh::floor(Vec2::splat(side), 1.0),
+            Matter::lamp(Bands::of_heat(4500.0), lumens, side * side),
+            Affine3A::from_rotation_translation(turn, from),
+        );
+    };
+    lamp(&mut world, 1.0, 1500.0, Vec3::new(-2.0, 2.4, 1.2));
+    lamp(&mut world, 0.08, 500.0, Vec3::new(1.8, 1.9, 1.0));
+    world.set_sky(Sky::even(Bands::of_light(daylight) * 20.0));
+    Room {
+        world,
+        eye: Eye {
+            fov: 0.62,
+            ..Eye::towards(Vec3::new(0.0, 1.05, 3.6), Vec3::new(0.0, 0.5, 0.0))
+        },
+        white: 150.0,
     }
 }
 

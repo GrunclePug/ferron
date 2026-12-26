@@ -32,6 +32,8 @@ const _: () = assert!(size_of::<Settings>() == 80);
 /// right. Small lamps behind glass or in mirrors need very many.
 pub struct Reference {
     pipeline: wgpu::ComputePipeline,
+    version: u32,
+    source: String,
     layout: wgpu::BindGroupLayout,
     settings: wgpu::Buffer,
     film: wgpu::Buffer,
@@ -66,10 +68,11 @@ impl Reference {
             "light-reference",
             &[(0, Kind::Uniform), (1, Kind::Write)],
         );
-        let source = stage.source() + include_str!("shaders/reference.wgsl");
-        let module = crate::layout::module(gpu, "light-reference", source);
+        let source = source(stage);
         Ok(Self {
-            pipeline: stage.pipeline(gpu, &layout, &module, "reference"),
+            pipeline: pipeline(gpu, stage, &layout, &source),
+            version: stage.version(),
+            source,
             layout,
             settings: gpu.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("light-reference"),
@@ -133,6 +136,14 @@ impl Reference {
                 },
             ],
         });
+        if self.version != stage.version() {
+            let source = source(stage);
+            if source != self.source {
+                self.pipeline = pipeline(gpu, stage, &self.layout, &source);
+                self.source = source;
+            }
+            self.version = stage.version();
+        }
         let mut pass = encoder.begin_compute_pass(&Default::default());
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &group, &[]);
@@ -180,4 +191,18 @@ impl Reference {
         let share = 1.0 / self.passes.max(1) as f32;
         Ok(film.into_iter().map(|light| light * share).collect())
     }
+}
+
+fn source(stage: &Stage) -> String {
+    stage.source() + include_str!("shaders/reference.wgsl")
+}
+
+fn pipeline(
+    gpu: &GpuContext,
+    stage: &Stage,
+    layout: &wgpu::BindGroupLayout,
+    source: &str,
+) -> wgpu::ComputePipeline {
+    let module = crate::layout::module(gpu, "light-reference", source.to_owned());
+    stage.pipeline(gpu, layout, &module, "reference")
 }

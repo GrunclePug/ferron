@@ -9,14 +9,11 @@ use glam::Vec3;
 use crate::air::{Fixed, HeavenRow, plains};
 use crate::bands::{TO_XYZ, hues, unseen};
 use crate::crowd::{Crowd, News, Part, SKY_CHANGED, ShinerRow, Shines, alias_table};
-use crate::matter::{Matter, MatterRow};
+use crate::matter::{Matter, MatterRow, Special, tables};
 use crate::mesh::Mesh;
 use crate::picture::{Layers, SIZES};
 use crate::world::{CornerRow, World};
 use crate::{Bands, LightError, daylight};
-
-/// Pixels on each side of the table in `shine.wgsl`.
-const SHINE: u32 = 64;
 
 /// `World` in `world.wgsl`.
 #[repr(C)]
@@ -48,7 +45,8 @@ pub struct Stage {
     used: [usize; 2],
     layers: Layers,
     /// Where the pictures of each material are.
-    pictures: Vec<[u32; 4]>,
+    pictures: Vec<[u32; 5]>,
+    special: Special,
     crowd: Crowd,
     buffers: Buffers,
     views: [wgpu::TextureView; 2 * SIZES.len()],
@@ -171,7 +169,7 @@ impl Stage {
         ];
         let layers = Layers::new(gpu);
         let views = layers.views();
-        let shine = shine_table(gpu);
+        let shine = tables::tables(gpu);
         let layout = layout(gpu);
         let group = group(gpu, &layout, &buffers, &views, &shine, &samplers);
         let rays_layout = rays.layout(gpu);
@@ -191,6 +189,7 @@ impl Stage {
             used: [0; 2],
             layers,
             pictures: vec![],
+            special: Special::default(),
             crowd,
             buffers,
             views,
@@ -364,14 +363,19 @@ impl Stage {
         if world.matters.len() == had && changed.is_empty() {
             return Ok(false);
         }
-        self.pictures.resize(world.matters.len(), [0; 4]);
+        self.pictures.resize(world.matters.len(), [0; 5]);
         let mut numbers: Vec<u32> = changed.iter().copied().collect();
         numbers.extend(had as u32..world.matters.len() as u32);
         for number in &numbers {
             let matter = &world.matters[*number as usize];
             self.pictures[*number as usize] = self.layers.of(matter, &world.pictures);
         }
-        let mut anew = self.layers.bring(gpu, encoder, &world.pictures)?;
+        let special = numbers.iter().fold(self.special, |special, number| {
+            special.and(&world.matters[*number as usize])
+        });
+        let new_kind = special != self.special;
+        self.special = special;
+        let mut anew = self.layers.bring(gpu, encoder, &world.pictures)? || new_kind;
         if anew {
             self.views = self.layers.views();
         }
@@ -496,7 +500,10 @@ impl Stage {
             + &row("SEEN_RED", colour([3.2404542, -1.5371385, -0.4985314]))
             + &row("SEEN_GREEN", colour([-0.969266, 1.8760108, 0.041556]))
             + &row("SEEN_BLUE", colour([0.0556434, -0.2040259, 1.0572252]))
+            + &tables::source()
+            + &self.special.source()
             + include_str!("shaders/common.wgsl")
+            + include_str!("shaders/velvet.wgsl")
             + include_str!("shaders/world.wgsl")
             + include_str!("shaders/matter.wgsl")
             + include_str!("shaders/lamps.wgsl")
@@ -718,42 +725,6 @@ fn group(
         layout,
         entries: &entries,
     })
-}
-
-/// Make the table for `shine_at` in `matter.wgsl`.
-fn shine_table(gpu: &GpuContext) -> wgpu::TextureView {
-    let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("light-shine"),
-        size: wgpu::Extent3d {
-            width: SHINE,
-            height: SHINE,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba16Float,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING,
-        view_formats: &[],
-    });
-    let view = texture.create_view(&Default::default());
-    let pipeline = gpu.compute_pipeline(include_str!("shaders/shine.wgsl"), "shine");
-    let bind = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("light-shine"),
-        layout: &pipeline.get_bind_group_layout(0),
-        entries: &[wgpu::BindGroupEntry {
-            binding: 0,
-            resource: wgpu::BindingResource::TextureView(&view),
-        }],
-    });
-    let mut encoder = gpu.device.create_command_encoder(&Default::default());
-    let mut pass = encoder.begin_compute_pass(&Default::default());
-    pass.set_pipeline(&pipeline);
-    pass.set_bind_group(0, &bind, &[]);
-    pass.dispatch_workgroups(SHINE / 8, SHINE / 8, 1);
-    drop(pass);
-    gpu.queue.submit(Some(encoder.finish()));
-    view
 }
 
 impl From<GpuError> for LightError {

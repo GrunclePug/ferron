@@ -1,14 +1,14 @@
 //! From the materials of a glTF file to ours.
 //!
-//! Both describe the same surfaces: matte with some shine, metals, and clear matter. What ours can't show gets as
-//! close as it can, and a note says so.
+//! Both describe the same surfaces: matte with some shine, metals, clear matter, and what can be on them. What ours can't
+//! show gets as close as it can, and a note says so.
 
 use glam::{Affine2, Vec2};
 
 use super::json::Material;
-use super::pictures::{Bake, Gallery, Texture, Use, look};
+use super::pictures::{Bake, FilmPictures, Gallery, Texture, Use, look};
 use super::{Found, Notes};
-use crate::{Bands, Matter, Picture, PictureId, Pictures};
+use crate::{Bands, Film, Matter, Picture, PictureId, Pictures};
 
 /// Where the corners of all shapes with one material are in pictures: a box for each list of places.
 pub type Uses = [Option<(Vec2, Vec2)>; 4];
@@ -105,6 +105,10 @@ pub fn look_of(
         gallery.texture(metallic.metallic_roughness_texture.as_ref(), &name, notes)?,
         gallery.texture(material.normal_texture.as_ref(), &name, notes)?,
         gallery.texture(material.emissive_texture.as_ref(), &name, notes)?,
+        // How thick a film is, where it is, and which way the surface is brushed.
+        None,
+        None,
+        None,
     ];
 
     let [r, g, b, solid] = metallic.base_color_factor;
@@ -167,31 +171,101 @@ pub fn look_of(
         }
     }
     if let Some(coat) = &more.coat {
-        let mut much = part(coat.clearcoat_factor);
+        matter.varnish = part(coat.clearcoat_factor);
         if let Some(texture) = gallery.texture(coat.clearcoat_texture.as_ref(), &name, notes)? {
-            much *= gallery.mean(texture.image, Use::Numbers, notes)?[0];
+            matter.varnish *= gallery.mean(texture.image, Use::Numbers, notes)?[0];
+            notes.add(format!(
+                "{name}: the picture of where it has varnish became its mean"
+            ));
         }
-        let mut rough = part(coat.clearcoat_roughness_factor);
+        matter.varnish_rough = part(coat.clearcoat_roughness_factor);
         if let Some(texture) =
             gallery.texture(coat.clearcoat_roughness_texture.as_ref(), &name, notes)?
         {
-            rough *= gallery.mean(texture.image, Use::Numbers, notes)?[1];
-        }
-        let metal = match textures[1] {
-            Some(texture) => matter.metal * gallery.mean(texture.image, Use::Numbers, notes)?[2],
-            None => matter.metal,
-        };
-        // Our surfaces have one shine. On matte matter under varnish, that of the varnish is what one sees. On clear
-        // matter, what is under it says whether one can look through.
-        if much >= 0.5 && metal < 0.1 && clear == 0.0 {
-            matter.rough = rough;
-            matter.metal = 0.0;
-            textures[1] = None;
+            matter.varnish_rough *= gallery.mean(texture.image, Use::Numbers, notes)?[1];
             notes.add(format!(
-                "{name}: its coat shines instead of what is under it"
+                "{name}: the picture of how rough its varnish is became its mean"
             ));
-        } else if much > 0.0 {
-            notes.add(format!("{name}: its coat is left out"));
+        }
+        if matter.varnish > 0.0 && coat.clearcoat_normal_texture.is_some() {
+            notes.add(format!("{name}: bumps of its varnish are left out"));
+        }
+        if matter.varnish > 0.0 && clear > 0.0 {
+            notes.add(format!("{name}: varnish on clear matter is left out"));
+        }
+    }
+    if let Some(sheen) = &more.sheen {
+        let mut tint = sheen.sheen_color_factor.map(part);
+        if let Some(texture) = gallery.texture(sheen.sheen_color_texture.as_ref(), &name, notes)? {
+            let mean = gallery.mean(texture.image, Use::Colour, notes)?;
+            for (tint, mean) in tint.iter_mut().zip(mean) {
+                *tint *= mean;
+            }
+            notes.add(format!(
+                "{name}: the picture of the colour of its fibres became its mean"
+            ));
+        }
+        let mut rough = part(sheen.sheen_roughness_factor);
+        if let Some(texture) =
+            gallery.texture(sheen.sheen_roughness_texture.as_ref(), &name, notes)?
+        {
+            rough *= gallery.mean(texture.image, Use::Numbers, notes)?[3];
+            notes.add(format!(
+                "{name}: the picture of how rough its fibres are became its mean"
+            ));
+        }
+        matter.fuzz = colour(tint);
+        // The formula of the standard is another one. Ours reflects as much with this roughness, and nearly the same at
+        // each angle.
+        matter.fuzz_rough = 0.146 + 0.964 * rough - 0.332 * rough * rough;
+    }
+    if let Some(brush) = &more.brush {
+        matter.brushed = part(brush.anisotropy_strength);
+        matter.brush_turn = brush.anisotropy_rotation;
+        textures[6] = gallery.texture(brush.anisotropy_texture.as_ref(), &name, notes)?;
+        if !matter.brush_turn.is_finite() {
+            matter.brush_turn = 0.0;
+        }
+    }
+    // How much of a film's thickness is there where its picture is black and white.
+    let mut film_parts = [1.0; 2];
+    let mut film_much = 0.0;
+    if let Some(film) = &more.film {
+        film_much = part(film.iridescence_factor);
+        if film_much > 0.0 && film_much < 0.99 {
+            notes.add(format!(
+                "{name}: its thin film is there as a whole or not at all"
+            ));
+        }
+        let picture = gallery.texture(film.iridescence_thickness_texture.as_ref(), &name, notes)?;
+        let mut ends = [
+            film.iridescence_thickness_minimum,
+            film.iridescence_thickness_maximum,
+        ]
+        .map(|v| {
+            if v.is_finite() {
+                v.clamp(0.0, 1e5)
+            } else {
+                0.0
+            }
+        });
+        if picture.is_none() {
+            ends[0] = ends[1];
+        }
+        let thick = ends[0].max(ends[1]);
+        if film_much >= 0.5 && thick > 0.0 {
+            let bend = film.iridescence_ior;
+            matter.film = Some(Film {
+                thick,
+                bend: if bend.is_finite() {
+                    bend.clamp(1.0, 4.0)
+                } else {
+                    1.3
+                },
+            });
+            film_parts = ends.map(|end| end / thick);
+            textures[4] = picture;
+            textures[5] = gallery.texture(film.iridescence_texture.as_ref(), &name, notes)?;
         }
     }
 
@@ -297,10 +371,15 @@ pub fn look_of(
     // Pictures of one surface are at the same places here.
     let first = textures.iter().flatten().next().copied();
     let set = first.map_or(0, |texture| texture.set);
-    for (texture, what) in textures
-        .iter_mut()
-        .zip(["colour", "roughness", "bumps", "light"])
-    {
+    for (texture, what) in textures.iter_mut().zip([
+        "colour",
+        "roughness",
+        "bumps",
+        "light",
+        "film's thickness",
+        "film",
+        "brushing",
+    ]) {
         if texture.is_some_and(|texture| texture.set != set) {
             notes.add(format!(
                 "{name}: the picture of its {what} uses other places than the first, and became its mean"
@@ -310,6 +389,7 @@ pub fn look_of(
             };
             let kind = match what {
                 "colour" | "light" => Use::Colour,
+                "brushing" => Use::Brush,
                 _ => Use::Numbers,
             };
             let mean = gallery.mean(other.image, kind, notes)?;
@@ -324,6 +404,21 @@ pub fn look_of(
                         (matter.rough, matter.metal) = (matter.rough * g, matter.metal * b)
                     }
                     "light" => matter.glow = matter.glow * colour([r, g, b]),
+                    "film" => {
+                        if film_much * r < 0.5 {
+                            matter.film = None;
+                        }
+                    }
+                    "brushing" => {
+                        // Where all directions are in it, none of them is right for the whole surface.
+                        matter.brushed *= b * libm::hypotf(r, g).min(1.0);
+                        matter.brush_turn += libm::atan2f(g, r);
+                    }
+                    "film's thickness" => {
+                        if let Some(film) = &mut matter.film {
+                            film.thick *= film_parts[0] + (film_parts[1] - film_parts[0]) * g;
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -358,25 +453,38 @@ pub fn look_of(
     };
     let bumps = material.normal_texture.as_ref().map_or(1.0, |t| t.scale);
     let bumps = if bumps.is_finite() { bumps } else { 1.0 };
-    let mut made = [None; 4];
+    let mut made = [None; 7];
     for ((made, texture), kind) in made.iter_mut().zip(textures).zip([
         Use::Colour,
         Use::Numbers,
         Use::Bumps(bumps),
         Use::Colour,
+        Use::Numbers,
+        Use::Numbers,
+        Use::Brush,
     ]) {
         if let Some(texture) = texture {
-            *made = gallery
-                .make(texture.image, kind, baked(texture), notes)?
-                .map(|i| PictureId(i as u32));
+            *made = gallery.make(texture.image, kind, baked(texture), notes)?;
         }
     }
-    let [picture, surface, bumps, light] = made;
+    let film = FilmPictures {
+        much: film_much,
+        there: made[5],
+        thick: made[4],
+        parts: film_parts,
+    };
+    if matter.film.is_some() && (made[1].is_some() || film.there.is_some() || film.thick.is_some())
+    {
+        made[1] = Some(gallery.with_film(made[1], film)?);
+    }
+    let [picture, surface, bumps, light, _, _, brush] =
+        made.map(|made| made.map(|i| PictureId(i as u32)));
     let pictures = Pictures {
         colour: picture,
         surface,
         bumps,
         glow: light,
+        brush,
     };
     matter.pictures = pictures;
     if let Some(marked) = &mut marked {

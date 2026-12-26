@@ -6,7 +6,7 @@ use glam::{Affine3A, Quat, Vec2, Vec3, Vec4};
 use serde_json::{Value, json};
 
 use super::*;
-use crate::Mesh;
+use crate::{Film, Mesh, PictureId};
 
 /// Writes files.
 struct Maker {
@@ -174,6 +174,13 @@ fn rich() -> Maker {
                 "KHR_materials_volume": {"thicknessFactor": 0.1, "attenuationDistance": 0.5,
                     "attenuationColor": [0.5, 0.9, 0.7]},
                 "KHR_materials_clearcoat": {"clearcoatFactor": 0.7, "clearcoatRoughnessFactor": 0.1},
+                "KHR_materials_sheen": {"sheenColorFactor": [0.5, 0.2, 0.7], "sheenRoughnessFactor": 0.4,
+                    "sheenColorTexture": {"index": texture}},
+                "KHR_materials_anisotropy": {"anisotropyStrength": 0.6, "anisotropyRotation": 1.0,
+                    "anisotropyTexture": {"index": bumps}},
+                "KHR_materials_iridescence": {"iridescenceFactor": 1.0, "iridescenceIor": 1.4,
+                    "iridescenceTexture": {"index": texture}, "iridescenceThicknessMinimum": 200.0, "iridescenceThicknessMaximum": 500.0,
+                    "iridescenceThicknessTexture": {"index": texture}},
                 "KHR_materials_specular": {"specularFactor": 0.7, "specularColorFactor": [1.0, 0.5, 0.2]},
             },
         }),
@@ -830,7 +837,9 @@ fn materials_become_ours() {
         ),
         &ball,
     );
-    assert!((matter.rough - 0.05).abs() < 1e-6 && notes.len() == 1);
+    assert!(notes.is_empty(), "{notes:?}");
+    assert_eq!((matter.varnish, matter.varnish_rough), (1.0, 0.05));
+    assert_eq!(matter.rough, 1.0);
     let (matter, _) = Maker::matter(
         json!({"alphaMode": "BLEND", "doubleSided": true, "pbrMetallicRoughness": {
             "metallicFactor": 0.0, "baseColorFactor": [0.2, 0.2, 0.2, 0.25]}}),
@@ -840,6 +849,107 @@ fn materials_become_ours() {
     assert!((through - 0.75).abs() < 1e-3 && matter.thin, "{through}");
     let (matter, _) = Maker::matter(json!({"doubleSided": true}), &ball);
     assert!(!matter.thin);
+}
+
+/// Fibres, brushed metal and thin films.
+#[test]
+fn what_is_on_a_surface_comes_along() {
+    let quad = quad();
+    let (matter, notes) = Maker::matter(
+        json!({"extensions": {
+            "KHR_materials_sheen": {"sheenColorFactor": [0.5, 0.5, 0.5], "sheenRoughnessFactor": 0.5},
+            "KHR_materials_anisotropy": {"anisotropyStrength": 0.8, "anisotropyRotation": 0.3},
+            "KHR_materials_iridescence": {"iridescenceFactor": 1.0}}}),
+        &quad,
+    );
+    assert!(notes.is_empty(), "{notes:?}");
+    assert_eq!(matter.fuzz, Bands::of_colour([0.5; 3]));
+    assert!((matter.fuzz_rough - 0.545).abs() < 1e-3);
+    assert_eq!((matter.brushed, matter.brush_turn), (0.8, 0.3));
+    assert_eq!(
+        matter.film,
+        Some(Film {
+            thick: 400.0,
+            bend: 1.3
+        })
+    );
+    // Without a word about them, there is nothing on it.
+    let (plain, _) = Maker::matter(
+        json!({"extensions": {"KHR_materials_iridescence": {}, "KHR_materials_sheen": {},
+            "KHR_materials_anisotropy": {}}}),
+        &quad,
+    );
+    assert_eq!((plain.fuzz, plain.brushed), (Bands::NONE, 0.0));
+    assert_eq!(plain.film, None);
+
+    // A picture of how thick a film is goes along with how rough the surface is, also upside down, and what is in the
+    // last channel of the second doesn't matter.
+    for (ends, black, white) in [([100.0_f32, 400.0], 0.25, 1.0), ([500.0, 200.0], 1.0, 0.4)] {
+        let mut maker = Maker::new();
+        let thick = maker.picture(8, |x, _| if x < 4 { [0; 4] } else { [255; 4] });
+        let rough = maker.picture(2, |_, _| [0, 128, 51, 7]);
+        maker.add(
+            "materials",
+            json!({"pbrMetallicRoughness": {"metallicRoughnessTexture": {"index": rough}}, "extensions": {
+                "KHR_materials_iridescence": {"iridescenceFactor": 1.0, "iridescenceThicknessMinimum": ends[0],
+                    "iridescenceThicknessMaximum": ends[1], "iridescenceThicknessTexture": {"index": thick}}}}),
+        );
+        let mesh = maker.mesh(&quad, Some(0));
+        maker.add("nodes", json!({"mesh": mesh}));
+        let model = maker.model();
+        let matter = model.matters[0];
+        assert_eq!(
+            matter.film.map(|film| film.thick),
+            Some(ends[0].max(ends[1]))
+        );
+        let picture = &model.pictures[matter.pictures.surface.unwrap().0 as usize];
+        assert_eq!(picture.size, [8, 8]);
+        for (x, want) in [(1, black), (6, white)] {
+            let [_, green, blue, film] = picture.pixels[8 * 3 + x];
+            assert_eq!((green, blue), (128, 51));
+            assert!((f32::from(film) / 255.0 - want).abs() < 0.003, "{film}");
+        }
+    }
+    // A picture can say where the film is, and which way the surface is brushed.
+    let mut maker = Maker::new();
+    let there = maker.picture(4, |x, _| [if x < 2 { 100 } else { 200 }, 9, 9, 255]);
+    let brush = maker.picture(4, |_, _| [255, 128, 200, 255]);
+    maker.add(
+        "materials",
+        json!({"extensions": {
+            "KHR_materials_anisotropy": {"anisotropyStrength": 0.5, "anisotropyTexture": {"index": brush}},
+            "KHR_materials_iridescence": {"iridescenceFactor": 1.0, "iridescenceTexture": {"index": there}}}}),
+    );
+    let mesh = maker.mesh(&quad, Some(0));
+    maker.add("nodes", json!({"mesh": mesh}));
+    let model = maker.model();
+    assert!(model.notes.is_empty(), "{:?}", model.notes);
+    let pictures = model.matters[0].pictures;
+    let found = |id: Option<PictureId>| &model.pictures[id.expect("it is there").0 as usize].pixels;
+    assert_eq!(
+        [0, 3].map(|x| found(pictures.surface)[x]),
+        [[255, 255, 255, 0], [255; 4]]
+    );
+    assert_eq!(found(pictures.brush)[0], [255, 128, 200, 255]);
+    assert_eq!(model.matters[0].brushed, 0.5);
+    // Without a picture of how thick it is, it is as thick everywhere.
+    let mut maker = Maker::new();
+    let rough = maker.picture(2, |_, _| [0, 128, 51, 7]);
+    maker.add(
+        "materials",
+        json!({"pbrMetallicRoughness": {"metallicRoughnessTexture": {"index": rough}},
+            "extensions": {"KHR_materials_iridescence": {"iridescenceFactor": 1.0}}}),
+    );
+    let mesh = maker.mesh(&quad, Some(0));
+    maker.add("nodes", json!({"mesh": mesh}));
+    let model = maker.model();
+    let picture = &model.pictures[model.matters[0].pictures.surface.unwrap().0 as usize];
+    assert!(
+        picture
+            .pixels
+            .iter()
+            .all(|pixel| *pixel == [255, 128, 51, 255])
+    );
 }
 
 /// Pictures on the same surface that are turned and repeated in different ways still fit on each other.

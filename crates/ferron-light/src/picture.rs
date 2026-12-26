@@ -141,6 +141,8 @@ enum Recipe {
         surface: Option<usize>,
     },
     Bumps(usize),
+    /// Which way it is brushed, and how much.
+    Brush(usize),
 }
 
 impl Recipe {
@@ -151,7 +153,7 @@ impl Recipe {
 
     fn sources(self) -> [Option<usize>; 2] {
         match self {
-            Self::Colour(i) | Self::Glow(i) | Self::Bumps(i) => [Some(i), None],
+            Self::Colour(i) | Self::Glow(i) | Self::Bumps(i) | Self::Brush(i) => [Some(i), None],
             Self::Surface { solid, surface } => [solid, surface],
         }
     }
@@ -179,13 +181,14 @@ impl Layers {
         }
     }
 
-    /// Where the pictures of a material are: colour, surface, bumps and glow.
-    pub fn of(&mut self, matter: &Matter, pictures: &[Picture]) -> [u32; 4] {
+    /// Where the pictures of a material are: colour, surface, bumps, glow and brushing.
+    pub fn of(&mut self, matter: &Matter, pictures: &[Picture]) -> [u32; 5] {
         let Pictures {
             colour,
             surface,
             bumps,
             glow,
+            brush,
         } = matter.pictures;
         let number = |id: crate::PictureId| id.0 as usize;
         let solid = colour.map(number).filter(|i| {
@@ -198,6 +201,7 @@ impl Layers {
             (solid.is_some() || surface.is_some()).then_some(Recipe::Surface { solid, surface }),
             bumps.map(|id| Recipe::Bumps(number(id))),
             glow.map(|id| Recipe::Glow(number(id))),
+            brush.map(|id| Recipe::Brush(number(id))),
         ]
         .map(|recipe| recipe.map_or(NONE, |recipe| self.place(recipe, pictures)))
     }
@@ -372,6 +376,7 @@ fn square(recipe: Recipe, side: u32, pictures: &[Picture]) -> Square {
     let linear: Vec<f32> = (0..=255).map(from_srgb).collect();
     let light = |p: [u8; 4]| [p[0], p[1], p[2]].map(|v| linear[v as usize]);
     let part = |v: u8| f32::from(v) / 255.0;
+    let signed = |v: u8| (f32::from(v) - 128.0) / 127.0;
     match recipe {
         Recipe::Colour(i) => Square::new(side, |x, y| {
             Bands::of_colour(sample(&pictures[i], [x, y], light)).0
@@ -382,18 +387,24 @@ fn square(recipe: Recipe, side: u32, pictures: &[Picture]) -> Square {
         }),
         Recipe::Surface { solid, surface } => Square::new(side, |x, y| {
             let solid = solid.map_or([1.0], |i| sample(&pictures[i], [x, y], |p| [part(p[3])]));
-            let [rough, metal] = surface.map_or([1.0; 2], |i| {
-                sample(&pictures[i], [x, y], |p| [part(p[1]), part(p[2])])
+            let [rough, metal, film] = surface.map_or([1.0; 3], |i| {
+                sample(&pictures[i], [x, y], |p| [p[1], p[2], p[3]].map(part))
             });
             // Averages of the square say how wide the light spreads.
-            [solid[0], rough * rough, metal, 1.0]
+            [solid[0], rough * rough, metal, film]
         }),
         Recipe::Bumps(i) => Square::new(side, |x, y| {
-            let n = sample(&pictures[i], [x, y], |p| {
-                [p[0], p[1], p[2]].map(|v| (f32::from(v) - 128.0) / 127.0)
-            });
+            let n = sample(&pictures[i], [x, y], |p| [p[0], p[1], p[2]].map(signed));
             let n = glam::Vec3::from(n).normalize_or(glam::Vec3::Z);
             [n.x, n.y, n.z, 1.0]
+        }),
+        Recipe::Brush(i) => Square::new(side, |x, y| {
+            // As long as it is strong, so that a mean of many directions is weak.
+            let [x, y, much] = sample(&pictures[i], [x, y], |p| {
+                [signed(p[0]), signed(p[1]), part(p[2])]
+            });
+            let along = glam::Vec2::new(x, y).normalize_or_zero() * much;
+            [along.x, along.y, 0.0, 1.0]
         }),
     }
 }
@@ -410,7 +421,12 @@ fn bytes(recipe: Recipe, square: &Square) -> Vec<[u8; 4]> {
             Recipe::Colour(_) | Recipe::Glow(_) => {
                 [to_srgb(p[1]), to_srgb(p[2]), to_srgb(p[3]), byte(p[0])]
             }
-            Recipe::Surface { .. } => [byte(p[0]), byte(libm::sqrtf(p[1])), byte(p[2]), 255],
+            Recipe::Surface { .. } => [byte(p[0]), byte(libm::sqrtf(p[1])), byte(p[2]), byte(p[3])],
+            Recipe::Brush(_) => {
+                let along = glam::Vec2::new(p[0], p[1]);
+                let way = along.normalize_or_zero() * 0.5 + 0.5;
+                [byte(way.x), byte(way.y), byte(along.length()), 255]
+            }
             Recipe::Bumps(_) => {
                 // Normals that point in many directions have a short average. From far away, that is a
                 // rougher surface (Toksvig 2005): this is how much is added to the square of its

@@ -150,13 +150,16 @@ pub struct Model {
 }
 
 /// Extensions that are understood, or that need nothing to be done.
-const KNOWN: [&str; 18] = [
+const KNOWN: [&str; 21] = [
     "KHR_lights_punctual",
+    "KHR_materials_anisotropy",
     "KHR_materials_clearcoat",
     "KHR_materials_diffuse_transmission",
     "KHR_materials_dispersion",
     "KHR_materials_emissive_strength",
     "KHR_materials_ior",
+    "KHR_materials_iridescence",
+    "KHR_materials_sheen",
     "KHR_materials_specular",
     "KHR_materials_transmission",
     "KHR_materials_volume",

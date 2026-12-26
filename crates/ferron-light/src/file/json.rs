@@ -354,6 +354,12 @@ pub struct MaterialMore {
     pub specular: Option<Specular>,
     #[serde(rename = "KHR_materials_clearcoat")]
     pub coat: Option<Coat>,
+    #[serde(rename = "KHR_materials_sheen")]
+    pub sheen: Option<Sheen>,
+    #[serde(rename = "KHR_materials_anisotropy")]
+    pub brush: Option<Brush>,
+    #[serde(rename = "KHR_materials_iridescence")]
+    pub film: Option<Film>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -448,6 +454,47 @@ pub struct Coat {
     pub clearcoat_roughness_factor: f32,
     pub clearcoat_roughness_texture: Option<TextureOf>,
     pub clearcoat_normal_texture: Option<TextureOf>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Sheen {
+    pub sheen_color_factor: [f32; 3],
+    pub sheen_color_texture: Option<TextureOf>,
+    pub sheen_roughness_factor: f32,
+    pub sheen_roughness_texture: Option<TextureOf>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Brush {
+    pub anisotropy_strength: f32,
+    pub anisotropy_rotation: f32,
+    pub anisotropy_texture: Option<TextureOf>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Film {
+    pub iridescence_factor: f32,
+    pub iridescence_texture: Option<TextureOf>,
+    pub iridescence_ior: f32,
+    pub iridescence_thickness_minimum: f32,
+    pub iridescence_thickness_maximum: f32,
+    pub iridescence_thickness_texture: Option<TextureOf>,
+}
+
+impl Default for Film {
+    fn default() -> Self {
+        Self {
+            iridescence_factor: 0.0,
+            iridescence_texture: None,
+            iridescence_ior: 1.3,
+            iridescence_thickness_minimum: 100.0,
+            iridescence_thickness_maximum: 400.0,
+            iridescence_thickness_texture: None,
+        }
+    }
 }
 
 #[derive(Debug, Default, Deserialize)]

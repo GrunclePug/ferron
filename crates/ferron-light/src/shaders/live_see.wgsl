@@ -178,9 +178,10 @@ fn see(@builtin(global_invocation_id) id: vec3<u32>) {
     if steady.spot.distance >= 0.0 {
         let spot = steady.spot;
         let look = look_of(spot, -steady.along);
-        diffuse = as_seen(steady.left * (look.matte + look.through) * (1.0 - look.kept));
-        specular = as_seen(steady.left * look.kept);
-        normal = vec4(spot.normal, spot.rough);
+        diffuse = as_seen(steady.left * (look.dull + look.through * look.lets));
+        specular = as_seen(steady.left * (look.kept + look.coat.kept));
+        // The shine that is stronger says how rough it is.
+        normal = vec4(spot.normal, select(look.rough, sqrt(look.coat.alpha), look.chances.w > look.chances.x));
         before += spot_before(spot) - spot.at;
     } else {
         place = along;
