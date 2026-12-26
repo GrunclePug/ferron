@@ -197,7 +197,7 @@ show_ui: true
 show_inspector: true
 walks: false
 picture: Choices { raw: false, way: Live, mouse: 0.0022, glare: true, night: true, brighter: 0.0 }
-egui: shapes=54 textures_set=14
+egui: shapes=58 textures_set=14
 frames: 52
 size: 640x400
 mode: Particle Life [life-2d]

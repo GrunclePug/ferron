@@ -85,6 +85,10 @@ impl GpuContext {
         let _guard = GPU_INIT_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
         let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
         desc.backends = wgpu::Backends::VULKAN;
+        // Without a window, no debugger shows the names of command buffers. For each of them, the Vulkan loader looks
+        // through the devices of all threads, and version 1.4.341 (Ubuntu 26.04) crashes if another thread drops its
+        // own meanwhile, as tests do. KhronosGroup/Vulkan-Loader#1866 fixed that.
+        desc.flags.remove(wgpu::InstanceFlags::DEBUG);
         let instance = wgpu::Instance::new(desc);
         Self::from_instance(instance, None, force_fallback, plain_device)
     }
