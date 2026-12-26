@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 bytemuck.workspace = true
+ferron-core.workspace = true
 ferron-gpu.workspace = true
 ferron-view.workspace = true
 glam = { workspace = true, features = ["libm"] }
@@ -21,4 +22,3 @@ wgpu.workspace = true
 
 [dev-dependencies]
 ferron-blackhole.workspace = true
-ferron-core.workspace = true

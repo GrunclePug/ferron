@@ -18,7 +18,7 @@ Light in water: 0.7387 c
 Through the bottle: 1.35 ns, blue 21 ps later
 passes: 3
 camera: Orbit { target: Vec3(0.02, 0.045, 0.0), distance: 0.56, azimuth: 0.0, elevation: 0.2443461, fov: 0.55850536 }
-egui: shapes=95 textures_set=3
+egui: shapes=108 textures_set=3
 frames: 6
 size: 640x400
 mode: A Flash in a Water Bottle [light-bottle]
@@ -39,7 +39,7 @@ Light in water: 0.7387 c
 Through the bottle: 1.35 ns, blue 21 ps later
 passes: 6
 camera: Orbit { target: Vec3(0.02, 0.045, 0.0), distance: 0.56, azimuth: 0.0, elevation: 0.2443461, fov: 0.55850536 }
-egui: shapes=94 textures_set=4
+egui: shapes=108 textures_set=4
 frames: 10
 size: 640x400
 mode: A Flash in a Water Bottle [light-bottle]
@@ -60,7 +60,7 @@ Light in water: 0.7387 c
 Through the bottle: 1.35 ns, blue 21 ps later
 passes: 10
 camera: Orbit { target: Vec3(0.02, 0.045, 0.0), distance: 0.56, azimuth: 0.0, elevation: 0.2443461, fov: 0.55850536 }
-egui: shapes=94 textures_set=6
+egui: shapes=108 textures_set=6
 frames: 14
 size: 640x400
 mode: A Flash in a Water Bottle [light-bottle]
@@ -81,7 +81,7 @@ Light in water: 0.7387 c
 Through the bottle: 1.35 ns, blue 21 ps later
 passes: 14
 camera: Orbit { target: Vec3(0.02, 0.045, 0.0), distance: 0.56, azimuth: 0.0, elevation: 0.2443461, fov: 0.55850536 }
-egui: shapes=95 textures_set=8
+egui: shapes=108 textures_set=8
 frames: 20
 size: 640x400
 mode: A Flash in a Water Bottle [light-bottle]
@@ -102,7 +102,7 @@ Light in water: 0.7387 c
 Through the bottle: 1.35 ns, blue 21 ps later
 passes: 3
 camera: Orbit { target: Vec3(0.02, 0.045, 0.0), distance: 0.56, azimuth: 0.0, elevation: 0.2443461, fov: 0.55850536 }
-egui: shapes=90 textures_set=9
+egui: shapes=96 textures_set=9
 frames: 22
 size: 640x400
 mode: A Flash in a Water Bottle [light-bottle]
@@ -123,7 +123,7 @@ Light in water: 0.7387 c
 Through the bottle: 1.35 ns, blue 21 ps later
 passes: 2
 camera: Orbit { target: Vec3(0.02, 0.045, 0.0), distance: 0.56, azimuth: 0.0, elevation: 0.2443461, fov: 0.55850536 }
-egui: shapes=95 textures_set=9
+egui: shapes=108 textures_set=9
 frames: 40
 size: 640x400
 mode: A Flash in a Water Bottle [light-bottle]
@@ -144,4 +144,4 @@ Light in water: 0.7387 c
 Through the bottle: 1.35 ns, blue 21 ps later
 passes: 20
 camera: Orbit { target: Vec3(0.02, 0.045, 0.0), distance: 0.56, azimuth: 0.0, elevation: 0.2443461, fov: 0.55850536 }
-egui: shapes=95 textures_set=12
+egui: shapes=108 textures_set=12

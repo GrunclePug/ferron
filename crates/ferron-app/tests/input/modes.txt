@@ -109,3 +109,10 @@
 106 press left
 107 release left
 108 dump
+109 cursor 319 29
+110 press left
+111 release left
+113 cursor 326 309
+114 press left
+115 release left
+116 dump
