@@ -5,6 +5,8 @@
 //! each other: there, the hydrogen of water has tables of its own ([`crate::nuclei::Bound`]), and other
 //! nuclei are a gas.
 
+use std::sync::{Mutex, PoisonError};
+
 use crate::dice::{Dice, Vec3, along, unit};
 use crate::elements::element;
 use crate::flight::{across, side_by_side};
@@ -105,12 +107,26 @@ pub struct Hop {
     pub met: Met,
 }
 
+/// A neutron on its way.
+#[derive(Clone, Debug)]
+pub struct Walk {
+    at: Vec3,
+    way: Vec3,
+    /// \[eV\]
+    energy: f64,
+    time: f64,
+    /// How much is left until it hits something, in mean free paths.
+    left: f64,
+    over: bool,
+    dice: Dice,
+}
+
 /// Gets told where neutrons go.
 pub trait Follower {
     fn hop(&mut self, hop: &Hop);
 
-    /// Another one starts.
-    fn start(&mut self, _number: u64, _neutron: &Neutron) {}
+    /// The hops after this are those of the neutron with this number.
+    fn turn_to(&mut self, _number: u64) {}
 }
 
 impl Follower for Vec<Hop> {
@@ -196,86 +212,91 @@ impl Neutrons {
         self.meets[matter].parts.iter().map(own).sum()
     }
 
-    /// Follow one neutron to its end.
-    pub fn follow(&self, neutron: &Neutron, dice: &mut Dice, follower: &mut impl Follower) {
+    /// Let one begin. [`Self::hop`] says what it does.
+    pub fn start(&self, neutron: &Neutron, mut dice: Dice) -> Walk {
         let flat = self.space.flat;
-        let mut at = neutron.at;
-        let mut time = neutron.time;
-        let mut way = neutron.along;
-        if flat {
-            (at[2], way[2]) = (0.0, 0.0);
+        let level = |v: Vec3| if flat { [v[0], v[1], 0.0] } else { v };
+        Walk {
+            at: level(neutron.at),
+            way: unit(level(neutron.along)),
+            energy: (1e6 * neutron.energy).clamp(1e-9, FASTEST),
+            time: neutron.time,
+            left: dice.far(),
+            over: false,
+            dice,
         }
-        let mut way = unit(way);
-        // In eV from here on.
-        let mut energy = (1e6 * neutron.energy).clamp(1e-9, FASTEST);
-        // How much is left until it hits something, in mean free paths.
-        let mut left = dice.far();
-        while let Some(body) = self.space.body_at(at) {
-            let meets = &self.meets[self.space.bodies[body].matter];
-            let place = Grid::place(energy);
-            let total = meets.total.at(place);
-            let speed = Neutron::speed(1e-6 * energy);
-            let border = self.space.border(body, at, way);
-            let most = (self.until - time).max(0.0) * speed;
-            let far = (left / total).min(border).min(most);
-            let from = (at, time, energy);
-            at = along(at, way, far);
-            time += far / speed;
-            let mut tell = |after: f64, met: Met| {
-                follower.hop(&Hop {
-                    from: from.0,
-                    to: at,
-                    time: [from.1, time],
-                    energy: [1e-6 * from.2, 1e-6 * after],
-                    body: body as u32,
-                    met,
-                });
-            };
-            if far >= most {
-                return tell(energy, Met::Late);
+    }
+
+    /// Follow a neutron until something happens to it. There is nothing after a hop that
+    /// [ends](Met::ends) it, or for one that starts outside.
+    pub fn hop(&self, walk: &mut Walk) -> Option<Hop> {
+        let body = self.space.body_at(walk.at).filter(|_| !walk.over)?;
+        let meets = &self.meets[self.space.bodies[body].matter];
+        let energy = walk.energy;
+        let place = Grid::place(energy);
+        let total = meets.total.at(place);
+        let speed = Neutron::speed(1e-6 * energy);
+        let border = self.space.border(body, walk.at, walk.way);
+        let most = (self.until - walk.time).max(0.0) * speed;
+        let far = (walk.left / total).min(border).min(most);
+        let from = (walk.at, walk.time);
+        walk.at = along(walk.at, walk.way, far);
+        walk.time += far / speed;
+        let to = walk.at;
+        let met = if far >= most {
+            Met::Late
+        } else if far >= border {
+            walk.left -= far * total;
+            walk.at = across(walk.at, walk.way);
+            if self.space.body_at(walk.at).is_none() {
+                Met::Left
+            } else {
+                Met::Border
             }
-            if far >= border {
-                left -= far * total;
-                let next = across(at, way);
-                if self.space.body_at(next).is_none() {
-                    return tell(energy, Met::Left);
-                }
-                tell(energy, Met::Border);
-                at = next;
-                continue;
+        } else {
+            self.hit(walk, meets, place)
+        };
+        walk.over = met.ends();
+        Some(Hop {
+            from: from.0,
+            to,
+            time: [from.1, walk.time],
+            energy: [1e-6 * energy, 1e-6 * walk.energy],
+            body: body as u32,
+            met,
+        })
+    }
+
+    /// Which nucleus a neutron hits, and what comes of it.
+    fn hit(&self, walk: &mut Walk, meets: &Meets, place: (usize, f32)) -> Met {
+        let (energy, dice) = (walk.energy, &mut walk.dice);
+        let own =
+            |&(i, atoms): &(usize, f64)| atoms * NUCLEI.all[i].chances(place).iter().sum::<f64>();
+        let mut choice = dice.roll() * meets.parts.iter().map(own).sum::<f64>();
+        let which = meets.parts.iter().position(|part| {
+            choice -= own(part);
+            choice < 0.0
+        });
+        let nucleus = &NUCLEI.all[meets.parts[which.unwrap_or(0)].0];
+        let number = nucleus.number;
+        let ((after, cos), met) = match nucleus.way(place, energy, dice) {
+            Way::Caught => ((0.0, 1.0), Met::Caught(number)),
+            Way::Broken => ((0.0, 1.0), Met::Broken(number)),
+            Way::Elastic if number == 1 && energy < NUCLEI.water.most() => {
+                (NUCLEI.water.hit(energy, dice), Met::Bounce(number))
             }
-            // Which nucleus, and what comes of it.
-            let own = |&(i, atoms): &(usize, f64)| {
-                atoms * NUCLEI.all[i].chances(place).iter().sum::<f64>()
-            };
-            let mut choice = dice.roll() * meets.parts.iter().map(own).sum::<f64>();
-            let which = meets.parts.iter().position(|part| {
-                choice -= own(part);
-                choice < 0.0
-            });
-            let nucleus = &NUCLEI.all[meets.parts[which.unwrap_or(0)].0];
-            let number = nucleus.number;
-            let (after, cos, met) = match nucleus.way(place, energy, dice) {
-                Way::Caught => return tell(0.0, Met::Caught(number)),
-                Way::Broken => return tell(0.0, Met::Broken(number)),
-                Way::Elastic => {
-                    let (after, cos) = if number == 1 && energy < NUCLEI.water.most() {
-                        NUCLEI.water.hit(energy, dice)
-                    } else {
-                        nucleus.hit(energy, 0.0, dice)
-                    };
-                    (after, cos, Met::Bounce(number))
-                }
-                Way::Level(level) => {
-                    let (after, cos) = nucleus.hit(energy, nucleus.level_energy(level), dice);
-                    (after, cos, Met::Excited(number))
-                }
-            };
-            tell(after, met);
-            energy = after.min(FASTEST);
-            way = dice.turned(way, cos, flat);
-            left = dice.far();
+            Way::Elastic => (nucleus.hit(energy, 0.0, dice), Met::Bounce(number)),
+            Way::Level(level) => {
+                let level = nucleus.level_energy(level);
+                (nucleus.hit(energy, level, dice), Met::Excited(number))
+            }
+        };
+        walk.energy = after.min(FASTEST);
+        if !met.ends() {
+            walk.way = dice.turned(walk.way, cos, self.space.flat);
+            walk.left = dice.far();
         }
+        met
     }
 
     /// Follow many on all processors. `source` says where each starts, and `follower` makes what watches the
@@ -295,11 +316,108 @@ impl Neutrons {
             for number in group * together..((group + 1) * together).min(count) {
                 let mut dice = Dice::new(seed, number);
                 let neutron = source(number, &mut dice);
-                own.start(number, &neutron);
-                self.follow(&neutron, &mut dice, &mut own);
+                own.turn_to(number);
+                let mut walk = self.start(&neutron, dice);
+                while let Some(hop) = self.hop(&mut walk) {
+                    own.hop(&hop);
+                }
             }
             own
         })
+    }
+}
+
+/// One of a [`Crowd`].
+#[derive(Clone, Debug)]
+pub struct One {
+    pub number: u64,
+    /// What it does now, up to its next hit.
+    pub hop: Hop,
+    walk: Walk,
+}
+
+impl One {
+    /// Where it is at some time of its hop \[ns\].
+    pub fn at(&self, time: f64) -> Vec3 {
+        let [from, to] = self.hop.time;
+        let share = ((time - from) / (to - from).max(1e-300)).clamp(0.0, 1.0);
+        std::array::from_fn(|i| self.hop.from[i] + (self.hop.to[i] - self.hop.from[i]) * share)
+    }
+
+    /// Its energy \[MeV\].
+    pub fn energy(&self) -> f64 {
+        self.hop.energy[0]
+    }
+}
+
+/// How many of them a thread takes at a time.
+const TOGETHER: usize = 512;
+
+/// Many neutrons at the same moment. Each does the same as with [`Neutrons::many`], however time is cut
+/// into pieces.
+#[derive(Clone, Debug)]
+pub struct Crowd {
+    /// Those that are still there, by their numbers.
+    pub ones: Vec<One>,
+    /// \[ns\]
+    pub time: f64,
+}
+
+impl Crowd {
+    /// `source` says where each starts. All of them have to do so at the same time.
+    pub fn new(
+        neutrons: &Neutrons,
+        source: impl Fn(u64, &mut Dice) -> Neutron,
+        count: u64,
+        seed: u64,
+    ) -> Self {
+        let mut time = 0.0;
+        let ones = (0..count)
+            .filter_map(|number| {
+                let mut dice = Dice::new(seed, number);
+                let neutron = source(number, &mut dice);
+                time = neutron.time;
+                let mut walk = neutrons.start(&neutron, dice);
+                let hop = neutrons.hop(&mut walk)?;
+                Some(One { number, hop, walk })
+            })
+            .collect();
+        Self { ones, time }
+    }
+
+    /// Let time pass until some moment \[ns\], on all processors. Followers hear of all hops that end
+    /// before it, and their answers are in order.
+    pub fn pass<F: Follower + Send>(
+        &mut self,
+        neutrons: &Neutrons,
+        time: f64,
+        follower: impl Fn() -> F + Sync,
+    ) -> Vec<F> {
+        self.time = time;
+        let parts: Vec<Mutex<&mut [One]>> =
+            self.ones.chunks_mut(TOGETHER).map(Mutex::new).collect();
+        let answers = side_by_side(parts.len() as u64, |part| {
+            let mut own = follower();
+            // Each part is taken once.
+            let mut ones = parts[part as usize]
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            for one in ones.iter_mut().filter(|one| one.hop.time[1] <= time) {
+                own.turn_to(one.number);
+                while one.hop.time[1] <= time {
+                    own.hop(&one.hop);
+                    let Some(next) = neutrons.hop(&mut one.walk) else {
+                        break;
+                    };
+                    one.hop = next;
+                }
+            }
+            own
+        });
+        drop(parts);
+        self.ones
+            .retain(|one| one.hop.time[1] > time || !one.hop.met.ends());
+        answers
     }
 }
 

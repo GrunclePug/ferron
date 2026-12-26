@@ -3,7 +3,7 @@ size: 640x400
 mode: An X-Ray Picture [x-ray]
 show_ui: true
 show_inspector: true
-radiation: Choices { seed: 1, particle: Muon, energy: 55.0, start: [0.0, 0.0, 0.0], along: [1.0, 0.0, 0.0], speed: 20.0, colours: Time, unrolled: false, again: true, field: 0.0, plate: false, count: 1, power: 250000.0, pulse: 0.0, exposure: 1.0, block: LeadTungstate, thing: Hand, ring: true, dose: 0.05, spot: 0.0006, noise: true, scattered: true, turn: 10.0, cells: 320, kernel: Medium, water: true, all_energies: true, belt: 0.15, colourful: true, cut: None, cut_at: 0.5, pet: Wish { phantom: Head, tracer: Tracer { name: "fluorine-18", most: 0.634, left: 8, positrons: 0.969, half_life: 6600.0 }, amount: 20.0, quick: 5.0, times: true, correct: true, fine: 4.0, pairs: true }, bare: false }
+radiation: Choices { seed: 1, particle: Muon, energy: 55.0, start: [0.0, 0.0, 0.0], along: [1.0, 0.0, 0.0], speed: 20.0, colours: Time, unrolled: false, again: true, field: 0.0, plate: false, count: 1, power: 250000.0, pulse: 0.0, exposure: 1.0, block: LeadTungstate, thing: Hand, ring: true, dose: 0.05, spot: 0.0006, noise: true, scattered: true, turn: 10.0, cells: 320, kernel: Medium, water: true, all_energies: true, belt: 0.15, colourful: true, cut: None, cut_at: 0.5, pet: Wish { phantom: Head, tracer: Tracer { name: "fluorine-18", most: 0.634, left: 8, positrons: 0.969, half_life: 6600.0 }, amount: 20.0, quick: 5.0, times: true, correct: true, fine: 4.0, pairs: true }, burst: Wish { count: 60000, boron: 0.0, sheet: false, ways: true, rays: true, beam: false }, bare: false }
 Mean energy: 34 keV
 Half-value layer: 1.89 mm aluminium
 Pictures added up: 8
@@ -12,13 +12,13 @@ Photons on an open pixel: 9195
 scattered: 0.01672 of the open beam
 camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 1.0, azimuth: 0.0, elevation: 0.0, fov: 0.75 }
 paused: false
-egui: shapes=154 textures_set=5
+egui: shapes=158 textures_set=5
 frames: 16
 size: 640x400
 mode: An X-Ray Picture [x-ray]
 show_ui: true
 show_inspector: true
-radiation: Choices { seed: 1, particle: Muon, energy: 55.0, start: [0.0, 0.0, 0.0], along: [1.0, 0.0, 0.0], speed: 20.0, colours: Time, unrolled: false, again: true, field: 0.0, plate: false, count: 1, power: 250000.0, pulse: 0.0, exposure: 1.0, block: LeadTungstate, thing: Hand, ring: true, dose: 0.05, spot: 0.0006, noise: true, scattered: true, turn: 10.0, cells: 320, kernel: Medium, water: true, all_energies: true, belt: 0.15, colourful: true, cut: None, cut_at: 0.5, pet: Wish { phantom: Head, tracer: Tracer { name: "fluorine-18", most: 0.634, left: 8, positrons: 0.969, half_life: 6600.0 }, amount: 20.0, quick: 5.0, times: true, correct: true, fine: 4.0, pairs: true }, bare: false }
+radiation: Choices { seed: 1, particle: Muon, energy: 55.0, start: [0.0, 0.0, 0.0], along: [1.0, 0.0, 0.0], speed: 20.0, colours: Time, unrolled: false, again: true, field: 0.0, plate: false, count: 1, power: 250000.0, pulse: 0.0, exposure: 1.0, block: LeadTungstate, thing: Hand, ring: true, dose: 0.05, spot: 0.0006, noise: true, scattered: true, turn: 10.0, cells: 320, kernel: Medium, water: true, all_energies: true, belt: 0.15, colourful: true, cut: None, cut_at: 0.5, pet: Wish { phantom: Head, tracer: Tracer { name: "fluorine-18", most: 0.634, left: 8, positrons: 0.969, half_life: 6600.0 }, amount: 20.0, quick: 5.0, times: true, correct: true, fine: 4.0, pairs: true }, burst: Wish { count: 60000, boron: 0.0, sheet: false, ways: true, rays: true, beam: false }, bare: false }
 Mean energy: 34 keV
 Half-value layer: 1.89 mm aluminium
 Pictures added up: 5
@@ -27,13 +27,13 @@ Photons on an open pixel: 3852
 scattered: 0.01975 of the open beam
 camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 0.8187308, azimuth: 6.1031857, elevation: -0.060000002, fov: 0.75 }
 paused: false
-egui: shapes=152 textures_set=7
+egui: shapes=156 textures_set=7
 frames: 31
 size: 640x400
 mode: An X-Ray Picture [x-ray]
 show_ui: true
 show_inspector: true
-radiation: Choices { seed: 1, particle: Muon, energy: 100.0, start: [0.0, 0.0, 0.0], along: [1.0, 0.0, 0.0], speed: 20.0, colours: Time, unrolled: false, again: true, field: 0.0, plate: false, count: 1, power: 250000.0, pulse: 0.0, exposure: 1.0, block: LeadTungstate, thing: Hand, ring: false, dose: 0.05, spot: 0.0006, noise: true, scattered: true, turn: 10.0, cells: 320, kernel: Medium, water: true, all_energies: true, belt: 0.15, colourful: true, cut: None, cut_at: 0.5, pet: Wish { phantom: Head, tracer: Tracer { name: "fluorine-18", most: 0.634, left: 8, positrons: 0.969, half_life: 6600.0 }, amount: 20.0, quick: 5.0, times: true, correct: true, fine: 4.0, pairs: true }, bare: false }
+radiation: Choices { seed: 1, particle: Muon, energy: 100.0, start: [0.0, 0.0, 0.0], along: [1.0, 0.0, 0.0], speed: 20.0, colours: Time, unrolled: false, again: true, field: 0.0, plate: false, count: 1, power: 250000.0, pulse: 0.0, exposure: 1.0, block: LeadTungstate, thing: Hand, ring: false, dose: 0.05, spot: 0.0006, noise: true, scattered: true, turn: 10.0, cells: 320, kernel: Medium, water: true, all_energies: true, belt: 0.15, colourful: true, cut: None, cut_at: 0.5, pet: Wish { phantom: Head, tracer: Tracer { name: "fluorine-18", most: 0.634, left: 8, positrons: 0.969, half_life: 6600.0 }, amount: 20.0, quick: 5.0, times: true, correct: true, fine: 4.0, pairs: true }, burst: Wish { count: 60000, boron: 0.0, sheet: false, ways: true, rays: true, beam: false }, bare: false }
 Mean energy: 49 keV
 Half-value layer: 3.42 mm aluminium
 Pictures added up: 6
@@ -42,13 +42,13 @@ Photons on an open pixel: 6991
 scattered: 0.02392 of the open beam
 camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 0.8187308, azimuth: 6.1031857, elevation: -0.060000002, fov: 0.75 }
 paused: false
-egui: shapes=154 textures_set=10
+egui: shapes=158 textures_set=10
 frames: 37
 size: 640x400
 mode: An X-Ray Picture [x-ray]
 show_ui: true
 show_inspector: true
-radiation: Choices { seed: 1, particle: Muon, energy: 100.0, start: [0.0, 0.0, 0.0], along: [1.0, 0.0, 0.0], speed: 20.0, colours: Time, unrolled: false, again: true, field: 0.0, plate: false, count: 1, power: 250000.0, pulse: 0.0, exposure: 1.0, block: LeadTungstate, thing: Nautilus, ring: false, dose: 0.05, spot: 0.0006, noise: true, scattered: true, turn: 10.0, cells: 320, kernel: Medium, water: true, all_energies: true, belt: 0.15, colourful: true, cut: None, cut_at: 0.5, pet: Wish { phantom: Head, tracer: Tracer { name: "fluorine-18", most: 0.634, left: 8, positrons: 0.969, half_life: 6600.0 }, amount: 20.0, quick: 5.0, times: true, correct: true, fine: 4.0, pairs: true }, bare: false }
+radiation: Choices { seed: 1, particle: Muon, energy: 100.0, start: [0.0, 0.0, 0.0], along: [1.0, 0.0, 0.0], speed: 20.0, colours: Time, unrolled: false, again: true, field: 0.0, plate: false, count: 1, power: 250000.0, pulse: 0.0, exposure: 1.0, block: LeadTungstate, thing: Nautilus, ring: false, dose: 0.05, spot: 0.0006, noise: true, scattered: true, turn: 10.0, cells: 320, kernel: Medium, water: true, all_energies: true, belt: 0.15, colourful: true, cut: None, cut_at: 0.5, pet: Wish { phantom: Head, tracer: Tracer { name: "fluorine-18", most: 0.634, left: 8, positrons: 0.969, half_life: 6600.0 }, amount: 20.0, quick: 5.0, times: true, correct: true, fine: 4.0, pairs: true }, burst: Wish { count: 60000, boron: 0.0, sheet: false, ways: true, rays: true, beam: false }, bare: false }
 Mean energy: 49 keV
 Half-value layer: 3.42 mm aluminium
 Pictures added up: 4
@@ -57,13 +57,13 @@ Photons on an open pixel: 2431
 scattered: 0.01511 of the open beam
 camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 0.8187308, azimuth: 6.1031857, elevation: -0.060000002, fov: 0.75 }
 paused: false
-egui: shapes=149 textures_set=11
+egui: shapes=153 textures_set=11
 frames: 48
 size: 640x400
 mode: A Suitcase on a Belt [luggage]
 show_ui: true
 show_inspector: true
-radiation: Choices { seed: 1, particle: Muon, energy: 160.0, start: [0.0, 0.0, 0.0], along: [1.0, 0.0, 0.0], speed: 20.0, colours: Time, unrolled: false, again: true, field: 0.0, plate: false, count: 1, power: 250000.0, pulse: 0.0, exposure: 1.0, block: LeadTungstate, thing: Hand, ring: true, dose: 1.0, spot: 0.0006, noise: true, scattered: true, turn: 10.0, cells: 320, kernel: Medium, water: true, all_energies: true, belt: 0.15, colourful: true, cut: None, cut_at: 0.5, pet: Wish { phantom: Head, tracer: Tracer { name: "fluorine-18", most: 0.634, left: 8, positrons: 0.969, half_life: 6600.0 }, amount: 20.0, quick: 5.0, times: true, correct: true, fine: 4.0, pairs: true }, bare: false }
+radiation: Choices { seed: 1, particle: Muon, energy: 160.0, start: [0.0, 0.0, 0.0], along: [1.0, 0.0, 0.0], speed: 20.0, colours: Time, unrolled: false, again: true, field: 0.0, plate: false, count: 1, power: 250000.0, pulse: 0.0, exposure: 1.0, block: LeadTungstate, thing: Hand, ring: true, dose: 1.0, spot: 0.0006, noise: true, scattered: true, turn: 10.0, cells: 320, kernel: Medium, water: true, all_energies: true, belt: 0.15, colourful: true, cut: None, cut_at: 0.5, pet: Wish { phantom: Head, tracer: Tracer { name: "fluorine-18", most: 0.634, left: 8, positrons: 0.969, half_life: 6600.0 }, amount: 20.0, quick: 5.0, times: true, correct: true, fine: 4.0, pairs: true }, burst: Wish { count: 60000, boron: 0.0, sheet: false, ways: true, rays: true, beam: false }, bare: false }
 Bodies on the belt: 312
 Rays in both pictures: 54.1 thousand
 Photons on an open pixel: 684.0 thousand
@@ -72,13 +72,13 @@ Hard light, mean: 99 keV
 belt: 1.1800 m
 camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 1.0, azimuth: 0.0, elevation: 0.0, fov: 0.75 }
 paused: false
-egui: shapes=103 textures_set=13
+egui: shapes=107 textures_set=13
 frames: 51
 size: 640x400
 mode: A Suitcase on a Belt [luggage]
 show_ui: true
 show_inspector: true
-radiation: Choices { seed: 1, particle: Muon, energy: 160.0, start: [0.0, 0.0, 0.0], along: [1.0, 0.0, 0.0], speed: 20.0, colours: Time, unrolled: false, again: false, field: 0.0, plate: false, count: 1, power: 250000.0, pulse: 0.0, exposure: 1.0, block: LeadTungstate, thing: Hand, ring: true, dose: 1.0, spot: 0.0006, noise: true, scattered: true, turn: 10.0, cells: 320, kernel: Medium, water: true, all_energies: true, belt: 0.15, colourful: true, cut: None, cut_at: 0.5, pet: Wish { phantom: Head, tracer: Tracer { name: "fluorine-18", most: 0.634, left: 8, positrons: 0.969, half_life: 6600.0 }, amount: 20.0, quick: 5.0, times: true, correct: true, fine: 4.0, pairs: true }, bare: false }
+radiation: Choices { seed: 1, particle: Muon, energy: 160.0, start: [0.0, 0.0, 0.0], along: [1.0, 0.0, 0.0], speed: 20.0, colours: Time, unrolled: false, again: false, field: 0.0, plate: false, count: 1, power: 250000.0, pulse: 0.0, exposure: 1.0, block: LeadTungstate, thing: Hand, ring: true, dose: 1.0, spot: 0.0006, noise: true, scattered: true, turn: 10.0, cells: 320, kernel: Medium, water: true, all_energies: true, belt: 0.15, colourful: true, cut: None, cut_at: 0.5, pet: Wish { phantom: Head, tracer: Tracer { name: "fluorine-18", most: 0.634, left: 8, positrons: 0.969, half_life: 6600.0 }, amount: 20.0, quick: 5.0, times: true, correct: true, fine: 4.0, pairs: true }, burst: Wish { count: 60000, boron: 0.0, sheet: false, ways: true, rays: true, beam: false }, bare: false }
 Bodies on the belt: 312
 Rays in both pictures: 54.1 thousand
 Photons on an open pixel: 684.0 thousand
@@ -87,13 +87,13 @@ Hard light, mean: 99 keV
 belt: 1.1825 m
 camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 1.0, azimuth: 0.0, elevation: 0.0, fov: 0.75 }
 paused: false
-egui: shapes=102 textures_set=13
+egui: shapes=106 textures_set=13
 frames: 54
 size: 640x400
 mode: A Suitcase on a Belt [luggage]
 show_ui: true
 show_inspector: true
-radiation: Choices { seed: 1, particle: Muon, energy: 160.0, start: [0.0, 0.0, 0.0], along: [1.0, 0.0, 0.0], speed: 20.0, colours: Time, unrolled: false, again: false, field: 0.0, plate: false, count: 1, power: 250000.0, pulse: 0.0, exposure: 1.0, block: LeadTungstate, thing: Hand, ring: true, dose: 1.0, spot: 0.0006, noise: true, scattered: true, turn: 10.0, cells: 320, kernel: Medium, water: true, all_energies: true, belt: 0.15, colourful: true, cut: None, cut_at: 0.5, pet: Wish { phantom: Head, tracer: Tracer { name: "fluorine-18", most: 0.634, left: 8, positrons: 0.969, half_life: 6600.0 }, amount: 20.0, quick: 5.0, times: true, correct: true, fine: 4.0, pairs: true }, bare: false }
+radiation: Choices { seed: 1, particle: Muon, energy: 160.0, start: [0.0, 0.0, 0.0], along: [1.0, 0.0, 0.0], speed: 20.0, colours: Time, unrolled: false, again: false, field: 0.0, plate: false, count: 1, power: 250000.0, pulse: 0.0, exposure: 1.0, block: LeadTungstate, thing: Hand, ring: true, dose: 1.0, spot: 0.0006, noise: true, scattered: true, turn: 10.0, cells: 320, kernel: Medium, water: true, all_energies: true, belt: 0.15, colourful: true, cut: None, cut_at: 0.5, pet: Wish { phantom: Head, tracer: Tracer { name: "fluorine-18", most: 0.634, left: 8, positrons: 0.969, half_life: 6600.0 }, amount: 20.0, quick: 5.0, times: true, correct: true, fine: 4.0, pairs: true }, burst: Wish { count: 60000, boron: 0.0, sheet: false, ways: true, rays: true, beam: false }, bare: false }
 Bodies on the belt: 312
 Rays in both pictures: 54.1 thousand
 Photons on an open pixel: 684.0 thousand
@@ -102,13 +102,13 @@ Hard light, mean: 99 keV
 belt: 1.1825 m
 camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 1.0, azimuth: 0.0, elevation: 0.0, fov: 0.75 }
 paused: false
-egui: shapes=102 textures_set=13
+egui: shapes=106 textures_set=13
 frames: 55
 size: 640x400
 mode: A Suitcase on a Belt [luggage]
 show_ui: true
 show_inspector: true
-radiation: Choices { seed: 1, particle: Muon, energy: 160.0, start: [0.0, 0.0, 0.0], along: [1.0, 0.0, 0.0], speed: 20.0, colours: Time, unrolled: false, again: false, field: 0.0, plate: false, count: 1, power: 250000.0, pulse: 0.0, exposure: 1.0, block: LeadTungstate, thing: Hand, ring: true, dose: 1.0, spot: 0.0006, noise: true, scattered: true, turn: 10.0, cells: 320, kernel: Medium, water: true, all_energies: true, belt: 0.15, colourful: true, cut: None, cut_at: 0.5, pet: Wish { phantom: Head, tracer: Tracer { name: "fluorine-18", most: 0.634, left: 8, positrons: 0.969, half_life: 6600.0 }, amount: 20.0, quick: 5.0, times: true, correct: true, fine: 4.0, pairs: true }, bare: false }
+radiation: Choices { seed: 1, particle: Muon, energy: 160.0, start: [0.0, 0.0, 0.0], along: [1.0, 0.0, 0.0], speed: 20.0, colours: Time, unrolled: false, again: false, field: 0.0, plate: false, count: 1, power: 250000.0, pulse: 0.0, exposure: 1.0, block: LeadTungstate, thing: Hand, ring: true, dose: 1.0, spot: 0.0006, noise: true, scattered: true, turn: 10.0, cells: 320, kernel: Medium, water: true, all_energies: true, belt: 0.15, colourful: true, cut: None, cut_at: 0.5, pet: Wish { phantom: Head, tracer: Tracer { name: "fluorine-18", most: 0.634, left: 8, positrons: 0.969, half_life: 6600.0 }, amount: 20.0, quick: 5.0, times: true, correct: true, fine: 4.0, pairs: true }, burst: Wish { count: 60000, boron: 0.0, sheet: false, ways: true, rays: true, beam: false }, bare: false }
 Bodies on the belt: 312
 Rays in both pictures: 54.1 thousand
 Photons on an open pixel: 684.0 thousand
@@ -117,4 +117,4 @@ Hard light, mean: 99 keV
 belt: 1.1825 m
 camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 1.0, azimuth: 0.0, elevation: 0.0, fov: 0.75 }
 paused: false
-egui: shapes=102 textures_set=13
+egui: shapes=106 textures_set=13

@@ -85,7 +85,9 @@ pub use flight::{Cuts, Flight, Ledger, Particle, Shower, Step, Watcher, historie
 #[cfg(feature = "gpu")]
 pub use light::{End, Fate, Light, LightSettings, Order, Tally, required_limits};
 pub use matter::{Matter, PHOTON_FATES, Screening};
-pub use neutrons::{Follower, Hop, Met, NEUTRON, Neutron, Neutrons, as_warm_as_water};
+pub use neutrons::{
+    Crowd, Follower, Hop, Met, NEUTRON, Neutron, Neutrons, One, Walk, as_warm_as_water,
+};
 pub use optics::{Flash, Optics, Row, WAVELENGTHS, air, clean_water, clear, deep_ice, quartz};
 pub use panel::{Channel, Scatter, View, scatter, water_curve};
 #[cfg(feature = "gpu")]

@@ -1,5 +1,6 @@
 //! Fast particles, the light they make, X-rays, and what detects them.
 
+mod burst;
 mod chamber;
 mod coming;
 mod crystal;
@@ -53,6 +54,8 @@ pub struct RadiationSetup {
     pub tracer: Option<Tracer>,
     /// How many seconds of a PET scan pass in one.
     pub quick: Option<f64>,
+    /// Boron in the water around neutrons, in millionths of its mass.
+    pub boron: Option<f64>,
 }
 
 /// Everything the user can change.
@@ -110,6 +113,8 @@ struct Choices {
     cut_at: f64,
     /// What a PET scan is of, and how it becomes a picture.
     pet: pet::Wish,
+    /// How neutrons begin, and in what.
+    burst: burst::Wish,
     /// Whether the controls are hidden, so that a picture can take their place too.
     bare: bool,
 }
@@ -217,6 +222,10 @@ impl Radiation {
                 tracer: setup.tracer.unwrap_or(first.pet.tracer),
                 quick: setup.quick.unwrap_or(first.pet.quick),
                 ..first.pet
+            },
+            burst: burst::Wish {
+                boron: setup.boron.unwrap_or(first.burst.boron),
+                ..first.burst
             },
             ..first
         }

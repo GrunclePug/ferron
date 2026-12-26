@@ -1,8 +1,8 @@
 //! Neutrons in water against theory and measurements.
 
 use ferron_radiation::{
-    Body, Dice, Follower, Hop, Matter, Met, NEUTRON, Neutron, Neutrons, RadiationError, Space,
-    Vec3, as_warm_as_water,
+    Body, Crowd, Dice, Follower, Hop, Matter, Met, NEUTRON, Neutron, Neutrons, RadiationError,
+    Space, Vec3, as_warm_as_water,
 };
 
 /// Boltzmann's constant times 293.6 K \[MeV\].
@@ -341,4 +341,46 @@ fn nothing_is_lost_and_seeds_repeat() {
         Neutrons::new(&lead),
         Err(RadiationError::Space(_))
     ));
+}
+
+/// Which neutron did each hop.
+#[derive(Default)]
+struct Named(u64, Vec<(u64, Hop)>);
+
+impl Follower for Named {
+    fn hop(&mut self, hop: &Hop) {
+        self.1.push((self.0, *hop));
+    }
+
+    fn turn_to(&mut self, number: u64) {
+        self.0 = number;
+    }
+}
+
+/// Neutrons that share a clock go the same ways as those that are followed one after the other.
+#[test]
+fn a_crowd_does_the_same_in_any_pieces_of_time() {
+    const COUNT: u64 = 1500;
+    let sea = sea(1e-3, false);
+    let source = |_: u64, dice: &mut Dice| {
+        let energy = Neutron::fission(dice);
+        from_the_middle(energy, false, dice)
+    };
+    let alone = sea.many(source, |_| Named::default(), COUNT, 100, 4);
+    let alone: Vec<(u64, Hop)> = alone.into_iter().flat_map(|own| own.1).collect();
+    for factor in [1.5, 20.0] {
+        let mut crowd = Crowd::new(&sea, source, COUNT, 4);
+        let (mut time, mut heard) = (1.0, vec![]);
+        while !crowd.ones.is_empty() {
+            for one in &crowd.ones {
+                assert!(one.hop.time[1] > crowd.time && one.hop.time[0] <= crowd.time);
+            }
+            time *= factor;
+            let some = crowd.pass(&sea, time, Named::default);
+            heard.extend(some.into_iter().flat_map(|own| own.1));
+        }
+        heard.sort_by_key(|(number, _)| *number);
+        assert_eq!(heard, alone);
+    }
+    println!("{} hops of {COUNT} neutrons are the same", alone.len());
 }

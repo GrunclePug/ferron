@@ -5,6 +5,7 @@ use ferron_radiation::{Kernel, Kind, Tracer};
 use ferron_view::camera::Camera;
 use ferron_view::flights::SensorColours;
 
+use super::burst::{self, Burst};
 use super::chamber::Chamber;
 use super::crystal::Crystal;
 use super::events::{Events, Place};
@@ -37,25 +38,27 @@ const fn scene(
     }
 }
 
-pub static SCENES: [Scene; 13] = [
-    scene("tank", "Water Tank", "A Tank for Neutrinos", "3D PHOTONS"),
-    scene("ice", "Deep Ice", "A Cubic Kilometre of Ice", "3D PHOTONS"),
+pub static SCENES: [Scene; 15] = [
+    scene("tank", "Tank", "A Tank for Neutrinos", "3D PHOTONS"),
+    scene("ice", "Ice", "A Cubic Kilometre of Ice", "3D PHOTONS"),
     scene("crystal", "Crystal", "A Crystal That Flashes", "3D PHOTONS"),
     scene("shower", "Shower", "A Shower in Crystals", "3D PARTICLES"),
-    scene("pool", "Reactor Pool", "The Glow of a Reactor", "3D LIGHT"),
+    scene("pool", "Pool", "The Glow of a Reactor", "3D LIGHT"),
     scene("x-ray", "X-Ray", "An X-Ray Picture", "3D X-RAYS"),
     scene("luggage", "Luggage", "A Suitcase on a Belt", "3D X-RAYS"),
     scene("scanner", "CT", "Seen from All Sides", "3D X-RAYS"),
     scene("pet", "PET", "Light from Within", "3D GAMMA RAYS"),
-    scene(
-        "chamber-2d",
-        "Bubble Chamber",
-        "Bubble Chamber",
-        "2D PARTICLES",
-    ),
+    scene("neutrons", "Neutrons", "A Burst in Water", "3D NEUTRONS"),
+    scene("chamber-2d", "Bubbles", "Bubble Chamber", "2D PARTICLES"),
     scene("tank-2d", "Flat Tank", "A Slice of the Tank", "2D PHOTONS"),
     scene("scanner-2d", "Slice", "How a Slice Is Made", "2D X-RAYS"),
     scene("pet-2d", "Flat PET", "Pairs of Photons", "2D GAMMA RAYS"),
+    scene(
+        "neutrons-2d",
+        "Shield",
+        "What Stops Neutrons",
+        "2D NEUTRONS",
+    ),
 ];
 
 /// What a scene begins with.
@@ -136,6 +139,14 @@ pub const PLAIN: Choices = Choices {
         fine: 4.0,
         pairs: true,
     },
+    burst: burst::Wish {
+        count: 60_000,
+        boron: 0.0,
+        sheet: false,
+        ways: true,
+        rays: true,
+        beam: false,
+    },
     bare: false,
 };
 
@@ -147,7 +158,7 @@ const SCAN: &str =
 const DRAW: &str =
     "Drag Shoot · Right Drag Move · Scroll Zoom · N Another One · Space Pause · H Hide UI";
 
-pub static PRESETS: [Preset; 13] = [
+pub static PRESETS: [Preset; 15] = [
     Preset {
         camera: from_far(58.0, 0.9, 0.32),
         zoom: [6.0, 200.0],
@@ -305,6 +316,19 @@ pub static PRESETS: [Preset; 13] = [
         hint: SCAN,
     },
     Preset {
+        camera: from_far(0.92, 0.62, 0.3),
+        zoom: [0.1, 4.0],
+        flat: false,
+        random: true,
+        choices: Choices {
+            energy: 0.0,
+            speed: 0.3,
+            ..PLAIN
+        },
+        show: || Box::new(Burst::new(false)),
+        hint: LOOK,
+    },
+    Preset {
         camera: flat(1.7),
         zoom: [0.05, 4.0],
         flat: true,
@@ -370,5 +394,23 @@ pub static PRESETS: [Preset; 13] = [
         },
         show: || Box::new(Scan::new(true)),
         hint: "Drag Move · Scroll Zoom · N Another One · C Scan Again · Space Pause · H Hide UI",
+    },
+    Preset {
+        camera: flat(0.62),
+        zoom: [0.02, 2.0],
+        flat: true,
+        random: true,
+        choices: Choices {
+            energy: 0.0,
+            speed: 0.3,
+            burst: burst::Wish {
+                sheet: true,
+                count: 40_000,
+                ..PLAIN.burst
+            },
+            ..PLAIN
+        },
+        show: || Box::new(Burst::new(true)),
+        hint: DRAW,
     },
 ];

@@ -94,6 +94,17 @@ impl Plot {
         }
     }
 
+    /// Columns with colours of their own, by the value at their middle.
+    pub fn coloured(&self, painter: &Painter, values: &[f64], colour: impl Fn(f64) -> Color32) {
+        let [first, last] = self.across;
+        let step = (last - first) / values.len().max(1) as f64;
+        for (i, value) in values.iter().enumerate().filter(|(_, value)| **value > 0.0) {
+            let left = first + step * i as f64;
+            let rect = Rect::from_two_pos(self.at(left, 0.0), self.at(left + step, *value));
+            painter.rect_filled(rect, 0.0, colour(left + 0.5 * step));
+        }
+    }
+
     /// A curve.
     pub fn curve(
         &self,

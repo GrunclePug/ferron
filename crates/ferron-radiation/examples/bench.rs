@@ -2,19 +2,19 @@
 //!
 //! `rays` compares the ways to find what a photon of light meets, `orders` compares following each photon
 //! to its end with following all of them in rounds, `particles` follows showers and gamma rays on the
-//! processor, `pictures` takes X-ray pictures, scans, and looks at the glow of a reactor, and `pet` scans a
-//! bottle with six balls and says how well they are found. Without a word it does all. `--software` uses
-//! lavapipe, which has no ray tracing hardware here.
+//! processor, `neutrons` lets neutrons slow down in water there, `pictures` takes X-ray pictures, scans, and
+//! looks at the glow of a reactor, and `pet` scans a bottle with six balls and says how well they are found.
+//! Without a word it does all. `--software` uses lavapipe, which has no ray tracing hardware here.
 
 use std::error::Error;
 use std::time::Instant;
 
 use ferron_gpu::{GpuContext, Way, read_buffer, wgpu};
 use ferron_radiation::{
-    Body, Channel, Cuts, Detector, Eye, Kind, Light, LightSettings, Matter, Order, PARTS, Particle,
-    Pet, PetPicture, PetPictureSettings, PetSettings, PetTally, Pool, PoolRenderer, Ring, Scanner,
-    ScannerSettings, Source, Space, Sparks, Step, Tank, Tracer, Tube, Uptake, View, Watcher,
-    XraySettings, Xrays, histories, ice_array,
+    Body, Channel, Cuts, Detector, Dice, Eye, Follower, Hop, Kind, Light, LightSettings, Matter,
+    Neutron, Neutrons, Order, PARTS, Particle, Pet, PetPicture, PetPictureSettings, PetSettings,
+    PetTally, Pool, PoolRenderer, Ring, Scanner, ScannerSettings, Source, Space, Sparks, Step,
+    Tank, Tracer, Tube, Uptake, View, Watcher, XraySettings, Xrays, histories, ice_array,
 };
 
 struct Case {
@@ -177,6 +177,51 @@ fn particles() -> Result<(), Box<dyn Error>> {
             "  {name}: {:.0} a second, {:.1} million steps a second",
             count as f64 / time,
             steps as f64 / time / 1e6
+        );
+    }
+    Ok(())
+}
+
+/// Counts what happens to neutrons.
+#[derive(Default)]
+struct Hits(u64);
+
+impl Follower for Hits {
+    fn hop(&mut self, _hop: &Hop) {
+        self.0 += 1;
+    }
+}
+
+fn neutrons() -> Result<(), Box<dyn Error>> {
+    println!(
+        "\nNeutrons in water on the processor, on all of its threads, from their start to their end:"
+    );
+    const COUNT: u64 = 1_000_000;
+    for (name, energy, flat) in [
+        ("fission", None, false),
+        ("fission, 2D", None, true),
+        ("2.45 MeV", Some(2.45), false),
+        ("as warm as the water", Some(0.0253e-6), false),
+    ] {
+        let space = Space::new(vec![Matter::water()], vec![Body::ball(0, 100.0)])?;
+        let space = if flat { space.flat() } else { space };
+        let neutrons = Neutrons::new(&space)?;
+        let source = |_: u64, dice: &mut Dice| Neutron {
+            at: [0.0; 3],
+            along: dice.direction(flat),
+            energy: energy.unwrap_or_else(|| Neutron::fission(dice)),
+            time: 0.0,
+        };
+        let mut hits = 0;
+        let time = best(|| {
+            let done = neutrons.many(source, |_| Hits::default(), COUNT, 2000, 1);
+            hits = done.iter().map(|own| own.0).sum();
+            Ok(())
+        })?;
+        println!(
+            "  {name}: {:.2} million a second, {:.0} million hits a second",
+            COUNT as f64 / time / 1e6,
+            hits as f64 / time / 1e6
         );
     }
     Ok(())
@@ -432,7 +477,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let has = |word: &str| arguments.iter().any(|argument| argument == word);
     let software = has("--software");
-    let all = !["rays", "orders", "particles", "pictures", "pet"]
+    let all = !["rays", "orders", "particles", "neutrons", "pictures", "pet"]
         .iter()
         .any(|word| has(word));
     let gpu = if software {
@@ -451,6 +496,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     if all || has("pictures") {
         pictures(&gpu, software)?;
+    }
+    if all || has("neutrons") {
+        neutrons()?;
     }
     if all || has("pet") {
         pet(&gpu, software)?;

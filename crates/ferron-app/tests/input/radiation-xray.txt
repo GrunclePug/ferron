@@ -26,7 +26,7 @@
 37 dump
 
 # The belt goes on, until a click stops it.
-38 cursor 485 147
+38 cursor 369 147
 39 press left
 40 release left
 46 cursor 90 130

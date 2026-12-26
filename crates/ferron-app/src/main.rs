@@ -698,6 +698,7 @@ enum RadiationScene {
     Luggage,
     Scanner,
     Pet,
+    Neutrons,
     #[value(name = "chamber-2d")]
     Chamber2d,
     #[value(name = "tank-2d")]
@@ -706,6 +707,8 @@ enum RadiationScene {
     Scanner2d,
     #[value(name = "pet-2d")]
     Pet2d,
+    #[value(name = "neutrons-2d")]
+    Neutrons2d,
 }
 
 impl RadiationScene {
@@ -720,10 +723,12 @@ impl RadiationScene {
             Self::Luggage => "luggage",
             Self::Scanner => "scanner",
             Self::Pet => "pet",
+            Self::Neutrons => "neutrons",
             Self::Chamber2d => "chamber-2d",
             Self::Tank2d => "tank-2d",
             Self::Scanner2d => "scanner-2d",
             Self::Pet2d => "pet-2d",
+            Self::Neutrons2d => "neutrons-2d",
         }
     }
 }
@@ -793,10 +798,11 @@ enum RadiationCommand {
         /// What flies, where that can be chosen.
         #[arg(long, value_enum)]
         particle: Option<FastParticle>,
-        /// Energy of its motion in MeV, or the voltage of an X-ray tube in kV.
+        /// Energy of its motion in MeV, up to 10 for neutrons, or the voltage of an X-ray tube in kV.
         #[arg(long)]
         energy: Option<f64>,
-        /// Time that a scene shows in a second, in nanoseconds.
+        /// Time that a scene shows in a second, in nanoseconds. For neutrons, how many times it grows
+        /// tenfold.
         #[arg(long)]
         speed: Option<f64>,
         /// How long a CT scanner takes to go around, in seconds.
@@ -811,6 +817,9 @@ enum RadiationCommand {
         /// How many seconds of a PET scan pass in one.
         #[arg(long)]
         quick: Option<f64>,
+        /// Boron in the water around neutrons, in millionths of its mass.
+        #[arg(long)]
+        boron: Option<f64>,
         /// Initial window width in pixels.
         #[arg(long, default_value_t = 1280)]
         width: u32,
@@ -2052,6 +2061,7 @@ fn main() -> Result<()> {
                 turn,
                 tracer,
                 quick,
+                boron,
                 width,
                 height,
                 headless,
@@ -2062,6 +2072,15 @@ fn main() -> Result<()> {
                     .flatten()
                     .all(|v| v.is_finite() && *v > 0.0),
                 "--energy, --speed, --turn and --quick have to be above 0"
+            );
+            let other = !matches!(scene, RadiationScene::Neutrons | RadiationScene::Neutrons2d);
+            anyhow::ensure!(
+                other || energy.is_none_or(|energy| energy <= 10.0),
+                "neutrons have up to 10 MeV"
+            );
+            anyhow::ensure!(
+                boron.is_none_or(|boron| (0.0..=100_000.0).contains(&boron)),
+                "--boron has to be from 0 to 100000"
             );
             let scene = Some(scene.slug());
             launch_studio(
@@ -2078,6 +2097,7 @@ fn main() -> Result<()> {
                             turn,
                             tracer: tracer.map(Into::into),
                             quick,
+                            boron,
                         },
                         ..Setup::default()
                     },

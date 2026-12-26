@@ -32,7 +32,7 @@
 46 dump
 
 # A shower, and then one that goes where the click is.
-47 cursor 525 124
+47 cursor 475 124
 48 press left
 49 release left
 56 dump
