@@ -3,7 +3,7 @@
 use ferron_gpu::{GpuContext, read_float_texture};
 use ferron_light::glam::{Affine3A, Quat, Vec3};
 use ferron_light::{
-    Bands, Effort, Eye, Haze, Live, Matter, Mesh, Reference, Sky, Smoke, Stage, Way, World,
+    Bands, Cells, Effort, Eye, Haze, Live, Matter, Mesh, Reference, Sky, Smoke, Stage, Way, World,
 };
 
 fn gpu() -> GpuContext {
@@ -259,7 +259,7 @@ fn smoke_can_come_from_a_buffer() {
     });
     gpu.record_write(&mut encoder, &buffer, &cells);
     stage
-        .pour_smoke(&gpu, &mut encoder, &buffer, 4)
+        .pour_smoke(&gpu, &mut encoder, &buffer, Cells::cold(4))
         .expect("there is smoke");
     gpu.queue.submit(Some(encoder.finish()));
     let seen = exact(&gpu, &stage, eye, 16, 2);
@@ -268,7 +268,7 @@ fn smoke_can_come_from_a_buffer() {
 
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
     assert!(
-        stage.pour_smoke(&gpu, &mut encoder, &buffer, 5).is_err(),
+        stage.pour_smoke(&gpu, &mut encoder, &buffer, Cells::cold(5)).is_err(),
         "the buffer is too small for that"
     );
 }

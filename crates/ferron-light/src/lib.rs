@@ -39,7 +39,7 @@ pub use mesh::Mesh;
 pub use picture::Picture;
 pub use reference::Reference;
 pub use sight::{Look, Sight, SightKind};
-pub use smoke::Smoke;
+pub use smoke::{Cells, Smoke};
 pub use stage::Stage;
 pub use world::{MatterId, MeshId, PictureId, Sky, Sun, Thing, ThingId, World};
 

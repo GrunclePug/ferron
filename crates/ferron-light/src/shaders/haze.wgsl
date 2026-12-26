@@ -60,6 +60,15 @@ fn into_smoke(at: vec3<f32>) -> vec3<f32> {
         + vec3(world.smoke_x.w, world.smoke_y.w, world.smoke_z.w);
 }
 
+// The way back, from 0 to 1 along each side of the box.
+fn out_of_smoke(part: vec3<f32>) -> vec3<f32> {
+    let way = part * world.smoke_cells - vec3(world.smoke_x.w, world.smoke_y.w, world.smoke_z.w);
+    let first = cross(world.smoke_y.xyz, world.smoke_z.xyz);
+    let second = cross(world.smoke_z.xyz, world.smoke_x.xyz);
+    let third = cross(world.smoke_x.xyz, world.smoke_y.xyz);
+    return (way.x * first + way.y * second + way.z * third) / dot(world.smoke_x.xyz, first);
+}
+
 fn has_smoke() -> bool {
     return HAS_SMOKE && world.smoke_most > 0.0;
 }

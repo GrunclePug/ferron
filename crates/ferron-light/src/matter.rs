@@ -350,6 +350,7 @@ pub(crate) struct Special {
     under: bool,
     pub haze: bool,
     pub smoke: bool,
+    pub fire: bool,
 }
 
 impl Special {
@@ -363,6 +364,7 @@ impl Special {
             under: self.under || matter.under != Bands::NONE,
             haze: self.haze,
             smoke: self.smoke,
+            fire: self.fire,
         }
     }
 
@@ -376,6 +378,7 @@ impl Special {
             ("HAS_UNDER", self.under),
             ("HAS_HAZE", self.haze),
             ("HAS_SMOKE", self.smoke),
+            ("HAS_FIRE", self.fire),
         ]
         .map(|(name, there)| format!("const {name} = {there};\n"))
         .concat()

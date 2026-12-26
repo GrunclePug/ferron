@@ -34,7 +34,10 @@ struct World {
     smoke_z: vec4<f32>,
     smoke_cells: vec3<f32>,
     smoke_most: f32,
-    // The same if it is sent to all sides equally.
+    smoke_half: vec3<u32>,      // cells at half the size
+    smoke_volume: f32,          // cubic metres of one of those
+    // The colours of black bodies, with a luminance of 1 cd/m²: see `shine_of_smoke`.
+    fire: array<vec4<f32>, 32>,
 }
 
 struct Thing {

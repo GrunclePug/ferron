@@ -130,6 +130,16 @@ fn haze(@builtin(global_invocation_id) id: vec3<u32>) {
             smoke_pace = 1.0;
         }
     }
+    if place.chance > 0.0 && has_fire() {
+        let at = veil.start + place.far * veil.along;
+        let beam = from_fire(at, roll(&dice));
+        if beam.chance > 0.0 {
+            smoke_pace = 2.0;
+            light += haze_to_eye(dot(veil.along, beam.along), place.depth) / place.chance * beam.light
+                * fire_seen(at, beam.along, 0.0, IN_AIR, beam.along, SOFT);
+            smoke_pace = 1.0;
+        }
+    }
     veil.known += veil.left * light;
     if place.chance <= 0.0 {
         // There is no smoke on this way.

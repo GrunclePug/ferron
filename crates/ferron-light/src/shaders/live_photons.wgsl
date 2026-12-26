@@ -16,7 +16,7 @@ struct Photon {
     start: vec3<f32>,
     along: vec3<f32>,
     light: Light,           // lumens, before the chance of its bin
-    thing: u32,             // that it comes from, or NONE for the Sun
+    thing: u32,             // that it comes from, NONE for the Sun, or FROM_FIRE
     // Parts of the light that lamps at rest have now, that others have, and that the first ones had.
     now: Light,
     quick: Light,
@@ -31,8 +31,11 @@ fn set_parts(photon: ptr<function, Photon>, now: Light, was: Light, quick: u32) 
     (*photon).was = select(was, Light(0.0), (quick & 2u) != 0u);
 }
 
+const FROM_FIRE = NONE - 1u;
 const SHINER_BINS = 64u;
 const SUN_SIDE = 64u;
+const SUN_BINS = 16384u;
+const FIRE_BINS = 64u;
 
 fn off_lamp(lamp: Lamp, across: vec2<f32>, normal: vec3<f32>) -> vec3<f32> {
     let at = lamp.corner + across.x * lamp.side + across.y * lamp.other;
@@ -137,6 +140,25 @@ fn from_the_sun(bin: u32, dice: ptr<function, vec4<u32>>) -> Photon {
     return photon;
 }
 
+// Hot smoke shines the same into all directions. What of its own light it takes back is on the way of the photon.
+fn from_the_fire(bin: u32, dice: ptr<function, vec4<u32>>) -> Photon {
+    var photon: Photon;
+    photon.thing = FROM_FIRE;
+    if !has_fire() {
+        return photon;
+    }
+    let first = roll(dice);
+    photon.start = any_fire(roll(dice));
+    photon.along = sky_direction((vec2(f32(bin % 8u), f32(bin / 8u)) + first.xy) / 8.0);
+    // All places have the same chance for each lumen, and their own colour.
+    let cell = textureSampleLevel(smoke, smooth_table, into_smoke(photon.start) / world.smoke_cells, 1.0);
+    if cell.y > 0.0 {
+        photon.light = 4.0 * PI * fire[0] * world.smoke_volume / cell.y * shine_of_smoke(cell);
+    }
+    set_parts(&photon, Light(1.0), Light(live.fire_was), live.fire_quick);
+    return photon;
+}
+
 // Lumens as whole numbers, rounded up or down by chance.
 fn steps_of(light: Light, dice: ptr<function, vec4<u32>>) -> vec4<u32> {
     return vec4<u32>(min(light / live.unit, vec4(1e9)) + roll(dice));
@@ -200,7 +222,7 @@ fn land_from(c: u32, light: Light, from_there: vec3<f32>, photon: Photon, dice: 
 fn light_the_air(start: vec3<f32>, along: vec3<f32>, far: f32, left: Light, bent: bool, turned: bool,
     photon: Photon, dice: ptr<function, vec4<u32>>) -> f32 {
     let straight = !bent && !turned;
-    if straight && photon.thing == NONE {
+    if straight && (photon.thing == NONE || photon.thing == FROM_FIRE) {
         // Rays find that.
         return 0.0;
     }
@@ -281,8 +303,11 @@ fn photons(@builtin(global_invocation_id) id: vec3<u32>) {
         // The bins of a lamp share its light, and those of the Sun have their own.
         photon = photon_from(low, &dice);
         photon.light /= f32(SHINER_BINS);
-    } else {
+    } else if low < live.shiners * SHINER_BINS + SUN_BINS {
         photon = from_the_sun(low - live.shiners * SHINER_BINS, &dice);
+    } else {
+        photon = from_the_fire(low - live.shiners * SHINER_BINS - SUN_BINS, &dice);
+        photon.light /= f32(FIRE_BINS);
     }
     var left = photon.light / (chance * f32(live.paths));
     var start = photon.start;
@@ -377,7 +402,7 @@ fn photons(@builtin(global_invocation_id) id: vec3<u32>) {
             let whole = left / (1.0 - spot.clear * (1.0 - spot.metal));
             let c = seek_on(where_is(spot.thing, spot.at, spot.flat, kind_of(spot.front, inside), 0));
             useful += land_from(c, whole * taken(look), -along, photon, &dice);
-            if !bent && !dull_before && photon.thing != NONE {
+            if !bent && !dull_before && photon.thing != NONE && photon.thing != FROM_FIRE {
                 let g = guide_of(spot.thing, spot.at, spot.flat, spot.front);
                 if g != NONE {
                     meet_lamp(g, photon.thing, bright(left * (photon.now + photon.quick)));

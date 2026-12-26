@@ -448,5 +448,18 @@ fn straight_in_air(at: vec3<f32>, along: vec3<f32>, guide: u32, dice: ptr<functi
             light += worth * lets_through(at, beam.along, 0.0, IN_AIR, beam, SOFT);
         }
     }
-    return light;
+    return light + fire_in_air(at, along, dice);
+}
+
+// The same for the light of a fire.
+fn fire_in_air(at: vec3<f32>, along: vec3<f32>, dice: ptr<function, vec4<u32>>) -> Light {
+    if !has_fire() {
+        return Light(0.0);
+    }
+    let beam = from_fire(at, roll(dice));
+    if beam.chance <= 0.0 {
+        return Light(0.0);
+    }
+    return haze_sends(dot(along, beam.along), SOFT) * beam.light
+        * fire_seen(at, beam.along, 0.0, IN_AIR, beam.along, SOFT);
 }

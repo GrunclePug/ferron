@@ -52,6 +52,14 @@ fn from_lamps(look: Look, spot: Spot, inside: vec2<u32>, sun: vec2<f32>, dice: p
         light += value.light * beam.light * weight(beam.chance, value.chance)
             * lets_through(spot.at, spot.flat, spot.skin, inside, beam, FULL);
     }
+    if has_fire() {
+        let beam = from_fire(spot.at, roll(dice));
+        let value = value_of(look, beam.along);
+        if any(value.light * beam.light > vec4(0.0)) {
+            light += value.light * beam.light * weight(beam.chance, value.chance)
+                * fire_seen(spot.at, spot.flat, spot.skin, inside, beam.along, FULL);
+        }
+    }
     return light;
 }
 
@@ -65,12 +73,19 @@ fn follow(start_at: vec3<f32>, towards: vec3<f32>, dice: ptr<function, vec4<u32>
     var chance = 0.0;
     // How far the path came since then through clear sheets.
     var gone = 0.0;
+    // The chance that a fire would have been found in this direction otherwise.
+    var fire_other = 0.0;
     var hue = NONE;
     var cone = 0.0;
     for (var i = 0u; i < settings.most; i++) {
         var spot = find(start, along, cone, settings.spread);
         var hazy = -1.0;
         if has_haze() {
+            if has_fire() {
+                var rest = left;
+                light += weight(chance, fire_other)
+                    * fire_along(start, along, way_in_haze(spot, inside, FAR), FULL, &rest);
+            }
             hazy = meet_haze(start, along, way_in_haze(spot, inside, FAR), FULL, &left, roll(dice));
         }
         if hazy >= 0.0 {
@@ -86,6 +101,13 @@ fn follow(start_at: vec3<f32>, towards: vec3<f32>, dice: ptr<function, vec4<u32>
                 }
             }
             let next = haze_turn(along, FULL, dice);
+            if has_fire() {
+                let beam = from_fire(at, roll(dice));
+                let part = haze_sends(dot(along, beam.along), FULL);
+                light += left * part * beam.light * weight(beam.chance, part)
+                    * fire_seen(at, beam.along, 0.0, IN_AIR, beam.along, FULL);
+                fire_other = fire_chance(at, next);
+            }
             chance = haze_sends(dot(along, next), FULL);
             along = next;
             start = at;
@@ -121,6 +143,7 @@ fn follow(start_at: vec3<f32>, towards: vec3<f32>, dice: ptr<function, vec4<u32>
             gone += spot.distance;
             if !straight {
                 chance = 0.0;
+                fire_other = 0.0;
                 gone = 0.0;
                 along = way.along;
             }
@@ -154,6 +177,10 @@ fn follow(start_at: vec3<f32>, towards: vec3<f32>, dice: ptr<function, vec4<u32>
             start = off(spot.at, spot.flat * select(-1.0, 1.0, dot(along, spot.flat) > 0.0), spot.skin);
             if all(left <= vec4(0.0)) {
                 break;
+            }
+            fire_other = 0.0;
+            if chance > 0.0 && has_fire() {
+                fire_other = fire_chance(spot.at, along);
             }
         }
         if !goes_on(i, &left, what.w) {

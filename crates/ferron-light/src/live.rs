@@ -15,6 +15,7 @@ use crate::{Bands, Eye, LightError, Stage};
 /// `live_photons.wgsl`.
 const SHINER_BINS: u32 = 64;
 const SUN_BINS: u32 = 4 * 64 * 64;
+const FIRE_BINS: u32 = 64;
 /// Most things that shine whose photons can go where they are useful. The rest only lights what one can
 /// see from it.
 const MOST_SHINERS: u32 = 1 << 14;
@@ -111,9 +112,13 @@ struct Settings {
     sun_most: Bands,
     sun_now: Bands,
     sun_was: Bands,
+    fire: u32,
+    fire_quick: u32,
+    fire_was: f32,
+    pad: u32,
 }
 
-const _: () = assert!(size_of::<Settings>() == 288);
+const _: () = assert!(size_of::<Settings>() == 304);
 
 /// What photons use of the bindings in `live.wgsl` and `live_guide.wgsl`.
 const PHOTONS: [u32; 6] = [0, 2, 3, 5, 6, 14];
@@ -446,7 +451,7 @@ impl Buffers {
     fn new(gpu: &GpuContext, size: [u32; 2], cells: u32, hazy: bool) -> Self {
         let storage = |label, bytes, more| Self::storage(gpu, label, bytes, more);
         let none = wgpu::BufferUsages::empty();
-        let bins = u64::from(MOST_SHINERS * SHINER_BINS + SUN_BINS);
+        let bins = u64::from(MOST_SHINERS * SHINER_BINS + SUN_BINS + FIRE_BINS);
         Self {
             settings: gpu.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("light-live"),
@@ -753,7 +758,12 @@ impl Live {
             self.groups = Groups::new(gpu, &self.layouts, &self.buffers, &self.textures);
         }
         let shiners = (stage.shiners().len() as u32).min(MOST_SHINERS);
-        let bins = shiners * SHINER_BINS + SUN_BINS;
+        let fire = if stage.fire().is_some() {
+            FIRE_BINS
+        } else {
+            0
+        };
+        let bins = shiners * SHINER_BINS + SUN_BINS + fire;
         let settings = self.settings(stage, eye, jitter, exposure, shiners, bins);
         gpu.record_write(encoder, &self.buffers.settings, &[settings]);
         encoder.clear_buffer(&self.buffers.wanted, 0, Some(4));
@@ -867,7 +877,9 @@ impl Live {
             })
             .sum();
         let sun = stage.sun();
-        let share = if lamps_sum > 0.0 && sun.is_some() {
+        let fire = stage.fire();
+        let shines_near = lamps_sum > 0.0 || fire.is_some();
+        let share = if shines_near && sun.is_some() {
             0.5
         } else {
             1.0
@@ -901,7 +913,7 @@ impl Live {
             jitter,
             unit: 1e-6 / exposure.max(1e-12),
             buckets: self.effort.cells / SLOTS - 1,
-            lamps_share: if lamps_sum > 0.0 { share } else { 0.0 },
+            lamps_share: if shines_near { share } else { 0.0 },
             sun_part: if sun.is_some() { share } else { 0.0 },
             lamps_sum: lamps_sum.max(1e-30),
             learned: self.effort.learned.clamp(0.0, 0.95),
@@ -927,6 +939,10 @@ impl Live {
             sun_most: shines.most,
             sun_now: shines.now,
             sun_was: shines.was,
+            fire: fire.is_some().into(),
+            fire_quick: fire.map_or(0, |fire| fire.quick()),
+            fire_was: fire.map_or(0.0, |fire| f32::from(u8::from(fire.had))),
+            pad: 0,
         }
     }
 

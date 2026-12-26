@@ -9,13 +9,13 @@ use glam::Vec3;
 use crate::air::{Fixed, HeavenRow, plains};
 use crate::bands::{TO_XYZ, hues, unseen};
 use crate::cloudscape::{Cloudscape, LightMap, deep};
-use crate::crowd::{Crowd, LAMP_GONE, News, Part, SKY_CHANGED, ShinerRow, Shines, alias_table};
+use crate::crowd::{CALM, Crowd, LAMP_GONE, LAMPS_CHANGED, News, Part, SKY_CHANGED, ShinerRow, Shines, alias_table};
 use crate::haze::{Haze, HazeRow};
 use crate::matter::{Matter, MatterPictures, MatterRow, Special, tables};
 use crate::mesh::Mesh;
 use crate::mist::{self, Mist};
 use crate::picture::{Layers, STACKS};
-use crate::smoke::{self, Grid, Smoke, SmokeRow};
+use crate::smoke::{self, COLOURS, Cells, Grid, Smoke, SmokeRow, colours};
 use crate::world::{CornerRow, World};
 use crate::{Bands, LightError, daylight};
 
@@ -34,9 +34,10 @@ struct WorldRow {
     shiners: u32,
     haze: HazeRow,
     smoke: SmokeRow,
+    fire: [Bands; COLOURS],
 }
 
-const _: () = assert!(size_of::<WorldRow>() == 1520);
+const _: () = assert!(size_of::<WorldRow>() == 2048);
 
 /// How shaders find the world.
 #[derive(Clone)]
@@ -122,8 +123,44 @@ pub struct Stage {
     smoke: Option<Grid>,
     /// A ball around it.
     smoke_ball: Option<(Vec3, f32)>,
+    /// Whether it is hot.
+    fire: Fire,
     /// What shaders find where there is none.
     no_smoke: wgpu::TextureView,
+}
+
+/// What the light needs to know about a fire besides its cells, which only the graphics card has.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Fire {
+    /// Whether there is one, and whether there was one in the picture before.
+    burns: bool,
+    pub had: bool,
+    /// Updates since it changed, and whether it was quick in the picture before.
+    since: u32,
+    was_quick: bool,
+}
+
+impl Fire {
+    /// One more picture.
+    fn next(&mut self) {
+        self.was_quick = self.is_quick();
+        self.had = self.burns;
+        self.since = self.since.saturating_add(1);
+    }
+
+    fn kindle(&mut self) {
+        self.burns = true;
+        self.since = 0;
+    }
+
+    fn is_quick(self) -> bool {
+        self.burns && self.since < CALM
+    }
+
+    /// The same as `quick` of `Shiner` in `lamps.wgsl`.
+    pub fn quick(self) -> u32 {
+        u32::from(self.is_quick()) | u32::from(self.was_quick) << 1
+    }
 }
 
 struct Buffers {
@@ -135,7 +172,7 @@ struct Buffers {
     lamps: wgpu::Buffer,
     heavens: wgpu::Buffer,
     shiners: wgpu::Buffer,
-    /// What the shaders find where there are no clouds with a depth: only zeros.
+    /// What the shaders find where there are no clouds with a depth, and no fire: only zeros.
     no_clouds: wgpu::Buffer,
 }
 
@@ -157,7 +194,7 @@ impl Stage {
     /// for each triangle.
     pub fn required_limits() -> wgpu::Limits {
         wgpu::Limits {
-            max_storage_buffers_per_shader_stage: 21,
+            max_storage_buffers_per_shader_stage: 22,
             max_sampled_textures_per_shader_stage: 25,
             ..wgpu::Limits::default()
         }
@@ -240,7 +277,7 @@ impl Stage {
             &shine,
             &samplers,
             &buffers.no_clouds,
-            &no_smoke,
+            (&no_smoke, &buffers.no_clouds),
         );
         let rays_layout = rays.layout(gpu);
         let rays_group = rays.group(gpu, &rays_layout);
@@ -278,6 +315,7 @@ impl Stage {
             row: WorldRow {
                 hues: at.map(|at| 1.0 / (at * at) - 1.0 / (0.5876 * 0.5876)),
                 parts,
+                fire: colours(),
                 ..Zeroable::zeroed()
             },
             sun_shines,
@@ -290,6 +328,7 @@ impl Stage {
             mist: None,
             smoke: None,
             smoke_ball: None,
+            fire: Fire::default(),
             no_smoke,
         };
         let mut encoder = device.create_command_encoder(&Default::default());
@@ -325,6 +364,7 @@ impl Stage {
             self.layouts.haze = true;
             anew = true;
         }
+        self.fire.next();
         if changes.smoke {
             anew |= self.bring_smoke(gpu, encoder, world.smoke.as_ref())?;
         }
@@ -379,6 +419,9 @@ impl Stage {
             is_calm &= self.changed & SKY_CHANGED == 0 && self.sun_is_close(world);
         }
         self.turns += u64::from(!is_calm);
+        if self.fire.had && !self.fire.burns {
+            self.changed |= LAMP_GONE;
+        }
         if changes.haze {
             // It changes how much light there is everywhere.
             self.changed |= SKY_CHANGED | LAMP_GONE;
@@ -420,7 +463,9 @@ impl Stage {
                 &self.shine,
                 &self.samplers,
                 clouds.map_or(&self.buffers.no_clouds, |(clouds, _)| clouds.buffer()),
-                self.smoke.as_ref().map_or(&self.no_smoke, Grid::view),
+                self.smoke
+                    .as_ref()
+                    .map_or((&self.no_smoke, &self.buffers.no_clouds), Grid::bound),
             );
         }
         if new_rays {
@@ -479,6 +524,7 @@ impl Stage {
     ) -> Result<bool, LightError> {
         self.smoke_ball = smoke.map(Smoke::ball);
         let Some(smoke) = smoke else {
+            self.fire.burns = false;
             return Ok(self.smoke.take().is_some());
         };
         let anew = self
@@ -491,13 +537,19 @@ impl Stage {
         if let Some(grid) = &mut self.smoke {
             grid.bring(gpu, encoder, smoke)?;
         }
-        let is_known = std::mem::replace(&mut self.special.smoke, true);
+        let mut is_known = std::mem::replace(&mut self.special.smoke, true);
+        if !smoke.heat.is_empty() {
+            self.fire.kindle();
+            is_known &= std::mem::replace(&mut self.special.fire, true);
+        } else if anew || !smoke.much.is_empty() {
+            self.fire.burns = false;
+        }
         Ok(anew || !is_known)
     }
 
-    /// Fill the smoke of the world from a buffer on the graphics card, in the order of [`Smoke::much`]. Each
-    /// cell has `stride` numbers there, and the first one says how much smoke it has: 4 for the cells of a
-    /// simulation that are `vec4<f32>`. The world needs smoke with as many cells, whose `much` is empty.
+    /// Fill the smoke of the world from a buffer on the graphics card, such as that of a simulation, in the order
+    /// of [`Smoke::much`]. `cells` says what is in it. The world needs smoke with as many cells, whose `much` is
+    /// empty. Call this after [`Stage::update`].
     ///
     /// # Errors
     ///
@@ -507,21 +559,31 @@ impl Stage {
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
         from: &wgpu::Buffer,
-        stride: u32,
+        cells: Cells,
     ) -> Result<(), LightError> {
         let Some(grid) = &self.smoke else {
             return Err(LightError::Smoke("the world has none".to_owned()));
         };
+        if cells.heat.is_some_and(|number| number >= cells.stride) {
+            return Err(LightError::Smoke(format!("{cells:?} has no heat")));
+        }
         let count: u64 = grid.cells().iter().map(|n| u64::from(*n)).product();
-        let bytes = 4 * count * u64::from(stride);
-        if stride == 0 || from.size() < bytes {
+        let bytes = 4 * count * u64::from(cells.stride);
+        if cells.stride == 0 || from.size() < bytes {
             return Err(LightError::Smoke(format!(
                 "a buffer with {} bytes doesn't have {count} cells",
                 from.size()
             )));
         }
-        grid.pour(gpu, encoder, from, stride);
+        grid.pour(gpu, encoder, from, cells);
         self.turns += 1;
+        if cells.heat.is_some() {
+            self.fire.kindle();
+            if !std::mem::replace(&mut self.special.fire, true) {
+                // The shaders didn't know any yet.
+                self.version += 1;
+            }
+        }
         Ok(())
     }
 
@@ -731,6 +793,7 @@ impl Stage {
             + include_str!("shaders/haze.wgsl")
             + include_str!("shaders/under.wgsl")
             + include_str!("shaders/lamps.wgsl")
+            + include_str!("shaders/fire.wgsl")
             + include_str!("shaders/lumps.wgsl")
             + include_str!("shaders/scape.wgsl")
             + include_str!("shaders/sky.wgsl")
@@ -794,12 +857,13 @@ impl Stage {
 
     /// What has changed since the last picture, as `cut` in `live.wgsl`.
     pub(crate) fn changed(&self) -> u32 {
-        self.changed
+        let flares = self.fire().is_some_and(|fire| fire.had && fire.quick() == 1);
+        self.changed | if flares { LAMPS_CHANGED } else { 0 }
     }
 
     /// Whether some lamps move or flicker (1), and whether other things move (2).
     pub(crate) fn any_quick(&self) -> u32 {
-        u32::from(self.sun_shines.quick != 0 || self.crowd.any_quick())
+        u32::from(self.sun_shines.quick != 0 || self.crowd.any_quick() || self.fire.quick() != 0)
             | u32::from(self.moving) << 1
     }
 
@@ -851,6 +915,11 @@ impl Stage {
         }
         let whole = 0.5 * (radius + far + wide);
         (middle + way * ((whole - radius) / far), whole)
+    }
+
+    /// The fire, if there is one that can be seen.
+    pub(crate) fn fire(&self) -> Option<Fire> {
+        Some(self.fire).filter(|fire| fire.burns && self.hazy())
     }
 
     /// How often it was updated.
@@ -941,6 +1010,10 @@ fn layout(gpu: &GpuContext) -> wgpu::BindGroupLayout {
         )
     }));
     entries.push(entry(27, texture(wgpu::TextureViewDimension::D3)));
+    entries.push(entry(
+        28,
+        buffer(wgpu::BufferBindingType::Storage { read_only: true }),
+    ));
     gpu.device
         .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("light-world"),
@@ -956,7 +1029,7 @@ fn group(
     shine: &wgpu::TextureView,
     samplers: &[wgpu::Sampler; 2],
     clouds: &wgpu::Buffer,
-    smoke: &wgpu::TextureView,
+    (smoke, fire): (&wgpu::TextureView, &wgpu::Buffer),
 ) -> wgpu::BindGroup {
     let all = [
         &buffers.world,
@@ -975,6 +1048,7 @@ fn group(
     resources.push(buffers.shiners.as_entire_binding());
     resources.push(clouds.as_entire_binding());
     resources.push(wgpu::BindingResource::TextureView(smoke));
+    resources.push(fire.as_entire_binding());
     let entries: Vec<_> = (0..)
         .zip(resources)
         .map(|(binding, resource)| wgpu::BindGroupEntry { binding, resource })

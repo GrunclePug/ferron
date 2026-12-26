@@ -93,7 +93,7 @@ struct Shone {
 }
 
 /// Pictures without a change after which a lamp counts as one that rests.
-const CALM: u32 = 30;
+pub(crate) const CALM: u32 = 30;
 
 /// The light that something shines with now and in the picture before.
 #[derive(Clone, Copy, Debug)]

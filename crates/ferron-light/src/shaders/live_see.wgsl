@@ -65,6 +65,10 @@ fn look_along(towards: vec3<f32>, dice: ptr<function, vec4<u32>>, by_chance: boo
         seen.spot = spot;
         let far = way_in_haze(spot, seen.inside, way_out(start, along));
         let hazy_way = way_of_haze(start, along, far);
+        if has_fire() {
+            var rest = seen.left;
+            seen.light += fire_along(start, along, far, FULL, &rest);
+        }
         if hazy_way.y > hazy_way.x {
             let lets = haze_lets(start, along, far, FULL);
             let from_haze = seen.left * world.haze_keeps * (1.0 - lets);

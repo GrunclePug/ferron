@@ -45,6 +45,9 @@ struct Live {
     sun_most: vec4<f32>,
     sun_now: vec4<f32>,
     sun_was: vec4<f32>,
+    fire: u32,              // whether there is one, which has the last bins
+    fire_quick: u32,        // the same as `quick` of a lamp, for that
+    fire_was: f32,          // 1 if it burned in the picture before, or 0
 }
 
 // Lamps that rest have another light, the sky has, or a lamp is gone.

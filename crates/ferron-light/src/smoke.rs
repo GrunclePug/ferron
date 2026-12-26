@@ -1,11 +1,12 @@
-//! Haze with a shape, on a grid.
+//! Haze with a shape, on a grid. Where it is hot enough, it shines.
 
 use bytemuck::{Pod, Zeroable};
 use ferron_gpu::GpuContext;
+use ferron_view::spectrum::integrate_blackbody_xyz;
 use glam::{Affine3A, Mat3A, Vec3, Vec4};
 
-use crate::LightError;
 use crate::layout::module;
+use crate::{Bands, LightError};
 
 /// Haze with a shape: smoke that rises, a cloud of dust, or steam. It is made of what [`World::haze`] says, and
 /// a grid says how much of it is where. If there should be none anywhere else, see [`Haze::everywhere`].
@@ -23,6 +24,10 @@ pub struct Smoke {
     ///
     /// [`Stage::pour_smoke`]: crate::Stage::pour_smoke
     pub much: Vec<f32>,
+    /// How hot each cell is in kelvins, or nothing if none is hot enough to shine. Smoke gives off as much light as
+    /// a black body times the part that it would take from light on its way: that makes it a fire. A candle has 1,900
+    /// K, and a camp fire up to 1,500 K.
+    pub heat: Vec<f32>,
     /// About as much as the thickest cells have. Light in smoke that is thicker is less sharp.
     pub most: f32,
 }
@@ -37,6 +42,7 @@ impl Smoke {
             cells,
             most: much.iter().fold(0.0, |most: f32, v| most.max(*v)),
             much,
+            heat: vec![],
         }
     }
 
@@ -60,6 +66,8 @@ impl Smoke {
     pub(crate) fn row(&self) -> SmokeRow {
         let cells = Vec3::from(self.cells.map(|n| n as f32));
         let into = Affine3A::from_scale(cells) * self.place.inverse();
+        let half = halves(self.cells);
+        let volume = self.place.matrix3.determinant().abs() / half.iter().product::<u32>() as f32;
         let [x, y, z] = [
             into.matrix3.row(0),
             into.matrix3.row(1),
@@ -75,6 +83,8 @@ impl Smoke {
             } else {
                 1.0
             },
+            half,
+            volume,
         }
     }
 
@@ -89,6 +99,13 @@ impl Smoke {
                 "{} values are not enough or too many for {} cells",
                 self.much.len(),
                 self.count()
+            ));
+        }
+        if !self.heat.is_empty() && self.heat.len() != self.much.len() {
+            return wrong(format!(
+                "{} cells have a temperature, and {} have smoke",
+                self.heat.len(),
+                self.much.len()
             ));
         }
         let turned = self.place.matrix3.determinant();
@@ -110,28 +127,94 @@ pub(crate) struct SmokeRow {
     pub cells: Vec3,
     /// 0 if there is none.
     pub most: f32,
+    /// How many cells there are at half the size.
+    pub half: [u32; 3],
+    /// Cubic metres in one of those.
+    pub volume: f32,
 }
+
+/// How a buffer on the graphics card holds smoke: for [`Stage::pour_smoke`].
+///
+/// [`Stage::pour_smoke`]: crate::Stage::pour_smoke
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cells {
+    /// How many numbers (`f32`) each cell has. The first one says how much smoke is in it.
+    pub stride: u32,
+    /// Which number says how hot it is, counted from 0, if there is one.
+    pub heat: Option<u32>,
+    /// The temperature in kelvins where that number is 0, and by how much 1 is hotter.
+    pub kelvins: [f32; 2],
+    /// Whether the first number is smoke for each kilogram of air, of which less fits into a cell if it is hot.
+    pub by_mass: bool,
+}
+
+impl Cells {
+    /// Cells of so many numbers, of which only the first one counts.
+    pub fn cold(stride: u32) -> Self {
+        Self {
+            stride,
+            heat: None,
+            kelvins: [293.0, 1.0],
+            by_mass: false,
+        }
+    }
+}
+
+/// Places of the table [`Pour::shine`], and how large they are in thousandths of one over a kelvin. The first one is
+/// for 10,000 K.
+const SHINES: usize = 64;
+const SHINE_STEP: f64 = 0.025;
+const SHINE_FIRST: f64 = 0.1;
 
 /// `Pour` in `smoke_pour.wgsl`.
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct Pour {
     cells: [u32; 3],
-    /// How many numbers a cell has in the buffer.
     stride: u32,
+    /// The number of the heat, or [`u32::MAX`].
+    heat: u32,
+    by_mass: u32,
+    kelvins: [f32; 2],
+    /// The logarithm of the luminance of black bodies, over one over their temperature.
+    shine: [f32; SHINES],
 }
 
-/// The grid on the graphics card, at full size and at half of it.
+/// Rows of [`colours`], and by how much they are apart.
+pub(crate) const COLOURS: usize = 32;
+const COLOUR_STEP: f64 = 0.05;
+
+/// The colours of black bodies as light of 1 cd/m², over a thousand over their temperature in kelvins, for
+/// `fire_colour` in `fire.wgsl`.
+pub(crate) fn colours() -> [Bands; COLOURS] {
+    std::array::from_fn(|i| Bands::of_heat(1000.0 / (SHINE_FIRST + COLOUR_STEP * i as f64)))
+}
+
+/// Numbers in front of the sums of the groups in `fire`, and cells in a group.
+const FIRE_HEAD: u32 = 1;
+const FIRE_GROUP: u32 = 256;
+
+/// How many cells there are at half the size.
+fn halves(cells: [u32; 3]) -> [u32; 3] {
+    cells.map(|n| (n / 2).max(1))
+}
+
+/// The grid on the graphics card, at full size and at half of it: how much smoke there is, how bright it would be if
+/// nothing got through (as `BRIGHT` cd/m² in the shaders), and that times its temperature in thousands of kelvins.
 pub(crate) struct Grid {
     cells: [u32; 3],
     view: wgpu::TextureView,
     levels: Vec<wgpu::TextureView>,
     layout: wgpu::BindGroupLayout,
-    pour: wgpu::ComputePipeline,
-    halve: wgpu::ComputePipeline,
+    /// To pour smoke in, and to make the same at half the size.
+    pour: [wgpu::ComputePipeline; 2],
     settings: wgpu::Buffer,
     /// What the processor brought last.
     much: wgpu::Buffer,
+    /// How bright the cells of half the size are, as sums over those before: `fire` in `fire.wgsl`.
+    fire: wgpu::Buffer,
+    fire_layout: wgpu::BindGroupLayout,
+    weigh: [wgpu::ComputePipeline; 2],
 }
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -150,6 +233,33 @@ fn texture(gpu: &GpuContext, cells: [u32; 3], levels: u32) -> wgpu::Texture {
         format: FORMAT,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING,
         view_formats: &[],
+    })
+}
+
+fn pipelines(
+    gpu: &GpuContext,
+    layout: &wgpu::BindGroupLayout,
+    source: &str,
+    entries: [&str; 2],
+) -> [wgpu::ComputePipeline; 2] {
+    let module = module(gpu, "light-smoke", source.to_owned());
+    let layout = gpu
+        .device
+        .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("light-smoke"),
+            bind_group_layouts: &[Some(layout)],
+            immediate_size: 0,
+        });
+    entries.map(|entry| {
+        gpu.device
+            .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some(entry),
+                layout: Some(&layout),
+                module: &module,
+                entry_point: Some(entry),
+                compilation_options: Default::default(),
+                cache: None,
+            })
     })
 }
 
@@ -212,26 +322,37 @@ impl Grid {
                 ),
             ],
         });
-        let module = module(
-            gpu,
-            "light-smoke",
-            include_str!("shaders/smoke_pour.wgsl").to_owned(),
-        );
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("light-smoke"),
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
+        let fire_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("light-fire"),
+            entries: &[
+                entry(
+                    0,
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D3,
+                        multisampled: false,
+                    },
+                ),
+                entry(
+                    1,
+                    buffer(wgpu::BufferBindingType::Storage { read_only: false }),
+                ),
+            ],
         });
-        let pipeline = |entry| {
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some(entry),
-                layout: Some(&pipeline_layout),
-                module: &module,
-                entry_point: Some(entry),
-                compilation_options: Default::default(),
-                cache: None,
-            })
-        };
+        let pour = pipelines(
+            gpu,
+            &layout,
+            include_str!("shaders/smoke_pour.wgsl"),
+            ["pour", "halve"],
+        );
+        let weigh = pipelines(
+            gpu,
+            &fire_layout,
+            include_str!("shaders/fire_weigh.wgsl"),
+            ["weigh", "add_up"],
+        );
+        let count: u32 = halves(cells).iter().product();
+        let room = FIRE_HEAD + count.div_ceil(FIRE_GROUP) + count;
         let make = |label, size: usize, usage| {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
@@ -244,9 +365,15 @@ impl Grid {
             cells,
             view: texture.create_view(&Default::default()),
             levels,
-            pour: pipeline("pour"),
-            halve: pipeline("halve"),
+            pour,
+            weigh,
             layout,
+            fire_layout,
+            fire: make(
+                "light-fire",
+                4 * room as usize,
+                wgpu::BufferUsages::STORAGE,
+            ),
             settings: make(
                 "light-smoke-settings",
                 size_of::<Pour>(),
@@ -260,8 +387,9 @@ impl Grid {
         self.cells
     }
 
-    pub fn view(&self) -> &wgpu::TextureView {
-        &self.view
+    /// What shaders need of it.
+    pub fn bound(&self) -> (&wgpu::TextureView, &wgpu::Buffer) {
+        (&self.view, &self.fire)
     }
 
     /// Bring what the processor knows, if it knows it.
@@ -275,65 +403,120 @@ impl Grid {
         if smoke.much.is_empty() {
             return Ok(());
         }
-        let bytes = size_of_val(smoke.much.as_slice()) as u64;
+        let bytes = 8 * smoke.much.len() as u64;
         gpu.make_room(encoder, &mut self.much, bytes)?;
-        gpu.record_write(encoder, &self.much, &smoke.much);
-        self.pour(gpu, encoder, &self.much, 1);
+        let heat = smoke.heat.iter().copied().chain(std::iter::repeat(0.0));
+        let cells: Vec<[f32; 2]> = smoke.much.iter().copied().zip(heat).map(Into::into).collect();
+        gpu.record_write(encoder, &self.much, &cells);
+        let cells = Cells {
+            heat: (!smoke.heat.is_empty()).then_some(1),
+            kelvins: [0.0, 1.0],
+            ..Cells::cold(2)
+        };
+        self.pour(gpu, encoder, &self.much, cells);
         Ok(())
     }
 
-    /// Take the cells from a buffer in which each has `stride` numbers, and the first says how much there is.
+    /// Take the cells from a buffer.
     pub fn pour(
         &self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
         from: &wgpu::Buffer,
-        stride: u32,
+        cells: Cells,
     ) {
         let settings = Pour {
             cells: self.cells,
-            stride,
+            stride: cells.stride,
+            heat: cells.heat.unwrap_or(u32::MAX),
+            by_mass: cells.by_mass.into(),
+            kelvins: cells.kelvins,
+            shine: std::array::from_fn(|i| {
+                let kelvins = 1000.0 / (SHINE_FIRST + SHINE_STEP * i as f64);
+                libm::log(luminance(kelvins)) as f32
+            }),
         };
         gpu.record_write(encoder, &self.settings, &[settings]);
-        let group = |read: &wgpu::TextureView, write: &wgpu::TextureView| {
+        let view = wgpu::BindingResource::TextureView;
+        let group = |layout, resources: &[wgpu::BindingResource<'_>]| {
+            let entries: Vec<_> = (0..)
+                .zip(resources)
+                .map(|(binding, resource)| wgpu::BindGroupEntry {
+                    binding,
+                    resource: resource.clone(),
+                })
+                .collect();
             gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("light-smoke"),
-                layout: &self.layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: self.settings.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: from.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: wgpu::BindingResource::TextureView(read),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 3,
-                        resource: wgpu::BindingResource::TextureView(write),
-                    },
-                ],
+                layout,
+                entries: &entries,
             })
         };
+        let poured = |read, write| {
+            let settings = self.settings.as_entire_binding();
+            let from = from.as_entire_binding();
+            group(&self.layout, &[settings, from, view(read), view(write)])
+        };
         let empty = nothing(gpu);
+        let half = self.levels.last().unwrap_or(&self.view);
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("light-smoke"),
             timestamp_writes: None,
         });
         let groups = |size: [u32; 3]| size.map(|n| n.div_ceil(4));
         let [x, y, z] = groups(self.cells);
-        pass.set_pipeline(&self.pour);
-        pass.set_bind_group(0, &group(&empty, &self.levels[0]), &[]);
+        pass.set_pipeline(&self.pour[0]);
+        pass.set_bind_group(0, &poured(&empty, &self.levels[0]), &[]);
         pass.dispatch_workgroups(x, y, z);
         if let [fine, half] = self.levels.as_slice() {
-            let [x, y, z] = groups(self.cells.map(|n| (n / 2).max(1)));
-            pass.set_pipeline(&self.halve);
-            pass.set_bind_group(0, &group(fine, half), &[]);
+            let [x, y, z] = groups(halves(self.cells));
+            pass.set_pipeline(&self.pour[1]);
+            pass.set_bind_group(0, &poured(fine, half), &[]);
             pass.dispatch_workgroups(x, y, z);
+        }
+        let count: u32 = halves(self.cells).iter().product();
+        let weighed = group(
+            &self.fire_layout,
+            &[view(half), self.fire.as_entire_binding()],
+        );
+        pass.set_bind_group(0, &weighed, &[]);
+        for (made, groups) in self.weigh.iter().zip([count.div_ceil(FIRE_GROUP), 1]) {
+            pass.set_pipeline(made);
+            pass.dispatch_workgroups(groups, 1, 1);
+        }
+    }
+}
+
+/// How bright a black body is, in cd/m².
+fn luminance(kelvins: f64) -> f64 {
+    683.002 * integrate_blackbody_xyz(kelvins)[1]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Platinum that freezes, at 2,041.4 K, was the unit of light until 1979: 60 candelas for each square centimetre.
+    #[test]
+    fn platinum_is_as_bright_as_it_was() {
+        let bright = luminance(2041.4);
+        println!("{bright} cd/m²");
+        assert!((bright / 6e5 - 1.0).abs() < 0.01, "{bright}");
+    }
+
+    /// The table is close to the exact colours between its rows, too.
+    #[test]
+    fn colours_of_heat_are_close_together() {
+        let rows = colours();
+        for kelvins in (700..6000).step_by(37) {
+            let want = Bands::of_heat(f64::from(kelvins));
+            let at = (1000.0 / f64::from(kelvins) - SHINE_FIRST) / COLOUR_STEP;
+            let part = at.fract() as f32;
+            for band in 0..4 {
+                let [a, b] = [0, 1].map(|i| rows[at as usize + i].0[band]);
+                let off = a + (b - a) * part - want.0[band];
+                assert!(off.abs() < 0.01, "band {band} at {kelvins} K is off by {off}");
+            }
         }
     }
 }
