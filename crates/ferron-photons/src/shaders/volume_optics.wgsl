@@ -19,6 +19,13 @@ struct Polar {
 
 // Of the path that is followed.
 var<private> polar: Polar;
+// Where it meets the surface whose reflection `mirrored` is asked for. A film can have another
+// thickness at each place.
+var<private> optic_place: vec3<f32>;
+
+fn place_optic(place: vec3<f32>) {
+    optic_place = place;
+}
 
 // What something does to light, in a frame whose `side` lies along one of the two parts of the field
 // that it doesn't mix. `whole` and `cross` are for light without polarisation, `keep` is what stays of
@@ -93,6 +100,7 @@ const SHEER: u32 = 6u;
 
 const POLARISER: u32 = 1u;
 const PLATE: u32 = 2u;
+const SKIN: u32 = 3u;
 
 // First row of what an optic is made of. Other things have a zero there.
 fn optic_of(thing: u32) -> u32 {
@@ -214,6 +222,9 @@ fn fresnel_absorbing(cosine: f32, n: Light, k: Light) -> Change {
 // Reflection of something that lets no light through, from a medium with an index.
 fn mirrored(thing: u32, cosine: f32, index: Light) -> Change {
     let colour = scene.things[thing].colour;
+    if FILMS && optic_of(thing) != 0u {
+        return film_mirror(thing, optic_place, cosine, index, Wave(colour, scene.things[thing].other));
+    }
     if scene.things[thing].matter == METAL {
         return fresnel_absorbing(cosine, colour / index, scene.things[thing].other / index);
     }
@@ -221,7 +232,12 @@ fn mirrored(thing: u32, cosine: f32, index: Light) -> Change {
     return Change(colour, Light(0.0), colour, -colour, Light(0.0));
 }
 
-// What is known about the choice between two ways at a surface.
+// Part of the light without polarisation that a coated surface reflects.
+fn optic_shine(thing: u32, cosine: f32) -> Light {
+    return mirrored(thing, cosine, Light(1.0)).whole;
+}
+
+// Go on with one of two ways, which had this chance.
 fn take(walk: ptr<function, Walk>, left: Light, chance: f32) {
     (*walk).light *= left / chance;
 }
@@ -244,6 +260,7 @@ fn choose_one(through: Light) -> u32 {
 fn cross_optic(walk: ptr<function, Walk>, hit: Hit, eye: bool) -> bool {
     let along = (*walk).along;
     let matter = scene.things[hit.thing].matter;
+    optic_place = (*walk).place;
     let sum_cosine = clamp(abs(dot(hit.normal, along)), 0.0, 1.0);
     if matter == SHEER {
         let normal = select(hit.normal, -hit.normal, dot(hit.normal, along) > 0.0);
@@ -276,7 +293,14 @@ fn cross_optic(walk: ptr<function, Walk>, hit: Hit, eye: bool) -> bool {
         pass_smooth(walk, hit.thing, normal, sum);
         return largest((*walk).light) > 0.0;
     }
-    let both = fresnel_both(cosine, ratio);
+    var both: Fresnel;
+    if FILMS && optic_of(hit.thing) != 0u {
+        let below = (((*walk).solids >> hit.thing) & 1u) == 1u;
+        let behind = Wave(medium_in(after).index, Light(0.0));
+        both = film_at(hit.thing, (*walk).place, cosine, index, behind, below);
+    } else {
+        both = fresnel_both(cosine, ratio);
+    }
     let reflected = left_by(both.reflected, arriving);
     let whole = dot((*walk).light, Light(1.0));
     if whole <= 0.0 {
@@ -339,6 +363,26 @@ fn cross_sheer(walk: ptr<function, Walk>, thing: u32, normal: vec3<f32>, cosine:
     let whole = dot(light, Light(1.0));
     if whole <= 0.0 {
         return false;
+    }
+    if FILMS && kind == SKIN {
+        let around = medium_in((*walk).solids).index;
+        let both = film_at(thing, (*walk).place, cosine, around, Wave(around, Light(0.0)), false);
+        let reflected = left_by(both.reflected, arriving);
+        let part = clamp(dot(light, reflected) / whole, 0.0, 1.0);
+        if random().x < part {
+            polar = changed(both.reflected, arriving, reflected);
+            (*walk).along = reflect(along, normal);
+            take(walk, reflected, part);
+        } else {
+            let passed = left_by(both.through, arriving);
+            polar = changed(both.through, arriving, passed);
+            take(walk, passed, 1.0 - part);
+            if scene.things[thing].shape == BALL {
+                // Into a bubble, or out of it.
+                (*walk).solids ^= 1u << thing;
+            }
+        }
+        return largest((*walk).light) > 0.0;
     }
     // The faces of the sheet, `y` being the index of what holds it.
     let ratio = outside / tables[row].y;
@@ -436,6 +480,7 @@ fn turn_of_light(v: Vertex, out: vec3<f32>, light: Light) -> Change {
     if c_in <= 0.0 || c_out <= 0.0 {
         return change;
     }
+    optic_place = v.place;
     let roughness = scene.things[v.thing].roughness;
     let alpha = roughness * roughness;
     let facet = normalize(v.back + out);

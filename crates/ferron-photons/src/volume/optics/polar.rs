@@ -70,7 +70,7 @@ pub struct Change {
     pub whole: f64,
     /// Between `I` and `Q`.
     pub cross: f64,
-    /// Between `U` and `V`: the real and the imaginary part of `2 a* b / 2`.
+    /// Between `U` and `V`: `a* b` for the two factors.
     pub twist: Complex,
 }
 
@@ -97,7 +97,7 @@ impl Change {
         ])
     }
 
-    /// Two factors that a table can give for the field, for a sheet that lets the parts `along` and
+    /// For a sheet that lets the parts `along` and
     /// `across` of the light through.
     pub fn sheet(along: f64, across: f64) -> Self {
         Self::of(libm::sqrt(along).into(), libm::sqrt(across).into(), 1.0)
@@ -238,7 +238,11 @@ mod tests {
             }
         }
         let found = check::run(
-            Needs { polar: true },
+            Needs {
+                polar: true,
+                ..Default::default()
+            },
+            &[],
             &inputs,
             "    if a.y > 0.0 {
                  let both = fresnel_both(a.x, Light(a.y));

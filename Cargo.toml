@@ -95,6 +95,10 @@ opt-level = 2
 [profile.dev.package.ferron-fluids]
 opt-level = 2
 
+# Soap films that flow, and tables for drops and gratings, are worked out on the processor.
+[profile.dev.package.ferron-photons]
+opt-level = 2
+
 # So is the plain version that matter on the GPU is checked against.
 [profile.dev.package.ferron-materials]
 opt-level = 2

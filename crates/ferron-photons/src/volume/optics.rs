@@ -8,14 +8,18 @@
 mod check;
 pub mod complex;
 pub mod crystal;
+pub mod film;
 pub mod polar;
+pub mod soap;
 
 use glam::Vec3;
 
 pub use crystal::Crystal;
+pub use film::{Film, FilmMap, Index, Layer};
+pub use soap::{Bubble, Soap};
 
 use super::shape::Shape;
-use super::spectrum::Glass;
+use super::spectrum::{Glass, Metal, SAMPLES, Spectrum};
 
 /// Something whose effect comes from light being a wave.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -25,6 +29,32 @@ pub enum Optic {
     Polariser(Polariser),
     /// A thin plate of a crystal between flat faces. It has to be a flat thing.
     Plate(Plate),
+    /// A thin film with the same medium on both sides, such as a skin of soap water in air. It can be
+    /// a flat thing, or a ball that is filled with air.
+    Skin(Film),
+    /// Glass or metal with a thin film on it.
+    Coated(Base, Film),
+}
+
+/// What is below a film.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Base {
+    /// Clear glass, or water. The thing has to be a solid.
+    Glass(Glass),
+    /// Metal.
+    Metal {
+        /// Which one.
+        metal: Metal,
+        /// From 0 to 1. It counts for all sides of the film alike.
+        roughness: f32,
+    },
+    /// Something dark, such as the shell of a beetle, with the real and the imaginary part of its index.
+    Dark {
+        /// Both parts.
+        index: [f32; 2],
+        /// From 0 to 1.
+        roughness: f32,
+    },
 }
 
 /// Polarising film.
@@ -108,6 +138,7 @@ pub enum FilterKind {
 pub(super) struct Needs {
     /// Paths carry their polarisation. All others need this too.
     pub(super) polar: bool,
+    pub(super) films: bool,
 }
 
 impl Needs {
@@ -115,24 +146,29 @@ impl Needs {
     pub(super) fn and(self, other: Self) -> Self {
         Self {
             polar: self.polar || other.polar,
+            films: self.films || other.films,
         }
     }
 
     /// The first lines of the shaders. `rows` is where [`rows`] are in the tables.
     pub(super) fn first_lines(self, rows: usize) -> String {
         format!(
-            "const OPTICS = {};\nconst OPTIC_ROWS: u32 = {rows}u;\n",
-            self.polar
+            "const OPTICS = {};\nconst FILMS = {};\nconst OPTIC_ROWS: u32 = {rows}u;\n",
+            self.polar, self.films
         )
     }
 
     /// What the shaders with `volume_matter.wgsl` need.
-    pub(super) fn shader(self) -> &'static str {
-        if self.polar {
-            include_str!("../shaders/volume_optics.wgsl")
-        } else {
-            include_str!("../shaders/volume_optics_off.wgsl")
+    pub(super) fn shader(self) -> String {
+        if !self.polar {
+            return include_str!("../shaders/volume_optics_off.wgsl").to_owned();
         }
+        let films = if self.films {
+            include_str!("../shaders/volume_films.wgsl")
+        } else {
+            include_str!("../shaders/volume_films_off.wgsl")
+        };
+        [include_str!("../shaders/volume_optics.wgsl"), films].concat()
     }
 
     /// What the paths from the lamps need besides.
@@ -194,10 +230,13 @@ pub(super) struct SkyPolar {
 }
 
 impl Optic {
-    /// Whether it is a solid that light goes through.
-    pub fn is_clear(&self) -> bool {
+    /// Whether light goes into a thing that is made of it, which may be `solid` or flat.
+    pub fn is_clear(&self, solid: bool) -> bool {
         match self {
             Self::Polariser(_) | Self::Plate(_) => false,
+            // A bubble is a solid of air.
+            Self::Skin(_) => solid,
+            Self::Coated(base, _) => matches!(base, Base::Glass(_)),
         }
     }
 
@@ -207,34 +246,79 @@ impl Optic {
             Self::Polariser(_) | Self::Plate(_) => {
                 matches!(shape, Shape::Sheet(_) | Shape::Disc(..))
             }
+            Self::Skin(_) => {
+                matches!(shape, Shape::Sheet(_) | Shape::Disc(..) | Shape::Ball(_))
+            }
+            Self::Coated(..) => true,
         }
     }
 
     /// Whether light keeps sharp edges after it.
     pub(super) fn is_smooth(&self) -> bool {
-        true
+        self.roughness() < super::tracer::GUIDED
+    }
+
+    /// Of metal and dark things, from 0 to 1.
+    pub(super) fn roughness(&self) -> f32 {
+        match self {
+            Self::Coated(Base::Metal { roughness, .. } | Base::Dark { roughness, .. }, _) => {
+                *roughness
+            }
+            _ => 0.0,
+        }
     }
 
     pub(super) fn needs(&self) -> Needs {
-        Needs { polar: true }
+        Needs {
+            polar: true,
+            films: matches!(self, Self::Skin(_) | Self::Coated(..)),
+        }
     }
 
     /// What the shader calls its matter.
     pub(super) fn matter(&self) -> u32 {
         match self {
-            Self::Polariser(_) | Self::Plate(_) => 6,
+            Self::Polariser(_) | Self::Plate(_) | Self::Skin(_) => 6,
+            Self::Coated(Base::Glass(_), _) => 3,
+            Self::Coated(..) => 1,
         }
     }
 
     /// The glass that it is, or that is around it.
     pub(super) fn glass(&self) -> Option<Glass> {
-        None
+        match self {
+            Self::Coated(Base::Glass(glass), _) => Some(*glass),
+            _ => None,
+        }
+    }
+
+    /// The real and the imaginary part of its index, if it is metal or dark.
+    pub(super) fn metal(&self) -> Option<[Spectrum; 2]> {
+        match self {
+            Self::Coated(Base::Metal { metal, .. }, _) => Some(metal.index()),
+            Self::Coated(Base::Dark { index, .. }, _) => {
+                Some(index.map(|part| Spectrum([part; SAMPLES])))
+            }
+            _ => None,
+        }
     }
 
     /// The numbers for the shader, at four wavelengths in nanometres. Their count is always the same
-    /// for the same optic.
-    pub(super) fn rows(&self, lengths: [f64; 4]) -> Vec<Row> {
+    /// for the same optic. `maps` has the first row of each [`FilmMap`], its columns and its rows.
+    pub(super) fn rows(&self, lengths: [f64; 4], maps: &[[u32; 3]]) -> Vec<Row> {
         match *self {
+            Self::Skin(film) => film_rows(&film, 3.0, lengths, maps),
+            Self::Coated(_, film) => {
+                let mut rows = film_rows(&film, 4.0, lengths, maps);
+                if let Some(index) = self
+                    .metal()
+                    .filter(|_| self.roughness() >= super::tracer::SMOOTH && film.map.is_none())
+                {
+                    rows[0][3] = rows.len() as f32;
+                    rows.extend(mirror_rows(&film, index, lengths));
+                }
+                rows
+            }
             Self::Polariser(Polariser {
                 along,
                 across,
@@ -259,4 +343,51 @@ impl Optic {
             }
         }
     }
+}
+
+/// What `film_change` in `shaders/volume_films.wgsl` reads.
+fn film_rows(film: &Film, kind: f32, lengths: [f64; 4], maps: &[[u32; 3]]) -> Vec<Row> {
+    let layers: Vec<&Layer> = film.used().collect();
+    let mut thick = [0.0; 4];
+    for (thick, layer) in thick.iter_mut().zip(&layers) {
+        *thick = layer.thickness;
+    }
+    let map = film.map.and_then(|map| maps.get(map as usize));
+    let [first, across, down] = map.map_or([0.0; 3], |map| map.map(|number| number as f32));
+    let times = film.times.clamp(1, film::MOST_TIMES);
+    let mut rows = vec![
+        [kind, layers.len() as f32, times as f32, 0.0],
+        thick,
+        lengths.map(|length| (std::f64::consts::TAU / length) as f32),
+        [first, across, down, 0.0],
+    ];
+    for layer in layers {
+        let index = lengths.map(|length| layer.index.at(length));
+        rows.push(index.map(|index| index.re as f32));
+        rows.push(index.map(|index| index.im as f32));
+    }
+    rows
+}
+
+/// Steps of the table of `film_mirror` in `shaders/volume_films.wgsl`, `MIRROR_STEPS` there.
+const MIRROR_STEPS: u32 = 64;
+
+/// That table, for a film in air.
+fn mirror_rows(film: &Film, [n, k]: [Spectrum; 2], lengths: [f64; 4]) -> impl Iterator<Item = Row> {
+    let behind = lengths.map(|length| complex::complex(n.at(length), k.at(length)));
+    (0..MIRROR_STEPS).flat_map(move |step| {
+        // The formulas have no value for light along the surface, which reflects all of it.
+        let cosine = f64::from(step.max(1)) / f64::from(MIRROR_STEPS - 1);
+        let cosine = if step == 0 { 1e-4 } else { cosine };
+        let changes = [0, 1, 2, 3].map(|i| {
+            let coat = film.at(lengths[i], 1.0, behind[i], cosine, 1.0);
+            coat.reflection()
+        });
+        [
+            changes.map(|change| change.whole as f32),
+            changes.map(|change| change.cross as f32),
+            changes.map(|change| change.twist.re as f32),
+            changes.map(|change| change.twist.im as f32),
+        ]
+    })
 }

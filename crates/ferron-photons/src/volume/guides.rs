@@ -288,7 +288,7 @@ fn pipeline(
         RANDOM,
         include_str!("../shaders/volume_matter.wgsl"),
         grids.stain(),
-        needs.shader(),
+        &needs.shader(),
         include_str!("../shaders/volume_guides.wgsl"),
     ];
     gpu.compute_pipeline(&source.concat(), "guides")

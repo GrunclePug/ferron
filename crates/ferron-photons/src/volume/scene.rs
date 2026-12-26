@@ -320,7 +320,7 @@ impl Thing {
     /// Whether light goes through it.
     pub fn is_clear(&self) -> bool {
         match self.matter {
-            Matter::Optic(optic) => optic.is_clear(),
+            Matter::Optic(optic) => optic.is_clear(self.shape.is_solid()),
             _ => matches!(
                 self.matter,
                 Matter::Glass { .. } | Matter::Stained { .. } | Matter::Cloud(_) | Matter::Gas(_)

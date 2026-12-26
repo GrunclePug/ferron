@@ -301,6 +301,7 @@ fn light_that_is_not_polarised_looks_the_same() {
             size: [64, 48],
             settings,
             passes: 8,
+            part: 16,
             filter: None,
             polarised: false,
         };
@@ -362,6 +363,7 @@ fn nothing_is_lost_or_made_with_polarised_light() {
             ..plain()
         },
         passes: 24,
+        part: 16,
         filter: None,
         polarised: true,
     };
@@ -438,6 +440,7 @@ fn every_way_to_join_polarised_paths_gives_the_same_light() {
         size: [64, 64],
         settings: plain(),
         passes: 48,
+        part: 16,
         filter: None,
         polarised: true,
     }

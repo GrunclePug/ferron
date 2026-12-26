@@ -1,7 +1,7 @@
 //! What the tests share.
 
 use ferron_gpu::GpuContext;
-use ferron_photons::volume::optics::{Filter, FilterKind, Optic};
+use ferron_photons::volume::optics::{FilmMap, Filter, FilterKind, Optic};
 use ferron_photons::volume::presets::facing;
 use ferron_photons::volume::scene::{Colours, Eye, Lamp, Matter, Scene, Thing};
 use ferron_photons::volume::shape::Shape;
@@ -24,6 +24,8 @@ pub struct View {
     pub passes: u32,
     pub filter: Option<Filter>,
     pub polarised: bool,
+    /// Edge of the square parts in which `compare_ways` looks at the picture.
+    pub part: usize,
 }
 
 impl View {
@@ -39,6 +41,17 @@ impl View {
             passes: 32,
             filter: None,
             polarised: false,
+            part: 16,
+        }
+    }
+
+    /// A picture of a scene, by the plain way.
+    pub fn wide(eye: Eye, side: u32, passes: u32) -> Self {
+        Self {
+            eye,
+            size: [side; 2],
+            passes,
+            ..Self::narrow(eye)
         }
     }
 
@@ -58,6 +71,15 @@ impl View {
 
 /// Mean X, Y and Z of each pixel after some passes.
 pub fn trace(gpu: &GpuContext, scene: &Scene, view: &View) -> Film {
+    trace_films(gpu, scene, view, &[])
+}
+
+/// The same with maps of films.
+pub fn trace_films(gpu: &GpuContext, scene: &Scene, view: &View, films: &[FilmMap]) -> Film {
+    run(gpu, &mut tracer(gpu, scene, view, films), view.passes)
+}
+
+fn tracer(gpu: &GpuContext, scene: &Scene, view: &View, films: &[FilmMap]) -> Tracer {
     let [width, height] = view.size;
     let mut tracer = Tracer::new(gpu, width, height, width * height).expect("fits the limits");
     tracer.set_scene(scene).expect("a scene that can be drawn");
@@ -65,7 +87,12 @@ pub fn trace(gpu: &GpuContext, scene: &Scene, view: &View) -> Film {
     tracer.set_settings(view.settings);
     tracer.set_filter(view.filter);
     tracer.set_polarised(view.polarised);
-    for _ in 0..view.passes {
+    tracer.set_films(films);
+    tracer
+}
+
+fn run(gpu: &GpuContext, tracer: &mut Tracer, passes: u32) -> Film {
+    for _ in 0..passes {
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         tracer.encode(gpu, &mut encoder);
         gpu.queue.submit(Some(encoder.finish()));
@@ -126,16 +153,25 @@ pub fn square(x: f64) -> f64 {
 
 /// Mean over white light, as bright as the eye sees each wavelength.
 pub fn over_white(value: impl Fn(f64) -> f64) -> f64 {
-    let (mut sum, mut all) = (0.0, 0.0);
+    xyz_of(value)[1]
+}
+
+/// X, Y and Z of light that is a part of light with the same strength at all wavelengths and a
+/// brightness of one.
+pub fn xyz_of(value: impl Fn(f64) -> f64) -> [f64; 3] {
+    let (mut sum, mut all) = ([0.0; 3], 0.0);
     let steps = 4000;
     for step in 0..steps {
         let part = (f64::from(step) + 0.5) / f64::from(steps);
         let length = LAMBDA_MIN_NM + (LAMBDA_MAX_NM - LAMBDA_MIN_NM) * part;
-        let bright = cie_1931_xyz(length)[1];
-        sum += bright * value(length);
-        all += bright;
+        let bright = cie_1931_xyz(length);
+        let value = value(length);
+        for i in 0..3 {
+            sum[i] += bright[i] * value;
+        }
+        all += bright[1];
     }
-    sum / all
+    sum.map(|part| part / all)
 }
 
 /// Mean brightness of square parts of a film.
@@ -153,7 +189,9 @@ pub fn parts(film: &Film, width: usize, side: usize) -> Vec<f64> {
 /// picture. A few runs with other random numbers tell how far chance can move each.
 pub fn compare_ways(gpu: &GpuContext, scene: &Scene, view: &View) {
     const RUNS: usize = 5;
-    let runs = |settings: TraceSettings| -> (Vec<f64>, Vec<f64>) {
+    // One tracer for all runs, because a new one has to build its shaders.
+    let mut tracer = tracer(gpu, scene, view, &[]);
+    let mut runs = |settings: TraceSettings| -> (Vec<f64>, Vec<f64>) {
         let films: Vec<Vec<f64>> = (0..RUNS as u32)
             .map(|seed| {
                 let settings = TraceSettings {
@@ -162,8 +200,9 @@ pub fn compare_ways(gpu: &GpuContext, scene: &Scene, view: &View) {
                     radius: view.settings.radius,
                     ..settings
                 };
-                let film = trace(gpu, scene, &View { settings, ..*view });
-                parts(&film, view.size[0] as usize, 16)
+                tracer.set_settings(settings);
+                let film = run(gpu, &mut tracer, view.passes);
+                parts(&film, view.size[0] as usize, view.part)
             })
             .collect();
         (0..films[0].len())

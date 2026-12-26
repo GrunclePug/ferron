@@ -4,11 +4,22 @@ fn start_polar(along: vec3<f32>, eye: bool) -> f32 {
     return 1.0;
 }
 
+fn place_optic(place: vec3<f32>) {
+}
+
+fn optic_of(thing: u32) -> u32 {
+    return 0u;
+}
+
 fn carry_polar(before: vec3<f32>, after: vec3<f32>) {
 }
 
 fn cross_optic(walk: ptr<function, Walk>, hit: Hit, eye: bool) -> bool {
     return false;
+}
+
+fn optic_shine(thing: u32, cosine: f32) -> Light {
+    return Light(0.0);
 }
 
 fn polar_turn(v: Vertex, out: vec3<f32>, light: Light) -> Light {

@@ -82,6 +82,9 @@ fn fresnel_metal(cosine: f32, n: Light, k: Light) -> Light {
 
 // Reflection of a smooth thing.
 fn shine(thing: u32, cosine: f32) -> Light {
+    if OPTICS && optic_of(thing) != 0u {
+        return optic_shine(thing, cosine);
+    }
     if scene.things[thing].matter == METAL {
         return fresnel_metal(cosine, scene.things[thing].colour, scene.things[thing].other);
     }
@@ -312,6 +315,9 @@ fn masked(cosine: f32, alpha: f32) -> f32 {
 // 2007), with the masking of Smith. Light that bounces between facets more than once is put back
 // evenly, as Kulla and Conty (2017) do, so that a surface that absorbs nothing loses nothing.
 fn rough_lobe(v: Vertex, out: vec3<f32>) -> Lobe {
+    if OPTICS {
+        place_optic(v.place);
+    }
     let c_in = dot(v.normal, v.back);
     let c_out = dot(v.normal, out);
     if c_in <= 0.0 || c_out <= 0.0 {
