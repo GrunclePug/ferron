@@ -5,8 +5,10 @@ use ferron_core::glam::{Vec2, Vec3};
 use ferron_gpu::GpuContext;
 use ferron_view::camera::Camera;
 
+use super::atoms::MICROSECONDS;
 use super::matter::{FEMTOSECONDS, PICOSECONDS};
-use super::{Choices, Stage, Tool, bench, matter, photon};
+use super::shells::NANOSECONDS;
+use super::{Choices, Stage, Tool, atoms, bench, corral, matter, photon, shells};
 use crate::studio::simulation::Scene;
 use crate::studio::view::View;
 
@@ -228,9 +230,23 @@ const MATTER: Preset = Preset {
     ..TABLE
 };
 
+/// What light between mirrors shares.
+const LIGHT: Preset = Preset {
+    build: atoms::swing,
+    camera: orbit([1.6, 0.0, 0.0], 17.0, 0.45, 0.62),
+    cells: Some([64, 128, 256]),
+    switch: Some(("Follow a single run", false)),
+    pace: 1.0,
+    time: Some(MICROSECONDS),
+    measures: "ATOM AND LIGHT",
+    tools: &[(Tool::Move, "Push the light")],
+    random: true,
+    ..MATTER
+};
+
 const SWEEP: Option<(&str, bool)> = Some(("Count at every value of the curve", true));
 
-pub const SCENES: [Scene; 22] = [
+pub const SCENES: [Scene; 28] = [
     scene(
         "one-photon",
         "One photon",
@@ -317,6 +333,27 @@ pub const SCENES: [Scene; 22] = [
         "Hidden magnet",
         "THE HIDDEN MAGNET",
         "Aharonov, Bohm",
+    ),
+    scene(
+        "corral-3d",
+        "Corral",
+        "ELECTRONS IN A CORRAL",
+        "iron on copper",
+    ),
+    scene(
+        "swing",
+        "Atom and light",
+        "ONE ATOM, ONE PHOTON",
+        "between mirrors",
+    ),
+    scene("revival", "Revival", "GONE AND BACK", "between mirrors"),
+    scene("cat", "Cat", "SCHRÖDINGER'S CAT", "of light"),
+    scene("squeezed", "Squeezed", "SQUEEZED LIGHT", "of a laser"),
+    scene(
+        "fluorescence-3d",
+        "One by one",
+        "ONE PHOTON AT A TIME",
+        "atom in a laser",
     ),
 ];
 
@@ -581,6 +618,108 @@ pub const PRESETS: [Preset; SCENES.len()] = [
             Knob::new("Slit width (nm)", [0.2, 1.0], 0.5),
             Knob::new("Magnet (h/e)", [-1.0, 1.0], 0.5).live(),
         ],
+        random: true,
+        ..MATTER
+    },
+    Preset {
+        build: corral::Fence::boxed,
+        camera: orbit([2.6, 0.0, 0.6], 25.0, 0.35, 0.72),
+        says: "Iron atoms on copper keep its electrons in, and their waves stand (Crommie, Lutz and \
+               Eigler, 1993). A needle feels how many there are. Waves are drawn far too high.",
+        picks: &["Circle", "Ellipse", "Triangle", "One atom"],
+        knobs: &[Knob::new("Energy (eV)", [0.03, 0.8], 0.44).live()],
+        switch: Some(("Go through the energies", true)),
+        cells: Some([64, 128, 256]),
+        pace: 1.0,
+        time: None,
+        measures: "BELOW THE NEEDLE",
+        tools: &[
+            (Tool::Move, "Move atom"),
+            (Tool::Add, "Add"),
+            (Tool::Remove, "Take away"),
+            (Tool::Look, "Needle"),
+        ],
+        ..MATTER
+    },
+    Preset {
+        build: atoms::swing,
+        says: "An excited atom gives its photon to the mirrors and takes it back. The picture shows \
+               all amplitudes of the light at once. Where it is below zero, it can't be a chance.",
+        knobs: &[
+            Knob::new("Photons at start", [0.0, 6.0], 0.0).whole(),
+            Knob::new("Leak", [0.0, 0.5], 0.0).live(),
+            Knob::new("Decay to the side", [0.0, 0.5], 0.0).live(),
+            Knob::new("Out of tune", [-6.0, 6.0], 0.0),
+        ],
+        tools: &[
+            (Tool::Move, "Push the light"),
+            (Tool::Look, "Look at the atom"),
+        ],
+        ..LIGHT
+    },
+    Preset {
+        build: atoms::revival,
+        says: "In the light of a laser the atom's swings stop and come back, because the number of \
+               photons isn't sure but whole. In between, atom and light are entangled.",
+        knobs: &[
+            Knob::new("Photons on average", [4.0, 25.0], 16.0),
+            Knob::new("Leak", [0.0, 0.1], 0.0).live(),
+            Knob::new("Decay to the side", [0.0, 0.1], 0.0).live(),
+        ],
+        cells: Some([128, 256, 512]),
+        pace: 2.0,
+        tools: &[
+            (Tool::Move, "Push the light"),
+            (Tool::Look, "Look at the atom"),
+        ],
+        ..LIGHT
+    },
+    Preset {
+        build: atoms::cat,
+        says: "Light with two opposite phases at once. Each photon that gets out turns its stripes \
+               over. Who doesn't count them loses the stripes, long before the light is gone.",
+        picks: &["Even cat", "Odd cat", "Five photons"],
+        knobs: &[
+            Knob::new("Amplitude", [1.0, 3.2], 2.5),
+            Knob::new("Leak", [0.0, 0.5], 0.03).live(),
+        ],
+        cells: Some([128, 256, 512]),
+        time: None,
+        ..LIGHT
+    },
+    Preset {
+        build: atoms::squeezed,
+        says: "Light that is quieter than a laser's, but louder a quarter turn later. A detector looks \
+               at one phase after the other. Lost photons bring the noise back.",
+        picks: &["No light", "Quiet amplitude", "Quiet phase"],
+        knobs: &[
+            Knob::new("Squeezed by (dB)", [0.0, 10.0], 8.0),
+            Knob::new("Leak", [0.0, 0.5], 0.0).live(),
+            Knob::new("Looks a second", [1.0, 5000.0], 300.0)
+                .log()
+                .live(),
+        ],
+        switch: None,
+        time: None,
+        ..LIGHT
+    },
+    Preset {
+        build: shells::Shells::boxed,
+        camera: orbit([3.8, 0.0, 0.0], 41.0, 0.35, 0.25),
+        says: "It glows where a photon may be, given those before, and the colour starts again after \
+               each. The laser has to lift the atom again first, so no two photons come together.",
+        knobs: &[
+            Knob::new("Laser", [0.3, 8.0], 3.0).log().live(),
+            Knob::new("Out of tune", [-4.0, 4.0], 0.0).live(),
+            Knob::new("Count a second", [1.0, 50000.0], 3000.0)
+                .log()
+                .live(),
+        ],
+        cells: Some([64, 128, 256]),
+        pace: 0.6,
+        time: Some(NANOSECONDS),
+        measures: "PHOTONS",
+        tools: &[(Tool::Look, "Look at the atom")],
         random: true,
         ..MATTER
     },

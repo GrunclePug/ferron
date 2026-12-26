@@ -684,7 +684,7 @@ impl Stage for Bench {
         }
         let near = self.near(hole);
         match tool {
-            Tool::Move | Tool::Pull => {
+            Tool::Move | Tool::Pull | Tool::Look => {
                 self.chosen = near;
                 self.dragging = near.is_some();
             }

@@ -2,11 +2,15 @@
 //!
 //! [`Quantum`] does what all scenes need, and there is a [`Stage`] for each kind.
 
+mod atoms;
 mod bench;
+mod corral;
+mod insets;
 mod matter;
 mod models;
 mod photon;
 mod scenes;
+mod shells;
 mod strip;
 mod studies;
 
@@ -87,6 +91,8 @@ enum Tool {
     Remove,
     /// Put another one there, or cover something.
     Add,
+    /// Look what is there.
+    Look,
 }
 
 /// What the pointer did between two frames, with the right button down.

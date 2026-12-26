@@ -722,6 +722,14 @@ enum QuantumScene {
     Bragg2d,
     #[value(name = "coil-2d")]
     Coil2d,
+    #[value(name = "corral-3d")]
+    Corral3d,
+    Swing,
+    Revival,
+    Cat,
+    Squeezed,
+    #[value(name = "fluorescence-3d")]
+    Fluorescence3d,
 }
 
 impl QuantumScene {
@@ -749,6 +757,12 @@ impl QuantumScene {
             Self::Electrons2d => "electrons-2d",
             Self::Bragg2d => "bragg-2d",
             Self::Coil2d => "coil-2d",
+            Self::Corral3d => "corral-3d",
+            Self::Swing => "swing",
+            Self::Revival => "revival",
+            Self::Cat => "cat",
+            Self::Squeezed => "squeezed",
+            Self::Fluorescence3d => "fluorescence-3d",
         }
     }
 }
