@@ -2,11 +2,11 @@
 # ferron. Each has the names of those who made it, its licence, and the page on which that licence was checked
 # in December 2026. Lines without a # have the SHA-256 of a file, its name, and where it is.
 
-# Romanesque Church, by stereoscopic and others that its LICENSE.txt names. CC0 1.0. https://github.com/BabylonJS/Assets/tree/45ed004fdd76b7291b6ce89c511554ecd1ca1eb5/meshes/RomanesqueChurch
-64ccd3e11fc6e9245781a3bcec280794ae80607beedb4440a6be762530f44ed1 romanesque-church.glb https://raw.githubusercontent.com/BabylonJS/Assets/45ed004fdd76b7291b6ce89c511554ecd1ca1eb5/meshes/RomanesqueChurch/romanesque-church.glb
+# Power plant, by the Babylon.js project, which names nobody else. CC BY 4.0. https://github.com/BabylonJS/Assets/tree/45ed004fdd76b7291b6ce89c511554ecd1ca1eb5
+4d40766d82853780869d7072b233a011cae1e03847a446ce82c6276785c9e347 powerplant.glb https://raw.githubusercontent.com/BabylonJS/Assets/45ed004fdd76b7291b6ce89c511554ecd1ca1eb5/meshes/PowerPlant/powerplant.glb
 
-# Gothic cloister corner, by Zoilo. CC BY 4.0. https://sketchfab.com/3d-models/gothic-cloister-corner-69f4351215e84d3ca61feea9fe9890db
-f2ac5158f0341c35f43beaffef8b8adc87333d15cca63397acf76d345610f631 gothic-cloister-corner.glb https://raw.githubusercontent.com/BabylonJS/Assets/45ed004fdd76b7291b6ce89c511554ecd1ca1eb5/meshes/GothicCloisterCorner/gothic_cloister_corner.glb
+# Pirate fort, by the Babylon.js project, which names nobody else. CC BY 4.0. https://github.com/BabylonJS/Assets/tree/45ed004fdd76b7291b6ce89c511554ecd1ca1eb5
+0713efddb556f107f9c6391e4d8b81e2af6cf3134903d9e64f633c3e1bb69d80 pirateFort.glb https://raw.githubusercontent.com/BabylonJS/Assets/45ed004fdd76b7291b6ce89c511554ecd1ca1eb5/meshes/pirateFort/pirateFort.glb
 
 # Space Ship Hallway, by yeeyeeman. CC BY 4.0. https://sketchfab.com/3d-models/space-ship-hallway-e97dce00ae5549a8a3795e06bc2cfc96
 051c58dea01930b04d9d23d15f6a9a6a0628358d17954feb47dfa06e075f3bfe space-ship-hallway.glb https://raw.githubusercontent.com/mrdoob/three.js/0fe7e6bb91025073059da5e532e569a2e0f377a0/examples/models/gltf/space_ship_hallway.glb

@@ -10,12 +10,14 @@
 //! This opens a `.glb` or `.gltf`, and says what is in it. What else there is to say has the form `name=value`:
 //!
 //! * `name=chess` is the name of the pictures.
-//! * `passes=512` is for the exact way.
+//! * `passes=512` is for the exact way. With 0, there are no pictures, only what is in the file and how long it
+//!   takes to read.
 //! * `eye=1,2,3` and `to=0,0,0` are where the camera is and to where it looks, and `fov=40` its angle in degrees.
 //!   Without them, it is the first camera of the file, or one that sees everything from the front. `turn=30` and
 //!   `up=20` go around by so many degrees.
 //! * `light=studio` has large lamps around and a floor, `light=day` the sky with a Sun `sun=35` degrees high in the
 //!   direction `compass=200`, and `light=none` only what shines in the file.
+//! * `scale=0.01` makes it smaller, and `tip=-90` puts one upright that lies on its back.
 //! * `motion=0` and `time=0.5` show a moment of a motion.
 //! * `glow=300` is the luminance of light that is 1 in the file, and `bright=5` makes the picture darker or
 //!   brighter.

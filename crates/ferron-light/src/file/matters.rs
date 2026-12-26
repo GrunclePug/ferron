@@ -181,8 +181,9 @@ pub fn look_of(
             Some(texture) => matter.metal * gallery.mean(texture.image, Use::Numbers, notes)?[2],
             None => matter.metal,
         };
-        // Our surfaces have one shine. On matte matter under varnish, that of the varnish is what one sees.
-        if much >= 0.5 && metal < 0.1 {
+        // Our surfaces have one shine. On matte matter under varnish, that of the varnish is what one sees. On clear
+        // matter, what is under it says whether one can look through.
+        if much >= 0.5 && metal < 0.1 && clear == 0.0 {
             matter.rough = rough;
             matter.metal = 0.0;
             textures[1] = None;

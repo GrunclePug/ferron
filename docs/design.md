@@ -859,6 +859,93 @@ This is the plan for stages 11 to 18. Everything in it is a *candidate* until it
 * **Photons that are used again.** The starting point is Guided ReSTIR FG+ [134]: photons, sent to where they are needed, light what a ray from each visible place meets, and good finds are shared between pixels and frames. ReSTIR PT Enhanced [135] and ReSTIR BDPT [133] are what it has to beat.
 * **A reference in the same world.** A slow path tracer without any shortcut says how bright each picture has to be. Everything fast is measured against it, and at rest, the picture comes to the same light.
 
+### The sky (`ferron-light`)
+
+`Air` follows sunlight through the air of a round Earth once, for every height of the Sun, and keeps tables. A game then gets the `Sky` with its `Sun` for any moment by mixing them, in a tenth to a quarter of a millisecond. Nothing is painted: the blue of noon, the red Sun, the blue hour and the dark of a night without the Moon follow from what the air is made of.
+
+**What is in the air.** Molecules by the U.S. Standard Atmosphere [407], which scatter as in Bodhaine and others [408]. Ozone by its measured cross-section [409] and its measured height [410]. Haze as OPAC describes it [411]: mixtures of small balls of soot, dust, salt and droplets, for the country, the city, the sea and the desert. What each ball does with light follows from the formulas of Mie [412], so the glow around the Sun has the shape that real haze gives it. A thin veil of acid lies 20 km up. The ground sends light back, too.
+
+**How light goes through it.** Rays bend, so the Sun is flat and still visible when it is half a degree below the horizon. What the air scatters once is computed exactly for each direction. After that, light is scattered up to five more times, one time after the other [413]. At each height, the light from all sides is kept as spherical harmonics up to the sixth order, because the air can't make anything sharper from it. The narrow peak of haze straight on counts as light that was never scattered [414].
+
+**Colours.** All of this happens at 16 wavelengths, with sunlight as it was measured in space [415]. They become the four bands of ferron-light at the very end. That matters when the Sun is low: 1° above the horizon, four bands from the start give 283 lux instead of 124.
+
+**Why this way.** These were the choices:
+
+| Method | What speaks for it | What against it |
+| --- | --- | --- |
+| Tables for all orders, Bruneton and Neyret [153, 400] | tested against measurements, small error | four-dimensional tables, and haze and air share one direction |
+| Hillaire [154] | tiny tables, quick to change | light that is scattered more than once comes evenly from all sides, and is 7 to 13% off here |
+| Fitted to a simulation, Wilkie and others [401] | all orders and polarisation, right at dusk | 0.1 GB of data for an eye on the ground and 2.2 GB for all heights, with one kind of haze |
+| **Orders of scattering with spherical harmonics** (ours) | within 1% of the slow way by day, 2.5% at dusk, any kind of air, no data | 0.3 s to 1 s when the air itself changes |
+
+Newer work agrees with parts of it: haze by the formulas of Mie, computed in advance, is what Schneegans and others [402] now add to Bruneton's tables. A network can make skies with clouds that look like photographs [403], but it doesn't know how bright they are in lux.
+
+**Time and place.** `Moment::at` gives the Sun and the Moon for a place on Earth and a time, by the short formulas of the Astronomical Almanac and Meeus [416]. The Moon is a lamp with the brightness of its phase [417], including how much brighter it gets close to full [418]. Far from it, there is the glow of the air itself, brighter near the horizon [419], light of the zodiac [420], and the Milky Way as two bands and a bulge whose brightness was measured by Gaia and Hipparcos [421].
+
+**Clouds** are a layer at one height that covers a part of the sky. Its lumps have the sizes of real ones, down to a pixel. Each piece is a flat slab of drops, and how much light a slab lets through and sends back is worked out once for light that is scattered as often as it likes, by adding and doubling [422]. Light that was scattered once keeps the exact glow of the drops, so thin edges shine around the Sun. Clouds take light from the Sun, light the ground, and get light back from it.
+
+| Test | Result |
+| --- | --- |
+| The same air by following single pieces of light backwards, with nothing on a grid | mean error 0.5% to 1.0% with the Sun from 60° to 0°, and 2.5% at -3°, of which 0.3 to 2.1 points are noise |
+| The published model of Wilkie and others [401] with its kind of air | mean error 1.3% to 2.2% with the Sun at 10° and above, 6.3% at the horizon, 8.4% at -4° |
+| The sky over Ithaca, New York, on 27 May 2013, measured in 81 directions [404] | 6.5% to 11.4% mean error with the haze of a city at half its usual amount |
+| Light on the ground by the formula of the U.S. Naval Observatory [405] | 0.5% above it with the Sun at 90°, 5% at 45°, 12% at 20°, 21% at 10°, 30% at 5°, and up to 80% at dusk (this formula goes through measurements of many days, and ours is a clear one) |
+| Brightness straight up at dusk, measured at Paranal [406] | within 0.3 magnitudes from -6° to -15° |
+| Colour of daylight | 5,700 K to 5,800 K with the Sun above 30°, and 9,000 K to 9,800 K for the sky alone |
+| The blue hour | without ozone, the sky straight up at -5° has less than 0.7 times as much blue over red, as Hulburt found [423] |
+| How deep the air is straight up at 400, 550 and 700 nm | 0.3604, 0.0971, 0.0364, where Bodhaine and others have 0.3603, 0.0973, 0.0365 |
+| How much more air there is lower on the sky [424] | within 0.6% down to the horizon |
+| How far the air lifts the Sun | 33.0' at the horizon, and within 4% of the usual formula [425] above it |
+| The haze of OPAC at 550 nm | within 0.004 for its share of scattered light and its direction |
+| Places of the Sun and the Moon | 0.006° and 0.007° from the examples of Meeus, and within 0.004° of NREL's algorithm [426] |
+| Clouds lose no light | what goes through and what comes back add up to all of it within 1%, and match van de Hulst's tables [422] in the third digit |
+| Night without the Moon | 0.00098 lux |
+
+**What it can't do.** Light isn't polarised. Water vapour and oxygen take no light, which is little of what one sees, because their bands lie in the red. Rays from the eye aren't bent, only those of the Sun. The disc of the Moon is evenly bright, and doesn't show its phase. There is one lamp in the sky, the Sun or the Moon. Stars are a faint glow, not points. There are no eclipses. Light of the zodiac close to the Sun is a guess. Clouds are flat, with a guess for their sides, one Sun for the whole world, and no shadows of single clouds on the ground. The eye has to be below them.
+
+**How good a map of the sky is.** `Sky` is a square map. Light on the ground is the same within 0.1% with 65, 129 or 257 pixels on a side, so 65 are enough to light a world. They aren't enough to look at. The mean errors against the tables themselves, with the Sun at 5° (a map always has an odd side, because its folds then go through the middles of pixels):
+
+| Side | 0.5° over the horizon | 1° | 2° | 4° | 8° | 0.5° from the Sun |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 65 | 21% | 17% | 13% | 8.2% | 2.1% | 51% |
+| 129 | 21% | 12% | 3.9% | 1.3% | 0.3% | 34% |
+| 257 | 14% | 3.3% | 0.3% | 0.3% | 0.1% | 12% |
+
+So the picture and smooth mirrors need something finer than the light. The proposal is to give the shader what `Air::sky` mixes: 42 heights by 24 directions with eight numbers each (32 KB), whose rows are close together at the horizon, and the glow of haze as a table over the angle from the Sun. A ray that sees the sky then reads two tables instead of the map. Clouds need a second map in the same shape, with the square root of the height as one side.
+
+**Air between things.** The same tables hold how much light the air scatters towards an eye. A mountain 20 km away needs that, too: light that the way takes, and light that it adds. The shader could get it from a grid of 32 by 32 by 32 in front of the camera, made in each frame as Hillaire does [154], but with our orders of scattering in it.
+
+**Clouds in space**, if they are wanted one day. A grid of 100 m over 20 km holds how dense clouds are, and noise adds what is smaller. Rays of the camera and photons go through them by random steps that are right for the densest place nearby (null collisions [427]). Light that was scattered many times is too slow to follow in a frame, but it changes slowly: the same spherical harmonics as here, on the grid, one more order in each frame, on the graphics card. A map from above says how much sunlight gets through to each place on the ground. The slabs here are the known answer for it. This is weeks of work, and the layer looks right as long as nobody flies through it.
+
+### Worlds from files (`ferron-light`)
+
+`Model::open` reads glTF 2.0 [428], as `.glb` or as `.gltf` with files beside it. `Model::put` puts it into a `World`, as often as one likes with the same shapes. A node is found by its name, so a game can open its door: `Pose` says where each node is, `Placed::set` moves everything there, and bends what has a skin or morph targets. `Model::pose` gives a pose at a time of a motion, and `Pose::mix` goes from one to another.
+
+The reader is our own, with `serde_json` for the text. A file is untrusted: every number of a thing, offset and length is checked, sizes have limits, a `.gltf` only opens files in its own folder and below it, and an error says which part is wrong. A test changes each number of a file that uses everything, cuts it off everywhere, and damages it at random places. Nothing of it may crash or take long.
+
+**What fits.** Triangles in all their forms, with normals and tangents worked out if they are missing. The tangents are made like those that tools bake bumps with [429]. Metal, roughness, bumps, light, cut-out leaves and both kinds of sides. Clear matter with its bend, colour by depth and dispersion. Lamps with their candela and lux. Cameras. Copies by `EXT_mesh_gpu_instancing`. Our surfaces read all their pictures at one place, so pictures that are moved, turned or mirrored against each other are drawn anew when the file is read.
+
+**What becomes something else.** The reader says so in `Model::notes`:
+
+| In the file | Here |
+| --- | --- |
+| Points of light and cones | a ball or a disc with a radius of 3 cm (`Reading::lamp`), or 1/500 of the size of a small model, and as many candela in its middle and lumens in total. Sharp cones become soft beams, and light has no range where it ends |
+| Light of a surface, which has no unit for a value of 1 | 300 cd/m² (`Reading::glow`), like a bright screen |
+| A picture that is half clear | solid or not there, cut at one half. If the whole surface is about as clear, it becomes a thin sheet that takes a part of the light |
+| Clear in some places by a picture | each triangle is clear or not |
+| Varnish over matte paint | the shine of the varnish instead of that of the paint. Over metal, it is left out |
+| Colours of corners | their mean for the whole shape |
+| How thick clear matter is | the real shape. The number in the file is for programs that can't follow light through it |
+| Dark corners painted in advance (occlusion) | nothing, as the standard asks of programs that follow light |
+| Faces with one side | the same from behind. A wall doesn't vanish when one walks around it, and lets no light through |
+
+**What is left out**, with a note: velvet, thin films and brushed metal (`KHR_materials_sheen`, `_iridescence`, `_anisotropy`), variants, and points and lines. Files packed with Draco or meshopt, or with KTX2 or WebP pictures, give an error if they can't do without. Many worlds on the web are packed like that, so this is the next thing to add: about 1,200 lines for meshopt, the UASTC pictures in KTX2, and Zstandard, or fewer with a crate for the last one.
+
+`examples/look` writes pictures of a file, the exact way and live. We compared them with those of Khronos' own viewer for the test models that `make light-assets` downloads. They look the same but for what the tables above say, and three things that only following light shows: rooms get dark in their corners, coloured walls tint what is next to them, and glass takes away light on each side that a ray goes through. A program that draws triangles leaves these out.
+
+One thing looks worse. Bumps painted on a smooth metal have a dark rim, because a mirrored ray there would have to go into the surface, and its light is lost. Turning the bump's surface together with a second one that faces the other way keeps all light [430]. This belongs into the shader for all surfaces.
+
+
 ### Coupling (`ferron-coupling`)
 
 Each kind of physics runs on its own. This crate carries what one does to another back and forth, and every pairing is a cargo feature:
@@ -1182,3 +1269,34 @@ Stages 1 to 10 are done, and light in slow motion from stage 11. The next ones t
 192. Jarabo et al. 2014, [A framework for transient rendering](https://doi.org/10.1145/2661229.2661251), ACM Transactions on Graphics 33(6), 177.
 193. Shapiro 1964, [Fourth test of general relativity](https://doi.org/10.1103/PhysRevLett.13.789), Physical Review Letters 13, 789.
 194. Velten et al. 2013, [Femto-photography: capturing and visualizing the propagation of light](https://doi.org/10.1145/2461912.2461928), ACM Transactions on Graphics 32(4), 44.
+400. Bruneton 2017, [A qualitative and quantitative evaluation of 8 clear sky models](https://doi.org/10.1109/TVCG.2016.2622272), IEEE Transactions on Visualization and Computer Graphics 23(12), 2641.
+401. Wilkie et al. 2021, [A fitted radiance and attenuation model for realistic atmospheres](https://doi.org/10.1145/3450626.3459758), ACM Transactions on Graphics 40(4). Its data come from Vévoda et al. 2022, [A wide spectral range sky radiance model](https://doi.org/10.1111/cgf.14677), Computer Graphics Forum 41(7), 291.
+402. Schneegans, Meyran, Ginkel, Zachmann and Gerndt 2024, [Physically based real-time rendering of atmospheres using Mie theory](https://doi.org/10.1111/cgf.15010), Computer Graphics Forum 43(2), e15010.
+403. Mirbauer, Rittig, Iser, Křivánek and Šikudová 2023, [SkyGAN: realistic cloud imagery for image-based lighting](https://doi.org/10.1111/cgf.14990), Computer Graphics Forum 43(1), e14990.
+404. Kider, Knowlton, Newlin, Li and Greenberg 2014, [A framework for the experimental comparison of solar and skydome illumination](https://doi.org/10.1145/2661229.2661259), ACM Transactions on Graphics 33(6).
+405. Janiczek and DeYoung 1987, Computer programs for Sun and Moon illuminance with contingent tables and diagrams, U.S. Naval Observatory Circular 171.
+406. Patat, Ugolnikov and Postylyakov 2006, [UBVRI twilight sky brightness at ESO-Paranal](https://doi.org/10.1051/0004-6361:20064992), Astronomy & Astrophysics 455, 385.
+407. NOAA, NASA and U.S. Air Force 1976, U.S. Standard Atmosphere, NOAA-S/T 76-1562.
+408. Bodhaine, Wood, Dutton and Slusser 1999, On Rayleigh optical depth calculations, Journal of Atmospheric and Oceanic Technology 16, 1854.
+409. Serdyuchenko, Gorshelev, Weber, Chehade and Burrows 2014, [High spectral resolution ozone absorption cross-sections, part 2](https://doi.org/10.5194/amt-7-625-2014), Atmospheric Measurement Techniques 7, 625.
+410. Krueger and Minzner 1976, [A mid-latitude ozone model for the 1976 U.S. Standard Atmosphere](https://doi.org/10.1029/JC081i024p04477), Journal of Geophysical Research 81, 4477.
+411. Hess, Koepke and Schult 1998, Optical properties of aerosols and clouds: the software package OPAC, Bulletin of the American Meteorological Society 79, 831.
+412. Bohren and Huffman 1983, Absorption and scattering of light by small particles, Wiley.
+413. Van de Hulst 1948, [Scattering in a planetary atmosphere](https://doi.org/10.1086/145005), Astrophysical Journal 107, 220.
+414. Wiscombe 1977, The delta-M method, Journal of the Atmospheric Sciences 34, 1408. Light that was scattered once is put back as in Nakajima and Tanaka 1988, [Algorithms for radiative intensity calculations in moderately thick atmospheres using a truncation approximation](https://doi.org/10.1016/0022-4073(88)90031-3), Journal of Quantitative Spectroscopy and Radiative Transfer 40, 51.
+415. Coddington et al. 2021, [The TSIS-1 hybrid solar reference spectrum](https://doi.org/10.1029/2020GL091709), Geophysical Research Letters 48(12).
+416. Meeus 1998, Astronomical algorithms, second edition, Willmann-Bell.
+417. Allen 1973, Astrophysical quantities, third edition, Athlone Press.
+418. Krisciunas and Schaefer 1991, [A model of the brightness of moonlight](https://doi.org/10.1086/132921), Publications of the Astronomical Society of the Pacific 103, 1033.
+419. Van Rhijn 1921, On the brightness of the sky at night and the total amount of starlight, Publications of the Astronomical Laboratory at Groningen 31.
+420. Leinert et al. 1998, [The 1997 reference of diffuse night sky brightness](https://doi.org/10.1051/aas:1998105), Astronomy and Astrophysics Supplement Series 127, 1.
+421. Masana, Carrasco, Bará and Ribas 2021, [A multiband map of the natural night sky brightness including Gaia and Hipparcos integrated starlight](https://doi.org/10.1093/mnras/staa4005), Monthly Notices of the Royal Astronomical Society 501, 5443.
+422. Van de Hulst 1980, Multiple light scattering: tables, formulas, and applications, Academic Press. Doubling as in Hansen 1971, Multiple scattering of polarized light in planetary atmospheres, part I, Journal of the Atmospheric Sciences 28, 120.
+423. Hulburt 1953, [Explanation of the brightness and color of the sky, particularly the twilight sky](https://doi.org/10.1364/JOSA.43.000113), Journal of the Optical Society of America 43, 113.
+424. Kasten and Young 1989, [Revised optical air mass tables and approximation formula](https://doi.org/10.1364/AO.28.004735), Applied Optics 28, 4735.
+425. Bennett 1982, [The calculation of astronomical refraction in marine navigation](https://doi.org/10.1017/S0373463300022037), Journal of Navigation 35, 255.
+426. Reda and Andreas 2008, [Solar position algorithm for solar radiation applications](https://doi.org/10.2172/15003974), NREL/TP-560-34302.
+427. Galtier et al. 2013, [Integral formulation of null-collision Monte Carlo algorithms](https://doi.org/10.1016/j.jqsrt.2013.04.001), Journal of Quantitative Spectroscopy and Radiative Transfer 125, 57.
+428. Khronos Group 2021, [glTF 2.0 specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html), with its [extensions](https://github.com/KhronosGroup/glTF/tree/main/extensions).
+429. Mikkelsen 2008, Simulation of wrinkled surfaces revisited, University of Copenhagen.
+430. Schüssler, Heitz, Hanika and Dachsbacher 2017, [Microfacet-based normal mapping for robust Monte Carlo path tracing](https://doi.org/10.1145/3130800.3130806), ACM Transactions on Graphics 36(6).

@@ -172,7 +172,7 @@ pub fn world() -> (World, Eye) {
             thin: true,
             ..Matter::glass()
         };
-        wall(&mut put, [1.4, 1.4, 0.004], [x, 1.6, 3.14], pane);
+        wall(&mut put, [1.4, 1.4, 0.004], [x, 1.6, 3.15], pane);
     }
     wall(&mut put, [1.2, 0.9, 0.3], [0.0, 2.55, 3.15], white);
     wall(&mut put, [1.2, 2.3, 0.08], [0.0, 0.95, 3.1], wood);

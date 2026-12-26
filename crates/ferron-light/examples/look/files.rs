@@ -76,7 +76,9 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<(), Failed> {
         Some(motion) => model.pose(motion as usize, said.number("time")?.unwrap_or(0.0)),
         None => model.rest(),
     };
-    let place = Affine3A::from_scale(Vec3::splat(said.number("scale")?.unwrap_or(1.0)));
+    let tip = said.number("tip")?.unwrap_or(0.0).to_radians();
+    let place = Affine3A::from_rotation_x(tip)
+        * Affine3A::from_scale(Vec3::splat(said.number("scale")?.unwrap_or(1.0)));
     let mut world = World::new();
     let start = now();
     let placed = model.put_as(&mut world, place, &pose)?;
@@ -133,12 +135,15 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<(), Failed> {
         sky.sun.get_or_insert(*sun);
         world.set_sky(sky);
     }
+    let passes = said.number("passes")?.map_or(256, |v| v as u32);
+    if passes == 0 {
+        return Ok(());
+    }
     let gpu = gpu()?;
     let start = now();
     let stage = Stage::new(&gpu, &mut world, Way::best(&gpu))?;
     gpu.wait_idle()?;
     println!("  on the card in {:.0} ms", since(start));
-    let passes = said.number("passes")?.map_or(256, |v| v as u32);
     let bright = said.number("bright")?.unwrap_or(4.0);
     let name = match (said.text("name"), path.file_stem()) {
         (Some(name), _) => name.to_owned(),

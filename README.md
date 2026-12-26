@@ -820,6 +820,9 @@ make ci
 make build
 make bench      # every benchmark: blackhole-bench, photons-bench, grid-bench, surface-bench, particles-bench, bodies-bench, gravity-bench, fields-bench, air-bench, smoke-bench, liquids-bench, materials-bench, light-bench, denoise-bench, space-bench and coupling-bench
 make denoise-compare # how close clear pictures come to the right ones, which takes a quarter of an hour the first time, or only with DLSS with ARGS=--dlss
+make light-assets # worlds and models to try the lighting with, 240 MB, to ~/.local/share/ferron/worlds
+make light-look # pictures of a place outdoors from noon to full moon, in target/look
+make light-sky-report # everything that the docs say about the sky
 make render
 make golden     # rewrite the reference images and studio states after an intended change, or some with ONLY=gravity
 make clean
