@@ -11,7 +11,7 @@ use crate::{Bands, Eye, LightError, Stage};
 /// Bins of directions for each thing that shines, and of places for the Sun, as in
 /// `live_photons.wgsl`.
 const SHINER_BINS: u32 = 64;
-const SUN_BINS: u32 = 3 * 64 * 64;
+const SUN_BINS: u32 = 4 * 64 * 64;
 /// Most things that shine whose photons can go where they are useful. The rest only lights what one can
 /// see from it.
 const MOST_SHINERS: u32 = 1 << 14;
@@ -27,7 +27,7 @@ const GUIDE: u32 = 16 + 3 * 1024 + 4 * 128;
 /// How much work to do for a picture.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Effort {
-    /// Photons that start in each picture.
+    /// Photons that start in each picture, up to 4,194,240.
     pub photons: u32,
     /// The size of the cells that catch them, as a part of their distance.
     pub coarse: f32,
@@ -45,7 +45,7 @@ pub struct Effort {
 impl Default for Effort {
     fn default() -> Self {
         Self {
-            photons: 1 << 18,
+            photons: 1 << 17,
             coarse: 0.02,
             fine: 2.5,
             remember: 64,
@@ -644,7 +644,7 @@ impl Live {
         });
         pass(encoder, &self.groups.photons, &mut |pass| {
             pass.set_pipeline(&made.photons);
-            pass.dispatch_workgroups(self.effort.photons.div_ceil(64), 1, 1);
+            pass.dispatch_workgroups(self.photons().div_ceil(64), 1, 1);
         });
         pass(encoder, &self.groups.guided, &mut |pass| {
             pass.set_pipeline(&made.settle);
@@ -720,7 +720,7 @@ impl Live {
             old_eye: old.at,
             seed: self.seed,
             old_right,
-            paths: self.effort.photons,
+            paths: self.photons(),
             old_up,
             bins,
             old_ahead,
@@ -755,6 +755,11 @@ impl Live {
             sun_now: shines.now,
             sun_was: shines.was,
         }
+    }
+
+    /// Photons in a picture. A pass has no more groups than this.
+    fn photons(&self) -> u32 {
+        self.effort.photons.min(64 * 65_535)
     }
 
     /// Pixels.

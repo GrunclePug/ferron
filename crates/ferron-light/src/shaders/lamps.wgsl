@@ -133,7 +133,7 @@ fn lamp_chance(spot: Spot, along: vec3<f32>, distance: f32) -> f32 {
 
 fn sun_share() -> f32 {
     // How much of the sky the Sun takes.
-    return 2.0 * PI * (1.0 - cos(world.sun_radius));
+    return 4.0 * PI * square(sin(0.5 * world.sun_radius));
 }
 
 fn from_sun(dice: vec2<f32>) -> Beam {
@@ -141,8 +141,10 @@ fn from_sun(dice: vec2<f32>) -> Beam {
     if world.sun_radius <= 0.0 {
         return beam;
     }
-    let cosine = 1.0 - dice.x * (1.0 - cos(world.sun_radius));
-    let out = sqrt(max(1.0 - cosine * cosine, 0.0));
+    // 1 - cosine, which keeps its precision for such a small angle.
+    let far = dice.x * 2.0 * square(sin(0.5 * world.sun_radius));
+    let cosine = 1.0 - far;
+    let out = sqrt(far * (2.0 - far));
     let turn = 2.0 * PI * dice.y;
     beam.along = frame(world.sun_towards) * vec3(out * cos(turn), out * sin(turn), cosine);
     beam.distance = FAR;
