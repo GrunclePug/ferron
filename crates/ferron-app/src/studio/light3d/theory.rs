@@ -627,12 +627,11 @@ mod tests {
         let own = rows(PresetId::Laser);
         assert!((number(&own, "Grains are as wide as") - 2.03).abs() < 0.01);
 
+        // The scenes with waves follow the ones of rays alone.
+        let mut waves = false;
         for id in PresetId::ALL {
-            let is_new = PresetId::ALL
-                .iter()
-                .position(|other| *other == id)
-                .is_some_and(|at| at > 10);
-            assert_eq!(rows(id).is_empty(), !is_new, "{id:?}");
+            waves |= id == PresetId::Sheets;
+            assert_eq!(rows(id).is_empty(), !waves, "{id:?}");
         }
     }
 }
