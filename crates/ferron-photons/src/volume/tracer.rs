@@ -160,9 +160,10 @@ struct ShowRow {
     passes: f32,
     paths: f32,
     chosen: u32,
-    /// Part of the film in a clear picture.
+    /// Part of the film in a clear picture, or of the light if that is a moment in slow motion.
     share: f32,
-    pad: [u32; 2],
+    slow: u32,
+    pad: u32,
     /// X, Y and Z of white light.
     white: Vec3,
     pad_white: u32,
@@ -1232,7 +1233,8 @@ impl Tracer {
             paths: self.paths as f32,
             chosen,
             share: 0.0,
-            pad: [0; 2],
+            slow: 0,
+            pad: 0,
             white: white.as_vec3(),
             pad_white: 0,
         }
@@ -2003,36 +2005,53 @@ impl Developer {
         target: &wgpu::TextureView,
         size: [u32; 2],
     ) {
-        let film = clear.film.unwrap_or((clear.live.film(), 0.0));
+        let (film, share) = clear.film.unwrap_or((clear.live.film(), 0.0));
+        let row = ShowRow {
+            share,
+            ..film.show_row(look)
+        };
         let light = clear.live.light().create_view(&Default::default());
         self.encode_upscaled(
             gpu,
             encoder,
             [clear.picture, &light],
-            film,
+            (film, row),
             look,
             target,
             size,
         );
     }
 
-    /// Record the last moment of a film in slow motion into `target`, which is `size` pixels large.
+    /// Record the last moment of a film in slow motion into `target`, which is `size` pixels large. If a
+    /// denoiser made a `clear` picture of [`SlowFilm::light`], that is shown, and how much of the light
+    /// itself is mixed in goes from 0 to 1.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one more than for the other pictures, and those would hide more in a struct"
+    )]
     pub fn encode_slow(
         &mut self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
         slow: &SlowFilm,
+        clear: Option<(&wgpu::TextureView, f32)>,
         look: &Look,
         target: &wgpu::TextureView,
         size: [u32; 2],
     ) {
         let light = slow.light().create_view(&Default::default());
-        let film = (slow.film(), 0.0);
-        self.encode_upscaled(gpu, encoder, [&light, &light], film, look, target, size);
+        let (clear, share) = clear.unwrap_or((&light, 0.0));
+        let row = ShowRow {
+            share,
+            slow: 1,
+            ..slow.film().show_row(look)
+        };
+        let film = (slow.film(), row);
+        self.encode_upscaled(gpu, encoder, [clear, &light], film, look, target, size);
     }
 
-    /// Record a picture of any size, with the light that it comes from for the outline, and a film of
-    /// which a part is mixed in.
+    /// Record a picture of any size, with the light that it comes from for the outline, and the film
+    /// behind it.
     #[expect(
         clippy::too_many_arguments,
         reason = "the public functions that share it need them all"
@@ -2042,7 +2061,7 @@ impl Developer {
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
         [clear, light]: [&wgpu::TextureView; 2],
-        (tracer, share): (&Tracer, f32),
+        (tracer, row): (&Tracer, ShowRow),
         look: &Look,
         target: &wgpu::TextureView,
         size: [u32; 2],
@@ -2051,10 +2070,6 @@ impl Developer {
         let (pipeline, settings) = self
             .clear
             .get_or_insert_with(|| (show_pipeline(gpu, "clear_picture"), show_settings(gpu)));
-        let row = ShowRow {
-            share,
-            ..tracer.show_row(look)
-        };
         gpu.record_write(encoder, settings, &[row]);
         let [film, splats] = tracer.films().map(wgpu::Buffer::as_entire_binding);
         let entries: Vec<_> = (0..)

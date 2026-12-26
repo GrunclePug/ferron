@@ -1138,6 +1138,8 @@ enum LightScene {
     Ring,
     Room,
     Metals,
+    Bottle,
+    Race,
 }
 
 impl LightScene {
@@ -1154,6 +1156,8 @@ impl LightScene {
             Self::Ring => "light-ring",
             Self::Room => "light-room",
             Self::Metals => "light-metals",
+            Self::Bottle => "light-bottle",
+            Self::Race => "light-race",
         }
     }
 }
@@ -1177,6 +1181,9 @@ enum LightCommand {
         /// Most straight pieces from a lamp to the eye. Each scene has its own default.
         #[arg(long, value_parser = clap::value_parser!(u32).range(1..=250))]
         bounces: Option<u32>,
+        /// Stop in slow motion so many nanoseconds after the lamps flash. Light goes 30 cm in each.
+        #[arg(long, value_name = "NANOSECONDS")]
+        moment: Option<f64>,
         /// Initial window width in pixels.
         #[arg(long, default_value_t = 1280)]
         width: u32,
@@ -2060,10 +2067,15 @@ fn main() -> Result<()> {
                 plain,
                 raw,
                 bounces,
+                moment,
                 width,
                 height,
                 headless,
             } = command;
+            ensure!(
+                moment.is_none_or(f64::is_finite),
+                "--moment needs a number of nanoseconds"
+            );
             let scene = Some(scene.slug());
             launch_studio(
                 StudioConfig {
@@ -2075,6 +2087,7 @@ fn main() -> Result<()> {
                             plain,
                             raw,
                             bounces,
+                            moment: moment.map(|time| time * 1e-9),
                         },
                         ..Setup::default()
                     },

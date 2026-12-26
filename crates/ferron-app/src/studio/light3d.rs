@@ -2,6 +2,7 @@
 
 mod edit;
 mod facts;
+mod slow;
 
 pub use edit::rows;
 
@@ -12,6 +13,7 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use egui::{Color32, Painter, RichText, Stroke};
 use ferron_core::glam::{DVec3, Quat, Vec2, Vec3};
+use ferron_photons::volume::clock::{Clock, Moment};
 use ferron_photons::volume::presets::{Preset, PresetId};
 use ferron_photons::volume::scene::{Eye, Met, Sky};
 use ferron_photons::volume::shape::Shape;
@@ -27,6 +29,9 @@ use super::view::View;
 use super::widgets::{
     card_frame, checkbox, chip, exact_slider, labeled_slider, section_label, short,
 };
+
+const HINT_SLOW: &str =
+    "Space Stop or let time go on · , . Step · Drag Move or Orbit · Scroll Zoom · H Hide UI";
 
 const HINT: &str = "Drag Move or Orbit · Shift+Drag Turn · Shift+Scroll Raise · [ ] Size · Del Delete · Scroll Zoom · H Hide UI";
 
@@ -72,6 +77,14 @@ static SCENES: [Scene; PresetId::ALL.len()] = [
     scene("light-ring", "Einstein Ring", "Light around a Mass"),
     scene("light-room", "Room", "One Lamp in a Closed Room"),
     scene("light-metals", "Metals", "Metals from Polished to Dull"),
+    Scene {
+        badge: "SLOW MOTION",
+        ..scene("light-bottle", "Bottle", "A Flash in a Water Bottle")
+    },
+    Scene {
+        badge: "SLOW MOTION",
+        ..scene("light-race", "Race", "Flashes Race through Glass")
+    },
 ];
 
 /// How to start one of the scenes, with its defaults for what is `None`.
@@ -87,6 +100,8 @@ pub struct LightSetup {
     pub raw: bool,
     /// Most straight pieces from a lamp to the eye.
     pub bounces: Option<u32>,
+    /// Stop in slow motion so many seconds after the lamps flash.
+    pub moment: Option<f64>,
 }
 
 /// What the user can change apart from the things in the scene.
@@ -138,6 +153,11 @@ struct Bench {
     clear: ClearLater,
     clear_seen: Option<u32>,
     clear_shown: bool,
+    /// The moment that clear pictures show, in slow motion.
+    clear_moment: Option<(Clock, Moment)>,
+    /// The film in slow motion, and what it should have shown in the last frame.
+    slow: Option<slow::Film>,
+    slow_wanted: Option<slow::Wanted>,
     pacer: Pacer,
     developer: Developer,
     /// How many times the film is smaller than the canvas while things move.
@@ -151,6 +171,13 @@ struct Bench {
     last_pass: Duration,
 }
 
+impl Bench {
+    /// The film that becomes exactly right with time.
+    fn film(&self) -> &Tracer {
+        self.slow.as_ref().map_or(&self.tracer, slow::Film::film)
+    }
+}
+
 /// The scenes, with a camera.
 pub struct Light3d {
     setup: LightSetup,
@@ -158,6 +185,7 @@ pub struct Light3d {
     /// The scene as it is now.
     world: Preset,
     now: Choices,
+    slow: slow::Choices,
     view: View,
     chosen: Option<usize>,
     hold: Option<Hold>,
@@ -186,6 +214,7 @@ impl Light3d {
             setup,
             scene,
             now: Self::choices(setup, scene, &world),
+            slow: Self::slow_choices(setup, scene, &world),
             view: view_of(&world),
             world,
             chosen: None,
@@ -218,6 +247,18 @@ impl Light3d {
             moving: false,
             rays: false,
         }
+    }
+
+    /// What slow motion starts with. It is on where that is what the scene is for.
+    fn slow_choices(setup: LightSetup, scene: usize, world: &Preset) -> slow::Choices {
+        let on = matches!(PresetId::ALL[scene], PresetId::Bottle | PresetId::Race);
+        let mut slow = slow::Choices::of(world.slow, on);
+        if let Some(moment) = setup.moment
+            && setup.scene == Some(SCENES[scene].slug)
+        {
+            slow.stop_at(moment);
+        }
+        slow
     }
 
     fn id(&self) -> PresetId {
@@ -405,6 +446,9 @@ impl Light3d {
                 clear: ClearLater::default(),
                 clear_seen: None,
                 clear_shown: false,
+                clear_moment: None,
+                slow: None,
+                slow_wanted: None,
                 pacer: Pacer::new(gpu, PIECE),
                 developer: Developer::new(gpu, target.format),
                 coarse: 3,
@@ -413,6 +457,16 @@ impl Light3d {
                 started: canvas.now,
                 last_pass: Duration::ZERO,
             });
+        }
+        if let Some(bench) = &mut self.bench {
+            bench.clear.set_moments(self.slow.on);
+            if !self.slow.on {
+                // It needs much memory.
+                (bench.slow, bench.slow_wanted) = (None, None);
+            }
+        }
+        if self.slow.on {
+            return self.slow_down(target, canvas);
         }
         let progress = self.reconstruct(target, canvas)?;
         if let Some(bench) = &mut self.bench {
@@ -423,6 +477,50 @@ impl Light3d {
             Progress::Working => Ok(()),
             Progress::Done => self.expose(target, canvas, false),
         }
+    }
+
+    /// Follow light in slow motion. While things move, and until the film of all moments has enough
+    /// passes, there are clear pictures of the moment.
+    fn slow_down(&mut self, target: &mut Target<'_>, canvas: &Canvas) -> Result<()> {
+        let wanted = slow::Wanted {
+            canvas: [canvas.width, canvas.height],
+            eye: self.eye(),
+            settings: self.settings(),
+            clock: self.slow.clock(self.world.exposure),
+            changes: self.changes,
+        };
+        let Some(bench) = &mut self.bench else {
+            return Ok(());
+        };
+        if bench.slow.is_none() {
+            bench.slow = Some(slow::Film::new(target.gpu)?);
+        }
+        if bench.slow_wanted.replace(wanted) != Some(wanted) {
+            self.moved = Some(canvas.now);
+        }
+        let passes = bench.slow.as_ref().map_or(0, |film| film.passes(&wanted));
+        let progress = if self.slow.kind == slow::Kind::Arrival || passes >= slow::ENOUGH {
+            Progress::None
+        } else {
+            self.reconstruct(target, canvas)?
+        };
+        let hurry = !target.patient && Self::in_hurry(self.moved, canvas);
+        let Some(bench) = &mut self.bench else {
+            return Ok(());
+        };
+        bench.clear_shown = !matches!(progress, Progress::None);
+        // Clear pictures need all of the time while things move.
+        if let Some(film) = bench
+            .slow
+            .as_mut()
+            .filter(|_| !(hurry && bench.clear_shown))
+        {
+            let (world, problem) = (&self.world, &mut self.problem);
+            film.go_on(target, wanted, hurry, |tracer| {
+                Self::set(world, tracer, problem);
+            })?;
+        }
+        Ok(())
     }
 
     /// Whether light is shown as it comes. Around a mass, nobody knows where in the picture before
@@ -447,6 +545,10 @@ impl Light3d {
         let (eye, settings, look) = (self.eye(), self.settings(), self.look());
         let size = [canvas.width, canvas.height];
         let raw = self.is_raw();
+        let slow = &self.slow;
+        let moment = slow
+            .on
+            .then(|| (slow.clock(self.world.exposure), slow.moment()));
         let Some(bench) = self.bench.as_mut().filter(|_| !raw) else {
             return Ok(Progress::None);
         };
@@ -459,10 +561,13 @@ impl Light3d {
                 return Ok(Progress::None);
             }
         };
-        let changed = bench.clear_seen != Some(self.changes) || !clear.shows(size, eye, settings);
+        let mut changed =
+            bench.clear_seen != Some(self.changes) || !clear.shows(size, eye, settings);
         if changed {
             self.moved = Some(canvas.now);
-        } else if clear.is_done() {
+        }
+        changed |= bench.clear_moment != moment;
+        if !changed && clear.is_done() {
             return Ok(Progress::Done);
         }
         // A quick picture is finished first, so that there is something to see while things move.
@@ -475,7 +580,7 @@ impl Light3d {
                 moving: if target.patient {
                     changed
                 } else {
-                    Self::in_hurry(self.moved, canvas)
+                    slow.runs() || Self::in_hurry(self.moved, canvas)
                 },
                 patient: target.patient,
                 lamps: !self.now.plain,
@@ -488,8 +593,18 @@ impl Light3d {
             }
             tracer.set_eye(eye);
             tracer.set_settings(settings);
+            if let Some((clock, moment)) = moment {
+                clear.set_moment(clock, moment);
+            }
+            bench.clear_moment = moment;
         }
-        clear.go_on(target, &mut bench.pacer, &look, FRAME)?;
+        // In slow motion, there is a film to go on with as well.
+        let share = if moment.is_some() && !Self::in_hurry(self.moved, canvas) {
+            0.5
+        } else {
+            1.0
+        };
+        clear.go_on(target, &mut bench.pacer, &look, share * FRAME)?;
         Ok(Progress::Working)
     }
 
@@ -556,19 +671,24 @@ impl Light3d {
     }
 
     fn look(&self) -> Look {
-        Look {
+        let look = Look {
             exposure: self.now.exposure,
             white: self.world.white,
             chosen: self.chosen,
+        };
+        if self.slow.on {
+            self.slow.look(look)
+        } else {
+            look
         }
     }
 
-    fn show(&mut self, mut target: Target<'_>, canvas: &Canvas) {
-        let look = self.look();
+    fn show(&mut self, mut target: Target<'_>, canvas: &Canvas) -> Result<()> {
+        let (look, raw) = (self.look(), self.is_raw());
         let size = [canvas.width, canvas.height];
         let (eye, settings) = (self.eye(), self.settings());
         let Some(bench) = &mut self.bench else {
-            return;
+            return Ok(());
         };
         if let Some(clear) = bench.clear.view().filter(|_| bench.clear_shown) {
             // The film may still be one of another place.
@@ -578,7 +698,11 @@ impl Light3d {
                 && bench.tracer.size() == size
                 && bench.tracer.shows(eye, settings);
             let film = same.then_some(&bench.tracer);
+            let film = film.filter(|_| !self.slow.on);
             clear.show(&mut target, &mut bench.developer, film, &look, size);
+        } else if let Some(film) = &mut bench.slow {
+            let developer = &mut bench.developer;
+            film.show(&mut target, developer, &self.slow, &look, raw, size)?;
         } else {
             bench.developer.encode(
                 target.gpu,
@@ -589,6 +713,7 @@ impl Light3d {
                 size,
             );
         }
+        Ok(())
     }
 
     /// How the light is followed.
@@ -627,6 +752,9 @@ impl Light3d {
             ui.spacing_mut().item_spacing.y = 2.5;
             let pointer = canvas.cursor.map(|at| self.toward(canvas, at));
             let mut rows = facts::of_scene(self.id(), &self.world, &self.eye(), pointer);
+            if self.slow.on {
+                rows.extend(self.slow.facts());
+            }
             if let Some(bench) = &self.bench {
                 if let Some(clear) = bench.clear.view().filter(|_| bench.clear_shown) {
                     let [input, output] = clear.sizes().map(|[w, h]| format!("{w} x {h}"));
@@ -636,8 +764,8 @@ impl Light3d {
                         rows.push(("Made clear by", "NVIDIA DLSS".into()));
                     }
                 }
-                rows.push(("Passes", bench.tracer.passes().to_string()));
-                if !bench.last_pass.is_zero() {
+                rows.push(("Passes", bench.film().passes().to_string()));
+                if bench.slow.is_none() && !bench.last_pass.is_zero() {
                     let time = format!("{:.0} ms", bench.last_pass.as_secs_f64() * 1e3);
                     rows.push(("Time for a pass", time));
                 }
@@ -689,6 +817,7 @@ impl Simulation for Light3d {
     fn reset(&mut self, _canvas: &Canvas) {
         self.world = self.id().build();
         self.now = Self::choices(self.setup, self.scene, &self.world);
+        self.slow = Self::slow_choices(self.setup, self.scene, &self.world);
         self.view = view_of(&self.world);
         self.chosen = None;
         self.hold = None;
@@ -754,6 +883,11 @@ impl Simulation for Light3d {
             Input::Key(KeyCode::BracketLeft) => self.resize(1.0 / 1.05),
             Input::Key(KeyCode::Equal | KeyCode::NumpadAdd) => self.now.exposure *= 1.15,
             Input::Key(KeyCode::Minus | KeyCode::NumpadSubtract) => self.now.exposure /= 1.15,
+            Input::Key(KeyCode::Space | KeyCode::KeyP) if self.slow.on => {
+                self.slow.playing = !self.slow.playing;
+            }
+            Input::Key(KeyCode::Period) if self.slow.on => self.slow.nudge(true),
+            Input::Key(KeyCode::Comma) if self.slow.on => self.slow.nudge(false),
             Input::Key(KeyCode::Space | KeyCode::KeyP) if self.can_move().is_some() => {
                 self.now.moving = !self.now.moving;
             }
@@ -763,6 +897,7 @@ impl Simulation for Light3d {
     }
 
     fn step(&mut self, dt: f32, _canvas: &Canvas) {
+        self.slow.step(dt);
         if self.now.moving && self.can_move().is_some() {
             self.animate(dt);
         }
@@ -815,6 +950,9 @@ impl Simulation for Light3d {
                 }
             }
         }
+
+        section_label(ui, "TIME");
+        self.slow.show(ui);
 
         section_label(ui, "LIGHT AND AIR");
         let world = &mut self.world.scene;
@@ -869,23 +1007,24 @@ impl Simulation for Light3d {
     }
 
     fn hint(&self) -> &'static str {
-        HINT
+        if self.slow.on { HINT_SLOW } else { HINT }
     }
 
     fn draw(&mut self, mut target: Target<'_>, canvas: &Canvas) -> Result<()> {
         self.trace(&mut target, canvas)?;
-        self.show(target, canvas);
-        Ok(())
+        self.show(target, canvas)
     }
 
     fn redraw(&mut self, target: Target<'_>, canvas: &Canvas) -> Result<()> {
-        self.show(target, canvas);
-        Ok(())
+        self.show(target, canvas)
     }
 
     fn dump(&self, out: &mut String) {
         // Writing to a String cannot fail.
         let _ = writeln!(out, "light: {:?}", self.now);
+        if self.slow.on {
+            let _ = writeln!(out, "slow motion: {:?}", self.slow);
+        }
         for thing in &self.world.scene.things {
             let _ = writeln!(
                 out,
@@ -902,7 +1041,7 @@ impl Simulation for Light3d {
         for (name, value) in facts::of_scene(self.id(), &self.world, &self.eye(), None) {
             let _ = writeln!(out, "{name}: {value}");
         }
-        let passes = self.bench.as_ref().map_or(0, |b| b.tracer.passes());
+        let passes = self.bench.as_ref().map_or(0, |b| b.film().passes());
         let _ = writeln!(out, "passes: {passes}");
         let _ = writeln!(out, "camera: {:?}", self.view.camera);
     }
@@ -1076,5 +1215,53 @@ mod tests {
         window.light.now.raw = true;
         assert!(!window.draw().clear_shown);
         assert!(window.shows_something());
+    }
+
+    /// In slow motion there is a small film at once, and at rest one of every moment.
+    #[test]
+    fn a_window_shows_light_in_slow_motion() {
+        let mut window = Window::new(true);
+        let slow = &mut window.light.slow;
+        slow.stop_at(slow.time[1]);
+        slow.kind = slow::Kind::On;
+        let mut frames = 0;
+        while !window.shows_something() {
+            window.change();
+            let bench = window.draw();
+            assert!(!bench.clear_shown && bench.film().size()[0] < SIZE[0]);
+            frames += 1;
+            assert!(frames < 1000, "there is never anything to see");
+        }
+        println!("{frames} frames until the first small film");
+        while window.draw().film().passes() < 2 || window.draw().film().size() != SIZE {
+            frames += 1;
+            assert!(frames < 5000, "the film never goes on");
+        }
+        assert!(window.shows_something());
+        // Every moment is on the film, so another one needs no new light.
+        let passes = window.draw().film().passes();
+        let slow = &mut window.light.slow;
+        slow.stop_at(0.0);
+        assert!(window.draw().film().passes() >= passes);
+        assert!(!window.shows_something(), "no light has come yet");
+
+        // The same with ray reconstruction. The film waits while things move.
+        window.light.now.raw = false;
+        let slow = &mut window.light.slow;
+        slow.stop_at(slow.time[1]);
+        while !window.draw().clear_shown {
+            window.change();
+            frames += 1;
+            assert!(frames < 9000, "it never gets clear");
+        }
+        while window.draw().clear_shown {
+            frames += 1;
+            assert!(frames < 15000, "the film never takes over");
+        }
+        let bench = window.draw();
+        assert!(bench.film().passes() >= slow::ENOUGH && bench.film().size() == SIZE);
+        assert!(window.shows_something());
+        window.light.slow.on = false;
+        assert!(window.draw().slow.is_none(), "it needs much memory");
     }
 }

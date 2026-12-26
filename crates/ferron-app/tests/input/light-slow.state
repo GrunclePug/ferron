@@ -1,0 +1,147 @@
+frames: 3
+size: 640x400
+mode: A Flash in a Water Bottle [light-bottle]
+show_ui: true
+show_inspector: true
+light: Choices { seed: 0, plain: false, raw: false, ways: Joints { aim_eye: true, connect: true, merge: true }, bounces: 24, exposure: 1.0, moving: false, rays: false }
+slow motion: Choices { on: true, playing: true, kind: Flash, watch: There, now: 1.1118803442506737e-11, time: [0.0, 2.6685127615852166e-9], flash: 8.339102379953802e-11, lasts: 12.0, brighter: 8.0, still: 0.004 }
+thing: Turned piece, water at [0, 0.046, 0] turned [0, 0, -0.70710677, 0.70710677] size 0.1574
+thing: Turned piece, matte at [0.16250001, 0.046, 0] turned [0, 0, -0.70710677, 0.70710677] size 0.0209
+thing: Ball, matte at [0.21, 0.034, -0.07] turned [0, 0, 0, 1] size 0.0340
+thing: Sheet, matte at [0, 0, 0] turned [-0.70710677, 0, 0, 0.70710677] size 0.8485
+thing: Sheet, matte at [0, 0.3, -0.16] turned [0, 0, 0, 1] size 0.6708
+thing: Disc, lamp at [-0.2, 0.046, 0] turned [0, 0.70710677, 0, 0.70710677] size 0.0040
+chosen: None
+time: 0
+air: Haze { scatter: 0.0, toward: Ahead(0.0) }
+Light in water: 0.7387 c
+Through the bottle: 1.35 ns, blue 21 ps later
+passes: 3
+camera: Orbit { target: Vec3(0.02, 0.045, 0.0), distance: 0.56, azimuth: 0.0, elevation: 0.2443461, fov: 0.55850536 }
+egui: shapes=113 textures_set=3
+frames: 6
+size: 640x400
+mode: A Flash in a Water Bottle [light-bottle]
+show_ui: true
+show_inspector: true
+light: Choices { seed: 0, plain: false, raw: false, ways: Joints { aim_eye: true, connect: true, merge: true }, bounces: 24, exposure: 1.0, moving: false, rays: false }
+slow motion: Choices { on: true, playing: false, kind: Flash, watch: There, now: 1.482507125667565e-11, time: [0.0, 2.6685127615852166e-9], flash: 8.339102379953802e-11, lasts: 12.0, brighter: 8.0, still: 0.004 }
+thing: Turned piece, water at [0, 0.046, 0] turned [0, 0, -0.70710677, 0.70710677] size 0.1574
+thing: Turned piece, matte at [0.16250001, 0.046, 0] turned [0, 0, -0.70710677, 0.70710677] size 0.0209
+thing: Ball, matte at [0.21, 0.034, -0.07] turned [0, 0, 0, 1] size 0.0340
+thing: Sheet, matte at [0, 0, 0] turned [-0.70710677, 0, 0, 0.70710677] size 0.8485
+thing: Sheet, matte at [0, 0.3, -0.16] turned [0, 0, 0, 1] size 0.6708
+thing: Disc, lamp at [-0.2, 0.046, 0] turned [0, 0.70710677, 0, 0.70710677] size 0.0040
+chosen: None
+time: 0
+air: Haze { scatter: 0.0, toward: Ahead(0.0) }
+Light in water: 0.7387 c
+Through the bottle: 1.35 ns, blue 21 ps later
+passes: 6
+camera: Orbit { target: Vec3(0.02, 0.045, 0.0), distance: 0.56, azimuth: 0.0, elevation: 0.2443461, fov: 0.55850536 }
+egui: shapes=112 textures_set=4
+frames: 10
+size: 640x400
+mode: A Flash in a Water Bottle [light-bottle]
+show_ui: true
+show_inspector: true
+light: Choices { seed: 0, plain: false, raw: false, ways: Joints { aim_eye: true, connect: true, merge: true }, bounces: 24, exposure: 1.0, moving: false, rays: false }
+slow motion: Choices { on: true, playing: false, kind: Flash, watch: There, now: 3.150327601658325e-11, time: [0.0, 2.6685127615852166e-9], flash: 8.339102379953802e-11, lasts: 12.0, brighter: 8.0, still: 0.004 }
+thing: Turned piece, water at [0, 0.046, 0] turned [0, 0, -0.70710677, 0.70710677] size 0.1574
+thing: Turned piece, matte at [0.16250001, 0.046, 0] turned [0, 0, -0.70710677, 0.70710677] size 0.0209
+thing: Ball, matte at [0.21, 0.034, -0.07] turned [0, 0, 0, 1] size 0.0340
+thing: Sheet, matte at [0, 0, 0] turned [-0.70710677, 0, 0, 0.70710677] size 0.8485
+thing: Sheet, matte at [0, 0.3, -0.16] turned [0, 0, 0, 1] size 0.6708
+thing: Disc, lamp at [-0.2, 0.046, 0] turned [0, 0.70710677, 0, 0.70710677] size 0.0040
+chosen: None
+time: 0
+air: Haze { scatter: 0.0, toward: Ahead(0.0) }
+Light in water: 0.7387 c
+Through the bottle: 1.35 ns, blue 21 ps later
+passes: 10
+camera: Orbit { target: Vec3(0.02, 0.045, 0.0), distance: 0.56, azimuth: 0.0, elevation: 0.2443461, fov: 0.55850536 }
+egui: shapes=112 textures_set=6
+frames: 14
+size: 640x400
+mode: A Flash in a Water Bottle [light-bottle]
+show_ui: true
+show_inspector: true
+light: Choices { seed: 0, plain: false, raw: false, ways: Joints { aim_eye: true, connect: true, merge: true }, bounces: 24, exposure: 1.0, moving: false, rays: false }
+slow motion: Choices { on: true, playing: true, kind: Flash, watch: There, now: 4.632834727325889e-11, time: [0.0, 2.6685127615852166e-9], flash: 8.339102379953802e-11, lasts: 12.0, brighter: 8.0, still: 0.004 }
+thing: Turned piece, water at [0, 0.046, 0] turned [0, 0, -0.70710677, 0.70710677] size 0.1574
+thing: Turned piece, matte at [0.16250001, 0.046, 0] turned [0, 0, -0.70710677, 0.70710677] size 0.0209
+thing: Ball, matte at [0.21, 0.034, -0.07] turned [0, 0, 0, 1] size 0.0340
+thing: Sheet, matte at [0, 0, 0] turned [-0.70710677, 0, 0, 0.70710677] size 0.8485
+thing: Sheet, matte at [0, 0.3, -0.16] turned [0, 0, 0, 1] size 0.6708
+thing: Disc, lamp at [-0.2, 0.046, 0] turned [0, 0.70710677, 0, 0.70710677] size 0.0040
+chosen: None
+time: 0
+air: Haze { scatter: 0.0, toward: Ahead(0.0) }
+Light in water: 0.7387 c
+Through the bottle: 1.35 ns, blue 21 ps later
+passes: 14
+camera: Orbit { target: Vec3(0.02, 0.045, 0.0), distance: 0.56, azimuth: 0.0, elevation: 0.2443461, fov: 0.55850536 }
+egui: shapes=113 textures_set=8
+frames: 20
+size: 640x400
+mode: A Flash in a Water Bottle [light-bottle]
+show_ui: true
+show_inspector: true
+light: Choices { seed: 0, plain: false, raw: false, ways: Joints { aim_eye: true, connect: true, merge: true }, bounces: 24, exposure: 1.0, moving: false, rays: false }
+slow motion: Choices { on: true, playing: false, kind: Flash, watch: There, now: 4.632834727325889e-11, time: [0.0, 2.6685127615852166e-9], flash: 8.339102379953802e-11, lasts: 12.0, brighter: 8.0, still: 0.004 }
+thing: Turned piece, water at [-0.05481913, 0.046, -0.26270607] turned [0, 0, -0.70710677, 0.70710677] size 0.1574
+thing: Turned piece, matte at [0.16250001, 0.046, 0] turned [0, 0, -0.70710677, 0.70710677] size 0.0209
+thing: Ball, matte at [0.21, 0.034, -0.07] turned [0, 0, 0, 1] size 0.0340
+thing: Sheet, matte at [0, 0, 0] turned [-0.70710677, 0, 0, 0.70710677] size 0.8485
+thing: Sheet, matte at [0, 0.3, -0.16] turned [0, 0, 0, 1] size 0.6708
+thing: Disc, lamp at [-0.2, 0.046, 0] turned [0, 0.70710677, 0, 0.70710677] size 0.0040
+chosen: Some(0)
+time: 0
+air: Haze { scatter: 0.0, toward: Ahead(0.0) }
+Light in water: 0.7387 c
+Through the bottle: 1.35 ns, blue 21 ps later
+passes: 3
+camera: Orbit { target: Vec3(0.02, 0.045, 0.0), distance: 0.56, azimuth: 0.0, elevation: 0.2443461, fov: 0.55850536 }
+egui: shapes=108 textures_set=9
+frames: 22
+size: 640x400
+mode: A Flash in a Water Bottle [light-bottle]
+show_ui: true
+show_inspector: true
+light: Choices { seed: 0, plain: false, raw: false, ways: Joints { aim_eye: true, connect: true, merge: true }, bounces: 24, exposure: 1.0, moving: false, rays: false }
+slow motion: Choices { on: true, playing: true, kind: Flash, watch: There, now: 7.412535628337825e-12, time: [0.0, 2.6685127615852166e-9], flash: 8.339102379953802e-11, lasts: 12.0, brighter: 8.0, still: 0.004 }
+thing: Turned piece, water at [0, 0.046, 0] turned [0, 0, -0.70710677, 0.70710677] size 0.1574
+thing: Turned piece, matte at [0.16250001, 0.046, 0] turned [0, 0, -0.70710677, 0.70710677] size 0.0209
+thing: Ball, matte at [0.21, 0.034, -0.07] turned [0, 0, 0, 1] size 0.0340
+thing: Sheet, matte at [0, 0, 0] turned [-0.70710677, 0, 0, 0.70710677] size 0.8485
+thing: Sheet, matte at [0, 0.3, -0.16] turned [0, 0, 0, 1] size 0.6708
+thing: Disc, lamp at [-0.2, 0.046, 0] turned [0, 0.70710677, 0, 0.70710677] size 0.0040
+chosen: None
+time: 0
+air: Haze { scatter: 0.0, toward: Ahead(0.0) }
+Light in water: 0.7387 c
+Through the bottle: 1.35 ns, blue 21 ps later
+passes: 2
+camera: Orbit { target: Vec3(0.02, 0.045, 0.0), distance: 0.56, azimuth: 0.0, elevation: 0.2443461, fov: 0.55850536 }
+egui: shapes=113 textures_set=9
+frames: 40
+size: 640x400
+mode: A Flash in a Water Bottle [light-bottle]
+show_ui: true
+show_inspector: true
+light: Choices { seed: 0, plain: false, raw: false, ways: Joints { aim_eye: true, connect: true, merge: true }, bounces: 24, exposure: 1.0, moving: false, rays: false }
+slow motion: Choices { on: true, playing: true, kind: Flash, watch: There, now: 7.412535628337821e-11, time: [0.0, 2.6685127615852166e-9], flash: 8.339102379953802e-11, lasts: 12.0, brighter: 8.0, still: 0.004 }
+thing: Turned piece, water at [0, 0.046, 0] turned [0, 0, -0.70710677, 0.70710677] size 0.1574
+thing: Turned piece, matte at [0.16250001, 0.046, 0] turned [0, 0, -0.70710677, 0.70710677] size 0.0209
+thing: Ball, matte at [0.21, 0.034, -0.07] turned [0, 0, 0, 1] size 0.0340
+thing: Sheet, matte at [0, 0, 0] turned [-0.70710677, 0, 0, 0.70710677] size 0.8485
+thing: Sheet, matte at [0, 0.3, -0.16] turned [0, 0, 0, 1] size 0.6708
+thing: Disc, lamp at [-0.2, 0.046, 0] turned [0, 0.70710677, 0, 0.70710677] size 0.0040
+chosen: None
+time: 0
+air: Haze { scatter: 0.0, toward: Ahead(0.0) }
+Light in water: 0.7387 c
+Through the bottle: 1.35 ns, blue 21 ps later
+passes: 20
+camera: Orbit { target: Vec3(0.02, 0.045, 0.0), distance: 0.56, azimuth: 0.0, elevation: 0.2443461, fov: 0.55850536 }
+egui: shapes=113 textures_set=12

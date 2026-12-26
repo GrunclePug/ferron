@@ -968,7 +968,7 @@ fn bottle() -> Preset {
         bounces: 24,
         slow: Slow {
             still: 0.004,
-            ..Slow::over([0.0, 0.8], 0.025, 5.0)
+            ..Slow::over([0.0, 0.8], 0.025, 8.0)
         },
         ..Default::default()
     }
@@ -991,7 +991,7 @@ fn race() -> Preset {
     for (lane, glass) in LANES.into_iter().enumerate() {
         let place = Vec3::new(0.0, 0.16, 0.36 * (lane as f32 - 2.0));
         let matter = match glass {
-            None => Matter::Cloud(dust),
+            None => Matter::Cloud(haze(0.2, 0.0)),
             Some(glass) => Matter::Glass {
                 glass,
                 tint: [1.0; 3],
@@ -1028,14 +1028,14 @@ fn race() -> Preset {
             sky: Sky::Even(0.0),
             ..Default::default()
         },
-        target: Vec3::new(0.0, 0.1, 0.0),
-        distance: 4.2,
-        angles: [0.0, 40.0],
+        target: Vec3::new(0.4, 0.1, 0.0),
+        distance: 5.1,
+        angles: [0.0, 42.0],
         height: 34.0,
         radius: 0.02,
         slow: Slow {
-            still: 0.01,
-            ..Slow::over([0.0, 8.0], 0.12, 5.0)
+            still: 0.004,
+            ..Slow::over([0.0, 8.0], 0.12, 15.0)
         },
         ..Default::default()
     }

@@ -98,7 +98,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             film.encode_moment(&gpu, &mut encoder, &moment, &look(1.0));
             look(preset.slow.brighter)
         };
-        developer.encode_slow(&gpu, &mut encoder, &film, &look, &view, [width, height]);
+        developer.encode_slow(
+            &gpu,
+            &mut encoder,
+            &film,
+            None,
+            &look,
+            &view,
+            [width, height],
+        );
         gpu.queue.submit(Some(encoder.finish()));
         let pixels = ferron_gpu::read_rgba8_texture(&gpu, &texture, width, height)?;
         let (column, row) = (picture % across, picture / across);
