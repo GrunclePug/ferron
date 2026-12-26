@@ -5,6 +5,7 @@ use std::f64::consts::{PI, TAU};
 use bytemuck::{Pod, Zeroable};
 use ferron_gpu::{GpuContext, wgpu};
 
+use crate::xray::limits_for;
 use crate::{Channel, Matter, RadiationError, Space, Spectrum, View, XraySettings, Xrays};
 
 /// How the rows of a picture are sharpened before they are spread back.
@@ -40,7 +41,7 @@ impl Kernel {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ScannerSettings {
     /// From the axis to the source and to the panel \[m\].
     pub distances: [f64; 2],
@@ -80,6 +81,15 @@ impl Default for ScannerSettings {
             noise: false,
             seed: 1,
         }
+    }
+}
+
+impl ScannerSettings {
+    /// What a device needs for this.
+    pub fn required_limits(&self) -> wgpu::Limits {
+        let [width, height] = self.pixels.map(u64::from);
+        let cells: u64 = self.cells.iter().map(|v| u64::from(*v)).product();
+        limits_for(cells.max(width * height * u64::from(self.views)))
     }
 }
 
@@ -190,6 +200,7 @@ impl Scanner {
         if settings.distances[0] <= 0.75 * settings.cell * f64::from(settings.cells[0]) {
             return wrong("the source would be in the volume");
         }
+        gpu.require_limits(&settings.required_limits())?;
         let xrays = Xrays::new(
             gpu,
             space,
@@ -204,16 +215,7 @@ impl Scanner {
                 seed: settings.seed,
             },
         )?;
-        let cells = settings
-            .cells
-            .iter()
-            .map(|v| u64::from(*v))
-            .product::<u64>();
-        gpu.require_limits(&wgpu::Limits {
-            max_storage_buffer_binding_size: (4 * cells).max(1 << 27),
-            max_buffer_size: (4 * cells).max(1 << 28),
-            ..Default::default()
-        })?;
+        let cells = settings.cells.iter().product();
         let columns = settings.pixels[0] as usize;
         // Pixels are as wide as they look at the axis.
         let shrunk = settings.distances[0] / (settings.distances[0] + settings.distances[1]);
@@ -240,7 +242,7 @@ impl Scanner {
             settings.pixels[0] * settings.pixels[1] * settings.views,
         );
         let angles = gpu.storage_buffer("scanner angles", 4 * settings.views);
-        let volume = gpu.storage_buffer("scanned volume", cells as u32);
+        let volume = gpu.storage_buffer("scanned volume", cells);
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         gpu.record_write(&mut encoder, &tables, &words);
         gpu.queue.submit(Some(encoder.finish()));

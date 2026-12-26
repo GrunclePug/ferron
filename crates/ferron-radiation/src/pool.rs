@@ -577,7 +577,8 @@ impl PoolRenderer {
         self.rays
     }
 
-    /// Follow more rays through each pixel. Multiply the colours with [`Self::lumens`] of the number of
+    /// Follow more rays through each pixel. Pictures of up to 3840 by 2160 pixels work on every device.
+    /// Multiply the colours with [`Self::lumens`] of the number of
     /// gamma rays in a second to have candela for each square metre.
     pub fn encode(
         &mut self,

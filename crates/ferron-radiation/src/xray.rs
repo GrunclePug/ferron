@@ -286,7 +286,7 @@ pub fn scatter(
 }
 
 /// How pictures are taken.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct XraySettings {
     pub pixels: [u32; 2],
     /// The most views that one submission takes.
@@ -310,6 +310,24 @@ impl Default for XraySettings {
             noise: false,
             seed: 1,
         }
+    }
+}
+
+impl XraySettings {
+    /// What a device needs for pictures with a number of channels.
+    pub fn required_limits(&self, channels: usize) -> wgpu::Limits {
+        let [width, height] = self.pixels.map(u64::from);
+        limits_for(width * height * u64::from(self.views) * channels as u64)
+    }
+}
+
+/// The limits of every device, and room for a buffer with so many words.
+pub(crate) fn limits_for(words: u64) -> wgpu::Limits {
+    let defaults = wgpu::Limits::default();
+    wgpu::Limits {
+        max_storage_buffer_binding_size: (4 * words).max(defaults.max_storage_buffer_binding_size),
+        max_buffer_size: (4 * words).max(defaults.max_buffer_size),
+        ..defaults
     }
 }
 
@@ -411,17 +429,11 @@ impl Xrays {
         if settings.pixels.contains(&0) || settings.views == 0 || settings.samples == 0 {
             return wrong("a picture needs pixels, views and samples");
         }
+        // Before anything is multiplied in 32 bits.
+        gpu.require_limits(&settings.required_limits(channels.len()))?;
         let bins: Vec<(f64, f64)> = spectrum.bins().filter(|(e, _)| *e > 1e-3).collect();
         let [width, height] = settings.pixels;
-        let words = u64::from(width)
-            * u64::from(height)
-            * u64::from(settings.views)
-            * channels.len() as u64;
-        gpu.require_limits(&wgpu::Limits {
-            max_storage_buffer_binding_size: (4 * words).max(1 << 27),
-            max_buffer_size: (4 * words).max(1 << 28),
-            ..Default::default()
-        })?;
+        let words = width * height * settings.views * channels.len() as u32;
         // A line of pixels fills its workgroups too.
         let group_size = match settings.pixels {
             [1, _] => [1, 64],
@@ -446,7 +458,7 @@ impl Xrays {
         let tables = gpu.storage_buffer("x-ray tables", size.max(4) as u32);
         let nothing = Scatter::none(channels.len());
         let scatter = gpu.storage_buffer("x-ray scatter", 4);
-        let picture = gpu.storage_buffer("x-ray picture", words as u32);
+        let picture = gpu.storage_buffer("x-ray picture", words);
         let group = gpu.bind_group(
             &pipeline,
             &[

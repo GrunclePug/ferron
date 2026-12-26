@@ -1,6 +1,6 @@
 include config.mk
 
-.PHONY: all tools dlss-sdk build run test dlss-test test-app test-fluids test-rest fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench surface-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench materials-transfer-bench materials-accuracy materials-answers light-bench denoise-bench denoise-compare space-bench coupling-bench render golden golden-ci
+.PHONY: all tools dlss-sdk build run test dlss-test test-app test-fluids test-rest fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench surface-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench materials-transfer-bench materials-accuracy materials-answers light-bench denoise-bench denoise-compare space-bench coupling-bench radiation-bench render golden golden-ci
 
 all: build
 
@@ -93,7 +93,7 @@ golden-ci:
 	done
 
 # Run every benchmark on the active Vulkan adapter, or on lavapipe with ARGS=--software.
-bench: blackhole-bench photons-bench grid-bench surface-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench light-bench denoise-bench space-bench coupling-bench
+bench: blackhole-bench photons-bench grid-bench surface-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench light-bench denoise-bench space-bench coupling-bench radiation-bench
 
 # Run the headless black hole benchmark gate.
 blackhole-bench: sweep
@@ -176,6 +176,11 @@ space-bench: sweep
 # parts: floating balloons thrown craters flags cost.
 coupling-bench: sweep
 	$(CARGO) run --release -p ferron-coupling --example bench -- $(ARGS)
+
+# How fast particles and photons are followed, and X-ray pictures are taken. Its parts: particles
+# pictures rays orders.
+radiation-bench: sweep
+	$(CARGO) run --release -p ferron-radiation --example bench -- $(ARGS)
 
 # Render a headless Kerr black hole PNG.
 render: sweep
