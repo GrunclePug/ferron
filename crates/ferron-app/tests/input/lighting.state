@@ -15,7 +15,7 @@ ceiling lamp: 1.000
 desk lamp: 1.000
 glass ball: at [1.250, 0.740, -1.250]
 mirror ball: at [-1.508, 0.754, 1.209]
-crate: at [1.900, 0.000, 1.350]
+crate: at [1.900, -0.000, 1.350]
 book: at [1.620, 0.740, -1.200]
 egui: shapes=3 textures_set=3
 frames: 70
@@ -34,8 +34,8 @@ shutters: 1.000
 ceiling lamp: 1.000
 desk lamp: 1.000
 glass ball: at [1.250, 0.740, -1.250]
-mirror ball: at [2.322, 0.041, -1.692]
-crate: at [1.900, 0.000, 1.350]
+mirror ball: at [2.314, 0.026, -1.676]
+crate: at [1.900, -0.000, 1.350]
 book: at [1.620, 0.740, -1.200]
 ball: at [2.163, 0.433, -0.446]
 egui: shapes=3 textures_set=3
@@ -55,10 +55,10 @@ shutters: 1.000
 ceiling lamp: 0.200
 desk lamp: 1.000
 glass ball: at [1.250, 0.740, -1.250]
-mirror ball: at [2.152, 0.133, -1.973]
-crate: at [1.900, 0.000, 1.350]
+mirror ball: at [2.150, 0.118, -1.977]
+crate: at [1.900, -0.000, 1.350]
 book: at [1.620, 0.740, -1.200]
-ball: at [2.192, 0.054, -0.732]
+ball: at [2.204, 0.054, -0.726]
 egui: shapes=5 textures_set=5
 frames: 170
 size: 640x400
@@ -76,10 +76,10 @@ shutters: 1.000
 ceiling lamp: 0.000
 desk lamp: 1.000
 glass ball: at [1.250, 0.740, -1.250]
-mirror ball: at [1.455, 0.171, -1.891]
-crate: at [1.900, 0.000, 1.350]
+mirror ball: at [1.420, 0.177, -1.891]
+crate: at [1.900, -0.000, 1.350]
 book: at [1.620, 0.740, -1.200]
-ball: at [-2.751, 0.061, -1.307]
+ball: at [-2.355, 0.075, -1.409]
 egui: shapes=3 textures_set=7
 frames: 275
 size: 640x400
@@ -97,10 +97,10 @@ shutters: 1.000
 ceiling lamp: 0.000
 desk lamp: 1.000
 glass ball: at [1.250, 0.740, -1.250]
-mirror ball: at [1.126, 0.022, -1.903]
-crate: at [1.900, 0.000, 1.350]
+mirror ball: at [1.129, 0.044, -1.859]
+crate: at [1.900, -0.000, 1.350]
 book: at [1.620, 0.740, -1.200]
-ball: at [-6.568, 0.004, -0.531]
+ball: at [-5.813, 0.004, -0.767]
 egui: shapes=3 textures_set=7
 frames: 304
 size: 640x400
@@ -118,10 +118,10 @@ shutters: 1.000
 ceiling lamp: 0.000
 desk lamp: 1.000
 glass ball: at [1.250, 0.740, -1.250]
-mirror ball: at [1.123, 0.013, -1.904]
-crate: at [1.900, 0.000, 1.350]
+mirror ball: at [1.123, 0.032, -1.857]
+crate: at [1.900, -0.000, 1.350]
 book: at [1.620, 0.740, -1.200]
-ball: at [-7.506, 0.004, -0.340]
+ball: at [-6.668, 0.004, -0.609]
 egui: shapes=93 textures_set=9
 frames: 330
 size: 640x400
@@ -139,10 +139,10 @@ shutters: 1.000
 ceiling lamp: 0.000
 desk lamp: 1.000
 glass ball: at [1.250, 0.740, -1.250]
-mirror ball: at [1.123, 0.013, -1.904]
-crate: at [1.900, 0.000, 1.350]
+mirror ball: at [1.123, 0.032, -1.857]
+crate: at [1.900, -0.000, 1.350]
 book: at [1.620, 0.740, -1.200]
-ball: at [-8.309, 0.004, -0.177]
+ball: at [-7.399, 0.004, -0.473]
 egui: shapes=93 textures_set=15
 frames: 333
 size: 640x400
@@ -161,7 +161,7 @@ ceiling lamp: 1.000
 desk lamp: 1.000
 glass ball: at [1.250, 0.740, -1.250]
 mirror ball: at [-0.900, -0.000, 0.900]
-crate: at [1.900, 0.000, 1.350]
+crate: at [1.900, -0.000, 1.350]
 book: at [1.620, 0.740, -1.200]
 egui: shapes=93 textures_set=16
 frames: 334
@@ -181,6 +181,6 @@ ceiling lamp: 1.000
 desk lamp: 1.000
 glass ball: at [1.250, 0.740, -1.250]
 mirror ball: at [-0.900, -0.000, 0.900]
-crate: at [1.900, 0.000, 1.350]
+crate: at [1.900, -0.000, 1.350]
 book: at [1.620, 0.740, -1.200]
 egui: shapes=93 textures_set=17

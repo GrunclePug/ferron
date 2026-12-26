@@ -1,0 +1,252 @@
+frames: 230
+size: 640x400
+mode: The Church of an Abbey [lighting-church]
+show_ui: true
+show_inspector: true
+walks: true
+picture: Choices { raw: false, way: Live, mouse: 0.0022, glare: true, night: true, brighter: 0.0 }
+eye: [-0.126, 2.500, -36.830] looks [0.377, -0.621, -0.688]
+time: day 297 hour 10.6011 after 3.817 s, 1 times as fast
+clouds: 0.150
+hands: torch false holds true balls 0
+north door: 0.000
+south door: 0.000
+pulpit candle: 1.000
+tomb candle 1: 1.000
+tomb candle 2: 1.000
+tomb candle 3: 1.000
+tomb candle 4: 1.000
+altar candle 1: 1.000
+altar candle 2: 1.000
+altar candle 3: 1.000
+altar candle 4: 1.000
+altar candle 5: 1.000
+altar candle 6: 1.000
+red lamp: 1.000
+large candle: 1.000
+north altar candle 1: 1.000
+north altar candle 2: 1.000
+north altar candle 3: 1.000
+north altar candle 4: 1.000
+north altar, left: 1.000
+north altar, right: 1.000
+south altar candle 1: 1.000
+south altar candle 2: 1.000
+south altar candle 3: 1.000
+south altar candle 4: 1.000
+south altar, left: 1.000
+south altar, right: 1.000
+crown 1: 1.000
+crown 2: 1.000
+crown 3: 1.000
+seven candles 1: 1.000
+seven candles 2: 1.000
+seven candles 3: 1.000
+seven candles 4: 1.000
+small candles: 1.000
+north candle 1: 1.000
+south candle 1: 1.000
+north candle 2: 1.000
+south candle 2: 1.000
+north candle 3: 1.000
+south candle 3: 1.000
+south candle 4: 1.000
+north candle 5: 1.000
+south candle 5: 1.000
+hymn book: at [-1.320, 0.459, -19.910]
+sermon book: at [-2.942, 2.571, -23.369]
+silver shell: at [-7.265, 1.190, -2.980]
+golden cross: at [0.000, 1.924, -37.770]
+altar book: at [-0.360, 1.924, -37.450]
+golden cup: at [0.202, 1.924, -37.377]
+large book: at [1.551, 1.957, -27.106]
+egui: shapes=3 textures_set=4
+frames: 310
+size: 640x400
+mode: The Church of an Abbey [lighting-church]
+show_ui: true
+show_inspector: true
+walks: true
+picture: Choices { raw: false, way: Live, mouse: 0.0022, glare: true, night: true, brighter: 0.0 }
+eye: [-0.126, 2.500, -36.830] looks [-0.282, 0.209, 0.936]
+time: day 297 hour 10.6015 after 5.150 s, 1 times as fast
+clouds: 0.150
+hands: torch false holds false balls 0
+north door: 0.000
+south door: 0.000
+pulpit candle: 1.000
+tomb candle 1: 1.000
+tomb candle 2: 1.000
+tomb candle 3: 1.000
+tomb candle 4: 1.000
+altar candle 1: 1.000
+altar candle 2: 1.000
+altar candle 3: 1.000
+altar candle 4: 1.000
+altar candle 5: 1.000
+altar candle 6: 1.000
+red lamp: 1.000
+large candle: 1.000
+north altar candle 1: 1.000
+north altar candle 2: 1.000
+north altar candle 3: 1.000
+north altar candle 4: 1.000
+north altar, left: 1.000
+north altar, right: 1.000
+south altar candle 1: 1.000
+south altar candle 2: 1.000
+south altar candle 3: 1.000
+south altar candle 4: 1.000
+south altar, left: 1.000
+south altar, right: 1.000
+crown 1: 1.000
+crown 2: 1.000
+crown 3: 1.000
+seven candles 1: 1.000
+seven candles 2: 1.000
+seven candles 3: 1.000
+seven candles 4: 1.000
+small candles: 1.000
+north candle 1: 1.000
+south candle 1: 1.000
+north candle 2: 1.000
+south candle 2: 1.000
+north candle 3: 1.000
+south candle 3: 1.000
+south candle 4: 1.000
+north candle 5: 1.000
+south candle 5: 1.000
+hymn book: at [-1.320, 0.459, -19.910]
+sermon book: at [-2.942, 2.571, -23.369]
+silver shell: at [-7.265, 1.190, -2.980]
+golden cross: at [0.000, 1.924, -37.770]
+altar book: at [-0.360, 1.924, -37.450]
+golden cup: at [-3.059, 1.094, -26.730]
+large book: at [1.551, 1.957, -27.106]
+egui: shapes=3 textures_set=4
+frames: 315
+size: 640x400
+mode: The Church of an Abbey [lighting-church]
+show_ui: true
+show_inspector: true
+walks: false
+picture: Choices { raw: false, way: Live, mouse: 0.0022, glare: true, night: true, brighter: 0.0 }
+eye: [0.000, 1.600, -1.600] looks [0.000, 0.119, -0.993]
+time: day 297 hour 10.6000 after 5.233 s, 1 times as fast
+clouds: 0.150
+hands: torch false holds false balls 0
+north door: 0.000
+south door: 0.000
+pulpit candle: 1.000
+tomb candle 1: 1.000
+tomb candle 2: 1.000
+tomb candle 3: 1.000
+tomb candle 4: 1.000
+altar candle 1: 1.000
+altar candle 2: 1.000
+altar candle 3: 1.000
+altar candle 4: 1.000
+altar candle 5: 1.000
+altar candle 6: 1.000
+red lamp: 1.000
+large candle: 1.000
+north altar candle 1: 1.000
+north altar candle 2: 1.000
+north altar candle 3: 1.000
+north altar candle 4: 1.000
+north altar, left: 1.000
+north altar, right: 1.000
+south altar candle 1: 1.000
+south altar candle 2: 1.000
+south altar candle 3: 1.000
+south altar candle 4: 1.000
+south altar, left: 1.000
+south altar, right: 1.000
+crown 1: 1.000
+crown 2: 1.000
+crown 3: 1.000
+seven candles 1: 1.000
+seven candles 2: 1.000
+seven candles 3: 1.000
+seven candles 4: 1.000
+small candles: 1.000
+north candle 1: 1.000
+south candle 1: 1.000
+north candle 2: 1.000
+south candle 2: 1.000
+north candle 3: 1.000
+south candle 3: 1.000
+south candle 4: 1.000
+north candle 5: 1.000
+south candle 5: 1.000
+hymn book: at [-1.320, 0.459, -19.910]
+sermon book: at [-2.942, 2.571, -23.369]
+silver shell: at [-7.265, 1.190, -2.980]
+golden cross: at [0.000, 1.924, -37.770]
+altar book: at [-0.360, 1.924, -37.450]
+golden cup: at [0.240, 1.921, -37.410]
+large book: at [1.551, 1.949, -27.107]
+egui: shapes=92 textures_set=5
+frames: 316
+size: 640x400
+mode: The Church of an Abbey [lighting-church]
+show_ui: true
+show_inspector: true
+walks: false
+picture: Choices { raw: false, way: Live, mouse: 0.0022, glare: true, night: true, brighter: 0.0 }
+eye: [0.000, 1.600, -1.600] looks [0.000, 0.119, -0.993]
+time: day 297 hour 10.6000 after 5.250 s, 1 times as fast
+clouds: 0.150
+hands: torch false holds false balls 0
+north door: 0.000
+south door: 0.000
+pulpit candle: 1.000
+tomb candle 1: 1.000
+tomb candle 2: 1.000
+tomb candle 3: 1.000
+tomb candle 4: 1.000
+altar candle 1: 1.000
+altar candle 2: 1.000
+altar candle 3: 1.000
+altar candle 4: 1.000
+altar candle 5: 1.000
+altar candle 6: 1.000
+red lamp: 1.000
+large candle: 1.000
+north altar candle 1: 1.000
+north altar candle 2: 1.000
+north altar candle 3: 1.000
+north altar candle 4: 1.000
+north altar, left: 1.000
+north altar, right: 1.000
+south altar candle 1: 1.000
+south altar candle 2: 1.000
+south altar candle 3: 1.000
+south altar candle 4: 1.000
+south altar, left: 1.000
+south altar, right: 1.000
+crown 1: 1.000
+crown 2: 1.000
+crown 3: 1.000
+seven candles 1: 1.000
+seven candles 2: 1.000
+seven candles 3: 1.000
+seven candles 4: 1.000
+small candles: 1.000
+north candle 1: 1.000
+south candle 1: 1.000
+north candle 2: 1.000
+south candle 2: 1.000
+north candle 3: 1.000
+south candle 3: 1.000
+south candle 4: 1.000
+north candle 5: 1.000
+south candle 5: 1.000
+hymn book: at [-1.320, 0.459, -19.910]
+sermon book: at [-2.942, 2.571, -23.369]
+silver shell: at [-7.265, 1.190, -2.980]
+golden cross: at [0.000, 1.924, -37.770]
+altar book: at [-0.360, 1.924, -37.450]
+golden cup: at [0.240, 1.921, -37.410]
+large book: at [1.551, 1.949, -27.107]
+egui: shapes=92 textures_set=5
