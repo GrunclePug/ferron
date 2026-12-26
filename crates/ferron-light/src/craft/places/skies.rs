@@ -75,13 +75,24 @@ pub(super) fn day(towards: Vec3, cover: f32, side: u32, seed: u32) -> Sky {
     });
     let sun = towards.normalize();
     let moment = Moment::sun_at(libm::asinf(sun.y), libm::atan2f(sun.x, -sun.z));
-    let clouds = Clouds {
-        cover,
-        depth: 9.0,
-        drift: Vec2::new(3_100.0, 1_700.0) * (seed % 97) as f32,
-        ..Clouds::default()
+    let clear = air.sky(&moment, 0.0);
+    // The Sun shines, because sunbeams are what makes these places worth a visit. If a cloud is in front of it,
+    // wait for the next gap.
+    let under = |wait: u32| {
+        let clouds = Clouds {
+            cover,
+            depth: 9.0,
+            drift: Vec2::new(3_100.0, 1_700.0) * (seed % 97) as f32
+                + Vec2::new(420.0, 0.0) * wait as f32,
+            ..Clouds::default()
+        };
+        air.sky_with(&moment, 0.0, Some(&clouds))
     };
-    air.sky_with(&moment, 0.0, Some(&clouds))
+    let light = |sky: &Sky| sky.sun.map_or(0.0, |sun| sun.light.luminance());
+    (0..40)
+        .map(under)
+        .find(|sky| light(sky) > 0.9 * light(&clear))
+        .unwrap_or_else(|| under(0))
 }
 
 /// A day without mist, made in a few milliseconds. `towards` is where the Sun is. `clouds` goes from 0 for none to 1 for many.

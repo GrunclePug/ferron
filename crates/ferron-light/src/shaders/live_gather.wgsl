@@ -208,7 +208,9 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
     var chance = lobe.chance;
     var start = off(spot.at, spot.flat * select(-1.0, 1.0, dot(along, spot.flat) > 0.0), spot.skin);
     var cone = pixel.cone;
-    var spread = live.spread + spread_for(select(1.0, lobe.rough, lobe.sharp));
+    // The ray sees a point of each picture, because the mean of many isn't the light through a coloured window.
+    // Only of the sky does it see as much as fits its surface.
+    var wide_sky = live.spread + spread_for(select(1.0, lobe.rough, lobe.sharp));
     // The last surface whose light from lamps was found without this ray: its guide, how far away it is,
     // whether only that light counts, and whether photons have brought what mirrors and glass send there.
     var known_by = guide;
@@ -224,7 +226,7 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
         if all(left <= vec4(0.0)) {
             break;
         }
-        let met = find(start, along, cone, spread);
+        let met = find(start, along, cone, live.spread);
         // How much a lamp counts whose chance to be found otherwise is `other`.
         var counts = 1.0;
         if bent {
@@ -234,14 +236,14 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
         }
         let shares = !bent && !all_found && chance > 0.0;
         if met.distance < 0.0 {
-            pixel.ray += left * sky_seen(start, along, spread);
+            pixel.ray += left * sky_seen(start, along, wide_sky);
             let sun = sun_seen(start, along);
             if counts > 0.0 && any(sun > vec4(0.0)) {
                 pixel.ray += left * sun * select(1.0, weigh(chance, 1.0 / sun_share()), shares);
             }
             break;
         }
-        cone += spread * met.distance;
+        cone += live.spread * met.distance;
         left *= left_of(met, inside);
         gone += met.distance;
         if any(met.glow > vec4(0.0)) && counts > 0.0 {
@@ -307,7 +309,7 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
             left *= own * next.light;
             along = next.along;
             start = off(met.at, met.flat, met.skin);
-            spread = max(spread, live.spread + spread_for(next.rough));
+            wide_sky = max(wide_sky, live.spread + spread_for(next.rough));
         } else if !stepped && !behind && pixel.mirrored_wide == NONE
             && (lobe.sharp || gone < 1.5 * size_of(here.code)) {
             // So close, or in a mirror, the light on a cell isn't the light on this place. Take one more

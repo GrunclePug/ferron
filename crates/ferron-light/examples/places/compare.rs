@@ -108,8 +108,7 @@ pub fn print(gpu: &GpuContext, passes: u32, names: &[String]) -> Result<(), Fail
         // Half of the picture is in both, so they differ as much as the whole does from the truth.
         let [_, noise, _] = differ(&half, &right);
         let mean = right.iter().sum::<f32>() / right.len() as f32;
-        // What the mean is for an eye that is used to a picture.
-        let (seen, [usual, slow]) = live(gpu, &stage, *eye, mean / 0.2)?;
+        let (seen, [usual, slow]) = live(gpu, &stage, *eye, place.white)?;
         let [whole, middle, most] = differ(&seen, &right);
         println!(
             "| {name}: {view} | {mean:.3} | {whole:+.1}% | {middle:.1}% | {most:.1}% | {noise:.1}% | {usual:.1} to {slow:.1} |"

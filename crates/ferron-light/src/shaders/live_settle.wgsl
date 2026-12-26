@@ -108,7 +108,7 @@ fn sky_from(spot: Spot, is_wet: bool, first: vec3<f32>, dice: ptr<function, vec4
     var left = Light(1.0);
     var hue = NONE;
     for (var i = 0u; i < 6u; i++) {
-        let met = find(start, along, 0.0, 0.05);
+        let met = find(start, along, 0.0, 0.001);
         if met.distance < 0.0 {
             return left * sky_light(along);
         }

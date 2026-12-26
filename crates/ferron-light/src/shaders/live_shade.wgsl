@@ -26,7 +26,9 @@ fn shade(@builtin(global_invocation_id) id: vec3<u32>) {
         }
         if pixel.lesson != NONE {
             // A ray that is lucky beyond measure makes a spark, which nothing after this can tell from a lamp.
-            found *= min(live.brightest / max(dot(found, SEEN_Y), 1e-20), 1.0);
+            // Next to the light that a bright place gets anyway, nobody sees it.
+            let most = live.brightest * (live.white + dot(light, SEEN_Y));
+            found *= min(most / max(dot(found, SEEN_Y), 1e-20), 1.0);
         }
         light += found;
     }

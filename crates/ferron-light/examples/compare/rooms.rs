@@ -1,7 +1,7 @@
 //! Places to try light in.
 
 #[cfg(feature = "craft")]
-use ferron_light::craft::places::{Hour, house};
+use ferron_light::craft::places::{Hour, hall as church, house, street};
 use ferron_light::glam::{Affine3A, Quat, Vec2, Vec3};
 use ferron_light::{
     Bands, Eye, Film, Matter, Mesh, Metal, Sky, Soft, Sun, ThingId, World, daylight,
@@ -38,32 +38,31 @@ pub fn room(name: &str) -> Option<Room> {
             }
         }
         #[cfg(feature = "craft")]
-        _ => part_of_house(name)?,
+        _ => part_of_place(name)?,
         #[cfg(not(feature = "craft"))]
         _ => return None,
     })
 }
 
-/// The house of the studio, with millions of leaves around it: `living`, `kitchen`, `terrace`, or any other
-/// view of it, such as `night:pool`.
+/// A view of the house of the studio, with millions of leaves around it, of the church or of the street:
+/// `living`, `kitchen`, `terrace`, or for example `night:pool`, `church:nave` or `street:square`.
 #[cfg(feature = "craft")]
-fn part_of_house(name: &str) -> Option<Room> {
-    let (hour, view) = match name {
-        "living" => (Hour::Day, name),
-        "kitchen" => (Hour::Night, name),
-        "terrace" => (Hour::Evening, name),
-        _ => {
-            let (hour, view) = name.split_once(':')?;
-            let hour = match hour {
-                "day" => Hour::Day,
-                "evening" => Hour::Evening,
-                "night" => Hour::Night,
-                _ => return None,
-            };
-            (hour, view)
-        }
+fn part_of_place(name: &str) -> Option<Room> {
+    let (place, view) = match name {
+        "living" => ("day", name),
+        "kitchen" => ("night", name),
+        "terrace" => ("evening", name),
+        _ => name.split_once(':')?,
     };
-    let place = house(hour, 1).ok()?;
+    let place = match place {
+        "day" => house(Hour::Day, 1),
+        "evening" => house(Hour::Evening, 1),
+        "night" => house(Hour::Night, 1),
+        "church" => church(Hour::Day, 1),
+        "street" => street(1),
+        _ => return None,
+    }
+    .ok()?;
     let (_, eye) = place.views.iter().find(|(name, _)| *name == view)?;
     Some(Room {
         eye: *eye,
