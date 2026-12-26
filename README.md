@@ -107,7 +107,7 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * **ferron-blackhole**: Backward-traced 3D rotating Kerr black hole renderer verified against an independent Boyer-Lindquist CPU `f64` oracle.
 * **ferron-photons**: Real-time forward-in-time spectral (`380..780 nm`) photon engine for optical sandboxes with many light sources, continuous GRIN eikonal fields, and curved equatorial Ingoing Kerr-Schild spacetime. In 3D, a camera sees glass, gems, metals, water, haze, smoke, drops, surfaces on a grid and a mass that bends light, with paths of light from both ends.
 * **ferron-denoise**: Ray reconstruction: clear pictures in real time from one path of light for each pixel, up to three times as large on each side, with Intel's open network and shaders that run on any graphics card. On RTX cards, NVIDIA's DLSS can do it instead.
-* **ferron-quantum**: Single photons on an optical table and behind slits and lenses, waves of matter in 2D and 3D, electrons between atoms on copper, and atoms with light. Most of it needs no GPU.
+* **ferron-quantum**: Single photons on an optical table and behind slits and lenses, waves of matter in 2D and 3D, electrons between atoms on copper, two atoms that are entangled when they meet, and atoms with light. Most of it needs no GPU.
 * **ferron-space**: The solar system at its true scale, moved by `ferron-gravity`, with planet pictures, and drawn by `ferron-photons`. In 3D, where everything is on a date from 1900 to 2099, its eclipses, and pictures from anywhere.
 * **ferron-coupling**: Bodies that liquids, air and sand push around and that push back, cloth in the wind, and hot smoke that gives off light. A program can take any one of these pairings alone.
 * **ferron-app**: The `egui` studio and headless command line for rendering, benchmarking, and physics verification.
@@ -250,7 +250,7 @@ Tabs & built-in presets:
 * **Gravity**: `Three Bodies` (default), `Pythagorean`, `Relativity`, `Planets`, `Passing Star`, `Tilted Triple`, `Trojans`, `Galaxy`, `Collision`, `Cartwheel`, `Cosmic Web`, `Star Cluster`, `Flat Collapse`
 * **Fields**: `Slits` (default), `Lens`, `Metal Film`, `Crystal`, `Disc`, `Antenna Array`, `Radar`, `Antenna`, `Horn`, `Flat`, `Whispering`, `Room`, `Cooler`, `Cooler 3D`, `Flood`, `Beach`, `Wave Group`, `Tsunami`, `Pond`, `Boat`
 * **Coupling**: `What Floats`, `Barge`, `Flag`, `Cards` and `Buggy`, each in 2D and 3D (`What Floats 2D` is the default), and `Firelight`
-* **Quantum**: `One photon` (default), `Delayed choice`, `Eraser`, `Two photons meet`, `Bell's test`, `Untouched bomb`, `Three photons`, `Teleportation`, `Boson sampler`, `Your own table`, `Slits`, `Slits 3D`, `Grating`, `Lens`, `Bright spot 3D`, `Tunnel`, `Quantum dot`, `Bowl 3D`, `Hydrogen`, `Electrons`, `Atoms in rows`, `Hidden magnet`, `Corral`, `Atom and light`, `Revival`, `Cat`, `Squeezed`, `One by one`
+* **Quantum**: `One photon` (default), `Delayed choice`, `Eraser`, `Two photons meet`, `Bell's test`, `Untouched bomb`, `Three photons`, `Teleportation`, `Boson sampler`, `Your own table`, `Slits`, `Slits 3D`, `Grating`, `Lens`, `Bright spot 3D`, `Tunnel`, `Quantum dot`, `Bowl 3D`, `Hydrogen`, `Electrons`, `Atoms in rows`, `Hidden magnet`, `Corral`, `Atom and light`, `Revival`, `Cat`, `Squeezed`, `One by one`, `Two atoms`
 
 ### Headless Rendering, Benchmarks & Verification
 
@@ -605,6 +605,7 @@ Scenes with many stars run on the GPU. The panel has their number, how exact the
 | `cat` | Light in two states at once, and how it loses that | `256` |
 | `squeezed` | Light that is quieter than a laser's | `128` |
 | `fluorescence-3d` | An atom in a laser whose photons never come in pairs | `128` |
+| `two-atoms` | Two atoms that meet and are entangled after that, as one wave in a plane. Look at one, and see where the other is | `512` |
 
 ## Using the Crates
 

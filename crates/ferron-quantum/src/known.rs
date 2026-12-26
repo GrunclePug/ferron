@@ -3,7 +3,7 @@
 
 use std::f64::consts::PI;
 
-use crate::Complex;
+use crate::{Complex, schmidt_number};
 
 /// The chance to get through a wall with sharp edges.
 pub fn through_wall(energy: f64, height: f64, width: f64, mass: f64) -> f64 {
@@ -42,6 +42,46 @@ pub fn through_hill(energy: f64, height: f64, width: f64, mass: f64) -> f64 {
         libm::cos(0.5 * PI * libm::sqrt(-inside))
     };
     wave * wave / (wave * wave + hill * hill)
+}
+
+/// Two particles with a mass of 1 that fly at each other with the same speed, in packets that are
+/// `wide` (one standard deviation), and push each other when they meet. `passes` is the chance to pass
+/// each other if both have a speed.
+///
+/// Returns the chance that they have changed sides after some meetings, and how many states each one
+/// is in then, as [`crate::schmidt_number`] counts them. After the first time, they have to come back as
+/// from a bowl. A meeting turns "as before" into "changed sides" by an angle, so the two ways add up again
+/// each time. Harshman and Singh (2008) have this for the first one.
+pub fn after_meetings(
+    passes: impl Fn(f64) -> f64,
+    speed: f64,
+    wide: f64,
+    meetings: u32,
+) -> [f64; 2] {
+    const SPEEDS: usize = 64;
+    // How much faster than the mean one of them is.
+    let more = |i: usize| (i as f64 - 31.5) * 0.15 / (2.0 * wide);
+    let part = |i: usize| libm::exp(-more(i) * more(i) * wide * wide);
+    let mut stay = Vec::with_capacity(SPEEDS * SPEEDS);
+    let mut change = Vec::with_capacity(SPEEDS * SPEEDS);
+    for i in 0..SPEEDS {
+        for j in 0..SPEEDS {
+            // Only the speed at which they meet counts.
+            let chance = passes(speed + 0.5 * (more(i) + more(j)));
+            let angle = f64::from(meetings) * libm::asin(libm::sqrt(chance.clamp(0.0, 1.0)));
+            let (sin, cos) = libm::sincos(angle);
+            let both = part(i) * part(j);
+            stay.push(Complex::from(both * cos));
+            change.push(Complex::from(both * sin));
+        }
+    }
+    // Both ways are apart in space, so their states have nothing to do with each other.
+    let ways = [&stay, &change].map(|way| {
+        let chance: f64 = way.iter().map(|value| value.power()).sum();
+        (chance, chance * chance / schmidt_number(way, SPEEDS))
+    });
+    let all = ways[0].0 + ways[1].0;
+    [ways[1].0 / all, all * all / (ways[0].1 + ways[1].1)]
 }
 
 /// How wide a free packet is after a time: one standard deviation.

@@ -7,6 +7,7 @@ mod bench;
 mod corral;
 mod insets;
 mod matter;
+mod meeting;
 mod models;
 mod photon;
 mod scenes;

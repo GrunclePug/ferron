@@ -519,6 +519,7 @@ fn cases() -> Vec<Case> {
         ("cat", ""),
         ("squeezed", "--ahead 1"),
         ("fluorescence-3d", "--cells 64 --ahead 3"),
+        ("two-atoms", "--cells 256 --ahead 5"),
     ] {
         cases.push(Case {
             name: format!("quantum-{scene}"),

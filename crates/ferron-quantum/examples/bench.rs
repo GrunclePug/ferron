@@ -1,5 +1,6 @@
 //! How the methods on the CPU compare with simpler ones, and how long they take: chances of an
-//! optical table, steps of a matter wave, the pull of a nucleus, and light with an atom.
+//! optical table, steps of a matter wave, the pull of a nucleus, light with an atom, and two
+//! particles that are entangled.
 //! `make quantum-bench` runs it. It needs no graphics card.
 
 use std::f64::consts::TAU;
@@ -10,7 +11,8 @@ use ferron_core::Rng;
 use ferron_quantum::{
     AtomSettings, Complex, Light, LightState, Mixture, PlainWave, Run, Splitting, Table,
     WaveSettings, bell, bomb, boson_sampler, delayed_choice, dip, eraser, fraction, ghz,
-    lowest_energy, many_bombs, nuclei, one_photon, permanent, slow_permanent, teleport,
+    lowest_energy, many_bombs, nuclei, one_photon, permanent, schmidt_number, slow_permanent,
+    teleport,
 };
 
 fn main() {
@@ -22,6 +24,7 @@ fn main() {
     master();
     runs();
     wigner();
+    two();
 }
 
 /// Milliseconds that some work takes: the median of a few times.
@@ -525,5 +528,29 @@ fn wigner() {
             black_box(light.wigner(cells));
         });
         println!("| {levels} | {cells} x {cells} | {taken:.2} |");
+    }
+}
+
+fn two() {
+    println!("\nThe states of each of two entangled particles, in milliseconds:\n");
+    println!("| Places for each | A count | States |\n|--:|--:|--:|");
+    for places in [128, 256, 512] {
+        // Two that have met, and have changed sides or not.
+        let at = |cell: usize| 64.0 * ((cell as f64 + 0.5) / places as f64 - 0.5);
+        let one = |x: f64, y: f64| {
+            let [u, v] = [(x + 12.0) / 2.2, (y - 12.0) / 2.2];
+            Complex::turned(libm::exp(-0.25 * (u * u + v * v)), 4.0 * (x - y))
+        };
+        let field: Vec<Complex> = (0..places * places)
+            .map(|cell| {
+                let [x, y] = [at(cell % places), at(cell / places)];
+                one(x, y) + one(y, x)
+            })
+            .collect();
+        let states = schmidt_number(&field, places);
+        let time = milliseconds(9, || {
+            black_box(schmidt_number(black_box(&field), places));
+        });
+        println!("| {places} | {time:.2} | {states:.6} |");
     }
 }

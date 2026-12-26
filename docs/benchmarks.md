@@ -1160,6 +1160,8 @@ Ours is faster down to errors of about 3e-7, and Runge and Kutta's method below 
 
 A picture of Wigner's function with 256 × 256 cells takes 1.9 ms with room for 32 photons and 3.3 ms for 64.
 
+**How entangled two particles are.** A count of the states that each one is in takes 0.9 ms with 128 places for each, 7.5 ms with 256 and 59 ms with 512. The studio looks at 256 places, about 13 times in a second.
+
 **On the graphics card.** Milliseconds for one step of a matter wave, and for the wave of a photon at another time. Each number is the fastest of 25, because other programs only ever add time:
 
 | Cells | Strang | Strang, with a magnet | Chin and Chen | Yoshida | Blanes and Moan | A photon |

@@ -7,6 +7,7 @@ use ferron_view::camera::Camera;
 
 use super::atoms::MICROSECONDS;
 use super::matter::{FEMTOSECONDS, PICOSECONDS};
+use super::meeting::{self, MILLISECONDS};
 use super::shells::NANOSECONDS;
 use super::{Choices, Stage, Tool, atoms, bench, corral, matter, photon, shells};
 use crate::studio::simulation::Scene;
@@ -246,7 +247,7 @@ const LIGHT: Preset = Preset {
 
 const SWEEP: Option<(&str, bool)> = Some(("Count at every value of the curve", true));
 
-pub const SCENES: [Scene; 28] = [
+pub const SCENES: [Scene; 29] = [
     scene(
         "one-photon",
         "One photon",
@@ -355,6 +356,7 @@ pub const SCENES: [Scene; 28] = [
         "ONE PHOTON AT A TIME",
         "atom in a laser",
     ),
+    scene("two-atoms", "Two atoms", "TWO ATOMS, ONE WAVE", "on a line"),
 ];
 
 pub const PRESETS: [Preset; SCENES.len()] = [
@@ -720,6 +722,25 @@ pub const PRESETS: [Preset; SCENES.len()] = [
         time: Some(NANOSECONDS),
         measures: "PHOTONS",
         tools: &[(Tool::Look, "Look at the atom")],
+        random: true,
+        ..MATTER
+    },
+    Preset {
+        build: meeting::meeting,
+        camera: flat([12.0, -3.0], 88.0),
+        says: "Two atoms on a line are one wave in a plane. After they meet, each one is in two places, \
+               but not on its own: look at the first, and you know where the second is. This is no \
+               force between them, and it can't send a message.",
+        picks: &["They meet once", "Again and again"],
+        knobs: &[
+            Knob::new("Speed (mm/s)", [2.0, 6.0], 4.4),
+            Knob::new("Push (nK)", [0.0, 600.0], 208.0),
+            Knob::new("Blur of a look (µm)", [0.5, 8.0], 2.0).live(),
+        ],
+        pace: 0.8,
+        time: Some(MILLISECONDS),
+        measures: "BOTH ATOMS",
+        tools: &[(Tool::Look, "Look at the first")],
         random: true,
         ..MATTER
     },

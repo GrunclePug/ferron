@@ -842,11 +842,13 @@ Light and matter where it matters that they come in single pieces. Everything he
 **Matter waves**, `PlainWave` and `Wave`: Schrödinger's equation for one particle on a line, in a plane or in space.
 
 * **Steps.** Potential and motion take turns, and each is exact: the first turns the phase at each place, the second at each momentum. The total chance stays the same whatever the step. The order in which they follow each other is what has an error. We compared four: Strang's [191], and three of fourth order by Yoshida [297], Blanes and Moan [298], and Chin and Chen [299]. For smooth potentials the last one has the smallest error for the same work: a third of that of Blanes and Moan's, and less than a hundredth of the others. It needs the slope of the potential, so walls and nuclei get Strang's. Methods from 2026 for the GPU use the same splittings with other ways to turn the momenta [300].
-* **Against simple differences.** One percent of error after 15 wavelengths takes 128 cells for each wave with differences between neighbours [301]. Split steps are exact to 14 digits with 4 cells, in less than a thousandth of the time.
+* **Against simple differences.** One percent of error after 15 wavelengths takes 128 cells for each wave with differences between neighbours [301]. Split steps are exact to 13 digits with 4 cells, in less than a thousandth of the time.
 * **On the GPU** one pass for each axis takes whole lines into the memory of a work group, turns them into waves, moves them, and turns them back. Fourier's transform for that is `Lines` in `ferron-gpu`.
-* **Nuclei.** No grid can follow a potential that goes to minus infinity. Its value in the middle of each cell makes the lowest level of hydrogen 6% to 10% wrong for the sizes we use, and means over cells hardly help. The mean over what the grid can resolve [302] moves it further away in 3D. But the lowest state is known. So we ask which potential makes that state, as it is on the grid, stay as it is. The level is then right to 4 digits, and the next ones are off by 0.1% to 0.2%.
+* **Nuclei.** No grid can follow a potential that goes to minus infinity. Its value in the middle of each cell makes the lowest level of hydrogen 6% to 10% wrong for the sizes we use, and means over cells hardly help. The mean over what the grid can resolve [302] moves it further away in 3D. But the lowest state is known. So we ask which potential makes that state, as it is on the grid, stay as it is. The level is then right to within 0.02%, and the next ones are off by 0.1% to 0.2%.
 * **Magnetic fields** turn the phase along each axis by the vector potential on the way. Along one axis that can be taken away before the motion and put back after it, so the chance stays exact, and there is no drift term as in other splittings [303]. A thin coil has a field inside and none outside.
 * **Open edges** take the wave in with the potential of Manolopoulos [304], and count what they took, so the total still is 1.
+
+**Two particles** on a line have one wave together, and that is a wave in a plane, with the place of one across and that of the other up. So `Wave` moves them too, and what they do to each other is a potential along the diagonal. `schmidt_number` counts how many states each one is in, from what the rows of the wave have in common: 1 is a particle with a wave of its own, and more is entanglement. `look_at_first` finds out where one of them is, and leaves of the wave what fits to that.
 
 **Electrons on copper**, `Corral`: what the needle of a tunnelling microscope finds between atoms on a surface. Heller and others [308] add up all the waves that go back and forth between the atoms with one system of equations. We solve that for each energy.
 
@@ -889,6 +891,12 @@ Results. `cargo test -p ferron-quantum --features gpu -- --nocapture` prints the
 | What comes back from open edges | at most 1.3e-4 |
 | Total chance and energy after 10,000 steps on the GPU, in `f32` | off by 6.6e-5 and 8.2e-5 |
 | GPU against CPU | off by at most 9e-6 |
+| **Two particles** | |
+| States each is in, for a product, for one of two pairs, and for a bell curve [324] | right to 9 digits |
+| A spring that appears between two in a bowl | off by 1.4e-10 at any time |
+| Two that meet with four strengths of push: chance to pass, and states after that [324, 325] | off by at most 8e-4 and 9e-4, and 2.0009 states where both ways are as likely |
+| The same in a bowl, where they meet again and both ways add up | after 1, 2 and 3 meetings 0.527, 0.811 and 0.460 have changed sides instead of 0.526, 0.812 and 0.466, and each is in 2.006, 1.508 and 2.471 states instead of 2.005, 1.504 and 2.461 |
+| What the second one's owner sees before and after a look at the first | the same to 4e-16 |
 | **Atoms and light** | |
 | Swings in a laser's light against the formula, at any time | off by 3.6e-14 |
 | When they collapse and come back [312], for 16 photons | 0.386 left at the time where the formula says 0.368, and back at 25.83 instead of 25.91 |
@@ -918,11 +926,12 @@ The studio shows the same next to formulas. After `ferron quantum view --scene <
 | `corral-3d` | 0 | Levels below the needle | 0.012, 0.064, 0.155, 0.283 and 0.450 eV | 0.011, 0.060, 0.148, 0.274 and 0.440 eV |
 | `revival` | 70 | The swings are back | 175.0 µs | 175.5 µs |
 | `squeezed` | 30 | Least noise | −8.00 dB | −8.00 dB |
+| `two-atoms` | 5 | Have changed sides, and states each is in | 0.4994 and 2.0009 | 0.4994 and 2.0008 |
 | `fluorescence-3d` | 120 | Photons in a lifetime | 0.4732 ± 0.0026 | 0.4737 |
 
-Many of the scenes are experiments that were made: the choice that is delayed until the light is on its way [289], the pattern from single electrons [309], the crystal that showed that electrons are waves [310], the atom that swings with the light between two mirrors [313], with that experiment's numbers, and the light of a sodium atom whose photons never come in pairs [319]. Halfway to the revival, atom and light come apart again, and the light is left in two states at once [314]. How much of Wigner's function is below zero is half the measure of Kenfack and Życzkowski [322].
+Many of the scenes are experiments that were made: the choice that is delayed until the light is on its way [289], the pattern from single electrons [309], the crystal that showed that electrons are waves [310], the atom that swings with the light between two mirrors [313], with that experiment's numbers, and the light of a sodium atom whose photons never come in pairs [319]. Atoms that meet again and again in a bowl are known as the quantum Newton's cradle, which had many of them [326]. Halfway to the revival, atom and light come apart again, and the light is left in two states at once [314]. How much of Wigner's function is below zero is half the measure of Kenfack and Życzkowski [322].
 
-The formula for the corral is a round box with hard walls. A fence of 48 atoms lets some of the wave through, so its levels are wider and a little higher, as in the experiment [307].
+The formula for the corral is a round box with hard walls. A fence of 48 atoms lets some of the wave through, so its levels are wide, as in the experiment [307]. They also lie 2% to 10% higher.
 
 **What the pictures show.** Brightness is how likely the particle is there, and colour is the phase, from a wheel of colours that all look equally bright [323]. Both can be worked out and neither can be seen: an experiment only finds dots and clicks. Every scene says in a line what it shows, and what it doesn't. In an eraser the past doesn't change, and nothing in Bell's test or a teleportation goes faster than light.
 
@@ -930,8 +939,9 @@ The formula for the corral is a round box with hard walls. A fence of 48 atoms l
 
 * On the table all ways from hole to hole are whole waves long, mirrors keep the polarisation, and photons are packets of one shape. Detectors only tell whether light came, not how much.
 * In space light has no polarisation, and the inside of a wall is black. That is fine for openings of a few wavelengths, and not for narrower ones. `ferron-fields` has those.
-* One particle at a time. Electrons don't feel each other, have no spin, and are slow compared to light.
-* The waves of electrons are as large as the grid allows: the slits are half a nanometre wide, and the crystal is a flat one with soft atoms. The hydrogen atom doesn't lose its energy to light by itself. That it would is only said.
+* One particle at a time, or two on a line. Two in a plane would need a grid with four axes. There is no spin, and everything is slow compared to light.
+* The two atoms push each other from half a micrometre away, and real ones only from much closer. That gives the same two ways, past each other and back.
+* The waves of electrons are as large as the grid allows: the slits are half a nanometre wide, and the crystal is a flat one with soft atoms. The hydrogen atom doesn't lose its energy to light by itself, which takes a real one 1.6 ns from 2p, far longer than the scene runs.
 * The atom between mirrors has two levels and one mode of light, which has to be much faster than anything that happens to it.
 * Behind the slits for electrons one wave is drawn, and all dots come from it. In the experiment each electron had a wave of its own, one after the other.
 
@@ -1318,3 +1328,6 @@ Stages 1 to 10 are done. The next ones take light further. What they build on is
 321. Wigner 1932, On the quantum correction for thermodynamic equilibrium, Physical Review 40, 749.
 322. Kenfack and Życzkowski 2004, Negativity of the Wigner function as an indicator of non-classicality, Journal of Optics B 6, 396.
 323. Ottosson 2020, [A perceptual color space for image processing](https://bottosson.github.io/posts/oklab/).
+324. Harshman and Singh 2008, Entanglement mechanisms in one-dimensional potential scattering, Journal of Physics A 41, 155304, [arXiv:0712.0014](https://arxiv.org/abs/0712.0014).
+325. Najafian and Van Raamsdonk 2025, Entanglement spectrum and Schmidt mode evolution during two-particle scattering, [arXiv:2512.02239](https://arxiv.org/abs/2512.02239).
+326. Kinoshita, Wenger and Weiss 2006, A quantum Newton's cradle, Nature 440, 900.

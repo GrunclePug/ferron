@@ -730,6 +730,8 @@ enum QuantumScene {
     Squeezed,
     #[value(name = "fluorescence-3d")]
     Fluorescence3d,
+    #[value(name = "two-atoms")]
+    TwoAtoms,
 }
 
 impl QuantumScene {
@@ -763,6 +765,7 @@ impl QuantumScene {
             Self::Cat => "cat",
             Self::Squeezed => "squeezed",
             Self::Fluorescence3d => "fluorescence-3d",
+            Self::TwoAtoms => "two-atoms",
         }
     }
 }
