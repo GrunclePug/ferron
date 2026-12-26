@@ -20,10 +20,15 @@ ferron-gpu.workspace = true
 ferron-view.workspace = true
 glam = { workspace = true, features = ["bytemuck", "libm"] }
 libm.workspace = true
+png.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 wgpu.workspace = true
+zune-jpeg.workspace = true
 
 [dev-dependencies]
+tempfile.workspace = true
 ferron-denoise.workspace = true
 ferron-photons.workspace = true
 env_logger.workspace = true

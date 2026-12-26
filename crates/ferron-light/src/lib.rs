@@ -8,6 +8,7 @@
 mod air;
 mod bands;
 mod eye;
+mod file;
 mod layout;
 mod live;
 mod matter;
@@ -21,6 +22,7 @@ pub use air::{Air, AirKind, Clouds, HazeKind, Moment, Moon, Place};
 pub use bands::{Bands, daylight};
 pub use eye::Eye;
 pub use ferron_gpu::Way;
+pub use file::{FileError, Model, Motion, NodeId, Placed, Pose, Reading};
 pub use glam;
 pub use live::{Effort, Live};
 pub use matter::{Matter, Metal, Pictures};
