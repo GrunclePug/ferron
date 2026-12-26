@@ -7,7 +7,7 @@ use bytemuck::{Pod, Zeroable};
 use ferron_gpu::{Bounds, Form, GpuContext, Placed, RANDOM, Rays, Way, read_buffer, wgpu};
 
 use crate::charged::Motion;
-use crate::dice::{Dice, Vec3, length};
+use crate::dice::{Dice, Vec3, length, unit};
 use crate::matter::ALPHA;
 use crate::optics::WAVELENGTHS;
 use crate::{Body, Kind, Matter, Particle, RadiationError, Shape, Shower, Space, Step, Watcher};
@@ -52,6 +52,17 @@ impl Source {
             kind,
             ..Zeroable::zeroed()
         }
+    }
+
+    /// The middle of the places where its light starts.
+    pub fn middle(&self) -> Vec3 {
+        std::array::from_fn(|i| f64::from(self.start[i]) + 0.5 * f64::from(self.reach[i]))
+    }
+
+    /// Where the particle that makes it flies to. Zero if it starts at one point.
+    pub fn heading(&self) -> Vec3 {
+        let way = self.reach.map(f64::from);
+        if length(way) > 0.0 { unit(way) } else { way }
     }
 
     /// Cherenkov light of a particle that flies straight from one place to another. Its speed is a share
@@ -157,6 +168,10 @@ impl<'a> Sparks<'a> {
             sources: vec![],
             mean: [0.0; 2],
         }
+    }
+
+    pub fn space(&self) -> &'a Space {
+        self.space
     }
 
     pub fn photons(&self) -> u64 {

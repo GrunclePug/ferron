@@ -15,7 +15,7 @@ mod tube;
 mod xray;
 
 pub use charged::{
-    annihilations, collisions, hard_hits, hard_light, highland, loss, muon_light, range,
+    Motion, annihilations, collisions, hard_hits, hard_light, highland, loss, muon_light, range,
     soft_collisions, soft_light,
 };
 pub use ct::{Kernel, Scanner, ScannerSettings, water_curve};

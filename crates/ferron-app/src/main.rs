@@ -32,8 +32,8 @@ use ferron_view::image::write_rgba8_png;
 use crate::studio::{
     AirSetup, BlackHoleView, BodySetup, CouplingSetup, FEWEST_PARTICLES, FieldSetup, GRAINS,
     GravitySetup, LightSetup, LiquidSetup, MAX_PARTICLES, MAX_STARS, MOST_PARTICLES, MaterialSetup,
-    PARTICLE_RADIUS, ParticleSetup, Setup, SkySetup, StarSetup, StudioConfig, build_elements,
-    is_many, most_things, run_studio, run_studio_headless,
+    PARTICLE_RADIUS, ParticleSetup, RadiationSetup, Setup, SkySetup, StarSetup, StudioConfig,
+    build_elements, is_many, most_things, run_studio, run_studio_headless,
 };
 
 #[derive(Debug, Parser)]
@@ -672,6 +672,86 @@ enum GravityCommand {
         /// Simulated time in a second, in the units of the scene: days for the planets, years for
         /// the passing star, Jupiter's years for the trojans, and millions of years for most
         /// scenes with many stars.
+        #[arg(long)]
+        speed: Option<f64>,
+        /// Initial window width in pixels.
+        #[arg(long, default_value_t = 1280)]
+        width: u32,
+        /// Initial window height in pixels.
+        #[arg(long, default_value_t = 720)]
+        height: u32,
+        #[command(flatten)]
+        headless: HeadlessArgs,
+    },
+}
+
+/// What fast particles do.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum RadiationScene {
+    Tank,
+    Ice,
+    #[value(name = "chamber-2d")]
+    Chamber2d,
+    #[value(name = "tank-2d")]
+    Tank2d,
+}
+
+impl RadiationScene {
+    fn slug(self) -> &'static str {
+        match self {
+            Self::Tank => "tank",
+            Self::Ice => "ice",
+            Self::Chamber2d => "chamber-2d",
+            Self::Tank2d => "tank-2d",
+        }
+    }
+}
+
+/// What flies.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum FastParticle {
+    Gamma,
+    Electron,
+    Positron,
+    Muon,
+    Antimuon,
+    Pion,
+    Antipion,
+    Proton,
+}
+
+impl From<FastParticle> for ferron_radiation::Kind {
+    fn from(particle: FastParticle) -> Self {
+        match particle {
+            FastParticle::Gamma => Self::Photon,
+            FastParticle::Electron => Self::Electron,
+            FastParticle::Positron => Self::Positron,
+            FastParticle::Muon => Self::Muon,
+            FastParticle::Antimuon => Self::AntiMuon,
+            FastParticle::Pion => Self::Pion,
+            FastParticle::Antipion => Self::AntiPion,
+            FastParticle::Proton => Self::Proton,
+        }
+    }
+}
+
+#[derive(Debug, Subcommand)]
+enum RadiationCommand {
+    /// Open the studio on one of the scenes with fast particles, X-rays and their detectors. Each has
+    /// its own defaults.
+    View {
+        #[arg(long, value_enum, default_value = "tank")]
+        scene: RadiationScene,
+        /// Chooses all that is random.
+        #[arg(long)]
+        seed: Option<u32>,
+        /// What flies, where that can be chosen.
+        #[arg(long, value_enum)]
+        particle: Option<FastParticle>,
+        /// Energy of its motion in MeV, or the voltage of an X-ray tube in kV.
+        #[arg(long)]
+        energy: Option<f64>,
+        /// Time that a scene shows in a second, in nanoseconds.
         #[arg(long)]
         speed: Option<f64>,
         /// Initial window width in pixels.
@@ -1330,6 +1410,11 @@ enum Command {
         #[command(subcommand)]
         command: GravityCommand,
     },
+    /// Fast particles and the light they make, X-rays, and what detects them.
+    Radiation {
+        #[command(subcommand)]
+        command: RadiationCommand,
+    },
     /// Fields on grids: light, sound, heat and water waves.
     Fields {
         #[command(subcommand)]
@@ -1888,6 +1973,46 @@ fn main() -> Result<()> {
                             count,
                             seed,
                             speed: speed.map(|speed| speed as f32),
+                        },
+                        ..Setup::default()
+                    },
+                    width,
+                    height,
+                    force_fallback: cli.software,
+                    dlss: !cli.no_dlss,
+                },
+                &headless,
+            )
+        }
+        Command::Radiation { command } => {
+            let RadiationCommand::View {
+                scene,
+                seed,
+                particle,
+                energy,
+                speed,
+                width,
+                height,
+                headless,
+            } = command;
+            anyhow::ensure!(
+                [energy, speed]
+                    .iter()
+                    .flatten()
+                    .all(|v| v.is_finite() && *v > 0.0),
+                "--energy and --speed have to be above 0"
+            );
+            let scene = Some(scene.slug());
+            launch_studio(
+                StudioConfig {
+                    scene,
+                    setup: Setup {
+                        radiation: RadiationSetup {
+                            scene,
+                            seed,
+                            particle: particle.map(Into::into),
+                            energy,
+                            speed,
                         },
                         ..Setup::default()
                     },

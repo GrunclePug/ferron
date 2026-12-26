@@ -34,6 +34,7 @@ ferron-materials.workspace = true
 ferron-particles.workspace = true
 ferron-view.workspace = true
 ferron-photons.workspace = true
+ferron-radiation.workspace = true
 ferron-space.workspace = true
 clap.workspace = true
 egui.workspace = true
