@@ -78,20 +78,50 @@ impl<D: Dim> Strong<'_, D> {
             .find(|(_, share)| *share > 0.0)
     }
 
-    /// The same for a face.
-    fn on_face(&self, cell: usize, c: usize) -> Option<(&Rich, f64)> {
-        let other = (c < D::AXES).then(|| self.0.next(cell, c, false));
-        match other.flatten() {
-            None => self.rich(cell).map(|rich| (rich, 1.0)),
-            Some(other) => {
-                let both = [cell, other].map(|cell| self.rich(cell));
-                let many = both.iter().flatten().count() as f64;
-                both.into_iter()
-                    .flatten()
-                    .next()
-                    .map(|rich| (rich, many / 2.0))
-            }
+    /// The matter with magnetic poles on a face, how much of it there is, and which part of the field
+    /// that isn't in it belongs to a surface along the face.
+    fn on_face(&self, cell: usize, c: usize) -> Option<(&Rich, f64, f64)> {
+        let next =
+            |cell: Option<usize>, axis, up| cell.and_then(|cell| self.0.next(cell, axis, up));
+        let below = (c < D::AXES).then(|| next(Some(cell), c, false)).flatten();
+        let Some(below) = below else {
+            return self.rich(cell).map(|rich| (rich, 1.0, 0.0));
+        };
+        let rich = self.rich(cell).or(self.rich(below))?;
+        let share = |cell: Option<usize>| {
+            let there = cell.and_then(|cell| self.rich(cell));
+            f64::from(u8::from(there.is_some_and(|other| other == rich)))
+        };
+        let [own, other] = [Some(cell), Some(below)].map(share);
+        let mut squares = [0.0; 3];
+        for (a, square) in squares.iter_mut().enumerate().take(D::AXES) {
+            let slope = if a == c {
+                own - other
+            } else {
+                let [low, high] = [false, true]
+                    .map(|up| share(next(Some(cell), a, up)) + share(next(Some(below), a, up)));
+                (high - low) / 4.0
+            };
+            *square = slope * slope;
         }
+        let all: f64 = squares.iter().sum();
+        let mean = (own + other) / 2.0;
+        let across = if all > 0.0 { squares[c] / all } else { 0.0 };
+        Some((rich, mean, (1.0 - mean) * across))
+    }
+
+    /// What the magnetic field in a cell has more than the mean of its faces, because the same flux
+    /// goes through both sides of a surface.
+    fn own_field(&self, moved: &[Vec<f64>; 3], cell: usize) -> Three {
+        std::array::from_fn(|c| {
+            if c >= D::AXES {
+                return 0.0;
+            }
+            let at = |cell: Option<usize>| cell.map_or(0.0, |cell| moved[c][cell]);
+            let on_face = |cell| (at(Some(cell)) + at(self.0.next(cell, c, false))) / 2.0;
+            let above = self.0.next(cell, c, true).map_or(0.0, on_face);
+            (on_face(cell) + above) / 2.0 - moved[c][cell]
+        })
     }
 
     fn place(&self, cell: usize) -> Three {
@@ -205,6 +235,10 @@ impl<D: Dim> Strong<'_, D> {
     ) -> [Vec<f64>; 3] {
         let count = self.0.count();
         let mut out: [Vec<f64>; 3] = std::array::from_fn(|_| vec![0.0; count]);
+        let moved: [Vec<f64>; 3] = std::array::from_fn(|c| {
+            let all = |cell: usize| state.iter().map(|pole| pole.0[c][cell][0]).sum();
+            (0..count).map(all).collect()
+        });
         for cell in 0..count {
             let Some(rich) = self.rich(cell) else {
                 continue;
@@ -215,7 +249,11 @@ impl<D: Dim> Strong<'_, D> {
                 &rich.electric
             };
             let axes = self.axes(rich.grain, cell);
-            let field = self.middle(field, cell, magnetic);
+            let mut field = self.middle(field, cell, magnetic);
+            if magnetic {
+                let more = self.own_field(&moved, cell);
+                field = std::array::from_fn(|c| field[c] + more[c]);
+            }
             for (slant, state) in slants.iter().zip(&mut *state) {
                 let turn = TAU * f64::from(slant.frequency) * step;
                 let along: Three = std::array::from_fn(|k| {
@@ -325,10 +363,12 @@ impl<D: Dim> Strong<'_, D> {
                 let values = fields[1][c].as_mut().expect("just checked");
                 for i in 0..count {
                     let mut change = -courant * curl[i] - turned[c][i];
-                    if let Some((rich, share)) = self.on_face(i, c) {
+                    if let Some((rich, share, beside)) = self.on_face(i, c) {
+                        let all: f64 = state.magnetic.iter().map(|pole| pole.0[c][i][0]).sum();
+                        let field = share * values[i] - beside * all;
                         for (pole, state) in rich.magnetic.iter().zip(&mut state.magnetic) {
                             let [strength, friction, stiffness] = numbers(pole);
-                            let force = strength * step * step * share * values[i];
+                            let force = strength * step * step * field;
                             change -=
                                 state.push(c, i, force, friction * step, stiffness * step * step);
                         }

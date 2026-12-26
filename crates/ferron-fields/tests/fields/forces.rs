@@ -174,3 +174,63 @@ fn a_beam_pulls_a_small_bead_to_its_middle() {
     close("sideways", force[1], 0.5 * bend * slope, 0.06);
     assert!(force[1] < 0.0);
 }
+
+#[test]
+fn a_narrow_beam_holds_a_rod_as_the_sum_of_its_waves_says() {
+    // Tweezers of light, far from both short formulas: the rod is as wide as the beam.
+    let gpu = lavapipe();
+    let (long, steps) = (20.0_f32, 50);
+    let (width, focus, radius, index) = (3.0, 6.0, 0.6, 1.2);
+    let start = Vec2::new(20.0, 150.0);
+    let waves = known::FlatWaves::new(width, Some(focus));
+    // How much there is at all, to compare the parts of the force with.
+    let whole = waves.power();
+    for place in [[5.0, 0.4], [6.0, -0.7], [7.5, 0.0]] {
+        let centre = start + long * Vec2::from_array(place);
+        let matter = vec![Matter::empty(), Matter::glass(index as f32)];
+        let mut settings = MaxwellSettings::<D2>::new(matter, 1.0);
+        settings.stencil = WIDE;
+        settings.time_step = long / steps as f32;
+        let mut map = Map::<D2>::new([240, 300], 1.0);
+        let radius_here = radius as f32 * long;
+        map.fill(
+            1,
+            &Shape::Ball {
+                centre,
+                radius: radius_here,
+            },
+        );
+        let mut maxwell = Maxwell::new(&gpu, settings, map).expect("valid settings");
+        let mut beam = beam::<D2>(start, width as f32 * long, long);
+        beam.focus = Some(focus as f32 * long);
+        maxwell.set_sources(
+            &gpu,
+            &[MaxwellSource::Beam {
+                beam,
+                electric: Vec3::Z,
+            }],
+        );
+        let corner = Vec2::splat(radius_here + 6.0);
+        let cage = Cage {
+            lower: centre - corner,
+            upper: centre + corner,
+        };
+        maxwell.set_cages(&gpu, &[cage], steps);
+        run(&gpu, &mut maxwell, 24 * steps);
+        let rows = read(&gpu, maxwell.forces(), 0, 4 * steps as usize);
+        let got = [0, 1].map(|axis| {
+            let sum: f64 = rows.iter().skip(axis).step_by(4).sum();
+            sum / f64::from(steps) / f64::from(long) / whole
+        });
+        let expected = waves
+            .push(place.map(f64::from), radius, index)
+            .map(|push| push / whole);
+        println!(
+            "at {place:?}: pushed by {:.4} and {:.4} of all light, {:.4} and {:.4} expected",
+            got[0], got[1], expected[0], expected[1]
+        );
+        for (got, expected) in got.iter().zip(expected) {
+            assert!((got - expected).abs() < 5e-3, "{got} {expected}");
+        }
+    }
+}

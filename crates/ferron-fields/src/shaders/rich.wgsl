@@ -366,6 +366,45 @@ fn slant_row(material: u32, k: u32, magnetic: bool) -> array<vec4<f32>, 2> {
     return array(row_of(material, row), row_of(material, row + 1u));
 }
 
+// How far all magnetic poles with a direction in a cell have got, along `c`.
+fn turned(i: u32, c: u32) -> f32 {
+    var sum = 0.0;
+    for (var k = 0u; k < SLANTS.y; k++) {
+        sum += poles[slant_at(k, true, 1u, H_PART[c] - H_FIRST, i)];
+    }
+    return sum;
+}
+
+// The same on the lower face of a cell, half from each side.
+fn turned_on_face(id: vec3<u32>, c: u32) -> f32 {
+    let own = turned(index(id), c);
+    if c >= AXES {
+        return own;
+    }
+    let next = next_to(id, c, false);
+    if !next.there {
+        return 0.5 * own;
+    }
+    return 0.5 * (own + turned(index(next.at), c));
+}
+
+// What the magnetic field in the matter of a cell has more than the mean of its faces. Through a
+// surface goes the same flux on both sides, and not the same field.
+fn own_field(id: vec3<u32>, i: u32) -> vec3<f32> {
+    var more = vec3(0.0);
+    for (var c = 0u; c < AXES; c++) {
+        if H_PART[c] == NONE {
+            continue;
+        }
+        more[c] = 0.5 * turned_on_face(id, c) - turned(i, c);
+        let next = next_to(id, c, true);
+        if next.there {
+            more[c] += 0.5 * turned_on_face(next.at, c);
+        }
+    }
+    return more;
+}
+
 // The current through it in the next step. `along` is the field along the axes of the matter.
 fn slanted_next(
     k: u32,
@@ -390,7 +429,11 @@ fn turn(id: vec3<u32>, i: u32, magnetic: bool) {
         return;
     }
     let axes = axes_of(node.material, id);
-    let along = in_the_middle(id, magnetic) * axes;
+    var field = in_the_middle(id, magnetic);
+    if magnetic {
+        field += own_field(id, i);
+    }
+    let along = field * axes;
     for (var k = 0u; k < select(SLANTS.x, SLANTS.y, magnetic); k++) {
         if all(slant_row(node.material, k, magnetic)[0].xyz == vec3(0.0)) {
             continue;
@@ -401,7 +444,11 @@ fn turn(id: vec3<u32>, i: u32, magnetic: bool) {
             if part != NONE {
                 let own = part - select(E_FIRST, H_FIRST, magnetic);
                 poles[slant_at(k, magnetic, 0u, own, i)] = now[c];
-                poles[slant_at(k, magnetic, 1u, own, i)] += now[c];
+                // Cells around this one still need where the magnetic ones were, so those move in
+                // `push`.
+                if !magnetic {
+                    poles[slant_at(k, magnetic, 1u, own, i)] += now[c];
+                }
             }
         }
     }
@@ -450,23 +497,78 @@ fn magnetic_at(pole: u32, slot: u32, c: u32, i: u32) -> u32 {
     return state(MAGNETIC_AT + (2u * pole + slot) * H_PARTS + H_PART[c] - H_FIRST, i);
 }
 
-// The matter with magnetic poles on a face, from the cells on both sides of it.
-fn on_a_face(id: vec3<u32>, i: u32, c: u32) -> Node {
-    var node = rich_part(cells[i]);
+// Matter with magnetic poles on a face.
+struct Face {
+    material: u32,
+    share: f32,
+    // How much of the field that isn't in this matter belongs to a surface that the face lies on.
+    // Through it goes the same flux on both sides, and so not the same field.
+    beside: f32,
+}
+
+fn share_of(material: u32, next: Next) -> f32 {
+    if !next.there {
+        return 0.0;
+    }
+    let part = rich_part(cells[index(next.at)]);
+    return select(0.0, part.share, part.material == material);
+}
+
+// From the cells on both sides of it.
+fn on_a_face(id: vec3<u32>, i: u32, c: u32) -> Face {
+    let here = rich_part(cells[i]);
+    var face = Face(here.material, here.share, 0.0);
     if c >= AXES {
-        return node;
+        return face;
     }
     let next = next_to(id, c, false);
     if !next.there {
-        return node;
+        return face;
     }
-    let other = rich_part(cells[index(next.at)]);
-    if node.share == 0.0 {
-        node.material = other.material;
+    if here.share == 0.0 {
+        face.material = rich_part(cells[index(next.at)]).material;
     }
-    let same = other.material == node.material;
-    node.share = 0.5 * (node.share + select(0.0, other.share, same));
-    return node;
+    let below = share_of(face.material, next);
+    face.share = 0.5 * (here.share + below);
+    if face.share == 0.0 || face.share == 1.0 {
+        return face;
+    }
+    // Which way the surface goes, from how the shares change.
+    var across = vec3(0.0);
+    across[c] = here.share - below;
+    for (var side = 1u; side < 3u; side++) {
+        let a = (c + side) % 3u;
+        if a < AXES {
+            for (var up = 0u; up < 2u; up++) {
+                let one = next_to(id, a, up == 1u);
+                let two = next_to(next.at, a, up == 1u);
+                let both = share_of(face.material, one) + share_of(face.material, two);
+                across[a] += (f32(up) - 0.5) * 0.5 * both;
+            }
+        }
+    }
+    let square = dot(across, across);
+    if square > 0.0 {
+        face.beside = (1.0 - face.share) * across[c] * across[c] / square;
+    }
+    return face;
+}
+
+// How far all magnetic poles on a face have got.
+fn magnetised(c: u32, i: u32) -> f32 {
+    var sum = 0.0;
+    for (var pole = 0u; pole < MAGNETICS; pole++) {
+        sum += poles[magnetic_at(pole, 1u, c, i)];
+    }
+    return sum;
+}
+
+// The current through a magnetic pole in the next step. `field` is the one in the matter, times its
+// share.
+fn magnetic_next(row: vec4<f32>, field: f32, pole: u32, c: u32, i: u32) -> f32 {
+    let force = row.x * field - row.z * poles[magnetic_at(pole, 1u, c, i)];
+    let current = poles[magnetic_at(pole, 0u, c, i)];
+    return ((1.0 - 0.5 * row.y) * current + force) / (1.0 + 0.5 * row.y);
 }
 
 fn curl_of_electric(id: vec3<u32>, i: u32, c: u32, edges: bool) -> f32 {
@@ -505,25 +607,27 @@ fn push(@builtin(global_invocation_id) id: vec3<u32>) {
         let here = H_PART[c] * count() + i;
         var change = -courant() * curl_of_electric(id, i, c, true);
         if MAGNETICS > 0u {
-            let node = on_a_face(id, i, c);
-            if node.share > 0.0 {
+            let face = on_a_face(id, i, c);
+            if face.share > 0.0 {
+                let field = face.share * waves[here] - face.beside * magnetised(c, i);
                 for (var pole = 0u; pole < MAGNETICS; pole++) {
-                    let row = row_of(node.material, MAGNETIC_ROW + pole);
+                    let row = row_of(face.material, MAGNETIC_ROW + pole);
                     if row.x == 0.0 {
                         continue;
                     }
-                    let current = magnetic_at(pole, 0u, c, i);
-                    let moved = magnetic_at(pole, 1u, c, i);
-                    let force = row.x * node.share * waves[here] - row.z * poles[moved];
-                    let now = ((1.0 - 0.5 * row.y) * poles[current] + force) / (1.0 + 0.5 * row.y);
-                    poles[current] = now;
-                    poles[moved] += now;
+                    let now = magnetic_next(row, field, pole, c, i);
+                    poles[magnetic_at(pole, 0u, c, i)] = now;
+                    poles[magnetic_at(pole, 1u, c, i)] += now;
                     change -= now;
                 }
             }
         }
         if SLANTS.y > 0u {
             change -= slanted_current(id, c, true);
+            for (var k = 0u; k < SLANTS.y; k++) {
+                let own = H_PART[c] - H_FIRST;
+                poles[slant_at(k, true, 1u, own, i)] += poles[slant_at(k, true, 0u, own, i)];
+            }
         }
         waves[here] += change;
     }

@@ -340,6 +340,86 @@ fn waves_run_backwards_in_a_slab_with_a_negative_index() {
     }
 }
 
+#[test]
+fn waves_get_into_a_negative_slab_from_the_side() {
+    let gpu = lavapipe();
+    let (long, period) = (40.0_f32, 100_u32);
+    let frequency = 1.0 / long;
+    let drude = || {
+        vec![Pole::Drude {
+            plasma: frequency * 2.0_f32.sqrt(),
+            friction: 0.0,
+        }]
+    };
+    let plain = Rich {
+        poles: drude(),
+        magnetic: drude(),
+        ..Rich::glass(1.0)
+    };
+    let grain = Grain::Along {
+        first: Vec3::new(0.6, 0.8, 0.0),
+        third: Vec3::Z,
+    };
+    let slanted = Rich::tensor(grain, [-1.0; 3], [-1.0; 3], f64::from(frequency));
+    let deep = 50.0;
+    // A row of sources that are later and later makes waves that go aside. It fits into the box if
+    // that is as high as the waves are long along it.
+    for high in [80_u32, 56] {
+        let aside = f64::from(long) / f64::from(high);
+        let angle = libm::asin(aside);
+        for (name, matter) in [("poles", &plain), ("slanted poles", &slanted)] {
+            let heard = [true, false].map(|there| {
+                let matter = vec![Matter::empty(), matter.clone().into()];
+                let mut settings = MaxwellSettings::<D2>::new(matter, 1.0);
+                settings.edges[1] = [Edge::Wrap; 2];
+                // Slopes turn around at the surface, and a wide stencil would reach across it.
+                settings.stencil = Stencil::Simple;
+                settings.time_step = long / period as f32;
+                let mut map = Map::<D2>::new([260, high], 1.0);
+                if there {
+                    let block = Shape::Block {
+                        lower: Vec2::new(100.0, -9.0),
+                        upper: Vec2::new(100.0 + deep, 99.0),
+                    };
+                    map.fill(1, &block);
+                }
+                let mut maxwell = Maxwell::new(&gpu, settings, map).expect("valid settings");
+                let row: Vec<_> = (0..high)
+                    .map(|y| MaxwellSource::Dipole {
+                        at: Vec2::new(30.0, y as f32),
+                        towards: Vec3::Z,
+                        moment: 1.0,
+                        signal: Signal {
+                            envelope: Envelope::Steady { rise: 8.0 * long },
+                            phase: 1.0 - y as f32 / high as f32,
+                            ..Signal::tone(frequency)
+                        },
+                    })
+                    .collect();
+                maxwell.set_sources(&gpu, &row);
+                let places = [Vec2::new(220.0, 2.0)];
+                maxwell.set_antennas(&gpu, &places, 2, period);
+                run(&gpu, &mut maxwell, 80 * period);
+                let heard = read(&gpu, maxwell.heard(), 0, period as usize);
+                tone(&heard, 1.0 / f64::from(period))
+            });
+            let [with, without] = heard;
+            let turns = |a: f64, b: f64| (a - b + PI).rem_euclid(TAU) - PI;
+            let ahead = turns(with.1, without.1);
+            let expected = 2.0 * TAU * f64::from(deep / long) * libm::cos(angle);
+            let expected = turns(expected, 0.0);
+            println!(
+                "{name}, {:.0} degrees: {:.4} goes through, {ahead:.4} radians ahead, {expected:.4} \
+                 expected",
+                angle.to_degrees(),
+                with.0 / without.0
+            );
+            assert!((with.0 / without.0 - 1.0).abs() < 2e-3);
+            assert!(turns(ahead, expected).abs() < 0.03);
+        }
+    }
+}
+
 /// What light there is that a thing scatters, as the width of a line in waves on which as much falls:
 /// from the difference between the fields with it and without it, through a square around it.
 fn shadow(gpu: &GpuContext, matter: &[Matter], map: &Map<D2>, long: f32, turns: u32) -> f64 {

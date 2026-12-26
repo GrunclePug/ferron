@@ -745,8 +745,9 @@ impl<D: Dim> Maxwell<D> {
         self.lattice.set_cages(gpu, &raw, samples);
     }
 
-    /// The force along each axis, and the torque around the third one through the middle of the box,
-    /// divided by the width of a cell: four `f32` for each box, in rows as in [`Maxwell::heard`].
+    /// The force along each axis, in 2D on each unit of length, and then the torque around the third axis
+    /// through the middle of the box, which has to be multiplied by the width of a cell: four `f32` for
+    /// each box, in rows as in [`Maxwell::heard`].
     ///
     /// Only the mean over whole turns of the light is a force on the thing. What is on top of that
     /// goes in and out of the light around it.

@@ -7,11 +7,18 @@ fn slanted_energy(id: vec3<u32>, i: u32, magnetic: bool) -> f32 {
         return 0.0;
     }
     let axes = axes_of(node.material, id);
-    let along = in_the_middle(id, magnetic) * axes;
+    var field = in_the_middle(id, magnetic);
+    if magnetic {
+        field += own_field(id, i);
+    }
+    let along = field * axes;
     var sum = 0.0;
+    var all_next = vec3(0.0);
     for (var k = 0u; k < select(SLANTS.x, SLANTS.y, magnetic); k++) {
         let row = slant_row(node.material, k, magnetic)[0];
-        let next = slanted_next(k, magnetic, node, axes, along, i) * axes;
+        let current = slanted_next(k, magnetic, node, axes, along, i);
+        all_next += current;
+        let next = current * axes;
         let moved = slanted(k, magnetic, 1u, i) * axes;
         // What is half a step off counts before and after, as in `plain.wgsl`.
         var fast = next * (slanted(k, magnetic, 0u, i) * axes);
@@ -23,6 +30,14 @@ fn slanted_energy(id: vec3<u32>, i: u32, magnetic: bool) -> f32 {
         for (var axis = 0u; axis < 3u; axis++) {
             if row[axis] > 0.0 {
                 sum += (fast[axis] + row.w * far[axis]) / (row[axis] * node.share);
+            }
+        }
+    }
+    if magnetic {
+        for (var c = 0u; c < AXES; c++) {
+            if H_PART[c] != NONE {
+                let moved = turned(i, c);
+                sum += moved * (moved + all_next[c]);
             }
         }
     }
@@ -46,7 +61,7 @@ fn slanted_change(id: vec3<u32>, c: u32) -> f32 {
             continue;
         }
         let axes = axes_of(node.material, at.at);
-        let along = in_the_middle(at.at, true) * axes;
+        let along = (in_the_middle(at.at, true) + own_field(at.at, i)) * axes;
         for (var k = 0u; k < SLANTS.y; k++) {
             sum += 0.5 * slanted_next(k, true, node, axes, along, i)[c];
         }
@@ -72,22 +87,32 @@ fn measure(id: vec3<u32>, i: u32) -> vec4<f32> {
             let magnetic = waves[H_PART[c] * count() + i];
             var change = -courant() * curl_of_electric(id, i, c, false);
             if MAGNETICS > 0u {
-                let node = on_a_face(id, i, c);
-                for (var pole = 0u; pole < MAGNETICS && node.share > 0.0; pole++) {
-                    let row = row_of(node.material, MAGNETIC_ROW + pole);
+                let face = on_a_face(id, i, c);
+                let all = magnetised(c, i);
+                let field = face.share * magnetic - face.beside * all;
+                var all_next = 0.0;
+                for (var pole = 0u; pole < MAGNETICS && face.share > 0.0; pole++) {
+                    let row = row_of(face.material, MAGNETIC_ROW + pole);
                     if row.x == 0.0 {
                         continue;
                     }
                     let moved = poles[magnetic_at(pole, 1u, c, i)];
-                    let force = row.x * node.share * magnetic - row.z * moved;
-                    let next = ((1.0 - 0.5 * row.y) * poles[magnetic_at(pole, 0u, c, i)] + force)
-                        / (1.0 + 0.5 * row.y);
-                    sum.w += (next * next + row.z * moved * (moved + next)) / (row.x * node.share);
-                    change -= next;
+                    let next = magnetic_next(row, field, pole, c, i);
+                    sum.w += (next * next + row.z * moved * (moved + next)) / (row.x * face.share);
+                    all_next += next;
                 }
+                if face.share > 0.0 {
+                    sum.w += face.beside / face.share * all * (all + all_next);
+                }
+                change -= all_next;
             }
             if SLANTS.y > 0u {
-                change -= slanted_change(id, c);
+                let next = slanted_change(id, c);
+                change -= next;
+                if c < AXES {
+                    let moved = turned_on_face(id, c);
+                    sum.w -= moved * (moved + next);
+                }
             }
             sum.y += magnetic * (magnetic + change);
         }

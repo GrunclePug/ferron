@@ -433,6 +433,34 @@ pub fn metal_rod(radius: f64) -> [f64; 2] {
     sums.map(|sum| 4.0 / TAU * sum)
 }
 
+/// How many orders of Bessel's functions a round thing needs that has `x` radians of a wave in its
+/// radius.
+fn orders(x: f64) -> i32 {
+    (x + 4.05 * libm::cbrt(x) + 6.0) as i32
+}
+
+/// The share of the wave of order `n` that a glass rod scatters. The sides are 1 and the index for an
+/// electric field along it, and the index and 1 for one across.
+fn rod_share(n: i32, x: f64, index: f64, [own, other]: [f64; 2]) -> [f64; 2] {
+    // Bessel's functions of the first or the second kind and their slopes.
+    let first = |x: f64| {
+        [
+            libm::jn(n, x),
+            (libm::jn(n - 1, x) - libm::jn(n + 1, x)) / 2.0,
+        ]
+    };
+    let second = [
+        libm::yn(n, x),
+        (libm::yn(n - 1, x) - libm::yn(n + 1, x)) / 2.0,
+    ];
+    let [inside, steep] = first(index * x);
+    let part = |[value, slope]: [f64; 2]| own * inside * slope - other * steep * value;
+    let [a, b] = [part(first(x)), part(second)];
+    // `a / (a + i b)`
+    let size = a * a + b * b;
+    [a * a / size, -a * b / size]
+}
+
 /// How hard light pushes a round glass rod with an `index`, by the width of a black sheet on which it
 /// pushes as hard. `radius` and the result are in waves. The first is for an electric field along the
 /// rod, and the second for one across it.
@@ -440,32 +468,11 @@ pub fn metal_rod(radius: f64) -> [f64; 2] {
 /// The force on each unit of its length is this times the energy of the light in each unit of volume.
 pub fn rod_push(index: f64, radius: f64) -> [f64; 2] {
     let x = TAU * radius;
-    let inner = index * x;
-    let most = (x + 4.05 * libm::cbrt(x) + 6.0) as i32;
-    // Bessel's functions of the first or the second kind and their slopes.
-    let first = |n: i32, x: f64| {
-        [
-            libm::jn(n, x),
-            (libm::jn(n - 1, x) - libm::jn(n + 1, x)) / 2.0,
-        ]
-    };
-    let second = |n: i32, x: f64| {
-        [
-            libm::yn(n, x),
-            (libm::yn(n - 1, x) - libm::yn(n + 1, x)) / 2.0,
-        ]
-    };
-    // The share of the wave of order `n` that is scattered.
-    let share = |n: i32, own: f64, other: f64| {
-        let [inside, steep] = first(n, inner);
-        let part = |[value, slope]: [f64; 2]| own * inside * slope - other * steep * value;
-        let [a, b] = [part(first(n, x)), part(second(n, x))];
-        // `a / (a + i b)`
-        let size = a * a + b * b;
-        [a * a / size, -a * b / size]
-    };
-    [[1.0, index], [index, 1.0]].map(|[own, other]| {
-        let all: Vec<[f64; 2]> = (0..=most + 1).map(|n| share(n, own, other)).collect();
+    let most = orders(x);
+    [[1.0, index], [index, 1.0]].map(|sides| {
+        let all: Vec<[f64; 2]> = (0..=most + 1)
+            .map(|n| rod_share(n, x, index, sides))
+            .collect();
         // What it takes out of the light, without what still goes ahead.
         let mut sum = all[0][0];
         for pair in all.windows(2) {
@@ -474,6 +481,120 @@ pub fn rod_push(index: f64, radius: f64) -> [f64; 2] {
         }
         4.0 / TAU * sum
     })
+}
+
+/// A [`Beam`](crate::Beam) in 2D that starts at 0 and goes along the first axis, with its electric
+/// field out of the plane, as a sum of flat waves. Lengths are in waves.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FlatWaves {
+    /// The direction of each wave as an angle, and its amplitude at 0 as a complex number.
+    waves: Vec<(f64, [f64; 2])>,
+    power: f64,
+}
+
+impl FlatWaves {
+    /// A beam with an amplitude of 1, a `width` and a `focus` as in [`Beam`](crate::Beam).
+    pub fn new(width: f64, focus: Option<f64>) -> Self {
+        // Everything comes again after this many waves to the side.
+        let again = 60.0 + 8.0 * width;
+        let many = again as i32;
+        let parts = 1600;
+        let long = 8.0 * width / f64::from(parts);
+        let places: Vec<[f64; 3]> = (0..=parts)
+            .map(|i| {
+                let y = (f64::from(i) - f64::from(parts) / 2.0) * long;
+                let ahead = focus.map_or(0.0, |far| far.abs() - libm::hypot(far, y));
+                [y, ahead, libm::exp(-(y * y) / (width * width))]
+            })
+            .collect();
+        let waves = (-many + 1..many)
+            .map(|k| {
+                let sin = f64::from(k) / again;
+                let mut sum = [0.0; 2];
+                for [y, ahead, strong] in &places {
+                    let (im, re) = libm::sincos(TAU * (ahead - sin * y));
+                    sum[0] += strong * re * long / again;
+                    sum[1] += strong * im * long / again;
+                }
+                let angle = libm::asin(sin);
+                // It starts from a sheet that is made for waves straight ahead. Others get more of the
+                // electric half.
+                let more = 0.5 + 0.5 / libm::cos(angle);
+                (angle, sum.map(|x| more * x))
+            })
+            // Waves that go along the sheet are weak, and nobody waits for them.
+            .filter(|(angle, _)| angle.abs() < 1.35)
+            .collect::<Vec<_>>();
+        let power = |(angle, [re, im]): &(f64, [f64; 2])| {
+            0.5 * (re * re + im * im) * libm::cos(*angle) * again
+        };
+        Self {
+            power: waves.iter().map(power).sum(),
+            waves,
+        }
+    }
+
+    /// Its power, for a mean energy of a half in each unit of volume where the amplitude is 1.
+    pub fn power(&self) -> f64 {
+        self.power
+    }
+
+    /// The field at a place as a complex number.
+    pub fn field(&self, [x, y]: [f64; 2]) -> [f64; 2] {
+        let mut sum = [0.0; 2];
+        for (angle, amplitude) in &self.waves {
+            let (sin, cos) = libm::sincos(*angle);
+            let part = turned(*amplitude, TAU * (x * cos + y * sin));
+            sum = [sum[0] + part[0], sum[1] + part[1]];
+        }
+        sum
+    }
+
+    /// The force of the beam on each unit of length of a round glass rod with an `index`, whose middle
+    /// is at a place: ahead and to the side.
+    ///
+    /// The field around the rod is a sum of waves that come in from all sides and go out again, one for
+    /// each order of Bessel's functions. The rod changes the phases of what goes out. Light carries as
+    /// much momentum as energy, so the difference between what comes and what goes pushes the rod.
+    pub fn push(&self, [x, y]: [f64; 2], radius: f64, index: f64) -> [f64; 2] {
+        let round = TAU * radius;
+        let most = orders(round);
+        let mut before = vec![[0.0; 2]; 2 * most as usize + 2];
+        for (angle, amplitude) in &self.waves {
+            let (sin, cos) = libm::sincos(*angle);
+            let here = turned(*amplitude, TAU * (x * cos + y * sin));
+            for (n, sum) in (-most..).zip(&mut before) {
+                let part = turned(here, f64::from(n) * (TAU / 4.0 - angle));
+                *sum = [sum[0] + part[0], sum[1] + part[1]];
+            }
+        }
+        let times =
+            |a: [f64; 2], b: [f64; 2]| [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]];
+        let after: Vec<[f64; 2]> = (-most..)
+            .zip(&before)
+            .map(|(n, own)| {
+                let [re, im] = rod_share(n.abs(), round, index, [1.0, index]);
+                times(*own, [1.0 - 2.0 * re, -2.0 * im])
+            })
+            .collect();
+        // Each order with the next one, turned around.
+        let pairs = |all: &[[f64; 2]]| {
+            all.windows(2).fold([0.0; 2], |sum, pair| {
+                let part = times(pair[0], [pair[1][0], -pair[1][1]]);
+                [sum[0] + part[0], sum[1] + part[1]]
+            })
+        };
+        let [before, after] = [pairs(&before), pairs(&after)];
+        // `-i / (2 k)` times the difference.
+        let part = 0.5 / TAU;
+        [part * (after[1] - before[1]), part * (before[0] - after[0])]
+    }
+}
+
+/// A complex number, turned by some radians.
+fn turned([re, im]: [f64; 2], by: f64) -> [f64; 2] {
+    let (sin, cos) = libm::sincos(by);
+    [re * cos - im * sin, re * sin + im * cos]
 }
 
 /// How hard light pushes a glass ball with an `index`, by the area of a black sheet on which it pushes
@@ -529,6 +650,39 @@ pub fn ball_push(index: f64, radius: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_wide_beam_pushes_a_rod_like_a_flat_wave() {
+        for (index, radius) in [(1.5, 0.3), (1.2, 1.1), (0.75, 0.6)] {
+            let wide = FlatWaves::new(25.0, None);
+            let [ahead, aside] = wide.push([3.0, 0.0], radius, index);
+            let expected = 0.5 * rod_push(index, radius)[0];
+            assert!((ahead / expected - 1.0).abs() < 5e-3, "{ahead} {expected}");
+            assert!(aside.abs() < 1e-6 * ahead, "{aside}");
+        }
+    }
+
+    #[test]
+    fn a_narrow_beam_pulls_a_small_rod_to_where_it_is_bright() {
+        // Rayleigh's force: half the polarisability times the slope of the mean square.
+        let beam = FlatWaves::new(5.0, Some(8.0));
+        let bright = |at| beam.field(at).iter().map(|x| x * x).sum::<f64>() / 2.0;
+        let (index, radius) = (1.2_f64, 0.01);
+        let [x, y, off] = [7.0, 0.4, 0.001];
+        let slope = (bright([x, y + off]) - bright([x, y - off])) / (2.0 * off);
+        let expected = 0.5 * (index * index - 1.0) * PI * radius * radius * slope;
+        let [_, aside] = beam.push([x, y], radius, index);
+        assert!(expected < 0.0);
+        assert!((aside / expected - 1.0).abs() < 4e-3, "{aside} {expected}");
+        // The beam starts as it should: 1 in its middle, and with the power of its shape.
+        let start = beam.field([0.0, 0.0]);
+        assert!(
+            (libm::hypot(start[0], start[1]) - 1.0).abs() < 0.1,
+            "{start:?}"
+        );
+        let shape = 0.5 * 5.0 * libm::sqrt(PI / 2.0);
+        assert!((beam.power() / shape - 1.0).abs() < 0.1, "{}", beam.power());
+    }
 
     #[test]
     fn light_doubles_along_the_way_as_the_short_formulas_say() {

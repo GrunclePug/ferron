@@ -24,6 +24,10 @@ pub struct Rich {
     /// What makes the permittivity depend on the frequency.
     pub poles: Vec<Pole>,
     /// The same for the permeability.
+    ///
+    /// Where it changes its sign at a surface, so do the slopes of the electric field. Use
+    /// [`Stencil::Simple`](crate::Stencil::Simple) for such matter: a wide stencil reaches across the
+    /// surface.
     pub magnetic: Vec<Pole>,
     /// Atoms that can give energy to light, or take it.
     pub atoms: Option<Atoms>,
@@ -43,6 +47,9 @@ pub struct Rich {
     /// How the permittivity changes in time.
     pub changes: Vec<Change>,
     /// Which way the axes of the matter point, for [`Rich::electric`] and [`Rich::permeable`].
+    ///
+    /// Keep such matter out of open edges. If its axes are slanted against those of the grid, some
+    /// waves in it carry their energy against the way of their crests, and they grow in there.
     pub grain: Grain,
     /// Poles that differ along the axes of the matter.
     pub electric: Vec<Slant>,
