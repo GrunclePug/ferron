@@ -32,9 +32,9 @@ use ferron_view::image::write_rgba8_png;
 use crate::studio::{
     AirSetup, BlackHoleView, BodySetup, CouplingSetup, FEWEST_PARTICLES, FieldSetup, GRAINS,
     GravitySetup, HOLE_SPEED, HOLES_APART, HoleSetup, LightSetup, LiquidSetup, MAX_PARTICLES,
-    MAX_STARS, MOST_PARTICLES, MaterialSetup, PARTICLE_RADIUS, ParticleSetup, QuantumSetup, Setup,
-    SkySetup, StarSetup, StudioConfig, build_elements, is_many, most_things, run_studio,
-    run_studio_headless,
+    MAX_STARS, MOST_PARTICLES, MaterialSetup, PARTICLE_RADIUS, ParticleSetup, PlasmaSetup,
+    QuantumSetup, Setup, SkySetup, StarSetup, StudioConfig, build_elements, is_many, most_things,
+    run_studio, run_studio_headless,
 };
 
 #[derive(Debug, Parser)]
@@ -864,6 +864,100 @@ enum QuantumCommand {
     },
 }
 
+/// What magnetised gas does.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum PlasmaScene {
+    #[value(name = "vortices-2d")]
+    Vortices2d,
+    #[value(name = "rotor-2d")]
+    Rotor2d,
+    #[value(name = "blast-2d")]
+    Blast2d,
+    #[value(name = "blast-3d")]
+    Blast3d,
+    #[value(name = "fast-jet-2d")]
+    FastJet2d,
+    #[value(name = "fast-jet-3d")]
+    FastJet3d,
+    #[value(name = "islands-2d")]
+    Islands2d,
+    #[value(name = "arch-3d")]
+    Arch3d,
+    #[value(name = "shear-2d")]
+    Shear2d,
+    #[value(name = "ring-2d")]
+    Ring2d,
+    #[value(name = "ring-3d")]
+    Ring3d,
+    #[value(name = "spokes-2d")]
+    Spokes2d,
+    #[value(name = "jets-2d")]
+    Jets2d,
+    #[value(name = "strong-ring-3d")]
+    StrongRing3d,
+    #[value(name = "gas-telescope-3d")]
+    GasTelescope3d,
+}
+
+impl PlasmaScene {
+    fn slug(self) -> &'static str {
+        match self {
+            Self::Vortices2d => "vortices-2d",
+            Self::Rotor2d => "rotor-2d",
+            Self::Blast2d => "blast-2d",
+            Self::Blast3d => "blast-3d",
+            Self::FastJet2d => "fast-jet-2d",
+            Self::FastJet3d => "fast-jet-3d",
+            Self::Islands2d => "islands-2d",
+            Self::Arch3d => "arch-3d",
+            Self::Shear2d => "shear-2d",
+            Self::Ring2d => "ring-2d",
+            Self::Ring3d => "ring-3d",
+            Self::Spokes2d => "spokes-2d",
+            Self::Jets2d => "jets-2d",
+            Self::StrongRing3d => "strong-ring-3d",
+            Self::GasTelescope3d => "gas-telescope-3d",
+        }
+    }
+}
+
+#[derive(Debug, Subcommand)]
+enum PlasmaCommand {
+    /// Open the studio on one of the scenes with magnetised gas, in boxes or around a black hole.
+    /// Each has its own defaults.
+    View {
+        #[arg(long, value_enum, default_value = "vortices-2d")]
+        scene: PlasmaScene,
+        /// Chooses what is uneven at the start. The same seed gives the same start.
+        #[arg(long)]
+        seed: Option<u32>,
+        /// Cells along the longest side, or along the radius around a hole. Each scene has its own
+        /// limits.
+        #[arg(long)]
+        cells: Option<u32>,
+        /// How the hole turns, from -0.95 to 0.97.
+        #[arg(long, allow_negative_numbers = true)]
+        spin: Option<f32>,
+        /// How strong the field is, as the slider of the scene has it.
+        #[arg(long)]
+        field: Option<f32>,
+        /// How many times as fast as normal time passes.
+        #[arg(long)]
+        speed: Option<f32>,
+        /// How much time has passed when it opens, in the units that the scene shows.
+        #[arg(long)]
+        ahead: Option<f32>,
+        /// Initial window width in pixels.
+        #[arg(long, default_value_t = 1280)]
+        width: u32,
+        /// Initial window height in pixels.
+        #[arg(long, default_value_t = 720)]
+        height: u32,
+        #[command(flatten)]
+        headless: HeadlessArgs,
+    },
+}
+
 /// What waves and heat do.
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum FieldScene {
@@ -1531,6 +1625,11 @@ enum Command {
     Quantum {
         #[command(subcommand)]
         command: QuantumCommand,
+    },
+    /// Magnetised gas in 2D and 3D: slow, as fast as light, and around a black hole
+    Plasma {
+        #[command(subcommand)]
+        command: PlasmaCommand,
     },
     /// Sand, snow, mud, jelly and water, in 2D and 3D.
     Materials {
@@ -2232,6 +2331,55 @@ fn main() -> Result<()> {
                             scene,
                             seed,
                             cells,
+                            speed,
+                            ahead,
+                        },
+                        ..Setup::default()
+                    },
+                    width,
+                    height,
+                    force_fallback: cli.software,
+                    dlss: !cli.no_dlss,
+                },
+                &headless,
+            )
+        }
+        Command::Plasma { command } => {
+            let PlasmaCommand::View {
+                scene,
+                seed,
+                cells,
+                spin,
+                field,
+                speed,
+                ahead,
+                width,
+                height,
+                headless,
+            } = command;
+            anyhow::ensure!(
+                speed.is_none_or(|speed| speed.is_finite() && speed > 0.0),
+                "--speed has to be above 0"
+            );
+            anyhow::ensure!(
+                ahead.is_none_or(|ahead| (0.0..=100_000.0).contains(&ahead)),
+                "--ahead has to be from 0 to 100000"
+            );
+            anyhow::ensure!(
+                [spin, field].into_iter().flatten().all(f32::is_finite),
+                "--spin and --field have to be numbers"
+            );
+            let scene = Some(scene.slug());
+            launch_studio(
+                StudioConfig {
+                    scene,
+                    setup: Setup {
+                        plasma: PlasmaSetup {
+                            scene,
+                            seed,
+                            cells,
+                            spin,
+                            field,
                             speed,
                             ahead,
                         },

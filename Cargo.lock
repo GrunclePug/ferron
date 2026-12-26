@@ -932,6 +932,7 @@ dependencies = [
  "ferron-materials",
  "ferron-particles",
  "ferron-photons",
+ "ferron-plasma",
  "ferron-quantum",
  "ferron-space",
  "ferron-view",
