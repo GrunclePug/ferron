@@ -166,7 +166,7 @@ pub const WAVES: &[(Tool, &str)] = &[
 ];
 
 /// Light goes a micrometre in 3.34 femtoseconds.
-const FEMTOSECONDS: Unit = Unit {
+pub const FEMTOSECONDS: Unit = Unit {
     name: "fs",
     size: 3.3356,
     decimals: 0,

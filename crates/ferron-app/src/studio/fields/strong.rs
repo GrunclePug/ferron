@@ -1,12 +1,27 @@
 //! What there is to see of strong and fast light.
 
-use super::bends;
 use super::scenes::{Knob, LIGHT, Preset, WAVES, flat, scene};
+use super::{bends, lasers};
 use crate::studio::simulation::Scene;
 
 const LOOK_ONLY: &[(super::Tool, &str)] = &[(super::Tool::Push, "Make waves")];
 
-pub const SCENES: [Scene; 3] = [
+pub const SCENES: [Scene; 8] = [
+    scene("laser-2d", "Laser", "Two Mirrors and Atoms", "MAXWELL 2D"),
+    scene("pulses-2d", "Pulses", "A Laser That Ticks", "MAXWELL 2D"),
+    scene(
+        "microdisc-2d",
+        "Disc Laser",
+        "A Laser That Runs in Circles",
+        "MAXWELL 2D",
+    ),
+    scene(
+        "powder-2d",
+        "Powder",
+        "A Laser without Mirrors",
+        "MAXWELL 2D",
+    ),
+    scene("gap-2d", "Gap Laser", "A Laser in a Crystal", "MAXWELL 2D"),
     scene(
         "doubler-2d",
         "Red to Blue",
@@ -22,7 +37,70 @@ pub const SCENES: [Scene; 3] = [
     ),
 ];
 
-pub const PRESETS: [Preset; 3] = [
+pub const PRESETS: [Preset; 8] = [
+    Preset {
+        build: lasers::laser,
+        camera: flat(lasers::LASER, 0.6),
+        knobs: &[Knob::new("Pump (× threshold)", [0.0, 6.0], 3.0).live()],
+        cells: [320, 800, 1280],
+        pace: 400.0,
+        steps: 192,
+        random: true,
+        ..LIGHT
+    },
+    Preset {
+        build: lasers::pulses,
+        camera: flat(lasers::RING, 0.4),
+        knobs: &[
+            Knob::new("Pump", [0.0, 6.0], 3.0).live(),
+            Knob::new("Absorber", [0.0, 1.5], 1.0),
+            Knob::new("Absorber (µm)", [0.5, 5.0], 3.0),
+        ],
+        cells: [320, 640, 1280],
+        pace: 150.0,
+        steps: 192,
+        random: true,
+        ..LIGHT
+    },
+    Preset {
+        build: lasers::disc,
+        camera: flat(lasers::DISC, 0.4),
+        knobs: &[
+            Knob::new("Pump", [0.0, 3.0], 1.0).live(),
+            Knob::new("Strip away (µm)", [0.05, 1.0], 0.3),
+        ],
+        cells: [320, 720, 1280],
+        pace: 250.0,
+        steps: 192,
+        random: true,
+        ..LIGHT
+    },
+    Preset {
+        build: lasers::powder,
+        camera: flat(lasers::POWDER, 0.4),
+        knobs: &[
+            Knob::new("Pump", [0.0, 3.0], 1.5).live(),
+            Knob::new("Grains (share)", [0.0, 0.45], 0.4),
+        ],
+        cells: [320, 720, 1280],
+        pace: 100.0,
+        steps: 192,
+        random: true,
+        ..LIGHT
+    },
+    Preset {
+        build: lasers::gap,
+        camera: flat(lasers::GAP, 0.3),
+        knobs: &[
+            Knob::new("Pump", [0.0, 3.0], 1.0).live(),
+            Knob::new("Rods to the path", [1.0, 5.0], 2.0).whole(),
+        ],
+        cells: [320, 800, 1280],
+        pace: 60.0,
+        steps: 192,
+        random: true,
+        ..LIGHT
+    },
     Preset {
         build: bends::doubler,
         camera: flat(bends::DOUBLER, 0.45),

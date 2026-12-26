@@ -7,6 +7,7 @@ mod canals;
 mod grid;
 mod guides;
 mod heat;
+mod lasers;
 mod light;
 mod measure;
 mod radio;

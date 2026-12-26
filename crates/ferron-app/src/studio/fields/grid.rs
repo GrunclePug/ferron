@@ -145,6 +145,9 @@ pub struct Style {
     pub colours: Vec<Colour>,
     /// How much their crests show.
     pub crests: f32,
+    /// How many times as slow as they are the crests move in the picture, so that eyes can follow
+    /// them.
+    pub slowed: f64,
 }
 
 /// A frequency that shows with a colour of its own.
@@ -174,6 +177,7 @@ impl Default for Style {
             draws: 1,
             colours: vec![],
             crests: 1.0,
+            slowed: 1.0,
         }
     }
 }
@@ -669,7 +673,7 @@ impl Space for D2 {
                 .map(|own| Tone {
                     colour: own.colour,
                     strong: own.strong / field.bright,
-                    turns: f64::from(own.frequency) * time,
+                    turns: f64::from(own.frequency) * time / style.slowed,
                 })
                 .collect();
             renderer

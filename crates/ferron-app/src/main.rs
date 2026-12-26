@@ -734,6 +734,16 @@ enum FieldScene {
     Mixing2d,
     #[value(name = "soliton-2d")]
     Soliton2d,
+    #[value(name = "laser-2d")]
+    Laser2d,
+    #[value(name = "microdisc-2d")]
+    Microdisc2d,
+    #[value(name = "powder-2d")]
+    Powder2d,
+    #[value(name = "gap-2d")]
+    Gap2d,
+    #[value(name = "pulses-2d")]
+    Pulses2d,
 }
 
 impl FieldScene {
@@ -762,6 +772,11 @@ impl FieldScene {
             Self::Doubler2d => "doubler-2d",
             Self::Mixing2d => "mixing-2d",
             Self::Soliton2d => "soliton-2d",
+            Self::Laser2d => "laser-2d",
+            Self::Microdisc2d => "microdisc-2d",
+            Self::Powder2d => "powder-2d",
+            Self::Gap2d => "gap-2d",
+            Self::Pulses2d => "pulses-2d",
         }
     }
 }
