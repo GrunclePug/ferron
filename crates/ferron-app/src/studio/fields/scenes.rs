@@ -108,6 +108,8 @@ pub struct Preset {
     pub bright: &'static str,
     /// What the mean strength is called, if it can be shown.
     pub mean: Option<&'static str>,
+    /// Whether that shows from the start.
+    pub mean_first: bool,
     /// Where the sheet through a volume is at first, from 0 to 1.
     pub sheet: Option<f32>,
     /// Whether the seed counts.
@@ -232,6 +234,7 @@ pub const LIGHT: Preset = Preset {
     tools: WAVES,
     bright: "Brightness",
     mean: Some("Show mean brightness"),
+    mean_first: false,
     sheet: None,
     random: false,
     doubles: false,

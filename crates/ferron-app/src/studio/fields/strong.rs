@@ -1,8 +1,15 @@
 //! What there is to see of strong and fast light.
 
 use super::scenes::{Knob, LIGHT, Preset, Unit, WAVES, flat, orbit, scene};
-use super::{bends, changing, fluid, lasers, whole};
+use super::{bends, changing, fluid, lasers, slanted, tweezers, whole};
 use crate::studio::simulation::Scene;
+
+/// Light goes a centimetre in 33.4 picoseconds.
+const PICOSECONDS: Unit = Unit {
+    name: "ps",
+    size: 33.356,
+    decimals: 0,
+};
 
 /// What fluids of light share.
 const FLUID: Preset = Preset {
@@ -22,7 +29,7 @@ const FLUID: Preset = Preset {
 
 const LOOK_ONLY: &[(super::Tool, &str)] = &[(super::Tool::Push, "Make waves")];
 
-pub const SCENES: [Scene; 19] = [
+pub const SCENES: [Scene; 23] = [
     scene("laser-2d", "Laser", "Two Mirrors and Atoms", "MAXWELL 2D"),
     scene("pulses-2d", "Pulses", "A Laser That Ticks", "MAXWELL 2D"),
     scene(
@@ -107,9 +114,23 @@ pub const SCENES: [Scene; 19] = [
         "A Beam That Holds Itself",
         "PARAXIAL 3D",
     ),
+    scene("cloak-2d", "Cloak", "Light Goes around It", "MAXWELL 2D"),
+    scene(
+        "backwards-2d",
+        "Negative Lens",
+        "A Lens That Is Flat",
+        "MAXWELL 2D",
+    ),
+    scene(
+        "split-3d",
+        "Two Beams",
+        "A Crystal Splits a Beam",
+        "MAXWELL 3D",
+    ),
+    scene("tweezers-2d", "Tweezers", "Held by Light", "MAXWELL 2D"),
 ];
 
-pub const PRESETS: [Preset; 19] = [
+pub const PRESETS: [Preset; 23] = [
     Preset {
         build: lasers::laser,
         camera: flat(lasers::LASER, 0.6),
@@ -349,5 +370,72 @@ pub const PRESETS: [Preset; 19] = [
         mean: None,
         tools: &[(super::Tool::Push, "Move the beam")],
         ..FLUID
+    },
+    Preset {
+        build: slanted::cloak,
+        camera: flat(slanted::CLOAK, 1.0),
+        picks: &["With the cloak", "Bare metal"],
+        knobs: &[
+            Knob::new("Frequency (× its own)", [0.8, 1.2], 1.0).live(),
+            Knob::new("Looks as wide as (cm)", [0.2, 4.0], 1.0),
+        ],
+        cells: [240, 960, 1440],
+        pace: 25.0,
+        time: PICOSECONDS,
+        measures: "RADIO WAVES",
+        ..LIGHT
+    },
+    Preset {
+        build: slanted::lens,
+        camera: flat(slanted::LENS, 0.7),
+        picks: &["Negative index", "Glass"],
+        knobs: &[
+            Knob::new("Frequency (× its own)", [0.9, 1.1], 1.0).live(),
+            Knob::new("Loses (%)", [0.0, 20.0], 1.0),
+        ],
+        cells: [240, 960, 1440],
+        pace: 12.0,
+        time: PICOSECONDS,
+        measures: "RADIO WAVES",
+        tools: &[
+            (super::Tool::Push, "Move the source"),
+            (super::Tool::Draw, "Draw metal"),
+            (super::Tool::Erase, "Erase"),
+        ],
+        ..LIGHT
+    },
+    Preset {
+        build: slanted::split,
+        camera: orbit([2.7, 2.4, 5.9], 11.5, 4.2, 0.35),
+        knobs: &[
+            Knob::new("Light points to (°)", [0.0, 90.0], 45.0).live(),
+            Knob::new("Axis of the crystal (°)", [0.0, 90.0], 53.0),
+        ],
+        cells: [96, 288, 384],
+        pace: 2.0,
+        steps: 2,
+        mean_first: true,
+        tools: LOOK_ONLY,
+        ..LIGHT
+    },
+    Preset {
+        build: tweezers::tweezers,
+        camera: flat(tweezers::DISH, 0.35),
+        picks: &["Glass", "Polystyrene", "Bubble"],
+        knobs: &[
+            Knob::new("Power (mW/µm)", [0.0, 20.0], 10.0).live(),
+            Knob::new("Radius (µm)", [0.15, 1.0], 0.5),
+            Knob::new("How tight", [0.3, 1.0], 0.8),
+        ],
+        cells: [240, 640, 1280],
+        pace: 16.0,
+        steps: 32,
+        time: Unit {
+            name: "fs",
+            size: 3.3356 * 1.33,
+            decimals: 0,
+        },
+        tools: &[(super::Tool::Push, "Move the beam")],
+        ..LIGHT
     },
 ];

@@ -234,6 +234,11 @@ impl Record {
         self.step_time
     }
 
+    /// How many steps it has.
+    pub fn kept(&self) -> u32 {
+        (self.rows.len() / self.wide.max(1)) as u32
+    }
+
     /// What number `ear` got: times and values, the oldest first.
     pub fn of(&self, ear: usize) -> Vec<[f32; 2]> {
         let kept = (self.rows.len() / self.wide.max(1)) as u64;

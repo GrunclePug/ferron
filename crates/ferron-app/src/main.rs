@@ -766,6 +766,14 @@ enum FieldScene {
     Filament3d,
     #[value(name = "braid-3d")]
     Braid3d,
+    #[value(name = "cloak-2d")]
+    Cloak2d,
+    #[value(name = "backwards-2d")]
+    Backwards2d,
+    #[value(name = "split-3d")]
+    Split3d,
+    #[value(name = "tweezers-2d")]
+    Tweezers2d,
 }
 
 impl FieldScene {
@@ -810,6 +818,10 @@ impl FieldScene {
             Self::Tank3d => "tank-3d",
             Self::Filament3d => "filament-3d",
             Self::Braid3d => "braid-3d",
+            Self::Cloak2d => "cloak-2d",
+            Self::Backwards2d => "backwards-2d",
+            Self::Split3d => "split-3d",
+            Self::Tweezers2d => "tweezers-2d",
         }
     }
 }

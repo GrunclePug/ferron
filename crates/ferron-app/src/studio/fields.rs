@@ -15,9 +15,11 @@ mod measure;
 mod radio;
 mod scenes;
 mod seas;
+mod slanted;
 mod slit;
 mod sound;
 mod strong;
+mod tweezers;
 mod water;
 mod whole;
 
@@ -271,7 +273,7 @@ impl Fields {
             pick: 0,
             speed: setup.speed.unwrap_or(1.0),
             bright: 1.0,
-            mean: false,
+            mean: preset.mean_first,
             sheet: preset.sheet.unwrap_or(0.0),
             tool: 0,
         }
