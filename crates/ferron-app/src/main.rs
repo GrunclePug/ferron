@@ -31,9 +31,9 @@ use ferron_view::image::write_rgba8_png;
 
 use crate::studio::{
     AirSetup, BlackHoleView, BodySetup, CouplingSetup, FEWEST_PARTICLES, FieldSetup, GRAINS,
-    GravitySetup, HoleSetup, LightSetup, LiquidSetup, MAX_PARTICLES, MAX_STARS, MOST_PARTICLES,
-    MaterialSetup, PARTICLE_RADIUS, ParticleSetup, Setup, SkySetup, StarSetup, StudioConfig,
-    build_elements, is_many, most_things, run_studio, run_studio_headless,
+    GravitySetup, HOLE_SPEED, HOLES_APART, HoleSetup, LightSetup, LiquidSetup, MAX_PARTICLES,
+    MAX_STARS, MOST_PARTICLES, MaterialSetup, PARTICLE_RADIUS, ParticleSetup, Setup, SkySetup,
+    StarSetup, StudioConfig, build_elements, is_many, most_things, run_studio, run_studio_headless,
 };
 
 #[derive(Debug, Parser)]
@@ -725,7 +725,7 @@ enum HoleCommand {
         /// Spin of the hole, or of both, from -0.998 to 0.998. Two holes take up to 0.95.
         #[arg(long, allow_hyphen_values = true)]
         spin: Option<f64>,
-        /// Simulated time in a second, in units of the mass: 1 is 21 s for Sgr A*.
+        /// Simulated time in a second, in units of the mass, from 0.02 to 400: 1 is 21 s for Sgr A*.
         #[arg(long)]
         speed: Option<f64>,
         /// When to start, in the same units.
@@ -1951,8 +1951,10 @@ fn main() -> Result<()> {
                 "--spin has to be from -{most} to {most}"
             );
             anyhow::ensure!(
-                within(speed, 0.0..=1e4),
-                "--speed has to be from 0 to 10000"
+                within(speed, HOLE_SPEED),
+                "--speed has to be from {} to {}",
+                HOLE_SPEED.start(),
+                HOLE_SPEED.end()
             );
             anyhow::ensure!(
                 at.is_none_or(|at| at.is_finite() && at >= 0.0),
@@ -1963,7 +1965,12 @@ fn main() -> Result<()> {
                 "--ratio and --apart are for two holes"
             );
             anyhow::ensure!(within(ratio, 0.1..=1.0), "--ratio has to be from 0.1 to 1");
-            anyhow::ensure!(within(apart, 6.0..=30.0), "--apart has to be from 6 to 30");
+            anyhow::ensure!(
+                within(apart, HOLES_APART),
+                "--apart has to be from {} to {}",
+                HOLES_APART.start(),
+                HOLES_APART.end()
+            );
             let scene = Some(scene.slug());
             launch_studio(
                 StudioConfig {

@@ -20,7 +20,7 @@ use winit::keyboard::KeyCode;
 
 use self::measure::{Curve, Lab, MOMENTS, Seen};
 use self::plots::{Flare, LOOP};
-use super::shared::{Facts, HoleSetup, chips, duration, note, scene, show_facts};
+use super::shared::{Facts, HoleSetup, SPEED, chips, duration, note, scene, show_facts};
 use crate::studio::simulation::{Canvas, Input, Scene, Simulation, Target};
 use crate::studio::widgets::{card_frame, chip, labeled_slider, section_label};
 
@@ -487,7 +487,7 @@ impl Radio {
                 }
             }
         });
-        labeled_slider(ui, "Time (M/s)", &mut self.now.speed, 0.5..=200.0, true);
+        labeled_slider(ui, "Time (M/s)", &mut self.now.speed, SPEED, true);
     }
 }
 

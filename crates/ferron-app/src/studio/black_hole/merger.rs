@@ -15,7 +15,8 @@ use ferron_core::glam::{DVec2, DVec3};
 use winit::keyboard::KeyCode;
 
 use super::shared::{
-    Facts, Film, HoleSetup, WHITE, chips, duration, note, orbit, scene, show_facts, sky, stars,
+    APART, Facts, Film, HoleSetup, SPEED, WHITE, chips, duration, note, orbit, scene, show_facts,
+    sky, stars,
 };
 use crate::studio::simulation::{Canvas, Input, Scene, Simulation, Target};
 use crate::studio::view::View;
@@ -357,6 +358,8 @@ impl Simulation for Pair {
         let at = rect.min + Vec2::new(9.0, 6.0);
         painter.text(at, Align2::LEFT_TOP, title, font, grey);
 
+        // The curve stays below the title.
+        let room = Rect::from_min_max(rect.min + Vec2::new(0.0, 18.0), rect.max);
         let [from, to] = self.shown();
         // Two points for each pixel would show the same.
         let count = (rect.width() as usize).clamp(2, 4000);
@@ -371,11 +374,11 @@ impl Simulation for Pair {
             })
             .collect();
         let heights = waves.iter().map(|(_, wave)| wave.abs().max_element());
-        let most = 1.15 * heights.fold(1e-3, f64::max);
+        let most = 1.1 * heights.fold(1e-3, f64::max);
         let place = |time: f64, value: f64| {
             let part = ((time - from) / (to - from)) as f32;
             let up = (value / most) as f32;
-            rect.left_center() + Vec2::new(part * rect.width(), 0.5 * up * -rect.height())
+            room.left_center() + Vec2::new(part * room.width(), 0.5 * up * -room.height())
         };
         let line = Stroke::new(1.0, Color32::from_rgb(44, 52, 68));
         painter.line_segment([place(from, 0.0), place(to, 0.0)], line);
@@ -414,7 +417,7 @@ impl Simulation for Pair {
         let now = &mut self.now;
         section_label(ui, "THE HOLES");
         labeled_slider(ui, "Mass ratio", &mut now.ratio, 0.1..=1.0, false);
-        labeled_slider(ui, "Start apart", &mut now.apart, 6.0..=20.0, false);
+        labeled_slider(ui, "Start apart", &mut now.apart, APART, false);
         for (index, [spin, tilt]) in [["Heavy spin", "  tilt (°)"], ["Light spin", "  tilt (°)"]]
             .into_iter()
             .enumerate()
@@ -440,7 +443,7 @@ impl Simulation for Pair {
         labeled_slider(ui, "Stars", &mut now.sky, 0.05..=20.0, true);
         labeled_slider(ui, "Exposure", &mut now.exposure, 0.05..=8.0, true);
         labeled_slider(ui, "Field (°)", &mut now.field, 10.0..=120.0, false);
-        labeled_slider(ui, "Time (M/s)", &mut now.speed, 1.0..=400.0, true);
+        labeled_slider(ui, "Time (M/s)", &mut now.speed, SPEED, true);
         note(
             ui,
             "Space around both is pieced together from two flying holes: nearly exact away from \

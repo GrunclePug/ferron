@@ -52,7 +52,7 @@ mod view;
 mod widgets;
 
 pub use air::AirSetup;
-pub use black_hole::{BlackHoleView, HoleSetup};
+pub use black_hole::{APART as HOLES_APART, BlackHoleView, HoleSetup, SPEED as HOLE_SPEED};
 pub use bodies::{BodySetup, most_things};
 pub use coupling::CouplingSetup;
 pub use fields::FieldSetup;

@@ -215,7 +215,7 @@ mod tests {
     }
 
     /// The hole of M87 as it was measured: 6.5 billion suns, 16.8 million parsecs away, so 3.8
-    /// millionths of a second [209].
+    /// millionths of a second [228].
     #[test]
     fn angles_on_the_sky() {
         assert!((angle(6.5e9, 16.8e6) - 3.82).abs() < 0.01);

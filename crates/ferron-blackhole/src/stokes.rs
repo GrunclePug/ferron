@@ -41,7 +41,7 @@ impl Medium {
     /// Light that went through gas of this `length`.
     ///
     /// Half of the turning, then what the gas adds and takes, then the other half (Strang 1968).
-    /// Each part is exact, so no step is too long to be stable [201].
+    /// Each part is exact, so no step is too long to be stable [220].
     pub fn pass(&self, light: [f64; 4], length: f64) -> [f64; 4] {
         let half = 0.5 * length;
         self.turn(self.glow(self.turn(light, half), length), half)

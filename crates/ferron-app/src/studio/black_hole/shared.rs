@@ -1,6 +1,8 @@
 //! What all scenes of black holes share: how they start, the sky behind them, and the way of a
 //! picture to the screen.
 
+use std::ops::RangeInclusive;
+
 use egui::{Color32, RichText};
 use ferron_blackhole::sky::{SkyLook, Star, Stars};
 use ferron_core::glam::{DMat3, DVec3, Vec3};
@@ -12,6 +14,11 @@ use ferron_view::camera::Camera;
 use crate::studio::simulation::{Scene, Target};
 use crate::studio::view::View;
 use crate::studio::widgets::card_frame;
+
+/// How much time may go by in a second, in units of the mass.
+pub const SPEED: RangeInclusive<f64> = 0.02..=400.0;
+/// How far apart two holes may start, in units of their mass.
+pub const APART: RangeInclusive<f64> = 6.0..=30.0;
 
 /// How to start one of the scenes, with its defaults for what is `None`.
 #[derive(Debug, Clone, Copy, Default)]

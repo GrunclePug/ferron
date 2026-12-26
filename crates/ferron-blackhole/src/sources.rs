@@ -45,8 +45,8 @@ pub struct Measured {
 /// Width of the beam of the Event Horizon Telescope in millionths of a second of arc.
 pub const BEAM: f64 = 20.0;
 
-/// The first one, in the galaxy M87. Mass, distance and ring: paper VI of 2019 [209]. Polarisation:
-/// papers VII and VIII of 2021 [210]. Its axis is that of the jet, which points to 288 degrees and
+/// The first one, in the galaxy M87. Mass, distance and ring: paper VI of 2019 [228]. Polarisation:
+/// papers VII and VIII of 2021 [229]. Its axis is that of the jet, which points to 288 degrees and
 /// towards us, and the hole spins the other way.
 pub const M87: Target = Target {
     name: "M87*",
@@ -78,7 +78,7 @@ pub const M87: Target = Target {
 };
 
 /// The one in the middle of the Milky Way. Mass and distance: GRAVITY (2022). Ring and light: paper
-/// I of 2022 [211]. Polarisation: papers VII and VIII of 2024 [212]. How its axis lies on the sky
+/// I of 2022 [230]. Polarisation: papers VII and VIII of 2024 [231]. How its axis lies on the sky
 /// isn't known.
 pub const SGR_A: Target = Target {
     name: "Sgr A*",

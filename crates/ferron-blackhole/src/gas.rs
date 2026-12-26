@@ -42,7 +42,7 @@ pub struct FieldLines {
 }
 
 /// A hot thick flow that hardly shines, as around M87* and Sgr A* (Broderick et al. 2011, Pu and
-/// Broderick 2018 [205]).
+/// Broderick 2018 [225]).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HotFlow {
     /// Electrons in a cm³ in the plane of the equator at a radius of one. They get fewer with

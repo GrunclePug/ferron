@@ -20,7 +20,7 @@ use winit::keyboard::KeyCode;
 use super::simulation::{Canvas, Input, Scene, Simulation, Target};
 use super::widgets::{checkbox, chip, labeled_slider, section_label};
 
-pub use shared::HoleSetup;
+pub use shared::{APART, HoleSetup, SPEED};
 
 /// All scenes with black holes but the first one.
 pub fn worlds(setup: HoleSetup) -> Vec<Box<dyn Simulation>> {

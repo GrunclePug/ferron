@@ -2,7 +2,7 @@
 //!
 //! Light can stay at one radius, on an orbit that isn't stable. What passes it by a little goes
 //! around a few times and leaves. So each picture has rings inside of rings, one for each half turn,
-//! and each is thinner than the one before by the same factor [207].
+//! and each is thinner than the one before by the same factor [226].
 
 use std::f64::consts::{PI, TAU};
 

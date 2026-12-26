@@ -17,7 +17,8 @@ use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
 use super::shared::{
-    Facts, Film, HoleSetup, WHITE, chips, duration, note, orbit, scene, show_facts, sky, stars,
+    Facts, Film, HoleSetup, SPEED, WHITE, chips, duration, note, orbit, scene, show_facts, sky,
+    stars,
 };
 use crate::studio::simulation::{Canvas, Input, Scene, Simulation, Target};
 use crate::studio::view::View;
@@ -327,7 +328,7 @@ fn shadow(eye: &Observer) -> Option<[f64; 2]> {
         for _ in 0..13 {
             let middle = 0.5 * (inside + outside);
             let (sin, cos) = libm::sincos(middle);
-            if eye.sees(DVec3::new(sin, 0.0, cos)).origin(0.1).is_none() {
+            if eye.sees(DVec3::new(sin, 0.0, cos)).origin(0.05).is_none() {
                 inside = middle;
             } else {
                 outside = middle;
@@ -428,7 +429,7 @@ impl Simulation for Near {
         labeled_slider(ui, "Exposure", &mut now.exposure, 0.05..=8.0, true);
         labeled_slider(ui, "Field (°)", &mut now.field, 10.0..=150.0, false);
         if self.scene != STARS || now.disk {
-            labeled_slider(ui, "Time (M/s)", &mut now.speed, 0.02..=200.0, true);
+            labeled_slider(ui, "Time (M/s)", &mut now.speed, SPEED, true);
         }
         if self.scene != FALL {
             labeled_slider(ui, "Turn (°/s)", &mut now.turn, -20.0..=20.0, false);

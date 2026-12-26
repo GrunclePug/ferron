@@ -2,7 +2,7 @@
 //!
 //! Electrons that are almost as fast as light circle around the field and shine forwards
 //! (synchrotron light). For electrons with a temperature the light they make, the light they take
-//! and how they turn polarisation follow from fits [203, 204]. Units here are those of radio
+//! and how they turn polarisation follow from fits [223, 224]. Units here are those of radio
 //! astronomers: centimetres, grams, seconds and gauss.
 
 use crate::stokes::Medium;
@@ -100,7 +100,7 @@ impl Electrons {
         let [k0, k1, k2] = bessel(1.0 / heat);
         let [turn, shift, cool] = faraday(x);
         let slow = density * CHARGE * CHARGE * turns / (ELECTRON * LIGHT * frequency * frequency);
-        // Dexter's change is for hot electrons only [202]. Its K0(1/Θ) has no e^(1/Θ) in it.
+        // Dexter's change is for hot electrons only [221]. Its K0(1/Θ) has no e^(1/Θ) in it.
         let hot = Self::hot(heat);
         let less = if hot > 0.0 {
             shift * libm::exp(1.0 / heat)
@@ -136,7 +136,7 @@ fn glow(x: f64) -> [f64; 3] {
 /// `f_m` for conversion and `ΔJ5` for rotation, by Dexter (2016), and `g` for rotation by cooler
 /// electrons, by Shcherbakov (2008).
 ///
-/// The paper prints the power 1.2 in `f_m` as 1/2. The later one [204] has it right.
+/// The paper prints the power 1.2 in `f_m` as 1/2. The later one [224] has it right.
 pub(crate) fn faraday(x: f64) -> [f64; 3] {
     let x = 1.0 / libm::sqrt(1.5 / libm::sqrt(2.0) * 1e-3 * x);
     let slow = 0.011 * libm::exp(-x / 47.2);
