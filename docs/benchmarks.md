@@ -1218,6 +1218,17 @@ A picture of 4096x4096 takes 24 ms for colours and 13 to 17 ms for the others, w
 | Space Ship Hallway | 2.9 MB | 8 | 42 ms | 1 ms |
 | Fox | 0.2 MB | 1 | 8 ms | 1 ms |
 
+Packed files, with the fastest of at least seven tries again, and other work on the desktop. The lamp is Khronos' `StainedGlassLamp`, once as it is with KTX2 (UASTC and Zstandard), and once with the PNG and JPEG pictures from its other folder. The other two are test files of three.js:
+
+| File | Packed | Size | `Model::open` | `Model::put` |
+| --- | --- | ---: | ---: | ---: |
+| Lamp, 19 pictures | KTX2 with UASTC | 10.9 MB | 93 ms | 6 ms |
+| The same | JPEG and PNG | 11.5 MB | 256 ms | 6 ms |
+| `coffeemat.glb`, 5 pictures | meshopt, KTX2 with ETC1S | 4.8 MB | 200 ms | 17 ms |
+| `facecap.glb`, with morph targets | meshopt, KTX2 with ETC1S | 0.3 MB | 18 ms | 1 ms |
+
+The exact pictures of the two lamps have the same light within 0.2 %.
+
 Working out where the corners of a thing with a skin or morph targets are takes 0.05 ms for the 1,728 corners of the fox, and 0.01 ms for the 1,528 corners of the morph test. `World::bend` and the next `Stage::update` come on top of that.
 
 ## Space in 3D

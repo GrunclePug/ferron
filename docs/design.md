@@ -1509,7 +1509,14 @@ The reader is our own, with `serde_json` for the text. A file is untrusted: ever
 | Dark corners painted in advance (occlusion) | nothing, as the standard asks of programs that follow light |
 | Faces with one side | the same from behind. A wall doesn't vanish when one walks around it, and lets no light through |
 
-**What is left out**, with a note: variants, and points and lines. Files packed with Draco or meshopt, or with KTX2 or WebP pictures, give an error if they can't do without. Many worlds on the web are packed like that, so this is the next thing to add: about 1,200 lines for meshopt, the UASTC pictures in KTX2, and Zstandard, or fewer with a crate for the last one.
+**What is packed** is unpacked by our own code, from the specifications:
+
+* **Tables** packed by meshopt, in both forms of the extension, with all of its modes and filters [482].
+* **Pictures** as KTX2 [481, 483], with the blocks that Basis Universal made: UASTC, also in Zstandard [480], and ETC1S in BasisLZ. A graphics card can't read those, so they become pixels, and the card packs those again like all other pictures. That costs a little quality, and is one way for everything. Copies for afar in the file aren't used, because ours are made from light and not from bytes. If a file has the same picture as PNG or JPEG too, that one is taken.
+
+We compared the pixels with those that Basis Universal itself reads [484], for 36 files that we made with it. They have every kind of block, and are the same but for sRGB in UASTC: there, the specification rounds in another way, which changes some pixels by 1 of 255. For Zstandard, 544 files by the original program came out as they went in, from all its levels. What the specification of meshopt leaves open, the tables with which meshoptimizer tests itself showed.
+
+**What is left out**, with a note: variants, and points and lines. Files packed with Draco, or with WebP or AVIF pictures, give an error if they can't do without.
 
 `examples/look` writes pictures of a file, the exact way and live. We compared them with those of Khronos' own viewer for the test models that `make light-assets` downloads. For the 38 models that we put side by side, shapes, pictures, motions and materials agree but for what is in the table and the list above. Where the light differs, it is because it is followed here: things shade and tint each other, and glass bends and takes light on each side.
 
@@ -2052,3 +2059,8 @@ Stages 1 to 10 and 14 are done, light in slow motion from stage 11, and black ho
 477. King, Kulla, Conty and Fajardo 2013, [BSSRDF importance sampling](https://doi.org/10.1145/2504459.2504520), SIGGRAPH Talks.
 478. Zhang and d'Eon 2025, [Real-time subsurface scattering via hybrid ReSTIR path tracing and diffusion](https://www.advances.realtimerendering.com/s2025/content/sss-siggraph-2025-advances-published.pdf), SIGGRAPH course on advances in real-time rendering in games.
 479. Khronos Group 2024, [Khronos Data Format Specification 1.4](https://registry.khronos.org/DataFormat/specs/1.4/dataformat.1.4.html), with the formats BC4, BC5, BC7, ETC1S and UASTC.
+480. Collet and Kucherawy 2021, [RFC 8878: Zstandard compression and the application/zstd media type](https://www.rfc-editor.org/rfc/rfc8878.html), IETF.
+481. Khronos Group 2025, [KTX file format specification 2.0](https://registry.khronos.org/KTX/specs/2.0/ktxspec.v2.html), with BasisLZ in its appendices.
+482. Kapoulkine and others, [KHR_meshopt_compression](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_meshopt_compression), an extension of glTF 2.0, a release candidate. `EXT_meshopt_compression` is its older form.
+483. Khronos Group 2021, [KHR_texture_basisu](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_texture_basisu), an extension of glTF 2.0.
+484. Binomial, [Basis Universal](https://github.com/BinomialLLC/basis_universal), version 2.50. The program only made and read files for tests.
