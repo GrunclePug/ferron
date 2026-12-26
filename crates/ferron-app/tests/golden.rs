@@ -92,7 +92,9 @@ struct Case {
 
 impl Case {
     fn is_clear(&self) -> bool {
-        self.name.starts_with("clear-") || self.name == "wave-stirred"
+        self.name.starts_with("clear-")
+            || self.name.starts_with("lighting-")
+            || self.name == "wave-stirred"
     }
 
     /// Whether the image shows random paths of light that rounding sends elsewhere.
@@ -575,6 +577,15 @@ fn cases() -> Vec<Case> {
             args: format!(
                 "radiation view --scene {scene} {more} --width 640 --height 400 --frames {frames}"
             ),
+            studio: true,
+            script: Some("1 key KeyH\n".to_owned()),
+        });
+    }
+    // Long enough for the light to come to rest.
+    for (name, more) in [("room", ""), ("evening", "--hour 21 --view mirror")] {
+        cases.push(Case {
+            name: format!("lighting-{name}"),
+            args: format!("lighting view --scene room {more} --width 400 --height 250 --frames 48"),
             studio: true,
             script: Some("1 key KeyH\n".to_owned()),
         });
