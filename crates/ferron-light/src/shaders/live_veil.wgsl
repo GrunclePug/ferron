@@ -118,7 +118,7 @@ fn haze(@builtin(global_invocation_id) id: vec3<u32>) {
             }
         }
         if any(from_there.light > vec4(0.0)) {
-            light += from_there.light * lets_through(from_there.at, from_there.beam.along, 0.0, IN_AIR, from_there.beam);
+            light += from_there.light * lets_through(from_there.at, from_there.beam.along, 0.0, IN_AIR, from_there.beam, SOFT);
         }
     }
     veil.known += veil.left * light;

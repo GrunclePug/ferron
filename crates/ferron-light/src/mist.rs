@@ -216,14 +216,9 @@ impl Mode {
             }
             parts[n] = spread(m, keeps, moments, nodes, &shapes, &sum, &difference);
         }
-        let mut amounts = [[0.0; N]; N];
-        for i in 0..N {
-            let one = std::array::from_fn(|j| f64::from(i == j));
-            let column = solve(from_top, one);
-            for j in 0..N {
-                amounts[j][i] = column[j];
-            }
-        }
+        let columns: Square<N> =
+            std::array::from_fn(|i| solve(from_top, std::array::from_fn(|j| f64::from(i == j))));
+        let amounts = std::array::from_fn(|j| std::array::from_fn(|i| columns[i][j]));
         Self {
             fades,
             parts,
@@ -248,7 +243,11 @@ fn spread(
         if l < m {
             return 0.0;
         }
-        let side = if (l + m) % 2 == 0 { sum } else { difference };
+        let side = if (l + m).is_multiple_of(2) {
+            sum
+        } else {
+            difference
+        };
         let arrives: f64 = (0..N).map(|i| nodes[i].1 * shapes[i][l] * side[i]).sum();
         keeps / 2.0 * (2 * l + 1) as f64 * moments[l] * arrives
     })
@@ -321,7 +320,7 @@ impl Mist {
         // The light of the sky by rings, for each order of the angle around.
         const TRIES: usize = 4;
         const STEPS: usize = 64;
-        let mut rings = vec![[[[0.0_f64; 2]; ORDERS]; N]; 4];
+        let mut rings = vec![[[[0.0_f64; 2]; 4]; ORDERS]; N];
         let mut low = 0.0;
         for (i, (_, weight)) in nodes.iter().enumerate() {
             for a in 0..STEPS {
@@ -334,12 +333,12 @@ impl Mist {
                         light[band] += f64::from(there[band]) / (TRIES * STEPS) as f64;
                     }
                 }
-                for m in 0..ORDERS {
+                for (m, bands) in rings[i].iter_mut().enumerate() {
                     let (sin, cos) = libm::sincos(m as f64 * turn);
                     let scale = if m == 0 { 1.0 } else { 2.0 };
-                    for band in 0..4 {
-                        rings[band][i][m][0] += scale * cos * light[band];
-                        rings[band][i][m][1] += scale * sin * light[band];
+                    for (parts, light) in bands.iter_mut().zip(light) {
+                        parts[0] += scale * cos * light;
+                        parts[1] += scale * sin * light;
                     }
                 }
             }
@@ -379,7 +378,7 @@ impl Mist {
             let steep_sun = sun.map(|(_, towards)| self.steep(known, 1.0 / towards.y));
             let mut parts = vec![];
             for (m, mode) in known.modes.iter().enumerate() {
-                let mut top: [[f64; 2]; N] = std::array::from_fn(|i| rings[band][i][m]);
+                let mut top: [[f64; 2]; N] = std::array::from_fn(|i| rings[i][m][band]);
                 let mut twice = [[0.0; ORDERS]; 2];
                 if let (Some((light, towards)), Some(steep)) = (sun, steep_sun) {
                     let turn = m as f64 * libm::atan2(towards.z, towards.x);
@@ -640,14 +639,16 @@ mod tests {
             top: 10.0,
             fade: 10.0,
         };
+        // Drops of 15 µm agree, too, but need millions of walks because they send so much light ahead.
         let fog = Haze {
             takes: Bands([0.004; 4]),
+            drops: 4.0,
             ..Haze::fog(40.0)
         };
         let soot = Haze {
             sends: Bands([0.0075; 4]),
             takes: Bands([0.02; 4]),
-            ..Haze::fog(40.0)
+            ..fog
         };
         for (name, haze) in [
             ("soot", soot),

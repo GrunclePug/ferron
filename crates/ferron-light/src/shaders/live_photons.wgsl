@@ -125,7 +125,7 @@ fn from_the_sun(bin: u32, dice: ptr<function, vec4<u32>>) -> Photon {
     photon.along = -beam.along;
     photon.start = here + max(up, 0.0) * beam.along;
     photon.light = live.sun_most * (size * size * sun_passes(here));
-    if world.hazy != 0u {
+    if has_haze() {
         // Drops turn some of the light so much that it comes from the side.
         let arrives = through_drops(here, beam.along, roll(dice).xy);
         photon.along = -arrives.along;

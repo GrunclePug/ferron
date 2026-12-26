@@ -1,11 +1,14 @@
 //! Photons while a game runs.
 
+use std::thread::JoinHandle;
+
 use bytemuck::{Pod, Zeroable};
 use ferron_gpu::{GpuContext, GpuError, GpuTimers, Later, PrefixSum};
 use glam::Vec3;
 
-use crate::crowd::ShinerRow;
+use crate::crowd::{LAMP_GONE, SKY_CHANGED, ShinerRow};
 use crate::layout::{Kind, layout, module};
+use crate::stage::WorldLayouts;
 use crate::{Bands, Eye, LightError, Stage};
 
 /// Bins of directions for each thing that shines, and of places for the Sun, as in
@@ -154,6 +157,11 @@ pub struct Live {
     version: u32,
     source: String,
     pipelines: Pipelines,
+    /// Those that another thread makes.
+    making: Option<Making>,
+    waits: bool,
+    /// Whether new pipelines came after what they are for.
+    late: bool,
     layouts: Layouts,
     buffers: Buffers,
     textures: Textures,
@@ -176,6 +184,7 @@ pub struct News {
     pub cells: u32,
 }
 
+#[derive(Clone)]
 struct Layouts {
     /// For most steps, those with guides, photons, what one sees, haze, the number of groups, and the
     /// last one.
@@ -189,6 +198,8 @@ struct Layouts {
 }
 
 struct Pipelines {
+    /// Whether they see haze.
+    hazy: bool,
     learn: wgpu::ComputePipeline,
     add_up: wgpu::ComputePipeline,
     decide: wgpu::ComputePipeline,
@@ -289,10 +300,10 @@ impl Layouts {
 
 impl Pipelines {
     /// Drivers take long for shaders with many rays, but they can translate several side by side.
-    fn new(gpu: &GpuContext, stage: &Stage, source: &str, layouts: &Layouts) -> Self {
+    fn new(gpu: &GpuContext, world: &WorldLayouts, source: &str, layouts: &Layouts) -> Self {
         let make = |layout, name: &'static str, own: &str, entry: &'static str| {
             let module = module(gpu, name, source.to_owned() + own);
-            stage.pipeline(gpu, layout, &module, entry)
+            world.pipeline(gpu, layout, &module, entry)
         };
         let plan = include_str!("shaders/live_plan.wgsl");
         let settle = include_str!("shaders/live_settle.wgsl");
@@ -334,6 +345,7 @@ impl Pipelines {
             };
             let (shade, blur) = shade.join().expect("it only makes pipelines");
             Self {
+                hazy: world.haze,
                 learn,
                 add_up,
                 decide,
@@ -351,6 +363,45 @@ impl Pipelines {
                 sweep,
             }
         })
+    }
+}
+
+/// Pipelines at work.
+struct Making {
+    source: String,
+    /// Only [`Making::take`] and the end of this take it out.
+    thread: Option<JoinHandle<Pipelines>>,
+}
+
+impl Making {
+    fn new(gpu: &GpuContext, stage: &Stage, source: String, layouts: &Layouts) -> Self {
+        let (gpu, world) = (gpu.clone(), stage.layouts().clone());
+        let (from, layouts) = (source.clone(), layouts.clone());
+        let work = move || Pipelines::new(&gpu, &world, &from, &layouts);
+        Self {
+            source,
+            thread: Some(std::thread::spawn(work)),
+        }
+    }
+
+    fn is_done(&self) -> bool {
+        self.thread.as_ref().is_none_or(JoinHandle::is_finished)
+    }
+
+    fn take(mut self) -> (String, Pipelines) {
+        let thread = self.thread.take().expect("only this takes it");
+        let made = thread.join().expect("it only makes pipelines");
+        (std::mem::take(&mut self.source), made)
+    }
+}
+
+impl Drop for Making {
+    /// The driver must not be busy when a program ends.
+    fn drop(&mut self) {
+        if let Some(thread) = self.thread.take() {
+            // If it failed, nobody wants to know any more.
+            let _ = thread.join();
+        }
     }
 }
 
@@ -570,7 +621,7 @@ impl Live {
         let cells = effort.cells.next_power_of_two().max(1 << 10);
         let layouts = Layouts::new(gpu);
         let source = source(stage);
-        let pipelines = Pipelines::new(gpu, stage, &source, &layouts);
+        let pipelines = Pipelines::new(gpu, stage.layouts(), &source, &layouts);
         let hazy = stage.hazy();
         let buffers = Buffers::new(gpu, size, cells, hazy);
         let textures = Textures::new(gpu, size);
@@ -585,6 +636,9 @@ impl Live {
             version: stage.version(),
             source,
             pipelines,
+            making: None,
+            waits: true,
+            late: false,
             layouts,
             sum: PrefixSum::new(gpu, &buffers.plan, 1),
             buffers,
@@ -631,6 +685,39 @@ impl Live {
         self.effort = Effort { cells, ..effort };
     }
 
+    /// Whether pictures wait for shaders when something comes into the world that they were made without, such
+    /// as the first haze or velvet. They do unless this says otherwise, so that the same pictures come out each
+    /// time. But drivers take seconds for shaders that a device has never seen. A game goes on without: things
+    /// look as if they had nothing special until another thread has the shaders ready.
+    pub fn set_waits(&mut self, waits: bool) {
+        self.waits = waits;
+    }
+
+    /// Whether another thread is making shaders for something new.
+    pub fn is_making(&self) -> bool {
+        self.making.is_some()
+    }
+
+    fn bring_pipelines(&mut self, gpu: &GpuContext, stage: &Stage) {
+        self.late = false;
+        self.take_pipelines();
+        if self.version != stage.version() && self.making.is_none() {
+            self.version = stage.version();
+            let source = source(stage);
+            if source != self.source {
+                self.making = Some(Making::new(gpu, stage, source, &self.layouts));
+                self.take_pipelines();
+            }
+        }
+    }
+
+    fn take_pipelines(&mut self) {
+        if let Some(making) = self.making.take_if(|m| self.waits || m.is_done()) {
+            (self.source, self.pipelines) = making.take();
+            self.late = !self.waits;
+        }
+    }
+
     /// Record the next picture. `jitter` says where in each pixel to look, from `[0, 0]` for the upper
     /// left to `[1, 1]`: use another place in each picture, and tell the denoiser. `exposure` times the
     /// luminance in cd/m² is about 1 for what should look white.
@@ -647,15 +734,9 @@ impl Live {
         jitter: [f32; 2],
         exposure: f32,
     ) -> Result<(), LightError> {
-        if self.version != stage.version() {
-            let source = source(stage);
-            if source != self.source {
-                self.pipelines = Pipelines::new(gpu, stage, &source, &self.layouts);
-                self.source = source;
-            }
-            self.version = stage.version();
-        }
-        if stage.hazy() && !self.hazy {
+        self.bring_pipelines(gpu, stage);
+        let hazy = stage.hazy() && self.pipelines.hazy;
+        if hazy && !self.hazy {
             self.hazy = true;
             self.buffers.veils = Buffers::veils(gpu, self.size, true);
             self.groups = Groups::new(gpu, &self.layouts, &self.buffers, &self.textures);
@@ -700,7 +781,7 @@ impl Live {
             pass.dispatch_workgroups(across, down, 1);
         });
         pass(encoder, &self.groups.haze, &mut |pass| {
-            if stage.hazy() {
+            if hazy {
                 pass.set_pipeline(&made.haze);
                 pass.dispatch_workgroups(across, down, 1);
             }
@@ -725,7 +806,7 @@ impl Live {
         pass(encoder, &self.groups.shade, &mut |pass| {
             pass.set_pipeline(&made.shade);
             pass.dispatch_workgroups(across, down, 1);
-            if stage.hazy() {
+            if hazy {
                 pass.set_pipeline(&made.blur);
                 pass.dispatch_workgroups(across, down, 1);
             }
@@ -820,6 +901,11 @@ impl Live {
                 0
             } else {
                 stage.changed()
+            } | if self.late {
+                // There may be another amount of light everywhere.
+                SKY_CHANGED | LAMP_GONE
+            } else {
+                0
             },
             white: 1.0 / exposure.max(1e-12),
             any_quick: stage.any_quick(),

@@ -194,7 +194,7 @@ const WIDE_LARGER = 3;
 // Not on a surface, but in haze. They are larger, by powers of two, and those for light that glass and
 // mirrors bring together are smaller than the wide ones by less, so that as many photons reach them.
 const AIR = 0x8000u;
-const AIR_LARGER = 1;
+const AIR_LARGER = 2;
 const WIDE_LARGER_IN_AIR = 2;
 
 // The area of a cell, or its volume.

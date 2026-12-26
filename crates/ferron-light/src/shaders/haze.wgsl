@@ -1,6 +1,10 @@
 // Fog, dust and smoke in the air. Up to some height they are the same everywhere, and above it they get
 // thinner. Depths here are metres of the thickest haze that take away as much light.
 
+fn has_haze() -> bool {
+    return HAS_HAZE && world.hazy != 0u;
+}
+
 // How much haze there is over a height, counted from the place where it begins to get thinner.
 fn haze_sum(height: f32) -> f32 {
     return min(height, 0.0) + world.haze_fade * (1.0 - exp(-max(height, 0.0) / world.haze_fade));
@@ -30,12 +34,10 @@ fn haze_far(start: vec3<f32>, along: vec3<f32>, depth: f32) -> f32 {
     return (end - height) / along.y;
 }
 
-// Haze counts in three ways. FULL is what an eye sees. SOFT is for its light on other things: what large drops
-// turn by a degree or two counts as if it went straight on. EVEN is for light that was turned a few times: it is
-// turned less often, but then to all sides.
+// Haze counts in two ways. FULL is what an eye sees. SOFT is for its light on other things: what large drops
+// turn by a degree or two counts as if it went straight on.
 const FULL = 0u;
 const SOFT = 1u;
-const EVEN = 2u;
 
 struct Hazy {
     out: Light,
@@ -47,15 +49,12 @@ fn haze_as(how: u32) -> Hazy {
     if how == FULL {
         return Hazy(world.haze, world.haze_keeps, world.haze_lobes);
     }
-    if how == SOFT {
-        return Hazy(world.haze_soft, world.haze_soft_keeps, world.haze_soft_lobes);
-    }
-    return Hazy(world.haze_even, world.haze_even_keeps, vec4(0.0));
+    return Hazy(world.haze_soft, world.haze_soft_keeps, world.haze_soft_lobes);
 }
 
 // What is left of light after some way.
 fn haze_lets(start: vec3<f32>, along: vec3<f32>, far: f32, how: u32) -> Light {
-    if world.hazy == 0u || far <= 0.0 {
+    if !has_haze() || far <= 0.0 {
         return Light(1.0);
     }
     return exp(-haze_as(how).out * haze_depth(start, along, far));
@@ -64,7 +63,7 @@ fn haze_lets(start: vec3<f32>, along: vec3<f32>, far: f32, how: u32) -> Light {
 // How far a ray went through haze until it met something, or `most`: nothing inside of glass and water. A ray
 // that meets the back of something was in it.
 fn way_in_haze(spot: Spot, inside: vec2<u32>, most: f32) -> f32 {
-    if world.hazy == 0u || inside.x != NONE {
+    if !has_haze() || inside.x != NONE {
         return 0.0;
     }
     if spot.distance < 0.0 {

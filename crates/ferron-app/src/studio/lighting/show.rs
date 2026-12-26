@@ -208,6 +208,7 @@ impl Show {
             None => canvas.map(|side| side.div_ceil(2)),
         };
         self.live.resize(gpu, input)?;
+        self.live.set_waits(target.patient);
         self.live
             .encode(gpu, target.encoder, &self.stage, eye, jitter, exposure)?;
         let Some(cleaner) = self.cleaner.as_mut().filter(|_| is_clear) else {
@@ -294,6 +295,9 @@ impl Show {
             let passes = self.exact.as_ref().map_or(0, |exact| exact.film.passes());
             rows.push(("Paths per pixel", passes.to_string()));
             return rows;
+        }
+        if self.live.is_making() {
+            rows.push(("New shaders", "being made".into()));
         }
         rows.push(("Light", format!("{:.1} ms", self.light_time())));
         rows.push(("Pixels of light", pixels(self.live.size())));

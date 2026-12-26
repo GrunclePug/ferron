@@ -16,7 +16,7 @@ use super::widgets::{card_frame, checkbox, chip, labeled_slider, section_label};
 use super::worker::Worker;
 use person::Wants;
 use show::{Method, Show};
-use visit::{Ball, Goal, Visit, Weather};
+use visit::{Ball, Fog, Goal, Visit, Weather};
 
 mod person;
 mod show;
@@ -53,6 +53,8 @@ pub struct LightingSetup {
     pub hour: Option<f32>,
     /// The part of the sky with clouds.
     pub cover: Option<f32>,
+    /// How far one can see in the fog, in metres. There is none by default.
+    pub fog: Option<f32>,
     /// A good place for a picture, by its name.
     pub view: Option<String>,
     /// Show light as it comes, without ray reconstruction.
@@ -142,6 +144,9 @@ impl Lighting {
         let mut weather = Weather::new(self.setup.hour.unwrap_or(usual));
         if let Some(cover) = self.setup.cover {
             weather.cover = cover;
+        }
+        if let Some(sight) = self.setup.fog {
+            (weather.fog, weather.sight) = (Fog::Fog, sight);
         }
         weather
     }
@@ -295,6 +300,25 @@ impl Lighting {
                 }
             }
         });
+        section_label(ui, "FOG");
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = egui::Vec2::splat(2.5);
+            ui.spacing_mut().button_padding = egui::Vec2::new(5.0, 2.2);
+            for fog in Fog::ALL {
+                if chip(ui, fog.name(), weather.fog == fog) && weather.fog != fog {
+                    (weather.fog, weather.sight) = (fog, fog.usual());
+                }
+            }
+        });
+        if weather.fog != Fog::None {
+            labeled_slider(
+                ui,
+                "One can see (m)",
+                &mut weather.sight,
+                5.0..=2000.0,
+                true,
+            );
+        }
     }
 
     fn show_place(visit: &mut Visit, ui: &mut egui::Ui) {

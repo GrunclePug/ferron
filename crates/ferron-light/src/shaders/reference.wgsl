@@ -26,9 +26,6 @@ fn weight(chance: f32, other: f32) -> f32 {
     return select(a / (a + other * other), 1.0, other <= 0.0 || a > 1e30);
 }
 
-// Shadow rays go through haze as it is.
-const HAZE = FULL;
-
 // Paths with little light left end by chance.
 fn goes_on(step: u32, left: ptr<function, Light>, dice: f32) -> bool {
     if step <= 3u {
@@ -53,7 +50,7 @@ fn from_lamps(look: Look, spot: Spot, inside: vec2<u32>, sun: vec2<f32>, dice: p
             continue;
         }
         light += value.light * beam.light * weight(beam.chance, value.chance)
-            * lets_through(spot.at, spot.flat, spot.skin, inside, beam);
+            * lets_through(spot.at, spot.flat, spot.skin, inside, beam, FULL);
     }
     return light;
 }
@@ -73,7 +70,7 @@ fn follow(start_at: vec3<f32>, towards: vec3<f32>, dice: ptr<function, vec4<u32>
     for (var i = 0u; i < settings.most; i++) {
         var spot = find(start, along, cone, settings.spread);
         var hazy = -1.0;
-        if world.hazy != 0u {
+        if has_haze() {
             hazy = meet_haze(start, along, way_in_haze(spot, inside, FAR), FULL, &left, roll(dice));
         }
         if hazy >= 0.0 {
@@ -85,7 +82,7 @@ fn follow(start_at: vec3<f32>, towards: vec3<f32>, dice: ptr<function, vec4<u32>
                 if beam.chance > 0.0 && any(beam.light > vec4(0.0)) {
                     let part = haze_sends(dot(along, beam.along), FULL);
                     light += left * part * beam.light * weight(beam.chance, part)
-                        * lets_through(at, beam.along, 0.0, IN_AIR, beam);
+                        * lets_through(at, beam.along, 0.0, IN_AIR, beam, FULL);
                 }
             }
             let next = haze_turn(along, FULL, dice);

@@ -156,7 +156,7 @@ impl Looks {
         let stage = Stage::new(&gpu, &mut world, way).expect("the world is fine");
         let own = layout(&gpu, "looks", &[(0, Kind::Uniform), (1, Kind::Write)]);
         let shader = module(&gpu, "looks", stage.source() + SHADER);
-        let pipeline = stage.pipeline(&gpu, &own, &shader, "look");
+        let pipeline = stage.layouts().pipeline(&gpu, &own, &shader, "look");
         let settings = gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("looks"),
             size: 16,

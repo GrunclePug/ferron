@@ -34,7 +34,7 @@ fn shade(@builtin(global_invocation_id) id: vec3<u32>) {
         }
         light += found;
     }
-    if world.hazy != 0u {
+    if has_haze() {
         let number = id.y * live.width + id.x;
         let veil = veils[number];
         veils[number].turned = light * veil.ahead;

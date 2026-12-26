@@ -95,7 +95,11 @@ impl Haze {
         let peak = 1.0 - part;
         let ahead = peak * libm::pow(first, 16.0);
         let left = peak - ahead;
-        let wider = if left > 0.0 { (peak * first - ahead) / left } else { 0.0 };
+        let wider = if left > 0.0 {
+            (peak * first - ahead) / left
+        } else {
+            0.0
+        };
         Split {
             ahead,
             lobes: [wider, second, alpha, part / (1.0 - ahead)],
@@ -164,11 +168,8 @@ pub(crate) struct HazeRow {
     pub soft: Bands,
     pub soft_keeps: Bands,
     pub soft_lobes: [f32; 4],
-    /// The means of the first two polynomials of Legendre, and a gap.
+    /// The means of the first four polynomials of Legendre.
     pub soft_means: [f32; 4],
-    /// The same once light goes in all directions, as if it were sent to each of them equally often.
-    pub even: Bands,
-    pub even_keeps: Bands,
 }
 
 impl HazeRow {
@@ -182,16 +183,12 @@ impl HazeRow {
             (Bands(out), Bands(keeps))
         };
         let (soft, soft_keeps) = less(split.ahead);
-        // The similarity of haze with and without a direction (van de Hulst 1980).
-        let [_, same, second] = split.moments::<3>();
-        let (even, even_keeps) = less(1.0 - (1.0 - split.ahead) * (1.0 - same));
+        let [_, means @ ..] = split.moments::<5>();
         Self {
             soft,
             soft_keeps,
             soft_lobes: split.lobes.map(|v| v as f32),
-            soft_means: [same as f32, second as f32, 0.0, 0.0],
-            even,
-            even_keeps,
+            soft_means: means.map(|v| v as f32),
             ..self
         }
     }

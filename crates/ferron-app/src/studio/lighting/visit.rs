@@ -6,7 +6,7 @@ use anyhow::{Context, Result};
 use ferron_light::craft::places::{Hour, Kind, Place, hall, house, room, street};
 use ferron_light::glam::{Affine3A, Mat3A, Vec2, Vec3};
 use ferron_light::{
-    Air, AirKind, Bands, Clouds, Eye, HazeKind, Matter, MatterId, Mesh, MeshId, Metal, Model,
+    Air, AirKind, Bands, Clouds, Eye, Haze, HazeKind, Matter, MatterId, Mesh, MeshId, Metal, Model,
     Moment, Motion, Placed, Reading, Thing, ThingId, World,
 };
 
@@ -95,7 +95,52 @@ impl Ball {
     }
 }
 
-/// The Sun, the Moon, the stars and the clouds.
+/// What fills the air from the ground up, in the open and in houses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fog {
+    None,
+    /// Up to the knees.
+    Ground,
+    Fog,
+    Dust,
+    Smoke,
+}
+
+impl Fog {
+    pub const ALL: [Self; 5] = [Self::None, Self::Ground, Self::Fog, Self::Dust, Self::Smoke];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::None => "None",
+            Self::Ground => "On the ground",
+            Self::Fog => "Fog",
+            Self::Dust => "Dust",
+            Self::Smoke => "Smoke",
+        }
+    }
+
+    /// How far one can see in it at first, in metres.
+    pub fn usual(self) -> f32 {
+        match self {
+            Self::None | Self::Fog => 100.0,
+            Self::Ground => 12.0,
+            Self::Dust => 150.0,
+            Self::Smoke => 60.0,
+        }
+    }
+
+    fn haze(self, sight: f32, ground: f32) -> Option<Haze> {
+        match self {
+            Self::None => None,
+            Self::Ground => Some(Haze::fog(sight).up_to(ground + 0.3, 0.3)),
+            Self::Fog => Some(Haze::fog(sight).up_to(ground + 20.0, 20.0)),
+            Self::Dust => Some(Haze::of(HazeKind::Desert, sight).up_to(ground + 20.0, 20.0)),
+            Self::Smoke => Some(Haze::of(HazeKind::City, sight).up_to(ground + 20.0, 20.0)),
+        }
+    }
+}
+
+/// The Sun, the Moon, the stars, the clouds and the fog.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Weather {
     /// The day of the year from 1, and the hour of the day.
@@ -107,6 +152,9 @@ pub struct Weather {
     pub cover: f32,
     pub haze: HazeKind,
     pub haziness: f32,
+    pub fog: Fog,
+    /// How far one can see in the fog, in metres.
+    pub sight: f32,
 }
 
 impl Weather {
@@ -118,6 +166,8 @@ impl Weather {
             cover: 0.15,
             haze: HazeKind::Usual,
             haziness: 1.0,
+            fog: Fog::None,
+            sight: Fog::None.usual(),
         }
     }
 
@@ -322,9 +372,15 @@ impl Visit {
         Ok(())
     }
 
-    /// Bring the sky to the time, unless nobody could see a difference.
+    /// Bring the sky to the time, unless nobody could see a difference, and fill the air with fog.
     pub fn follow_sky(&mut self) {
         let now = self.weather;
+        let ground = self.place.eye.at.y - 1.6;
+        let haze = now.fog.haze(now.sight, ground);
+        if self.place.world.haze() != haze.as_ref() {
+            self.place.world.set_haze(haze);
+            self.changes += 1;
+        }
         if let Some(before) = self.sky {
             // The Sun moves by its own width in two minutes.
             let gone = now.seconds() - before.seconds();
@@ -582,7 +638,10 @@ impl Visit {
                 "time: day {} hour {:.4} after {:.3} s, {} times as fast",
                 self.weather.day, self.weather.hour, self.seconds, self.weather.speed
             ),
-            format!("clouds: {:.3}", self.weather.cover),
+            format!(
+                "clouds: {:.3} fog: {:?} up to {:.1} m",
+                self.weather.cover, self.weather.fog, self.weather.sight
+            ),
             format!(
                 "hands: torch {} holds {} balls {}",
                 self.has_torch(),

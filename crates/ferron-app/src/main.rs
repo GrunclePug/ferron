@@ -1662,6 +1662,9 @@ enum LightingCommand {
         /// The part of the sky with clouds, from 0 to 1.
         #[arg(long)]
         clouds: Option<f32>,
+        /// Fill the air with fog in which one can see so many metres.
+        #[arg(long, value_name = "METRES")]
+        fog: Option<f32>,
         /// Where to stand at the start, such as "kitchen". The panel lists the names.
         #[arg(long)]
         view: Option<String>,
@@ -2780,6 +2783,7 @@ fn main() -> Result<()> {
                 file,
                 hour,
                 clouds,
+                fog,
                 view,
                 raw,
                 exact,
@@ -2794,6 +2798,10 @@ fn main() -> Result<()> {
             ensure!(
                 clouds.is_none_or(|part| (0.0..=1.0).contains(&part)),
                 "--clouds needs a number from 0 to 1"
+            );
+            ensure!(
+                fog.is_none_or(|sight| (1.0..=1e5).contains(&sight)),
+                "--fog needs a number of metres from 1 to 100000"
             );
             let scene = scene.unwrap_or(match file {
                 Some(_) => LightingScene::File,
@@ -2813,6 +2821,7 @@ fn main() -> Result<()> {
                             file,
                             hour,
                             cover: clouds,
+                            fog,
                             view,
                             raw,
                             exact,

@@ -122,27 +122,24 @@ fn sky_from(first_start: vec3<f32>, is_wet: bool, first: vec3<f32>, dice: ptr<fu
     var hue = NONE;
     // Haze turns light many times.
     var turned = 0u;
-    for (var i = 0u; i < 6u + min(turned, 20u); i++) {
+    for (var i = 0u; i < 6u + min(turned, 40u); i++) {
         let met = find(start, along, 0.0, 0.001);
-        if world.hazy != 0u {
-            let how = select(SOFT, EVEN, turned > 4u);
-            let far = meet_haze(start, along, way_in_haze(met, inside, way_out(start, along)), how, &left, roll(dice));
+        if has_haze() {
+            let far = meet_haze(start, along, way_in_haze(met, inside, way_out(start, along)), SOFT, &left, roll(dice));
             if far >= 0.0 {
                 start += far * along;
                 let c = seek_air(start, 0u);
-                let is_known = c != NONE && notes[c].sky_shown.x >= 0.0;
                 if world.sun_radius > 0.0 {
                     // Haze shines in the Sun. Photons don't bring this light, because too few of them get through
-                    // thick fog. If light is turned less often, its straight way has to be longer, too, but what
-                    // a cell knows is all but the light that came the usual straight way.
+                    // thick fog.
                     let sun = from_hazy_sun(start, roll(dice));
-                    light += left * sun.light * haze_sends(dot(along, sun.along), how)
-                        * lets_through_as(start, sun.along, 0.0, IN_AIR, sun, select(how, SOFT, is_known));
+                    light += left * sun.light * haze_sends(dot(along, sun.along), SOFT)
+                        * lets_through(start, sun.along, 0.0, IN_AIR, sun, SOFT);
                 }
-                if is_known {
-                    return light + left * notes[c].sky_shown * turned_shown(c, along, how);
+                if c != NONE && notes[c].sky_shown.x >= 0.0 {
+                    return light + left * notes[c].sky_shown * turned_shown(c, along);
                 }
-                along = haze_turn(along, how, dice);
+                along = haze_turn(along, SOFT, dice);
                 turned++;
                 if is_far(start) {
                     return light + left * far_light(start, along, 1.0);

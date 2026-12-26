@@ -63,7 +63,7 @@ dlss-test: sweep
 
 # What only shows on a card with ray tracing hardware, which is less exact than lavapipe.
 card-test: sweep
-	$(CARGO) test --release -p ferron-light --test known --locked -- --ignored on_a_card
+	$(CARGO) test --release -p ferron-light --test known --test hazes --locked -- --ignored on_a_card
 
 fmt:
 	$(CARGO) fmt --all

@@ -337,6 +337,9 @@ impl World {
     }
 
     /// Fill the air with fog, dust or smoke, or clean it.
+    ///
+    /// Shaders for a world without haze are made without it, because that is faster. The first haze makes them anew,
+    /// which can take some seconds. A world that gets haze later can begin with one that sends and takes nothing.
     pub fn set_haze(&mut self, haze: Option<Haze>) {
         if self.haze != haze {
             self.haze = haze;

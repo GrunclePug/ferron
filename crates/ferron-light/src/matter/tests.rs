@@ -135,8 +135,8 @@ impl Bench {
         let stage = Stage::new(&gpu, &mut world, Way::Tree).expect("the world is fine");
         let own = layout(&gpu, "matters", &[(0, Kind::Uniform), (1, Kind::Write)]);
         let shader = module(&gpu, "matters", stage.source() + SHADER);
-        let pipeline = stage.pipeline(&gpu, &own, &shader, "ask");
-        let films = stage.pipeline(&gpu, &own, &shader, "film");
+        let pipeline = stage.layouts().pipeline(&gpu, &own, &shader, "ask");
+        let films = stage.layouts().pipeline(&gpu, &own, &shader, "film");
         let settings = gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("matters"),
             size: 16,

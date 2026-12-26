@@ -143,7 +143,7 @@ fn look_along(towards: vec3<f32>, dice: ptr<function, vec4<u32>>, by_chance: boo
             if dot(along, world.sun_towards) > cos(radius) {
                 let share = 2.0 * PI * (1.0 - cos(radius));
                 seen.light += seen.left * world.sun / share * sun_passes(spot.at)
-                    * lets_through(spot.at, outwards, spot.skin, seen.inside, from_sun(spot.at, roll(dice).xy));
+                    * lets_through(spot.at, outwards, spot.skin, seen.inside, from_sun(spot.at, roll(dice).xy), SOFT);
             }
             sun_found = true;
         }
@@ -192,7 +192,7 @@ fn see(@builtin(global_invocation_id) id: vec3<u32>) {
         pixel.left = seen.left;
         pixel.inside = seen.inside.x;
     }
-    if world.hazy != 0u {
+    if has_haze() {
         var veil = seen.veil;
         veil.left /= max(seen.veil_chance, 1e-6);
         veil.known = seen.light;

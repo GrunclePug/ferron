@@ -34,7 +34,44 @@ struct WorldRow {
     haze: HazeRow,
 }
 
-const _: () = assert!(size_of::<WorldRow>() == 1488);
+const _: () = assert!(size_of::<WorldRow>() == 1456);
+
+/// How shaders find the world.
+#[derive(Clone)]
+pub(crate) struct WorldLayouts {
+    world: wgpu::BindGroupLayout,
+    rays: wgpu::BindGroupLayout,
+    /// Whether [`Stage::source`] knows haze.
+    pub haze: bool,
+}
+
+impl WorldLayouts {
+    /// Pipelines for shaders that begin with [`Stage::source`]. Their own bindings are in group 0.
+    pub fn pipeline(
+        &self,
+        gpu: &GpuContext,
+        own: &wgpu::BindGroupLayout,
+        module: &wgpu::ShaderModule,
+        entry: &str,
+    ) -> wgpu::ComputePipeline {
+        let layout = gpu
+            .device
+            .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some(entry),
+                bind_group_layouts: &[Some(own), Some(&self.world), Some(&self.rays)],
+                immediate_size: 0,
+            });
+        gpu.device
+            .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some(entry),
+                layout: Some(&layout),
+                module,
+                entry_point: Some(entry),
+                compilation_options: Default::default(),
+                cache: None,
+            })
+    }
+}
 
 /// Buffers and textures of a [`World`], for the shaders of this crate.
 ///
@@ -56,9 +93,8 @@ pub struct Stage {
     views: [wgpu::TextureView; STACKS],
     shine: wgpu::TextureView,
     samplers: [wgpu::Sampler; 2],
-    layout: wgpu::BindGroupLayout,
+    layouts: WorldLayouts,
     group: wgpu::BindGroup,
-    rays_layout: wgpu::BindGroupLayout,
     rays_group: wgpu::BindGroup,
     /// Grows whenever bind groups are new.
     version: u32,
@@ -217,9 +253,12 @@ impl Stage {
             views,
             shine,
             samplers,
-            layout,
+            layouts: WorldLayouts {
+                world: layout,
+                rays: rays_layout,
+                haze: false,
+            },
             group,
-            rays_layout,
             rays_group,
             version: 0,
             updates: 0,
@@ -257,6 +296,11 @@ impl Stage {
         let mut changes = std::mem::take(&mut world.changes);
         self.updates += 1;
         let mut anew = self.bring_pictures(gpu, encoder, world, &changes.matters)?;
+        if world.haze.is_some() && !self.special.haze {
+            self.special.haze = true;
+            self.layouts.haze = true;
+            anew = true;
+        }
         // Shapes that bend, and then the new ones.
         let had = self.parts.len();
         changes.meshes.retain(|number| (*number as usize) < had);
@@ -340,7 +384,7 @@ impl Stage {
             let clouds = self.clouds.as_ref();
             self.group = group(
                 gpu,
-                &self.layout,
+                &self.layouts.world,
                 &self.buffers,
                 &self.views,
                 &self.shine,
@@ -349,7 +393,7 @@ impl Stage {
             );
         }
         if new_rays {
-            self.rays_group = self.rays.group(gpu, &self.rays_layout);
+            self.rays_group = self.rays.group(gpu, &self.layouts.rays);
         }
         if let Some((fine, layer)) = clouds
             && let Some((mut scape, map)) = self.clouds.take()
@@ -602,30 +646,9 @@ impl Stage {
             + include_str!("shaders/sky.wgsl")
     }
 
-    /// Pipelines for shaders that begin with [`Stage::source`]. Their own bindings are in group 0.
-    pub(crate) fn pipeline(
-        &self,
-        gpu: &GpuContext,
-        own: &wgpu::BindGroupLayout,
-        module: &wgpu::ShaderModule,
-        entry: &str,
-    ) -> wgpu::ComputePipeline {
-        let layout = gpu
-            .device
-            .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some(entry),
-                bind_group_layouts: &[Some(own), Some(&self.layout), Some(&self.rays_layout)],
-                immediate_size: 0,
-            });
-        gpu.device
-            .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some(entry),
-                layout: Some(&layout),
-                module,
-                entry_point: Some(entry),
-                compilation_options: Default::default(),
-                cache: None,
-            })
+    /// How shaders that begin with [`Stage::source`] find the world.
+    pub(crate) fn layouts(&self) -> &WorldLayouts {
+        &self.layouts
     }
 
     /// Bind the world for such a pipeline.

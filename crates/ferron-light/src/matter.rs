@@ -339,8 +339,8 @@ impl Soft {
     }
 }
 
-/// Kinds of surfaces that few worlds have. Shaders for a world without them are made without them, too, because even
-/// the way around them takes time.
+/// Haze and kinds of surfaces that few worlds have. Shaders for a world without them are made without them, too,
+/// because even the way around them takes time.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Special {
     films: bool,
@@ -348,6 +348,7 @@ pub(crate) struct Special {
     brushed: bool,
     varnish: bool,
     under: bool,
+    pub haze: bool,
 }
 
 impl Special {
@@ -359,6 +360,7 @@ impl Special {
             brushed: self.brushed || matter.brushed > 0.0,
             varnish: self.varnish || matter.varnish > 0.0,
             under: self.under || matter.under != Bands::NONE,
+            haze: self.haze,
         }
     }
 
@@ -370,6 +372,7 @@ impl Special {
             ("HAS_BRUSHED", self.brushed),
             ("HAS_VARNISH", self.varnish),
             ("HAS_UNDER", self.under),
+            ("HAS_HAZE", self.haze),
         ]
         .map(|(name, there)| format!("const {name} = {there};\n"))
         .concat()

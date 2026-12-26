@@ -158,12 +158,9 @@ fn from_sky(at: vec3<f32>, dice: vec4<f32>) -> Beam {
 
 // What comes through from a lamp to a place, `inside` something clear or air: nothing behind solid things and
 // glass that bends light, and a part behind clear sheets and through haze. For a place on a surface, `flat` is
-// its normal, and otherwise the direction of the lamp.
-fn lets_through(at: vec3<f32>, flat: vec3<f32>, skin: f32, inside: vec2<u32>, beam: Beam) -> Light {
-    return lets_through_as(at, flat, skin, inside, beam, HAZE);
-}
-
-fn lets_through_as(at: vec3<f32>, flat: vec3<f32>, skin: f32, inside: vec2<u32>, beam: Beam, how: u32) -> Light {
+// its normal, and otherwise the direction of the lamp. `how` haze counts: SOFT if nothing else looks for the light
+// that it turns by a degree or two.
+fn lets_through(at: vec3<f32>, flat: vec3<f32>, skin: f32, inside: vec2<u32>, beam: Beam, how: u32) -> Light {
     let start = off(at, flat * select(-1.0, 1.0, dot(beam.along, flat) > 0.0), skin);
     var along = beam.along;
     var most = FAR;

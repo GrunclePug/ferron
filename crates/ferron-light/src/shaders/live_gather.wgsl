@@ -91,13 +91,13 @@ fn straight_light(look: Look, at: vec3<f32>, inside: u32, guide: u32, part: u32,
     var light = Light(0.0);
     let choice = choose_beam(look, at, guide, part, 6u, dice);
     if choice.much > 0.0 {
-        light += choice.light * (choice.sum / choice.much) * lets_through(at, look.flat, look.skin, vec2(inside, NONE), choice.beam);
+        light += choice.light * (choice.sum / choice.much) * lets_through(at, look.flat, look.skin, vec2(inside, NONE), choice.beam, SOFT);
     }
     if world.sun_radius > 0.0 {
         let beam = from_hazy_sun(at, roll(dice));
         let value = worth(look, beam, guide, part);
         if any(value > vec4(0.0)) {
-            light += value * lets_through(at, look.flat, look.skin, vec2(inside, NONE), beam);
+            light += value * lets_through(at, look.flat, look.skin, vec2(inside, NONE), beam, SOFT);
         }
     }
     return light;
@@ -120,7 +120,7 @@ fn straight_light_there(look: Look, at: vec3<f32>, inside: u32, guide: u32, part
     if choice.much <= 0.0 {
         return Light(0.0);
     }
-    return choice.light * (choice.sum / choice.much) * lets_through(at, look.flat, look.skin, vec2(inside, NONE), choice.beam);
+    return choice.light * (choice.sum / choice.much) * lets_through(at, look.flat, look.skin, vec2(inside, NONE), choice.beam, SOFT);
 }
 
 @compute @workgroup_size(8, 8)
@@ -216,7 +216,7 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
             break;
         }
         let met = find(start, along, cone, live.spread);
-        if world.hazy != 0u {
+        if has_haze() {
             let far = meet_haze(start, along, way_in_haze(met, inside, way_out(start, along)), SOFT, &left, roll(&dice));
             if far >= 0.0 {
                 // Haze sends the light elsewhere. A cell in the air knows what comes there.

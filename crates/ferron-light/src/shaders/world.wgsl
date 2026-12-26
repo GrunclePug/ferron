@@ -26,10 +26,8 @@ struct World {
     haze_soft: vec4<f32>,
     haze_soft_keeps: vec4<f32>,
     haze_soft_lobes: vec4<f32>,
-    haze_soft_means: vec4<f32>,     // of the first two polynomials of Legendre of the cosine
+    haze_soft_means: vec4<f32>,     // of the first four polynomials of Legendre of the cosine
     // The same if it is sent to all sides equally.
-    haze_even: vec4<f32>,
-    haze_even_keeps: vec4<f32>,
 }
 
 struct Thing {
