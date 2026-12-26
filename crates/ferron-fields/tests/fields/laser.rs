@@ -147,6 +147,62 @@ fn a_laser_does_what_the_rate_equations_say() {
     close("threshold from the light", zero, weakest, 0.05);
 }
 
+/// Atoms with two levels take weak light, and let strong light pass because half of them can't take any
+/// more.
+#[test]
+fn strong_light_opens_its_way() {
+    let gpu = lavapipe();
+    let atoms = Atoms {
+        two: true,
+        strength: 0.004,
+        stays: [1.0, 200.0, 1.0],
+        ..atoms()
+    };
+    let gain = known::gain(&atoms, 1.0);
+    let width = f64::from(atoms.width);
+    let volume = 160.0;
+    for amplitude in [0.02, 1.0, 2.5] {
+        let matter = Rich {
+            atoms: Some(atoms),
+            ..Rich::glass(1.0)
+        };
+        let mut maxwell = ring(&gpu, matter, 20, amplitude);
+        let step = f64::from(maxwell.settings().time_step);
+        // The atoms have to find the beat of the light first.
+        run(&gpu, &mut maxwell, 100);
+        let first = maxwell.energy(&gpu).expect("read")[0] / volume;
+        let mut light = first;
+        let mut lifted = maxwell.levels(&gpu).expect("read")[1] / volume;
+        let mut worst: f64 = 0.0;
+        for _ in 0..30 {
+            run(&gpu, &mut maxwell, 20);
+            // How light and atoms change, in small steps with a look ahead.
+            let slope = |light: f64, lifted: f64| {
+                let grows = gain * (2.0 * lifted - 1.0);
+                let changes = grows / (1.0 + grows / width) * light;
+                [changes, -changes - lifted / f64::from(atoms.stays[1])]
+            };
+            for _ in 0..20 {
+                let [a, b] = slope(light, lifted);
+                let [c, d] = slope(light + 0.5 * step * a, lifted + 0.5 * step * b);
+                light += step * c;
+                lifted += step * d;
+            }
+            let got = maxwell.energy(&gpu).expect("read")[0] / volume;
+            worst = worst.max((got - light).abs() / first);
+        }
+        let left = light / first;
+        println!("amplitude {amplitude}: {left:.4} is left, off by at most {worst:.4}");
+        assert!(worst < 0.02, "{worst}");
+        // Weak light finds all atoms in level 1.
+        if amplitude < 0.1 {
+            let weak = -gain / (1.0 - gain / width);
+            let expected = libm::exp(weak * 600.0 * step);
+            close("  weak light", left, expected, 0.02);
+        }
+    }
+}
+
 /// Atoms whose levels never change.
 fn frozen(atoms: Atoms) -> Atoms {
     Atoms {

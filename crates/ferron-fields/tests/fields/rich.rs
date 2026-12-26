@@ -493,6 +493,7 @@ impl<D: Dim> Strong<'_, D> {
 /// How many atoms are in each level after a step.
 fn jump(atoms: &Atoms, [one, two, three]: Three, up: f64, step: f64) -> Three {
     let [a, b, c] = atoms.stays.map(|time| step / f64::from(time) / 2.0);
+    let c = if atoms.two { 0.0 } else { c };
     let ground = 1.0 - one - two - three;
     let pumped = f64::from(atoms.pump) * step * ground;
     let new_three = ((1.0 - a) * three + pumped) / (1.0 + a);

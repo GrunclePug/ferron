@@ -151,6 +151,91 @@ impl Laser {
     }
 }
 
+/// The same laser with places in which the light is brighter than in others. In the dark parts of a
+/// standing wave atoms stay lifted and are of no use, so less light comes out (Tang, Statz and deMars
+/// 1963).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Uneven {
+    /// The laser. Its gain is for the mean brightness where the atoms are.
+    pub laser: Laser,
+    /// How bright it is in places that have the same number of atoms each, compared with the mean.
+    pub bright: Vec<f64>,
+    /// The share of atoms in levels 1, 2 and 3 in each place.
+    pub levels: Vec<[f64; 3]>,
+    /// As in [`Lasing`].
+    pub light: f64,
+}
+
+impl Uneven {
+    /// A laser in the dark, with all atoms at rest.
+    pub fn new(laser: Laser, bright: Vec<f64>) -> Self {
+        let levels = vec![[0.0; 3]; bright.len()];
+        Self {
+            laser,
+            bright,
+            levels,
+            light: 0.0,
+        }
+    }
+
+    /// The share of all atoms in levels 1, 2 and 3.
+    pub fn all(&self) -> [f64; 3] {
+        let count = self.levels.len() as f64;
+        std::array::from_fn(|i| self.levels.iter().map(|levels| levels[i]).sum::<f64>() / count)
+    }
+
+    /// How levels and light change, for some that are there.
+    fn slope(&self, levels: &[[f64; 3]], light: f64) -> (Vec<[f64; 3]>, f64) {
+        let count = levels.len() as f64;
+        let places = levels.iter().zip(&self.bright);
+        let gain = places
+            .map(|([one, two, _], bright)| self.laser.gain * bright * (two - one))
+            .sum::<f64>()
+            / count;
+        // Atoms lag behind the light, as in `Laser::slope`.
+        let lag = 1.0 + gain / self.laser.width;
+        let changes = (gain - self.laser.loss) / lag * light;
+        let given = if gain == 0.0 {
+            light
+        } else {
+            (changes + self.laser.loss * light) / gain
+        };
+        let slopes = levels.iter().zip(&self.bright);
+        let slopes = slopes.map(|(&[one, two, three], bright)| {
+            let own = Laser {
+                gain: self.laser.gain * bright,
+                loss: 0.0,
+                width: f64::INFINITY,
+                ..self.laser
+            };
+            let now = Lasing {
+                levels: [one, two, three],
+                light: given,
+            };
+            own.slope(now).levels
+        });
+        (slopes.collect(), changes)
+    }
+
+    /// Go on for a short `time` (Runge and Kutta's method).
+    pub fn go(&mut self, time: f64) {
+        let mut sums = (self.levels.clone(), self.light);
+        let mut now = (self.levels.clone(), self.light);
+        for (ahead, weight) in [(0.5, 1.0), (0.5, 2.0), (1.0, 2.0), (0.0, 1.0)] {
+            let (slopes, slope) = self.slope(&now.0, now.1);
+            now.1 = self.light + ahead * time * slope;
+            sums.1 += weight / 6.0 * time * slope;
+            for (i, slopes) in slopes.iter().enumerate() {
+                for (level, slope) in slopes.iter().enumerate() {
+                    now.0[i][level] = self.levels[i][level] + ahead * time * slope;
+                    sums.0[i][level] += weight / 6.0 * time * slope;
+                }
+            }
+        }
+        (self.levels, self.light) = sums;
+    }
+}
+
 /// What becomes of the electric field of a wave when the permittivity of everything it is in jumps:
 /// how strong it goes on, and how strong the one is that goes back (Morgenthaler 1958). Both have as
 /// many turns for each length as before, and turn `sqrt(from / to)` times as fast.
@@ -478,6 +563,47 @@ mod tests {
             );
             assert!((a * a + b * b - 1.0).abs() < 1e-3);
         }
+    }
+
+    #[test]
+    fn standing_waves_waste_atoms() {
+        let laser = Laser {
+            gain: 0.3,
+            loss: 0.02,
+            width: 0.1,
+            pump: 5e-4,
+            stays: [0.5, 1000.0, 0.5],
+        };
+        // Where it is equally bright everywhere, nothing is different.
+        let mut plain = Lasing {
+            light: 1e-6,
+            ..Lasing::default()
+        };
+        let mut even = Uneven::new(laser, vec![1.0; 3]);
+        even.light = plain.light;
+        // Standing waves, in steps along a quarter of one.
+        let bright = (0..12).map(|i| {
+            let cos = libm::cos((f64::from(i) + 0.5) / 12.0 * FRAC_PI_2);
+            2.0 * cos * cos
+        });
+        let mut standing = Uneven::new(laser, bright.collect());
+        standing.light = plain.light;
+        for _ in 0..24_000 {
+            plain = laser.after(plain, 0.5);
+            even.go(0.5);
+            standing.go(0.5);
+        }
+        assert!((even.light / plain.light - 1.0).abs() < 1e-12);
+        assert!((even.all()[1] - plain.levels[1]).abs() < 1e-12);
+        assert!((plain.light / laser.steady().light - 1.0).abs() < 1e-6);
+        // If levels 1 and 3 are always empty, light that takes atoms down `x` times as often as all else
+        // changes them leaves this much of the gain, as a mean over the wave.
+        let left = |x: f64| (1.0 - 1.0 / (1.0 + 2.0 * x).sqrt()) / x;
+        let falls = laser.pump + 1.0 / laser.stays[1];
+        let x = laser.gain * standing.light / falls;
+        let gain = laser.gain * laser.pump / falls * left(x);
+        assert!((gain / laser.loss - 1.0).abs() < 2e-3, "{gain}");
+        assert!(standing.light < 0.9 * plain.light);
     }
 
     #[test]

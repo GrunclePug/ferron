@@ -310,8 +310,8 @@ pub struct Atoms {
     pub pump: f32,
     /// How long atoms stay in levels 3, 2 and 1 by themselves, on average.
     pub stays: [f32; 3],
-    /// Whether they have only levels 1 and 2 and rest in level 1. Then they take light, until it is so
-    /// strong that half of them are in level 2.
+    /// Whether they have only levels 1 and 2 and rest in level 1, where they stay. Then they take
+    /// light, until it is so strong that half of them are in level 2.
     pub two: bool,
     /// For what is random.
     pub seed: u32,
@@ -355,7 +355,11 @@ impl Atoms {
         // `one * n2 / (n1 - n2)`. This much of a random push keeps it there. A number from 0 to 1 has
         // a variance of 1/12.
         let noise = libm::sqrt(12.0 * 2.0 * friction * step * strength * one);
-        let rates = self.stays.map(|time| step / f64::from(time));
+        let mut rates = self.stays.map(|time| step / f64::from(time));
+        if self.two {
+            // There is nothing below level 1.
+            rates[2] = 0.0;
+        }
         // Each axis has its share of them.
         let energy = f64::from(self.energy) / scales.parts as f64;
         let rest = if self.two { 1.0 } else { 0.0 };
