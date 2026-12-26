@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use ferron_light::craft::places::{Hour, Kind, Place, house, room};
+use ferron_light::craft::places::{Hour, Kind, Place, hall, house, room, street};
 use ferron_light::glam::{Affine3A, Mat3A, Vec2, Vec3};
 use ferron_light::{
     Air, AirKind, Bands, Clouds, Eye, HazeKind, Matter, MatterId, Mesh, MeshId, Metal, Model,
@@ -18,6 +18,8 @@ use super::solids::{STEP, Seen, Solids};
 #[derive(Debug, Clone, PartialEq)]
 pub enum Goal {
     House,
+    Church,
+    Street,
     Room,
     /// A glTF file.
     File(std::path::PathBuf),
@@ -235,12 +237,13 @@ impl Visit {
         let (made, air) = std::thread::scope(|scope| {
             let air = scope.spawn(|| Air::new(weather.air()));
             let made = match goal {
-                Goal::House => house(Hour::Day, 1)
-                    .map(|place| (place, None))
-                    .map_err(Into::into),
-                Goal::Room => room().map(|place| (place, None)).map_err(Into::into),
-                Goal::File(path) => of_file(path),
+                Goal::House => house(Hour::Day, 1),
+                Goal::Church => hall(Hour::Day, 1),
+                Goal::Street => street(1),
+                Goal::Room => room(),
+                Goal::File(path) => return (of_file(path), air.join()),
             };
+            let made = made.map(|place| (place, None)).map_err(Into::into);
             (made, air.join())
         });
         let (mut place, moves) = made?;

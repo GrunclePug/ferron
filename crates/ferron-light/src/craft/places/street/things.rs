@@ -1719,7 +1719,7 @@ pub(super) fn things(site: &mut Site, s: &Skins, road: &Road, seed: u32) -> Done
     site.kit.build(yard, at(0.0, 0.0, 0.0))?;
     // Things that one can throw.
     for (i, (x, z)) in [
-        (-FACE - 1.3, z0 + 0.5),
+        (-FACE + 0.35, z0 + 0.5),
         (edge + 0.7, 12.4),
         (-edge - 0.7, 1.2),
     ]

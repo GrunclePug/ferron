@@ -34,8 +34,10 @@ const fn scene(slug: &'static str, label: &'static str, title: &'static str) -> 
     }
 }
 
-static SCENES: [Scene; 3] = [
+static SCENES: [Scene; 5] = [
     scene("lighting-house", "House", "A House in the South"),
+    scene("lighting-church", "Church", "The Church of an Abbey"),
+    scene("lighting-street", "Street", "A Street at Night After Rain"),
     scene("lighting-room", "Room", "A Small Room"),
     scene("lighting-file", "Your File", "A World from a glTF File"),
 ];
@@ -131,7 +133,13 @@ impl Lighting {
     }
 
     fn weather(&self) -> Weather {
-        let mut weather = Weather::new(self.setup.hour.unwrap_or(14.2));
+        // The street has lamps to show, and in the church the Sun shines along the nave.
+        let usual = match self.goal() {
+            Some(Goal::Street) => 21.0,
+            Some(Goal::Church) => 10.6,
+            _ => 14.2,
+        };
+        let mut weather = Weather::new(self.setup.hour.unwrap_or(usual));
         if let Some(cover) = self.setup.cover {
             weather.cover = cover;
         }
@@ -141,6 +149,8 @@ impl Lighting {
     fn goal(&self) -> Option<Goal> {
         match SCENES[self.scene].slug {
             "lighting-house" => Some(Goal::House),
+            "lighting-church" => Some(Goal::Church),
+            "lighting-street" => Some(Goal::Street),
             "lighting-room" => Some(Goal::Room),
             _ => self.setup.file.clone().map(Goal::File),
         }

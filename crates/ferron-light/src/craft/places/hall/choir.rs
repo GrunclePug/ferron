@@ -947,14 +947,14 @@ fn lectern(site: &mut Site, s: &Skins) -> Done {
     all.add(s.brass, lathe(&line, 36, 0.7));
     all.add(s.brass, eagle(0.0082).at(0.0, 1.0, 0.0));
     // The wings carry a board for the book, which leans towards the reader.
-    let desk = at(0.0, 1.50, 0.075) * Affine3A::from_rotation_x(0.86);
+    let desk = at(0.0, 1.515, 0.085) * Affine3A::from_rotation_x(0.86);
     all.add(
         s.brass,
         rounded(Vec3::new(0.52, 0.012, 0.36), 0.004).placed(desk),
     );
     all.add(
         s.brass,
-        rounded(Vec3::new(0.50, 0.028, 0.012), 0.004).placed(desk * at(0.0, 0.018, 0.174)),
+        rounded(Vec3::new(0.50, 0.040, 0.012), 0.004).placed(desk * at(0.0, 0.024, 0.174)),
     );
     let place = turned(1.55, CHOIR, -27.0, 180.0);
     site.kit.build(all, place)?;
@@ -965,7 +965,7 @@ fn lectern(site: &mut Site, s: &Skins) -> Done {
     site.loose(
         "large book",
         open_book(s.page, s.leather),
-        place * desk * at(0.0, 0.0064, 0.02) * Affine3A::from_scale(Vec3::splat(1.35)),
+        place * desk * at(0.0, 0.0064, 0.028) * Affine3A::from_scale(Vec3::splat(1.35)),
         2.5,
         Vec3::new(0.42, 0.04, 0.29),
     )
