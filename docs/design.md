@@ -1596,7 +1596,7 @@ The pool has waves of many lengths, each with the speed that its length has in d
 * The same seed makes the same place to the last bit, and another seed another one.
 * Every shape is closed and faces outwards, or is a thin sheet on purpose. No two faces that look the same way are closer than 0.04 mm, because one would flicker through the other.
 * Every surface reflects what it should within 6%. The step over its edges is at most 1.2 times as large as the largest step inside.
-* A picture of a leaded window lets through as much light in all as the glass between the bars of stone does, within 3%. A ray of the live light that is wider than a window sees the average of the picture. Glass that nobody sees was up to 29% brighter at first, and made the light in the church up to 17% too strong.
+* A picture of a leaded window lets through as much light in all as the glass between the bars of stone does, within 3%. A ray of the live light that is wider than a window sees the average of the picture. Glass that nobody sees was up to 29% brighter at first, and made the light in the church up to 17% too strong instead of 9%.
 * A walker of 1.7 m starts where the eye begins, with all doors open, and has to get into each room of the house, into the bar and the hotel, and to the choir and both aisles of the church. This found that nobody could enter the rooms upstairs in the house, which no picture had shown.
 * Every part moves, and goes back to exactly where it was.
 
@@ -1604,7 +1604,7 @@ The pool has waves of many lengths, each with the speed that its length has in d
 
 **What is a guess.** We found no measured value for how much light woods, marbles, fields, bark and petals reflect, and for how bright light boxes, televisions and traffic lights are, so these are what looks right next to the things above. Coloured windows let through 5% of the light where they are blue or red, and 70% where they are white. Such windows were measured [450], but we couldn't read the values.
 
-**What it can't do.** Making a place takes 4 to 10 seconds with a whole processor of 32 threads, so a game does it while it shows something else. Copies are as fine in the distance as nearby. Nobody lives there: the only people are of stone. Things that can be taken know their mass and size, but moving them is up to the program.
+**What it can't do.** Making a place takes 5 to 10 seconds with 32 threads, and 4 to 6 more until it is on the card, so a game does it while it shows something else. Copies are as fine in the distance as nearby. Nobody lives there: the only people are of stone. Things that can be taken know their mass and size, but moving them is up to the program.
 
 ### Coupling (`ferron-coupling`)
 

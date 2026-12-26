@@ -1243,34 +1243,35 @@ Working out where the corners of a thing with a skin or morph targets are takes 
 
 ## Places made in code
 
-The places of the feature `craft`, whose parts are described in [the design](design.md#places-made-in-code-ferron-light). `make light-places-compare` prints a row for each view of a place, `ARGS` names it, and `make light-places` says how long it took to make. 26 December 2026, version 0.29.0, on a desktop with an RTX 4080 and 32 threads that others kept very busy at the same time, so these times are too long. The two numbers are the fastest and the slowest of many runs.
+The places of the feature `craft`, whose parts are described in [the design](design.md#places-made-in-code-ferron-light). `make light-places-compare` prints a row for each view of a place, `ARGS` names it, and `make light-places` says how long it took to make. 26 December 2026, version 0.30.0, on a desktop with an RTX 4080 and 32 threads. Others used it, too, with a load of 6 to 26 during the first table and 9 to 33 during the second, so the times are a bit too long.
 
 | Place | Triangles one can see | In memory | Things | Shining triangles | Parts to change | Made in | On the card in |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| House | 45,534,874 | 2,124,280 | 3,700 | 5,076 by day, 5,580 later | 107 | 5.3 to 28 s | 4 to 14 s |
-| Street | 5,829,108 | 1,517,978 | 5,438 | 51,120 | 134 | 9 to 26 s | 6 to 14 s |
-| Church | 6,159,286 | 1,942,200 | 4,004 | 8,568 | 51 | 4.4 to 15 s | 4 to 10 s |
+| House | 45,534,874 | 2,124,280 | 3,700 | 5,076 by day, 5,580 later | 107 | 6.3 s | 4.1 s |
+| Street | 5,829,108 | 1,517,978 | 5,438 | 51,120 | 134 | 9.4 s | 6.1 s |
+| Church | 6,159,286 | 1,942,200 | 4,004 | 8,568 | 51 | 5.0 s | 4.7 s |
 
-Pictures of one of the 67 surfaces took between 26 ms and 1.6 s with all threads, on the same busy machine.
+Pictures of one of the 67 surfaces take between 11 ms and 1.1 s with all threads, and 0.1 s for the middle one.
 
-**The light of a game against the exact one**, at 960x540 with an eye that rests. "On the whole" compares the mean light of the picture. Then the picture is cut into blocks of 60x60 pixels, and the table has the difference of the middle one, and of the one that is worse than 9 of 10, as the median over all views. The exact picture has 192 paths for each pixel. Its own noise is in these numbers, too: below 1% by day, and 1 to 7% at night. The time is for the light of a picture, without making it clear, and slow pictures are the slowest 5%:
+**The light of a game against the exact one**, at 960x540 with an eye that rests. "On the whole" compares the mean light of the picture. Then the picture is cut into blocks of 60x60 pixels, and the table has the difference of the middle one, and of the one that is worse than 9 of 10, as the median over all views. The exact picture has 192 paths for each pixel, 768 for the ceiling with the light of the prism, and 1,024 for the pool and the nave at night and for the alley (`target/release/examples/places compare target/places 1024 night pool`). Its own noise is in these numbers, too: below 1% by day, and 1 to 7% at night. The time is for the light of a picture, without making it clear, and slow pictures are the slowest 5%:
 
 | Place | Views | Furthest off on the whole | Middle block | Block worse than 9 of 10 | `Live` | Slow pictures |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
-| House by day | 18 | -10.3% (spectrum) | 2.8% | 9.6% | 15.2 ms | 25.6 ms |
-| House at sunset | 4 | -2.1% (kitchen) | 1.4% | 3.5% | 15.9 ms | 21.9 ms |
-| House at night | 7 | +7.8% (pool) | 4.2% | 11.4% | 16.1 ms | 27.2 ms |
-| Street | 19 | +7.5% (alley) | 4.3% | 12.9% | 20.6 ms | 34.2 ms |
-| Church by day | 17 | +8.9% (tomb) | 7.2% | 21.5% | 17.0 ms | 27.3 ms |
-| Church in the evening | 3 | +0.7% (nave) | 3.4% | 10.4% | 18.4 ms | 23.4 ms |
-| Church at night | 4 | -9.9% (nave) | 5.8% | 17.5% | 19.4 ms | 30.4 ms |
+| House by day | 18 | +9.2% (stove) | 2.8% | 9.8% | 14.8 ms | 23.4 ms |
+| House at sunset | 4 | -2.2% (kitchen) | 1.4% | 3.5% | 15.6 ms | 21.3 ms |
+| House at night | 7 | +11.3% (pool) | 4.3% | 11.2% | 15.0 ms | 23.8 ms |
+| Street | 19 | +7.4% (alley) | 4.4% | 13.6% | 19.7 ms | 32.2 ms |
+| Church by day | 17 | +8.7% (vault) | 8.6% | 20.4% | 16.3 ms | 31.3 ms |
+| Church in the evening | 3 | +1.0% (nave) | 3.2% | 10.4% | 17.0 ms | 21.0 ms |
+| Church at night | 4 | -9.3% (nave) | 5.4% | 18.0% | 18.8 ms | 25.8 ms |
 
 Of the 72 views, 45 are within 2% of the exact light on the whole, and 57 within 5%. These are the furthest off:
 
-* **The study's ceiling** (-10.3%), where a prism throws a rainbow. Other runs gave between -3.3% and -5.5%, so this one varies.
-* **The wall behind the stove** (+10.0 to +12.0%), which gets its light from the other end of the kitchen, after it has bounced off several things. Smaller cells, eight times as many photons and lights that aren't learned change that by less than 2%.
-* **The church by day** (up to +8.9%), in the light of the sky that comes through its coloured windows. Rays that are wider than a window see all its colours at once. With rays of no width, the view to the south is 4.5% too bright, and with plain glass 1%. Until the parts of the pictures that stone covers got the right colour, this was up to +17.2%.
-* **The church at night** (-9.7% and -9.9% in two runs), where 0.3 cd/m² are left. We don't know why yet.
+* **The pool at night** (+11.3%). Its water, with lamps below the surface, is 8 to 19% too bright. Most of the house behind it is right within 10%.
+* **The church at night** (-9.3%), where 0.3 cd/m² are left, and the tomb in it (+7.2%).
+* **The wall behind the stove** (+9.2%), which gets its light from the other end of the kitchen, after it has bounced off several things. Smaller cells, eight times as many photons and lights that aren't learned change that by less than 2%.
+* **The church by day** (up to +8.7%), in the light of the sky that comes through its coloured windows. Rays that are wider than a window see all its colours at once. Until the parts of the pictures that stone covers got the right colour, this was up to +17.2%.
+* **The table in the kitchen** (-7.3%), mostly where wine and glasses gather the light of the Sun.
 
 ## Space in 3D
 
