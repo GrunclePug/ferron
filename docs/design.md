@@ -33,6 +33,7 @@ Not goals: a general game engine, engineering certification, or one framework th
 | `ferron-blackhole` | Rotating black holes: glowing gas, polarised light, two that merge, and falling into one | GPU, checked on the CPU in `f64` | 3D |
 | `ferron-quantum` | Single photons on an optical table and in space, matter waves, atoms with light | CPU `f64`, waves also on the GPU | both |
 | `ferron-radiation` | Fast particles, the light they make, X-rays, gamma rays and neutrons, and what detects them | CPU `f64`, light and pictures on the GPU | both |
+| `ferron-light` | Lighting for games by photons: triangle meshes, pictures, lamps, the sky, and what an eye makes of it. Reads glTF | GPU | 3D |
 | `ferron-space` | The solar system: a flat one as a scene for `ferron-photons`, and one in space with its own pictures | CPU, pictures on the GPU | both |
 | `ferron-coupling` | Joins simulations that affect each other: bodies with liquids, air and matter, cloth with air, and smoke with light | both | both |
 | `ferron-app` | The `ferron` binary: studio and command line | both | both |
@@ -47,7 +48,7 @@ gpu           ferron-gpu
 view          ferron-view
 methods       ferron-grid  ferron-denoise
 simulations   particles  bodies  gravity  fluids  materials  fields  photons  blackhole  quantum
-              radiation
+              radiation  light
 scenes        ferron-space  ferron-coupling
 programs      ferron-app
 ```
@@ -1401,12 +1402,72 @@ This is the plan for stages 11 to 18. Everything in it is a *candidate* until it
 
 **The gas around a black hole.** It needs magnetohydrodynamics in the metric of Kerr. That is a crate of its own, `ferron-plasma`, whose cells the renderer [already reads](#black-holes-ferron-blackhole).
 
-**Lighting made of photons.** A crate that a game can use instead of traditional lighting: `ferron-light`. Nothing is baked, and there are no probes, shadow maps or ambient light. In each frame, lamps, the Sun and the sky send photons into a world of triangle meshes, and the picture comes from what these do. What it is made of:
+### Lighting for games (`ferron-light`)
 
-* **Worlds** with meshes, copies of them that move, the materials of glTF with their textures, clear matter, haze, and thousands of lamps in lumens. Rays go through `wgpu`'s ray queries.
-* **Four colours instead of three.** Light has four bands of the spectrum, which cost as much as three on a graphics card. How much closer that is to the full spectrum is measured first.
-* **Photons that are used again.** The starting point is Guided ReSTIR FG+ [134]: photons, sent to where they are needed, light what a ray from each visible place meets, and good finds are shared between pixels and frames. ReSTIR PT Enhanced [135] and ReSTIR BDPT [133] are what it has to beat.
-* **A reference in the same world.** A slow path tracer without any shortcut says how bright each picture has to be. Everything fast is measured against it, and at rest, the picture comes to the same light.
+A game hands over its world, and gets back the light that comes into an eye, in cd/m². There are no light maps, probes, shadow maps, ambient light or made-up fill lights, and nothing is worked out in advance. Photons leave the lamps, the Sun and the sky, and everything one sees comes from what they do: shadows, light that comes back from walls, colours that spread from one thing to the next, the bright patterns behind glass and the rainbow behind a prism. If a door opens, a lamp breaks or a shelf falls, light follows.
+
+**A world** (`World`) has shapes made of triangles, pictures, materials, things that put a shape in a place, and a sky with a Sun. All of it is in units that one can look up: metres, lumens for lamps, cd/m² for screens, lux for the Sun, kelvins for the colour of light. `Stage` brings it to the graphics card, and after that only what changed. Things can move, bend, come and go, and lamps can be switched, dimmed and coloured in every frame. There is one copy of a shape however many things use it. The sky is a square map whose pixels all cover the same angle [200].
+
+**Four bands.** Light has four bands of wavelengths from blue to red instead of red, green and blue, because four numbers cost a graphics card as much as three. They are made so that daylight, and what each colour of Rec. 709 looks like in daylight, come out exactly. Prisms and gems part light into 64 hues that belong to these bands.
+
+**Materials** (`Matter`) are what glTF describes, but with real numbers for metals and glass. Microfacets reflect with the GGX distribution over a rough matte base that loses no light (EON [207]), sampled as an eye sees them [144, 206]. What microfacets keep among themselves is given back [208], and the matte base gets what they let through, the same way in both directions [209]. Glass can be rough, coloured and thin. Where a picture of bumps gets too small to see, the surface gets rougher instead [210], and rays know how much of a picture they cover [205].
+
+**The steps of a picture.** All of them run on the graphics card, in this order:
+
+1. **Plan.** Every lamp has 64 bins of directions, and the Sun has 16,384 bins of places: four grids around the eye with squares of 1/8, 1, 8 and 64 m. Each bin gets as many photons as the root of the mean square of what its photons were worth. That is the best share, and it is importance as in Jensen's work [198], but from the eye to the lamps.
+2. **See.** One ray for each pixel finds what the eye sees, through glass and mirrors if there are any.
+3. **Gather.** There, a shadow ray goes to one of six places on lamps, chosen by how much light it would bring [197], and one to the Sun. The places come from tables that take the same time for one lamp or thousands [199]. Another ray goes on to where the rest of the light comes from. Where it ends, or in the pixel itself, it asks a **cell** how much light falls there.
+4. **Photons.** 131,072 start in each picture, and each goes on until it is gone or leaves the world. Wherever one lands in a cell that somebody asked for, it leaves its lumens.
+5. **Settle.** Cells take in what landed in this picture, measure how much surface they hold at places that fill them evenly [204], and look for light from the sky with one more ray.
+6. **Shade.** Each pixel adds up what its rays and cells found.
+7. **Learn.** Guides take in where light came from.
+
+After that, a denoiser turns one noisy picture of 960x540 into a clear one of 1920x1080: [DLSS or our own network](#ray-reconstruction-ferron-denoise). `Live` hands over what those need, with the motion of things behind mirrors and glass.
+
+**Cells.** Surfaces are cut into small squares, 2% of their distance wide, that belong to a thing and move with it. They live in a table that finds a place by its hash, as in the work of Binder and others [216] and of GI-1.0 [217], and only exist while someone asks for them. So the cost follows from what is in view, not from the size of the world. A cell adds up photons for up to 64 pictures. It holds only matte light, because rays follow all shine, however rough. Each lookup takes a random step to the side, so that no edges show.
+
+**Light that glass and mirrors bring together** can't be found by rays from the eye, because the way back to the lamp is too narrow. Only photons find it, and that is why lighting with photons looks different from lighting with rays. It lands in cells of its own that are 2.5 pixels wide, each inside one that is eight times as wide. The small one counts as much as it has photons, and the large one for the rest, so that no light is lost where few of them fall. One heavy photon doesn't make a bright spot by itself: a cell is believed from about six of them on, in the spirit of [203]. Each cell also knows from where this light came and how much the directions differ [202], so rough varnish shines in it.
+
+**Guides** know from which of 256 directions light comes to a part of the world a few cells wide, and which of its lamps send photons straight there. Rays go there more often [195, 196], and most shadow rays go to those lamps. In a hall with 120 lamps, that is what keeps the noise low.
+
+**Changes.** What cells remember must not stay behind when a lamp goes out. So each photon of a lamp that changed carries what it brings now and what it would have brought before. The part by which that differs has little noise, and corrects the memory at once (after Schied and others, who do this for pictures [201]). Lamps that flicker all the time have a short memory of their own. Where a thing moves or a door opens, a cell notices that its last six pictures differ from the rest by more than the noise explains, and forgets.
+
+**Rays** go through [`ferron-gpu`](#sharing-a-gpu-device), in one of two ways with the same results: by the hardware for ray tracing, or by a tree of our own [211] that works on every card. Leaves and fences are pictures with holes, and both ways see through them.
+
+**Every run is the same.** Threads on a graphics card do things in any order, so light is added up in whole numbers, cells know their place by their key and not by when they came, and all random numbers follow from the pixel, the photon and the picture. A test checks that two runs give the same bytes.
+
+**The eye** (`Sight`) makes a picture for a screen from light that spans a factor of a billion. It gets used to how bright it is, by the luminance of what light falls on. It gets used to the colour of the light by as much as people do [215], so that a room with warm lamps stays a little warm. Light spreads in it by the equation of the CIE for an eye of 30 years [212], so lamps at night have the glow that they have for us. Below a few cd/m², colours fade and turn blue as rods take over [213, 214]. AgX [218] brings the rest to what a screen can show.
+
+**The exact tracer** (`Reference`) lives in the same crate, with the same world, materials and lamps, and none of the shortcuts: it follows paths from the eye and takes light wherever they find it. Everything above is measured against it, in a room at a time, as a part of `make test` and in the [benchmark](benchmarks.md#lighting-for-games).
+
+| Test | Result |
+| --- | --- |
+| A thing that reflects everything, under a sky that is the same everywhere, can't be seen (exact) | within 0.3% for ten kinds of surface, and 0.8% for solid glass |
+| A ball of 10 cm that shines, at 0.1, 0.4 and 2 m (exact) | 0.9%, 0.3% and 0.04% off |
+| The Sun and the sky on a floor (exact) | 0.01% off |
+| Light that goes straight through coloured glass (exact) | 0.04% off |
+| A closed box whose walls all shine and reflect 20%, 50% or 80%, against the sum of a series (live) | 0.02%, 0.7% and 1% off |
+| A room with every kind of surface and lamp, against the exact tracer (live, on lavapipe) | 0.5% less light as a whole, squares of 8 pixels off by 2.4% on average and 14% at most |
+| A lamp that is turned down to a tenth (live) | there is 9% of the light in the next picture, and 11% on average in the eight after it |
+| A box that is put around the lamp, without telling anyone that this changes the light (live) | less than 0.1% of the light is left after 30 pictures |
+| Two runs (live) | the same bytes |
+
+What else we considered:
+
+* **ReSTIR** and what came after it [133, 134, 135] keep good paths from picture to picture, instead of light on surfaces. They are the best known way for light that rays from the eye can find. Guided ReSTIR FG+ [134] also begins with photons. Its paths belong to pixels, so light that is out of view for a moment has to be found again, and what glass brings together needs a memory of its own there, too. We chose cells because they hold both, and because their mean is the right light, which can be checked. We haven't built it to compare.
+* **Probes and cascades** as in many games are cheaper, and need fewer rays. They hold light for a point in the air, not for a surface, so it leaks through walls and misses small things. None of them has patterns behind glass.
+* **A network that learns the light of a world while it runs** is a promising way to hold more than matte light. It takes a card much time to teach it, and it is never quite right, so it can't be checked as well as a sum.
+
+What it can't do or gets wrong:
+
+* Cells blur what is finer than they are: the edge of a bright spot on a wall that one sees in a mirror, or a thin shadow in light that already came back from something.
+* The sky counts for cells through one ray for each of them, so its light in dark corners takes some tenths of a second to come to rest.
+* Four bands can't tell apart two lamps that look the same but have other spectra, such as sodium light and an orange LED.
+* Light isn't polarised, and doesn't interfere. `ferron-photons` [has scenes for that](#light-as-a-wave-ferron-photons).
+* Colours that glass bends less than about half a degree apart go on together. So the edge of a lens has no coloured seam.
+* A guide knows 32 lamps. Where more of them light a place, it learns the ones that send most.
+* Denoisers take light up to 65,504 cd/m², so the Sun itself and its glints are cut off there before they glare.
+* Shapes and pictures can't be taken out of a world again, only things.
 
 ### The sky (`ferron-light`)
 
@@ -1607,7 +1668,7 @@ Stages 1 to 10 and 14 are done, light in slow motion from stage 11, and black ho
 14. **Single photons.** Photons one by one on an optical table and in space, waves of matter, and atoms with light, in [`ferron-quantum`](#single-photons-and-matter-waves-ferron-quantum).
 15. **Strong and fast light.** Lasers, light that changes what it goes through, matter that changes while light is in it, fluids of light, cloaks and tweezers, in [`ferron-fields`](#strong-and-fast-light-ferron-fields). Done.
 16. **Radiation.** Cherenkov light, X-rays, PET, neutrons, and what detects them, in `ferron-radiation`. [Done](#radiation-ferron-radiation).
-17. **Lighting for games.** `ferron-light`: photons in real time instead of traditional lighting, in worlds as large and as detailed as those of a game.
+17. **Lighting for games.** Photons in real time instead of traditional lighting, in [`ferron-light`](#lighting-for-games-ferron-light). Done for rooms, houses and streets. Haze between things, and light in places as large as a landscape, come next.
 18. **A world to walk through.** An environment in the studio that this lights, in first person, with a flashlight, doors, weather, the time of day, and things that obey the physics of the other crates.
 
 ### Foundation
@@ -1848,6 +1909,30 @@ Stages 1 to 10 and 14 are done, light in slow motion from stage 11, and black ho
 558. Khronos Group 2021, [glTF 2.0 specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html), with its [extensions](https://github.com/KhronosGroup/glTF/tree/main/extensions).
 559. Mikkelsen 2008, Simulation of wrinkled surfaces revisited, University of Copenhagen.
 560. Schüssler, Heitz, Hanika and Dachsbacher 2017, [Microfacet-based normal mapping for robust Monte Carlo path tracing](https://doi.org/10.1145/3130800.3130806), ACM Transactions on Graphics 36(6).
+195. Müller, Gross and Novák 2017, Practical path guiding for efficient light-transport simulation, Computer Graphics Forum 36(4).
+196. Rath, Grittmann, Herholz, Vévoda, Slusallek and Křivánek 2020, Variance-aware path guiding, ACM TOG 39(4).
+197. Talbot, Cline and Egbert 2005, Importance resampling for global illumination, Eurographics Symposium on Rendering.
+198. Jensen 1995, Importance driven path tracing using the photon map, Eurographics Workshop on Rendering.
+199. Walker 1974, New fast method for generating discrete random numbers with arbitrary frequency distributions, Electronics Letters 10, 127. The table is made as in Vose 1991, IEEE Transactions on Software Engineering 17, 972.
+200. Clarberg 2008, Fast equal-area mapping of the (hemi)sphere using SIMD, Journal of Graphics Tools 13(3).
+201. Schied, Peters and Dachsbacher 2018, Gradient estimation for real-time adaptive temporal filtering, Proceedings of the ACM on Computer Graphics and Interactive Techniques 1(2).
+202. Banerjee, Dhillon, Ghosh and Sra 2005, Clustering on the unit hypersphere using von Mises-Fisher distributions, Journal of Machine Learning Research 6.
+203. Zirr, Hanika and Dachsbacher 2018, [Re-weighting firefly samples for improved finite-sample Monte Carlo estimates](https://diglib.eg.org/handle/10.1111/cgf13335), Computer Graphics Forum.
+204. Roberts 2018, The unreasonable effectiveness of quasirandom sequences, on the author's website.
+205. Akenine-Möller, Crassin, Boksansky, Belcour, Panteleev and Wright 2021, Improved shader and texture level of detail using ray cones, Journal of Computer Graphics Techniques 10(1).
+206. Heitz 2018, Sampling the GGX distribution of visible normals, Journal of Computer Graphics Techniques 7(4).
+207. Portsmouth, Kutz and Hill 2025, [EON: a practical energy-preserving rough diffuse BRDF](https://arxiv.org/abs/2410.18026), Journal of Computer Graphics Techniques 14(1), 116.
+208. Turquin 2019, Practical multiple scattering compensation for microfacet models, Industrial Light & Magic.
+209. Kelemen and Szirmay-Kalos 2001, A microfacet based coupled specular-matte BRDF model with importance sampling, Eurographics short presentations.
+210. Toksvig 2005, Mipmapping normal maps, Journal of Graphics Tools 10(3).
+211. Wald 2007, On fast construction of SAH-based bounding volume hierarchies, IEEE Symposium on Interactive Ray Tracing.
+212. Vos and van den Berg 1999, Report on disability glare, CIE Collection 135/1.
+213. Thompson, Shirley and Ferwerda 2002, A spatial post-processing algorithm for images of night scenes, Journal of Graphics Tools 7(1).
+214. CIE 191:2010, Recommended system for mesopic photometry based on visual performance.
+215. CIE 159:2004, A colour appearance model for colour management systems: CIECAM02.
+216. Binder, Fricke and Keller 2019, [Massively parallel path space filtering](https://arxiv.org/abs/1902.05942).
+217. Boissé, Meunier, de Dinechin et al. 2022, [GI-1.0: a fast and scalable two-level radiance caching scheme for real-time global illumination](https://arxiv.org/abs/2310.19855), AMD Technical Report 22-10-9831.
+218. Sobotka 2022, AgX, a display rendering transform.
 220. Zhang and Chen 2026, [KPolaris: GPU-accelerated polarized radiative transfer in general relativity](https://arxiv.org/abs/2609.26298).
 221. Prather et al. 2023, [Comparison of polarized radiative transfer codes used by the EHT Collaboration](https://arxiv.org/abs/2303.12004), ApJ 950, 35.
 222. Gold et al. 2020, Verification of radiative transfer schemes for the EHT, ApJ 897, 148.
