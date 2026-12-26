@@ -105,7 +105,7 @@ fn look_along(towards: vec3<f32>, dice: ptr<function, vec4<u32>>, by_chance: boo
             break;
         }
         let outwards = spot.flat * select(-1.0, 1.0, dot(along, spot.flat) > 0.0);
-        start = off(spot.at, outwards);
+        start = off(spot.at, outwards, spot.skin);
         if by_chance && world.sun_radius > 0.0 && (dot(along, spot.flat) > 0.0) == spot.front
             && matters[spot.matter].thin == 0u {
             // The circle with the same area as the square of the pixel.
@@ -113,7 +113,7 @@ fn look_along(towards: vec3<f32>, dice: ptr<function, vec4<u32>>, by_chance: boo
             if dot(along, world.sun_towards) > cos(radius) {
                 let share = 2.0 * PI * (1.0 - cos(radius));
                 seen.light += seen.left * world.sun / share
-                    * lets_through(spot.at, outwards, from_sun(roll(dice).xy));
+                    * lets_through(spot.at, outwards, spot.skin, from_sun(roll(dice).xy));
             }
             sun_found = true;
         }

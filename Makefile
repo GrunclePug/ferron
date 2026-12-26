@@ -1,6 +1,6 @@
 include config.mk
 
-.PHONY: all tools dlss-sdk build run test dlss-test test-app test-fluids test-rest fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench surface-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench materials-transfer-bench materials-accuracy materials-answers light-bench light-look light-compare light-crowd light-sky-report light-assets denoise-bench denoise-compare space-bench coupling-bench render golden golden-ci hole-bench quantum-bench radiation-bench
+.PHONY: all tools dlss-sdk build run test dlss-test card-test test-app test-fluids test-rest fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench surface-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench materials-transfer-bench materials-accuracy materials-answers light-bench light-look light-compare light-crowd light-sky-report light-assets denoise-bench denoise-compare space-bench coupling-bench render golden golden-ci hole-bench quantum-bench radiation-bench
 
 all: build
 
@@ -60,6 +60,10 @@ test-rest: sweep
 # DLSS itself, which needs an RTX card.
 dlss-test: sweep
 	$(CARGO) test -p ferron-denoise --features dlss --lib --test dlss --locked
+
+# What only shows on a card with ray tracing hardware, which is less exact than lavapipe.
+card-test: sweep
+	$(CARGO) test --release -p ferron-light --test known --locked -- --ignored on_a_card
 
 fmt:
 	$(CARGO) fmt --all

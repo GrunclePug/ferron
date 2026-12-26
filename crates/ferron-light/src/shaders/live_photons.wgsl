@@ -34,6 +34,11 @@ fn set_parts(photon: ptr<function, Photon>, now: Light, was: Light, quick: u32) 
 const SHINER_BINS = 64u;
 const SUN_SIDE = 64u;
 
+fn off_lamp(lamp: Lamp, across: vec2<f32>, normal: vec3<f32>) -> vec3<f32> {
+    let at = lamp.corner + across.x * lamp.side + across.y * lamp.other;
+    return off(at, normal, skin_of(at, normal, lamp.corner, lamp.side, lamp.other, lamp.corner));
+}
+
 fn photon_from(bin: u32, dice: ptr<function, vec4<u32>>) -> Photon {
     var photon: Photon;
     let row = shiners[bin / SHINER_BINS];
@@ -55,7 +60,7 @@ fn photon_from(bin: u32, dice: ptr<function, vec4<u32>>) -> Photon {
         let turn = 2.0 * PI * uv.y;
         let normal = lamp.normal * select(1.0, -1.0, is_thin && second.z < 0.5);
         photon.along = frame(normal) * vec3(out * cos(turn), out * sin(turn), cosine);
-        photon.start = off(lamp.corner + across.x * lamp.side + across.y * lamp.other, normal);
+        photon.start = off_lamp(lamp, across, normal);
         photon.light = lamp_glow(row.most, lamp, across, 1.0) * (row.area * sides * 2.0 * PI / (matter.beam + 2.0));
         return photon;
     }
@@ -77,7 +82,7 @@ fn photon_from(bin: u32, dice: ptr<function, vec4<u32>>) -> Photon {
         sum += much;
         if much > 0.0 && more.x * sum < much {
             let across = on_triangle(next.zw);
-            photon.start = off(lamp.corner + across.x * lamp.side + across.y * lamp.other, normal);
+            photon.start = off_lamp(lamp, across, normal);
             photon.light = lamp_glow(row.most, lamp, across, 1.0);
         }
     }
@@ -317,7 +322,7 @@ fn photons(@builtin(global_invocation_id) id: vec3<u32>) {
         }
         left /= go_on;
         ended = false;
-        start = off(spot.at, spot.flat * select(-1.0, 1.0, dot(along, spot.flat) > 0.0));
+        start = off(spot.at, spot.flat * select(-1.0, 1.0, dot(along, spot.flat) > 0.0), spot.skin);
     }
     if useful > 0.0 {
         atomicAdd(&scores[low], u32(min(useful, 1e5) * 64.0 + roll(&dice).x));

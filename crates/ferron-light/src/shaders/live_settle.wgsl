@@ -71,7 +71,7 @@ fn sky_on(spot: Spot, dice: ptr<function, vec4<u32>>) -> Light {
 
 fn sky_from(spot: Spot, first: vec3<f32>, dice: ptr<function, vec4<u32>>) -> Light {
     var along = first;
-    var start = off(spot.at, spot.flat);
+    var start = off(spot.at, spot.flat, spot.skin);
     var left = Light(1.0);
     var hue = NONE;
     for (var i = 0u; i < 6u; i++) {
@@ -102,7 +102,7 @@ fn sky_from(spot: Spot, first: vec3<f32>, dice: ptr<function, vec4<u32>>) -> Lig
         if all(left <= vec4(0.0)) {
             break;
         }
-        start = off(met.at, met.flat * select(-1.0, 1.0, dot(along, met.flat) > 0.0));
+        start = off(met.at, met.flat * select(-1.0, 1.0, dot(along, met.flat) > 0.0), met.skin);
     }
     return Light(0.0);
 }

@@ -77,14 +77,14 @@ fn straight_light(look: Look, at: vec3<f32>, guide: u32, part: u32, dice: ptr<fu
             }
         }
         if bright_best > 0.0 {
-            light += worth_best * (sum / (f32(TRIES) * bright_best)) * lets_through(at, look.flat, best);
+            light += worth_best * (sum / (f32(TRIES) * bright_best)) * lets_through(at, look.flat, look.skin, best);
         }
     }
     if world.sun_radius > 0.0 {
         let beam = from_sun(roll(dice).xy);
         let value = worth(look, beam, guide, part);
         if any(value > vec4(0.0)) {
-            light += value * lets_through(at, look.flat, beam);
+            light += value * lets_through(at, look.flat, look.skin, beam);
         }
     }
     return light;
@@ -133,7 +133,7 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
     var left = pixel.left * lobe.light;
     var along = lobe.along;
     var chance = lobe.chance;
-    var start = off(spot.at, spot.flat * select(-1.0, 1.0, dot(along, spot.flat) > 0.0));
+    var start = off(spot.at, spot.flat * select(-1.0, 1.0, dot(along, spot.flat) > 0.0), spot.skin);
     var cone = pixel.cone;
     var spread = live.spread + spread_for(select(1.0, spot.rough, lobe.sharp));
     // The last surface whose light from lamps was found without this ray: its guide, how far away it is,
@@ -184,7 +184,7 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
                 bent = true;
             }
             along = way.along;
-            start = off(met.at, met.flat * select(-1.0, 1.0, dot(along, met.flat) > 0.0));
+            start = off(met.at, met.flat * select(-1.0, 1.0, dot(along, met.flat) > 0.0), met.skin);
             continue;
         }
         let there = look_of(met, -along);
@@ -217,7 +217,7 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
             }
             left *= next.light;
             along = next.along;
-            start = off(met.at, met.flat);
+            start = off(met.at, met.flat, met.skin);
             spread = max(spread, live.spread + spread_for(met.rough));
             continue;
         }
@@ -246,7 +246,7 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
                 break;
             }
             left *= part * taken(look_of(met, along)) * cosine / guided_chance(known_by, cosine, along);
-            start = off(met.at, met.flat);
+            start = off(met.at, met.flat, met.skin);
             gone = 0.0;
             bent = false;
             all_found = true;

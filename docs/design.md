@@ -1432,11 +1432,11 @@ After that, a denoiser turns one noisy picture of 960x540 into a clear one of 19
 
 **Changes.** What cells remember must not stay behind when a lamp goes out. So each photon of a lamp that changed carries what it brings now and what it would have brought before. The part by which that differs has little noise, and corrects the memory at once (after Schied and others, who do this for pictures [201]). Lamps that flicker all the time have a short memory of their own, and so has all light that came off or through something that moves. When that thing stops, its light goes over into the long memory at once. Where a door opens or a shadow falls, a cell notices that its last six pictures differ from the rest by more than the noise explains, and forgets.
 
-**Rays** go through [`ferron-gpu`](#sharing-a-gpu-device), in one of two ways with the same results: by the hardware for ray tracing, or by a tree of our own [211] that works on every card. Leaves and fences are pictures with holes, and both ways see through them.
+**Rays** go through [`ferron-gpu`](#sharing-a-gpu-device), in one of two ways with the same results: by the hardware for ray tracing, or by a tree of our own [211] that works on every card. Leaves and fences are pictures with holes, and both ways see through them. The hardware knows where a triangle is to about a ten-millionth of its size, and a ray that starts on a very large one can meet it again. On an RTX 4080, that took 7% of the light from a floor of 2 km. So each ray starts as far off its triangle as numbers of 32 bits can be wrong there, after van Antwerpen [219], but with a simpler bound that we measured: with three quarters of it, none of 34 million rays met its own triangle. `make card-test` checks this on a card, because lavapipe is more exact.
 
 **Every run is the same.** Threads on a graphics card do things in any order, so light is added up in whole numbers, cells know their place by their key and not by when they came, and all random numbers follow from the pixel, the photon and the picture. A test checks that two runs give the same bytes.
 
-**The eye** (`Sight`) makes a picture for a screen from light that spans a factor of a billion. It gets used to how bright it is, by the luminance of what light falls on. It gets used to the colour of the light by as much as people do [215], so that a room with warm lamps stays a little warm. Light spreads in it by the equation of the CIE for an eye of 30 years [212], so lamps at night have the glow that they have for us. Below a few cd/m², colours fade and turn blue as rods take over [213, 214]. AgX [218] brings the rest to what a screen can show.
+**The eye** (`Sight`) makes a picture for a screen from light that spans a factor of a billion. It gets used to how bright it is, by the luminance of what light falls on. It gets used to the colour of the light by as much as people do [215], so that a room with warm lamps stays a little warm. Light spreads in it by the equation of the CIE for an eye of 30 years [212], so lamps at night have the glow that they have for us. Denoisers hold no more than 65,504 cd/m², and the wires in bulbs and the Sun are up to 20,000 times brighter. What is cut off there glows, too, because the glare also reads the light from before the denoiser. Below a few cd/m², colours fade and turn blue as rods take over [213, 214], but not those of a lamp that is bright by itself. AgX [218] brings the rest to what a screen can show.
 
 **The exact tracer** (`Reference`) lives in the same crate, with the same world, materials and lamps, and none of the shortcuts: it follows paths from the eye and takes light wherever they find it. Everything above is measured against it, in a room at a time, as a part of `make test` and in the [benchmark](benchmarks.md#lighting-for-games).
 
@@ -1467,7 +1467,6 @@ What it can't do or gets wrong:
 * Light isn't polarised, and doesn't interfere. `ferron-photons` [has scenes for that](#light-as-a-wave-ferron-photons).
 * Colours that glass bends less than about half a degree apart go on together. So the edge of a lens has no coloured seam.
 * A guide knows 32 lamps. Where more of them light a place, it learns the ones that send most.
-* Denoisers take light up to 65,504 cd/m², so the Sun itself and its glints are cut off there before they glare.
 * Shapes and pictures can't be taken out of a world again, only things.
 
 ### The sky (`ferron-light`)
@@ -1934,6 +1933,7 @@ Stages 1 to 10 and 14 are done, light in slow motion from stage 11, and black ho
 216. Binder, Fricke and Keller 2019, [Massively parallel path space filtering](https://arxiv.org/abs/1902.05942).
 217. Boissé, Meunier, de Dinechin et al. 2022, [GI-1.0: a fast and scalable two-level radiance caching scheme for real-time global illumination](https://arxiv.org/abs/2310.19855), AMD Technical Report 22-10-9831.
 218. Sobotka 2022, AgX, a display rendering transform.
+219. Van Antwerpen 2023, [Solving self-intersection artifacts in DirectX Raytracing](https://developer.nvidia.com/blog/solving-self-intersection-artifacts-in-directx-raytracing/), NVIDIA.
 220. Zhang and Chen 2026, [KPolaris: GPU-accelerated polarized radiative transfer in general relativity](https://arxiv.org/abs/2609.26298).
 221. Prather et al. 2023, [Comparison of polarized radiative transfer codes used by the EHT Collaboration](https://arxiv.org/abs/2303.12004), ApJ 950, 35.
 222. Gold et al. 2020, Verification of radiative transfer schemes for the EHT, ApJ 897, 148.

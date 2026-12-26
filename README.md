@@ -1125,6 +1125,7 @@ make run
 make test       # includes the reference images
 make dlss-sdk   # once, NVIDIA's DLSS, see above
 make dlss-test  # DLSS itself, which needs an RTX card
+make card-test  # what only shows on a card with ray tracing hardware
 make lint
 make fmt
 make fmt-check
