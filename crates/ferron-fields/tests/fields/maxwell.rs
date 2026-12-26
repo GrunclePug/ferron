@@ -390,7 +390,7 @@ fn gpu_and_cpu_agree() {
 
 /// A plane wave at time 0, as exactly as the grid can hold it. `wave` has its radians for each
 /// length, `index` is that of the material, and `envelope` says how strong it is where.
-fn plane<D: Dim>(
+pub fn plane<D: Dim>(
     settings: &MaxwellSettings<D>,
     map: &Map<D>,
     wave: [f64; 3],
@@ -936,8 +936,8 @@ fn two_slits_make_the_known_pattern() {
 }
 
 /// How strong the waves are that come back from and go through a layer of something, by what the
-/// field says: once with it, once without.
-fn film(matter: Matter, thick: f32, long: f32) -> [f64; 2] {
+/// field says: once with it, once without. Its atoms, if it has any, start in these levels.
+pub fn film(matter: Matter, levels: [f32; 3], thick: f32, long: f32) -> [f64; 2] {
     let gpu = lavapipe();
     let period = 100;
     let heard = [true, false].map(|there| {
@@ -972,6 +972,7 @@ fn film(matter: Matter, thick: f32, long: f32) -> [f64; 2] {
                 electric: Vec3::Z,
             }],
         );
+        submit(&gpu, |encoder| maxwell.encode_levels(&gpu, encoder, levels));
         let places = [60.5, 60.5 + long / 4.0, 190.5].map(|x| Vec2::new(x, 4.5));
         maxwell.set_antennas(&gpu, &places, 2, period);
         run(&gpu, &mut maxwell, period * 24);
@@ -987,8 +988,7 @@ fn film(matter: Matter, thick: f32, long: f32) -> [f64; 2] {
 }
 
 /// The same from the formula for a layer.
-fn film_formula(matter: &Matter, thick: f64, long: f64) -> [f64; 2] {
-    let [real, imaginary] = matter.permittivity(1.0 / long);
+pub fn film_formula([real, imaginary]: [f64; 2], thick: f64, long: f64) -> [f64; 2] {
     let one = Complex(1.0, 0.0);
     let index = Complex(real, imaginary).root();
     let back = (one - index) / (one + index);
@@ -1041,8 +1041,9 @@ fn metals_and_coloured_glass_do_what_their_formulas_say() {
         ("something that conducts", clear(vec![], 0.2), 10.0),
         ("glass", Matter::glass(1.5), 17.0),
     ] {
-        let got = film(matter.clone(), thick, long);
-        let expected = film_formula(&matter, f64::from(thick), f64::from(long));
+        let got = film(matter.clone(), [0.0; 3], thick, long);
+        let permittivity = matter.permittivity(1.0 / f64::from(long));
+        let expected = film_formula(permittivity, f64::from(thick), f64::from(long));
         println!(
             "{name}: {:.4} comes back, {:.4}; {:.4} goes through, {:.4}",
             got[0], expected[0], got[1], expected[1]

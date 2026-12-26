@@ -421,6 +421,20 @@ impl Change {
         }
     }
 
+    /// Waves that go through the matter and are everywhere from the start: so many times up and down in
+    /// a unit of time, and in a unit of length along each axis.
+    pub fn waves(by: f32, frequency: f32, along: Vec3) -> Self {
+        Self {
+            by,
+            signal: Signal {
+                // So long ago that they have got as far as this many waves.
+                start: -10_000.0 / frequency,
+                ..Signal::tone(frequency)
+            },
+            delay: along / frequency,
+        }
+    }
+
     /// At most how much it takes from the permittivity, as a number that isn't above 0.
     fn least(&self) -> f64 {
         let by = f64::from(self.by);
