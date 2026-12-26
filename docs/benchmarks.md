@@ -1122,6 +1122,49 @@ A picture as in the scene for M87\*, with 1080x1080 pixels, takes 1.32 ms for it
 | 2560x1440 | 6.58 | 4.30 |
 | 3840x2160 | 14.78 | 6.58 |
 
+## Magnetised gas
+
+`make plasma-bench ARGS="flat hole"`, 26 December 2026, version 0.28.0, on the RTX 4080 with driver 620.85.02. Each number is the shortest of 15 times that the graphics card gives for ten steps, because other programs used the card, too, and only ever add time. Linear and curved are the slopes. Linear ones come with half a step and then a whole one, and curved ones with three parts for each step.
+
+| Gas | Cells | Linear, HLL (ms) | Linear, HLLD (ms) | Curved, HLLD (ms) | Million cells in a second, linear with HLLD |
+| --- | --- | --- | --- | --- | --- |
+| Slow, 2D | 512 × 512 | 0.211 | 0.207 | 0.363 | 1264 |
+| As fast as light, 2D | 512 × 512 | 0.210 | 0.276 | 0.491 | 948 |
+| Slow, 2D | 1024 × 1024 | 1.660 | 1.656 | 2.597 | 633 |
+| As fast as light, 2D | 1024 × 1024 | 1.636 | 1.593 | 2.547 | 658 |
+| Slow, 3D | 128 × 128 × 128 | 5.070 | 5.055 | 7.836 | 415 |
+| As fast as light, 3D | 128 × 128 × 128 | 4.956 | 4.820 | 8.038 | 435 |
+| Around a hole, 2D | 512 × 512 | 0.197 | 0.213 | 0.391 | 1228 |
+| Around a hole, 3D | 128 × 96 × 128 | 4.253 | 3.948 | 6.479 | 398 |
+
+Around a hole, all cells next to the axis are joined to larger ones, which is part of these times. In 2D the grid has only one cell around the axis.
+
+A grid of 1024 × 1024 takes eight times as long as one of 512 × 512, although it has four times the cells. The smaller one probably fits into the cache of the card.
+
+How wrong each method is after the same time is in the [design](design.md#magnetised-gas-ferron-plasma), from `make plasma-bench ARGS=choices`.
+
+**A run as long as those of Porth et al.** (10,000 units of time) takes about 460,000 steps with 64 × 64 × 64 cells and 690,000 with 96 × 96 × 96. The first 32,000 of `make plasma-accretion` took 22 and 76 seconds with everything around them, which makes about 5 and 27 minutes with the card to itself.
+
+**Frames of the studio** at 1920x1080 in a release build, with `ferron plasma view --scene <scene> --width 1920 --height 1080 --headless out --frames 150 --times`. All settings are the defaults, and the grids are what the scenes open with. The median of the last half of the frames, and in brackets what 95 in 100 stay below:
+
+| Scene | Cells | A frame (ms) |
+| --- | --- | --- |
+| `vortices-2d` | 512 × 512 | 1.5 (1.8) |
+| `rotor-2d` | 512 × 512 | 1.4 (1.6) |
+| `blast-2d` | 512 × 512 | 1.6 (1.8) |
+| `blast-3d` | 112 × 112 × 112 | 9.2 (12.8) |
+| `fast-jet-2d` | 720 × 288 | 1.9 (2.0) |
+| `fast-jet-3d` | 162 × 54 × 54 | 3.0 (3.4) |
+| `islands-2d` | 768 × 384 | 2.9 (3.2) |
+| `arch-3d` | 96 × 64 × 64 | 4.1 (4.4) |
+| `shear-2d` | 256 × 256 | 2.5 (2.7) |
+| `ring-2d` | 256 × 192 | 6.3 (6.8) |
+| `ring-3d` | 80 × 53 × 48 | 6.3 (9.0) |
+| `spokes-2d` | 160 × 120 | 2.0 (2.2) |
+| `jets-2d` | 192 × 144 | 6.3 (6.8) |
+| `strong-ring-3d` | 80 × 53 × 48 | 7.9 (9.2) |
+| `gas-telescope-3d` | 72 × 48 × 48 | 14.4 (17.2) |
+
 ## Single photons and matter waves
 
 What the methods of `ferron-quantum` cost, and how they do against simpler ones at the same error. What they are and how exact the results are stands in the [design](design.md#single-photons-and-matter-waves-ferron-quantum).

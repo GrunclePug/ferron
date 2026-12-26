@@ -194,7 +194,7 @@ quantum-bench: sweep
 plasma-bench: sweep
 	$(CARGO) run --release -p ferron-plasma --example bench -- $(ARGS)
 
-# Follow a ring that falls into a hole, and compare it with other programs. This takes an hour.
+# Follow a ring that falls into a hole, and compare it with other programs. This takes half an hour on an RTX 4080.
 plasma-accretion: sweep
 	$(CARGO) run --release -p ferron-plasma --example accretion -- $(ARGS)
 

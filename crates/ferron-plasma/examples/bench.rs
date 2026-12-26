@@ -63,7 +63,11 @@ fn twisted([x, y, _]: [f64; 3]) -> [f64; 3] {
 fn flat(gpu: &GpuContext, less: u32) {
     println!("Turning gas in flat space:");
     let start = Start::new(&vortices).potential(&twisted);
-    for cells in [[1024 / less, 1024 / less, 1], [128 / less, 128, 128 / less]] {
+    for cells in [
+        [512 / less, 512 / less, 1],
+        [1024 / less, 1024 / less, 1],
+        [128 / less, 128, 128 / less],
+    ] {
         for fast in [false, true] {
             for method in [
                 Method {
@@ -111,6 +115,11 @@ fn hole(gpu: &GpuContext, less: u32) {
                 ..Method::default()
             },
             Method::default(),
+            Method {
+                slopes: Slopes::Curved,
+                steps: Steps::Three,
+                ..Method::default()
+            },
         ] {
             let mut settings = Settings::hole(Hole {
                 cells,

@@ -20,7 +20,7 @@ Not goals: a general game engine, engineering certification, or one framework th
 | --- | --- | --- | --- |
 | `ferron-core` | 2D and 3D types, random numbers. No GPU code | CPU | both |
 | `ferron-gpu` | GPU device, timing, buffer helpers, shader assembly, random numbers, prefix sum and sort | GPU | n/a |
-| `ferron-view` | Colour science, tone mapping, drawing points, solid shapes, things that glow, fields, volumes, water, flows, liquids, matter made of grains, smoke and fire, PNG output | both | both |
+| `ferron-view` | Colour science, tone mapping, drawing points, solid shapes, things that glow, fields, volumes, water, flows, liquids, matter made of grains, smoke and fire, magnetised gas, PNG output | both | both |
 | `ferron-grid` | Finds which particles are near each other, and the surface around them | GPU | both |
 | `ferron-denoise` | Makes clear pictures from a few paths of light for each pixel, and larger ones | GPU | pictures |
 | `ferron-particles` | Particle life, flocking, Particle Lenia, springs | GPU | both |
@@ -31,6 +31,7 @@ Not goals: a general game engine, engineering certification, or one framework th
 | `ferron-fields` | Heat, sound, water waves, electromagnetism | GPU | both |
 | `ferron-photons` | Light: refraction, scattering, curved space | GPU | both |
 | `ferron-blackhole` | Rotating black holes: glowing gas, polarised light, two that merge, and falling into one | GPU, checked on the CPU in `f64` | 3D |
+| `ferron-plasma` | Gas that conducts, in magnetic fields: slow, as fast as light, and around a rotating black hole | GPU, checked on the CPU in `f64` | both |
 | `ferron-quantum` | Single photons on an optical table and in space, matter waves, atoms with light | CPU `f64`, waves also on the GPU | both |
 | `ferron-space` | The solar system: a flat one as a scene for `ferron-photons`, and one in space with its own pictures | CPU, pictures on the GPU | both |
 | `ferron-coupling` | Joins simulations that affect each other: bodies with liquids, air and matter, cloth with air, and smoke with light | both | both |
@@ -45,12 +46,12 @@ base          ferron-core
 gpu           ferron-gpu
 view          ferron-view
 methods       ferron-grid  ferron-denoise
-simulations   particles  bodies  gravity  fluids  materials  fields  photons  blackhole  quantum
+simulations   particles  bodies  gravity  fluids  materials  fields  photons  blackhole  plasma  quantum
 scenes        ferron-space  ferron-coupling
 programs      ferron-app
 ```
 
-* A crate may depend on layers above it in this list, never on its own layer or a lower one. Tests may break this rule: `ferron-photons` checks itself against `ferron-blackhole`, `ferron-denoise` is compared on pictures of `ferron-photons`, and `ferron-grid` finds surfaces around liquids of `ferron-fluids` and matter of `ferron-materials`.
+* A crate may depend on layers above it in this list, never on its own layer or a lower one. Tests may break this rule: `ferron-photons` checks itself against `ferron-blackhole`, `ferron-denoise` is compared on pictures of `ferron-photons`, and `ferron-grid` finds surfaces around liquids of `ferron-fluids` and matter of `ferron-materials`. `ferron-plasma` fills the cells that `ferron-blackhole` reads.
 * A crate that also works without a GPU puts its GPU half behind a `gpu` feature. A program that only wants accurate orbits doesn't build `wgpu`.
 * Only `ferron-app` depends on a window, `egui`, `clap` or `anyhow`. Other crates return typed errors.
 * A simulation depends on `ferron-view` only if colour is part of its physics, as in `ferron-photons` and `ferron-blackhole`. The others expose their buffers, and the program draws them.
@@ -845,7 +846,7 @@ All pictures are made backwards: a ray leaves the eye, and gathers light until i
 * **Radio waves** come from hot electrons in a magnetic field, by the fits of Dexter [223] and of Marszewski et al. [224] for how they shine, absorb and turn polarisation. We compared the fits with the integrals behind them.
 * **Visible light** is that of a black body at the temperature that Page and Thorne give, moved, shifted and absorbed as it has to be.
 * **Gas by formula** is a hot thick flow [225], a thin disk with a soft surface, the wall of a jet, and up to four blobs that circle and get torn. These are shapes, not solutions for a gas. How they move is right: on orbits, in free fall, or between the two.
-* **Gas in cells** is for a simulation. `cells` describes a buffer that another crate owns and fills, with density, heat, speed and magnetic field, on a grid that is even in the logarithm of the radius and starts inside of the horizon. It can hold up to 64 snapshots with a time each. The renderer mixes the two around the time at which light passes. `ferron-plasma`, which is still to come, writes it, and neither crate has to know the other.
+* **Gas in cells** is for a simulation. `cells` describes a buffer that another crate owns and fills, with density, heat, speed and magnetic field, on a grid that is even in the logarithm of the radius and starts inside of the horizon. It can hold up to 64 snapshots with a time each. The renderer mixes the two around the time at which light passes. [`ferron-plasma`](#magnetised-gas-ferron-plasma) writes it, and neither crate has to know the other.
 
 **Polarised light.** Four numbers (Stokes I, Q, U and V) go along the ray. The constant of Walker and Penrose turns their axes, so nothing has to be carried step by step. Each step through the gas is split: half of the turning, then glow and absorption, then the other half [191]. Both parts are exact for even gas, as in KPolaris [220]. So long steps through gas that turns the polarisation many times lose accuracy, but never blow up. The studio draws the polarisation as streaks, blurs the picture to the 20 millionths of a second of arc of the Event Horizon Telescope, and shows its numbers next to the measured ones.
 
@@ -926,7 +927,7 @@ So it is nearly right away from the holes, and roughly right close to them. It i
 
 What it can't do or gets wrong:
 
-* **The gas is made up.** Its shapes, clouds, temperatures and fields are chosen. Magnetised gas that follows its equations comes with `ferron-plasma`.
+* **The gas is made up.** Its shapes, clouds, temperatures and fields are chosen. Magnetised gas that follows its equations comes from [`ferron-plasma`](#magnetised-gas-ferron-plasma), with a guess for how hot the electrons are.
 * **For looks:** how the visible disk is built, and how bright it is next to the stars. A real one would outshine them all. Colours are what an eye would see with the picture darkened as much.
 * Light doesn't scatter in the gas, and a disk doesn't light itself, or anything else. Light that the hole bends back to the disk is missing.
 * Electrons are thermal. Flares need a few very fast ones as well, so the heat of ours is chosen to be as bright as measured.
@@ -935,6 +936,101 @@ What it can't do or gets wrong:
 * Disks around two holes stay flat and whole until the merger. Real ones tear, trade gas and share a ring around both.
 * The innermost rings can still look dotted where bright gas is seen around the hole twice: they are thinner than 64 rays in a pixel can catch.
 * From within a glowing disk, one sees only fog.
+
+### Magnetised gas (`ferron-plasma`)
+
+Gas that conducts drags magnetic fields along, and the fields push back. `Plasma` follows both as one fluid (magnetohydrodynamics) on a grid on the GPU: slow gas, gas that is about as fast as light, and gas in the metric of a rotating hole. It is one type for 2D and 3D: an axis with one cell is one along which everything is the same. Speed and field always have three parts, because a field out of the plane matters in 2D too. `Plain` is the same on the CPU, in `f32` or `f64`, and is what the shaders are checked against.
+
+**The grid.** Finite volumes: what leaves a cell through a face enters the next one, so mass, momentum and energy are kept by design. Around a hole, the cells are those that `ferron-blackhole` reads: even in `ln r`, closer together at the equator, in Kerr's metric with the coordinates that fall in with light. So there is nothing special at the horizon, and the grid ends behind it. Next to the axis, cells become thin wedges that would need tiny steps. There, neighbours around the axis are joined, two, four or eight at a time.
+
+**The field** lives on the faces, and changes by the electric field along their edges (constrained transport). Each edge adds to one face what it takes from the next. With floating point numbers, rounding still lets field begin and end somewhere after a while. So we keep the flux through each face as a whole number of small units. Whole numbers add up exactly, and the sum over the faces of a cell stays exactly 0, for any number of steps, any method, and also where the gas is stirred by hand. The units are so small that a `f32` couldn't show them either.
+
+**What goes through a face** comes from the fastest waves alone (HLL), or from five waves (HLLD), by Miyoshi and Kusano [341] for slow gas and by Mignone, Ugliano and Bodo [342] for fast gas. Around a hole, both work in the frame of somebody at rest at the face, as White, Stone and Gammie do [343]. HLLD has to find a pressure step by step for fast gas, and hands over to HLL where that fails, where the field has far more energy than the gas, and in very strong shocks.
+
+**Within cells**, values go up evenly with van Leer's limit, or in curves (WENO-Z [346]). A step is half a step with flat cells and then a whole one [347], or one of the methods of Heun, and Shu and Osher, with two and three parts. The electric field at edges is the mean of the faces around it [345], or also looks at where the gas comes from [344]. The usual choice is in bold below.
+
+`make plasma-bench ARGS=choices` measures these against each other, by how wrong the density in the vortices of Orszag and Tang is, and how long the graphics card takes:
+
+| Slopes | Through faces | Edges | Steps | 64² cells | 128² | 256² |
+| --- | --- | --- | --- | --- | --- | --- |
+| Flat | HLL | mean | Heun | 16.6% in 3.7 ms | 13.7% in 9.1 ms | 10.4% in 36 ms |
+| Linear | HLL | mean | half first | 6.5% in 3.8 ms | 3.6% in 9.2 ms | 1.8% in 36 ms |
+| Linear | HLL | where gas comes from | half first | 7.3% in 4.5 ms | 4.0% in 10 ms | 1.9% in 42 ms |
+| Linear | HLLD | mean | half first | 5.0% in 3.9 ms | 2.7% in 9.4 ms | 1.3% in 36 ms |
+| **Linear** | **HLLD** | **where gas comes from** | **half first** | 5.1% in 4.6 ms | 2.7% in 11 ms | 1.4% in 42 ms |
+| Linear | HLLD | where gas comes from | Heun | 5.3% in 7.9 ms | 2.8% in 19 ms | 1.4% in 74 ms |
+| Curved | HLL | where gas comes from | Shu and Osher | 4.2% in 14 ms | 2.5% in 35 ms | 1.3% in 137 ms |
+| Curved | HLLD | where gas comes from | Shu and Osher | 3.3% in 15 ms | 2.0% in 34 ms | 1.1% in 138 ms |
+
+* HLLD costs next to nothing here and is about as good as HLL with 1.4 times the cells along each axis, which takes over twice as long.
+* Curved slopes are better on the same grid, but not in the same time: 256² cells with linear ones are closer than 128² with curved ones, and hardly slower. So linear ones stay the usual choice, and curved ones are for when memory is short, or when waves have to go far.
+* The mean at edges is a little closer and faster here. But in a loop of field that moves, it leaves 1.6 times as many ripples with linear slopes and 3.7 times as many with curved ones. So we take the other one.
+
+**From what is kept to what is there.** Fast gas is kept as mass, momentum and energy, and density, pressure and speed have to be found from them with a root. We use the method of Kastaun, Kalinani and Ciolfi [340], in which that root always exists and is the only one, with bracketed steps by Illinois' rule. Where heat is less than a thousandth of the energy, it would be nothing but rounding, so there it comes from the entropy, which is followed as well.
+
+**Limits.** Hot gas next to a hole has almost no density in the jets, and no code of this kind can follow that. As in the comparison of codes by Porth et al. [349], density never falls below `1e-5 r^-3/2` and pressure not below `1/3 1e-7 r^-5/2`, the field has at most 100 times the energy of the mass, and `γ` stays below 50. Gas that is added moves like that around it. We found that two usual ways to do this put energy into the gas out of nothing: adding mass at rest changes the momentum, and cutting the speed alone leaves too much energy. Ours do neither, and runs in 3D that used to heat up stay healthy.
+
+**A piece of a disk** is slow gas as somebody sees it who turns with the disk [366]. Only a cut through it works, with one cell along the way.
+
+**Edges** wrap around, are open, are walls, hold what was there at the start, or hold the roots of the field and move them. The last is the surface of the Sun. Around a hole, nothing comes in through the open outer edge.
+
+**For looking and playing.** `Look` writes any of ten quantities as a flat picture or for a volume. `Poke` stirs, heats, adds gas, or adds a ring of field, which is a potential, so it doesn't break the field either. `CellWriter` writes snapshots for `ferron-blackhole`. `Totals` and `Fall` add up everything, and what goes through a ball around the hole, on the GPU. `ferron-view` draws gas with `magnetic`: a cut with streaks along the field or the motion [367], or fog with threads.
+
+Results, printed by `cargo test -p ferron-plasma -- --nocapture`, on lavapipe. Two numbers are for a grid and one with twice the cells along each axis:
+
+| Test | Result |
+| --- | --- |
+| **Against known answers** | |
+| Low waves of all four kinds, 16, 32 and 64 cells for each wave | off by 10% to 13%, 3.6% to 5.1% and 1.0% to 1.8% with linear slopes. With curved ones 0.3% to 0.9% at 16 cells |
+| High waves that turn around the field, slow and as fast as light | error falls 4.1 to 4.2 times with twice the cells, 4.0 times with curved slopes, and 3.6 times with Heun's steps |
+| The same in 3D along no axis | 0.217 and 0.041 of the wave with linear slopes, 0.082 and 0.019 with curved ones |
+| Tube with a shock in slow gas (Brio and Wu [351]) | density off by 0.0054 and 0.0029 in the mean. The shock and the contact are where they should be |
+| Two tubes with fast gas (Martí and Müller [353]), one with 1,000 times the pressure on one side | density off by 3.4% and 2.0%, and by 0.90% and 0.44% |
+| Fast and slow shock from Komissarov's tests [350] | go 0.500 of 0.500 and 0.980 of 1.000, with cells of 0.02. Density off by at most 2.7% behind them |
+| A loop of field that moves across the grid once, 64 and 128 cells | 65% and 84% of its energy is left, 85% and 91% with curved slopes |
+| How fast streams roll up (Michalke [354]) | 0.183 with curved and 0.178 with linear slopes, instead of 0.190. With a field along them 0.001, and it should be none |
+| Resistance: how fast a field fades | 1.559 and 1.574 instead of 1.579 |
+| How fast a disk falls apart in a weak field (Balbus and Hawley [355]) | 0.6815 instead of 0.6765 |
+| Gas that falls into a hole evenly, with a field (Michel [356]) | off by 0.0078 and 0.0021 after a time of 40 `M`, and as much falls in as should within 0.1% |
+| Power that a field takes from a spinning hole (Blandford and Znajek [358, 359]) | 1.014 and 0.989 times the formula for spins of 0.5 and 0.9 |
+| **At rest** | |
+| An atmosphere | moves by at most 0.55% and 0.15% of the speed of sound |
+| An arch of field, rooted in the ground | moves by 0.52% and 0.23% of the speed of Alfvén's waves in the mean |
+| A ring around a hole without field (Fishbone and Moncrief [357]) | density off by 6.0% and 1.1% after 50 `M` |
+| **What is kept** | |
+| Field that begins or ends anywhere, in all tests | exactly 0 |
+| Mass and energy in the vortices of Orszag and Tang [352] and in a heavy disk that winds up a field [345], 256 × 256 cells | within 3.9e-6 and 1.7e-7 |
+| Mass, energy and spin around a hole, with what falls in and leaves | within 7.6e-7, 5.6e-6 and 3.5e-7 |
+| **GPU against `f64`** | |
+| In flat space: 1D, 2D, 3D, all methods and edges | off by at most 4.3e-6 |
+| Around a hole | off by at most 3.1e-5 |
+| A wave of 0.0005 after one round | off by 0.34% of its height, 0.23% in `f64` |
+| Two runs on lavapipe | the same bytes |
+
+**In the studio** more numbers stand next to each other: the head of a jet goes at 0.72 of the speed of light, where simple reasoning says 0.70 [361]. Fields join at 0.007 of what goes by at the speed of Alfvén's waves, where islands are said to bring it to about 0.01 [362]. The arch gets its ends turned, and above about 1.75 turns [363] it should rise. The table of the hole has what a thin disk would do [365].
+
+**Against other codes.** Porth et al. [349] ran the same ring with nine codes and compared what falls into the hole. `make plasma-accretion` is that run. The numbers are means over the time given, next to the ranges in their table:
+
+| What goes into the hole | 64 × 64 × 64 cells, from 5,000 to 10,000 `M` | 96 × 96 × 96 cells, from 2,997 to 4,619 `M` | The paper, 96 cells between the poles, from 5,000 to 10,000 `M` | The paper, 128 cells |
+| --- | --- | --- | --- | --- |
+| Mass | 0.051 ± 0.028 | 0.133 ± 0.039 | 0.040 to 0.157 | 0.023 to 0.199 |
+| Field, over the root of the mass | 2.38 ± 0.48 | 1.74 ± 0.20 | 0.239 to 4.164 | 0.245 to 2.995 |
+| Spin for each mass | 1.75 ± 0.11 | 1.91 ± 0.04 | 1.211 to 2.207 | 1.743 to 2.093 |
+| Energy that comes back out for each mass | 0.056 ± 0.012 | 0.064 ± 0.006 | 0.025 to 0.18 | 0.026 to 0.123 |
+
+All of ours are in the ranges of the paper, but those are wide, and 64 cells are fewer than any code there had. With so few, turbulence dies down: 0.13 falls in at about 5,000 `M`, and 0.03 at 8,500 `M`. The number after ± is how much it goes up and down in that time. The run with 96 cells isn't as long as theirs, so its column is for an earlier time.
+
+What it can't do or gets wrong:
+
+* **One fluid.** Electrons and the rest have the same speed and heat. In thin gas like that at Sgr A\* they don't, so pictures need a guess for how hot the electrons are. We use that of Mościbrodzka et al. [364]. Pressure is the same in all directions, and heat doesn't flow.
+* **Joining fields** need resistance. Slow gas can have an even one. Fast gas has none, so there it is the grid that joins fields, faster than real gas would.
+* Nothing glows or cools, except in the pictures of `ferron-blackhole`. The gas has no gravity of its own, and the hole keeps its mass and spin.
+* **In 2D** a field can't renew itself, so turbulence around a hole dies down after a while.
+* Density in the jets is that of the limits, not of real gas. Their power is right, how fast they are isn't.
+* **A field that holds the gas back** needs more cells than the studio has. There, with 56 cells along the radius, a strong ring brings 5.7 of the 15 that the paper gives as the most [349].
+* Along the axis of the grid, joined cells smooth things out. A jet that turns away from the axis gets a different grid.
+* **Repeatability.** Two runs on an NVIDIA card can differ in the last digits, and turbulence makes that grow. On lavapipe they are the same.
+* *Candidates:* edges that know all five waves (UCT-HLLD [348]), which should lose less field, and grids that are finer where it matters, as in H-AMR [368].
 
 ### Single photons and matter waves (`ferron-quantum`)
 
@@ -1065,8 +1161,6 @@ This is the plan for stages 11 to 18. Everything in it is a *candidate* until it
 * An observer who moves at almost the speed of light sees places at the time when their light left, brighter and bluer ahead. A ball still has a round outline, and a cube looks turned (Terrell and Penrose, photographed in 2025).
 * A camera that measures when light comes back from a wall can find what is around the corner. Migration in the frequency domain (Lindell, Wetzstein and O'Toole 2019) turns the echoes into a shape.
 
-**The gas around a black hole.** It needs magnetohydrodynamics in the metric of Kerr. That is a crate of its own, `ferron-plasma`, whose cells the renderer [already reads](#black-holes-ferron-blackhole).
-
 **Waves in 3D light.** Following waves through a whole scene (Steinberg and Pharr 2026) takes minutes to hours for a picture. Formulas for each thing are exact enough where the waves only matter in a small place: the layers of a film, the lines of a grating, a drop, a crystal. Light then carries its polarisation between them.
 
 **Strong and fast light.** `ferron-fields` follows the field itself, so it can also follow atoms that give light more energy, glass whose index grows with the light in it, and an index that jumps while a wave is inside.
@@ -1185,10 +1279,10 @@ Each stage is finished, tested, benchmarked and usable in the studio before the 
 9. **Coupling.** A boat that floats, wind on cloth, hot gas that glows. Momentum and energy are checked across each join, as well as inside each side.
 10. **Ray reconstruction.** Clean pictures from a few paths of light for each pixel. Done for light in 3D, smoke, fire, liquids and matter.
 
-Stages 1 to 10 and 14 are done, light in slow motion from stage 11, and black holes with gas from stage 12. The next ones take light further. What they build on is in [Light, taken further](#light-taken-further).
+Stages 1 to 10 and 14 are done, light in slow motion from stage 11, and stage 12. The next ones take light further. What they build on is in [Light, taken further](#light-taken-further).
 
 11. **Light in slow motion.** The time that light takes, in `ferron-photons`. Then an observer at almost the speed of light, and seeing around the corner.
-12. **Black holes with gas.** Glowing gas with depth, polarised light, two black holes that merge, and an observer who falls in are done, in [`ferron-blackhole`](#black-holes-ferron-blackhole). The magnetised gas itself, in `ferron-plasma`, isn't yet.
+12. **Black holes with gas.** Glowing gas with depth, polarised light, two black holes that merge, and an observer who falls in are done, in [`ferron-blackhole`](#black-holes-ferron-blackhole). The magnetised gas itself is in [`ferron-plasma`](#magnetised-gas-ferron-plasma).
 13. **Waves in 3D light.** Polarised light, thin films, crystals, gratings, small drops and ice, in `ferron-photons`.
 14. **Single photons.** Photons one by one on an optical table and in space, waves of matter, and atoms with light, in [`ferron-quantum`](#single-photons-and-matter-waves-ferron-quantum).
 15. **Strong and fast light.** Lasers, light that changes what it goes through, and matter that changes while light is in it, in `ferron-fields`.
@@ -1476,3 +1570,32 @@ Stages 1 to 10 and 14 are done, light in slow motion from stage 11, and black ho
 324. Harshman and Singh 2008, Entanglement mechanisms in one-dimensional potential scattering, Journal of Physics A 41, 155304, [arXiv:0712.0014](https://arxiv.org/abs/0712.0014).
 325. Najafian and Van Raamsdonk 2025, Entanglement spectrum and Schmidt mode evolution during two-particle scattering, [arXiv:2512.02239](https://arxiv.org/abs/2512.02239).
 326. Kinoshita, Wenger and Weiss 2006, A quantum Newton's cradle, Nature 440, 900.
+340. Kastaun, Kalinani and Ciolfi 2021, [Robust recovery of primitive variables in relativistic ideal magnetohydrodynamics](https://arxiv.org/abs/2005.01821), Physical Review D 103, 023018.
+341. Miyoshi and Kusano 2005, A multi-state HLL approximate Riemann solver for ideal magnetohydrodynamics, Journal of Computational Physics 208, 315.
+342. Mignone, Ugliano and Bodo 2009, [A five-wave HLL Riemann solver for relativistic MHD](https://arxiv.org/abs/0811.1483), MNRAS 393, 1141.
+343. White, Stone and Gammie 2016, [An extension of the Athena++ code framework for GRMHD based on advanced Riemann solvers and staggered-mesh constrained transport](https://arxiv.org/abs/1511.00943), ApJS 225, 22.
+344. Gardiner and Stone 2005, [An unsplit Godunov method for ideal MHD via constrained transport](https://arxiv.org/abs/astro-ph/0501557), Journal of Computational Physics 205, 509.
+345. Balsara and Spicer 1999, A staggered mesh algorithm using high order Godunov fluxes to ensure solenoidal magnetic fields in magnetohydrodynamic simulations, Journal of Computational Physics 149, 270.
+346. Borges et al. 2008, An improved weighted essentially non-oscillatory scheme for hyperbolic conservation laws, Journal of Computational Physics 227, 3191.
+347. Stone and Gardiner 2009, A simple unsplit Godunov method for multidimensional MHD, New Astronomy 14, 139.
+348. Mignone and Del Zanna 2021, [Systematic construction of upwind constrained transport schemes for MHD](https://arxiv.org/abs/2004.10542), Journal of Computational Physics 424, 109748.
+349. Porth et al. 2019, [The Event Horizon general relativistic magnetohydrodynamic code comparison project](https://arxiv.org/abs/1904.04923), ApJS 243, 26.
+350. Komissarov 1999, A Godunov-type scheme for relativistic magnetohydrodynamics, MNRAS 303, 343.
+351. Brio and Wu 1988, An upwind differencing scheme for the equations of ideal magnetohydrodynamics, Journal of Computational Physics 75, 400.
+352. Orszag and Tang 1979, Small-scale structure of two-dimensional magnetohydrodynamic turbulence, Journal of Fluid Mechanics 90, 129.
+353. Martí and Müller 1994, The analytical solution of the Riemann problem in relativistic hydrodynamics, Journal of Fluid Mechanics 258, 317.
+354. Michalke 1964, On the inviscid instability of the hyperbolic-tangent velocity profile, Journal of Fluid Mechanics 19, 543.
+355. Balbus and Hawley 1991, A powerful local shear instability in weakly magnetized disks, ApJ 376, 214.
+356. Michel 1972, Accretion of matter by condensed objects, Astrophysics and Space Science 15, 153.
+357. Fishbone and Moncrief 1976, Relativistic fluid disks in orbit around Kerr black holes, ApJ 207, 962.
+358. Blandford and Znajek 1977, Electromagnetic extraction of energy from Kerr black holes, MNRAS 179, 433.
+359. Tchekhovskoy, Narayan and McKinney 2010, [Black hole spin and the radio loud/quiet dichotomy of active galactic nuclei](https://arxiv.org/abs/0911.2228), ApJ 711, 50.
+360. Tchekhovskoy, Narayan and McKinney 2011, [Efficient generation of jets from magnetically arrested accretion on a rapidly spinning black hole](https://arxiv.org/abs/1108.0412), MNRAS 418, L79.
+361. Martí et al. 1997, Morphology and dynamics of relativistic jets, ApJ 479, 151.
+362. Huang and Bhattacharjee 2010, [Scaling laws of resistive magnetohydrodynamic reconnection in the high-Lundquist-number, plasmoid-unstable regime](https://arxiv.org/abs/1003.5951), Physics of Plasmas 17, 062104.
+363. Török, Kliem and Titov 2004, Ideal kink instability of a magnetic loop equilibrium, Astronomy and Astrophysics 413, L27.
+364. Mościbrodzka, Falcke and Shiokawa 2016, [General relativistic magnetohydrodynamical simulations of the jet in M 87](https://arxiv.org/abs/1510.07243), Astronomy and Astrophysics 586, A38.
+365. Novikov and Thorne 1973, Astrophysics of black holes, in Black Holes (Les Astres Occlus), Gordon and Breach.
+366. Hill 1878, Researches in the lunar theory, American Journal of Mathematics 1, 5.
+367. Cabral and Leedom 1993, Imaging vector fields using line integral convolution, SIGGRAPH 93.
+368. Liska et al. 2022, [H-AMR: A new GPU-accelerated GRMHD code for exascale computing with 3D adaptive mesh refinement and local adaptive time-stepping](https://arxiv.org/abs/1912.10192), ApJS 263, 26.
