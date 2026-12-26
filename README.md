@@ -158,6 +158,7 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * **Stars and grains of a camera**: Small bright lights get spikes or rings from the true shape of the camera's opening, and the light of a laser gets its grains.
 * **Lighting for games, made of photons**: Lamps, the Sun and the sky send photons into a world, and what they do is all the light there is: shadows, light from wall to wall, bright patterns behind glass. Nothing is baked and everything can move. Rooms get within 0.5% of the light of [an exact tracer](docs/benchmarks.md#lighting-for-games).
 * **A house, a church and a street to walk through**: In first person, by day and by night. Open doors and shutters, switch lamps, take things and throw them, carry a torch, and let the Sun go down a thousand times as fast. Your eye gets used to the dark, and glare spreads around lamps as it does in an eye.
+* **Fog, dust and smoke**: Photons meet them on their way, so beams from windows and torches hang in the air, lamps get a glow, and streets fade with the distance. They have the thickness and the colours of real ones, and nothing is painted over the picture.
 * **A sky from what the air is made of**: The blue of noon, the red Sun and the blue hour are worked out from molecules, ozone and haze, for any place and time, with the Moon, and with clouds that throw shadows over the land. They are [compared with measurements](docs/design.md#the-sky-ferron-light).
 * **Worlds from files**: Walk through any glTF scene, with its materials, lamps, skins and motions. Shapes and pictures can be packed (meshopt, KTX2).
 * **Ray reconstruction**: Light in 3D, water, sand, jelly, smoke and campfires stay clear while things move. A neural network cleans each picture with the help of those before, and enlarges it. An RTX 4080 makes a picture of 1920x1080 clear in 11 ms, and one path of light for each pixel then comes [closer to the right picture](docs/benchmarks.md#ray-reconstruction) than 32 without it. At rest, the exact picture slowly takes over.
@@ -244,7 +245,7 @@ ferron light view --scene pool
 ferron light view --scene bubble
 ferron lighting view
 ferron lighting view --hour 21 --view kitchen
-ferron lighting view --scene church
+ferron lighting view --scene church --fog 60
 ferron lighting view --scene street
 ferron lighting view --file world.glb
 ferron space view --scene shadow
@@ -406,6 +407,7 @@ Drag things to move them, or the floor and the background to turn the camera. `S
 | `--view` | the first one | Where to stand at the start, such as `kitchen`. The panel lists the names |
 | `--hour` | `14.2` | Hour of the day, `0` to `24`. The church begins at `10.6` and the street at `21` |
 | `--clouds` | `0.15` | The part of the sky with clouds, `0` to `1` |
+| `--fog` | | Fills the air with fog in which one can see so many metres, `1` to `100000` |
 | `--raw` | off | Shows light as it comes, without ray reconstruction |
 | `--exact` | off | Follows every path from the eye, without cells. This is slower, and what the light of a game is checked against |
 | `--no-dlss` | off | Uses ferron's own network, even where DLSS is there |
@@ -421,7 +423,7 @@ Click to walk around. Then these keys belong to the one who walks:
 | `1`-`4` | Which ball: one that glows, glass, a mirror or rubber |
 | `F` | Torch |
 | Scroll wheel | Look closer |
-| `Esc` / `Tab` | Give the mouse back to the panel, which has the time, the weather, all lamps, shutters and doors, and how long each step of the light takes |
+| `Esc` / `Tab` | Give the mouse back to the panel, which has the time, the weather, fog, dust and smoke, all lamps, shutters and doors, and how long each step of the light takes |
 
 ### Configuration (Space in 3D)
 
@@ -1025,7 +1027,7 @@ let look = Look { light: denoiser.picture(), matte: Some(live.diffuse()), fov: e
 sight.encode(&gpu, &mut encoder, look, (&view, [1920, 1080]));
 ```
 
-[`examples/first.rs`](crates/ferron-light/examples/first.rs) is all of it, and runs without a window. `World` also takes [glTF files](docs/design.md#worlds-from-files-ferron-light).
+[`examples/first.rs`](crates/ferron-light/examples/first.rs) is all of it, and runs without a window. `World` also takes [glTF files](docs/design.md#worlds-from-files-ferron-light), and `world.set_haze(Some(Haze::fog(60.0)))` fills the air with fog. With `live.set_waits(false)`, a game never stands still while a driver translates shaders for something new.
 
 Particles need no GPU. With the feature `gpu`, the light that they make is followed until a sensor sees it. Lengths are in metres, energies in MeV and times in ns:
 
@@ -1143,6 +1145,7 @@ make build
 make bench      # every benchmark: blackhole-bench, photons-bench, grid-bench, surface-bench, particles-bench, bodies-bench, gravity-bench, fields-bench, air-bench, smoke-bench, liquids-bench, materials-bench, light-bench, denoise-bench, space-bench, coupling-bench, hole-bench, quantum-bench and radiation-bench
 make denoise-compare # how close clear pictures come to the right ones, which takes a quarter of an hour the first time, or only with DLSS with ARGS=--dlss
 make light-compare # the light for games against the exact tracer, with pictures in target/light
+make light-haze   # the same in fog and smoke
 make light-crowd # how long a world with up to 100,000 things takes
 make light-assets # worlds and models to try the lighting with, 240 MB, to ~/.local/share/ferron/worlds
 make light-look # pictures of a place outdoors from noon to full moon, in target/look

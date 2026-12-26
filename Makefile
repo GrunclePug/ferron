@@ -1,6 +1,6 @@
 include config.mk
 
-.PHONY: all tools dlss-sdk build run test dlss-test card-test test-app test-fluids test-rest fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench surface-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench materials-transfer-bench materials-accuracy materials-answers light-bench light-look light-compare light-crowd light-places light-places-compare light-sky-report light-sky-speed light-clouds-report light-assets denoise-bench denoise-compare space-bench coupling-bench render golden golden-ci hole-bench quantum-bench radiation-bench
+.PHONY: all tools dlss-sdk build run test dlss-test card-test test-app test-fluids test-rest fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench surface-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench materials-transfer-bench materials-accuracy materials-answers light-bench light-look light-compare light-haze light-crowd light-places light-places-compare light-sky-report light-sky-speed light-clouds-report light-assets denoise-bench denoise-compare space-bench coupling-bench render golden golden-ci hole-bench quantum-bench radiation-bench
 
 all: build
 
@@ -178,6 +178,10 @@ light-look: sweep
 # Name some rooms with ROOMS.
 light-compare: sweep
 	$(CARGO) run --release -p ferron-light --example compare --features craft --locked -- target/light 64 4096 $(ROOMS)
+
+# The same in fog and smoke, as a table.
+light-haze: sweep
+	$(CARGO) run --release -p ferron-light --example haze --locked
 
 # How long a world with many things takes that move, with ray tracing hardware and without.
 light-crowd: sweep

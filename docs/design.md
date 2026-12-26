@@ -1481,6 +1481,45 @@ What it can't do or gets wrong:
 * A guide knows 32 lamps. Where more of them light a place, it learns the ones that send most.
 * Shapes and pictures can't be taken out of a world again, only things.
 
+### Haze in games (`ferron-light`)
+
+`World::set_haze` fills the air with fog, dust or smoke. Beams from windows, lamps and torches become visible, and what is far away fades. Haze has no shape of its own: up to one height it is the same everywhere, and above, it gets thinner. It says how much light it sends elsewhere and swallows on a metre in each band, and how large its drops are. `Haze::fog` takes the distance at which one can just see something, by the rule of the World Meteorological Organization [494], and `Haze::of` has the colours of dust and smoke by the formulas of Mie, like [the sky](#the-sky-ferron-light).
+
+**Where drops send light** follows from how large they are, by the formulas of Jendersie and d'Eon [495], which join two older ones [496, 497]. Drops of fog send most of it on within a few degrees. A photon that turns so little still goes where it was going, so haze counts in two ways:
+
+* What an eye looks through is as thick as it really is. That is what one can see through fog, and it is exact.
+* For light on its way to other things, the part that goes nearly straight on counts as if it had met nothing (delta-M [544]). For drops of 15 µm, photons then meet half as many of them, and light arrives in the same places. What this turns by a degree or two is put back where one can see it: as the glow around the Sun, and as a blur on things behind fog.
+
+**The steps of a picture** go on as before, and each knows haze:
+
+* **Haze** comes after what one sees. On the way of each pixel's ray, three places get a shadow ray to the Sun, and one gets a ray to a lamp. That one is the best of eight, half of them chosen by how much haze is before them, and half by how close they are to the lamp [146]. All other light there comes from a cell in the air.
+* **Photons** meet haze on their way, and turn or go on. On each piece of their way they leave light in cells of the air: lumens times metres, which over the volume of a cell is the light in it. This is the estimate by the length of paths [498], and it has far less noise than counting where they turn.
+* **Cells in the air** are four times as wide as those on surfaces, but no wider than a tenth of the way between two drops that matter, because light from above and below would mix in them. Far away behind fog they can be wider. A cell that a wall cuts belongs to the side from which it was asked for, so light doesn't leak through walls.
+
+**A cell knows from where its light comes.** Fog looks brighter towards the Sun than away from it, and a mean over all directions would lose that. A table of directions for each cell would cost too much, so it keeps eight numbers: the mean direction, and the means of its products. Haze sends that on by its own harmonics up to the fourth order. The third and fourth come from the first two, by a rule that is exact for a lobe and for even light with a lobe. For light through a hole or around the Sun, it counts as a lobe. That brought the worst cases from 12% to 20% off to 2% to 6%.
+
+**The fog of a whole valley** can't be filled with photons. Beyond the world of a game, haze is the same in each direction, so its light is known without them: by discrete ordinates [499], in the form with one small matrix for each order [500]. The processor solves that in a few milliseconds when the haze or the Sun changes, and writes a table of the light at 12 heights in 1,024 directions. Rays that leave the world end there.
+
+**Nobody pays for haze that isn't there.** Even asking whether there is any took up to 0.5 ms of a picture, so shaders know nothing of it until a world has some for the first time. Making them takes a driver up to 9 seconds on a device that has never seen them. With `Live::set_waits(false)`, a game goes on without haze until another thread has them ready. The same is true for velvet, thin films and other rare surfaces. An empty haze at the start prepares them.
+
+| Test | Result |
+| --- | --- |
+| White haze that swallows nothing, over white ground under a sky that is the same everywhere, can't be seen | within 1% for drops of 0.03 to 30 µm (exact), and 2% (live) |
+| How much of a lamp is left behind fog that gets thinner with the height, against a formula (exact) | within 0.3% |
+| The glow around a small lamp, against a sum over the way (exact) | within 3% |
+| Light in a layer of fog that goes on forever, against millions of random walks | within 1% |
+| Pictures in the open and in a room, in fog of 60 m and 1 km and in smoke, against the exact tracer (live) | [within 1% in most cases, 3.4% at most](benchmarks.md#lighting-for-games) |
+| The same in fog of 15 m | within 3.1%, and 6.4% for a lamp |
+| A game that doesn't wait for shaders | the picture goes on without haze, and then has it |
+
+What it can't do or gets wrong:
+
+* In smoke so dark that it swallows a third of the light it meets, what comes from the side or below, where it is faintest, can be 10% to 25% too bright.
+* Haze is the same everywhere at one height. A cloud of smoke in one corner of a room, and smoke that moves, need [the next step](#order-of-work).
+* Shadows of clouds with a depth fall on the ground, but not into the fog far away.
+* Below the land around a world, its fog goes on without an end.
+* The exact tracer stops paths after 1,000 turns. In thick haze that swallows nothing, that leaves out a little light, so all tests have some that does.
+
 ### The sky (`ferron-light`)
 
 `Air` follows sunlight through the air of a round Earth once, for every height of the Sun, and keeps tables. A game then gets the `Sky` with its `Sun` for any moment by mixing them, in a tenth to a quarter of a millisecond. Nothing is painted: the blue of noon, the red Sun, the blue hour and the dark of a night without the Moon follow from what the air is made of.
@@ -1870,7 +1909,7 @@ Stages 1 to 10 and 14 are done, light in slow motion from stage 11, and black ho
 14. **Single photons.** Photons one by one on an optical table and in space, waves of matter, and atoms with light, in [`ferron-quantum`](#single-photons-and-matter-waves-ferron-quantum).
 15. **Strong and fast light.** Lasers, light that changes what it goes through, matter that changes while light is in it, fluids of light, cloaks and tweezers, in [`ferron-fields`](#strong-and-fast-light-ferron-fields). Done.
 16. **Radiation.** Cherenkov light, X-rays, PET, neutrons, and what detects them, in `ferron-radiation`. [Done](#radiation-ferron-radiation).
-17. **Lighting for games.** Photons in real time instead of traditional lighting, in [`ferron-light`](#lighting-for-games-ferron-light). Done for rooms, houses and streets. Haze between things, and light in places as large as a landscape, come next.
+17. **Lighting for games.** Photons in real time instead of traditional lighting, in [`ferron-light`](#lighting-for-games-ferron-light). Done for rooms, houses and streets, and for fog in them. Smoke and clouds that move, and light in places as large as a landscape, come next.
 18. **A world to walk through.** An environment in the studio that this lights, in first person, with a flashlight, doors, weather, the time of day, and things that obey the physics of the other crates.
 
 ### Foundation
@@ -2343,6 +2382,13 @@ Stages 1 to 10 and 14 are done, light in slow motion from stage 11, and black ho
 491. Goudsmit and Saunderson 1940, [Multiple scattering of electrons](https://doi.org/10.1103/PhysRev.57.24), Physical Review 57, 24.
 492. Hardin and Sloane 1996, [McLaren's improved snub cube and other new spherical designs in three dimensions](https://doi.org/10.1007/BF02711518), Discrete & Computational Geometry 15, 429.
 493. Novák, Selle and Jarosz 2014, [Residual ratio tracking for estimating attenuation in participating media](https://doi.org/10.1145/2661229.2661292), ACM Transactions on Graphics 33(6).
+494. World Meteorological Organization, [Guide to Instruments and Methods of Observation](https://community.wmo.int/cimo-guide), WMO-No. 8, chapter 9, on visibility.
+495. Jendersie and d'Eon 2023, [An approximate Mie scattering function for fog and cloud rendering](https://research.nvidia.com/labs/rtr/approximate-mie/), SIGGRAPH Talks.
+496. Henyey and Greenstein 1941, [Diffuse radiation in the galaxy](https://doi.org/10.1086/144246), Astrophysical Journal 93, 70.
+497. Draine 2003, [Scattering by interstellar dust grains. I. Optical and ultraviolet](https://doi.org/10.1086/379118), Astrophysical Journal 598, 1017.
+498. Novák, Georgiev, Hanika and Jarosz 2018, [Monte Carlo methods for volumetric light transport simulation](https://doi.org/10.1111/cgf.13383), Computer Graphics Forum 37(2).
+499. Chandrasekhar 1950, Radiative Transfer, Oxford University Press.
+500. Stamnes, Tsay, Wiscombe and Jayaweera 1988, [Numerically stable algorithm for discrete-ordinate-method radiative transfer in multiple scattering and emitting layered media](https://ntrs.nasa.gov/citations/19880058113), Applied Optics 27, 2502.
 610. Nagra and York 1998, FDTD analysis of wave propagation in nonlinear absorbing and gain media, IEEE Transactions on Antennas and Propagation 46, 334.
 611. Andreasen and Cao 2009, Finite-difference time-domain formulation of stochastic noise in macroscopic atomic systems, Journal of Lightwave Technology 27, 4530, [arXiv:0901.0430](https://arxiv.org/abs/0901.0430).
 612. Andreasen and Cao 2010, Numerical study of amplified spontaneous emission and lasing in random media, Physical Review A 82, 063835, [arXiv:1008.3993](https://arxiv.org/abs/1008.3993).
