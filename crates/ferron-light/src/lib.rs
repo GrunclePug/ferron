@@ -7,6 +7,7 @@
 
 mod air;
 mod bands;
+mod crowd;
 mod eye;
 mod file;
 mod layout;

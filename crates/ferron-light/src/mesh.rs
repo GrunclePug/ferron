@@ -64,6 +64,39 @@ impl Mesh {
         Ok(self)
     }
 
+    /// Move the corners of one that is complete.
+    pub(crate) fn bend(
+        &mut self,
+        points: &[Vec3],
+        normals: &[Vec3],
+        tangents: &[Vec4],
+    ) -> Result<(), LightError> {
+        let count = self.points.len();
+        let fits = |length: usize| length == 0 || length == count;
+        if points.len() != count || !fits(normals.len()) || !fits(tangents.len()) {
+            return Err(LightError::Mesh(format!(
+                "it has {count} corners, and can't get more or fewer"
+            )));
+        }
+        if !points.iter().chain(normals).all(|v| v.is_finite())
+            || !tangents.iter().all(|v| v.is_finite())
+        {
+            return Err(LightError::Mesh("a number isn't finite".to_owned()));
+        }
+        self.points.copy_from_slice(points);
+        if normals.is_empty() {
+            self.normals = self.smooth_normals();
+        } else {
+            self.normals.copy_from_slice(normals);
+        }
+        if tangents.is_empty() {
+            self.tangents = self.tangents_of_places();
+        } else {
+            self.tangents.copy_from_slice(tangents);
+        }
+        Ok(())
+    }
+
     /// The same with corners of its own for each triangle, whose normals are those of the triangle.
     pub fn flat(&self) -> Self {
         let mut flat = Self::default();
@@ -88,6 +121,11 @@ impl Mesh {
 
     /// The same with normals that change evenly across the triangles.
     pub fn smooth(mut self) -> Self {
+        self.normals = self.smooth_normals();
+        self
+    }
+
+    fn smooth_normals(&self) -> Vec<Vec3> {
         let mut normals = vec![Vec3::ZERO; self.points.len()];
         for face in &self.faces {
             // Longer for larger triangles, which count more.
@@ -96,8 +134,7 @@ impl Mesh {
                 normals[*i as usize] += across;
             }
         }
-        self.normals = normals.iter().map(|n| n.normalize_or(Vec3::Y)).collect();
-        self
+        normals.iter().map(|n| n.normalize_or(Vec3::Y)).collect()
     }
 
     /// The same, seen from the other side.

@@ -3,33 +3,13 @@
 
 // Light from a place on some lamp. `chance` is over directions.
 fn from_known_lamp(guide: u32, at: vec3<f32>, turn: f32, dice: ptr<function, vec4<u32>>) -> Beam {
-    var beam: Beam;
     let first = roll(dice);
     let second = roll(dice);
     let shiner = choose_shiner(guide, vec2(turn, first.x));
     if shiner == NONE {
-        return beam;
+        return Beam();
     }
-    let row = shiners[shiner];
-    let try_at = min(u32(first.w * f32(row.count)), row.count - 1u);
-    let lamp_at = row.first
-        + select(lamps[row.first + try_at].own_alias_to, try_at, second.x < lamps[row.first + try_at].own_keep);
-    let lamp = lamps[lamp_at];
-    let across = on_triangle(second.yz);
-    let to = lamp.corner + across.x * lamp.side + across.y * lamp.other - at;
-    let d2 = max(dot(to, to), 1e-12);
-    beam.distance = sqrt(d2);
-    beam.along = to / beam.distance;
-    var cosine = -dot(lamp.normal, beam.along);
-    if matters[things[lamp.thing].matter].thin == 1u {
-        cosine = abs(cosine);
-    }
-    if cosine <= 0.0 {
-        return beam;
-    }
-    beam.chance = shiner_chance(guide, shiner) / row.area * d2 / cosine;
-    beam.light = lamp_glow(lamp, across, cosine) / beam.chance;
-    return beam;
+    return from_shiner(shiner, shiner_chance(guide, shiner), at, vec2(first.w, second.x), second.yz);
 }
 
 // The chance of the same for a lamp that a ray has met.

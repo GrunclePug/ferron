@@ -268,6 +268,35 @@ fn compare_moved(gpu: &GpuContext, way: Way) {
     agree(way, "moved", &plain, &scene.search(gpu, &rays));
 }
 
+/// Begin with some copies, add more forms and copies, and compare with a scene that had all of them.
+fn compare_grown(gpu: &GpuContext, way: Way) {
+    let scene = Scene::new(40, 50, 160);
+    let boxes = scene.boxes();
+    let forms = scene.forms(&boxes);
+    // The later copies are of the forms that come later, which look the same.
+    let placed: Vec<Placed> = (0..)
+        .zip(&scene.placed)
+        .map(|(i, copy)| Placed {
+            form: copy.form + if i < 20 { 0 } else { 2 },
+            ..*copy
+        })
+        .collect();
+    let mut rays = Rays::new(gpu, way, &forms, &placed[..20]).expect("the scene is fine");
+    let mut encoder = gpu.device.create_command_encoder(&Default::default());
+    rays.add(gpu, &mut encoder, &forms)
+        .expect("there is enough room");
+    rays.grow(gpu, &mut encoder, placed.len())
+        .expect("there is enough room");
+    // One by one, as things come into a world.
+    for number in (20..placed.len()).rev() {
+        rays.update(gpu, &mut encoder, &[], &[(number as u32, placed[number])])
+            .expect("the form is there");
+    }
+    gpu.queue.submit(Some(encoder.finish()));
+    let plain = scene.search(gpu, &scene.rays(gpu, Way::Plain));
+    agree(way, "grown", &plain, &scene.search(gpu, &rays));
+}
+
 #[test]
 fn a_tree_finds_what_trying_everything_finds() {
     let gpu = GpuContext::new_headless(true).expect("lavapipe is installed");
@@ -275,6 +304,8 @@ fn a_tree_finds_what_trying_everything_finds() {
         compare(&gpu, Way::Tree, name, &scene);
     }
     compare_moved(&gpu, Way::Tree);
+    compare_grown(&gpu, Way::Tree);
+    compare_grown(&gpu, Way::Plain);
 }
 
 /// The plain way on the graphics card against the same in `f64` on the processor.
@@ -377,4 +408,5 @@ fn the_hardware_finds_what_trying_everything_finds() {
         compare(&gpu, Way::Hardware, name, &scene);
     }
     compare_moved(&gpu, Way::Hardware);
+    compare_grown(&gpu, Way::Hardware);
 }

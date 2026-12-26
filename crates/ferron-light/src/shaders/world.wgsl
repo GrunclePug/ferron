@@ -9,7 +9,7 @@ struct World {
     sun: vec4<f32>,
     sun_towards: vec3<f32>,
     sun_radius: f32,
-    lamps: u32,         // triangles that shine
+    pad: u32,
     sky_side: u32,      // pixels on each side of the sky
     sheets: u32,        // whether there are sheets that light can go through on its way to a lamp
     shiners: u32,       // things that shine
@@ -26,7 +26,7 @@ struct Thing {
     first_corner: u32,
     first_face: u32,
     matter: u32,
-    first_lamp: u32,    // or NONE
+    old_corner: u32,    // the first one in the picture before, for shapes that bend
     shiner: u32,        // or NONE
     closed: u32,        // whether the shape has an inside, which nobody sees
     pad_a: u32,
@@ -152,11 +152,12 @@ fn placed_before(thing: Thing, v: vec3<f32>) -> vec3<f32> {
     return vec3(dot(thing.old_x, p), dot(thing.old_y, p), dot(thing.old_z, p));
 }
 
-// Where in its shape a spot is.
-fn in_shape(spot: Spot) -> vec3<f32> {
-    let i = corners_of(things[spot.thing], spot.part);
+// Where a spot was in the picture before.
+fn spot_before(spot: Spot) -> vec3<f32> {
+    let thing = things[spot.thing];
+    let i = corners_of(thing, spot.part) - thing.first_corner + thing.old_corner;
     let share = vec3(1.0 - spot.across.x - spot.across.y, spot.across);
-    return share.x * corners[i.x].at + share.y * corners[i.y].at + share.z * corners[i.z].at;
+    return placed_before(thing, share.x * corners[i.x].at + share.y * corners[i.y].at + share.z * corners[i.z].at);
 }
 
 // Look at what a ray has met. `cone` is how wide the ray is there.

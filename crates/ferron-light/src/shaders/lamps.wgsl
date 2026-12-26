@@ -3,18 +3,13 @@
 // A triangle that shines, in the world.
 struct Lamp {
     corner: vec3<f32>,
-    chance: f32,        // to choose it, over its area
+    keep: f32,          // part of the draws of this place among those of its thing that stay with it
     side: vec3<f32>,
-    keep: f32,          // part of the draws of this place that stay with it
-    other: vec3<f32>,
     alias_to: u32,      // where the rest goes
-    glow: vec4<f32>,
-    normal: vec3<f32>,
-    beam: f32,
+    other: vec3<f32>,
     thing: u32,
+    normal: vec3<f32>,
     part: u32,
-    own_keep: f32,      // the same among the triangles of its thing, by area alone
-    own_alias_to: u32,
 }
 
 // A thing that shines.
@@ -61,9 +56,16 @@ struct Beam {
     chance: f32,            // over directions
 }
 
-fn choose_lamp(dice: vec2<f32>) -> u32 {
-    let at = min(u32(dice.x * f32(world.lamps)), world.lamps - 1u);
-    return select(lamps[at].alias_to, at, dice.y < lamps[at].keep);
+// Choose a thing that shines by its lumens.
+fn any_shiner(dice: vec2<f32>) -> u32 {
+    let at = min(u32(dice.x * f32(world.shiners)), world.shiners - 1u);
+    return select(shiners[at].alias_to, at, dice.y < shiners[at].keep);
+}
+
+// Choose one of its triangles by their areas.
+fn any_lamp(row: Shiner, dice: vec2<f32>) -> u32 {
+    let at = row.first + min(u32(dice.x * f32(row.count)), row.count - 1u);
+    return select(row.first + lamps[at].alias_to, at, dice.y < lamps[at].keep);
 }
 
 // A place on a triangle, with the same chance everywhere.
@@ -72,17 +74,13 @@ fn on_triangle(dice: vec2<f32>) -> vec2<f32> {
     return vec2(root * (1.0 - dice.y), root * dice.y);
 }
 
-// How brightly a place on a lamp shines into a direction.
-fn lamp_glow(lamp: Lamp, across: vec2<f32>, cosine: f32) -> Light {
-    return lamp_glow_of(lamp.glow, lamp, across, cosine);
-}
-
-fn lamp_glow_of(whole: Light, lamp: Lamp, across: vec2<f32>, cosine: f32) -> Light {
+// How brightly a place on a lamp shines into a direction. `whole` is without its picture and beam.
+fn lamp_glow(whole: Light, lamp: Lamp, across: vec2<f32>, cosine: f32) -> Light {
     var glow = whole;
-    if lamp.beam > 0.0 {
-        glow *= pow(cosine, lamp.beam);
-    }
     let matter = matters[things[lamp.thing].matter];
+    if matter.beam > 0.0 {
+        glow *= pow(cosine, matter.beam);
+    }
     if matter.pictures.w != NONE {
         let i = corners_of(things[lamp.thing], lamp.part);
         let place = (1.0 - across.x - across.y) * corners[i.x].place + across.x * corners[i.y].place
@@ -92,36 +90,45 @@ fn lamp_glow_of(whole: Light, lamp: Lamp, across: vec2<f32>, cosine: f32) -> Lig
     return glow;
 }
 
-fn from_lamp(at: vec3<f32>, dice: vec4<f32>) -> Beam {
+// Light from a place on a thing that was chosen with some chance.
+fn from_shiner(shiner: u32, chance: f32, at: vec3<f32>, which: vec2<f32>, dice: vec2<f32>) -> Beam {
     var beam: Beam;
-    if world.lamps == 0u {
-        return beam;
-    }
-    let lamp = lamps[choose_lamp(dice.xy)];
-    let across = on_triangle(dice.zw);
+    let row = shiners[shiner];
+    let lamp = lamps[any_lamp(row, which)];
+    let across = on_triangle(dice);
     let to = lamp.corner + across.x * lamp.side + across.y * lamp.other - at;
     let d2 = max(dot(to, to), 1e-12);
     beam.distance = sqrt(d2);
     beam.along = to / beam.distance;
     var cosine = -dot(lamp.normal, beam.along);
-    if matters[things[lamp.thing].matter].thin == 1u {
+    let matter = matters[things[lamp.thing].matter];
+    if matter.thin == 1u {
         cosine = abs(cosine);
     }
     if cosine <= 0.0 {
         return beam;
     }
-    beam.chance = lamp.chance * d2 / cosine;
-    beam.light = lamp_glow(lamp, across, cosine) / beam.chance;
+    beam.chance = chance / row.area * d2 / cosine;
+    beam.light = lamp_glow(matter.glow, lamp, across, cosine) / beam.chance;
     return beam;
+}
+
+fn from_lamp(at: vec3<f32>, which: vec4<f32>, dice: vec2<f32>) -> Beam {
+    if world.shiners == 0u {
+        return Beam();
+    }
+    let shiner = any_shiner(which.xy);
+    return from_shiner(shiner, shiners[shiner].chance, at, which.zw, dice);
 }
 
 // The chance that `from_lamp` would have chosen a spot, from a place at this distance.
 fn lamp_chance(spot: Spot, along: vec3<f32>, distance: f32) -> f32 {
-    let first = things[spot.thing].first_lamp;
-    if first == NONE {
+    let shiner = things[spot.thing].shiner;
+    if shiner == NONE {
         return 0.0;
     }
-    return lamps[first + spot.part].chance * square(distance) / max(abs(dot(spot.flat, along)), 1e-6);
+    return shiners[shiner].chance / shiners[shiner].area * square(distance)
+        / max(abs(dot(spot.flat, along)), 1e-6);
 }
 
 fn sun_share() -> f32 {
