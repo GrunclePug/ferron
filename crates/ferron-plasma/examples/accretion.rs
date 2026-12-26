@@ -4,7 +4,7 @@
 //! `--cells 96,96,96` along the radius, along θ and around, `--until 10000`, `--spin 0.9375`,
 //! `--seed 1`, `--simple` for the simple solver, `--curved` for curved slopes, `--strong` for a ring
 //! with so much field that it holds the gas back, and `--turns FILE` to hold the lock of a file for
-//! some seconds of work at a time, so that others can measure in between.
+//! `--burst 16000` steps at a time, so that others can measure in between.
 
 use std::fs::File;
 use std::time::Duration;
@@ -13,10 +13,8 @@ use ferron_gpu::GpuContext;
 use ferron_plasma::known::{Loops, Spread, Torus, noise};
 use ferron_plasma::{Edge, Fall, Hole, Plasma, Settings, Slopes, Solver, Start, Steps};
 
-/// Steps before others get their turn.
-const BURST: u32 = 16_000;
-/// Every one of so many steps is measured.
-const EVERY: u32 = 10;
+/// Every one of so many steps is measured. 4096 of them are kept, which is enough for 80,000 steps.
+const EVERY: u32 = 20;
 
 struct Arguments(Vec<String>);
 
@@ -62,6 +60,9 @@ fn main() {
     let spin = arguments.number("--spin", Torus::COMPARED.spin);
     let until = arguments.number("--until", 10_000.0);
     let seed = arguments.number("--seed", 1.0) as u32;
+    // Steps before others get their turn.
+    let burst = arguments.number("--burst", 16_000.0) as u32;
+    assert!((50..=80_000).contains(&burst), "from 50 to 80000 steps");
     let cells: Vec<u32> = arguments
         .text("--cells")
         .unwrap_or("96,96,96")
@@ -123,7 +124,7 @@ fn main() {
         if let Some(turns) = &turns {
             turns.lock().expect("the lock works");
         }
-        for _ in 0..BURST / 50 {
+        for _ in 0..burst / 50 {
             let mut encoder = gpu.device.create_command_encoder(&Default::default());
             plasma.encode(&gpu, &mut encoder, 50);
             gpu.queue.submit(Some(encoder.finish()));

@@ -10,7 +10,8 @@ use ferron_plasma::{
     Corners, Edge, Hole, Method, Plasma, Settings, Slopes, Solver, Start, State, Steps,
 };
 
-/// Median nanoseconds that the graphics card says a cell takes for a step.
+/// How long the graphics card says that a step takes: the shortest of 15 times, because other programs
+/// only ever add time.
 fn time(gpu: &GpuContext, plasma: &mut Plasma, name: &str) {
     let cells: f64 = plasma
         .cells()
@@ -18,7 +19,7 @@ fn time(gpu: &GpuContext, plasma: &mut Plasma, name: &str) {
         .map(|cells| f64::from(*cells))
         .product();
     let mut pace = Pace::new(gpu, 1e9, 1, 1, 1);
-    let mut times: Vec<f64> = (0..7)
+    let step = (0..15)
         .map(|_| {
             let mut encoder = gpu.device.create_command_encoder(&Default::default());
             plasma.encode(gpu, &mut encoder, 2);
@@ -31,9 +32,7 @@ fn time(gpu: &GpuContext, plasma: &mut Plasma, name: &str) {
             gpu.queue.submit(Some(encoder.finish()));
             pace.wait(gpu).expect("the device works") / 10.0
         })
-        .collect();
-    times.sort_by(f64::total_cmp);
-    let step = times[3];
+        .fold(f64::INFINITY, f64::min);
     println!(
         "  {name}: {step:.3} ms for a step, {:.0} million cells in a second",
         cells / step / 1e3
@@ -182,6 +181,10 @@ fn choices(gpu: &GpuContext, less: u32) {
         },
         Method {
             solver: simple,
+            ..linear
+        },
+        Method {
+            corners: Corners::Mean,
             ..linear
         },
         linear,

@@ -5,7 +5,7 @@ use std::f64::consts::{PI, TAU};
 use ferron_gpu::GpuContext;
 use ferron_plasma::known::disk_growth;
 use ferron_plasma::{
-    Edge, Method, Plasma, Settings, Shear, Slopes, Solver, Start, State, Steps, World,
+    Corners, Edge, Method, Plasma, Settings, Shear, Slopes, Solver, Start, State, Steps, World,
 };
 
 #[path = "shared/run.rs"]
@@ -19,7 +19,7 @@ const WALL: [Edge; 2] = [Edge::Wall; 2];
 const FINE: Method = Method {
     solver: Solver::Full,
     slopes: Slopes::Curved,
-    corners: ferron_plasma::Corners::Upwind,
+    corners: Corners::Upwind,
     steps: Steps::Three,
 };
 
@@ -42,7 +42,8 @@ fn growth(
 }
 
 /// A weak loop of field that the gas carries along at an angle (Gardiner and Stone 2005). It comes
-/// back round, and there is no field across the plane.
+/// back round, and there is no field across the plane. The mean of the faces around an edge is
+/// faster, but leaves more ripples.
 #[test]
 fn a_loop_of_field_moves() {
     let gpu = gpu();
@@ -57,25 +58,56 @@ fn a_loop_of_field_moves() {
         let far = libm::hypot(x - 1.0, y - 0.5);
         [0.0, 0.0, strong * (radius - far).max(0.0)]
     };
+    // How much of the energy is left, and by how much the field in a cell differs from the mean of
+    // those around it, away from the edge and the middle of the loop.
+    let run = |n: u32, method: Method| {
+        let mut settings = Settings::slow([2 * n, n, 1], 1.0 / f64::from(n));
+        settings.method = method;
+        let mut plasma = start(&gpu, settings, &Start::new(&still).potential(&round));
+        let energy = |gas: &[State]| {
+            gas.iter()
+                .map(|q| q.field[0] * q.field[0] + q.field[1] * q.field[1])
+                .sum::<f64>()
+        };
+        let first = energy(&gas(&gpu, &plasma));
+        until(&gpu, &mut plasma, 1.0);
+        let last = gas(&gpu, &plasma);
+        assert!(last.iter().all(|q| q.field[2] == 0.0));
+        assert_eq!(plasma.read_divergence(&gpu).expect("the device works"), 0);
+        let (wide, high) = (2 * n as usize, n as usize);
+        let (mut sum, mut count) = (0.0, 0.0);
+        for (at, [x, y, _]) in plasma.places().enumerate() {
+            if !(0.08..0.2).contains(&libm::hypot(x - 1.0, y - 0.5)) {
+                continue;
+            }
+            let (i, j) = (at % wide, at / wide);
+            let near = [[i + 1, j], [i - 1, j], [i, (j + 1) % high], [i, j - 1]];
+            for part in 0..2 {
+                let around: f64 = near
+                    .iter()
+                    .map(|[i, j]| last[j * wide + i].field[part])
+                    .sum();
+                let apart = last[at].field[part] - 0.25 * around;
+                sum += apart * apart;
+            }
+            count += 1.0;
+        }
+        [energy(&last) / first, libm::sqrt(sum / count) / strong]
+    };
     for method in [Method::default(), FINE] {
-        let left = [32, 64].map(|n| {
-            let mut settings = Settings::slow([2 * n, n, 1], 1.0 / f64::from(n));
-            settings.method = method;
-            let mut plasma = start(&gpu, settings, &Start::new(&still).potential(&round));
-            let energy = |gas: &[State]| {
-                gas.iter()
-                    .map(|q| q.field[0] * q.field[0] + q.field[1] * q.field[1])
-                    .sum::<f64>()
-            };
-            let first = energy(&gas(&gpu, &plasma));
-            until(&gpu, &mut plasma, 1.0);
-            let last = gas(&gpu, &plasma);
-            assert!(last.iter().all(|q| q.field[2] == 0.0));
-            assert_eq!(plasma.read_divergence(&gpu).expect("the device works"), 0);
-            energy(&last) / first
-        });
-        println!("{method:?}: {left:.3?} of the energy is left after one round");
-        assert!(left[0] > 0.6 && left[1] > 0.75 && left[1] > left[0] && left[1] < 1.0);
+        let left = [32, 64].map(|n| run(n, method));
+        let mean = Method {
+            corners: Corners::Mean,
+            ..method
+        };
+        let [kept, rough] = run(64, mean);
+        println!(
+            "{method:?}: energy left and ripples {left:.4?} after one round, and [{kept:.4}, \
+             {rough:.4}] with means at edges"
+        );
+        let [[a, _], [b, ripples]] = left;
+        assert!(a > 0.6 && b > 0.75 && b > a && b < 1.0);
+        assert!(ripples < 0.007 && rough > 1.4 * ripples);
     }
 }
 

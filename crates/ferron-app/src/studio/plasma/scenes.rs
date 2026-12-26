@@ -769,9 +769,9 @@ pub static PRESETS: [Preset; 15] = [
     Preset {
         start: holes::strong_flat,
         sights: &[(Sight::Side, "Side", flat([0.0, 0.0], 120.0))],
-        cells: [48, 224, 512],
-        pace: 60.0,
-        steps: 96,
+        cells: [48, 192, 512],
+        pace: 50.0,
+        steps: 64,
         known: "Known",
         facts: holes::strong_facts,
         looks: JET_LOOKS,

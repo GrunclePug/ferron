@@ -16,6 +16,8 @@ use super::Choices;
 use super::scenes::{BEAM, DENSITY, TILT};
 use crate::studio::simulation::{Canvas, Target};
 
+/// The most pixels of a side of the large picture, which gets stretched where there is more room.
+const LARGE: u32 = 640;
 /// Pixels of a side of the small picture that is measured.
 const SMALL: u32 = 96;
 /// Width of the picture in millionths of a second of arc.
@@ -187,7 +189,8 @@ impl Telescope {
         now: &Choices,
     ) -> Result<()> {
         let (gpu, encoder) = (target.gpu, target.encoder);
-        let (side, [corner, _]) = places(canvas);
+        let (room, [corner, _]) = places(canvas);
+        let side = room.min(LARGE);
         if self.tracers.is_none() {
             let new = |side| GasTracer::new(gpu, side, side, KIND).context("set up the telescope");
             self.tracers = Some([new(side)?, new(SMALL)?]);
@@ -218,7 +221,7 @@ impl Telescope {
         let drawing = Drawing {
             size: [side; 2],
             at: corner,
-            screen: [side; 2],
+            screen: [room; 2],
             clear: false,
             // Streaks make some places brighter.
             white: 1.25 * most,
