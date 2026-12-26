@@ -971,6 +971,30 @@ A pass of the scenes where light is a wave, at 1600x900 with 480,000 paths from 
 | `night` | small lamps, and an opening | 10.6 | 13.1 | 0.45 |
 | `laser` | light of a laser | 5.7 | 8.5 | 0.15 |
 
+How far these pictures are from the right one after 250 ms, as in the first table of this part, at 480x270. `make light-bench ARGS="sheets pond"` with the names of the scenes, on the same day and card. Other programs used the card too, so each number is from the fastest of two to four runs:
+
+| Scene | Plain | Eye | Eye, lines | Meeting | Eye, meeting | All | For a denoiser |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `sheets` | 0.010 (0.09) | 0.013 (0.28) | 0.016 (0.45) | 0.016 (0.47) | 0.017 (0.52) | 0.017 (0.56) | 0.16 |
+| `pond` | 0.168 (0.64) | 0.192 (1.45) | 0.192 (1.90) | 0.123 (1.79) | 0.126 (1.92) | 0.135 (2.25) | 0.68 |
+| `bubble` | 0.018 (0.19) | 0.025 (0.55) | 0.029 (0.79) | 0.033 (1.10) | 0.034 (1.19) | 0.036 (1.31) | 0.37 |
+| `oil` | 0.052 (0.28) | 0.053 (0.30) | 0.053 (0.30) | 0.053 (0.30) | 0.053 (0.30) | 0.053 (0.30) | 1.16 |
+| `newton` | 0.027 (0.27) | 0.041 (0.81) | 0.046 (1.07) | 0.047 (1.40) | 0.049 (1.51) | 0.051 (1.61) | 0.52 |
+| `beetle` | 0.015 (0.31) | 0.022 (0.87) | 0.026 (1.31) | 0.037 (2.77) | 0.038 (3.01) | 0.040 (3.35) | 0.58 |
+| `lenses` | 0.015 (0.23) | 0.025 (0.89) | 0.027 (1.16) | 0.028 (1.28) | 0.030 (1.45) | 0.031 (1.60) | 0.23 |
+| `stress` | 0.007 (0.22) | 0.010 (0.70) | 0.011 (0.82) | 0.011 (0.85) | 0.011 (0.89) | 0.011 (0.91) | 0.28 |
+| `ruler` | 0.009 (0.18) | 0.014 (0.71) | 0.015 (0.80) | 0.015 (0.80) | 0.015 (0.79) | 0.015 (0.79) | 0.36 |
+| `calcite` | 0.021 (0.47) | 0.027 (1.40) | 0.029 (1.65) | 0.014 (1.89) | 0.016 (2.16) | 0.017 (2.30) | 0.33 |
+| `cross` | 0.007 (0.07) | 0.009 (0.23) | 0.010 (0.41) | 0.010 (0.38) | 0.011 (0.46) | 0.011 (0.56) | 0.28 |
+| `discs` | 0.046 (1.09) | 0.044 (1.14) | 0.047 (1.28) | 0.047 (1.58) | 0.048 (1.59) | 0.051 (1.80) | 0.14 |
+| `fog` | 0.084 (0.60) | 0.081 (1.54) | 0.096 (3.44) | 0.094 (1.43) | 0.085 (1.80) | 0.098 (3.67) | 0.38 |
+| `corona` | 0.025 (0.21) | 0.019 (0.51) | 0.023 (0.86) | 0.020 (0.57) | 0.021 (0.64) | 0.024 (0.92) | 0.26 |
+| `halo` | 0.035 (1.14) | 0.019 (1.47) | 0.021 (2.08) | 0.020 (1.56) | 0.020 (1.65) | 0.022 (2.14) | 0.23 |
+| `night` | 0.049 (0.87) | 0.048 (1.62) | 0.051 (2.00) | 0.040 (1.59) | 0.038 (1.93) | 0.039 (2.09) | 0.45 |
+| `laser` | 0.040 (0.38) | 0.016 (0.58) | 0.017 (0.81) | 0.020 (1.05) | 0.019 (1.08) | 0.019 (1.22) | 0.15 |
+
+In about half of these scenes one looks through something thin at a large lamp or a sky. There the plain way is best, and ours is up to 2.7 times behind, because most of its time goes into paths that aren't needed. Ours is up to 2.1 times closer where light first goes through or off something, as in `pond`, `calcite`, `halo`, `night` and `laser`.
+
 The opening costs 2.2 to 4.0 ms at this size, whatever the scene. Showing a picture takes 0.07 ms, and 2.1 ms with the grains of a laser.
 
 The same command prints what the processor does. These are the best of several runs while other programs were busy too, on a Ryzen 9 5950X. A step of 1/60 s for the film of a bubble takes 1.5 ms with 64 rows, 3.1 ms with 128, as in the studio, and 10 ms with 256. The table for a cloud of small drops is made once, when the drops change:
