@@ -136,6 +136,8 @@ pub struct Hole {
     /// How much closer cells are at the equator: `θ = π y + squeeze/2 sin 2πy`, where `y` goes from
     /// 0 to 1. From 0 to below 1.
     pub squeeze: f64,
+    /// What is beyond the outer edge: [`Edge::Open`], or [`Edge::Held`] for gas that keeps coming.
+    pub beyond: Edge,
 }
 
 impl Hole {
@@ -286,8 +288,8 @@ impl Settings {
         self.check()?;
         let borders = match self.world {
             World::Flat { edges, .. } => edges.map(|ends| ends.map(Border::Edge)),
-            World::Hole(_) => [
-                [Border::Outlet, Border::Edge(Edge::Open)],
+            World::Hole(hole) => [
+                [Border::Outlet, Border::Edge(hole.beyond)],
                 [Border::Axis; 2],
                 [Border::Edge(Edge::Wrap); 2],
             ],
@@ -397,6 +399,11 @@ impl Settings {
                 check("the squeeze", hole.squeeze, ok, "from 0 to below 1")?;
                 if !self.fast || self.shear.is_some() {
                     return Err(PlasmaError::Apart("around a hole gas is fast"));
+                }
+                if !matches!(hole.beyond, Edge::Open | Edge::Held) {
+                    return Err(PlasmaError::Apart(
+                        "beyond the outer edge around a hole it can only be open or held",
+                    ));
                 }
                 if cells[0] < 8 || cells[1] < 8 {
                     return Err(PlasmaError::Apart(

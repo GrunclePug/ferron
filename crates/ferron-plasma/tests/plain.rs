@@ -204,6 +204,7 @@ fn around_a_hole() {
                 inner: 1.2,
                 outer: 40.0,
                 squeeze: 0.4,
+                beyond: Edge::Open,
             });
             settings.method = method;
             assert!(matches!(settings.world, World::Hole(_)));

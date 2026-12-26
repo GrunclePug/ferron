@@ -415,7 +415,7 @@ impl Plasma {
         let space = library.space();
         let poke = include_str!("shaders/poke.wgsl");
         // The faces start and end in the same slot, and no time passes.
-        let still = "const SLOT = 0u;\nconst TO = 0u;\nconst GO = 0.0f;";
+        let still = "const SLOT = 0u;\nconst TO = 0u;\nconst GO = 0.0f;\nconst CARRY = 0.0f;";
         let mut drafts = vec![
             Draft {
                 source: library.source(still, &[PRIMS_OUT, &space, poke]),

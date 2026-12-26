@@ -163,6 +163,14 @@ fn flow(@builtin(global_invocation_id) id: vec3u) {
     );
     var left = side(array<u32, 5>(near[0], near[1], near[2], near[3], near[4]), 1.0);
     var right = side(array<u32, 5>(near[5], near[4], near[3], near[2], near[1]), -1.0);
+    // Both sides of a wall are the same, whatever holds the gas up.
+    if at[AXIS] == 0 && border_of(AXIS, 0u) == EDGE_WALL {
+        left = right;
+        left.speed[AXIS] = -right.speed[AXIS];
+    } else if at[AXIS] == CELLS[AXIS] && border_of(AXIS, 1u) == EDGE_WALL {
+        right = left;
+        right.speed[AXIS] = -left.speed[AXIS];
+    }
     let space = space_on(at, AXIS);
     // The field across the face is the same to both sides.
     var field = 0.0;

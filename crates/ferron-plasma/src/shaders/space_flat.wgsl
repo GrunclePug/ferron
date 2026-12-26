@@ -31,3 +31,12 @@ fn lower(space: Space, axis: u32, m: vec3f) -> vec3f {
 fn raise(space: Space, m: vec3f) -> vec3f {
     return m;
 }
+
+// Only around a hole.
+fn radius_place(i: i32) -> vec2f {
+    return vec2f(1.0);
+}
+
+fn row_place(j: i32, face: u32) -> vec4f {
+    return vec4f(1.0);
+}

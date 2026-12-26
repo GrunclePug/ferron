@@ -46,7 +46,7 @@ pub fn slow<R: Real>(law: &Law<R>, left: &State<R>, right: &State<R>, ends: [R; 
             let turn = across * (middle - q.speed[0]) / below;
             let grow = (rush[s] * (end - q.speed[0]) - across * across) / below;
             for k in 0..2 {
-                speed[k] = speed[k] - field[k] * turn;
+                speed[k] -= field[k] * turn;
                 field[k] *= grow;
             }
         }

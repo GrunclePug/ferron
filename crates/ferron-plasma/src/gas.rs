@@ -740,7 +740,7 @@ fn buffers(
             empty("plasma stock", count * 12),
             filled(gpu, "plasma faces", bytemuck::cast_slice(&faces)),
             empty("plasma flows", count * 24),
-            empty("plasma edges", count * 3),
+            empty("plasma edges", count * 4),
             filled(gpu, "plasma places", bytemuck::cast_slice(&places)),
             empty("plasma clock", 8),
             filled(gpu, "plasma fall", bytemuck::cast_slice(&fall)),

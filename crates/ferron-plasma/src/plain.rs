@@ -28,6 +28,8 @@ pub struct Plain<R> {
     flows: Vec<[Flow<R>; 3]>,
     /// Electric field along the lower edges of each cell, times their length and the time.
     edges: Vec<[R; 3]>,
+    /// What a disk that turns adds to the field through the faces across the third axis.
+    pulled: Vec<R>,
     /// The potential that things fall in, for each cell.
     fall: Option<Vec<R>>,
     /// How the ground moves that the field is rooted in, for the cells of the grid below an edge.
@@ -80,6 +82,7 @@ impl<R: Real> Plain<R> {
             ],
             flows: vec![[[R::of(0.0); 8]; 3]; count],
             edges: vec![[R::of(0.0); 3]; count],
+            pulled: vec![R::of(0.0); count],
             fall: plan
                 .fall(start)
                 .map(|fall| fall.into_iter().map(R::of).collect()),
@@ -497,7 +500,19 @@ impl<R: Real> Plain<R> {
             }
             round(parts)
         };
-        [side(false), side(true)]
+        let mut sides = [side(false), side(true)];
+        // Both sides of a wall are the same, whatever holds the gas up.
+        let wall = |end: usize| self.plan.borders[axis][end] == Border::Edge(Edge::Wall);
+        let mirror = |mut q: State<R>| {
+            q.speed[axis] = -q.speed[axis];
+            q
+        };
+        if at[axis] == 0 && wall(0) {
+            sides[0] = mirror(sides[1]);
+        } else if at[axis] == plan.cells[axis] as i32 && wall(1) {
+            sides[1] = mirror(sides[0]);
+        }
+        sides
     }
 
     /// What goes through the lower face of a cell in each unit of time, for each length of the other
@@ -984,6 +999,13 @@ impl<R: Real> Plain<R> {
             });
             self.edges = edges;
             self.merge();
+            if let Some(turning) = self.plan.settings.shear {
+                // The disk pulls the field along.
+                let by = R::of(turning.shear * turning.spin * part.go) * step;
+                for (pulled, q) in self.pulled.iter_mut().zip(&self.prims) {
+                    *pulled = R::of(part.carry) * *pulled + by * q.field[0] * d[0] * d[1];
+                }
+            }
             // The faces, from where they were at the start.
             let to = usize::from(!last);
             let mut faces = std::mem::take(&mut self.faces[to]);
@@ -1013,9 +1035,8 @@ impl<R: Real> Plain<R> {
                     if count[b] > 1 {
                         sum += edge(plus(at, unit(b), 1), a) - edge(at, a);
                     }
-                    if let (2, Some(turning)) = (k, self.plan.settings.shear) {
-                        let by = R::of(turning.shear * turning.spin * part.go) * step;
-                        sum += by * self.prims[index].field[0] * d[0] * d[1];
+                    if k == 2 {
+                        sum += self.pulled[index];
                     }
                     sum
                 }))

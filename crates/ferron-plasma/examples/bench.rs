@@ -6,7 +6,7 @@ use std::f64::consts::TAU;
 
 use ferron_gpu::{GpuContext, Pace};
 use ferron_plasma::known::Torus;
-use ferron_plasma::{Hole, Method, Plasma, Settings, Slopes, Solver, Start, State, Steps};
+use ferron_plasma::{Edge, Hole, Method, Plasma, Settings, Slopes, Solver, Start, State, Steps};
 
 /// Median nanoseconds that the graphics card says a cell takes for a step.
 fn time(gpu: &GpuContext, plasma: &mut Plasma, name: &str) {
@@ -117,6 +117,7 @@ fn hole(gpu: &GpuContext, less: u32) {
                 inner: 1.2,
                 outer: 200.0,
                 squeeze: 0.5,
+                beyond: Edge::Open,
             });
             settings.method = method;
             let mut plasma = Plasma::new(gpu, settings, &start).expect("the device can do it");
@@ -131,11 +132,12 @@ fn main() {
     let gpu = GpuContext::new_headless(software).expect("there is a device");
     println!("{}", gpu.adapter_info.name);
     let less = if software { 4 } else { 1 };
-    let parts: [(&str, fn(&GpuContext, u32)); 2] = [("flat", flat), ("hole", hole)];
-    for (name, part) in parts {
-        let chosen = arguments.iter().filter(|a| !a.starts_with('-')).count();
-        if chosen == 0 || arguments.iter().any(|argument| argument == name) {
-            part(&gpu, less);
-        }
+    let named = arguments.iter().any(|argument| !argument.starts_with('-'));
+    let wanted = |name: &str| !named || arguments.iter().any(|argument| argument == name);
+    if wanted("flat") {
+        flat(&gpu, less);
+    }
+    if wanted("hole") {
+        hole(&gpu, less);
     }
 }

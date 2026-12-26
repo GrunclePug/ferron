@@ -1,7 +1,7 @@
 // Doing something to the gas at a place: pushing it, heating it, adding some, and adding a ring of
 // field. All of it fades out like a bell around the place.
 
-/// `Poke` in `poke.rs`.
+/// `RawPoke` in `tools.rs`.
 struct Poke {
     /// In x, y and z, also around a hole.
     at: vec3f,
@@ -66,7 +66,8 @@ fn poke_edges(@builtin(global_invocation_id) id: vec3u) {
         half[axis] = 0.5;
         let place = spot(at, half);
         let strength = bell(place.at) * poke.radius * dot(poke.turn, place.ways[axis]);
-        edges[index + axis] = i32(round(strength * place.long[axis] * SPACING[axis] / UNIT));
+        // The faces lose what turns around them.
+        edges[index + axis] = -i32(round(strength * place.long[axis] * SPACING[axis] / UNIT));
     }
 }
 

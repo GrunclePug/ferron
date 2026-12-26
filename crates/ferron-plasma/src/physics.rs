@@ -207,7 +207,14 @@ impl<R: Real> Law<R> {
         if solver == Solver::Full && !self.fast {
             return crate::fan::slow(self, left, right, [low, high]);
         }
+        // Where most of what the gas weighs is field, the waves in between are too close together to
+        // tell them apart, and only add noise.
+        let empty = |q: &State<R>| {
+            let f = self.fast(q);
+            f.square > q.density + f.heat
+        };
         if solver == Solver::Full
+            && !(empty(left) || empty(right))
             && let Some(flow) = crate::fan::fast(self, left, right, [low, high], way)
         {
             return flow;
@@ -323,7 +330,9 @@ impl<R: Real> Recover<R> {
         let r = dot(self.r, self.r);
         let momentum = r * x * x + mu * x * (one + x) * self.along * self.along;
         let energy = self.energy - half * (square + mu * mu * x * x * self.across);
-        let speed = (mu * mu * momentum).min(r / (one + r));
+        // Never so fast that there is no number for it.
+        let most = r.min(R::of(4.0) * self.law.fastest * self.law.fastest);
+        let speed = (mu * mu * momentum).min(most / (one + most));
         let gamma = one / (one - speed).sqrt();
         let density = self.mass / gamma;
         let left = energy - mu * momentum;

@@ -89,7 +89,9 @@ fn guess_at(kept: Kept, mu: f32) -> Guess {
     let x = 1.0 / (1.0 + mu * kept.b2);
     let momentum = kept.r2 * x * x + mu * x * (1.0 + x) * kept.along * kept.along;
     let energy = kept.energy - 0.5 * (kept.b2 + mu * mu * x * x * kept.across);
-    let speed = min(mu * mu * momentum, kept.r2 / (1.0 + kept.r2));
+    // Never so fast that there is no number for it.
+    let most = 4.0 * rules.fastest * rules.fastest;
+    let speed = min(mu * mu * momentum, min(kept.r2, most) / (1.0 + min(kept.r2, most)));
     let gamma = 1.0 / sqrt(1.0 - speed);
     let density = kept.mass / gamma;
     let left = energy - mu * momentum;

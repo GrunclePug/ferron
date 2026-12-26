@@ -261,7 +261,7 @@ impl Plan {
                         return snap(field + fill.even[k]);
                     }
                     let mut sum = snap(fill.even[k]);
-                    let beyond = !flat && (at[1] < 0 || at[1] >= self.cells[1] as i32 + 1);
+                    let beyond = !flat && (at[1] < 0 || at[1] > self.cells[1] as i32);
                     if beyond || (!flat && k != 1 && at[1] >= self.cells[1] as i32) {
                         return T::default();
                     }
