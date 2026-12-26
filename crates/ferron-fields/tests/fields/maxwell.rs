@@ -1299,3 +1299,52 @@ fn bad_settings_are_refused() {
         assert!(refuse(matter, slower).is_some());
     }
 }
+
+/// Two colours that go opposite ways can be told apart, with their phases, also after a long time.
+#[test]
+fn colours_are_told_apart() {
+    let gpu = lavapipe();
+    let map = Map::<D2>::new([128, 32], 1.0 / 16.0);
+    let settings = MaxwellSettings {
+        edges: [[Edge::Open; 2], [Edge::Wrap; 2]],
+        ..MaxwellSettings::new(vec![Matter::empty()], map.spacing())
+    };
+    let mut light = Maxwell::new(&gpu, settings, map.clone()).expect("good settings");
+    let beam = |at: f32, towards: f32, amplitude: f32, frequency: f32| MaxwellSource::Beam {
+        beam: Beam {
+            at: Vec2::new(at, 1.0),
+            towards: Vec2::new(towards, 0.0),
+            width: f32::INFINITY,
+            focus: None,
+            amplitude,
+            signal: Signal::tone(frequency),
+        },
+        electric: Vec3::Z,
+    };
+    light.set_sources(&gpu, &[beam(1.0, 1.0, 1.0, 1.0), beam(7.0, -1.0, 0.5, 1.7)]);
+    submit(&gpu, |encoder| light.encode(&gpu, encoder, 500));
+    // Ten turns of the difference, and as many whole ones of both.
+    light.set_tones(&gpu, &[1.0, 1.7], 20.0).expect("fits");
+    let steps = (20.0 / light.settings().time_step).round() as u32;
+    submit(&gpu, |encoder| light.encode(&gpu, encoder, steps));
+    let count = map.cells().len();
+    let tones = read(&gpu, light.tones(), 0, 4 * count);
+    let at = |tone: usize, x: u32| {
+        let i = map.index([x, 16]);
+        Complex(
+            tones[2 * tone * count + i],
+            tones[(2 * tone + 1) * count + i],
+        )
+    };
+    for (tone, strong, turns) in [(0, 1.0, 1.0), (1, 0.5, -1.7)] {
+        let (a, b) = (at(tone, 40), at(tone, 44));
+        close("strength", a.size(), strong, 0.02);
+        // The phase grows along the way of the wave: here a quarter of a unit of length.
+        let ahead = Complex(b.0 * a.0 + b.1 * a.1, b.1 * a.0 - b.0 * a.1);
+        let expected = turns * 0.25 * TAU;
+        let got = libm::atan2(ahead.1, ahead.0);
+        let off = (got - expected) / TAU;
+        println!("phase {got:.3}, {expected:.3} expected");
+        assert!((off - off.round()).abs() < 0.01);
+    }
+}

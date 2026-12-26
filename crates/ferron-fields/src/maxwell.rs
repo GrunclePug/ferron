@@ -766,6 +766,37 @@ impl<D: Dim> Maxwell<D> {
         self.lattice.average()
     }
 
+    /// Pick some colours out of the electric field in every cell, over about this much time: how strong
+    /// each frequency is, in turns for each unit of time, and its phase. Frequencies that differ by
+    /// less than the inverse of the time are heard together. Without frequencies, stop.
+    ///
+    /// Fails if the device can't hold it: two `f32` for each cell, each part of the electric field and
+    /// each frequency.
+    pub fn set_tones(
+        &mut self,
+        gpu: &GpuContext,
+        frequencies: &[f32],
+        time: f32,
+    ) -> Result<(), FieldError> {
+        let step = f64::from(self.settings.time_step);
+        let turns: Vec<f64> = frequencies.iter().map(|f| f64::from(*f) * step).collect();
+        let steps = (time / self.settings.time_step).max(1.0);
+        self.lattice
+            .set_tones(gpu, &turns, self.electric_parts(), steps)
+    }
+
+    /// The colours: for each frequency, for each part of the electric field, the real parts of all
+    /// cells and then the imaginary ones. A field `a cos(2 pi f t - b)` has the real part `a cos(b)` and
+    /// the imaginary part `a sin(b)`.
+    pub fn tones(&self) -> &wgpu::Buffer {
+        self.lattice.tones()
+    }
+
+    /// How many parts the electric field has.
+    pub fn electric_parts(&self) -> u32 {
+        self.settings.parts()[0].iter().flatten().count() as u32
+    }
+
     /// Add to the electric field in a round patch before the next step: across the plane, or
     /// along y if it lies in it, and up in 3D.
     pub fn poke(&mut self, at: D::Vec, radius: f32, strength: f32) {

@@ -18,5 +18,6 @@ pub mod smoke;
 pub mod solids;
 pub mod spectrum;
 pub mod stars;
+pub mod tones;
 pub mod volumes;
 pub mod water;

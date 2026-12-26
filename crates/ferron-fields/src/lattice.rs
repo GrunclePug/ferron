@@ -326,6 +326,8 @@ pub(crate) struct Lattice {
     gauges: Option<[Stage; 2]>,
     /// What takes means over time.
     blend: Option<Stage>,
+    /// What picks frequencies out of the waves.
+    tune: Option<Stage>,
     /// What measures forces on boxes after a step.
     weigh: Option<Stage>,
     shaders: Shaders,
@@ -365,6 +367,7 @@ struct Buffers {
     flows: wgpu::Buffer,
     forces: wgpu::Buffer,
     average: wgpu::Buffer,
+    tones: wgpu::Buffer,
     poke: wgpu::Buffer,
 }
 
@@ -478,6 +481,7 @@ impl Lattice {
             flows: gpu.storage_buffer("flows", 1),
             forces: gpu.storage_buffer("forces", 4),
             average: gpu.storage_buffer("average", 1),
+            tones: gpu.storage_buffer("tones", 1),
             poke: uniform_buffer(gpu, "poke", bytemuck::bytes_of(&Poke::zeroed())),
         };
         let names = format!(
@@ -558,6 +562,7 @@ impl Lattice {
             ),
             gauges: None,
             blend: None,
+            tune: None,
             weigh: None,
             shaders: Shaders {
                 sources,
@@ -794,6 +799,60 @@ impl Lattice {
         &self.buffers.average
     }
 
+    /// Keep how strong some tones are in the first `parts` of the electric field, over this many
+    /// steps from now on. `turns` are the turns of each in a step.
+    pub(crate) fn set_tones(
+        &mut self,
+        gpu: &GpuContext,
+        turns: &[f64],
+        parts: u32,
+        steps: f32,
+    ) -> Result<(), FieldError> {
+        self.tune = None;
+        let values = 2 * u64::from(self.count()) * u64::from(parts) * turns.len() as u64;
+        if values == 0 {
+            self.buffers.tones = gpu.storage_buffer("tones", 1);
+            return Ok(());
+        }
+        let base = wgpu::Limits::default();
+        gpu.require_limits(&wgpu::Limits {
+            max_buffer_size: base.max_buffer_size.max(4 * values),
+            max_storage_buffer_binding_size: base.max_storage_buffer_binding_size.max(4 * values),
+            ..base
+        })?;
+        self.buffers.tones = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("tones"),
+            size: 4 * values,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        });
+        let mut raw = vec![self.steps as u32, steps.to_bits()];
+        // Casts of floats stop at the ends of the range, and 2^32 parts are a whole turn.
+        raw.extend(turns.iter().map(|turns| {
+            let part = turns - turns.floor();
+            (part * 4_294_967_296.0).round() as u32
+        }));
+        let raw = filled(gpu, "tones", bytemuck::cast_slice(&raw));
+        self.tune = Some(Stage::new(
+            gpu,
+            &[&self.shaders.shared, include_str!("shaders/tones.wgsl")].concat(),
+            "tune_in",
+            &[
+                (0, &self.buffers.uniform),
+                (1, &self.buffers.waves),
+                (14, &self.buffers.clock),
+                (19, &self.buffers.tones),
+                (20, &raw),
+            ],
+            [self.size[0].div_ceil(64), self.size[1], self.size[2]],
+        ));
+        Ok(())
+    }
+
+    pub(crate) fn tones(&self) -> &wgpu::Buffer {
+        &self.buffers.tones
+    }
+
     /// Record what changed, and `steps` steps.
     pub(crate) fn encode(
         &mut self,
@@ -854,8 +913,8 @@ impl Lattice {
                     weigh.encode(&mut pass);
                 }
                 self.listen.encode(&mut pass);
-                if let Some(blend) = &self.blend {
-                    blend.encode(&mut pass);
+                for stage in [&self.blend, &self.tune].into_iter().flatten() {
+                    stage.encode(&mut pass);
                 }
             }
             drop(pass);
