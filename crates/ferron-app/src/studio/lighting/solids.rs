@@ -28,6 +28,8 @@ const ALL: Group = SHAPES.union(LOOSE).union(PEOPLE).union(EYES);
 const SMOOTH: usize = 4096;
 /// Shapes with more triangles than this aren't checked for hollows.
 const PLAIN: usize = 512;
+/// Metres in a second from which bodies look for what is in their way between two steps.
+const FAST: f32 = 1.5;
 /// Metres below everything where nothing comes back from.
 const LOST: f32 = 5.0;
 
@@ -132,6 +134,73 @@ fn is_plain(mesh: &Mesh) -> bool {
     })
 }
 
+/// The corners of each face of a hull.
+fn faces(hull: &ConvexPolyhedron) -> impl Iterator<Item = (Vector, &[u32])> {
+    hull.faces().iter().map(|face| {
+        let first = face.first_vertex_or_edge as usize;
+        let count = face.num_vertices_or_edges as usize;
+        (
+            face.normal,
+            &hull.vertices_adj_to_face()[first..first + count],
+        )
+    })
+}
+
+/// A hull that stands well. The bodies only look at the first four corners of a flat side, so that a glass
+/// with a round foot would stand on a small piece of its rim. Here, all corners of such a side but four, far
+/// from each other, are pulled in a little. Something thin, like paper, becomes a box.
+fn standing(points: &[Vector]) -> Option<SharedShape> {
+    /// How far corners are pulled in, what is thin, and the least thickness, in metres.
+    const IN: f32 = 1e-3;
+    const THIN: f32 = 0.01;
+    const LEAST: f32 = 4e-3;
+    let low = points.iter().copied().reduce(Vector::min)?;
+    let high = points.iter().copied().reduce(Vector::max)?;
+    let size = high - low;
+    if size.y < THIN {
+        let half = Vector::new(size.x, size.y.max(LEAST), size.z) * 0.5;
+        let cuboid = SharedShape::cuboid(half.x, half.y, half.z);
+        let to = Pose::from_translation(low + half);
+        return Some(SharedShape::compound(vec![(to, cuboid)]));
+    }
+    let shape = SharedShape::convex_hull(points)?;
+    let hull = shape.as_convex_polyhedron()?;
+    let mut better = hull.points().to_vec();
+    let mut is_same = true;
+    for (normal, corners) in faces(hull).filter(|(_, corners)| corners.len() > 4) {
+        is_same = false;
+        // The two that are furthest from each other, and those furthest from their line on both sides.
+        let at = |corner: &u32| hull.points()[*corner as usize];
+        let first = at(&corners[0]);
+        let furthest = |from: Vector| {
+            let far = |a: &&u32, b: &&u32| {
+                (at(a) - from)
+                    .length_squared()
+                    .total_cmp(&(at(b) - from).length_squared())
+            };
+            corners.iter().max_by(far).copied()
+        };
+        let a = furthest(first)?;
+        let b = furthest(at(&a))?;
+        let side = normal.cross(at(&b) - at(&a));
+        let along = |a: &&u32, b: &&u32| side.dot(at(a)).total_cmp(&side.dot(at(b)));
+        let [c, d] = [
+            corners.iter().min_by(along).copied()?,
+            corners.iter().max_by(along).copied()?,
+        ];
+        for corner in corners
+            .iter()
+            .filter(|corner| ![a, b, c, d].contains(corner))
+        {
+            better[*corner as usize] -= normal * IN;
+        }
+    }
+    if is_same {
+        return Some(shape);
+    }
+    SharedShape::convex_hull(&better)
+}
+
 /// A shape as the bodies need it.
 fn shape(world: &World, form: Form) -> Option<SharedShape> {
     let mesh = world.mesh(form.mesh);
@@ -142,6 +211,9 @@ fn shape(world: &World, form: Form) -> Option<SharedShape> {
     });
     if is_plain(mesh)
         && let Some(hull) = SharedShape::convex_hull(&points.clone().collect::<Vec<_>>())
+        // Things don't stand well on a hull whose sides have more corners.
+        && (hull.as_convex_polyhedron())
+            .is_some_and(|hull| faces(hull).all(|(_, corners)| corners.len() <= 4))
     {
         return Some(hull);
     }
@@ -250,6 +322,8 @@ impl Solids {
             bottom: 0.0,
         };
         solids.world.integration_parameters.dt = STEP;
+        // Most of what one can take is about as large as a hand.
+        solids.world.integration_parameters.length_unit = 0.1;
         for solid in &place.walk.solids {
             let half = solid.half.max(Vec3::splat(1e-3));
             let collider = ColliderBuilder::cuboid(half.x, half.y, half.z)
@@ -389,9 +463,10 @@ impl Solids {
                     .map(move |point| vector(own.transform_point3(*point)))
             })
             .collect();
-        let Some(collider) = ColliderBuilder::convex_hull(&points) else {
+        let Some(shape) = standing(&points) else {
             return;
         };
+        let collider = ColliderBuilder::new(shape);
         let body = RigidBodyBuilder::dynamic().pose(start).sleeping(true);
         self.add_loose(body, collider.friction(0.5).mass(mass), things, Some(part));
     }
@@ -612,8 +687,12 @@ impl Solids {
         feet: Vec3,
         hands: Vec3,
     ) {
-        self.world.bodies[self.person]
-            .set_next_kinematic_position(Pose::from_translation(vector(feet)));
+        // Telling the bodies about someone who stands still would cost much: they look at all walls anew.
+        let feet = vector(feet);
+        if self.world.bodies[self.person].translation() != feet {
+            self.world.bodies[self.person]
+                .set_next_kinematic_position(Pose::from_translation(feet));
+        }
         if let Some(body) = self.held.map(|held| &mut self.world.bodies[held]) {
             let away = vector(hands) - body.center_of_mass();
             // Far too far: it got stuck somewhere.
@@ -639,6 +718,12 @@ impl Solids {
                 continue;
             }
             keep_in(&mut self.world, loose, before, self.bottom);
+            // Only what is fast can go through something between two steps.
+            let body = &self.world.bodies[loose.body];
+            let is_fast = body.linvel().length() > FAST;
+            if body.is_ccd_enabled() != is_fast {
+                self.world.bodies[loose.body].enable_ccd(is_fast);
+            }
             let to = place_of(self.world.bodies[loose.body].position());
             for (thing, own) in &loose.things {
                 world.move_thing(*thing, to * *own);
@@ -654,13 +739,17 @@ impl Solids {
         const DRAG: f32 = 0.47;
         let [low, high] = water.corners();
         for loose in &self.loose {
-            let body = &mut self.world.bodies[loose.body];
-            if body.is_sleeping() {
+            // Only what gets wet changes, because the bodies look again at everything that does.
+            let body = &self.world.bodies[loose.body];
+            let at = body.center_of_mass();
+            let is_out =
+                at.x < low.x || at.x > high.x || at.z < low.z || at.z > high.z || at.y < low.y;
+            if body.is_sleeping() || is_out && body.user_force() == Vector::ZERO {
                 continue;
             }
+            let body = &mut self.world.bodies[loose.body];
             body.reset_forces(false);
-            let at = body.center_of_mass();
-            if at.x < low.x || at.x > high.x || at.z < low.z || at.z > high.z || at.y < low.y {
+            if is_out {
                 continue;
             }
             let radius = libm::cbrtf(loose.volume * 0.75 / std::f32::consts::PI);
@@ -690,5 +779,40 @@ impl Solids {
             let at = self.world.bodies[loose.body].translation();
             (loose.part, Vec3::from_array(at.to_array()))
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ferron_light::craft::places::{Hour, house, room};
+
+    use super::*;
+
+    #[test]
+    fn loose_things_stay_where_they_are() {
+        for (what, mut place) in [
+            ("room", room().unwrap()),
+            ("house", house(Hour::Day, 1).unwrap()),
+        ] {
+            let mut solids = Solids::new(&place);
+            for loose in &solids.loose {
+                solids.world.bodies[loose.body].wake_up(true);
+            }
+            let from: Vec<Vec3> = solids.places().map(|(_, at)| at).collect();
+            let feet = place.eye.at.with_y(0.0);
+            for _ in 0..(5.0 / STEP) as u32 {
+                solids.step(&mut place.world, None, feet, Vec3::ZERO);
+            }
+            let name = |part: Option<usize>| part.map_or("", |part| &place.parts[part].name);
+            for ((part, at), from) in solids.places().zip(from) {
+                let far = (at - from).length();
+                assert!(far < 0.01, "{} in the {what} moved {far} m", name(part));
+            }
+            for loose in &solids.loose {
+                let body = &solids.world.bodies[loose.body];
+                let (what, along) = (name(loose.part), body.linvel());
+                assert!(body.is_sleeping(), "{what} doesn't rest: {along:?}");
+            }
+        }
     }
 }

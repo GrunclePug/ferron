@@ -1,5 +1,6 @@
 //! Places to try light in.
 
+use ferron_light::craft::places::{Hour, house};
 use ferron_light::glam::{Affine3A, Quat, Vec2, Vec3};
 use ferron_light::{Bands, Eye, Matter, Mesh, Metal, Sky, Sun, ThingId, World, daylight};
 
@@ -10,7 +11,9 @@ pub struct Room {
     pub white: f32,
 }
 
-pub const NAMES: [&str; 6] = ["evening", "morning", "glass", "hall", "corner", "small"];
+pub const NAMES: [&str; 9] = [
+    "evening", "morning", "glass", "hall", "corner", "small", "living", "kitchen", "terrace",
+];
 
 pub fn room(name: &str) -> Option<Room> {
     Some(match name {
@@ -27,7 +30,21 @@ pub fn room(name: &str) -> Option<Room> {
                 white: 200.0,
             }
         }
+        // The house of the studio, with millions of leaves around it.
+        "living" => part_of_house(Hour::Day, name)?,
+        "kitchen" => part_of_house(Hour::Night, name)?,
+        "terrace" => part_of_house(Hour::Evening, name)?,
         _ => return None,
+    })
+}
+
+fn part_of_house(hour: Hour, view: &str) -> Option<Room> {
+    let place = house(hour, 1).ok()?;
+    let (_, eye) = place.views.iter().find(|(name, _)| *name == view)?;
+    Some(Room {
+        eye: *eye,
+        white: place.white,
+        world: place.world,
     })
 }
 
