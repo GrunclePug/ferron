@@ -35,6 +35,14 @@ impl Thing {
         Ok(Space::new(matters, bodies)?)
     }
 
+    /// Its size from side to side, from top to bottom and from front to back \[m\].
+    pub fn size(self) -> Place {
+        match self {
+            Self::Hand => [0.205, 0.27, 0.09],
+            Self::Nautilus => [0.172, 0.172, 0.068],
+        }
+    }
+
     /// Its size from top to bottom \[m\], with some room around it.
     pub fn height(self) -> f64 {
         match self {
@@ -42,6 +50,16 @@ impl Thing {
             Self::Nautilus => 0.195,
         }
     }
+}
+
+/// The same bodies with z up instead of y.
+pub fn upright(space: &Space) -> Result<Space> {
+    let turned = |[x, y, z]: Place| [x, -z, y];
+    let bodies = space.bodies.iter().map(|body| {
+        let [x, y, _] = body.axes();
+        body.facing(turned(x), turned(y)).at(turned(body.center()))
+    });
+    Ok(Space::new(space.matters.clone(), bodies.collect())?)
 }
 
 /// Places in the list of matters.

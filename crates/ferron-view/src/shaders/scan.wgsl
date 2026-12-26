@@ -24,7 +24,8 @@ struct Scan {
     cut_window: vec2<f32>,
     panel_window: vec2<f32>,
     picture: vec2<f32>,
-    _pad: vec2<f32>,
+    cut_side: f32,          // 1 if what is above it is gone, or -1
+    _pad: f32,
 }
 
 @group(0) @binding(0) var<uniform> scan: Scan;
@@ -46,7 +47,8 @@ fn sample_at(at: vec3<f32>) -> vec4<f32> {
 }
 
 fn value_at(at: vec3<f32>) -> f32 {
-    if any(abs(at) > scan.half) || (scan.cut_axis < 3u && at[scan.cut_axis] > scan.cut_at) {
+    if any(abs(at) > scan.half)
+        || (scan.cut_axis < 3u && scan.cut_side * (at[scan.cut_axis] - scan.cut_at) > 0.0) {
         return 0.0;
     }
     return sample_at(at).a;
@@ -123,7 +125,13 @@ fn fill(@builtin(position) pixel: vec4<f32>) -> @location(0) vec4<f32> {
     var low = -scan.half;
     var high = scan.half;
     if scan.cut_axis < 3u {
-        high[scan.cut_axis] = clamp(scan.cut_at, low[scan.cut_axis], high[scan.cut_axis]);
+        let axis = scan.cut_axis;
+        let at = clamp(scan.cut_at, low[axis], high[axis]);
+        if scan.cut_side > 0.0 {
+            high[axis] = at;
+        } else {
+            low[axis] = at;
+        }
     }
     let inverse = 1.0 / select(along, vec3(1e-9), abs(along) < vec3(1e-9));
     let a = (low - scan.eye) * inverse;
@@ -136,17 +144,18 @@ fn fill(@builtin(position) pixel: vec4<f32>) -> @location(0) vec4<f32> {
     var clear = 1.0;
     // A panel in front of everything is like glass.
     if behind.a < start {
-        colour += 0.8 * behind.rgb;
-        clear *= 0.35;
+        colour += 0.45 * behind.rgb;
+        clear *= 0.8;
     }
     if end > start {
         // The cut, if the eye looks at it.
         let axis = scan.cut_axis;
-        if axis < 3u && scan.eye[axis] > scan.cut_at && b[axis] >= start - 1e-6 * (1.0 + start) {
+        if axis < 3u && scan.cut_side * (scan.eye[axis] - scan.cut_at) > 0.0
+            && first[axis] >= start - 1e-6 * (1.0 + start) {
             let here = sample_at(scan.eye + along * start).a;
             let window = scan.cut_window;
             let grey = clamp((here - window.x) / (window.y - window.x), 0.0, 1.0);
-            if here > 0.35 * scan.skin_level {
+            if here > 0.9 * scan.skin_level {
                 colour += clear * vec3(grey * grey);
                 clear = 0.0;
             }

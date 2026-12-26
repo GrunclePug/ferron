@@ -6,8 +6,10 @@ mod events;
 mod film;
 mod plot;
 mod reactor;
+mod scanner;
 mod scenes;
 mod shower;
+mod slice;
 mod things;
 
 use std::fmt::Write as _;
@@ -16,7 +18,7 @@ use anyhow::Result;
 use egui::{Color32, FontId, Painter, RichText};
 use ferron_core::glam::DVec2;
 use ferron_gpu::GpuContext;
-use ferron_radiation::Kind;
+use ferron_radiation::{Kernel, Kind};
 use ferron_view::flights::{Disc, SensorColours};
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
@@ -38,6 +40,8 @@ pub struct RadiationSetup {
     pub energy: Option<f64>,
     /// How much of its own time a scene shows in a second \[ns\].
     pub speed: Option<f64>,
+    /// Of a scan, from top to bottom.
+    pub cells: Option<u32>,
 }
 
 /// Everything the user can change.
@@ -79,6 +83,17 @@ struct Choices {
     /// Whether a panel gets photons one by one, and whether also those that something turned.
     noise: bool,
     scattered: bool,
+    /// How long a scanner takes to go around \[s\], and how many cells a scan has from top to bottom.
+    turn: f64,
+    cells: u32,
+    kernel: Kernel,
+    /// Whether light is taken for what water makes of it.
+    water: bool,
+    /// Whether X-rays have all energies that a tube makes, and not only the mean one.
+    all_energies: bool,
+    /// Which axis a scan is cut across, and where, from 0 to 1.
+    cut: Option<usize>,
+    cut_at: f64,
 }
 
 /// Names and values.
@@ -160,6 +175,7 @@ impl Radiation {
             particle: setup.particle.unwrap_or(first.particle),
             energy: setup.energy.unwrap_or(first.energy),
             speed: setup.speed.unwrap_or(first.speed),
+            cells: setup.cells.unwrap_or(first.cells),
             ..first
         }
     }

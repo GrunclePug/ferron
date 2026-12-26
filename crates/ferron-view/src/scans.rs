@@ -32,6 +32,16 @@ pub struct Panel<'a> {
     pub down: Vec3,
 }
 
+/// Where a scan is cut open.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cut {
+    /// Which axis it goes across, and where.
+    pub axis: usize,
+    pub at: f32,
+    /// Whether what is above that is gone, and not what is below.
+    pub above: bool,
+}
+
 /// How a scan looks.
 #[derive(Clone, Copy, Debug)]
 pub struct ScanStyle {
@@ -41,8 +51,7 @@ pub struct ScanStyle {
     pub colours: [[f32; 3]; 2],
     /// How much the outside hides, from 0 to 1.
     pub cover: f32,
-    /// Which axis it is cut across, and where. What is beyond that isn't shown.
-    pub cut: Option<(usize, f32)>,
+    pub cut: Option<Cut>,
     /// The numbers that are black and white on the cut and on the panel, there as -ln of the light.
     pub windows: [[f32; 2]; 2],
 }
@@ -80,7 +89,8 @@ struct Uniform {
     rows: u32,
     windows: [[f32; 2]; 2],
     picture: [f32; 2],
-    _pad: [f32; 2],
+    cut_side: f32,
+    _pad: f32,
 }
 
 const _: () = assert!(size_of::<Uniform>() == 240);
@@ -183,7 +193,6 @@ impl ScanRenderer {
             .inverse()
             .transform_vector3(Vec3::new(-0.55, 0.0, 0.55));
         let up = to_scan.transform_vector3(Vec3::Y).normalize();
-        let (axis, at) = style.cut.unwrap_or((3, 0.0));
         let uniform = Uniform {
             back: (projection * to_view).inverse().to_cols_array_2d(),
             eye: to_view.inverse().transform_point3(Vec3::ZERO).to_array(),
@@ -195,9 +204,9 @@ impl ScanRenderer {
             hard: style.colours[1],
             hard_level: style.levels[1],
             light: (side.normalize() * 0.7 + up).normalize().to_array(),
-            cut_axis: axis as u32,
+            cut_axis: style.cut.map_or(3, |cut| cut.axis as u32),
             up: up.to_array(),
-            cut_at: at,
+            cut_at: style.cut.map_or(0.0, |cut| cut.at),
             center: panel.center.to_array(),
             first: panel.first,
             right: panel.right.to_array(),
@@ -206,7 +215,10 @@ impl ScanRenderer {
             rows: panel.size[1],
             windows: style.windows,
             picture: [target.width as f32, target.height as f32],
-            _pad: [0.0; 2],
+            cut_side: style
+                .cut
+                .map_or(1.0, |cut| if cut.above { 1.0 } else { -1.0 }),
+            _pad: 0.0,
         };
         gpu.record_write(encoder, &self.uniform, &[uniform]);
         let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -333,25 +345,29 @@ mod tests {
 
     #[test]
     fn a_cut_shows_the_numbers() {
-        let style = |axis| ScanStyle {
+        let style = |axis, above| ScanStyle {
             levels: [10.0, 30.0],
             colours: [[0.9, 0.1, 0.1], [0.1, 0.9, 0.1]],
             cover: 0.2,
             // Everything in front of the middle is gone.
-            cut: Some((axis, 0.0)),
+            cut: Some(Cut {
+                axis,
+                at: 0.0,
+                above,
+            }),
             windows: [[0.0, 40.0], [0.0, 1.0]],
         };
-        let shown = [0, 2].map(|axis| {
-            let seen = picture(&style(axis));
+        let shown = [(0, true), (0, false), (2, true), (2, false)].map(|(axis, above)| {
+            let seen = picture(&style(axis, above));
             let at = |x: usize| seen[32 * SIZE as usize + 32 + x];
             [at(0), at(16)]
         });
-        // One of the two is across the way of the eye, whichever it looks along.
+        // One of the four faces the eye, wherever it is.
         let grey = |[r, g, b]: [u8; 3]| r.abs_diff(g) < 12 && g.abs_diff(b) < 25;
-        let cut = shown.iter().any(|[middle, side]| {
+        let cut = shown.iter().filter(|[middle, side]| {
             let [middle, side] = [middle, side].map(|p| [p[0], p[1], p[2]]);
             grey(middle) && grey(side) && middle[1] > 200 && (90..200).contains(&side[1])
         });
-        assert!(cut, "{shown:?}");
+        assert_eq!(cut.count(), 1, "{shown:?}");
     }
 }

@@ -695,10 +695,13 @@ enum RadiationScene {
     Pool,
     #[value(name = "x-ray")]
     Xray,
+    Scanner,
     #[value(name = "chamber-2d")]
     Chamber2d,
     #[value(name = "tank-2d")]
     Tank2d,
+    #[value(name = "scanner-2d")]
+    Scanner2d,
 }
 
 impl RadiationScene {
@@ -710,8 +713,10 @@ impl RadiationScene {
             Self::Shower => "shower",
             Self::Pool => "pool",
             Self::Xray => "x-ray",
+            Self::Scanner => "scanner",
             Self::Chamber2d => "chamber-2d",
             Self::Tank2d => "tank-2d",
+            Self::Scanner2d => "scanner-2d",
         }
     }
 }
@@ -763,6 +768,9 @@ enum RadiationCommand {
         /// Time that a scene shows in a second, in nanoseconds.
         #[arg(long)]
         speed: Option<f64>,
+        /// How many cells a scan has from top to bottom.
+        #[arg(long, value_parser = clap::value_parser!(u32).range(32..=640))]
+        cells: Option<u32>,
         /// Initial window width in pixels.
         #[arg(long, default_value_t = 1280)]
         width: u32,
@@ -2000,6 +2008,7 @@ fn main() -> Result<()> {
                 particle,
                 energy,
                 speed,
+                cells,
                 width,
                 height,
                 headless,
@@ -2022,6 +2031,7 @@ fn main() -> Result<()> {
                             particle: particle.map(Into::into),
                             energy,
                             speed,
+                            cells,
                         },
                         ..Setup::default()
                     },

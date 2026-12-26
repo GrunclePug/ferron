@@ -58,21 +58,27 @@ fn place(canvas: &Canvas) -> Rect {
     )
 }
 
-/// The light of a tube behind its filter, 1 photon in all.
-fn light(voltage: f64) -> Result<Spectrum> {
+/// The light of a tube behind some aluminium \[m\], 1 photon in all.
+pub fn light(voltage: f64, filter: f64) -> Result<Spectrum> {
     let tube = Tube {
         voltage,
         angle: 12.0,
     };
     let bare = tube.spectrum(voltage * 1e-3 / BINS as f64)?;
-    let mut light = bare.behind(&Matter::aluminium(), 2.5e-3);
+    let mut light = bare.behind(&Matter::aluminium(), filter);
     light.photons[..BINS / 10].fill(0.0);
     let all: f64 = light.photons.iter().sum();
     light.photons.iter_mut().for_each(|v| *v /= all);
     Ok(light)
 }
 
-fn times(light: &Spectrum, photons: f64) -> Spectrum {
+/// What one photon of it on each square metre leaves in a kilogram of air \[Gy m²\].
+pub fn dose(light: &Spectrum) -> f64 {
+    // Kerma is the energy left on a metre, and a cubic metre of air has 1.205 kg.
+    light.kerma() * JOULE / 1.205
+}
+
+pub fn times(light: &Spectrum, photons: f64) -> Spectrum {
     Spectrum {
         step: light.step,
         photons: light.photons.iter().map(|v| v * photons).collect(),
@@ -304,9 +310,8 @@ impl Show for XrayFilm {
             .as_ref()
             .is_none_or(|light| light.0 != now.energy)
         {
-            let light = light(now.energy)?;
-            // Kerma is the energy left on a metre, and a cubic metre of air has 1.205 kg.
-            let each = light.kerma() * JOULE / 1.205;
+            let light = light(now.energy, 2.5e-3)?;
+            let each = dose(&light);
             self.light = Some((now.energy, light, each));
         }
         let (Some((_, _, space)), Some((_, light, _))) = (&self.space, &self.light) else {

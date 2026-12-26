@@ -1,7 +1,7 @@
 //! What there is to see in the Radiation tab.
 
 use ferron_core::glam::{Vec2, Vec3};
-use ferron_radiation::Kind;
+use ferron_radiation::{Kernel, Kind};
 use ferron_view::camera::Camera;
 use ferron_view::flights::SensorColours;
 
@@ -10,7 +10,9 @@ use super::crystal::Crystal;
 use super::events::{Events, Place};
 use super::film::{WHOLE, XrayFilm};
 use super::reactor::Reactor;
+use super::scanner::Turning;
 use super::shower::{Block, Shower};
+use super::slice::Slice;
 use super::things::Thing;
 use super::{Choices, Show};
 use crate::studio::simulation::Scene;
@@ -32,13 +34,14 @@ const fn scene(
     }
 }
 
-pub static SCENES: [Scene; 8] = [
+pub static SCENES: [Scene; 10] = [
     scene("tank", "Water Tank", "A Tank for Neutrinos", "3D PHOTONS"),
     scene("ice", "Deep Ice", "A Cubic Kilometre of Ice", "3D PHOTONS"),
     scene("crystal", "Crystal", "A Crystal That Flashes", "3D PHOTONS"),
     scene("shower", "Shower", "A Shower in Crystals", "3D PARTICLES"),
     scene("pool", "Reactor Pool", "The Glow of a Reactor", "3D LIGHT"),
     scene("x-ray", "X-Ray", "An X-Ray Picture", "3D X-RAYS"),
+    scene("scanner", "CT Scanner", "Seen from All Sides", "3D X-RAYS"),
     scene(
         "chamber-2d",
         "Bubble Chamber",
@@ -46,6 +49,7 @@ pub static SCENES: [Scene; 8] = [
         "2D PARTICLES",
     ),
     scene("tank-2d", "Flat Tank", "A Slice of the Tank", "2D PHOTONS"),
+    scene("scanner-2d", "Slice", "How a Slice Is Made", "2D X-RAYS"),
 ];
 
 /// What a scene begins with.
@@ -107,6 +111,13 @@ const PLAIN: Choices = Choices {
     spot: 0.6e-3,
     noise: true,
     scattered: true,
+    turn: 10.0,
+    cells: 320,
+    kernel: Kernel::Medium,
+    water: true,
+    all_energies: true,
+    cut: None,
+    cut_at: 0.5,
 };
 
 const SHOOT: &str =
@@ -115,7 +126,7 @@ const LOOK: &str = "Drag Orbit · Scroll Zoom · N Another One · Space Pause ·
 const DRAW: &str =
     "Drag Shoot · Right Drag Move · Scroll Zoom · N Another One · Space Pause · H Hide UI";
 
-pub static PRESETS: [Preset; 8] = [
+pub static PRESETS: [Preset; 10] = [
     Preset {
         camera: from_far(58.0, 0.9, 0.32),
         zoom: [6.0, 200.0],
@@ -220,6 +231,26 @@ pub static PRESETS: [Preset; 8] = [
         hint: "Drag Turn · Scroll Zoom · Point Measure · Space Pause · H Hide UI",
     },
     Preset {
+        camera: Camera::Orbit {
+            target: Vec3::ZERO,
+            distance: 0.74,
+            azimuth: 0.62,
+            elevation: 0.24,
+            fov: 0.55,
+        },
+        zoom: [0.2, 4.0],
+        flat: false,
+        random: false,
+        choices: Choices {
+            energy: 100.0,
+            dose: 2.0,
+            ring: false,
+            ..PLAIN
+        },
+        show: || Box::new(Turning::new()),
+        hint: "Drag Orbit · Scroll Zoom · C Scan Again · Space Pause · H Hide UI",
+    },
+    Preset {
         camera: flat(1.7),
         zoom: [0.05, 4.0],
         flat: true,
@@ -250,5 +281,20 @@ pub static PRESETS: [Preset; 8] = [
         },
         show: || Box::new(Events::new(Place::FlatTank)),
         hint: DRAW,
+    },
+    Preset {
+        camera: flat(0.29),
+        zoom: [0.02, 1.5],
+        flat: true,
+        random: false,
+        choices: Choices {
+            energy: 120.0,
+            dose: 4.0,
+            cells: 512,
+            all_energies: false,
+            ..PLAIN
+        },
+        show: || Box::new(Slice::new()),
+        hint: "Drag Move a Disc · Right Drag Move · Scroll Zoom · Space Pause · H Hide UI",
     },
 ];

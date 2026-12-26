@@ -2,6 +2,33 @@
 
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Stroke, Vec2};
 
+/// Room for a diagram on the left side of a canvas, below the bar with the tabs and `above` others.
+pub fn left_side(canvas: [u32; 2], above: u32) -> Rect {
+    let [width, height] = canvas.map(|v| v as f32);
+    // The controls take the right side of a small canvas.
+    let size = Vec2::new(
+        (0.24 * width).clamp(150.0, 380.0),
+        (0.22 * height).clamp(80.0, 210.0),
+    );
+    let down = 78.0 + above as f32 * (size.y + 52.0);
+    Rect::from_min_size(Pos2::new(22.0, down), size)
+}
+
+/// The largest place with sides like `size` in the middle of another.
+pub fn fitted(room: Rect, size: [f32; 2]) -> Rect {
+    let [wide, high] = size;
+    let scale = (room.width() / wide).min(room.height() / high);
+    Rect::from_center_size(room.center(), Vec2::new(wide, high) * scale)
+}
+
+/// A name above a picture.
+pub fn title(painter: &Painter, place: Rect, name: &str) {
+    let at = place.left_top() - Vec2::new(0.0, 15.0);
+    painter.text(at, Align2::LEFT_TOP, name, FontId::proportional(10.0), GREY);
+    let edge = Stroke::new(1.0, Color32::from_rgb(52, 58, 70));
+    painter.rect_stroke(place, 1.0, edge, egui::StrokeKind::Outside);
+}
+
 /// A diagram in a corner of the canvas.
 #[derive(Debug, Clone, Copy)]
 pub struct Plot {
@@ -17,15 +44,8 @@ const GREY: Color32 = Color32::from_rgb(140, 150, 170);
 impl Plot {
     /// On the left side of a canvas, below the bar with the tabs and `above` others.
     pub fn new(canvas: [u32; 2], above: u32, across: [f64; 2], top: f64) -> Self {
-        let [width, height] = canvas.map(|v| v as f32);
-        // The controls take the right side of a small canvas.
-        let size = Vec2::new(
-            (0.24 * width).clamp(150.0, 380.0),
-            (0.22 * height).clamp(80.0, 210.0),
-        );
-        let down = 78.0 + above as f32 * (size.y + 52.0);
         Self {
-            rect: Rect::from_min_size(Pos2::new(22.0, down), size),
+            rect: left_side(canvas, above),
             across,
             top: top.max(1e-30),
         }
