@@ -131,6 +131,7 @@ struct Spot {
     thing: u32,
     part: u32,
     across: vec2<f32>,
+    skin: f32,          // from `skin_of`
 }
 
 // The three corners of a triangle.
@@ -177,10 +178,13 @@ fn look_at(met: Met, along: vec3<f32>, cone: f32) -> Spot {
     spot.at = placed(thing, share.x * a.at + share.y * b.at + share.z * c.at);
     // Normals are turned by the matrix of the cofactors. A mirror image keeps its front.
     let mirrored = select(1.0, -1.0, dot(thing.x.xyz, cross(thing.y.xyz, thing.z.xyz)) < 0.0);
-    let across_triangle = cross(turned(thing, b.at - a.at), turned(thing, c.at - a.at));
+    let side = turned(thing, b.at - a.at);
+    let other = turned(thing, c.at - a.at);
+    let across_triangle = cross(side, other);
     let double_area = length(across_triangle);
     spot.flat = across_triangle * (mirrored / max(double_area, 1e-30));
     spot.front = dot(spot.flat, along) < 0.0;
+    spot.skin = skin_of(spot.at, spot.flat, placed(thing, a.at), side, other, vec3(thing.x.w, thing.y.w, thing.z.w));
     let inner = share.x * unpack_direction(a.normal) + share.y * unpack_direction(b.normal)
         + share.z * unpack_direction(c.normal);
     let cofactors = mat3x3(

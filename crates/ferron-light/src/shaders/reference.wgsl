@@ -70,10 +70,10 @@ fn follow(start_at: vec3<f32>, towards: vec3<f32>, dice: ptr<function, vec4<u32>
                 gone = 0.0;
                 along = way.along;
             }
-            start = off(spot.at, spot.flat * select(-1.0, 1.0, dot(along, spot.flat) > 0.0));
+            start = off(spot.at, spot.flat * select(-1.0, 1.0, dot(along, spot.flat) > 0.0), spot.skin);
         } else {
             let look = look_of(spot, -along);
-            let outside = off(spot.at, spot.flat);
+            let outside = off(spot.at, spot.flat, spot.skin);
             // A ray to each kind of lamp.
             var beams = array(from_lamp(spot.at, roll(dice), roll(dice).xy), from_sky(roll(dice)), from_sun(what.yz));
             for (var j = 0u; j < 3u; j++) {
@@ -86,7 +86,7 @@ fn follow(start_at: vec3<f32>, towards: vec3<f32>, dice: ptr<function, vec4<u32>
                     continue;
                 }
                 light += left * value.light * beam.light * weight(beam.chance, value.chance)
-                    * lets_through(spot.at, spot.flat, beam);
+                    * lets_through(spot.at, spot.flat, spot.skin, beam);
             }
             let way = scatter(look, roll(dice));
             left *= way.light;
@@ -94,7 +94,7 @@ fn follow(start_at: vec3<f32>, towards: vec3<f32>, dice: ptr<function, vec4<u32>
             gone = 0.0;
             along = way.along;
             spread = max(spread, 0.25 * square(spot.rough));
-            start = select(off(spot.at, -spot.flat), outside, dot(along, spot.flat) > 0.0);
+            start = select(off(spot.at, -spot.flat, spot.skin), outside, dot(along, spot.flat) > 0.0);
             if all(left <= vec4(0.0)) {
                 break;
             }

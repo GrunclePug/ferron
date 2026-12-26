@@ -88,7 +88,6 @@ pub fn run_studio_headless(
     // same simulation; every later reading is base + n * FRAME_DT.
     let start = super::wall_now();
     let mut app = StudioApp::new(cfg, start)?;
-    app.patient = !timed;
     let mut times = vec![];
     let gfx = StudioGfx::new(
         (gpu, dlss),
@@ -121,6 +120,8 @@ pub fn run_studio_headless(
         let elapsed = FRAME_DT * frame;
         let now = start + elapsed;
         app.frame_now = now;
+        // Nobody wants to know how long it takes to do nothing until a scene is made.
+        app.patient = !timed || frame <= frames / 2;
         let mut raw_input = frame_input(width, height, elapsed);
         for input in script.inputs(frame) {
             let claims = app

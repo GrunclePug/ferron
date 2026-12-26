@@ -16,6 +16,7 @@ const MIRROR = 0.04;
 struct Look {
     normal: vec3<f32>,
     flat: vec3<f32>,
+    skin: f32,
     eye: vec3<f32>,         // where the path came from
     facing: f32,            // cosine between the normal and that
     matte: Light,           // what the base reflects
@@ -45,6 +46,7 @@ fn look_of(spot: Spot, eye: vec3<f32>) -> Look {
     var look: Look;
     look.normal = spot.normal;
     look.flat = spot.flat;
+    look.skin = spot.skin;
     look.eye = eye;
     look.facing = clamp(dot(spot.normal, eye), 1e-3, 1.0);
     look.alpha = max(square(spot.rough), 1e-4);

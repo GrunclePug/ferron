@@ -88,6 +88,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
         let look = Look {
             light: denoiser.picture(),
+            uncut: Some(live.light()),
             matte: Some(live.diffuse()),
             fov: eye.fov,
             dt: 1.0 / 60.0,

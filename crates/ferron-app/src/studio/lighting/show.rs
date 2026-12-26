@@ -53,6 +53,8 @@ pub struct Show {
     count: u32,
     /// The last picture, and what comes from the graphics card about it.
     picture: Option<wgpu::Texture>,
+    /// Whether a denoiser has made it.
+    is_cleaned: bool,
     news: News,
     white: f32,
     drawn: Option<Instant>,
@@ -74,6 +76,7 @@ impl Show {
             exact: None,
             count: 0,
             picture: None,
+            is_cleaned: false,
             news: News::default(),
             white: visit.place.white,
             drawn: None,
@@ -115,9 +118,13 @@ impl Show {
         }
         self.is_exact = way == Method::Exact;
         let picture = match way {
-            Method::Exact => self.expose(target, size, eye, visit.changes)?,
+            Method::Exact => {
+                self.is_cleaned = false;
+                self.expose(target, size, eye, visit.changes)?
+            }
             Method::Live => {
                 self.exact = None;
+                self.is_cleaned = true;
                 self.follow(target, size, eye, choice)?
             }
         };
@@ -137,6 +144,7 @@ impl Show {
                 target.encoder,
                 Look {
                     light: picture,
+                    uncut: self.is_cleaned.then(|| self.live.light()),
                     matte: Some(self.live.diffuse()),
                     fov: eye.fov,
                     dt,
@@ -158,9 +166,15 @@ impl Show {
         let exposure = 1.0 / self.white.max(1e-9);
         let jitter = halton(self.count);
         self.count = self.count.wrapping_add(1);
-        let news = self.live.news(gpu, target.patient)?;
-        if *news != self.news {
-            self.news = news.clone();
+        let mut news = self.live.news(gpu, target.patient)?.clone();
+        if target.patient {
+            // Pictures that have to be the same each time show no clock.
+            for (_, time) in &mut news.times {
+                *time = 0.0;
+            }
+        }
+        if news != self.news {
+            self.news = news;
             let took = self.light_time();
             if let Some(cleaner) = self.cleaner.as_mut().filter(|_| took > 0.0) {
                 cleaner.learn(took);
@@ -191,6 +205,7 @@ impl Show {
         self.live
             .encode(gpu, target.encoder, &self.stage, eye, jitter, exposure)?;
         let Some(cleaner) = self.cleaner.as_mut().filter(|_| is_clear) else {
+            self.is_cleaned = false;
             return Ok(self.live.light().clone());
         };
         let view = |texture: &wgpu::Texture| texture.create_view(&Default::default());

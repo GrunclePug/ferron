@@ -32,6 +32,7 @@ struct Used {
 @group(0) @binding(5) var into: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(6) var wider: texture_2d<f32>;
 @group(0) @binding(7) var matte: texture_2d<f32>;   // the colour of matte surfaces, or all white
+@group(0) @binding(8) var uncut: texture_2d<f32>;   // the light before a denoiser, or something dark
 
 // Bins go from 2^-20 cd/m², which is the darkest night, to 2^32, which is more than the Sun.
 const BINS = 128u;
@@ -42,9 +43,15 @@ const SHOWN = 8.0;
 const TO_RGB = mat3x3<f32>(3.2404542, -0.969266, 0.0556434, -1.5371385, 1.8760108, -0.2040259, -0.4985314,
     0.041556, 1.0572252);
 
-fn safe(v: vec3<f32>) -> vec3<f32> {
+// The most that denoisers hold, in cd/m².
+const HELD = 65504.0;
+// The glare holds numbers of 16 bits, and what is far brighter than white has to fit.
+const GLARE = 256.0;
+
+// X, Y and Z of a pixel, which has them as parts of those of white.
+fn seen(v: vec4<f32>) -> vec3<f32> {
     // Neither numbers that aren't any nor endless ones, which comparisons don't let through.
-    return select(vec3(0.0), min(v, vec3(1e10)), v > vec3(0.0));
+    return select(vec3(0.0), min(v.xyz, vec3(1e10)), v.xyz > vec3(0.0)) * vec3(0.95047, 1.0, 1.08883);
 }
 
 @compute @workgroup_size(8, 8)
@@ -53,7 +60,7 @@ fn count(@builtin(global_invocation_id) id: vec3<u32>) {
     if any(p >= sight.size) {
         return;
     }
-    let xyz = safe(textureLoad(light, p, 0).xyz);
+    let xyz = seen(textureLoad(light, p, 0));
     // The middle of the picture counts four times as much as its edges.
     let away = (vec2<f32>(p) / vec2<f32>(sight.size) - 0.5) * vec2(2.0, 2.0);
     let weight = 32.0 + 96.0 * exp(-3.0 * dot(away, away));
@@ -131,7 +138,7 @@ fn adapt() {
 }
 
 // Light that is brighter than what a screen can show, from the picture. All other light spreads in the
-// eyes of those who look at the screen.
+// eyes of those who look at the screen. What a denoiser has cut off comes from the light before it.
 @compute @workgroup_size(8, 8)
 fn begin(@builtin(global_invocation_id) id: vec3<u32>) {
     let size = textureDimensions(into);
@@ -145,12 +152,26 @@ fn begin(@builtin(global_invocation_id) id: vec3<u32>) {
     var count = 0.0;
     for (var y = from_here.y; y < to.y; y++) {
         for (var x = from_here.x; x < to.x; x++) {
-            let xyz = safe(textureLoad(light, min(vec2(x, y), last), 0).xyz) / used.white;
+            let xyz = seen(textureLoad(light, min(vec2(x, y), last), 0)) / used.white;
             sum += xyz * max(1.0 - SHOWN / max(xyz.y, 1e-6), 0.0);
             count += 1.0;
         }
     }
-    textureStore(into, id.xy, vec4(min(sum / count, vec3(6e4)), 0.0));
+    sum /= count;
+    let all = textureDimensions(uncut);
+    let first = min(id.xy * all / size, all - 1u);
+    let end = min(max((id.xy + 1u) * all / size, first + 1u), all);
+    var more = vec3(0.0);
+    for (var y = first.y; y < end.y; y++) {
+        for (var x = first.x; x < end.x; x++) {
+            let xyz = seen(textureLoad(uncut, vec2(x, y), 0));
+            more += xyz * max(1.0 - HELD / max(max(xyz.x, xyz.y), max(xyz.z, 1.0)), 0.0);
+        }
+    }
+    let area = (end - first).x * (end - first).y;
+    sum = (sum + more / (f32(area) * used.white)) / GLARE;
+    let most = max(max(sum.x, sum.y), max(sum.z, 1e-9));
+    textureStore(into, id.xy, vec4(sum * min(6e4 / most, 1.0), 0.0));
 }
 
 // Half as many pixels in both directions.
@@ -186,7 +207,7 @@ fn cover(@builtin(vertex_index) i: u32) -> Corner {
 
 fn light_at(place: vec2<f32>) -> vec3<f32> {
     if all(sight.size == sight.canvas) {
-        return safe(textureLoad(light, vec2<u32>(place * vec2<f32>(sight.size)), 0).xyz);
+        return seen(textureLoad(light, vec2<u32>(place * vec2<f32>(sight.size)), 0));
     }
     let at = place * vec2<f32>(sight.size) - 0.5;
     let low = floor(at);
@@ -197,7 +218,7 @@ fn light_at(place: vec2<f32>) -> vec3<f32> {
         let side = vec2(i & 1, i >> 1u);
         let weight = select(1.0 - share, share, side == vec2(1));
         let p = clamp(vec2<i32>(low) + side, vec2(0), last);
-        sum += weight.x * weight.y * safe(textureLoad(light, p, 0).xyz);
+        sum += weight.x * weight.y * seen(textureLoad(light, p, 0));
     }
     return sum;
 }
@@ -231,10 +252,11 @@ fn as_white(xyz: vec3<f32>) -> vec3<f32> {
     return back * ((cones * xyz) * (cones * sight.day.xyz) / (cones * is_used.tint.xyz));
 }
 
-// Below about 5 cd/m², the rods of the eye see more and more, and below 0.005 cd/m² nothing else does.
-// They see blue as brighter and no colours.
+// Below about 5 cd/m², the rods of the eye see more and more, and below 0.005 cd/m² nothing else does (CIE
+// 191:2010). They see blue as brighter and no colours. A lamp at night is bright enough for its own colour.
 fn at_night(xyz: vec3<f32>) -> vec3<f32> {
-    let cones = saturate(0.3334 * log2(max(is_used.mean, 1e-9)) / log2(10.0) + 0.767);
+    let bright = max(max(is_used.mean, xyz.y * is_used.white), 1e-9);
+    let cones = saturate(0.3334 * log2(bright) / log2(10.0) + 0.767);
     if sight.night == 0.0 || cones >= 1.0 {
         return xyz;
     }
