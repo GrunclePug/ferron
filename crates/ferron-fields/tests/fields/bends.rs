@@ -280,7 +280,7 @@ fn a_sheet_of_light_keeps_its_shape() {
         let middle = after[wide as usize / 2];
         let width = |rows: &[[f64; 2]]| {
             let power: f64 = rows.iter().map(|x| x[0] * x[0]).sum();
-            let fourth: f64 = rows.iter().map(|x| x[0].powi(4)).sum();
+            let fourth: f64 = rows.iter().map(|x| libm::pow(x[0], 4.0)).sum();
             power * power / fourth
         };
         let start: Vec<[f64; 2]> = (0..wide)
@@ -449,7 +449,7 @@ fn light_of_three_times_the_frequency_grows_too() {
     let places = [0.0, 180.0, 400.0, 900.0];
     let matter = [glass(0.0), glass(kerr), glass(0.0)];
     let got = through_a_tube(matter, |_| false, &places, &[1.0, 3.0]);
-    let slope = 0.375 * TAU / 60.0 * f64::from(kerr) * got[0][0].powi(3) / 1.5;
+    let slope = 0.375 * TAU / 60.0 * f64::from(kerr) * libm::pow(got[0][0], 3.0) / 1.5;
     for (at, got) in places.iter().zip(&got).skip(1) {
         close("three times", got[1], slope * f64::from(*at), 0.04);
     }

@@ -20,7 +20,7 @@ fn ring(gpu: &GpuContext, matter: Rich, long: u32, amplitude: f32) -> Maxwell<D2
     settings.time_step = 0.7 * settings.longest_time_step(1.0);
     let map = Map::<D2>::new([2 * long, 4], 1.0);
     let wave = [TAU / f64::from(long), 0.0, 0.0];
-    let index = f64::from(settings.matter[0].permittivity(0.0)[0]).sqrt();
+    let index = settings.matter[0].permittivity(0.0)[0].sqrt();
     let (mut start, _) = plane(&settings, &map, wave, index, [0.0, 0.0, 1.0], |_| 1.0);
     start.iter_mut().for_each(|value| *value *= amplitude);
     let maxwell = Maxwell::new(gpu, settings, map).expect("valid settings");

@@ -7,6 +7,7 @@ use ferron_gpu::{GpuContext, read_buffer};
 use wgpu::util::DeviceExt as _;
 
 use crate::error::check;
+use crate::force::RawCage;
 use crate::gauge::Meter;
 use crate::{FieldError, Map, Signal, Weights};
 
@@ -325,12 +326,16 @@ pub(crate) struct Lattice {
     gauges: Option<[Stage; 2]>,
     /// What takes means over time.
     blend: Option<Stage>,
+    /// What measures forces on boxes after a step.
+    weigh: Option<Stage>,
     shaders: Shaders,
 }
 
 /// WGSL that is needed again when something is added.
 struct Shaders {
     sources: String,
+    /// What the grid and its kind of wave have for all others.
+    shared: String,
     gauge: String,
 }
 
@@ -358,6 +363,7 @@ struct Buffers {
     ears: wgpu::Buffer,
     heard: wgpu::Buffer,
     flows: wgpu::Buffer,
+    forces: wgpu::Buffer,
     average: wgpu::Buffer,
     poke: wgpu::Buffer,
 }
@@ -470,6 +476,7 @@ impl Lattice {
             ears: gpu.storage_buffer("ears", 1),
             heard: gpu.storage_buffer("heard", 1),
             flows: gpu.storage_buffer("flows", 1),
+            forces: gpu.storage_buffer("forces", 4),
             average: gpu.storage_buffer("average", 1),
             poke: uniform_buffer(gpu, "poke", bytemuck::bytes_of(&Poke::zeroed())),
         };
@@ -551,9 +558,11 @@ impl Lattice {
             ),
             gauges: None,
             blend: None,
+            weigh: None,
             shaders: Shaders {
                 sources,
                 gauge: [&shared, include_str!("shaders/gauge.wgsl")].concat(),
+                shared,
             },
             size,
             parts: kind.parts,
@@ -727,6 +736,34 @@ impl Lattice {
         &self.buffers.flows
     }
 
+    /// Write down the forces on some boxes after every step, and keep the last `samples`.
+    pub(crate) fn set_cages(&mut self, gpu: &GpuContext, cages: &[RawCage], samples: u32) {
+        self.weigh = None;
+        let many = cages.len() as u32;
+        self.buffers.forces = gpu.storage_buffer("forces", 4 * many.max(1) * samples.max(1));
+        if cages.is_empty() {
+            return;
+        }
+        let raw = filled(gpu, "cages", bytemuck::cast_slice(cages));
+        self.weigh = Some(Stage::new(
+            gpu,
+            &[&self.shaders.shared, include_str!("shaders/force.wgsl")].concat(),
+            "weigh",
+            &[
+                (0, &self.buffers.uniform),
+                (1, &self.buffers.waves),
+                (14, &self.buffers.clock),
+                (22, &raw),
+                (23, &self.buffers.forces),
+            ],
+            [many, 1, 1],
+        ));
+    }
+
+    pub(crate) fn forces(&self) -> &wgpu::Buffer {
+        &self.buffers.forces
+    }
+
     /// Keep the mean of the square of the waves over this many steps, from now on.
     pub(crate) fn set_average(&mut self, gpu: &GpuContext, steps: Option<f32>) {
         self.blend = None;
@@ -812,6 +849,9 @@ impl Lattice {
                     if let Some(gauges) = &self.gauges {
                         gauges[half].encode(&mut pass);
                     }
+                }
+                if let Some(weigh) = &self.weigh {
+                    weigh.encode(&mut pass);
                 }
                 self.listen.encode(&mut pass);
                 if let Some(blend) = &self.blend {

@@ -63,9 +63,11 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+mod cloak;
 mod deep;
 mod error;
 mod fft;
+mod force;
 mod gauge;
 mod heat;
 pub mod known;
@@ -83,8 +85,10 @@ mod stepping;
 
 pub use ferron_core::{D2, D3, Dim};
 
+pub use cloak::Cloak;
 pub use deep::{Deep, DeepSettings, Hull};
 pub use error::FieldError;
+pub use force::Cage;
 pub use gauge::Gate;
 pub use heat::{Heat, HeatEdge, HeatSettings, HeatTotals, Substance};
 pub use lattice::{Edge, Layer};

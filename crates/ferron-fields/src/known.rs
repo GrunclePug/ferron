@@ -5,8 +5,8 @@ use std::f64::consts::{PI, TAU};
 mod strong;
 
 pub use strong::{
-    Doubling, Laser, Lasing, atoms_permittivity, gain, sheet_soliton, time_change, time_crystal,
-    time_jump,
+    Doubling, Laser, Lasing, atoms_permittivity, ball_push, gain, metal_rod, rod_push,
+    sheet_soliton, time_change, time_crystal, time_jump,
 };
 
 /// What part of the power a flat surface sends back, for light in a material with index `from`

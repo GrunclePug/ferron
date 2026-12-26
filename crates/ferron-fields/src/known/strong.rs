@@ -287,6 +287,120 @@ pub fn sheet_soliton(index: f64, kerr: f64, amplitude: f64, wave: f64) -> [f64; 
     [narrow, libm::hypot(wave * index, narrow)]
 }
 
+/// How wide a shadow a round metal rod casts: the light that it scatters, divided by how bright the
+/// light is that falls on it. `radius` and the result are in waves. The first is for an electric field
+/// along the rod, and the second for one across it.
+pub fn metal_rod(radius: f64) -> [f64; 2] {
+    let x = TAU * radius;
+    let most = (x + 4.05 * libm::cbrt(x) + 4.0) as i32;
+    // Bessel's functions of both kinds, and their slopes.
+    let both = |n: i32| [libm::jn(n, x), libm::yn(n, x)];
+    let mut sums = [0.0; 2];
+    for n in 0..=most {
+        let own = both(n);
+        let [below, above] = [both(n - 1), both(n + 1)];
+        let slopes = [0, 1].map(|i| (below[i] - above[i]) / 2.0);
+        let times = if n == 0 { 1.0 } else { 2.0 };
+        for (sum, [j, y]) in sums.iter_mut().zip([own, slopes]) {
+            *sum += times * j * j / (j * j + y * y);
+        }
+    }
+    sums.map(|sum| 4.0 / TAU * sum)
+}
+
+/// How hard light pushes a round glass rod with an `index`, by the width of a black sheet on which it
+/// pushes as hard. `radius` and the result are in waves. The first is for an electric field along the
+/// rod, and the second for one across it.
+///
+/// The force on each unit of its length is this times the energy of the light in each unit of volume.
+pub fn rod_push(index: f64, radius: f64) -> [f64; 2] {
+    let x = TAU * radius;
+    let inner = index * x;
+    let most = (x + 4.05 * libm::cbrt(x) + 6.0) as i32;
+    // Bessel's functions of the first or the second kind and their slopes.
+    let first = |n: i32, x: f64| {
+        [
+            libm::jn(n, x),
+            (libm::jn(n - 1, x) - libm::jn(n + 1, x)) / 2.0,
+        ]
+    };
+    let second = |n: i32, x: f64| {
+        [
+            libm::yn(n, x),
+            (libm::yn(n - 1, x) - libm::yn(n + 1, x)) / 2.0,
+        ]
+    };
+    // The share of the wave of order `n` that is scattered.
+    let share = |n: i32, own: f64, other: f64| {
+        let [inside, steep] = first(n, inner);
+        let part = |[value, slope]: [f64; 2]| own * inside * slope - other * steep * value;
+        let [a, b] = [part(first(n, x)), part(second(n, x))];
+        // `a / (a + i b)`
+        let size = a * a + b * b;
+        [a * a / size, -a * b / size]
+    };
+    [[1.0, index], [index, 1.0]].map(|[own, other]| {
+        let all: Vec<[f64; 2]> = (0..=most + 1).map(|n| share(n, own, other)).collect();
+        // What it takes out of the light, without what still goes ahead.
+        let mut sum = all[0][0];
+        for pair in all.windows(2) {
+            let [one, two] = [pair[0], pair[1]];
+            sum += 2.0 * two[0] - 2.0 * (one[0] * two[0] + one[1] * two[1]);
+        }
+        4.0 / TAU * sum
+    })
+}
+
+/// How hard light pushes a glass ball with an `index`, by the area of a black sheet on which it pushes
+/// as hard (Mie 1908 and Debye 1909). `radius` is in waves, and the result in waves squared.
+///
+/// The force is this times the energy of the light in each unit of volume.
+pub fn ball_push(index: f64, radius: f64) -> f64 {
+    let x = TAU * radius;
+    let most = (x + 4.05 * libm::cbrt(x) + 6.0) as usize;
+    // Riccati's functions of the first kind have to be found from above, and the others from below.
+    let first = |x: f64| -> Vec<f64> {
+        let top = most + 30 + x as usize;
+        let mut all = vec![0.0; top + 2];
+        all[top] = 1e-30;
+        for n in (1..=top).rev() {
+            all[n - 1] = (2 * n + 1) as f64 / x * all[n] - all[n + 1];
+        }
+        let scale = libm::sin(x) / all[0];
+        // Where that is 0, the next one decides.
+        let scale = if libm::sin(x).abs() > 0.5 {
+            scale
+        } else {
+            (libm::sin(x) / x - libm::cos(x)) / all[1]
+        };
+        all.iter().map(|value| value * scale).collect()
+    };
+    let mut second = vec![libm::cos(x), libm::cos(x) / x + libm::sin(x)];
+    for n in 1..=most + 1 {
+        second.push((2 * n + 1) as f64 / x * second[n] - second[n - 1]);
+    }
+    let [outer, inner] = [first(x), first(index * x)];
+    let slope = |all: &[f64], n: usize, x: f64| all[n - 1] - n as f64 / x * all[n];
+    let share = |n: usize, own: f64, other: f64| {
+        let steep = slope(&inner, n, index * x);
+        let part = |all: &[f64]| own * inner[n] * slope(all, n, x) - other * steep * all[n];
+        let [a, b] = [part(&outer), part(&second)];
+        let size = a * a + b * b;
+        [a * a / size, -a * b / size]
+    };
+    let mut sum = 0.0;
+    let along = |a: [f64; 2], b: [f64; 2]| a[0] * b[0] + a[1] * b[1];
+    for n in 1..=most {
+        let [one, two] = [share(n, index, 1.0), share(n, 1.0, index)];
+        let [next, last] = [share(n + 1, index, 1.0), share(n + 1, 1.0, index)];
+        let k = n as f64;
+        sum += (2.0 * k + 1.0) * (one[0] + two[0]);
+        sum -= 2.0 * k * (k + 2.0) / (k + 1.0) * (along(one, next) + along(two, last));
+        sum -= 2.0 * (2.0 * k + 1.0) / (k * (k + 1.0)) * along(one, two);
+    }
+    sum / TAU
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -336,6 +450,40 @@ mod tests {
         assert!(back < 1e-6);
         let energy = 3.0 * through * through;
         assert!((energy - libm::sqrt(1.0 / 3.0)).abs() < 1e-3, "{energy}");
+    }
+
+    #[test]
+    fn rods_cast_shadows_twice_their_size() {
+        // Large ones scatter what falls on them, and as much again to make the shadow.
+        for shadow in metal_rod(60.0) {
+            assert!((shadow / 240.0 - 1.0).abs() < 0.05, "{shadow}");
+        }
+        // A thin wire hardly matters to light with the electric field across it.
+        let [along, across] = metal_rod(0.01);
+        let x = TAU * 0.01_f64;
+        let small = 0.75 * PI * PI * x * x * x * x / TAU;
+        assert!((across / small - 1.0).abs() < 0.02 && along > 1000.0 * across);
+    }
+
+    #[test]
+    fn small_things_are_pushed_as_rayleigh_said() {
+        // The light that a small ball takes out goes evenly ahead and back, so all of it pushes.
+        let (index, radius) = (1.5, 0.01);
+        let x = TAU * radius;
+        let bend = (index * index - 1.0) / (index * index + 2.0);
+        let small = 8.0 / 3.0 * PI * radius * radius * libm::pow(x, 4.0) * bend * bend;
+        let got = ball_push(index, radius);
+        assert!((got / small - 1.0).abs() < 5e-3, "{got} {small}");
+        let bend = (index * index - 1.0) * x * x / 4.0;
+        let small = 4.0 / TAU * bend * bend * PI * PI;
+        let got = rod_push(index, radius)[0];
+        assert!((got / small - 1.0).abs() < 0.02, "{got} {small}");
+        // From another program for Mie's series, after Bohren and Huffman (1983).
+        for (index, x, expected) in [(1.5, 10.0, 0.740_924_8), (1.33, 3.0, 0.380_135_1)] {
+            let radius = x / TAU;
+            let got = ball_push(index, radius) / (PI * radius * radius);
+            assert!((got / expected - 1.0).abs() < 1e-6, "{got} {expected}");
+        }
     }
 
     #[test]

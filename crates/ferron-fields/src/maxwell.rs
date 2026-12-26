@@ -11,6 +11,7 @@ use ferron_core::glam::Vec3;
 use ferron_gpu::GpuContext;
 
 use crate::error::{check, check_not_negative, check_positive};
+use crate::force::{Cage, RawCage};
 use crate::gauge::{Gate, Meter};
 use crate::lattice::{Kind, Lattice, Rules, Step, check_edges, layers};
 use crate::rich::{Rows, Scales, Traits};
@@ -732,6 +733,25 @@ impl<D: Dim> Maxwell<D> {
     /// [`Maxwell::heard`].
     pub fn flows(&self) -> &wgpu::Buffer {
         self.lattice.flows()
+    }
+
+    /// Measure how light pushes what is in some boxes, and keep the last `samples` steps. See
+    /// [`Maxwell::forces`].
+    pub fn set_cages(&mut self, gpu: &GpuContext, cages: &[Cage<D>], samples: u32) {
+        let raw: Vec<RawCage> = cages
+            .iter()
+            .map(|cage| cage.raw(&self.map, self.permittivity_at(cage.lower) as f32))
+            .collect();
+        self.lattice.set_cages(gpu, &raw, samples);
+    }
+
+    /// The force along each axis, and the torque around the third one through the middle of the box,
+    /// divided by the width of a cell: four `f32` for each box, in rows as in [`Maxwell::heard`].
+    ///
+    /// Only the mean over whole turns of the light is a force on the thing. What is on top of that
+    /// goes in and out of the light around it.
+    pub fn forces(&self) -> &wgpu::Buffer {
+        self.lattice.forces()
     }
 
     /// Keep the mean square of the electric field in every cell, over about this much time. Until
