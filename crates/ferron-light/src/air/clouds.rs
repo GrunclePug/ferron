@@ -8,7 +8,7 @@
 use std::f32::consts::PI;
 
 use bytemuck::{Pod, Zeroable};
-use glam::{Vec2, Vec3};
+use glam::{Vec2, Vec3, Vec4};
 
 use super::dome::Spread;
 use super::gases::GROUND;
@@ -132,34 +132,40 @@ fn noise(at: Vec2, age: f32, fine: f32, edge: f32) -> (f32, f32) {
 /// Neyret 2001).
 #[inline]
 fn lumps(at: Vec2, age: f32, seed: u32) -> f32 {
-    let down = |x: f32| {
-        let i = x as i32;
-        i - i32::from(i as f32 > x)
-    };
     let corner = [down(at.x), down(at.y)];
     let part = at - Vec2::new(corner[0] as f32, corner[1] as f32);
     let soft = part * part * part * (part * (part * 6.0 - 15.0) + 10.0);
-    let slope = |x: i32, y: i32| {
+    // All four corners at the same time.
+    let mixed = [[0, 0], [1, 0], [0, 1], [1, 1]].map(|[x, y]| {
         let mut mixed = ((corner[0] + x) as u32).wrapping_mul(0x8da6_b343)
             ^ ((corner[1] + y) as u32).wrapping_mul(0xd816_3841)
             ^ seed.wrapping_mul(0x9e37_79b9);
         mixed = (mixed ^ (mixed >> 15)).wrapping_mul(0x85eb_ca6b);
-        mixed = (mixed ^ (mixed >> 13)).wrapping_mul(0xc2b2_ae35);
-        // Whole turns: where it is at the start, and how fast it goes, in one direction or the other.
-        let start = (mixed >> 16) as f32 / 65536.0;
-        let speed = (mixed & 0xffff) as f32 / 65536.0 - 0.5;
-        let turn = start + age * speed;
-        (part.x - x as f32) * wave(turn + 0.25) + (part.y - y as f32) * wave(turn)
-    };
-    let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
-    let row = |y: i32| mix(slope(0, y), slope(1, y), soft.x);
-    mix(row(0), row(1), soft.y)
+        (mixed ^ (mixed >> 13)).wrapping_mul(0xc2b2_ae35)
+    });
+    // Whole turns: where a slope is at the start, and how fast it goes, in one direction or the other.
+    let start = Vec4::from_array(mixed.map(|mixed| (mixed >> 16) as f32)) / 65536.0;
+    let speed = Vec4::from_array(mixed.map(|mixed| (mixed & 0xffff) as f32)) / 65536.0 - 0.5;
+    let turn = start + age * speed;
+    let (x, y) = (part.x, part.y);
+    let slopes = Vec4::new(x, x - 1.0, x, x - 1.0) * wave(turn + 0.25)
+        + Vec4::new(y, y, y - 1.0, y - 1.0) * wave(turn);
+    let (right, up) = (soft.x, soft.y);
+    let (left, low) = (1.0 - right, 1.0 - up);
+    slopes.dot(Vec4::new(left * low, right * low, left * up, right * up))
+}
+
+/// The next whole number below.
+#[inline]
+fn down(x: f32) -> i32 {
+    let i = x as i32;
+    i - i32::from(i as f32 > x)
 }
 
 /// About the sine of so many turns, within 0.001, with nothing but sums and products.
 #[inline]
-fn wave(turns: f32) -> f32 {
-    let x = 2.0 * (turns - libm::floorf(turns + 0.5));
+fn wave(turns: Vec4) -> Vec4 {
+    let x = 2.0 * (turns - (turns + 0.5).floor());
     let y = 4.0 * x * (1.0 - x.abs());
     y * (0.775 + 0.225 * y.abs())
 }
@@ -645,12 +651,19 @@ impl Layer {
         glow: f32,
     ) -> ([f32; 4], f32) {
         if over <= 0.0 {
-            // The ground is darker where the clouds take light.
-            return (
-                std::array::from_fn(|band| clear[band] * self.dimmer[band]),
-                0.0,
-            );
+            return (self.on_ground(clear), 0.0);
         }
+        let (cloud, left) = self.look(slab, towards, wide, glow);
+        (self.behind_air(clear, [air, haze], cloud, left), left)
+    }
+
+    /// The ground is darker where the clouds take light.
+    pub fn on_ground(&self, clear: [f32; 4]) -> [f32; 4] {
+        std::array::from_fn(|band| clear[band] * self.dimmer[band])
+    }
+
+    /// The light of the clouds in one direction, and how much one still sees of what is beyond them.
+    pub fn look(&self, slab: &Slab, towards: Vec3, wide: f32, glow: f32) -> ([f32; 4], f32) {
         let (at, zenith) = self.meet(towards);
         let up = zenith.dot(towards).max(0.02);
         let (share, depth) = self.depth(at, up, wide);
@@ -667,21 +680,32 @@ impl Layer {
             let glows = above * (seen.through + once) + (1.0 - above) * seen.returns;
             lit = self.light_at(beam_up).map(|light| light * glows);
         }
-        let left = 1.0 - share * (1.0 - seen.behind);
-        let light = std::array::from_fn(|band| {
+        let cloud = std::array::from_fn(|band| {
+            let even =
+                self.even_above[band] * seen.from_above + self.even_below[band] * seen.from_below;
+            (lit[band] + even) * share
+        });
+        (cloud, 1.0 - share * (1.0 - seen.behind))
+    }
+
+    /// The same with the air in front of it. Both may be means over several directions.
+    pub fn behind_air(
+        &self,
+        clear: [f32; 4],
+        [air, haze]: [[f32; 4]; 2],
+        cloud: [f32; 4],
+        left: f32,
+    ) -> [f32; 4] {
+        std::array::from_fn(|band| {
             // Of the air, the part below the clouds.
             let front = libm::expf(-(air[band] * self.below[0] + haze[band] * self.below[1]));
             let all = 1.0 - libm::expf(-(air[band] + haze[band]));
             let near = ((1.0 - front) / all.max(1e-6)).min(1.0);
-            let cloud = lit[band]
-                + self.even_above[band] * seen.from_above
-                + self.even_below[band] * seen.from_below;
             // Air in front of the clouds gets as much less light as the ground.
             clear[band] * near * self.dimmer[band].min(1.0)
                 + clear[band] * (1.0 - near) * left
-                + cloud * front * share
-        });
-        (light, left)
+                + cloud[band] * front
+        })
     }
 
     /// What the clouds leave of a lamp in the sky, for the eye.

@@ -1174,12 +1174,12 @@ A frame here stands for a sixtieth of a second, however long it takes. In a wind
 
 | Work | Time | 1 in 100 takes longer than |
 | --- | ---: | ---: |
-| `Air::new`: other air, on 32 threads | 341 ms | |
-| The same on 4 threads | 985 ms | |
-| `Air::sky` by day | 0.10 ms | 0.11 ms |
-| at dusk | 0.22 ms | 0.23 ms |
-| at night, with the Moon and stars | 0.22 ms | 0.24 ms |
-| by day with clouds | 0.85 ms | 0.97 ms |
+| `Air::new`: other air, on 32 threads | 385 ms | |
+| The same on 4 threads | 1,060 ms | |
+| `Air::sky` by day | 0.10 ms | 0.10 ms |
+| at dusk | 0.24 ms | 0.26 ms |
+| at night, with the Moon and stars | 0.29 ms | 0.30 ms |
+| by day with clouds | 0.82 ms | 0.87 ms |
 
 **The sky for each pixel.** What an RTX 4080 needs for a picture with 1920x1080 pixels that all see the sky at full detail, by `make light-sky-speed`. Doing nothing takes 0.018 ms of it, and reading the map instead 0.037 ms:
 

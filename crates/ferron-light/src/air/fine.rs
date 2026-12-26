@@ -362,7 +362,7 @@ impl Fine {
                 hidden = at.length_squared() < 1.0 && to.z < 0.0;
                 if hidden {
                     let share = 2.0 * PI * (1.0 - libm::cosf(moon.radius));
-                    beyond += moon.light * Bands(face.at(at)) * (1.0 / share);
+                    beyond += moon.light * Bands(face.at(at, &face::plains())) * (1.0 / share);
                 }
             }
             if !self.night.is_empty() && !hidden && 0.75 * wide <= REACH {

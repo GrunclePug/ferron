@@ -1500,7 +1500,7 @@ Newer work agrees with parts of it: haze by the formulas of Mie, computed in adv
 | --- | ---: | ---: |
 | Noon, low Sun, dusk, full Moon, from a mountain | -0.21% to -0.03% | 0.12% to 0.18% |
 | A night with stars and no Moon | -0.31% | 2.2% |
-| Clouds by day, as a grey sky, red ones, and at night | -0.04% to +1.2% | 2.4% to 3.2% |
+| Clouds by day, as a grey sky, red ones, and at night | -0.04% to +1.6% | 2.5% to 3.2% |
 
 What a ray sees is a mean over its own width, so nothing flickers when the camera moves:
 

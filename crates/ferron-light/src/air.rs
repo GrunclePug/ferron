@@ -120,8 +120,6 @@ struct Pixel {
     around: f32,
     /// Its rows in the tables of the sky with their weights: where they begin in `Level::rows`, and how many.
     rows: (u32, u32),
-    /// Directions within it, if one isn't enough to see small clouds.
-    looks: Vec<Vec3>,
     /// The angle of its middle over the horizon in radians.
     over: f32,
     /// How deep molecules with ozone, and haze are in this direction, for each band.
@@ -520,47 +518,41 @@ impl Air {
     /// Put clouds in front of the map.
     fn cover(&self, layer: &Layer, level: &Level, pixels: &mut [[f32; 4]]) {
         let side = self.kind.side as usize;
-        let whole = 3.5 / side as f32;
-        let mut looks = Vec::new();
         for (i, (light, pixel)) in pixels.iter_mut().zip(&level.pixels).enumerate() {
-            // A thin place in the clouds next to the Sun can be brighter than the whole rest of the sky, so pixels
-            // there get this many looks on each side.
+            if pixel.over <= 0.0 {
+                *light = layer.on_ground(*light);
+                continue;
+            }
+            // One look is enough, because it is as wide as the pixel. But a thin place in the clouds next to the Sun
+            // can be brighter than the whole rest of the sky, so pixels there get this many on each side. With twice as
+            // many, the light of the whole sky changes by 0.15%.
             let near = match pixel.towards.dot(layer.source) {
-                _ if pixel.over <= 0.0 => 0,
-                0.998.. => 20,
-                0.99.. => 8,
-                _ => 0,
+                0.998.. => 10,
+                0.99.. => 4,
+                _ => 1,
             };
-            looks.clear();
-            if near > 0 {
-                let place = |i: usize, part: usize| {
-                    (i as f32 + (part as f32 + 0.5) / near as f32) / side as f32
+            let share = 1.0 / (near * near) as f32;
+            let place = |i: usize, part: usize| {
+                (i as f32 + (part as f32 + 0.5) / near as f32) / side as f32
+            };
+            let (mut cloud, mut left) = ([0.0; 4], 0.0);
+            for part in 0..near * near {
+                let (look, spread) = if near > 1 {
+                    let look =
+                        Sky::direction(place(i % side, part % near), place(i / side, part / near));
+                    (look, &self.fixed.drops)
+                } else {
+                    (pixel.towards, &self.cloud_spread)
                 };
-                looks.extend((0..near * near).map(|part| {
-                    Sky::direction(place(i % side, part % near), place(i / side, part / near))
-                }));
-            } else {
-                looks.extend_from_slice(&pixel.looks);
-            }
-            let spread = if near > 0 {
-                &self.fixed.drops
-            } else {
-                &self.cloud_spread
-            };
-            let clear = *light;
-            let share = 1.0 / looks.len() as f32;
-            // Each look is as wide as its part of the pixel.
-            let wide = whole * share.sqrt();
-            *light = [0.0; 4];
-            for look in &looks {
                 let glow = spread.at(look.dot(layer.source));
-                let depths = [pixel.air, pixel.haze];
-                let slab = &self.fixed.slab;
-                let (found, _) = layer.cover(slab, clear, depths, pixel.over, *look, wide, glow);
-                for (light, found) in light.iter_mut().zip(found) {
-                    *light += found * share;
+                let wide = 3.5 / (side * near) as f32;
+                let (found, passes) = layer.look(&self.fixed.slab, look, wide, glow);
+                for (cloud, found) in cloud.iter_mut().zip(found) {
+                    *cloud += found * share;
                 }
+                left += passes * share;
             }
+            *light = layer.behind_air(*light, [pixel.air, pixel.haze], cloud, left);
         }
     }
 }
@@ -613,16 +605,12 @@ fn pixels(
             let towards = Sky::direction(place(x, 0.5), place(y, 0.5));
             // The sky changes fast near the horizon, so pixels there are the mean of many directions.
             let near = over(towards).abs() < 6.0 / side as f32;
-            let within = |count: u32| {
-                let count = if near { count } else { 1 };
-                let part = move |i: u32| (i as f32 + 0.5) / count as f32;
-                (0..count * count).map(move |i| {
-                    Sky::direction(place(x, part(i % count)), place(y, part(i / count)))
-                })
-            };
+            let count = if near { 12 } else { 1 };
+            let share = 1.0 / (count * count) as f32;
             let first = rows.len();
-            for look in within(12) {
-                let share = if near { 1.0 / 144.0 } else { 1.0 };
+            for i in 0..count * count {
+                let part = |i: u32| (i as f32 + 0.5) / count as f32;
+                let look = Sky::direction(place(x, part(i % count)), place(y, part(i / count)));
                 let (row, on) = dome::row_of(over(look), dome.dip);
                 for (row, weight) in [(row, (1.0 - on) * share), (row + 1, on * share)] {
                     let row = row as u32;
@@ -641,7 +629,6 @@ fn pixels(
                 towards,
                 around: libm::atan2f(towards.x, towards.z),
                 rows: (first as u32, (rows.len() - first) as u32),
-                looks: within(2).collect(),
                 over,
                 // Light that haze scatters goes nearly straight on.
                 clear: std::array::from_fn(|i| libm::expf(-air[i] - 0.5 * haze[i])),

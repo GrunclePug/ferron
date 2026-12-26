@@ -143,15 +143,42 @@ impl Face {
 
     /// Make the mean of the disc 1.
     fn scaled(self) -> Self {
+        // The horizon cuts nothing off.
+        if self.kind == 1 && self.cut <= self.middle - self.flat {
+            return Self {
+                scale: std::array::from_fn(|i| 1.0 / self.mean_of_sun(i)),
+                ..self
+            };
+        }
+        self.scaled_by_looking()
+    }
+
+    /// The mean of a whole Sun in a band, as a series, because a mean over many places takes too long.
+    fn mean_of_sun(&self, band: usize) -> f32 {
+        let (a, steep) = (0.5 * self.rim[band] + 1.0, self.slope[band] * self.flat);
+        let (mut sum, mut next) = (0.0, self.flat / a);
+        for i in 1..16_u8 {
+            sum += next;
+            let i = f32::from(i);
+            next *= steep * steep / (4.0 * i * (a + i));
+        }
+        sum
+    }
+
+    fn scaled_by_looking(self) -> Self {
         const RINGS: usize = 24;
         const TURNS: usize = 48;
+        let plains = plains();
         let mut sum = [0.0; 4];
         for ring in 0..RINGS {
             let out = ((ring as f32 + 0.5) / RINGS as f32).sqrt();
             for turn in 0..TURNS {
                 let turn = (turn as f32 + 0.5 * (ring % 2) as f32) / TURNS as f32;
                 let (sin, cos) = libm::sincosf(turn * std::f32::consts::TAU);
-                for (sum, part) in sum.iter_mut().zip(self.at(Vec2::new(cos, sin) * out)) {
+                for (sum, part) in sum
+                    .iter_mut()
+                    .zip(self.at(Vec2::new(cos, sin) * out, &plains))
+                {
                     *sum += part / (RINGS * TURNS) as f32;
                 }
             }
@@ -162,8 +189,8 @@ impl Face {
         }
     }
 
-    /// How bright a place is.
-    pub fn at(&self, at: Vec2) -> [f32; 4] {
+    /// How bright a place is, with the numbers of [`plains`].
+    pub fn at(&self, at: Vec2, plains: &[[f32; 4]; 16]) -> [f32; 4] {
         if self.kind == 0 {
             return [1.0; 4];
         }
@@ -187,7 +214,7 @@ impl Face {
                 facing,
             );
             let mut plain = 0.0_f32;
-            for [x, y, z, radius] in plains() {
+            for &[x, y, z, radius] in plains {
                 let inside = to_north.dot(Vec3::new(x, y, z)) - radius;
                 plain = plain.max((inside / 0.03 + 0.5).clamp(0.0, 1.0));
             }
@@ -223,6 +250,12 @@ mod tests {
             cut: -0.5,
             slope: [2.5, 1.5, 0.8, 0.5],
         };
+        let flat = Shape {
+            middle: -0.05,
+            flat: 0.94,
+            cut: -1.5,
+            ..low
+        };
         let moment = Moment::at(
             &super::super::Place {
                 north: 47.5,
@@ -239,21 +272,30 @@ mod tests {
         let rim = [0.6, 0.5, 0.45, 0.4];
         for (name, face) in [
             ("Sun", Face::sun(rim, whole)),
+            ("flat Sun", Face::sun(rim, flat)),
             ("low Sun", Face::sun(rim, low)),
             ("Moon", Face::moon(&moon, &moment, &seen, whole)),
         ] {
             const SIDE: usize = 400;
+            let plains = plains();
             let place = |i: usize| (i as f32 + 0.5) / SIDE as f32 * 2.0 - 1.0;
             let mut sum = [0.0; 4];
             for i in 0..SIDE * SIDE {
                 let at = Vec2::new(place(i % SIDE), place(i / SIDE));
                 if at.length_squared() < 1.0 {
-                    for (sum, part) in sum.iter_mut().zip(face.at(at)) {
+                    for (sum, part) in sum.iter_mut().zip(face.at(at, &plains)) {
                         *sum += part * 4.0 / (std::f32::consts::PI * (SIDE * SIDE) as f32);
                     }
                 }
             }
-            println!("{name}: {sum:?}, middle {:?}", face.at(Vec2::ZERO));
+            if face.kind == 1 {
+                // Looking once more finds nothing to change.
+                let more = face.scaled_by_looking().scale;
+                for more in more {
+                    assert!((more - 1.0).abs() < 2e-3, "{name}: {more}");
+                }
+            }
+            println!("{name}: {sum:?}, middle {:?}", face.at(Vec2::ZERO, &plains));
             for mean in sum {
                 assert!((mean - 1.0).abs() < 0.02, "{name}: {sum:?}");
             }

@@ -405,7 +405,8 @@ fn draw_discs() {
                     let towards = (sun.towards + disc * at.extend(0.0) * sun.radius).normalize();
                     let mut light = fine.light(towards, 1e-4);
                     if which == 0 {
-                        light += sun.light * Bands(face.at(at)) * (1.0 / share);
+                        light +=
+                            sun.light * Bands(face.at(at, &super::face::plains())) * (1.0 / share);
                     }
                     light
                 })
