@@ -250,7 +250,7 @@ fn a_look_at_one_tells_about_both() {
     for i in -60..316 {
         let mut field = wave.field().to_vec();
         keep_first_near(&mut field, 128, f64::from(i) * 0.5, blur);
-        let rows = field.chunks_exact(128);
+        let (rows, _) = field.as_chunks::<128>();
         for (sum, row) in sum.iter_mut().zip(rows) {
             *sum += 0.5 * settings.volume() * row.iter().map(|value| value.power()).sum::<f64>();
         }

@@ -12,7 +12,7 @@ open cells: 2.50
 strokes: 8
 camera: Flat { centre: Vec2(44.5, 0.0), height: 66.0 }
 paused: false
-egui: shapes=251 textures_set=4
+egui: shapes=253 textures_set=4
 frames: 36
 size: 640x400
 mode: ONE PHOTON, TWO SLITS [photon-slits-2d]
@@ -42,7 +42,7 @@ touched: [false, false]
 strokes: 0
 camera: Flat { centre: Vec2(20.0, 0.0), height: 128.0 }
 paused: false
-egui: shapes=122 textures_set=8
+egui: shapes=124 textures_set=8
 frames: 60
 size: 640x400
 mode: THROUGH THE HILL [tunnel-2d]
@@ -57,7 +57,7 @@ touched: [true, false]
 strokes: 9
 camera: Flat { centre: Vec2(20.0, 0.0), height: 128.0 }
 paused: false
-egui: shapes=123 textures_set=9
+egui: shapes=125 textures_set=9
 frames: 70
 size: 640x400
 mode: THROUGH THE HILL [tunnel-2d]
@@ -72,7 +72,7 @@ touched: [true, false]
 strokes: 13
 camera: Flat { centre: Vec2(20.0, 0.0), height: 128.0 }
 paused: false
-egui: shapes=122 textures_set=11
+egui: shapes=124 textures_set=11
 frames: 80
 size: 640x400
 mode: THROUGH THE HILL [tunnel-2d]
@@ -117,4 +117,4 @@ touched: [false, false]
 strokes: 0
 camera: Orbit { target: Vec3(5.0, 0.0, 0.0), distance: 56.0, azimuth: 0.6, elevation: 0.3, fov: 0.6 }
 paused: false
-egui: shapes=120 textures_set=17
+egui: shapes=122 textures_set=17

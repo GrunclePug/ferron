@@ -11,7 +11,7 @@ clean: true, found: None, looks: 0
 strokes: 0
 camera: Orbit { target: Vec3(1.6, 0.0, 0.0), distance: 17.0, azimuth: 0.45, elevation: 0.62, fov: 0.6 }
 paused: false
-egui: shapes=120 textures_set=6
+egui: shapes=122 textures_set=6
 frames: 31
 size: 640x400
 mode: ONE ATOM, ONE PHOTON [swing]
@@ -58,7 +58,7 @@ level: 0.6557
 strokes: 0
 camera: Orbit { target: Vec3(2.6, 0.0, 0.6), distance: 25.0, azimuth: 0.35, elevation: 0.72, fov: 0.6 }
 paused: false
-egui: shapes=130 textures_set=8
+egui: shapes=132 textures_set=8
 frames: 70
 size: 640x400
 mode: ELECTRONS IN A CORRAL [corral-3d]
@@ -77,7 +77,7 @@ level: 0.6550
 strokes: 6
 camera: Orbit { target: Vec3(2.6, 0.0, 0.6), distance: 25.0, azimuth: 0.35, elevation: 0.72, fov: 0.6 }
 paused: false
-egui: shapes=124 textures_set=9
+egui: shapes=126 textures_set=9
 frames: 84
 size: 640x400
 mode: ELECTRONS IN A CORRAL [corral-3d]
@@ -108,7 +108,7 @@ excited: 0.09959, dots: 0, flying: 4, counted: [166, 143]
 strokes: 0
 camera: Orbit { target: Vec3(3.8, 0.0, 0.0), distance: 41.0, azimuth: 0.35, elevation: 0.25, fov: 0.6 }
 paused: false
-egui: shapes=486 textures_set=13
+egui: shapes=488 textures_set=13
 frames: 130
 size: 640x400
 mode: ONE PHOTON AT A TIME [fluorescence-3d]
@@ -120,4 +120,4 @@ excited: 0.19204, dots: 1, flying: 3, counted: [439, 411]
 strokes: 0
 camera: Orbit { target: Vec3(3.8, 0.0, 0.0), distance: 41.0, azimuth: 0.35, elevation: 0.25, fov: 0.6 }
 paused: false
-egui: shapes=1094 textures_set=14
+egui: shapes=1096 textures_set=14
