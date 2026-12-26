@@ -1,11 +1,12 @@
-//! Places to walk through: a [`house`], a [`street`] at night and a [`hall`], the church of an abbey.
-//! Each is a function that returns the world, where to begin, where one can walk, and what one can
-//! switch, open or take.
+//! Places to walk through: a [`house`], a [`street`] at night, a [`hall`], the church of an abbey, and
+//! a small [`room`]. Each is a function that returns the world, where to begin, where one can walk, and
+//! what one can switch, open or take.
 
 mod building;
 mod hall;
 mod house;
 mod land;
+mod room;
 mod skies;
 mod street;
 mod walk;
@@ -21,6 +22,7 @@ use crate::{Bands, Eye, LightError, Matter, MatterId, Mesh, ThingId, World};
 
 pub use hall::hall;
 pub use house::{Hour, house};
+pub use room::room;
 pub use skies::{clear_sky, moonlit_sky};
 pub use street::street;
 pub use walk::{EYES, Slope, Solid, TALL, Walk};
@@ -150,6 +152,22 @@ pub struct Place {
 }
 
 impl Place {
+    /// A world from somewhere else, such as a file, without anything to switch. See the fields for `eye`
+    /// and `white`.
+    pub fn of_world(world: World, eye: Eye, white: f32) -> Self {
+        Self {
+            world,
+            eye,
+            white,
+            tint: Bands::of_light(crate::daylight),
+            walk: Walk::default(),
+            parts: vec![],
+            water: None,
+            views: vec![],
+            moving: vec![],
+        }
+    }
+
     /// The number of a part by its name.
     pub fn find(&self, name: &str) -> Option<usize> {
         self.parts.iter().position(|part| part.name == name)
@@ -198,6 +216,20 @@ impl Place {
                 self.walk.solids[*solid].put(moving.hinge * turn, *middle);
             }
         }
+    }
+
+    /// All things that move when this part does. The slats of a shutter move with it, although they are a part
+    /// of their own.
+    pub fn moved_by(&self, part: usize) -> Vec<ThingId> {
+        self.parts[part]
+            .moving
+            .iter()
+            .flat_map(|i| {
+                let moving = &self.moving[*i];
+                moving.things.iter().chain(&moving.slats)
+            })
+            .map(|(thing, _)| *thing)
+            .collect()
     }
 
     /// All triangles in the world, where copies count as often as they are there, those that take
@@ -493,6 +525,28 @@ mod tests {
             faults.len(),
             faults[..faults.len().min(150)].join("\n")
         );
+    }
+
+    #[test]
+    fn the_room_is_whole_and_its_parts_move() {
+        let mut place = room().unwrap();
+        is_whole(&place);
+        for name in ["door", "shutters", "ceiling lamp", "desk lamp", "crate"] {
+            assert!(place.find(name).is_some(), "there is no {name}");
+        }
+        // The door is in the way as long as it is closed.
+        let door = place.find("door").unwrap();
+        let walk = |place: &Place| {
+            place
+                .walk
+                .step(Vec3::new(-2.0, 0.0, -1.05), Vec2::new(-1.2, 0.0))
+        };
+        assert!(walk(&place).x > -2.5);
+        let moved = place.moved_by(door);
+        let before = *place.world.thing(moved[0]).unwrap();
+        place.set(door, 1.0);
+        assert_ne!(*place.world.thing(moved[0]).unwrap(), before);
+        assert!(walk(&place).x < -3.0, "{}", walk(&place));
     }
 
     #[test]

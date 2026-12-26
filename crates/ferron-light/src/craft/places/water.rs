@@ -66,6 +66,11 @@ impl Water {
         }
     }
 
+    /// Its lowest corner, and the one across from it, which is as high as the water at rest.
+    pub fn corners(&self) -> [Vec3; 2] {
+        [self.low, self.high]
+    }
+
     /// How much higher the water is at a place after so many seconds, and its slope along `x` and `z`.
     pub fn height(&self, at: Vec2, seconds: f32) -> (f32, Vec2) {
         self.waves
