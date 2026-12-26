@@ -3,9 +3,11 @@
 //! [`Model::open`] reads a file, [`Model::put`] puts it into a [`World`], and [`Placed`] moves it there. Nothing in
 //! a file is trusted: what doesn't fit together is an error that says what is wrong.
 
+mod bytes;
 mod data;
 mod json;
 mod matters;
+mod meshopt;
 mod motion;
 mod pictures;
 mod shapes;

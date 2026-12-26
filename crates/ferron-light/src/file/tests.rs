@@ -1016,3 +1016,43 @@ fn pictures_tell_glass_from_the_rest() {
         assert_eq!(clear, left);
     }
 }
+
+#[test]
+fn packed_tables_are_read() {
+    let mut maker = Maker::new();
+    let mesh = maker.mesh(&quad(), None);
+    maker.add("nodes", json!({"mesh": mesh}));
+    let corners = maker.root["accessors"].as_array().unwrap().len();
+    // Two triangles whose corners are 0, 1, 2 and 2, 1, 3, packed by hand: the first has three new corners, and
+    // the second goes on from the newest edge but one.
+    let packed = [[0xe1, 0xf0, 0x10].as_slice(), &[0; 16]].concat();
+    let from = maker.view(&packed);
+    let from = maker.root["bufferViews"][from]["byteOffset"].clone();
+    let mut root = maker.root.clone();
+    root["buffers"] = json!([{"byteLength": maker.bytes.len()}, {"byteLength": 12}]);
+    let view = json!({"buffer": 1, "byteLength": 12, "extensions": {"EXT_meshopt_compression": {
+        "buffer": 0, "byteOffset": from, "byteLength": packed.len(), "byteStride": 2, "count": 6,
+        "mode": "TRIANGLES",
+    }}});
+    let views = root["bufferViews"].as_array_mut().unwrap();
+    views.push(view);
+    let view = views.len() - 1;
+    let tables = root["accessors"].as_array_mut().unwrap();
+    tables.push(json!({"bufferView": view, "componentType": 5123, "type": "SCALAR", "count": 6}));
+    root["meshes"][0]["primitives"][0]["indices"] = corners.into();
+    let open = |root: &Value| {
+        let file = glb(root.to_string().as_bytes(), &maker.bytes);
+        Model::from_bytes(&file, None, &Reading::default())
+    };
+    let model = open(&root).expect("the file is fine");
+    assert_eq!(model.parts[0].mesh.faces, [[0, 1, 2], [2, 1, 3]]);
+    assert!(model.notes.is_empty(), "{:?}", model.notes);
+
+    // The size of the view must fit.
+    root["bufferViews"][view]["byteLength"] = 10.into();
+    let why = open(&root)
+        .map(|_| ())
+        .expect_err("it is broken")
+        .to_string();
+    assert!(why.contains("12 bytes instead of 10"), "{why}");
+}
