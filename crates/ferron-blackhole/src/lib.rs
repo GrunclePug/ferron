@@ -1,7 +1,10 @@
 //! Rotating Kerr black hole 3D backward-traced GPU renderer, its Page-Thorne
 //! accretion disk model, and the CPU `f64` Boyer-Lindquist verification oracle.
 
+pub mod cells;
 pub mod disk;
+pub mod gas;
+pub mod gas_tracer;
 pub mod gpu_tracer;
 pub mod kerr;
 pub mod observer;

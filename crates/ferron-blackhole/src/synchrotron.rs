@@ -63,6 +63,11 @@ pub fn planck(frequency: f64, heat: f64) -> f64 {
 }
 
 impl Electrons {
+    /// How much to use of the fit for hot electrons, from 0 to 1.
+    pub(crate) fn hot(heat: f64) -> f64 {
+        (0.5 * (heat - 1.0)).clamp(0.0, 1.0)
+    }
+
     /// What they do to light of this frequency in Hz, for each cm. `cos` is that of the angle
     /// between the light and the magnetic field. The axis for polarisation is at right angles to
     /// the field, which is how the light swings.
@@ -96,7 +101,7 @@ impl Electrons {
         let [turn, shift, cool] = faraday(x);
         let slow = density * CHARGE * CHARGE * turns / (ELECTRON * LIGHT * frequency * frequency);
         // Dexter's change is for hot electrons only [202]. Its K0(1/Θ) has no e^(1/Θ) in it.
-        let hot = (0.5 * (heat - 1.0)).clamp(0.0, 1.0);
+        let hot = Self::hot(heat);
         let less = if hot > 0.0 {
             shift * libm::exp(1.0 / heat)
         } else {
@@ -132,7 +137,7 @@ fn glow(x: f64) -> [f64; 3] {
 /// electrons, by Shcherbakov (2008).
 ///
 /// The paper prints the power 1.2 in `f_m` as 1/2. The later one [204] has it right.
-fn faraday(x: f64) -> [f64; 3] {
+pub(crate) fn faraday(x: f64) -> [f64; 3] {
     let x = 1.0 / libm::sqrt(1.5 / libm::sqrt(2.0) * 1e-3 * x);
     let slow = 0.011 * libm::exp(-x / 47.2);
     let plain = 2.011 * libm::exp(-libm::pow(x, 1.035) / 4.7)
