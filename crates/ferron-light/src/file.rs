@@ -6,6 +6,7 @@
 mod bytes;
 mod data;
 mod json;
+mod ktx;
 mod matters;
 mod meshopt;
 mod motion;
@@ -13,6 +14,7 @@ mod pictures;
 mod shapes;
 #[cfg(test)]
 mod tests;
+mod zstd;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -153,7 +155,7 @@ pub struct Model {
 }
 
 /// Extensions that are understood, or that need nothing to be done.
-const KNOWN: [&str; 21] = [
+const KNOWN: [&str; 22] = [
     "KHR_lights_punctual",
     "KHR_materials_anisotropy",
     "KHR_materials_clearcoat",
@@ -168,6 +170,7 @@ const KNOWN: [&str; 21] = [
     "KHR_materials_volume",
     "KHR_mesh_quantization",
     "KHR_node_visibility",
+    "KHR_texture_basisu",
     "KHR_texture_transform",
     "EXT_mesh_gpu_instancing",
     // Notes about the file itself.

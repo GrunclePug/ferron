@@ -13,7 +13,7 @@ use zune_jpeg::zune_core::options::DecoderOptions;
 
 use super::data::Data;
 use super::json::{Material, Root, TextureOf};
-use super::{FileError, Found, Notes, broken};
+use super::{FileError, Found, Notes, broken, ktx};
 use crate::Picture;
 use crate::bands::{from_srgb, to_srgb};
 
@@ -163,7 +163,7 @@ impl<'a> Gallery<'a> {
                 ]
             })
             .flatten()
-            .filter_map(|used| self.root.textures.get(used.index)?.source)
+            .filter_map(|used| self.root.textures.get(used.index)?.picture())
             .filter(|image| self.read.get(*image).is_some_and(Option::is_none))
             .collect();
         images.sort_unstable();
@@ -222,9 +222,9 @@ impl<'a> Gallery<'a> {
         let Some(texture) = self.root.textures.get(used.index) else {
             return broken(place, format!("there is no texture {}", used.index));
         };
-        let Some(image) = texture.source else {
+        let Some(image) = texture.picture() else {
             notes.add(format!(
-                "{place}: a texture has no picture as PNG or JPEG, so it is left out"
+                "{place}: a texture has no picture as PNG, JPEG or KTX2, so it is left out"
             ));
             return Ok(None);
         };
@@ -283,7 +283,7 @@ impl<'a> Gallery<'a> {
         let found = decode(bytes, &self.pixels_left, &place)?.map(Rc::new);
         if found.is_none() {
             notes.add(format!(
-                "{place}: it is neither PNG nor JPEG, so it is left out"
+                "{place}: it is neither PNG nor JPEG nor KTX2, so it is left out"
             ));
         }
         self.read[image] = Some(found.clone());
@@ -601,6 +601,13 @@ fn decode(bytes: &[u8], left: &AtomicU64, place: &str) -> Found<Option<Picture>>
         decode_png(bytes, left, place)?
     } else if bytes.starts_with(b"\xff\xd8\xff") {
         decode_jpeg(bytes, left, place)?
+    } else if bytes.starts_with(&ktx::MAGIC) {
+        let wrong = |what: &str| FileError::Broken {
+            place: place.to_owned(),
+            what: what.to_owned(),
+        };
+        check_size(ktx::size(bytes).map_err(wrong)?, left, place)?;
+        ktx::read(bytes).map_err(wrong)?
     } else {
         return Ok(None);
     };
@@ -739,6 +746,37 @@ mod tests {
         assert!(matches!(decode(b"RIFF....WEBP", &left, "x"), Ok(None)));
         for bytes in [&b"\x89PNG\r\n\x1a\nnothing"[..], b"\xff\xd8\xff\xe0nothing"] {
             assert!(decode(bytes, &left, "x").is_err());
+        }
+    }
+
+    /// A picture with all kinds of blocks of UASTC, and one with ETC1S. The PNGs are what the program that made the
+    /// files (Basis Universal) reads from them.
+    #[test]
+    fn packed_blocks_are_read() {
+        let read = |bytes: &[u8]| {
+            let left = AtomicU64::new(64 * 64);
+            let read = decode(bytes, &left, "it").expect("it is fine");
+            (read.expect("it is known"), left.into_inner())
+        };
+        for (name, packed, plain) in [
+            (
+                "UASTC",
+                &include_bytes!("../../tests/files/uastc.ktx2")[..],
+                &include_bytes!("../../tests/files/uastc.png")[..],
+            ),
+            (
+                "ETC1S",
+                include_bytes!("../../tests/files/etc1s.ktx2"),
+                include_bytes!("../../tests/files/etc1s.png"),
+            ),
+        ] {
+            let (found, left) = read(packed);
+            assert_eq!((found.size, left), ([64, 64], 0), "{name}");
+            assert!(found.pixels == read(plain).0.pixels, "{name}");
+            assert!(matches!(
+                decode(packed, &AtomicU64::new(64 * 63), "it"),
+                Err(FileError::TooLarge(_))
+            ));
         }
     }
 }

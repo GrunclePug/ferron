@@ -1056,3 +1056,29 @@ fn packed_tables_are_read() {
         .to_string();
     assert!(why.contains("12 bytes instead of 10"), "{why}");
 }
+
+/// A picture as KTX2 is found through its extension, also without another one for those who can't read it.
+#[test]
+fn packed_pictures_are_read() {
+    let mut maker = Maker::new();
+    let packed = maker.view(include_bytes!("../../tests/files/etc1s.ktx2"));
+    let image = maker.add(
+        "images",
+        json!({"bufferView": packed, "mimeType": "image/ktx2"}),
+    );
+    let texture = maker.add(
+        "textures",
+        json!({"extensions": {"KHR_texture_basisu": {"source": image}}}),
+    );
+    let material = maker.add(
+        "materials",
+        json!({"pbrMetallicRoughness": {"baseColorTexture": {"index": texture}}}),
+    );
+    let mesh = maker.mesh(&quad(), Some(material));
+    maker.add("nodes", json!({"mesh": mesh}));
+    maker.root["extensionsRequired"] = json!(["KHR_texture_basisu"]);
+    let model = maker.model();
+    assert_eq!(model.pictures[0].size, [64, 64]);
+    assert!(model.matters[0].pictures.colour.is_some());
+    assert!(model.notes.is_empty(), "{:?}", model.notes);
+}

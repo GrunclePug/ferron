@@ -535,7 +535,29 @@ impl Default for Film {
 #[serde(default)]
 pub struct Texture {
     pub sampler: Option<usize>,
-    pub source: Option<usize>,
+    source: Option<usize>,
+    extensions: TextureMore,
+}
+
+impl Texture {
+    /// Its picture. As KTX2, it is smaller in the file, but the other one would be there for those who can't read
+    /// that, and it is the better one.
+    pub fn picture(&self) -> Option<usize> {
+        self.source
+            .or_else(|| self.extensions.basis.as_ref().map(|basis| basis.source))
+    }
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct TextureMore {
+    #[serde(rename = "KHR_texture_basisu")]
+    basis: Option<Basis>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Basis {
+    source: usize,
 }
 
 #[derive(Debug, Default, Deserialize)]
