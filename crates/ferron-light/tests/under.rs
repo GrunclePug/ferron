@@ -15,6 +15,7 @@ const EFFORT: Effort = Effort {
     remember: 64,
     cells: 1 << 14,
     learned: 0.8,
+    brightest: 8.0,
 };
 
 fn gpu() -> GpuContext {
