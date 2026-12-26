@@ -189,10 +189,12 @@ fn photons(@builtin(global_invocation_id) id: vec3<u32>) {
             let brings = left * taken(look, spot.rough) / (1.0 - spot.clear * (1.0 - spot.metal));
             let c = seek(where_is(spot.thing, spot.at, spot.flat, false, 0));
             if c != NONE {
-                let worth = land(c, brings, &dice);
-                useful += worth;
-                if worth > 0.0 && !bent && !dull_before && photon.thing != NONE {
-                    remember(c, photon.thing, bright(left));
+                useful += land(c, brings, &dice);
+            }
+            if !bent && !dull_before && photon.thing != NONE {
+                let g = guide_of(spot.thing, spot.at, spot.flat);
+                if g != NONE {
+                    meet_lamp(g, photon.thing, bright(left));
                 }
             }
             if bent && !dull_before && live.caustics != 0u {
@@ -220,23 +222,5 @@ fn photons(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     if useful > 0.0 {
         atomicAdd(&scores[low], u32(min(useful, 1e5) * 64.0 + roll(&dice).x));
-    }
-}
-
-// Note for a cell that light of a lamp came straight there.
-fn remember(c: u32, thing: u32, much: f32) {
-    let steps = u32(min(much / live.unit, 1e8) + 1.0);
-    for (var i = 0u; i < 4u; i++) {
-        let slot = (thing + i) % 4u;
-        var old = atomicLoad(&cells[c].lamp[slot]);
-        // 0 for a free one, so numbers begin with 1.
-        for (var again = 0u; old == 0u && again < 4u; again++) {
-            let tried = atomicCompareExchangeWeak(&cells[c].lamp[slot], 0u, thing + 1u);
-            old = select(tried.old_value, thing + 1u, tried.exchanged);
-        }
-        if old == thing + 1u {
-            atomicAdd(&cells[c].hits[slot], steps);
-            return;
-        }
     }
 }

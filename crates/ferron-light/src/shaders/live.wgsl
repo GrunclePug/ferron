@@ -66,8 +66,6 @@ struct Cell {
     key: atomic<u32>,                   // 0 if it is free
     wants: atomic<u32>,                 // how much this picture needs it
     light: array<atomic<u32>, 4>,       // lumens on it in this picture
-    lamp: array<atomic<u32>, 4>,        // things that shine on it without a detour
-    hits: array<atomic<u32>, 4>,        // and how much
     pad: array<u32, 2>,
 }
 
@@ -82,8 +80,6 @@ struct Where {
 struct Note {
     light: vec4<f32>,       // lumens on it
     sky: vec4<f32>,         // lux, over `rays`
-    hits: vec4<f32>,
-    lamps: vec4<u32>,
     at: vec3<i32>,
     code: u32,
     thing: u32,
@@ -112,8 +108,6 @@ const SLOTS = 8u;
 const GRID = vec3(0.3819660, 0.2763932, 0.4270510);
 // Smoother things than this mirror their surroundings, rougher ones only shine.
 const SHARP = 0.3;
-// Part of the lamps that are chosen because their light is known to arrive.
-const TOLD = 0.75;
 
 fn hash(p: vec4<u32>) -> vec4<u32> {
     var v = p * 1664525u + 1013904223u;
@@ -196,7 +190,6 @@ fn touch(w: Where, wants: u32) -> u32 {
                 note.code = w.code;
                 note.thing = w.thing;
                 note.last = live.frame;
-                note.lamps = vec4(NONE);
                 notes[c] = note;
                 key = h.y;
             }

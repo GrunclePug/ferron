@@ -1,4 +1,4 @@
-// Where light comes from in a part of the world that is a few cells wide. Rays that look for light go
+// Where light comes from, and which lamps shine, in a part of the world that is a few cells wide. Rays that look for light go
 // there more often, which makes less noise for the same work (Müller and others 2017, "Practical Path
 // Guiding"). The best chance of a direction goes with the root of the mean square of its light (Rath
 // and others 2020).
@@ -10,20 +10,40 @@ const GUIDE_SLOTS = 8u;
 const GUIDE_LARGER = 2;
 // Part of the rays that follow a guide. The others go everywhere, for light that nobody has found yet.
 const GUIDED = 0.6;
+const LAMPS = 32u;              // that one of them knows
+// Part of the lamps that are chosen because their photons came straight there before.
+const TOLD = 0.85;
 
 struct Guide {
     key: atomic<u32>,                   // 0 if it is free
     last: atomic<u32>,                  // the picture that used it
     trust: f32,                         // pictures that it learned from, or 0 before it can be used
-    pad: u32,
+    knows: u32,                         // whether it knows any lamps
     found: array<atomic<u32>, WAYS>,    // in this picture
     mean: array<f32, WAYS>,
     up_to: array<f32, WAYS>,            // chance of this way and those before
+    // The number of a thing, plus 1, whose photons came straight there, and lumens that they brought.
+    lamps: array<atomic<u32>, LAMPS>,
+    hits: array<atomic<u32>, LAMPS>,
+    lamp_mean: array<f32, LAMPS>,
+    lamp_up_to: array<f32, LAMPS>,
 }
 
 @group(0) @binding(14) var<storage, read_write> guides: array<Guide>;
 
-// The guide for a place. It gets made if there is none.
+// The guide for a place, if there is one.
+fn guide_of(number: u32, at: vec3<f32>, flat: vec3<f32>) -> u32 {
+    let h = hash_of(where_is(number, at, flat, false, GUIDE_LARGER));
+    let first = (h.x / SLOTS) % (arrayLength(&guides) / GUIDE_SLOTS) * GUIDE_SLOTS;
+    for (var i = 0u; i < GUIDE_SLOTS; i++) {
+        if atomicLoad(&guides[first + i].key) == h.y {
+            return first + i;
+        }
+    }
+    return NONE;
+}
+
+// The same, but it gets made if there is none.
 fn guide_at(number: u32, at: vec3<f32>, flat: vec3<f32>) -> u32 {
     let h = hash_of(where_is(number, at, flat, false, GUIDE_LARGER));
     let first = (h.x / SLOTS) % (arrayLength(&guides) / GUIDE_SLOTS) * GUIDE_SLOTS;
@@ -84,4 +104,69 @@ fn guided_way(g: u32, normal: vec3<f32>, dice: vec4<f32>) -> vec3<f32> {
 fn teach_guide(g: u32, way: u32, much: f32, dice: f32) {
     let light = much / live.white;
     atomicAdd(&guides[g].found[way], u32(min(light * light * 4096.0, 4e6) + dice));
+}
+
+// Places in the list of a guide where a lamp can be.
+fn lamp_slot(thing: u32, i: u32) -> u32 {
+    return (thing * 7u + i) % LAMPS;
+}
+const LAMP_TRIES = 12u;
+
+// Note that light of a lamp came straight there.
+fn meet_lamp(g: u32, thing: u32, much: f32) {
+    let steps = u32(min(much / live.unit, 1e8) + 1.0);
+    for (var i = 0u; i < LAMP_TRIES; i++) {
+        let slot = lamp_slot(thing, i);
+        var old = atomicLoad(&guides[g].lamps[slot]);
+        for (var again = 0u; old == 0u && again < 4u; again++) {
+            let tried = atomicCompareExchangeWeak(&guides[g].lamps[slot], 0u, thing + 1u);
+            old = select(tried.old_value, thing + 1u, tried.exchanged);
+        }
+        if old == thing + 1u {
+            atomicAdd(&guides[g].hits[slot], steps);
+            return;
+        }
+    }
+}
+
+fn knows_lamps(g: u32) -> bool {
+    return g != NONE && guides[g].knows != 0u;
+}
+
+// Chance to choose a thing that shines.
+fn shiner_chance(g: u32, shiner: u32) -> f32 {
+    let chance = shiners[shiner].chance;
+    if !knows_lamps(g) {
+        return chance;
+    }
+    let thing = shiners[shiner].thing;
+    var known_chance = 0.0;
+    for (var i = 0u; i < LAMP_TRIES; i++) {
+        let slot = lamp_slot(thing, i);
+        if atomicLoad(&guides[g].lamps[slot]) == thing + 1u {
+            known_chance += guides[g].lamp_up_to[slot]
+                - select(0.0, guides[g].lamp_up_to[max(slot, 1u) - 1u], slot > 0u);
+        }
+    }
+    return mix(chance, known_chance, TOLD);
+}
+
+fn choose_shiner(g: u32, dice: vec2<f32>) -> u32 {
+    var left = dice.x;
+    if knows_lamps(g) {
+        if left < TOLD {
+            left /= TOLD;
+            var low = 0u;
+            var high = LAMPS;
+            while high - low > 1u {
+                let middle = (low + high) / 2u;
+                if guides[g].lamp_up_to[middle - 1u] <= left { low = middle; } else { high = middle; }
+            }
+            let thing = atomicLoad(&guides[g].lamps[low]) - 1u;
+            return select(things[min(thing, arrayLength(&things) - 1u)].shiner, NONE, thing == NONE);
+        }
+        left = (left - TOLD) / (1.0 - TOLD);
+    }
+    let at = min(u32(left * f32(world.shiners)), world.shiners - 1u);
+    return select(shiners[at].alias_to, at, dice.y < shiners[at].keep);
 }

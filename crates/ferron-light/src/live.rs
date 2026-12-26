@@ -17,12 +17,12 @@ const SUN_BINS: u32 = 3 * 64 * 64;
 const MOST_SHINERS: u32 = 1024;
 /// Cells that share one place in the table, and bytes in `Cell`, `Note` and `Pixel` in `live.wgsl`.
 const SLOTS: u32 = 8;
-const CELL: u32 = 64;
-const NOTE: u32 = 112;
+const CELL: u32 = 32;
+const NOTE: u32 = 80;
 const PIXEL: u32 = 128;
 /// Guides for rays, and bytes in a `Guide` in `live_guide.wgsl`.
 const GUIDES: u32 = 1 << 14;
-const GUIDE: u32 = 16 + 3 * 1024;
+const GUIDE: u32 = 16 + 3 * 1024 + 4 * 128;
 
 /// How much work to do for a picture.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -35,7 +35,7 @@ pub struct Effort {
     pub fine: f32,
     /// Most pictures that cells remember while nothing changes.
     pub remember: u32,
-    /// Most cells, rounded up to a power of two. Each takes 176 bytes.
+    /// Most cells, rounded up to a power of two. Each takes 116 bytes.
     pub cells: u32,
     /// Part of the photons that go where others were useful, instead of everywhere.
     pub learned: f32,
@@ -97,6 +97,9 @@ struct Settings {
 
 const _: () = assert!(size_of::<Settings>() == 240);
 
+/// What photons use of the bindings in `live.wgsl` and `live_guide.wgsl`.
+const PHOTONS: [u32; 6] = [0, 2, 3, 5, 6, 14];
+
 /// The steps of a picture, in their order.
 const STEPS: [&str; 7] = [
     "plan", "see", "gather", "photons", "settle", "shade", "learn",
@@ -144,9 +147,11 @@ pub struct Live {
 }
 
 struct Layouts {
-    /// For most steps, those with guides, the first one, the number of groups, and the last one.
+    /// For most steps, those with guides, photons, what one sees, the number of groups, and the last
+    /// one.
     plain: wgpu::BindGroupLayout,
     guided: wgpu::BindGroupLayout,
+    photons: wgpu::BindGroupLayout,
     see: wgpu::BindGroupLayout,
     count: wgpu::BindGroupLayout,
     shade: wgpu::BindGroupLayout,
@@ -163,6 +168,7 @@ struct Pipelines {
     settle: wgpu::ComputePipeline,
     shade: wgpu::ComputePipeline,
     teach: wgpu::ComputePipeline,
+    teach_lamps: wgpu::ComputePipeline,
     sweep: wgpu::ComputePipeline,
 }
 
@@ -190,6 +196,7 @@ struct Textures {
 struct Groups {
     plain: wgpu::BindGroup,
     guided: wgpu::BindGroup,
+    photons: wgpu::BindGroup,
     see: wgpu::BindGroup,
     count: wgpu::BindGroup,
     shade: wgpu::BindGroup,
@@ -216,6 +223,11 @@ impl Layouts {
         Self {
             plain: with(&[]),
             guided: guided(&[]),
+            photons: layout(
+                gpu,
+                "light-photons",
+                &PHOTONS.map(|i| (i, if i == 0 { Kind::Uniform } else { Kind::Write })),
+            ),
             see: with(&[
                 (8, Kind::Picture(Rgba16Float)),
                 (9, Kind::Picture(Rgba16Float)),
@@ -250,8 +262,8 @@ impl Pipelines {
                 make(guided, "light-gather", &own, "gather")
             });
             let photons = scope.spawn(move || {
-                let own = include_str!("shaders/live_photons.wgsl");
-                make(plain, "light-photons", own, "photons")
+                let own = guide.to_owned() + include_str!("shaders/live_photons.wgsl");
+                make(&layouts.photons, "light-photons", &own, "photons")
             });
             let settled = scope.spawn(move || make(guided, "light-settle", settle, "settle"));
             let shade = scope.spawn(move || {
@@ -259,6 +271,7 @@ impl Pipelines {
                 make(&layouts.shade, "light-shade", &own, "shade")
             });
             let teach = guide.to_owned() + include_str!("shaders/live_teach.wgsl");
+            let teach_lamps = make(guided, "light-teach-lamps", &teach, "teach_lamps");
             let teach = make(guided, "light-teach", &teach, "teach");
             let learn = make(plain, "light-learn", plan, "learn");
             let add_up = make(plain, "light-add-up", plan, "add_up");
@@ -279,6 +292,7 @@ impl Pipelines {
                 settle: done(settled),
                 shade: done(shade),
                 teach,
+                teach_lamps,
                 sweep,
             }
         })
@@ -408,6 +422,16 @@ impl Groups {
         Self {
             plain: make(&layouts.plain, 8, vec![]),
             guided: make(&layouts.guided, 5, vec![guides.clone()]),
+            photons: gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("light-photons"),
+                layout: &layouts.photons,
+                entries: &buffers
+                    .shared()
+                    .into_iter()
+                    .chain([guides.clone()])
+                    .filter(|entry| PHOTONS.contains(&entry.binding))
+                    .collect::<Vec<_>>(),
+            }),
             see: make(&layouts.see, 8, entries(&pictures)),
             count: make(
                 &layouts.count,
@@ -558,7 +582,7 @@ impl Live {
             pass.set_pipeline(&made.count);
             pass.dispatch_workgroups(1, 1, 1);
         });
-        pass(encoder, &self.groups.plain, &mut |pass| {
+        pass(encoder, &self.groups.photons, &mut |pass| {
             pass.set_pipeline(&made.photons);
             pass.dispatch_workgroups(self.effort.photons.div_ceil(64), 1, 1);
         });
@@ -575,6 +599,8 @@ impl Live {
             pass.dispatch_workgroups((self.effort.cells / 16).div_ceil(64), 1, 1);
             pass.set_bind_group(0, &self.groups.guided, &[]);
             pass.set_pipeline(&made.teach);
+            pass.dispatch_workgroups(GUIDES, 1, 1);
+            pass.set_pipeline(&made.teach_lamps);
             pass.dispatch_workgroups(GUIDES, 1, 1);
         });
         if let Some(timers) = &self.timers {

@@ -1,47 +1,12 @@
 // Light from the lamps on what each pixel sees, and one ray to find out from where the rest comes.
 // Where it ends, it asks for a cell.
 
-// Chance to choose a thing that shines, for a place in a cell. Some are chosen because photons came
-// straight from there before.
-fn shiner_chance(own: u32, shiner: u32) -> f32 {
-    let chance = shiners[shiner].chance;
-    if own == NONE {
-        return chance;
-    }
-    let hits = notes[own].hits;
-    let sum = dot(hits, vec4(1.0));
-    if sum <= 0.0 {
-        return chance;
-    }
-    let mine = select(vec4(0.0), hits, notes[own].lamps == vec4(shiners[shiner].thing));
-    return mix(chance, dot(mine, vec4(1.0)) / sum, TOLD);
-}
-
-fn choose_shiner(own: u32, dice: vec3<f32>) -> u32 {
-    if own != NONE && dice.x < TOLD {
-        let hits = notes[own].hits;
-        let sum = dot(hits, vec4(1.0));
-        if sum > 0.0 {
-            var rest = dice.y * sum;
-            var i = 0u;
-            while i < 3u && rest >= hits[i] {
-                rest -= hits[i];
-                i++;
-            }
-            let thing = notes[own].lamps[i];
-            return select(things[min(thing, arrayLength(&things) - 1u)].shiner, NONE, thing == NONE);
-        }
-    }
-    let at = min(u32(dice.y * f32(world.shiners)), world.shiners - 1u);
-    return select(shiners[at].alias_to, at, dice.z < shiners[at].keep);
-}
-
 // Light from a place on some lamp. `chance` is over directions.
-fn from_known_lamp(own: u32, at: vec3<f32>, dice: ptr<function, vec4<u32>>) -> Beam {
+fn from_known_lamp(guide: u32, at: vec3<f32>, turn: f32, dice: ptr<function, vec4<u32>>) -> Beam {
     var beam: Beam;
     let first = roll(dice);
     let second = roll(dice);
-    let shiner = choose_shiner(own, first.xyz);
+    let shiner = choose_shiner(guide, vec2(turn, first.x));
     if shiner == NONE {
         return beam;
     }
@@ -62,18 +27,18 @@ fn from_known_lamp(own: u32, at: vec3<f32>, dice: ptr<function, vec4<u32>>) -> B
     if cosine <= 0.0 {
         return beam;
     }
-    beam.chance = shiner_chance(own, shiner) / row.area * d2 / cosine;
+    beam.chance = shiner_chance(guide, shiner) / row.area * d2 / cosine;
     beam.light = lamp_glow(lamp, across, cosine) / beam.chance;
     return beam;
 }
 
 // The chance of the same for a lamp that a ray has met.
-fn met_lamp_chance(own: u32, spot: Spot, along: vec3<f32>, far: f32) -> f32 {
+fn met_lamp_chance(guide: u32, spot: Spot, along: vec3<f32>, far: f32) -> f32 {
     let shiner = things[spot.thing].shiner;
     if shiner == NONE {
         return 0.0;
     }
-    return shiner_chance(own, shiner) / shiners[shiner].area * square(far)
+    return shiner_chance(guide, shiner) / shiners[shiner].area * square(far)
         / max(abs(dot(spot.flat, along)), 1e-6);
 }
 
@@ -101,7 +66,7 @@ fn worth(look: Look, beam: Beam, guide: u32, alone: bool) -> Light {
 
 // Light that comes straight from lamps and the Sun. Of a few places on lamps, one gets a ray, more
 // often a bright one (Talbot and others 2005).
-fn straight_light(look: Look, at: vec3<f32>, own: u32, guide: u32, alone: bool, dice: ptr<function, vec4<u32>>) -> Light {
+fn straight_light(look: Look, at: vec3<f32>, guide: u32, alone: bool, dice: ptr<function, vec4<u32>>) -> Light {
     var light = Light(0.0);
     if world.shiners > 0u {
         const TRIES = 6u;
@@ -109,8 +74,10 @@ fn straight_light(look: Look, at: vec3<f32>, own: u32, guide: u32, alone: bool, 
         var worth_best = Light(0.0);
         var bright_best = 0.0;
         var sum = 0.0;
+        let turn = roll(dice).x;
         for (var i = 0u; i < TRIES; i++) {
-            let beam = from_known_lamp(own, at, dice);
+            // Places that are spread evenly over all lamps.
+            let beam = from_known_lamp(guide, at, (f32(i) + turn) / f32(TRIES), dice);
             let value = worth(look, beam, guide, alone);
             let much = max(max(value.x, value.y), max(value.z, value.w));
             sum += much;
@@ -147,18 +114,14 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
     var dice = vec4(id.xy, live.frame, (live.seed << 16u) + 1000u);
     let spot = look_at(Met(0.0, pixel.thing, pixel.part, pixel.across), pixel.along, pixel.cone);
     let look = look_of(spot, -pixel.along);
-    let own = touch(where_is(spot.thing, spot.at, spot.flat, false, 0), 1u);
     if live.caustics != 0u {
         let here = where_is(spot.thing, spot.at, spot.flat, true, 0);
         pixel.fine = touch(where_is(spot.thing, beside(spot.at, spot.flat, here.code, roll(&dice).xy),
             spot.flat, true, 0), 16u);
     }
-    var guide = NONE;
-    if look.chances.y > 0.0 {
-        let here = where_is(spot.thing, spot.at, spot.flat, false, GUIDE_LARGER);
-        guide = guide_at(spot.thing, beside(spot.at, spot.flat, here.code, roll(&dice).xy), spot.flat);
-    }
-    pixel.light += pixel.left * straight_light(look, spot.at, own, guide, false, &dice);
+    let wide = where_is(spot.thing, spot.at, spot.flat, false, GUIDE_LARGER);
+    let guide = guide_at(spot.thing, beside(spot.at, spot.flat, wide.code, roll(&dice).xy), spot.flat);
+    pixel.light += pixel.left * straight_light(look, spot.at, guide, false, &dice);
 
     var lobe = choose_lobe(look, spot.rough, roll(&dice));
     if lobe.base && guide != NONE {
@@ -209,7 +172,7 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
         if any(met.glow > vec4(0.0)) && counts {
             var weight = 1.0;
             if !bent {
-                weight = select(weigh(chance, met_lamp_chance(own, met, along, gone)), 0.0, again);
+                weight = select(weigh(chance, met_lamp_chance(guide, met, along, gone)), 0.0, again);
             }
             pixel.ray += left * met.glow * weight;
         }
@@ -257,9 +220,8 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
         if i == 0u && !lobe.sharp && !behind && met.distance < 1.5 * size {
             // So close, the light on a cell isn't the light on this place. Take one more step.
             again = true;
-            let own_there = seek(here);
             let guide_there = guide_at(met.thing, met.at, met.flat);
-            pixel.ray += left / keep * straight_light(there, met.at, own_there, guide_there, true, &dice);
+            pixel.ray += left / keep * straight_light(there, met.at, guide_there, true, &dice);
             along = guided_way(guide_there, met.normal, roll(&dice));
             let cosine = dot(met.normal, along);
             if cosine <= 0.0 || dot(along, met.flat) <= 0.0 {

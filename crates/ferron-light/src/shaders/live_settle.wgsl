@@ -178,31 +178,6 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     shorten(&note, live.most);
 
-    // Lamps whose light came straight here. Those that no longer do get forgotten.
-    note.hits *= select(0.95, 0.5, live.cut != 0u);
-    for (var i = 0u; i < 4u; i++) {
-        let lamp = atomicExchange(&cells[c].lamp[i], 0u);
-        let hits = f32(atomicExchange(&cells[c].hits[i], 0u)) * live.unit;
-        if lamp == 0u {
-            continue;
-        }
-        var slot = 0u;
-        for (var j = 0u; j < 4u; j++) {
-            if note.lamps[j] == lamp - 1u {
-                slot = j;
-                break;
-            }
-            if note.hits[j] < note.hits[slot] {
-                slot = j;
-            }
-        }
-        if note.lamps[slot] == lamp - 1u {
-            note.hits[slot] += hits;
-        } else if hits > note.hits[slot] * 0.5 {
-            note.lamps[slot] = lamp - 1u;
-            note.hits[slot] = hits;
-        }
-    }
     note.last = live.frame;
     atomicStore(&cells[c].wants, 0u);
     notes[c] = note;
