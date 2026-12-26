@@ -2,6 +2,8 @@
 
 @group(0) @binding(13) var light_out: texture_storage_2d<rgba32float, write>;
 
+@group(0) @binding(15) var<storage, read_write> veils: array<Veil>;
+
 @compute @workgroup_size(8, 8)
 fn shade(@builtin(global_invocation_id) id: vec3<u32>) {
     if id.x >= live.width || id.y >= live.height {
@@ -24,6 +26,13 @@ fn shade(@builtin(global_invocation_id) id: vec3<u32>) {
         }
         if pixel.mirrored_fine != NONE || pixel.mirrored_wide != NONE {
             light += pixel.mirrored * bent_light_on(pixel.mirrored_fine, pixel.mirrored_wide);
+        }
+    }
+    if world.hazy != 0u {
+        let veil = veils[id.y * live.width + id.x];
+        if veil.far > 0.0 {
+            light += veil.left * (light_in_air(veil.cell, veil.along)
+                + bent_light_in_air(veil.fine, veil.wide, veil.along));
         }
     }
     // Each part is 1 for white light with a luminance of 1 cd/m².

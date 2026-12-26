@@ -89,6 +89,7 @@ struct Cell {
     towards: array<atomic<i32>, 3>, // where light came from that glass and mirrors sent, times its lumens
     // Only for the first one of a bucket: how many that belong into it found no room.
     away: atomic<u32>,
+    anchor: atomic<u32>,    // the largest `anchor` of those that wanted this one, if it is in the air
 }
 
 // Which cell a place belongs to.
@@ -96,9 +97,11 @@ struct Where {
     at: vec3<i32>,
     code: u32,              // power of two of its size, side of the thing, and kind of cell
     thing: u32,
+    anchor: u32,            // for cells in the air: the place in the cell, or 0
 }
 
-// What a cell remembers. `light` and `area` are sums over `frames` pictures.
+// What a cell remembers. `light` and `area` are sums over `frames` pictures. In the air, there are lumens
+// times metres instead of lumens, and cubic metres instead of square ones.
 struct Note {
     light: vec4<f32>,       // lumens on it, from lamps that rest
     quick: vec4<f32>,       // lux, from the others
@@ -108,7 +111,7 @@ struct Note {
     code: u32,
     towards: vec3<f32>,     // where the light comes from, times its lumens, of all lamps
     brought: f32,           // the same lumens
-    thing: u32,
+    thing: u32,             // or, in the air, where the light of the sky comes from: see `publish`
     last: u32,              // the picture that wanted it
     area: f32,
     frames: f32,
@@ -120,6 +123,9 @@ struct Note {
     heaviest: f32,          // the most that one of them brought, faded like `light`
     quiet: f32,             // pictures since the last one
     moving: f32,            // pictures since something that moves sent light here, or below 0 if nothing did
+    // Only in the air: where the light of the sky comes from, times its lux, and a place that belongs to it.
+    sky_from: vec3<f32>,
+    anchor: u32,
 }
 
 const FROM_MOVING = 0x80000000u;
@@ -182,6 +188,17 @@ const BACK = 0x2000u;
 // Larger ones of the first kind, for places where few photons fall.
 const WIDE = 0x4000u;
 const WIDE_LARGER = 3;
+// Not on a surface, but in haze. They are larger, by powers of two, and those for light that glass and
+// mirrors bring together are smaller than the wide ones by less, so that as many photons reach them.
+const AIR = 0x8000u;
+const AIR_LARGER = 1;
+const WIDE_LARGER_IN_AIR = 2;
+
+// The area of a cell, or its volume.
+fn extent_of(code: u32) -> f32 {
+    let size = size_of(code);
+    return size * size * select(1.0, size, (code & AIR) != 0u);
+}
 
 fn face_of(front: bool) -> u32 {
     return select(BACK, 0u, front);
@@ -210,7 +227,7 @@ fn where_is(number: u32, at: vec3<f32>, flat: vec3<f32>, kind: u32, larger: i32)
     let more = larger + select(0, WIDE_LARGER, (kind & WIDE) != 0u);
     let level = u32(clamp(i32(ceil(log2(size))) + more, -60, 60) + 64);
     let code = level | side << 8u | kind;
-    return Where(vec3<i32>(floor(own / size_of(level) + GRID)), code, number);
+    return Where(vec3<i32>(floor(own / size_of(level) + GRID)), code, number, 0u);
 }
 
 fn hash_of(w: Where) -> vec2<u32> {
@@ -285,6 +302,9 @@ fn touch(w: Where, wants: u32) -> u32 {
             if atomicAdd(&cells[c].wants, wants) == 0u {
                 atomicStore(&wanted[1u + atomicAdd(&wanted[0], 1u)], c);
             }
+            if w.anchor != 0u {
+                atomicMax(&cells[c].anchor, w.anchor);
+            }
             return c;
         }
         c++;
@@ -295,8 +315,7 @@ fn touch(w: Where, wants: u32) -> u32 {
 // Light on a cell in lux from lamps that rest.
 fn light_at_rest(c: u32) -> Light {
     let note = &notes[c];
-    let size = size_of((*note).code);
-    let area = max((*note).area, 0.02 * size * size * (*note).frames);
+    let area = max((*note).area, 0.02 * extent_of((*note).code) * (*note).frames);
     return select(Light(0.0), (*note).light / area, (*note).frames > 0.0);
 }
 
@@ -433,8 +452,7 @@ fn is_sound(c: u32) -> bool {
     if c == NONE {
         return false;
     }
-    let size = size_of(notes[c].code);
-    return notes[c].area > 0.3 * size * size * notes[c].frames;
+    return notes[c].area > 0.3 * extent_of(notes[c].code) * notes[c].frames;
 }
 
 // What a surface sends to the eye of the light that its cell took in, without its shine.

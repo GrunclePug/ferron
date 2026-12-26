@@ -62,20 +62,44 @@ fn sky_on(spot: Spot, dice: ptr<function, vec4<u32>>) -> Light {
         return Light(0.0);
     }
     let chance = guided_chance(guide, cosine, first);
-    let light = sky_from(spot, first, dice);
+    let light = sky_from(off(spot.at, spot.flat), first, dice);
     if guide != NONE {
         teach_guide(guide, way_of(first), bright(light) * cosine / sqrt(chance), roll(dice).x);
     }
     return light * cosine / chance * taken(look_of(spot, first));
 }
 
-fn sky_from(spot: Spot, first: vec3<f32>, dice: ptr<function, vec4<u32>>) -> Light {
+// The same for a place in the air. Returns the light over the chance of its direction.
+fn sky_in_air(at: vec3<f32>, dice: ptr<function, vec4<u32>>, along: ptr<function, vec3<f32>>) -> Light {
+    let guide = guide_in_air(at);
+    *along = guided_way_in_air(guide, roll(dice));
+    let chance = guided_chance_in_air(guide, *along);
+    let light = sky_from(at, *along, dice);
+    if guide != NONE {
+        teach_guide(guide, way_of(*along), bright(light) / sqrt(chance), roll(dice).x);
+    }
+    return light / chance;
+}
+
+fn sky_from(first_start: vec3<f32>, first: vec3<f32>, dice: ptr<function, vec4<u32>>) -> Light {
     var along = first;
-    var start = off(spot.at, spot.flat);
+    var start = first_start;
     var left = Light(1.0);
     var hue = NONE;
     for (var i = 0u; i < 6u; i++) {
         let met = find(start, along, 0.0, 0.05);
+        if world.hazy != 0u {
+            let far = meet_haze(start, along, way_in_haze(met), &left, roll(dice));
+            if far >= 0.0 {
+                start += far * along;
+                let c = seek_air(start, 0u);
+                if c != NONE && notes[c].sky_shown.x >= 0.0 {
+                    return left * notes[c].sky_shown * turned_packed(along, notes[c].thing);
+                }
+                along = haze_turn(along, dice);
+                continue;
+            }
+        }
         if met.distance < 0.0 {
             return left * sky_light(along);
         }
@@ -120,6 +144,7 @@ fn shorten(note: ptr<function, Note>, most: f32) {
     }
     if (*note).rays > most {
         (*note).sky *= most / (*note).rays;
+        (*note).sky_from *= most / (*note).rays;
         (*note).rays = most;
     }
 }
@@ -134,9 +159,10 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     let name = atomicLoad(&cells[c].key);
     var dice = vec4(name, 33u, live.frame, live.seed << 16u);
     var note = notes[c];
-    let light = vec4(take_light(c, 0u), take_light(c, 1u), take_light(c, 2u), take_light(c, 3u));
+    var light = vec4(take_light(c, 0u), take_light(c, 1u), take_light(c, 2u), take_light(c, 3u));
     let is_new = note.frames == 0.0;
     let is_fine = (note.code & FINE) != 0u;
+    let in_air = (note.code & AIR) != 0u;
 
     // One that nobody has asked for, for a while, may be wrong by now.
     shorten(&note, max(live.most - f32(live.frame - note.last), 8.0));
@@ -163,12 +189,13 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     if (live.cut & SKY_CHANGED) != 0u && note.rays > 2.0 {
         note.sky *= 2.0 / note.rays;
+        note.sky_from *= 2.0 / note.rays;
         note.rays = 2.0;
     }
     if (live.cut & LAMP_GONE) != 0u {
         shorten(&note, 3.0);
     }
-    if moves(things[note.thing]) {
+    if !in_air && moves(things[note.thing]) {
         shorten(&note, 8.0);
     }
     let raw_hits = atomicExchange(&cells[c].hits, 0u);
@@ -190,15 +217,37 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
 
     var spot: Spot;
     spot.distance = -1.0;
+    let anchor = atomicExchange(&cells[c].anchor, 0u);
+    if is_new && in_air {
+        note.anchor = anchor;
+        notes[c].anchor = anchor;
+    }
     // Places that fill the cell evenly, going on from picture to picture (Roberts 2018).
-    let probes = select(2u, 64u, is_new);
+    let probes = select(2u, select(64u, 16u, in_air), is_new);
     let shift = vec4<f32>(hash(vec4(name, 5u, 0u, live.seed)) >> vec4(8u)) * 0x1p-24;
     var area = 0.0;
     for (var i = 0u; i < probes; i++) {
         let turn = f32((live.frame * 2u + i) % 65536u);
+        if in_air {
+            // How much of the cell sees the place that wanted it.
+            let part = fract(shift.xyz + turn * vec3(0.8191725134, 0.6710436067, 0.5497004779));
+            let at = (vec3<f32>(note.at) - GRID + part) * size_of(note.code);
+            if sees(anchor_of(c), at) {
+                area += extent_of(note.code);
+                spot.at = at;
+                spot.distance = 0.0;
+            }
+            continue;
+        }
         area += measure(note, fract(shift.xy + turn * vec2(0.7548776662, 0.5698402910)), &spot);
     }
     area /= f32(probes);
+    var quick = vec4(take_quick(c, 0u), take_quick(c, 1u), take_quick(c, 2u), take_quick(c, 3u));
+    if in_air && is_new && area < 0.99 * extent_of(note.code) {
+        // Until now, photons didn't know on which side of a wall they were.
+        light = Light(0.0);
+        quick = Light(0.0);
+    }
 
     // Did the light change? Compare the last few pictures with all of them.
     let before = bright(note.light) / max(note.area, 1e-20);
@@ -233,8 +282,7 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     note.quiet = select(note.quiet + 1.0, 0.0, hits > 0.0);
     note.heaviest = max(note.heaviest, bitcast<f32>(atomicExchange(&cells[c].heaviest, 0u)));
     // Light that changes all the time gets a short memory.
-    let quick = vec4(take_quick(c, 0u), take_quick(c, 1u), take_quick(c, 2u), take_quick(c, 3u));
-    if is_fine {
+    if is_fine || in_air {
         note.towards += live.unit * vec3(
             f32(atomicExchange(&cells[c].towards[0], 0)),
             f32(atomicExchange(&cells[c].towards[1], 0)),
@@ -243,8 +291,7 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
         note.brought += all_of(light + quick);
     }
     if live.any_quick != 0u {
-        let size = size_of(note.code);
-        let lux = quick * note.frames / max(note.area, 0.02 * size * size * note.frames);
+        let lux = quick * note.frames / max(note.area, 0.02 * extent_of(note.code) * note.frames);
         // With many photons, one picture says enough.
         note.quick = mix(note.quick, lux, select(max(0.3, hits / (hits + 20.0)), 1.0, is_new));
     } else {
@@ -254,7 +301,14 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     if live.sky != 0u && !is_fine && spot.distance >= 0.0 {
         let rays = select(1u, 4u, is_new);
         for (var i = 0u; i < rays; i++) {
-            note.sky += sky_on(spot, &dice);
+            if in_air {
+                var along: vec3<f32>;
+                let sky = sky_in_air(spot.at, &dice, &along);
+                note.sky += sky;
+                note.sky_from += along * all_of(sky);
+            } else {
+                note.sky += sky_on(spot, &dice);
+            }
         }
         note.rays += f32(rays);
     }
@@ -278,7 +332,8 @@ fn sweep(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
     atomicStore(&cells[c].key, 0u);
-    let home = hash_of(Where(notes[c].at, notes[c].code, notes[c].thing)).x;
+    let thing = select(notes[c].thing, NONE, (notes[c].code & AIR) != 0u);
+    let home = hash_of(Where(notes[c].at, notes[c].code, thing, 0u)).x;
     if home != c / SLOTS * SLOTS {
         atomicSub(&cells[home].away, 1u);
     }
@@ -293,6 +348,9 @@ fn publish(@builtin(global_invocation_id) id: vec3<u32>) {
         let c = atomicLoad(&wanted[1u + id.x]);
         if notes[c].rays > 0.0 {
             notes[c].sky_shown = notes[c].sky / notes[c].rays;
+            if (notes[c].code & AIR) != 0u {
+                notes[c].thing = pack_from(notes[c].sky_from, all_of(notes[c].sky));
+            }
         }
     }
 }

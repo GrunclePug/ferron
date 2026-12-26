@@ -17,9 +17,11 @@ const SUN_BINS: u32 = 4 * 64 * 64;
 const MOST_SHINERS: u32 = 1 << 14;
 /// Cells that share one place in the table, and bytes in `Cell`, `Note` and `Pixel` in `live.wgsl`.
 const SLOTS: u32 = 8;
-const CELL: u32 = 80;
-const NOTE: u32 = 144;
+const CELL: u32 = 84;
+const NOTE: u32 = 160;
 const PIXEL: u32 = 160;
+/// Bytes in a `Veil` in `live_haze.wgsl`.
+const VEIL: u32 = 64;
 /// Guides for rays, and bytes in a `Guide` in `live_guide.wgsl`.
 const GUIDES: u32 = 1 << 14;
 const GUIDE: u32 = 16 + 3 * 1024 + 4 * 128;
@@ -35,7 +37,7 @@ pub struct Effort {
     pub fine: f32,
     /// Most pictures that cells remember while nothing changes.
     pub remember: u32,
-    /// Most cells, rounded up to a power of two. Each takes 228 bytes. If more than a quarter of them are
+    /// Most cells, rounded up to a power of two. Each takes 248 bytes. If more than a quarter of them are
     /// in use, those that no picture wants any more are forgotten sooner than after 120 pictures.
     pub cells: u32,
     /// Part of the photons that go where others were useful, instead of everywhere.
@@ -107,8 +109,8 @@ const _: () = assert!(size_of::<Settings>() == 288);
 const PHOTONS: [u32; 6] = [0, 2, 3, 5, 6, 14];
 
 /// The steps of a picture, in their order.
-const STEPS: [&str; 7] = [
-    "plan", "see", "gather", "photons", "settle", "shade", "learn",
+const STEPS: [&str; 8] = [
+    "plan", "see", "haze", "gather", "photons", "settle", "shade", "learn",
 ];
 
 /// Lights what an eye sees with photons, a new picture at a time.
@@ -153,6 +155,8 @@ pub struct Live {
     sum: PrefixSum,
     timers: Option<GpuTimers>,
     news: News,
+    /// Whether there was haze, and with it room for all veils.
+    hazy: bool,
     stamps: Later<u64>,
     wanted: Later<u32>,
 }
@@ -167,12 +171,13 @@ pub struct News {
 }
 
 struct Layouts {
-    /// For most steps, those with guides, photons, what one sees, the number of groups, and the last
-    /// one.
+    /// For most steps, those with guides, photons, what one sees, haze, the number of groups, and the
+    /// last one.
     plain: wgpu::BindGroupLayout,
     guided: wgpu::BindGroupLayout,
     photons: wgpu::BindGroupLayout,
     see: wgpu::BindGroupLayout,
+    haze: wgpu::BindGroupLayout,
     count: wgpu::BindGroupLayout,
     shade: wgpu::BindGroupLayout,
 }
@@ -182,6 +187,7 @@ struct Pipelines {
     add_up: wgpu::ComputePipeline,
     decide: wgpu::ComputePipeline,
     see: wgpu::ComputePipeline,
+    haze: wgpu::ComputePipeline,
     gather: wgpu::ComputePipeline,
     count: wgpu::ComputePipeline,
     photons: wgpu::ComputePipeline,
@@ -196,6 +202,8 @@ struct Pipelines {
 struct Buffers {
     settings: wgpu::Buffer,
     pixels: wgpu::Buffer,
+    /// Only one until there is haze.
+    veils: wgpu::Buffer,
     cells: wgpu::Buffer,
     notes: wgpu::Buffer,
     wanted: wgpu::Buffer,
@@ -219,8 +227,17 @@ struct Groups {
     guided: wgpu::BindGroup,
     photons: wgpu::BindGroup,
     see: wgpu::BindGroup,
+    haze: wgpu::BindGroup,
     count: wgpu::BindGroup,
     shade: wgpu::BindGroup,
+}
+
+/// What the shaders of all steps begin with.
+fn source(stage: &Stage) -> String {
+    stage.source()
+        + include_str!("shaders/live.wgsl")
+        + include_str!("shaders/live_guide.wgsl")
+        + include_str!("shaders/live_haze.wgsl")
 }
 
 impl Layouts {
@@ -254,9 +271,11 @@ impl Layouts {
                 (9, Kind::Picture(Rgba16Float)),
                 (10, Kind::Picture(Rgba16Float)),
                 (11, Kind::Picture(Rgba32Float)),
+                (15, Kind::Write),
             ]),
+            haze: guided(&[(15, Kind::Write)]),
             count: with(&[(12, Kind::Write)]),
-            shade: guided(&[(13, Kind::Picture(Rgba32Float))]),
+            shade: guided(&[(13, Kind::Picture(Rgba32Float)), (15, Kind::Write)]),
         }
     }
 }
@@ -269,31 +288,33 @@ impl Pipelines {
             stage.pipeline(gpu, layout, &module, entry)
         };
         let plan = include_str!("shaders/live_plan.wgsl");
-        let guide = include_str!("shaders/live_guide.wgsl");
-        let settle = guide.to_owned() + include_str!("shaders/live_settle.wgsl");
-        let settle = settle.as_str();
+        let settle = include_str!("shaders/live_settle.wgsl");
         std::thread::scope(|scope| {
             let (plain, guided) = (&layouts.plain, &layouts.guided);
             let see = scope.spawn(move || {
                 let own = include_str!("shaders/live_see.wgsl");
                 make(&layouts.see, "light-see", own, "see")
             });
+            let haze = scope.spawn(move || {
+                let own = include_str!("shaders/live_veil.wgsl");
+                make(&layouts.haze, "light-haze", own, "haze")
+            });
             let gather = scope.spawn(move || {
-                let own = guide.to_owned() + include_str!("shaders/live_gather.wgsl");
-                make(guided, "light-gather", &own, "gather")
+                let own = include_str!("shaders/live_gather.wgsl");
+                make(guided, "light-gather", own, "gather")
             });
             let photons = scope.spawn(move || {
-                let own = guide.to_owned() + include_str!("shaders/live_photons.wgsl");
-                make(&layouts.photons, "light-photons", &own, "photons")
+                let own = include_str!("shaders/live_photons.wgsl");
+                make(&layouts.photons, "light-photons", own, "photons")
             });
             let settled = scope.spawn(move || make(guided, "light-settle", settle, "settle"));
             let shade = scope.spawn(move || {
-                let own = guide.to_owned() + include_str!("shaders/live_shade.wgsl");
-                make(&layouts.shade, "light-shade", &own, "shade")
+                let own = include_str!("shaders/live_shade.wgsl");
+                make(&layouts.shade, "light-shade", own, "shade")
             });
-            let teach = guide.to_owned() + include_str!("shaders/live_teach.wgsl");
-            let teach_lamps = make(guided, "light-teach-lamps", &teach, "teach_lamps");
-            let teach = make(guided, "light-teach", &teach, "teach");
+            let teach = include_str!("shaders/live_teach.wgsl");
+            let teach_lamps = make(guided, "light-teach-lamps", teach, "teach_lamps");
+            let teach = make(guided, "light-teach", teach, "teach");
             let learn = make(plain, "light-learn", plan, "learn");
             let add_up = make(plain, "light-add-up", plan, "add_up");
             let decide = make(plain, "light-decide", plan, "decide");
@@ -308,6 +329,7 @@ impl Pipelines {
                 add_up,
                 decide,
                 see: done(see),
+                haze: done(haze),
                 gather: done(gather),
                 count,
                 photons: done(photons),
@@ -346,7 +368,17 @@ impl Buffers {
         Self::storage(gpu, "light-pixels", count * u64::from(PIXEL), none)
     }
 
-    fn new(gpu: &GpuContext, size: [u32; 2], cells: u32) -> Self {
+    fn veils(gpu: &GpuContext, size: [u32; 2], hazy: bool) -> wgpu::Buffer {
+        let count = if hazy {
+            u64::from(size[0]) * u64::from(size[1])
+        } else {
+            1
+        };
+        let none = wgpu::BufferUsages::empty();
+        Self::storage(gpu, "light-veils", count * u64::from(VEIL), none)
+    }
+
+    fn new(gpu: &GpuContext, size: [u32; 2], cells: u32, hazy: bool) -> Self {
         let storage = |label, bytes, more| Self::storage(gpu, label, bytes, more);
         let none = wgpu::BufferUsages::empty();
         let bins = u64::from(MOST_SHINERS * SHINER_BINS + SUN_BINS);
@@ -358,6 +390,7 @@ impl Buffers {
                 mapped_at_creation: false,
             }),
             pixels: Self::pixels(gpu, size),
+            veils: Self::veils(gpu, size, hazy),
             cells: storage("light-cells", u64::from(cells) * u64::from(CELL), none),
             notes: storage("light-notes", u64::from(cells) * u64::from(NOTE), none),
             wanted: storage("light-wanted", (u64::from(cells) + 3) * 4, none),
@@ -454,6 +487,10 @@ impl Groups {
             binding: 14,
             resource: buffers.guides.as_entire_binding(),
         };
+        let veils = wgpu::BindGroupEntry {
+            binding: 15,
+            resource: buffers.veils.as_entire_binding(),
+        };
         Self {
             plain: make(&layouts.plain, 8, vec![]),
             guided: make(&layouts.guided, 5, vec![guides.clone()]),
@@ -467,7 +504,12 @@ impl Groups {
                     .filter(|entry| PHOTONS.contains(&entry.binding))
                     .collect::<Vec<_>>(),
             }),
-            see: make(&layouts.see, 8, entries(&pictures)),
+            see: make(
+                &layouts.see,
+                8,
+                [entries(&pictures), vec![veils.clone()]].concat(),
+            ),
+            haze: make(&layouts.haze, 5, vec![guides.clone(), veils.clone()]),
             count: make(
                 &layouts.count,
                 8,
@@ -476,7 +518,11 @@ impl Groups {
                     resource: buffers.groups.as_entire_binding(),
                 }],
             ),
-            shade: make(&layouts.shade, 5, [entries(&light), vec![guides]].concat()),
+            shade: make(
+                &layouts.shade,
+                5,
+                [entries(&light), vec![guides, veils]].concat(),
+            ),
         }
     }
 }
@@ -513,9 +559,10 @@ impl Live {
         gpu.require_limits(&Self::required_limits(size, &effort))?;
         let cells = effort.cells.next_power_of_two().max(1 << 10);
         let layouts = Layouts::new(gpu);
-        let source = stage.source() + include_str!("shaders/live.wgsl");
+        let source = source(stage);
         let pipelines = Pipelines::new(gpu, stage, &source, &layouts);
-        let buffers = Buffers::new(gpu, size, cells);
+        let hazy = stage.hazy();
+        let buffers = Buffers::new(gpu, size, cells, hazy);
         let textures = Textures::new(gpu, size);
         let groups = Groups::new(gpu, &layouts, &buffers, &textures);
         Ok(Self {
@@ -537,6 +584,7 @@ impl Live {
             news: News::default(),
             stamps: Later::new(),
             wanted: Later::new(),
+            hazy,
         })
     }
 
@@ -553,6 +601,7 @@ impl Live {
         }
         gpu.require_limits(&Self::required_limits(size, &self.effort))?;
         self.buffers.pixels = Buffers::pixels(gpu, size);
+        self.buffers.veils = Buffers::veils(gpu, size, self.hazy);
         self.textures = Textures::new(gpu, size);
         self.groups = Groups::new(gpu, &self.layouts, &self.buffers, &self.textures);
         self.size = size;
@@ -589,12 +638,17 @@ impl Live {
         exposure: f32,
     ) -> Result<(), LightError> {
         if self.version != stage.version() {
-            let source = stage.source() + include_str!("shaders/live.wgsl");
+            let source = source(stage);
             if source != self.source {
                 self.pipelines = Pipelines::new(gpu, stage, &source, &self.layouts);
                 self.source = source;
             }
             self.version = stage.version();
+        }
+        if stage.hazy() && !self.hazy {
+            self.hazy = true;
+            self.buffers.veils = Buffers::veils(gpu, self.size, true);
+            self.groups = Groups::new(gpu, &self.layouts, &self.buffers, &self.textures);
         }
         let shiners = (stage.shiners().len() as u32).min(MOST_SHINERS);
         let bins = shiners * SHINER_BINS + SUN_BINS;
@@ -634,6 +688,12 @@ impl Live {
         pass(encoder, &self.groups.see, &mut |pass| {
             pass.set_pipeline(&made.see);
             pass.dispatch_workgroups(across, down, 1);
+        });
+        pass(encoder, &self.groups.haze, &mut |pass| {
+            if stage.hazy() {
+                pass.set_pipeline(&made.haze);
+                pass.dispatch_workgroups(across, down, 1);
+            }
         });
         pass(encoder, &self.groups.guided, &mut |pass| {
             pass.set_pipeline(&made.gather);

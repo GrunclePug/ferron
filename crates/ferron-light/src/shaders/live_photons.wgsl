@@ -119,7 +119,7 @@ fn from_the_sun(bin: u32, dice: ptr<function, vec4<u32>>) -> Photon {
     let up = dot(live.middle, world.sun_towards) + live.radius - depth;
     photon.start = here + max(up, 0.0) * beam.along;
     photon.along = -beam.along;
-    photon.light = live.sun_most * (size * size);
+    photon.light = live.sun_most * (size * size) * haze_lets(photon.start, beam.along, FAR);
     set_parts(&photon, live.sun_now, live.sun_was, live.sun_quick);
     return photon;
 }
@@ -166,8 +166,7 @@ fn land(c: u32, light: Light, photon: Photon, dice: ptr<function, vec4<u32>>) ->
 }
 
 // The same for light that glass and mirrors bring together. The cell learns where it comes from, too.
-fn land_bent(at: Where, light: Light, from_there: vec3<f32>, photon: Photon, dice: ptr<function, vec4<u32>>) -> f32 {
-    let c = seek(at);
+fn land_bent(c: u32, light: Light, from_there: vec3<f32>, photon: Photon, dice: ptr<function, vec4<u32>>) -> f32 {
     if c == NONE {
         return 0.0;
     }
@@ -180,6 +179,56 @@ fn land_bent(at: Where, light: Light, from_there: vec3<f32>, photon: Photon, dic
         }
     }
     return useful;
+}
+
+// Bring light to the cells in the air on the way of a photon through haze. All sizes of cells are equally
+// likely, so places near the eye are closer to each other. This estimates how much light there is by the
+// length of its way (Jensen and Christensen 1998 count photons that are turned instead).
+fn light_the_air(start: vec3<f32>, along: vec3<f32>, far: f32, left: Light, bent: bool, turned: bool,
+    photon: Photon, dice: ptr<function, vec4<u32>>) -> f32 {
+    let straight = !bent && !turned;
+    if straight && photon.thing == NONE {
+        // Rays find that.
+        return 0.0;
+    }
+    let to = live.eye - start;
+    let middle = dot(to, along);
+    let beside = max(length(to - middle * along), 0.5);
+    let low = -long_sine(middle / beside);
+    let high = long_sine((far - middle) / beside);
+    const PLACES = 4u;
+    let turn = roll(dice).x;
+    var useful = 0.0;
+    for (var i = 0u; i < PLACES; i++) {
+        let part = mix(low, high, (f32(i) + turn) / f32(PLACES));
+        let at_far = clamp(middle + beside * sinh(part), 0.0, far);
+        let at = start + at_far * along;
+        // Metres that this place stands for.
+        let long = beside * cosh(part) * (high - low) / f32(PLACES);
+        let light = left * haze_lets(start, along, at_far) * long;
+        if straight {
+            let g = seek_guide(hash_of(where_in_air(at, 0u, 0u, GUIDE_LARGER)));
+            if g != NONE {
+                meet_lamp(g, photon.thing, bright(light * (photon.now + photon.quick)) / size_near(at));
+            }
+        } else {
+            for (var j = 0u; j < select(2u, 1u, turned); j++) {
+                let kind = select(FINE | j * WIDE, 0u, turned);
+                useful += land_bent(seek_air(at, kind), light, -along, photon, dice);
+            }
+        }
+    }
+    return useful / f32(PLACES);
+}
+
+fn size_near(at: vec3<f32>) -> f32 {
+    return max(distance(at, live.eye) * live.coarse, 0.01);
+}
+
+// asinh, also exact for large numbers below 0.
+fn long_sine(x: f32) -> f32 {
+    let a = abs(x);
+    return sign(x) * log(a + sqrt(a * a + 1.0));
 }
 
 // A photon before it meets something.
@@ -233,7 +282,9 @@ fn photons(@builtin(global_invocation_id) id: vec3<u32>) {
     var fork: Fork;
     var more_hues = 0u;
     var ended = false;
+    var turns = 0u;             // by haze
     for (var i = 0u; i < 160u; i++) {
+        let again = ended;
         if ended {
             if more_hues == 0u {
                 break;
@@ -249,13 +300,32 @@ fn photons(@builtin(global_invocation_id) id: vec3<u32>) {
             dice = fork.dice;
         }
         ended = true;
-        let here = Fork(start, hue, along, left, dice, bent, dull_before);
         // Pictures in full detail: over the way from the Sun, a ray that gets wider would see leaves as
         // sheets without holes.
         let spot = find(start, along, 0.0, 0.0);
+        let hazy_way = way_in_haze(spot);
+        if hazy_way > 0.0 && !again {
+            var own = dice ^ vec4(0u, 0x5bd1u, 0u, 0u);
+            useful += light_the_air(start, along, hazy_way, left, bent, dull_before, photon, &own);
+            let far = meet_haze(start, along, hazy_way, &left, roll(&dice));
+            if far >= 0.0 {
+                start += far * along;
+                along = haze_turn(along, &dice);
+                dull_before = true;
+                turns += 1u;
+                let go_on = min(max(max(left.x, left.y), max(left.z, left.w)) / bright_first * 1.5,
+                    select(1.0, 0.9, turns > 8u));
+                if roll(&dice).x < go_on {
+                    left /= go_on;
+                    ended = false;
+                }
+                continue;
+            }
+        }
         if spot.distance < 0.0 {
             continue;
         }
+        let here = Fork(start, hue, along, left, dice, bent, dull_before);
         if !spot.front && matters[spot.matter].thin == 0u && matters[spot.matter].clear > 0.0 {
             left *= deep(spot.matter, spot.distance);
         }
@@ -291,8 +361,8 @@ fn photons(@builtin(global_invocation_id) id: vec3<u32>) {
                 let kind = FINE | face_of(spot.front);
                 let small = where_is(spot.thing, spot.at, spot.flat, kind, 0);
                 let large = where_is(spot.thing, spot.at, spot.flat, kind | WIDE, 0);
-                useful += land_bent(small, whole, -along, photon, &dice);
-                useful += land_bent(large, whole, -along, photon, &dice);
+                useful += land_bent(seek(small), whole, -along, photon, &dice);
+                useful += land_bent(seek(large), whole, -along, photon, &dice);
             }
             let lobe = choose_lobe(look, spot.rough, roll(&dice));
             // Normals from pictures and between corners treat light on its way from a lamp otherwise

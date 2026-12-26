@@ -55,7 +55,10 @@ fn seek_guide(h: vec2<u32>) -> u32 {
 
 // The same, but it gets made if there is none.
 fn guide_at(number: u32, at: vec3<f32>, flat: vec3<f32>, front: bool) -> u32 {
-    let h = hash_of(where_is(number, at, flat, face_of(front), GUIDE_LARGER));
+    return guide_for(hash_of(where_is(number, at, flat, face_of(front), GUIDE_LARGER)));
+}
+
+fn guide_for(h: vec2<u32>) -> u32 {
     let old = seek_guide(h);
     if old != NONE {
         atomicStore(&guides[old].last, live.frame);
@@ -99,10 +102,29 @@ fn guided_chance(g: u32, cosine: f32, along: vec3<f32>) -> f32 {
     return mix(plain, guide_part(g, way_of(along)) * f32(WAYS) / (4.0 * PI), GUIDED);
 }
 
+// The same for places in the air, where light from everywhere counts.
+fn guided_chance_in_air(g: u32, along: vec3<f32>) -> f32 {
+    if !can_guide(g) {
+        return 0.25 / PI;
+    }
+    return mix(1.0, guide_part(g, way_of(along)) * f32(WAYS), GUIDED) / (4.0 * PI);
+}
+
 fn guided_way(g: u32, normal: vec3<f32>, dice: vec4<f32>) -> vec3<f32> {
     if !can_guide(g) || dice.x >= GUIDED {
         return around(normal, dice.yz);
     }
+    return known_way(g, dice);
+}
+
+fn guided_way_in_air(g: u32, dice: vec4<f32>) -> vec3<f32> {
+    if !can_guide(g) || dice.x >= GUIDED {
+        return sky_direction(dice.yz);
+    }
+    return known_way(g, dice);
+}
+
+fn known_way(g: u32, dice: vec4<f32>) -> vec3<f32> {
     let wanted = dice.x / GUIDED;
     var low = 0u;
     var high = WAYS;
@@ -182,4 +204,15 @@ fn choose_shiner(g: u32, dice: vec2<f32>) -> u32 {
         left = (left - TOLD) / (1.0 - TOLD);
     }
     return any_shiner(vec2(left, dice.y));
+}
+
+// Light from a place on some lamp. `chance` is over directions.
+fn from_known_lamp(guide: u32, at: vec3<f32>, turn: f32, dice: ptr<function, vec4<u32>>) -> Beam {
+    let first = roll(dice);
+    let second = roll(dice);
+    let shiner = choose_shiner(guide, vec2(turn, first.x));
+    if shiner == NONE {
+        return Beam();
+    }
+    return from_shiner(shiner, shiner_chance(guide, shiner), at, vec2(first.w, second.x), second.yz);
 }

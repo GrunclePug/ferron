@@ -1,17 +1,6 @@
 // Light from the lamps on what each pixel sees, and one ray to find out from where the rest comes.
 // Where it ends, it asks for a cell.
 
-// Light from a place on some lamp. `chance` is over directions.
-fn from_known_lamp(guide: u32, at: vec3<f32>, turn: f32, dice: ptr<function, vec4<u32>>) -> Beam {
-    let first = roll(dice);
-    let second = roll(dice);
-    let shiner = choose_shiner(guide, vec2(turn, first.x));
-    if shiner == NONE {
-        return Beam();
-    }
-    return from_shiner(shiner, shiner_chance(guide, shiner), at, vec2(first.w, second.x), second.yz);
-}
-
 // The chance of the same for a lamp that a ray has met.
 fn met_lamp_chance(guide: u32, spot: Spot, along: vec3<f32>, far: f32) -> f32 {
     let shiner = things[spot.thing].shiner;
@@ -151,6 +140,30 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
             break;
         }
         let met = find(start, along, cone, spread);
+        if world.hazy != 0u {
+            let far = meet_haze(start, along, way_in_haze(met), &left, roll(&dice));
+            if far >= 0.0 {
+                // Haze sends the light elsewhere. A cell in the air knows what comes there.
+                let at = start + far * along;
+                pixel.ray += left * straight_in_air(at, along, guide_in_air(at), &dice);
+                for (var bent_too = 0u; bent_too < 2u; bent_too++) {
+                    let c = touch_air(at, bent_too * (FINE | WIDE), roll(&dice).xyz);
+                    let part = left * turned_all(c, along);
+                    if bent_too == 0u {
+                        pixel.plain = c;
+                        pixel.cell = c;
+                        pixel.share = part;
+                        if live.caustics == 0u || pixel.mirrored_wide != NONE {
+                            break;
+                        }
+                    } else {
+                        pixel.mirrored_wide = c;
+                        pixel.mirrored = part;
+                    }
+                }
+                break;
+            }
+        }
         // How much a lamp counts whose chance to be found otherwise is `other`.
         var counts = 1.0;
         if bent {

@@ -5,6 +5,8 @@
 @group(0) @binding(10) var normal_out: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(11) var motion_out: texture_storage_2d<rgba32float, write>;
 
+@group(0) @binding(15) var<storage, read_write> veils: array<Veil>;
+
 struct Seen {
     spot: Spot,             // with a distance below 0 if there is nothing
     light: Light,
@@ -13,6 +15,9 @@ struct Seen {
     cone: f32,
     far: f32,               // along the whole way
     bent: bool,             // whether there was glass or a mirror
+    veil: Veil,             // one of the ways through haze, more often one with much of it
+    veil_chance: f32,
+    hidden: Light,          // part of the light that comes from haze instead, if all had the same light
 }
 
 // How much the normal turns on the way over a triangle, in radians for each metre. Above 0 if the ray meets
@@ -48,10 +53,28 @@ fn look_along(towards: vec3<f32>, dice: ptr<function, vec4<u32>>, by_chance: boo
     var start = live.eye;
     var along = towards;
     var hue = NONE;
+    var veils_all = 0.0;
+    var veil_here = 0.0;    // how much of all is in the chosen one
     for (var i = 0u; i < 12u; i++) {
         let spot = find(start, along, seen.cone, abs(spread));
         seen.along = along;
         seen.spot = spot;
+        let far = way_in_haze(spot);
+        if far > 0.0 {
+            let lets = haze_lets(start, along, far);
+            let from_haze = seen.left * world.haze_keeps * (1.0 - lets);
+            seen.hidden += from_haze;
+            if by_chance {
+                let much = all_of(from_haze);
+                veils_all += much;
+                if roll(dice).x * veils_all < much {
+                    veil_here = much;
+                    seen.veil = Veil(start, far, along, NONE, seen.left, NONE, NONE, 0u, 0u);
+                }
+                seen.veil_chance = veil_here / max(veils_all, 1e-30);
+            }
+            seen.left *= lets;
+        }
         if spot.distance < 0.0 {
             seen.light += seen.left * sky_light(along);
             if !sun_found && world.sun_radius > 0.0 && dot(along, world.sun_towards) > cos(world.sun_radius) {
@@ -162,6 +185,11 @@ fn see(@builtin(global_invocation_id) id: vec3<u32>) {
         pixel.left = seen.left;
     }
     pixels[id.y * live.width + id.x] = pixel;
+    if world.hazy != 0u {
+        var veil = seen.veil;
+        veil.left /= max(seen.veil_chance, 1e-6);
+        veils[id.y * live.width + id.x] = veil;
+    }
 
     // The denoiser wants to know what is there. That can't be another way in each picture.
     var steady = seen;
@@ -180,6 +208,8 @@ fn see(@builtin(global_invocation_id) id: vec3<u32>) {
         diffuse = as_seen(steady.left * (look.matte + look.through) * (1.0 - look.kept));
         specular = as_seen(steady.left * look.kept);
         normal = vec4(spot.normal, spot.rough);
+        // Haze is white, more or less, and hides the colours behind it.
+        diffuse += as_seen(steady.hidden);
         before += spot_before(spot) - spot.at;
     } else {
         place = along;
