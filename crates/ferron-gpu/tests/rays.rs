@@ -339,6 +339,12 @@ fn wrong_scenes_are_refused() {
             .is_err()
     );
     assert!(rays.place(&gpu, &mut encoder, &[still[0]; 2]).is_err());
+    let moved = Placed {
+        form: 0,
+        place: [1.0, 0.0, 0.0, 5.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+    };
+    assert!(rays.place(&gpu, &mut encoder, &[moved]).is_err());
+    assert!(rays.place(&gpu, &mut encoder, &still).is_ok());
 }
 
 /// The hardware of the graphics card, which lavapipe plays here.
