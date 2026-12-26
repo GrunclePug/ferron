@@ -16,4 +16,5 @@ ferron-gpu.workspace = true
 ferron-view.workspace = true
 glam = { workspace = true, features = ["libm"] }
 libm.workspace = true
+thiserror.workspace = true
 wgpu.workspace = true

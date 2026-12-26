@@ -28,9 +28,11 @@ Not goals: a general game engine, engineering certification, or one framework th
 | `ferron-gravity` | Orbits, and gravity between many bodies | CPU `f64`, many bodies on the GPU | both |
 | `ferron-fluids` | Liquids, smoke, fire, airflow | GPU | both |
 | `ferron-materials` | Sand, snow, mud, elastic solids, simple liquids | GPU | both |
-| `ferron-fields` | Heat, sound, water waves, electromagnetism | GPU | both |
+| `ferron-fields` | Heat, sound, water waves, electromagnetism, lasers and other strong light | GPU | both |
 | `ferron-photons` | Light: refraction, scattering, curved space | GPU | both |
-| `ferron-blackhole` | Rotating black hole renderer | GPU | 3D |
+| `ferron-blackhole` | Rotating black holes: glowing gas, polarised light, two that merge, and falling into one | GPU, checked on the CPU in `f64` | 3D |
+| `ferron-quantum` | Single photons on an optical table and in space, matter waves, atoms with light | CPU `f64`, waves also on the GPU | both |
+| `ferron-radiation` | Fast particles, the light they make, X-rays, gamma rays and neutrons, and what detects them | CPU `f64`, light and pictures on the GPU | both |
 | `ferron-space` | The solar system: a flat one as a scene for `ferron-photons`, and one in space with its own pictures | CPU, pictures on the GPU | both |
 | `ferron-coupling` | Joins simulations that affect each other: bodies with liquids, air and matter, cloth with air, and smoke with light | both | both |
 | `ferron-app` | The `ferron` binary: studio and command line | both | both |
@@ -44,7 +46,8 @@ base          ferron-core
 gpu           ferron-gpu
 view          ferron-view
 methods       ferron-grid  ferron-denoise
-simulations   particles  bodies  gravity  fluids  materials  fields  photons  blackhole
+simulations   particles  bodies  gravity  fluids  materials  fields  photons  blackhole  quantum
+              radiation
 scenes        ferron-space  ferron-coupling
 programs      ferron-app
 ```
@@ -632,13 +635,150 @@ Where a ship's wake ends on water that isn't deep follows Havelock [68], and whi
 
 The formula for the beach is for low waves. Higher ones run up further, by about as much as they are high compared with the depth, which is what Li and Raichlen [66] found.
 
-What it can't do: materials that bend light differently in different directions, light that is strong enough to change them, magnets, sound in solids, wind that carries sound, air that dampens it, heat that shines or flows with air, metal that melts, and waves that break on deep water. Two of the numbers in the studio are only estimates by nature: how long a room sounds (Eyring's formula), and how fast sound comes around corners.
+Matter that gives light energy, that changes, or that has a direction is in [the next part](#strong-and-fast-light-ferron-fields).
+
+What it can't do: sound in solids, wind that carries sound, air that dampens it, heat that shines or flows with air, metal that melts, and waves that break on deep water. Two of the numbers in the studio are only estimates by nature: how long a room sounds (Eyring's formula), and how fast sound comes around corners.
 
 `ferron-photons` traces rays without wave phase, so the two are only comparable where waves don't matter, such as the angle at which light bends at a glass surface.
 
+### Strong and fast light (`ferron-fields`)
+
+Light on the grid of `Maxwell` can also meet matter that does more than slow it down: `Matter::Rich`. Each thing it can do is a field of `Rich`, and they can be combined. The shader gets the code only for what the materials on the map use, so everything else keeps its results to the bit and its speed. For beams there is a second way, `Paraxial`, which follows a beam along its way instead of in time.
+
+**The electric field from the displacement.** In rich matter, the step first moves everything that has a history (atoms, poles, what follows light late) and then finds the electric field for which it and all that it polarises add up to the displacement. If the matter bends light, that is Newton's method, four rounds in each cell from the last field, which is as exact as `f32` can be. Neither the displacement nor the magnetic field jumps when the matter changes, as Maxwell's equations want.
+
+**Atoms that give light energy** have four levels and a dipole that swings with the field, which is the way of Nagra and York [310]. A pump lifts them, and light makes them fall in step with it. The energy that an atom gets or gives is exactly the work of the field on its dipole, so what light wins, the atoms lose. Two levels make an absorber that lets strong light pass.
+
+* **Glow.** A laser has to start from something. Atoms in the upper level push the field at random, after Andreasen and Cao [311, 312]. The strength follows from a balance: warm atoms in a closed box have to give every way in which light can swing there the energy that their temperature says. That is also the test.
+* The rate equations for a laser [313] are the known answer, together with the formula for the first spikes.
+
+**An index that grows with the light in it** (Kerr) is made of the square of the whole field at that moment, so light of other colours comes by itself: the third harmonic and the mixing of waves. A part of it can come late, as atoms do that have to move (Raman). Matter without a middle also answers to the square of the field, which makes light of twice the frequency, and layers of it that point opposite ways keep the two colours in step. Bokil et al. [314] have schemes whose energy never grows, however long a step is, but they solve for all of space at once. With ours, the energy of strong light in a closed box is off by at most 0.25%, and by 0.10% with half the step.
+
+**Matter that changes in time.** The permittivity can jump, swing, or do that as a wave that runs through the matter. A jump turns a part of the light around in time (Morgenthaler 1958 [316]). Its waves keep their length and get another frequency, and the change itself gives or takes energy. This was first seen with light in 2026, in the infrared [317], two slits in time in 2023 [318], and crystals in time that make light stronger are a proposal [319].
+
+**Matter with a direction.** Permittivity and permeability can differ along three axes that point any way, also around a line or away from a point.
+
+* Such matter moves in the middles of the cells. The field gets there as a mean of the edges around it, and the current goes back by the same weights. So whatever the direction, no energy is made, and it stays stable. Werner, Bauer and Cary [339] and Nehls et al. [340] do the same for matter without poles. Here every direction is a set of poles, because a permittivity below 1 is only possible for some frequencies.
+* The magnetic field through a surface is the same on both sides. Half of the matter doesn't have half of the effect there: with a permeability of 1 and −1 on both sides, a simple mean is 0. The field on a face counts for how much the face lies along the surface. Without that, only 14% to 48% of slanted light got through a slab with an index of −1 in three of four tests. Now it is all of it within 0.2%.
+* `Cloak` makes the shell that leads light around a thing, after Pendry, Schurig and Smith [334]. A perfect one needs matter that is infinitely strong at its inner side. So ours makes the thing look smaller instead of invisible, as Kohn et al. propose [335], and says how small.
+
+**Forces.** `Cage` adds up Maxwell's stress on the sides of a box, on the GPU after every step. Only the mean over whole turns is a force on what is in the box.
+
+**Beams, and fluids of light.** Behind a lens or in a laser, light goes nearly straight ahead. Then only its slow changes from place to place count, which takes hundreds of times fewer steps than following every wave, on cells that are wider than a wave. If bright light makes the index smaller, these obey the equation of a superfluid, with the way along the beam in the place of time [322]. The brightness is the density, the slope of the phase is the flow, and sound, vortices and flow without drag are all there.
+
+* **Steps.** Half of the bending of the matter, all of the spreading with Fourier's transform, and the other half (Strang [191]). Each of the two is exact by itself. A step is at most as long as the shortest waves on the grid allow, because otherwise some grow that shouldn't [323].
+* **Tried and removed:** the fourth-order splitting of Blanes and Moan [324]. With 128 × 128 cells both end where `f32` ends, at 2.4e-4, but Strang's gets there with half the transforms. With 256 × 256 the fourth order got from 1.9e-4 to 1.2e-4 for 1.5 times the work. That isn't worth a second method.
+* **The whole beam in 3D** is the stack of its slices. The studio keeps them and draws them as a cloud.
+
+What we measured, all in `make test` on lavapipe. `cargo test -p ferron-fields --test fields -- --nocapture` prints it:
+
+| Test | Result |
+| --- | --- |
+| **All** | |
+| GPU against a plain version on the CPU, with every kind of matter in 2D and 3D | off by at most 9e-7 of the largest value |
+| The same for beams | 2e-5 |
+| **Atoms** | |
+| Pump at which a laser starts | 2.0% lower than the rate equations say |
+| Its steady light at 3 and 4.5 times that pump | off by 0.3% and 0.06% |
+| Its first spikes | 3.8% and 4.7% higher, and at most 2.3% early |
+| Weak light that goes through pumped atoms, over their whole line | off by at most 0.02 of the strength |
+| Strong light in an absorber | what gets through is off by at most 0.012 |
+| Glow of warm atoms in a closed box, in 2D and 3D | off by 2.7% and 0.4% |
+| Energy of light and atoms together | the same within 1.3e-7 |
+| **Matter that light changes** | |
+| How much strong light slows itself down, straight, turning and late | off by 0.40%, 0.30% and 0.42% |
+| Growth of light of a lower frequency (Raman) | off by 0.33% |
+| A sheet of light that holds itself together, after 49 waves | 1.003 times as wide, amplitude off by 0.3%, and the phase that its own strength adds by 0.023 of 0.9 radians |
+| The same sheet a tenth as strong | 1.66 times as wide |
+| Twice the frequency, with layers that are flipped | 3.9% more than the formula, which leaves out the light that comes back |
+| Three times the frequency | off by at most 2.9% |
+| Two colours that make a third | off by 0.45% |
+| Energy in a closed box with strong light | within 2.5e-3, and 1.0e-3 with half the step |
+| **Matter that changes in time** | |
+| Light that a jump sends back and on, and its energy | off by at most 0.02% |
+| Its momentum | the same within 1e-5 |
+| Growth in a crystal in time against Floquet's theory | off by 0.33% |
+| Light that a moving grating sends back, with its new colour [320] | off by 0.48% |
+| **Matter with a direction** | |
+| Speed of light in a crystal, for three directions of its axes | off by at most 1.2% with 16 cells for each wave, and 0.29% with 32 |
+| How far a crystal leads a beam aside | 4.1% less |
+| Energy with slanted poles | the same within 1.4e-7 |
+| A slab with an index of −1, straight on | 98.7% and 100.7% goes through |
+| The same at 30° and 46° | within 0.2% of all of it, crests off by 0.02 radians |
+| A cloak around a metal rod, 24 and 36 cells for each wave | throws 2.7 and 3.9 times less light aside than bare metal, and could reach 6 times |
+| **Forces** | |
+| Push on glass rods, for both polarisations [343] | off by −2.3% to +3.0% |
+| Push on a ball in 3D [344] | 5.4% too low, with stairs on its surface |
+| Pull of a beam on a small rod (Rayleigh) | 2.8% too low |
+| Push of a narrow beam on a rod, in three places | off by at most 0.4% of all light |
+| An empty box | at most 2% of what falls on it |
+| **Beams** | |
+| Width of a beam at 0.1%, 50% and 90% of the critical power [331] | off by at most 0.01% |
+| The critical power [332] | 0.97 of it spreads, and 1.04 collapses |
+| Sound in the fluid, for four lengths [325] | off by at most 0.06% |
+| Dark lines at 0, 0.5 and 0.8 of the speed of sound [326] | keep their shape within 2.2e-4 |
+| How fast dark lines bend [327] | off by 0.35% and 0.01% |
+| Drag on a small dent [329] | 0.2% and 0.9% at 0.5 and 0.8 of the speed of sound, where it should be 0, and off by at most 1.7% above |
+| Two vortices side by side | off by 0.04 healing lengths after 5.2 |
+| Sound at the edge of a waterfall [330] | 2e-6 of it gets out |
+| Half the step | a quarter of the error (order 1.95) |
+| Power, energy and momentum | the same within 2.2e-5, 6.0e-5 and 2.1e-5 of what they should be |
+
+The studio's scenes show their numbers next to formulas. After `ferron fields view --scene <scene> --ahead <seconds>` on an RTX 4080, with the default settings:
+
+| Scene | Ahead | What | Measured | Formula |
+| --- | --- | --- | --- | --- |
+| `laser-2d` | 30 | Light that comes out | 0.117 | 0.140 |
+| | | First spike after | 5355 fs | 4808 fs |
+| `pulses-2d` | 8 | From tick to tick | 172 fs | 173 fs |
+| `microdisc-2d` | 8 | Waves around the disc | 26 | 26 |
+| `doubler-2d` | 18 | Red light that turned blue | 66.8% | 71.4% |
+| `mixing-2d` | 20 | Where red and blue go | −45.0°, 24.0° | −46.5°, 24.4° |
+| `soliton-2d` | 9 | Width of the pulse that holds itself | 3.60 µm | 3.39 µm |
+| | | Width of the one that doesn't | 6.04 µm | 6.02 µm |
+| `timemirror-2d` | 3 | Light that comes back | 95.1% | 97.0% |
+| | | Energy, compared with before | 2.47 | 2.47 |
+| `timeslits-2d` | 14 | Between two stripes in the colours | 45.6 THz | 46.4 THz |
+| `timecrystal-2d` | 10 | Growth in each µm that light goes | 12.4% | at most 13.9% |
+| `grating-2d` | 14 | Where blue and red go | 25.1°, −36.9° | 25.2°, −37.3° |
+| `stir-2d`, *Faster and faster* | 0, then 500 frames | First vortex at this part of the speed of sound | 0.38 | 0.37 |
+| `leapfrog-2d` | 5 | Vortices pass each other after | 13.7 cm | 12.7 cm |
+| `snake-2d` | 11 | Growth of bends | 0.091 /mm | 0.094 /mm |
+| `horizon-2d` | 8 | Flow and sound behind the edge | 1.66, 0.57 | 1.67, 0.60 |
+| `braid-3d` | 3 | Turns of three vortices | 2.11 | 2.14 |
+| `cloak-2d` | 14 | How wide the hidden rod looks to radar | 1.4 cm | 0.9 cm |
+| | | Without the cloak | 9.9 cm | 9.3 cm |
+| `backwards-2d` | 6 | Picture behind the slab | 2.0 cm | 2.0 cm |
+| `split-3d` | 26 | Angle between the beams | 14.5° | 16.4° |
+| `tweezers-2d` | 3 | Push up on the bead | −0.18 pN | −0.16 pN |
+
+The formulas are those of Kogelnik [320] for the moving grating, Love [333] for the vortices that leapfrog, Pendry, Schurig and Smith [334] for the rod that looks smaller, Veselago [337] and Pendry [338] for the flat lens, and sums of flat waves around a rod after Mie [343] and Debye [344] for the bead, which is held as Ashkin et al. [341] first did it. The crystal is calomel, which splits light more than almost anything else [345]. Vortices should come off a large disc at 0.3697 of the speed of sound [321, 328] if its edge is sharp and it is much larger than a vortex.
+
+Where the numbers are further off, we know why. The formula for the laser has light that is the same everywhere across the beam. The one for the vortices takes them as points, while theirs is a hole a few healing lengths wide. The pulse is only a few waves long, and the formula is for long ones. The cloak and the crystal get closer with more cells: the cloak shows 1.2 cm with 1440 cells instead of 960, and the crystal gave 13.1° and 14.5° with 224 and 320 cells.
+
+What isn't as in nature in the scenes:
+
+* The atoms of the lasers stay in their upper level for at most 3 picoseconds. In real ones it is nanoseconds to milliseconds, and a laser takes as much longer to start. What decides how it behaves is the pump against the threshold, and the time in that level against the time that light stays between the mirrors.
+* The mirror in time lets the index of everything fall from 2 to 1 at once. In the first experiment with light [317] it changed by about 1 in 8 femtoseconds, in a layer that was 3 µm thick.
+* In the scenes with solitons and mixing, light changes the index by 0.0015 and 0.011. Quartz glass [315] needs 6 and 40 times 10¹⁶ watts on each square metre for that. Only very short pulses are that strong, and the beams for mixing shine all the time.
+* The lanes of the soliton make short waves faster than long ones as a narrow pipe does, and much more than a glass fibre. In a fibre the same takes metres.
+* In the fluids of light, light changes the index by 6 parts in 100,000, and the way ahead goes up to 90 cm. The labs in the review [322] have 1 part in 100,000 in hot rubidium gas, and cells of 1 to 20 cm.
+* A real bead needs milliseconds to move, in which light swings a hundred billion times. Here the bead has its own clock. When the beam is dragged, both move at up to 2% of the speed of light, and the push is off by about that part of what all of the light could push.
+* The cloak and the slab work for one frequency. The first cloak [336] did that for microwaves of 8.5 GHz, which is what the scene has.
+
+What it can't do:
+
+* Keep slanted matter out of open edges. Some waves in it carry their energy against the way of their crests, and those grow in absorbing layers [342]. The crystal in the studio ends before the edges.
+* Use `Stencil::Simple` where the permeability changes its sign. A wide stencil reaches across the surface, and 1.6 times as much light came out of the slab as went in.
+* Electric matter with a direction has no such care for surfaces as the magnetic one. That costs accuracy when the electric field crosses them, as for [usual matter](#fields-ferron-fields).
+* Atoms swing along each axis by themselves, with a share of the atoms each. Matter doesn't tear apart in strong light, doesn't get warm, and light has no quanta: the glow is noise with the right strength.
+* A beam in `Paraxial` has one colour and one polarisation, and none of it turns around. Light that leans by an angle is off by an eighth of its fourth power, in turns for each wave of way: after 1000 waves at 5°, by 0.007 turns.
+* Forces are measured, but `ferron-bodies` doesn't get them. *Candidate* for `ferron-coupling`.
+* Free electrons that move as particles, for a laser pulse that drives a wake in plasma. *Candidate*, and rather a crate of its own.
+
 ### Light, relativity and space
 
-`ferron-photons` follows light forward in a plane, `ferron-space` puts the solar system in that plane, and `ferron-blackhole` traces a rotating black hole backwards in 3D. They keep their methods and tests. Light and the solar system in 3D are new code next to them.
+`ferron-photons` follows light forward in a plane, `ferron-space` puts the solar system in that plane, and `ferron-blackhole` traces a rotating black hole backwards in 3D. They keep their methods and tests. Light in 3D, the solar system in 3D, and black holes with gas and in pairs are new code next to them.
 
 At its real scale the flat solar system moves by `ferron-gravity`, with relativity. The bodies start on the ellipses that NASA lists for them, and the Moon where a theory of its motion [34] puts it, because the Sun pulls it too far off any ellipse. Its month then takes 27.3 days, and its distance changes between 356,500 and 406,500 km, as it does in the sky. The exaggerated Orrery stays on fixed ellipses, since gravity makes no sense at its sizes. The companion star and the black hole that a user can add bend light, but don't pull on the planets.
 
@@ -833,6 +973,350 @@ What it can't do or gets wrong:
 * The pictures of the planets are 2,048 pixels around, 20 km for each pixel on the Earth, so the ground looks blurred from close up. The weather never changes.
 * Ganymede, Callisto, Titan and all other moons are missing.
 
+### Black holes (`ferron-blackhole`)
+
+All pictures are made backwards: a ray leaves the eye, and gathers light until it gets to the stars or the hole. The first renderer, `gpu_tracer`, stays as it was, with a flat smooth disk by Page and Thorne [243]. Next to it are three new ones. `gas_tracer` draws glowing gas in radio waves with their polarisation, `visible_tracer` what an eye would see from anywhere, and `pair_tracer` two holes that become one. Every part also exists in `f64` on the processor (`rays`, `reference`, `pair`), written for clarity, and the tests compare both. Lengths and times are in units of the mass `M`. For Sgr A* [233], one is 6.3 million km or 21 seconds.
+
+**Paths of light.** In Mino time, the radius and the direction of a ray move on their own [227]. With `1/r` and a point on a ball in place of the angles, both follow from short polynomials that are finite everywhere: at the horizon, on the axis and at infinity. So a Runge-Kutta-Nyström method takes few steps, `f32` is enough, and the direction where a ray ends is exact. Coordinates are those of Kerr and Schild that fall in with light, so an eye can also be inside. The old renderer keeps its own method and checks this one.
+
+**Gas with depth.** Light is gathered as `I/ν³`, which gravity and motion don't change, with the frequency that the moving gas sees. That gives beaming and redshift without further formulas.
+
+* **Radio waves** come from hot electrons in a magnetic field, by the fits of Dexter [223] and of Marszewski et al. [224] for how they shine, absorb and turn polarisation. We compared the fits with the integrals behind them.
+* **Visible light** is that of a black body at the temperature that Page and Thorne give, moved, shifted and absorbed as it has to be.
+* **Gas by formula** is a hot thick flow [225], a thin disk with a soft surface, the wall of a jet, and up to four blobs that circle and get torn. These are shapes, not solutions for a gas. How they move is right: on orbits, in free fall, or between the two.
+* **Gas in cells** is for a simulation. `cells` describes a buffer that another crate owns and fills, with density, heat, speed and magnetic field, on a grid that is even in the logarithm of the radius and starts inside of the horizon. It can hold up to 64 snapshots with a time each. The renderer mixes the two around the time at which light passes. `ferron-plasma`, which is still to come, writes it, and neither crate has to know the other.
+
+**Polarised light.** Four numbers (Stokes I, Q, U and V) go along the ray. The constant of Walker and Penrose turns their axes, so nothing has to be carried step by step. Each step through the gas is split: half of the turning, then glow and absorption, then the other half [191]. Both parts are exact for even gas, as in KPolaris [220]. So long steps through gas that turns the polarisation many times lose accuracy, but never blow up. The studio draws the polarisation as streaks, blurs the picture to the 20 millionths of a second of arc of the Event Horizon Telescope, and shows its numbers next to the measured ones.
+
+**Thin rings.** Light that goes around the hole once more makes a further image, 10 to 23 times thinner than the last. One ray for each pixel hits or misses it by chance, which is what broke the ring of the old renderer. Now pixels that differ from those beside them are followed again with 16 rays, and those at the edge of the shadow with 64, spread so that no two share a row or a column [244]. The old renderer does the same.
+
+**Time.** The gas is that of the moment when light passes it, not of one moment for the whole picture. A switch shows the difference. A flare is a hot spot in orbit, with its light curve and its loop of polarisation next to what GRAVITY and ALMA saw at Sgr A* [232, 234, 235].
+
+**Two holes.** Space around them is the metric of Combi and Ressler [236]: flat space, plus what each hole adds to it by itself in coordinates of Kerr and Schild, boosted to its speed. Rays go through it while it changes. The inverse of such a sum is short, so a step costs little.
+
+* The holes follow Kidder's equations of motion [237]: two orders of corrections to Newton, both spins, and the loss of energy to waves. Combi and Ressler go two orders further. That matters for when holes merge, and not for how it looks.
+* At a distance of 3 `M` the formulas end. The hole that is left gets its mass and spin from fits to simulations [239]. The two turn into it within 4 `M` before and after the contact.
+* The wave is that of the changing quadrupole, joined to the ringing of the hole that is left [240].
+* Each hole can have a flat disk that ends at three quarters of the room that the other one leaves it [245].
+
+**Falling in.** An observer has a place, a speed and three directions, all at right angles by the metric there. They can be at rest, dragged along, in orbit, or falling freely from far away, with their own clock. The way ends above the inner horizon. There the metric is still a solution, but no longer what is there: light that falls in late piles up without limit [242].
+
+**Stars** are smaller than any pixel, so rays would miss them. Instead, four neighbouring rays mark a patch of the sky, and a star in it is as bright as the patch is large on the picture against its size on the sky. So a star stays a point, gets brighter as gravity makes it, and shows up in each of its images. The program hands over the stars: 3,249 from the Bright Star Catalogue by way of `ferron-space`, and fainter made-up ones. The Milky Way is a formula, about as bright as the real one, with made-up clouds.
+
+**What we left out.**
+
+* **Ray reconstruction.** We didn't try it. It clears up light that is sampled by chance, and nothing here is: gas glows and absorbs, but doesn't scatter, and each ray gives the same light every time. It takes [11 ms](benchmarks.md#ray-reconstruction) for a picture of 1920x1080, and our scenes [need 0.6 to 10.7 ms](benchmarks.md#black-holes) for all of their light. With light that scatters in the gas, it would be worth a try.
+* **Formulas for whole paths** [227]. All rays of a picture without gas take 0.4 ms, so there is little to win, and gas needs the points in between.
+* **Fewer rays where the picture is smooth, and using them again while only the gas moves.** Both save paths. Around one hole these are the cheap part, and the time goes into the gas. Around two, the paths are most of the cost, and fewer of them could help. All scenes are fast enough for 60 pictures a second without it, so we didn't try.
+
+Results, printed by `cargo test -p ferron-blackhole -- --nocapture`. Light is in Jy, and `µas` are millionths of a second of arc:
+
+| Test | Result |
+| --- | --- |
+| Five problems for codes of the Event Horizon Telescope [222] | 1.6466, 1.4360, 0.4419, 0.2710 and 0.0255 Jy, and exactly 1.6465, 1.4360, 0.4418, 0.2710 and 0.0255 |
+| A thin polarised disk [221] | 6.84 million Jy, 2.326% polarised in all and 2.372% on average, at 88.02°. Other codes have 6.69 to 6.87, 2.322 to 2.353, 2.371 to 2.397, and 87.97 to 88.15 |
+| Edge of the shadow against its formula, for several spins and angles | within 5.3e-8 of its size |
+| The same for eyes near the hole and inside of it, at rest, in orbit and falling | within 4.1e-8 rad |
+| Energy, spin around the axis and Carter's constant along a ray | drift by 1.5e-8 without spin and 1.3e-6 at a spin of 0.998, and 16 times less with half the step |
+| Paths against the metric alone, with the polarisation that they carry | within 1.7e-11 |
+| How much thinner each further ring is [226] | 23.14, 20.89 and 11.35 times for spins of 0, 0.5 and 0.94. The fourth pair of rings has 23.14, 20.89 and 11.36 |
+| Size of the ring of light around M87*, for spins of 0, 0.5, 0.94 and 0.998 | 39.7, 39.1, 37.4 and 36.9 µas. The bright ring that was measured is 42 ± 3 [228] |
+| Fits for electrons against their integrals | within 0.4% for light, 0.9% for its polarisation and 0.3% for circles |
+| Light curve of a small spot in orbit against a formula for a point | 0.37% and 0.34% off for spins of 0 and 0.9, and 0.09% and 0.06% with a smaller spot |
+| Turns of polarisation in one orbit of a spot, seen from 175°, 152° and 120°, with a field along the axis | 2, 1 and 0. GRAVITY saw one, from about 155° [234] |
+| An orbit at 8.9 `M` around Sgr A* | 58.8 minutes. GRAVITY has 60 ± 3 [234] |
+| Time on the clock of someone who falls in, to the inner horizon | 10.96 to 10.06 `M`, off by 2.5e-7 at most |
+| How bright stars are at 0.5, 1, 1.24, 2 and 3.6 radii of Einstein's ring | 2.193, 1.335, 1.224, 1.058 and 1.010 times. The formula has 2.183, 1.342, 1.214, 1.060 and 1.009 |
+| The card in `f32` against `f64`: gas by formula | 0.02% to 0.14% off on average, 1.3% in the worst pixel, at the wall of the jet |
+| The same for gas in cells, and those against the formula they were filled from | 0.06%, and 0.56% off with 32x24x8 cells and 0.16% with 64x48x8 |
+| The same for where rays end on the sky | half within 1.4e-6 rad, and 99 in 100 within 2.9e-5. Deep inside a hole without spin, at a radius of 0.3, it is 3.9e-3 |
+| The old renderer's ring against a picture with 64 times the pixels | edge pixels are 0.01% (spin 0.9) and 0.09% (no spin) of the brightest light off. With one ray it was 0.2% and 1.3%, and 25% in the worst |
+
+For M87* and Sgr A* we looked for gas by formula that gives what was measured, and found it by trying some thousand sets of numbers. Others fit as well, so the pictures say nothing about how the holes spin:
+
+| | M87* | Measured [228, 229] | Sgr A* | Measured [230, 231] |
+| --- | --- | --- | --- | --- |
+| Light at 230 GHz (Jy) | 0.59 | 0.6 | 2.39 | 2.4 |
+| Ring (µas) | 39.9 | 42 ± 3 | 53.4 | 51.8 ± 2.3 |
+| Polarised in all | 0.3% | 1.0% to 3.7% | 4.2% | |
+| Polarised on average, blurred | 10.2% | 5.7% to 10.7% | 28.3% | 24% to 28% |
+| Swirl `β2` | 0.065 at -158° | 0.04 to 0.07 at -163° to -129° | 0.174 at -83° | |
+
+**How wrong the metric of two holes is.** One hole that flies evenly solves Einstein's equations, two in a sum don't. We measured by how much, for two holes of the same mass without spin. The table has the Hamiltonian constraint in units of `1/M²`, which is zero for a solution. For a sense of scale: the curvature at the first place (the root of Kretschmann's number) is 1.8.
+
+| Distance of the holes (`M`) | 1.25 `M` from the middle of one, whose horizon is at 1 | In the middle | 15 `M` away | 45 `M` away |
+| --- | --- | --- | --- | --- |
+| 20 | 0.052 | 1.8e-5 | 6.9e-6 | 1.1e-7 |
+| 12 | 0.084 | 2.6e-4 | 1.5e-5 | 1.2e-7 |
+| 8 | 0.12 | 2.5e-3 | 1.5e-5 | 1.7e-7 |
+| 5 | 0.15 | 0.060 | 2.0e-5 | 4.9e-7 |
+
+So it is nearly right away from the holes, and roughly right close to them. It is worst when they touch, just where the picture is the most spectacular. Combi and Ressler say that the mass and spin of the horizons are within about 10% of full simulations. More of what we checked:
+
+| Test | Result |
+| --- | --- |
+| One hole that flies, in Einstein's equations | Ricci's tensor is 1.4e-9 at most, which is rounding |
+| The metric 45 `M` away against that of one hole | 0.0023 to 0.0032 apart |
+| Rays after the merger against those around one spinning hole | half within 1.0e-7 rad, all within 7.3e-6 |
+| How much an orbit turns, against Einstein's formula with its second term | 1.006 to 1.007 times as much at a size of 484 `M`, and 1.0016 to 1.0017 at 1,924 |
+| How fast an orbit shrinks, against Peters [238] | 1.003 and 1.004 times as fast at 100 `M`, and 1.0004 and 1.0007 at 400, for two pairs of masses |
+| Mass and spin that are left of two alike holes without spin | 0.9517 and 0.6865. Simulations have 0.95162 and 0.68646 [241] |
+| The card against `f64` | half of the rays within 4.0e-5 rad and 95 in 100 within 1.9e-4. At the merger 2.3e-4 and 4.5e-3 |
+
+What it can't do or gets wrong:
+
+* **The gas is made up.** Its shapes, clouds, temperatures and fields are chosen. Magnetised gas that follows its equations comes with `ferron-plasma`.
+* **For looks:** how the visible disk is built, and how bright it is next to the stars. A real one would outshine them all. Colours are what an eye would see with the picture darkened as much.
+* Light doesn't scatter in the gas, and a disk doesn't light itself, or anything else. Light that the hole bends back to the disk is missing.
+* Electrons are thermal. Flares need a few very fast ones as well, so the heat of ours is chosen to be as bright as measured.
+* As a whole, the light of our M87* is less polarised than was measured. We didn't find a set of numbers that gets everything right.
+* The middle of the hot spot's light goes around in a loop of 40 µas in radius, at 9 `M` and with the right time for an orbit. GRAVITY measured 61 ± 9, and finds that a spot in orbit at about 9 `M` fits its flares [234]. We don't know yet why ours is smaller.
+* Disks around two holes stay flat and whole until the merger. Real ones tear, trade gas and share a ring around both.
+* The innermost rings can still look dotted where bright gas is seen around the hole twice: they are thinner than 64 rays in a pixel can catch.
+* From within a glowing disk, one sees only fog.
+
+### Single photons and matter waves (`ferron-quantum`)
+
+Light and matter where it matters that they come in single pieces. Everything here is a wave of amplitudes, and what a detector finds is drawn from the exact chances with a seed. ferron never draws a path that a particle took, because there is none. Four parts work without each other. All of them run on the CPU in `f64` without `wgpu`, and the feature `gpu` adds the waves in space on the GPU.
+
+**An optical table**, `Table`: lamps, mirrors, splitters, phase plates, polarisers, wave plates, absorbers, crystals and detectors in the holes of a plate.
+
+* **Light.** Beams are followed from part to part, also around loops, which gives one matrix from what the sources send to what the detectors get. Sources send photons one by one, pairs and triples of entangled ones, a laser's light, or that of a hot lamp.
+* **Clicks.** One kind of number is enough: the chance that none of the detectors in a set clicks. For photons it is a sum of permanents [281], whose matrices already have the losses in them, the efficiency of the detectors, and how alike the photons are [283]. All other chances follow by adding and subtracting. Dark counts multiply. A permanent takes Glynn's formula [280] with one addition for each column at each step, 14,000 times as fast as the sum over all orders for 10 photons ([benchmark](benchmarks.md#single-photons-and-matter-waves)).
+* **Coins and news.** A part can change with a coin that is tossed while the light is on its way, or with clicks elsewhere. The table refuses news that would have to be faster than light.
+* `Fock` writes the same states out in full, one amplitude for each way to share out the photons. It is slow and simple, and the reference in the tests.
+* *Candidate:* SLOS [282] works out all patterns of many photons in one go. It would lift the limits of 10 photons and 14 detectors.
+
+**A photon in space**, `Plate` and `Photon`: every wave is a sum of flat waves, and each of those goes on for ever. So the light behind a plate follows from the light in its openings in one step, however far away. This is the angular spectrum. Flat waves that would leave the grid at the sides are taken away as in Matsushima and Shimobaba [294], but softly, which leaves no ripples. A photon that isn't endless is a pulse, and the GPU has its wave at any time without any steps. A mark that tells the slit is a second amplitude for each cell: the two can't interfere by as much as the mark tells [295]. The lines after Kocsis and others [296] are drawn where the photon goes on average, and called that.
+
+**Matter waves**, `PlainWave` and `Wave`: Schrödinger's equation for one particle on a line, in a plane or in space.
+
+* **Steps.** Potential and motion take turns, and each is exact: the first turns the phase at each place, the second at each momentum. The total chance stays the same whatever the step. The order in which they follow each other is what has an error. We compared four: Strang's [191], and three of fourth order by Yoshida [297], Blanes and Moan [298], and Chin and Chen [299]. For smooth potentials the last one has the smallest error for the same work: a third of that of Blanes and Moan's, and less than a hundredth of the others. It needs the slope of the potential, so walls and nuclei get Strang's. Methods from 2026 for the GPU use the same splittings with other ways to turn the momenta [300].
+* **Against simple differences.** One percent of error after 15 wavelengths takes 128 cells for each wave with differences between neighbours [301]. Split steps are exact to 13 digits with 4 cells, in less than a thousandth of the time.
+* **On the GPU** one pass for each axis takes whole lines into the memory of a work group, turns them into waves, moves them, and turns them back. Fourier's transform for that is `Lines` in `ferron-gpu`.
+* **Nuclei.** No grid can follow a potential that goes to minus infinity. Its value in the middle of each cell makes the lowest level of hydrogen 6% to 10% wrong for the sizes we use, and means over cells hardly help. The mean over what the grid can resolve [302] moves it further away in 3D. But the lowest state is known. So we ask which potential makes that state, as it is on the grid, stay as it is. The level is then right to within 0.02%, and the next ones are off by 0.1% to 0.2%.
+* **Magnetic fields** turn the phase along each axis by the vector potential on the way. Along one axis that can be taken away before the motion and put back after it, so the chance stays exact, and there is no drift term as in other splittings [303]. A thin coil has a field inside and none outside.
+* **Open edges** take the wave in with the potential of Manolopoulos [304], and count what they took, so the total still is 1.
+
+**Two particles** on a line have one wave together, and that is a wave in a plane, with the place of one across and that of the other up. So `Wave` moves them too, and what they do to each other is a potential along the diagonal. `schmidt_number` counts how many states each one is in, from what the rows of the wave have in common: 1 is a particle with a wave of its own, and more is entanglement. `look_at_first` finds out where one of them is, and leaves of the wave what fits to that.
+
+**Electrons on copper**, `Corral`: what the needle of a tunnelling microscope finds between atoms on a surface. Heller and others [308] add up all the waves that go back and forth between the atoms with one system of equations. We solve that for each energy.
+
+**Light and an atom**, `Mixture` and `Run`: an atom with two levels and one mode of light between two mirrors [311], with lasers on both, loss, decay and heat. A mixture has the chances of everything at once, by the master equation of Lindblad. A run is one single experiment with a click for each photon that gets out [318].
+
+* Every part of a step is something that nature could do on its own, and is solved exactly: the swing between atom and light, a laser's push, and the loss of any number of photons at once. Loss to a warm world is loss to a cold one and then amplification [315]. So chances can't become negative, whatever the step, and the order of the parts has an error of second order. Methods with the same promise and higher order are new [316, 317], and a *candidate*.
+* The usual way, with Runge and Kutta's method for all numbers at once, doesn't promise that. It takes longer for errors above 3e-7 and less time below. We don't need more than that on a screen.
+* `Light` has the state of one mode, and `Wigner` is its picture [321], in which a negative part says that no mix of ordinary waves could do this.
+
+Results. `cargo test -p ferron-quantum --features gpu -- --nocapture` prints them:
+
+| Test | Result |
+| --- | --- |
+| **On the table** | |
+| All chances of nine tables against states that are written out | off by at most 5.6e-15 |
+| Bell's test after Clauser, Horne, Shimony and Holt [285] | S = 2.828427124746. 200,000 pulses give 2.840 ± 0.007. Without entanglement 1.414 |
+| Two photons that meet [284] | the dip is off by 2.8e-16 at any delay |
+| Three entangled photons [290] | +1, −1, −1, −1 where the settings say so, which adds up to 4 with Mermin's signs [291] |
+| A bomb found without touching it [286], and with more rounds [287] | 1/4, and 0.42, 0.53, 0.61, 0.66 with 3 to 6 rounds |
+| Eraser [288] | stripes with visibility 0 for all clicks, 0 if the way is asked for, 1 if it is erased and sorted |
+| Teleportation [292] | arrives with chance 1.0000 for all angles, and 0.76 at worst with photons that come late by 0.8 of their length |
+| Sampler [293]: chances against those written out, and 161 kinds of clicks drawn from them | off by 3.3e-16, and χ² of 134 |
+| Pairs of clicks at the same time by what chance gives: lamp, laser, single photons | 1.9990, 1.0000 and 0 |
+| **A photon in space** | |
+| Light behind a slit against the sum over round waves, 0.5 to 60 wavelengths away | off by at most 6.7e-4 |
+| Far away against Fraunhofer's formula, for 1, 2 and 5 slits | 0.4%, 0.5% and 0.8% of the light is somewhere else |
+| Amplitude on the axis behind a hole and a disc, against the formula | off by at most 0.019 |
+| Stripes when marks overlap by 1, 0.8, 0.5 and 0 | visibility 0.998, 0.799, 0.500 and 0.001. Counted from dots 1.00, 0.80, 0.51 and 0.02 |
+| GPU against CPU, in 2D and 3D | off by 1.7e-6 and 8.6e-7 of the light that comes |
+| **Matter waves** | |
+| How a free packet spreads, in 1D, 2D and 3D | right to 9 digits |
+| Levels of a spring | right to 9 digits |
+| Levels of a box with walls of cells | off by 0.2% |
+| Lowest level of hydrogen, and the next one | −0.500001 and −0.12486 hartrees instead of −0.5 and −0.125 |
+| Through a smooth hill (Eckart [305]) and a wall | off by at most 4e-6 and 1.5e-3 |
+| Mean place and momentum in an uneven bowl (Ehrenfest) | off by 4.1e-6 |
+| A circle in a magnetic field | off by 5.2e-5 |
+| By how much a hidden coil moves the stripes [306] | within 1% of the formula, and the same within 0.4% for another vector potential |
+| Half the step | order 2.00 for Strang, 3.99 for Yoshida, 3.93 for Blanes and Moan, 4.00 for Chin and Chen |
+| What comes back from open edges | at most 1.3e-4 |
+| Total chance and energy after 10,000 steps on the GPU, in `f32` | off by 6.6e-5 and 8.2e-5 |
+| GPU against CPU | off by at most 9e-6 |
+| **Two particles** | |
+| States each is in, for a product, for one of two pairs, and for a bell curve [324] | right to 9 digits |
+| A spring that appears between two in a bowl | off by 1.4e-10 at any time |
+| Two that meet with four strengths of push: chance to pass, and states after that [324, 325] | off by at most 8e-4 and 9e-4, and 2.0009 states where both ways are as likely |
+| The same in a bowl, where they meet again and both ways add up | after 1, 2 and 3 meetings 0.527, 0.811 and 0.460 have changed sides instead of 0.526, 0.812 and 0.466, and each is in 2.006, 1.508 and 2.471 states instead of 2.005, 1.504 and 2.461 |
+| What the second one's owner sees before and after a look at the first | the same to 4e-16 |
+| **Atoms and light** | |
+| Swings in a laser's light against the formula, at any time | off by 3.6e-14 |
+| When they collapse and come back [312], for 16 photons | 0.386 left at the time where the formula says 0.368, and back at 25.83 instead of 25.91 |
+| Half the step with loss | order 2.00 |
+| 4,000 single runs against the mixture | within 4 of their own standard errors |
+| Light of an atom in a laser [320]: pairs of photons by the time between them | off by at most 1.7e-5, and 0 at no delay |
+| Stripes of a cat after a loss of 10% | 0.449925, as in the formula |
+| Wigner's function against the slow sum | off by 2.9e-8, and adds up to 1 within 2e-9 |
+
+The studio shows the same next to formulas. After `ferron quantum view --scene <scene> --ahead <seconds>` with the default settings:
+
+| Scene | Ahead | What | Measured | Formula |
+| --- | --- | --- | --- | --- |
+| `bell` | 60 | S | 2.818 ± 0.023 | 2.828 |
+| `eraser` | 60 | A clicks, for all, and with C if it is erased | 0.494 ± 0.004 and 1.000 | 0.5 and 1 |
+| `bomb` | 300 | It works, and was found | 0.255 ± 0.024 | 0.25 |
+| `three-photons` | 60 | Mermin's sum | 4.000 | 4 |
+| `photon-slits-3d` | 60 | V² + D² | 0.995 ± 0.011 | 1 |
+| `photon-lens-2d` | 60 | Width of the bright spot | 1.34 λ | 1.35 λ |
+| `photon-spot-3d` | 60 | Brightness in the middle of a disc's shadow | 0.668 | 0.677 |
+| `tunnel-2d` | 12 | Gets through | 0.4858 | 0.4860 |
+| `bowl-2d` | 8 | Mean place, and width | 57.84 nm and 13.767 nm | the same |
+| `hydrogen-3d` | 20 | Energy, and time of a beat | −8.498 eV and 405.6 as | −8.504 eV and 405.3 as |
+| `electrons-2d` | 200 | First stripe at the side | 1.793 nm | 1.766 nm |
+| `bragg-2d` | 12 | Angles of what comes back | −40.4°, 0.1° and 40.5° | −40.8°, 0° and 40.8° |
+| `coil-2d` | 60 | Stripes moved by | 0.500 | 0.500 |
+| `corral-3d` | 0 | Levels below the needle | 0.012, 0.064, 0.155, 0.283 and 0.450 eV | 0.011, 0.060, 0.148, 0.274 and 0.440 eV |
+| `revival` | 70 | The swings are back | 175.0 µs | 175.5 µs |
+| `squeezed` | 30 | Least noise | −8.00 dB | −8.00 dB |
+| `two-atoms` | 5 | Have changed sides, and states each is in | 0.4994 and 2.0009 | 0.4994 and 2.0008 |
+| `fluorescence-3d` | 120 | Photons in a lifetime | 0.4732 ± 0.0026 | 0.4737 |
+
+Many of the scenes are experiments that were made: the choice that is delayed until the light is on its way [289], the pattern from single electrons [309], the crystal that showed that electrons are waves [310], the atom that swings with the light between two mirrors [313], with that experiment's numbers, and the light of a sodium atom whose photons never come in pairs [319]. Atoms that meet again and again in a bowl are known as the quantum Newton's cradle, which had many of them [326]. Halfway to the revival, atom and light come apart again, and the light is left in two states at once [314]. How much of Wigner's function is below zero is half the measure of Kenfack and Życzkowski [322].
+
+The formula for the corral is a round box with hard walls. A fence of 48 atoms lets some of the wave through, so its levels are wide, as in the experiment [307]. They also lie 2% to 10% higher.
+
+**What the pictures show.** Brightness is how likely the particle is there, and colour is the phase, from a wheel of colours that all look equally bright [323]. Both can be worked out and neither can be seen: an experiment only finds dots and clicks. Every scene says in a line what it shows, and what it doesn't. In an eraser the past doesn't change, and nothing in Bell's test or a teleportation goes faster than light.
+
+**What it can't do**, and what is simpler than in nature:
+
+* On the table all ways from hole to hole are whole waves long, mirrors keep the polarisation, and photons are packets of one shape. Detectors only tell whether light came, not how much.
+* In space light has no polarisation, and the inside of a wall is black. That is fine for openings of a few wavelengths, and not for narrower ones. `ferron-fields` has those.
+* One particle at a time, or two on a line. Two in a plane would need a grid with four axes. There is no spin, and everything is slow compared to light.
+* The two atoms push each other from half a micrometre away, and real ones only from much closer. That gives the same two ways, past each other and back.
+* The waves of electrons are as large as the grid allows: the slits are half a nanometre wide, and the crystal is a flat one with soft atoms. The hydrogen atom doesn't lose its energy to light by itself, which takes a real one 1.6 ns from 2p, far longer than the scene runs.
+* The atom between mirrors has two levels and one mode of light, which has to be much faster than anything that happens to it.
+* Behind the slits for electrons one wave is drawn, and all dots come from it. In the experiment each electron had a wave of its own, one after the other.
+
+### Radiation (`ferron-radiation`)
+
+Particles that are faster than light in water, gamma rays, X-rays, neutrons, what they do in matter, and what detects them. Lengths are in metres, energies in MeV and times in ns. In 2D, every shape of the 3D version is cut at z = 0, and particles and light that are turned stay in that plane. Chances and energies are those of real matter in both.
+
+It has two halves. `Flight` follows particles on the processor in `f64`, one after another on every thread, and works without a GPU. `Neutrons` does the same for neutrons. The feature `gpu` adds what needs very many rays: each photon of visible light, X-ray pictures, scans, PET, and the glow of a reactor.
+
+**Matter** is a mix of the elements 1 to 92, with a density and the energy that it takes to excite it.
+
+* **Photons** scatter off whole atoms or off one electron, free an electron, or become a pair. The chances and the shapes of atoms come from EPDL97 [371] and the tables of Elam, Ravel and Sieber [372], from 1 keV to 100 GeV. What a photon does at an electron is drawn from the formula of Klein and Nishina, the way that Butcher and Messel [379] did it.
+* **Charged particles** lose energy by Bethe's formula. Dense matter weakens it as Sternheimer and Peierls [375] say, with measured numbers for common matter [370], and electrons deep in an atom take part less [376]. The light of electrons that are braked comes from the tables of EEDL [373]. Muons above 100 GeV lose more to their own light and to pairs of particles, by a table for water that is scaled for other matter: right to 2% for lead from 100 GeV on, and 20% too much at 10 GeV, where it is a small part.
+* **Radiation lengths** follow Tsai [377].
+* **The tables** were thinned out to 400 kB, so that lines between the points left stay within 0.8%. The numbers that NIST publishes may not be handed out with a program, so they are only in the tests, to compare with.
+
+**Following particles.** What happens rarely and changes much happens one at a time: electrons that are hit hard, light with much energy, large turns. The rest is put together. The loss is steady, and all small turns of a step become one, at a random place in it. This is how PENELOPE does it [374]. Below a chosen energy, particles stop and leave what they have. Muons and pions decay, and nuclei catch negative pions. A `Ledger` adds up where the energy went, which is what the tests check.
+
+**Light.** `Sparks` watches particles and collects where they shine: along each step by the formula of Frank and Tamm, or as a flash where a crystal gets energy. `Light` then follows every photon in compute shaders until something swallows it or a sensor sees it, and counts for each sensor how many came when. The sensors are like those of Super-Kamiokande [388] and IceCube [391].
+
+* Water has a measured refractive index [382], swallows light as measured [383], and scatters it as in the tank of Super-Kamiokande [389]. Light arrives with the speed of its group, not of its waves [384]. Deep ice follows the measurements of IceCube [390]. Quartz and air have formulas of their own [385, 386].
+* Surfaces bend and mirror light as Fresnel says, or throw it back like paper or metal.
+* With sensors that see at most a fifth of what meets them, four of five photons needn't be followed. The rest is counted for more, which gives the same average and the same noise.
+* A shower that has too much energy to follow shines like a track whose length grows with its energy [391].
+
+**Finding what a photon meets.** `Rays` in `ferron-gpu` holds any number of things, as boxes around shapes with formulas of their own or as triangles [398], and copies of both. There are three ways to search them, which give the same answers: the ray tracing hardware through `wgpu`'s ray queries, a tree of boxes in a buffer [397], and trying everything, which is the reference. If two things are equally far away, the lower number counts in all of them, so the photons end in the same places. Only a ray through the edge of a triangle can go either way with the hardware: 1 of 4,096 did in one of six test scenes.
+
+* **It pays off.** With 11,129 sensors, the tree is about 1,000 times as fast as trying everything on an RTX 4080, and the hardware 1.6 times as fast as the tree ([benchmarks](benchmarks.md#radiation)).
+* **How the hardware is turned on.** `wgpu` counts ray queries as an experiment, and gives out the token for experiments only in `unsafe` code, which ferron doesn't have. `GpuContext::new_headless_with_rays` asks `khal` for the device instead, which comes with Nexus and makes one in a safe function. It can't make a device for a window, so the studio uses the tree. A host that makes its own device can turn ray queries on, and `Way::best` then finds them.
+* **The order of the work.** `Order::AtOnce` follows each photon to its end. `Order::Rounds` follows all of them for some events, and then packs those that still go on together. Galgoczi [396] found that sorting helps when some photons live much longer than others. It is the same here: in ice, where a photon is turned dozens of times, rounds of 16 events are 1.6 times as fast with the tree and 2.3 times with the hardware. In clear water they are slower.
+
+**X-rays.** `Tube` follows electrons into tungsten and gives the light that comes out: what they lose when they are braked, and the X-rays of the element. There is no fitted number in it. `Xrays` takes pictures: for each pixel the way through each matter, a spectrum that is weakened by it, what the panel makes of the photons left, and noise as if they came one by one. Light that was scattered to the panel comes from `scatter`, which follows single photons. `Scanner` makes slices and volumes from pictures all around a thing, by the method of Feldkamp, Davis and Kress [400] with three kernels [401, 402], while the pictures still come in. Thick things look too thin in the middle, because soft light is swallowed first. The scanner corrects that as if everything were water, as hospitals do. With two layers in the panel, a machine tells light elements from heavy ones, as at airports: two shadows give the thickness of a matter and the atomic number that it would have if it were one element.
+
+**The glow of a reactor.** `Pool` is a core of 90 rods in water, with sizes from reactors in Pavia and Vienna [406, 407, 410]. Gamma rays of the fissions [405] hit electrons in the water, and those shine. The grid of where that light starts is finer between the rods than outside. A path tracer then shows it, with the colours that are left after its way through the water. `Pulse` is what happens after a rod is shot out of the core: the power rises 2,000 times above normal, the hot fuel stops it by itself, and half of it is over within 20 ms [408, 409].
+
+**PET.** Some atoms send out a positron when they decay. It meets an electron within a few millimetres, and two photons of 511 keV fly off in almost opposite directions. A ring of crystals sees both at almost the same time, so the decay was somewhere on the line between them. `Ring::for_people` is like a scanner that hospitals have [413]: 60,800 crystals in a ring that is 82 cm wide inside and 26 cm long, which measure times to 214 ps, or 3 cm on the line.
+
+* **Two ways to follow a decay.** `Ring::pairs` has the full physics of `Flight` and is the reference. `Pet` does it on the GPU, with what matters for the picture: where the positron gets to, drawn from ends that `Flight` made, the angle between the photons [415], where they are turned or swallowed, and how well a crystal knows energy and time. A sensor adds up the light of 5 by 5 crystals, so energy that went to a neighbour isn't lost.
+* **Many bodies.** Photons take steps that fit the densest matter around, and at the end of each, chance says whether anything is there that stops them. So they never look for borders, but have to know what is at a point. `Nearby` is a grid with the few bodies that can be in each cell. It gives the same body as trying all of them.
+* **The picture** starts with the same amount everywhere, and asks after each step which pairs it would explain. Cells that explain more than they should get less, and the other way round. Only a part of the pairs is used at a time [420]. Each pair counts with its own line and the place on it that the times say. Lines go from a random point in one crystal to one in the other, so the picture knows how large crystals are. How well each cell is seen comes from a scan of an imaginary thing that glows everywhere, and what is in the way from the exact lengths through each body, as from a CT scan.
+* **The same picture each time.** All sums are of whole numbers, so a picture doesn't depend on the order in which the GPU does things, or on how many decays are followed at once.
+
+**Neutrons** have no charge, so nothing happens to them until they hit a nucleus. `Neutrons` follows them through matter of hydrogen, boron, carbon and oxygen, from 10 MeV until something catches them. Chances and angles come from ENDF/B-VIII.0 [373].
+
+* **Fast ones** hit nuclei at rest, bounce off, leave them excited or break them. Those from the fission of uranium have the spectrum of Cranberg and others [423].
+* **Slow ones** are only as fast as the atoms, and get faster in some hits. Nuclei are then a gas as warm as the room. Below 4 eV that is wrong for the hydrogen of water, whose atoms hang on to each other. It has a table from a model of how water moves [422]: 56 energies before a hit, 48 parts of the energy after it, and 8 angles for each. A neutron takes one of the two rows next to its energy by chance, moved to its own energy. A `Crowd` that is left alone gets the warmth of the water, as it must.
+* **One clock for all.** A `Crowd` steps many neutrons to the same time. Each has random numbers of its own, so all take the same ways however time is cut into pieces.
+
+What we measured, all in `make test` on lavapipe. `cargo test -p ferron-radiation --features gpu -- --nocapture` prints it, and `cargo test -p ferron-app radiation:: -- --nocapture` the elements from two shadows:
+
+| Test | Result |
+| --- | --- |
+| **Matter** | |
+| What photons do in water, lead, sodium iodide and iron, 10 keV to 10 GeV, against NIST's XCOM [411] | within 1.4% |
+| What electrons lose, and how far they get, against ESTAR | within 1.4%, and 0.6% |
+| The same for protons against PSTAR | within 1.5%, and 1.8% |
+| The same for muons against the Particle Data Group [370] | within 1.6%, and 1.0% |
+| **Particles** | |
+| Angles of scattered photons at 30 keV, 662 keV and 10 MeV | chi² of 17.6, 18.7 and 18.5 for 19 degrees of freedom (Klein and Nishina) |
+| How far photons get before something happens | within 0.1% of the tables |
+| How far electrons, muons, pions and protons get | off by at most 0.32% from the formula |
+| Turns by five plates against Highland's formula, which is good to 11% [378] | 0.3% to 5.9% more |
+| Gammas that leave all their energy in a crystal of 3 by 3 inches, at five energies, against measurements [381, 412] | within 2.9% |
+| Where showers in iron, lead and water are strongest, against a formula [380] | within 0.6 radiation lengths |
+| Share of a shower within Molière's radius | 84% to 88%. The rule says about 90% |
+| Energy that is missing | at most 1.4e-14 of the whole |
+| **Light** | |
+| Photons on a centimetre in water, 300 to 700 nm | 213.5, as by hand (Frank and Tamm) |
+| Angle and time of each photon of a track | within 3.6e-4 of the cosine, and 2.2e-5 ns |
+| Photons that arrive, that are never turned, and that come back from surfaces | within 0.002 of the formulas, as shares |
+| Ends of 65,001 photons with the hardware, the tree and by trying everything | the same |
+| **Detectors** | |
+| Walls of the large tank that are covered with sensors | 40.0%, as in Super-Kamiokande [387] |
+| Photons of a ring that sensors see | 0.08% more than by hand, chi² of 611 for 608 sensors |
+| Photons seen for each MeV of an electron | 6.7. Others estimate about 7 [393], and measured 6 sensors that were hit [394] |
+| Light of a shower of 10 GeV | as from 5.29 m of track for each GeV. Published: 5.22 m [391] |
+| **X-rays** | |
+| Aluminium that halves 21 beams of a tube, against a laboratory [399] | within 4.1% from 60 kV on, and 4% to 7% too thin for three beams at 40 and 50 kV |
+| Shadows of the GPU against ways worked out on the CPU | within 5.3e-5 of the open beam |
+| Noise | 3.88e-4 instead of 3.86e-4 |
+| Light that a thin sheet turns to the panel | 1.7% less than by hand |
+| What a scan says about bone, fat, aluminium and water in 2D | within 0.2% |
+| Water in the middle of a thick thing | looks 3.0% thinner than at its edge, and 0.0% after the correction |
+| Element that two shadows give for carbon, aluminium and iron | 6.0, 13.0 and 26.0 |
+| The same for water and quartz | 7.5 and 11.7. The usual rule [403] says 7.4 and 11.6 |
+| **PET** | |
+| Mean energy of the positrons of four atoms, against tables [414] | within 1.0% |
+| How far they get in water | half of those of fluorine end within 0.29 mm of a line through the decay, and 1.7 mm for gallium. Another code says 0.40 and 2.7 mm [417]. On average, those of gallium end 2.5 mm away, where others have 2.2 mm [419]. Codes disagree by 20% and more, and there are few measurements [418] |
+| Pairs that the GPU sees, against the full physics | 0.9% fewer in 3D, and the same within 0.2% in 2D |
+| Pairs that the scanner sees each second for a kBq in a line of 70 cm, in the middle and 10 cm off | 16.3 and 16.1. Measured: 16.4 and 16.3 [413] |
+| Pairs of which a photon was turned before | 35.2%. Measured: 38.7% [413]. A model of the same scanner in GATE says 36.2% [421] |
+| How wide a point looks in a picture | 3.7 mm, if a picture makes it 1.25 times as wide as the lines [416]. Measured: 3.5 to 3.6 mm [413] |
+| What a picture says about water with 5 kBq/ml, a ball with 20, and one with none, in 3D | 5.10, 18.3 and 0.26 |
+| The same in 2D | 4.97, 19.8 and 0.37 |
+| **Neutrons** | |
+| Energy lost by a hit on hydrogen and on oxygen, as a logarithm | 0.9993 ± 0.0019, and 0.1206 ± 0.0005. By hand: 1 and 0.1210 |
+| Energies in water, after a while | as Maxwell says within 0.4% up to 3.5 times the warmth, where about 9 of 10 neutrons are, and within 3.2% up to 6 times |
+| Time until water catches one | 205.5 ± 0.5 µs, and 205.0 by the tables |
+| The same with 0.1% of boron | 70.6 ± 0.2 µs, and 70.3 |
+| How far slow ones get in water (diffusion length) | 2.755 ± 0.005 cm in 3D, and 2.747 ± 0.006 in 2D. Measured: 2.763 ± 0.015 [424] |
+| How far fast ones from uranium get until they have 1.46 eV (age) | 25.7 ± 0.2 cm² in 3D, and 26.3 ± 0.2 in 2D. Measured: 27.3 ± 0.9 [425] |
+| **Reactor** | |
+| A pulse against steps through time | the same 540 MW and 20.1 ms |
+| Light at a place, by the camera and by following photons from where they start | 2.100, and 2.102 ± 0.018 |
+
+The studio shows more of these numbers next to their formulas, such as the angle of a ring, the edge and the peak of a crystal, and what a scan says about each kind of matter.
+
+For comparison, others report: Opticks [395], which this doesn't share code with, follows 100 million photons in about 10 s in the whole detector JUNO, on an RTX card of the third generation. JUNO is far more complicated than the scenes here, so our [photons a second](benchmarks.md#radiation) can't be compared with that.
+
+What it can't do or gets wrong:
+
+* **Nuclei** break nothing here. Protons and pions only lose energy and turn, so there are no showers of hadrons, no neutrons come out, and beams of protons get to the end of their way more often than real ones.
+* **Atoms** are at rest and hold their electrons only in the tables: the Compton edge isn't blurred. Only the innermost shell sends out X-rays, and none of the electrons that atoms can send out instead.
+* **Soft X-rays:** the light of tubes at 40 and 50 kV gets stuck in up to 7% less aluminium than measured. We don't know why yet.
+* **Light in crystals** has no polarisation. Very high energies lack the effect that makes showers longer in dense matter above some TeV (Landau, Pomeranchuk and Migdal).
+* **Made up or guessed:** the curves of the sensors apart from their highest point, how white walls are, the sizes of the bones and the things in the suitcase, and what they are painted like. The shell of the nautilus grows as real ones do [404].
+* **PET** has no pairs of photons from two decays, no dead time and no bed, and light doesn't spread between crystals. How many pairs were turned is known from the scan itself, which a real scanner has to work out. How far positrons get is that in water, everywhere. The head is made of balls and tubes.
+* **Neutrons** know hydrogen, boron, carbon and oxygen, at room temperature. All hydrogen moves like that of water, and carbon like a gas instead of a crystal. A nucleus that was excited sends the neutron anywhere. Nobody follows the gamma rays that come when one is caught: the studio only draws them up to where they would be turned first.
+* **The age** of neutrons from uranium is 1.0 to 1.6 cm² below the measured one, up to twice its error. A separate program with the full tables says 25.9, so it isn't our thinner tables. It could be the spectrum or the data.
+* **Ice** is the same everywhere. The real one has layers of dust. Sensors there are drawn, and followed, five times as large as they are, and see less of what meets them for it, as others do too [392].
+* **The reactor** shines only by the gamma rays that come at the moment of a fission. Those of the fuel's waste would add to that, and stay after it is shut down.
+* The bubbles of the bubble chamber are drawn where a particle leaves energy. Their size isn't physics.
+
+**Data.** XrayDB gives out its copies of the photon tables for any use (CC0). EEDL and the tables for neutrons are parts of ENDF/B-VIII.0, which is published for anyone, without a licence text of its own. `data/elements.py` makes our table for photons and electrons, and `data/neutrons.py` the one for neutrons, with 330 kB. Lines between its points stay within 0.5%.
+
 ### Light, taken further
 
 This is the plan for stages 11 to 18. Everything in it is a *candidate* until its stage is done, and then its text moves to the part of its crate.
@@ -842,15 +1326,9 @@ This is the plan for stages 11 to 18. Everything in it is a *candidate* until it
 * An observer who moves at almost the speed of light sees places at the time when their light left, brighter and bluer ahead. A ball still has a round outline, and a cube looks turned (Terrell and Penrose, photographed in 2025).
 * A camera that measures when light comes back from a wall can find what is around the corner. Migration in the frequency domain (Lindell, Wetzstein and O'Toole 2019) turns the echoes into a shape.
 
-**Black holes with gas.** Light is gathered along each ray through gas that glows and absorbs, with its polarisation carried along the ray. The published tests between the codes of the Event Horizon Telescope are the known answers. Two black holes use the metric of Combi and Ressler (2024), which adds two boosted black holes and joins them to the one that is left. The gas itself needs magnetohydrodynamics in the metric of Kerr. That is a crate of its own, `ferron-plasma`, whose cells the renderer reads.
+**The gas around a black hole.** It needs magnetohydrodynamics in the metric of Kerr. That is a crate of its own, `ferron-plasma`, whose cells the renderer [already reads](#black-holes-ferron-blackhole).
 
 **Waves in 3D light.** Following waves through a whole scene (Steinberg and Pharr 2026) takes minutes to hours for a picture. Formulas for each thing are exact enough where the waves only matter in a small place: the layers of a film, the lines of a grating, a drop, a crystal. Light then carries its polarisation between them.
-
-**Single photons.** A photon in a set of mirrors and glass is a sum of ways with an amplitude each. Which detector clicks is drawn from the exact chances. ferron never draws a path that a photon took, because there is none.
-
-**Strong and fast light.** `ferron-fields` follows the field itself, so it can also follow atoms that give light more energy, glass whose index grows with the light in it, and an index that jumps while a wave is inside.
-
-**Radiation.** Particles that are faster than light in water make light. A detector is a large tank or a block with thousands of sensors, and each photon is followed until one of them sees it. X-rays go through matter by measured tables. This stage needs far more things in a scene than light in 3D has today, so it is the first to use ray tracing hardware through `wgpu`'s ray queries. They also run on lavapipe, so the tests need no graphics card.
 
 **Lighting made of photons.** A crate that a game can use instead of traditional lighting: `ferron-light`. Nothing is baked, and there are no probes, shadow maps or ambient light. In each frame, lamps, the Sun and the sky send photons into a world of triangle meshes, and the picture comes from what these do. What it is made of:
 
@@ -863,11 +1341,11 @@ This is the plan for stages 11 to 18. Everything in it is a *candidate* until it
 
 `Air` follows sunlight through the air of a round Earth once, for every height of the Sun, and keeps tables. A game then gets the `Sky` with its `Sun` for any moment by mixing them, in a tenth to a quarter of a millisecond. Nothing is painted: the blue of noon, the red Sun, the blue hour and the dark of a night without the Moon follow from what the air is made of.
 
-**What is in the air.** Molecules by the U.S. Standard Atmosphere [407], which scatter as in Bodhaine and others [408]. Ozone by its measured cross-section [409] and its measured height [410]. Haze as OPAC describes it [411]: mixtures of small balls of soot, dust, salt and droplets, for the country, the city, the sea and the desert. What each ball does with light follows from the formulas of Mie [412], so the glow around the Sun has the shape that real haze gives it. A thin veil of acid lies 20 km up. The ground sends light back, too.
+**What is in the air.** Molecules by the U.S. Standard Atmosphere [537], which scatter as in Bodhaine and others [538]. Ozone by its measured cross-section [539] and its measured height [540]. Haze as OPAC describes it [541]: mixtures of small balls of soot, dust, salt and droplets, for the country, the city, the sea and the desert. What each ball does with light follows from the formulas of Mie [542], so the glow around the Sun has the shape that real haze gives it. A thin veil of acid lies 20 km up. The ground sends light back, too.
 
-**How light goes through it.** Rays bend, so the Sun is flat and still visible when it is half a degree below the horizon. What the air scatters once is computed exactly for each direction. After that, light is scattered up to five more times, one time after the other [413]. At each height, the light from all sides is kept as spherical harmonics up to the sixth order, because the air can't make anything sharper from it. The narrow peak of haze straight on counts as light that was never scattered [414].
+**How light goes through it.** Rays bend, so the Sun is flat and still visible when it is half a degree below the horizon. What the air scatters once is computed exactly for each direction. After that, light is scattered up to five more times, one time after the other [543]. At each height, the light from all sides is kept as spherical harmonics up to the sixth order, because the air can't make anything sharper from it. The narrow peak of haze straight on counts as light that was never scattered [544].
 
-**Colours.** All of this happens at 16 wavelengths, with sunlight as it was measured in space [415]. They become the four bands of ferron-light at the very end. That matters when the Sun is low: 1° above the horizon, four bands from the start give 283 lux instead of 124.
+**Colours.** All of this happens at 16 wavelengths, with sunlight as it was measured in space [545]. They become the four bands of ferron-light at the very end. That matters when the Sun is low: 1° above the horizon, four bands from the start give 283 lux instead of 124.
 
 **Why this way.** These were the choices:
 
@@ -875,30 +1353,30 @@ This is the plan for stages 11 to 18. Everything in it is a *candidate* until it
 | --- | --- | --- |
 | Tables for all orders, Bruneton and Neyret [153, 400] | tested against measurements, small error | four-dimensional tables, and haze and air share one direction |
 | Hillaire [154] | tiny tables, quick to change | light that is scattered more than once comes evenly from all sides, and is 7 to 13% off here |
-| Fitted to a simulation, Wilkie and others [401] | all orders and polarisation, right at dusk | 0.1 GB of data for an eye on the ground and 2.2 GB for all heights, with one kind of haze |
+| Fitted to a simulation, Wilkie and others [531] | all orders and polarisation, right at dusk | 0.1 GB of data for an eye on the ground and 2.2 GB for all heights, with one kind of haze |
 | **Orders of scattering with spherical harmonics** (ours) | within 1% of the slow way by day, 2.5% at dusk, any kind of air, no data | 0.3 s to 1 s when the air itself changes |
 
-Newer work agrees with parts of it: haze by the formulas of Mie, computed in advance, is what Schneegans and others [402] now add to Bruneton's tables. A network can make skies with clouds that look like photographs [403], but it doesn't know how bright they are in lux.
+Newer work agrees with parts of it: haze by the formulas of Mie, computed in advance, is what Schneegans and others [532] now add to Bruneton's tables. A network can make skies with clouds that look like photographs [533], but it doesn't know how bright they are in lux.
 
-**Time and place.** `Moment::at` gives the Sun and the Moon for a place on Earth and a time, by the short formulas of the Astronomical Almanac and Meeus [416]. The Moon is a lamp with the brightness of its phase [417], including how much brighter it gets close to full [418]. Far from it, there is the glow of the air itself, brighter near the horizon [419], light of the zodiac [420], and the Milky Way as two bands and a bulge whose brightness was measured by Gaia and Hipparcos [421].
+**Time and place.** `Moment::at` gives the Sun and the Moon for a place on Earth and a time, by the short formulas of the Astronomical Almanac and Meeus [546]. The Moon is a lamp with the brightness of its phase [547], including how much brighter it gets close to full [548]. Far from it, there is the glow of the air itself, brighter near the horizon [549], light of the zodiac [550], and the Milky Way as two bands and a bulge whose brightness was measured by Gaia and Hipparcos [551].
 
-**Clouds** are a layer at one height that covers a part of the sky. Its lumps have the sizes of real ones, down to a pixel. Each piece is a flat slab of drops, and how much light a slab lets through and sends back is worked out once for light that is scattered as often as it likes, by adding and doubling [422]. Light that was scattered once keeps the exact glow of the drops, so thin edges shine around the Sun. Clouds take light from the Sun, light the ground, and get light back from it.
+**Clouds** are a layer at one height that covers a part of the sky. Its lumps have the sizes of real ones, down to a pixel. Each piece is a flat slab of drops, and how much light a slab lets through and sends back is worked out once for light that is scattered as often as it likes, by adding and doubling [552]. Light that was scattered once keeps the exact glow of the drops, so thin edges shine around the Sun. Clouds take light from the Sun, light the ground, and get light back from it.
 
 | Test | Result |
 | --- | --- |
 | The same air by following single pieces of light backwards, with nothing on a grid | mean error 0.5% to 1.0% with the Sun from 60° to 0°, and 2.5% at -3°, of which 0.3 to 2.1 points are noise |
-| The published model of Wilkie and others [401] with its kind of air | mean error 1.3% to 2.2% with the Sun at 10° and above, 6.3% at the horizon, 8.4% at -4° |
-| The sky over Ithaca, New York, on 27 May 2013, measured in 81 directions [404] | 6.5% to 11.4% mean error with the haze of a city at half its usual amount |
-| Light on the ground by the formula of the U.S. Naval Observatory [405] | 0.5% above it with the Sun at 90°, 5% at 45°, 12% at 20°, 21% at 10°, 30% at 5°, and up to 80% at dusk (this formula goes through measurements of many days, and ours is a clear one) |
-| Brightness straight up at dusk, measured at Paranal [406] | within 0.3 magnitudes from -6° to -15° |
+| The published model of Wilkie and others [531] with its kind of air | mean error 1.3% to 2.2% with the Sun at 10° and above, 6.3% at the horizon, 8.4% at -4° |
+| The sky over Ithaca, New York, on 27 May 2013, measured in 81 directions [534] | 6.5% to 11.4% mean error with the haze of a city at half its usual amount |
+| Light on the ground by the formula of the U.S. Naval Observatory [535] | 0.5% above it with the Sun at 90°, 5% at 45°, 12% at 20°, 21% at 10°, 30% at 5°, and up to 80% at dusk (this formula goes through measurements of many days, and ours is a clear one) |
+| Brightness straight up at dusk, measured at Paranal [536] | within 0.3 magnitudes from -6° to -15° |
 | Colour of daylight | 5,700 K to 5,800 K with the Sun above 30°, and 9,000 K to 9,800 K for the sky alone |
-| The blue hour | without ozone, the sky straight up at -5° has less than 0.7 times as much blue over red, as Hulburt found [423] |
+| The blue hour | without ozone, the sky straight up at -5° has less than 0.7 times as much blue over red, as Hulburt found [553] |
 | How deep the air is straight up at 400, 550 and 700 nm | 0.3604, 0.0971, 0.0364, where Bodhaine and others have 0.3603, 0.0973, 0.0365 |
-| How much more air there is lower on the sky [424] | within 0.6% down to the horizon |
-| How far the air lifts the Sun | 33.0' at the horizon, and within 4% of the usual formula [425] above it |
+| How much more air there is lower on the sky [554] | within 0.6% down to the horizon |
+| How far the air lifts the Sun | 33.0' at the horizon, and within 4% of the usual formula [555] above it |
 | The haze of OPAC at 550 nm | within 0.004 for its share of scattered light and its direction |
-| Places of the Sun and the Moon | 0.006° and 0.007° from the examples of Meeus, and within 0.004° of NREL's algorithm [426] |
-| Clouds lose no light | what goes through and what comes back add up to all of it within 1%, and match van de Hulst's tables [422] in the third digit |
+| Places of the Sun and the Moon | 0.006° and 0.007° from the examples of Meeus, and within 0.004° of NREL's algorithm [556] |
+| Clouds lose no light | what goes through and what comes back add up to all of it within 1%, and match van de Hulst's tables [552] in the third digit |
 | Night without the Moon | 0.00098 lux |
 
 **What it can't do.** Light isn't polarised. Water vapour and oxygen take no light, which is little of what one sees, because their bands lie in the red. Rays from the eye aren't bent, only those of the Sun. The disc of the Moon is evenly bright, and doesn't show its phase. There is one lamp in the sky, the Sun or the Moon. Stars are a faint glow, not points. There are no eclipses. Light of the zodiac close to the Sun is a guess. Clouds are flat, with a guess for their sides, one Sun for the whole world, and no shadows of single clouds on the ground. The eye has to be below them.
@@ -915,15 +1393,15 @@ So the picture and smooth mirrors need something finer than the light. The propo
 
 **Air between things.** The same tables hold how much light the air scatters towards an eye. A mountain 20 km away needs that, too: light that the way takes, and light that it adds. The shader could get it from a grid of 32 by 32 by 32 in front of the camera, made in each frame as Hillaire does [154], but with our orders of scattering in it.
 
-**Clouds in space**, if they are wanted one day. A grid of 100 m over 20 km holds how dense clouds are, and noise adds what is smaller. Rays of the camera and photons go through them by random steps that are right for the densest place nearby (null collisions [427]). Light that was scattered many times is too slow to follow in a frame, but it changes slowly: the same spherical harmonics as here, on the grid, one more order in each frame, on the graphics card. A map from above says how much sunlight gets through to each place on the ground. The slabs here are the known answer for it. This is weeks of work, and the layer looks right as long as nobody flies through it.
+**Clouds in space**, if they are wanted one day. A grid of 100 m over 20 km holds how dense clouds are, and noise adds what is smaller. Rays of the camera and photons go through them by random steps that are right for the densest place nearby (null collisions [557]). Light that was scattered many times is too slow to follow in a frame, but it changes slowly: the same spherical harmonics as here, on the grid, one more order in each frame, on the graphics card. A map from above says how much sunlight gets through to each place on the ground. The slabs here are the known answer for it. This is weeks of work, and the layer looks right as long as nobody flies through it.
 
 ### Worlds from files (`ferron-light`)
 
-`Model::open` reads glTF 2.0 [428], as `.glb` or as `.gltf` with files beside it. `Model::put` puts it into a `World`, as often as one likes with the same shapes. A node is found by its name, so a game can open its door: `Pose` says where each node is, `Placed::set` moves everything there, and bends what has a skin or morph targets. `Model::pose` gives a pose at a time of a motion, and `Pose::mix` goes from one to another.
+`Model::open` reads glTF 2.0 [558], as `.glb` or as `.gltf` with files beside it. `Model::put` puts it into a `World`, as often as one likes with the same shapes. A node is found by its name, so a game can open its door: `Pose` says where each node is, `Placed::set` moves everything there, and bends what has a skin or morph targets. `Model::pose` gives a pose at a time of a motion, and `Pose::mix` goes from one to another.
 
 The reader is our own, with `serde_json` for the text. A file is untrusted: every number of a thing, offset and length is checked, sizes have limits, a `.gltf` only opens files in its own folder and below it, and an error says which part is wrong. A test changes each number of a file that uses everything, cuts it off everywhere, and damages it at random places. Nothing of it may crash or take long.
 
-**What fits.** Triangles in all their forms, with normals and tangents worked out if they are missing. The tangents are made like those that tools bake bumps with [429]. Metal, roughness, bumps, light, cut-out leaves and both kinds of sides. Clear matter with its bend, colour by depth and dispersion. Lamps with their candela and lux. Cameras. Copies by `EXT_mesh_gpu_instancing`. Our surfaces read all their pictures at one place, so pictures that are moved, turned or mirrored against each other are drawn anew when the file is read.
+**What fits.** Triangles in all their forms, with normals and tangents worked out if they are missing. The tangents are made like those that tools bake bumps with [559]. Metal, roughness, bumps, light, cut-out leaves and both kinds of sides. Clear matter with its bend, colour by depth and dispersion. Lamps with their candela and lux. Cameras. Copies by `EXT_mesh_gpu_instancing`. Our surfaces read all their pictures at one place, so pictures that are moved, turned or mirrored against each other are drawn anew when the file is read.
 
 **What becomes something else.** The reader says so in `Model::notes`:
 
@@ -943,7 +1421,7 @@ The reader is our own, with `serde_json` for the text. A file is untrusted: ever
 
 `examples/look` writes pictures of a file, the exact way and live. We compared them with those of Khronos' own viewer for the test models that `make light-assets` downloads. For the 29 models that we put side by side, shapes, pictures, motions and materials agree but for what is in the table and the list above. Where the light differs, it is because it is followed here: things shade and tint each other, and glass bends and takes light on each side.
 
-One thing looks worse. Bumps painted on a smooth metal have a dark rim, because a mirrored ray there would have to go into the surface, and its light is lost. Turning the bump's surface together with a second one that faces the other way keeps all light [430]. This belongs into the shader for all surfaces.
+One thing looks worse. Bumps painted on a smooth metal have a dark rim, because a mirrored ray there would have to go into the surface, and its light is lost. Turning the bump's surface together with a second one that faces the other way keeps all light [560]. This belongs into the shader for all surfaces.
 
 ### Coupling (`ferron-coupling`)
 
@@ -1050,14 +1528,14 @@ Each stage is finished, tested, benchmarked and usable in the studio before the 
 9. **Coupling.** A boat that floats, wind on cloth, hot gas that glows. Momentum and energy are checked across each join, as well as inside each side.
 10. **Ray reconstruction.** Clean pictures from a few paths of light for each pixel. Done for light in 3D, smoke, fire, liquids and matter.
 
-Stages 1 to 10 are done, and light in slow motion from stage 11. The next ones take light further. What they build on is in [Light, taken further](#light-taken-further).
+Stages 1 to 10 and 14 are done, light in slow motion from stage 11, and black holes with gas from stage 12. The next ones take light further. What they build on is in [Light, taken further](#light-taken-further).
 
 11. **Light in slow motion.** The time that light takes, in `ferron-photons`. Then an observer at almost the speed of light, and seeing around the corner.
-12. **Black holes with gas.** `ferron-blackhole` gets glowing gas with depth, polarised light, two black holes that merge, and an observer who falls in. Then the magnetised gas itself, in `ferron-plasma`.
+12. **Black holes with gas.** Glowing gas with depth, polarised light, two black holes that merge, and an observer who falls in are done, in [`ferron-blackhole`](#black-holes-ferron-blackhole). The magnetised gas itself, in `ferron-plasma`, isn't yet.
 13. **Waves in 3D light.** Polarised light, thin films, crystals, gratings, small drops and ice, in `ferron-photons`.
-14. **Single photons.** `ferron-quantum`.
-15. **Strong and fast light.** Lasers, light that changes what it goes through, and matter that changes while light is in it, in `ferron-fields`.
-16. **Radiation.** Cherenkov light, X-rays, and what detects them, in `ferron-radiation`.
+14. **Single photons.** Photons one by one on an optical table and in space, waves of matter, and atoms with light, in [`ferron-quantum`](#single-photons-and-matter-waves-ferron-quantum).
+15. **Strong and fast light.** Lasers, light that changes what it goes through, matter that changes while light is in it, fluids of light, cloaks and tweezers, in [`ferron-fields`](#strong-and-fast-light-ferron-fields). Done.
+16. **Radiation.** Cherenkov light, X-rays, PET, neutrons, and what detects them, in `ferron-radiation`. [Done](#radiation-ferron-radiation).
 17. **Lighting for games.** `ferron-light`: photons in real time instead of traditional lighting, in worlds as large and as detailed as those of a game.
 18. **A world to walk through.** An environment in the studio that this lights, in first person, with a flashlight, doors, weather, the time of day, and things that obey the physics of the other crates.
 
@@ -1268,34 +1746,199 @@ Stages 1 to 10 are done, and light in slow motion from stage 11. The next ones t
 192. Jarabo et al. 2014, [A framework for transient rendering](https://doi.org/10.1145/2661229.2661251), ACM Transactions on Graphics 33(6), 177.
 193. Shapiro 1964, [Fourth test of general relativity](https://doi.org/10.1103/PhysRevLett.13.789), Physical Review Letters 13, 789.
 194. Velten et al. 2013, [Femto-photography: capturing and visualizing the propagation of light](https://doi.org/10.1145/2461912.2461928), ACM Transactions on Graphics 32(4), 44.
-400. Bruneton 2017, [A qualitative and quantitative evaluation of 8 clear sky models](https://doi.org/10.1109/TVCG.2016.2622272), IEEE Transactions on Visualization and Computer Graphics 23(12), 2641.
-401. Wilkie et al. 2021, [A fitted radiance and attenuation model for realistic atmospheres](https://doi.org/10.1145/3450626.3459758), ACM Transactions on Graphics 40(4). Its data come from Vévoda et al. 2022, [A wide spectral range sky radiance model](https://doi.org/10.1111/cgf.14677), Computer Graphics Forum 41(7), 291.
-402. Schneegans, Meyran, Ginkel, Zachmann and Gerndt 2024, [Physically based real-time rendering of atmospheres using Mie theory](https://doi.org/10.1111/cgf.15010), Computer Graphics Forum 43(2), e15010.
-403. Mirbauer, Rittig, Iser, Křivánek and Šikudová 2023, [SkyGAN: realistic cloud imagery for image-based lighting](https://doi.org/10.1111/cgf.14990), Computer Graphics Forum 43(1), e14990.
-404. Kider, Knowlton, Newlin, Li and Greenberg 2014, [A framework for the experimental comparison of solar and skydome illumination](https://doi.org/10.1145/2661229.2661259), ACM Transactions on Graphics 33(6).
-405. Janiczek and DeYoung 1987, Computer programs for Sun and Moon illuminance with contingent tables and diagrams, U.S. Naval Observatory Circular 171.
-406. Patat, Ugolnikov and Postylyakov 2006, [UBVRI twilight sky brightness at ESO-Paranal](https://doi.org/10.1051/0004-6361:20064992), Astronomy & Astrophysics 455, 385.
-407. NOAA, NASA and U.S. Air Force 1976, U.S. Standard Atmosphere, NOAA-S/T 76-1562.
-408. Bodhaine, Wood, Dutton and Slusser 1999, On Rayleigh optical depth calculations, Journal of Atmospheric and Oceanic Technology 16, 1854.
-409. Serdyuchenko, Gorshelev, Weber, Chehade and Burrows 2014, [High spectral resolution ozone absorption cross-sections, part 2](https://doi.org/10.5194/amt-7-625-2014), Atmospheric Measurement Techniques 7, 625.
-410. Krueger and Minzner 1976, [A mid-latitude ozone model for the 1976 U.S. Standard Atmosphere](https://doi.org/10.1029/JC081i024p04477), Journal of Geophysical Research 81, 4477.
-411. Hess, Koepke and Schult 1998, Optical properties of aerosols and clouds: the software package OPAC, Bulletin of the American Meteorological Society 79, 831.
-412. Bohren and Huffman 1983, Absorption and scattering of light by small particles, Wiley.
-413. Van de Hulst 1948, [Scattering in a planetary atmosphere](https://doi.org/10.1086/145005), Astrophysical Journal 107, 220.
-414. Wiscombe 1977, The delta-M method, Journal of the Atmospheric Sciences 34, 1408. Light that was scattered once is put back as in Nakajima and Tanaka 1988, [Algorithms for radiative intensity calculations in moderately thick atmospheres using a truncation approximation](https://doi.org/10.1016/0022-4073(88)90031-3), Journal of Quantitative Spectroscopy and Radiative Transfer 40, 51.
-415. Coddington et al. 2021, [The TSIS-1 hybrid solar reference spectrum](https://doi.org/10.1029/2020GL091709), Geophysical Research Letters 48(12).
-416. Meeus 1998, Astronomical algorithms, second edition, Willmann-Bell.
-417. Allen 1973, Astrophysical quantities, third edition, Athlone Press.
-418. Krisciunas and Schaefer 1991, [A model of the brightness of moonlight](https://doi.org/10.1086/132921), Publications of the Astronomical Society of the Pacific 103, 1033.
-419. Van Rhijn 1921, On the brightness of the sky at night and the total amount of starlight, Publications of the Astronomical Laboratory at Groningen 31.
-420. Leinert et al. 1998, [The 1997 reference of diffuse night sky brightness](https://doi.org/10.1051/aas:1998105), Astronomy and Astrophysics Supplement Series 127, 1.
-421. Masana, Carrasco, Bará and Ribas 2021, [A multiband map of the natural night sky brightness including Gaia and Hipparcos integrated starlight](https://doi.org/10.1093/mnras/staa4005), Monthly Notices of the Royal Astronomical Society 501, 5443.
-422. Van de Hulst 1980, Multiple light scattering: tables, formulas, and applications, Academic Press. Doubling as in Hansen 1971, Multiple scattering of polarized light in planetary atmospheres, part I, Journal of the Atmospheric Sciences 28, 120.
-423. Hulburt 1953, [Explanation of the brightness and color of the sky, particularly the twilight sky](https://doi.org/10.1364/JOSA.43.000113), Journal of the Optical Society of America 43, 113.
-424. Kasten and Young 1989, [Revised optical air mass tables and approximation formula](https://doi.org/10.1364/AO.28.004735), Applied Optics 28, 4735.
-425. Bennett 1982, [The calculation of astronomical refraction in marine navigation](https://doi.org/10.1017/S0373463300022037), Journal of Navigation 35, 255.
-426. Reda and Andreas 2008, [Solar position algorithm for solar radiation applications](https://doi.org/10.2172/15003974), NREL/TP-560-34302.
-427. Galtier et al. 2013, [Integral formulation of null-collision Monte Carlo algorithms](https://doi.org/10.1016/j.jqsrt.2013.04.001), Journal of Quantitative Spectroscopy and Radiative Transfer 125, 57.
-428. Khronos Group 2021, [glTF 2.0 specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html), with its [extensions](https://github.com/KhronosGroup/glTF/tree/main/extensions).
-429. Mikkelsen 2008, Simulation of wrinkled surfaces revisited, University of Copenhagen.
-430. Schüssler, Heitz, Hanika and Dachsbacher 2017, [Microfacet-based normal mapping for robust Monte Carlo path tracing](https://doi.org/10.1145/3130800.3130806), ACM Transactions on Graphics 36(6).
+530. Bruneton 2017, [A qualitative and quantitative evaluation of 8 clear sky models](https://doi.org/10.1109/TVCG.2016.2622272), IEEE Transactions on Visualization and Computer Graphics 23(12), 2641.
+531. Wilkie et al. 2021, [A fitted radiance and attenuation model for realistic atmospheres](https://doi.org/10.1145/3450626.3459758), ACM Transactions on Graphics 40(4). Its data come from Vévoda et al. 2022, [A wide spectral range sky radiance model](https://doi.org/10.1111/cgf.14677), Computer Graphics Forum 41(7), 291.
+532. Schneegans, Meyran, Ginkel, Zachmann and Gerndt 2024, [Physically based real-time rendering of atmospheres using Mie theory](https://doi.org/10.1111/cgf.15010), Computer Graphics Forum 43(2), e15010.
+533. Mirbauer, Rittig, Iser, Křivánek and Šikudová 2023, [SkyGAN: realistic cloud imagery for image-based lighting](https://doi.org/10.1111/cgf.14990), Computer Graphics Forum 43(1), e14990.
+534. Kider, Knowlton, Newlin, Li and Greenberg 2014, [A framework for the experimental comparison of solar and skydome illumination](https://doi.org/10.1145/2661229.2661259), ACM Transactions on Graphics 33(6).
+535. Janiczek and DeYoung 1987, Computer programs for Sun and Moon illuminance with contingent tables and diagrams, U.S. Naval Observatory Circular 171.
+536. Patat, Ugolnikov and Postylyakov 2006, [UBVRI twilight sky brightness at ESO-Paranal](https://doi.org/10.1051/0004-6361:20064992), Astronomy & Astrophysics 455, 385.
+537. NOAA, NASA and U.S. Air Force 1976, U.S. Standard Atmosphere, NOAA-S/T 76-1562.
+538. Bodhaine, Wood, Dutton and Slusser 1999, On Rayleigh optical depth calculations, Journal of Atmospheric and Oceanic Technology 16, 1854.
+539. Serdyuchenko, Gorshelev, Weber, Chehade and Burrows 2014, [High spectral resolution ozone absorption cross-sections, part 2](https://doi.org/10.5194/amt-7-625-2014), Atmospheric Measurement Techniques 7, 625.
+540. Krueger and Minzner 1976, [A mid-latitude ozone model for the 1976 U.S. Standard Atmosphere](https://doi.org/10.1029/JC081i024p04477), Journal of Geophysical Research 81, 4477.
+541. Hess, Koepke and Schult 1998, Optical properties of aerosols and clouds: the software package OPAC, Bulletin of the American Meteorological Society 79, 831.
+542. Bohren and Huffman 1983, Absorption and scattering of light by small particles, Wiley.
+543. Van de Hulst 1948, [Scattering in a planetary atmosphere](https://doi.org/10.1086/145005), Astrophysical Journal 107, 220.
+544. Wiscombe 1977, The delta-M method, Journal of the Atmospheric Sciences 34, 1408. Light that was scattered once is put back as in Nakajima and Tanaka 1988, [Algorithms for radiative intensity calculations in moderately thick atmospheres using a truncation approximation](https://doi.org/10.1016/0022-4073(88)90031-3), Journal of Quantitative Spectroscopy and Radiative Transfer 40, 51.
+545. Coddington et al. 2021, [The TSIS-1 hybrid solar reference spectrum](https://doi.org/10.1029/2020GL091709), Geophysical Research Letters 48(12).
+546. Meeus 1998, Astronomical algorithms, second edition, Willmann-Bell.
+547. Allen 1973, Astrophysical quantities, third edition, Athlone Press.
+548. Krisciunas and Schaefer 1991, [A model of the brightness of moonlight](https://doi.org/10.1086/132921), Publications of the Astronomical Society of the Pacific 103, 1033.
+549. Van Rhijn 1921, On the brightness of the sky at night and the total amount of starlight, Publications of the Astronomical Laboratory at Groningen 31.
+550. Leinert et al. 1998, [The 1997 reference of diffuse night sky brightness](https://doi.org/10.1051/aas:1998105), Astronomy and Astrophysics Supplement Series 127, 1.
+551. Masana, Carrasco, Bará and Ribas 2021, [A multiband map of the natural night sky brightness including Gaia and Hipparcos integrated starlight](https://doi.org/10.1093/mnras/staa4005), Monthly Notices of the Royal Astronomical Society 501, 5443.
+552. Van de Hulst 1980, Multiple light scattering: tables, formulas, and applications, Academic Press. Doubling as in Hansen 1971, Multiple scattering of polarized light in planetary atmospheres, part I, Journal of the Atmospheric Sciences 28, 120.
+553. Hulburt 1953, [Explanation of the brightness and color of the sky, particularly the twilight sky](https://doi.org/10.1364/JOSA.43.000113), Journal of the Optical Society of America 43, 113.
+554. Kasten and Young 1989, [Revised optical air mass tables and approximation formula](https://doi.org/10.1364/AO.28.004735), Applied Optics 28, 4735.
+555. Bennett 1982, [The calculation of astronomical refraction in marine navigation](https://doi.org/10.1017/S0373463300022037), Journal of Navigation 35, 255.
+556. Reda and Andreas 2008, [Solar position algorithm for solar radiation applications](https://doi.org/10.2172/15003974), NREL/TP-560-34302.
+557. Galtier et al. 2013, [Integral formulation of null-collision Monte Carlo algorithms](https://doi.org/10.1016/j.jqsrt.2013.04.001), Journal of Quantitative Spectroscopy and Radiative Transfer 125, 57.
+558. Khronos Group 2021, [glTF 2.0 specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html), with its [extensions](https://github.com/KhronosGroup/glTF/tree/main/extensions).
+559. Mikkelsen 2008, Simulation of wrinkled surfaces revisited, University of Copenhagen.
+560. Schüssler, Heitz, Hanika and Dachsbacher 2017, [Microfacet-based normal mapping for robust Monte Carlo path tracing](https://doi.org/10.1145/3130800.3130806), ACM Transactions on Graphics 36(6).
+220. Zhang and Chen 2026, [KPolaris: GPU-accelerated polarized radiative transfer in general relativity](https://arxiv.org/abs/2609.26298).
+221. Prather et al. 2023, [Comparison of polarized radiative transfer codes used by the EHT Collaboration](https://arxiv.org/abs/2303.12004), ApJ 950, 35.
+222. Gold et al. 2020, Verification of radiative transfer schemes for the EHT, ApJ 897, 148.
+223. Dexter 2016, [A public code for general relativistic, polarised radiative transfer around spinning black holes](https://arxiv.org/abs/1602.03184), MNRAS 462, 115.
+224. Marszewski et al. 2021, [Updated transfer coefficients for magnetized plasmas](https://arxiv.org/abs/2108.10359), ApJ 921, 17.
+225. Pu and Broderick 2018, [Probing the innermost accretion flow geometry of Sgr A* with Event Horizon Telescope](https://arxiv.org/abs/1807.01817), ApJ 863, 148.
+226. Johnson et al. 2020, [Universal interferometric signatures of a black hole's photon ring](https://arxiv.org/abs/1907.04329), Science Advances 6, eaaz1310.
+227. Gralla and Lupsasca 2020, [Null geodesics of the Kerr exterior](https://arxiv.org/abs/1910.12881), Physical Review D 101, 044032.
+228. Event Horizon Telescope Collaboration 2019, First M87 Event Horizon Telescope results VI: the shadow and mass of the central black hole, ApJL 875, L6.
+229. Event Horizon Telescope Collaboration 2021, First M87 Event Horizon Telescope results VII and VIII: polarization of the ring, and magnetic field structure near the event horizon, ApJL 910, L12 and L13.
+230. Event Horizon Telescope Collaboration 2022, [First Sagittarius A* Event Horizon Telescope results I](https://arxiv.org/abs/2311.08680), ApJL 930, L12.
+231. Event Horizon Telescope Collaboration 2024, First Sagittarius A* Event Horizon Telescope results VII and VIII: polarization of the ring, and [physical interpretation of the polarized ring](https://iopscience.iop.org/article/10.3847/2041-8213/ad2df1), ApJL 964, L25 and L26.
+232. GRAVITY Collaboration 2018, [Detection of orbital motions near the last stable circular orbit of the massive black hole SgrA*](https://arxiv.org/abs/1810.12641), A&A 618, L10.
+233. GRAVITY Collaboration 2022, [Mass distribution in the Galactic Center based on interferometric astrometry of multiple stellar orbits](https://arxiv.org/abs/2112.07478), A&A 657, L12.
+234. GRAVITY Collaboration 2023, [Polarimetry and astrometry of NIR flares as event horizon scale, dynamical probes for the mass of Sgr A*](https://arxiv.org/abs/2307.11821), A&A 677, L10.
+235. Wielgus et al. 2022, [Orbital motion near Sagittarius A*](https://arxiv.org/abs/2209.09926), A&A 665, L6.
+236. Combi and Ressler 2024, [A binary black hole metric approximation from inspiral to merger](https://arxiv.org/abs/2403.13308), published in 2026 in Physical Review D 113, 044023.
+237. Kidder 1995, Coalescing binary systems of compact objects to (post)^5/2-Newtonian order V: spin effects, Physical Review D 52, 821.
+238. Peters 1964, Gravitational radiation and the motion of two point masses, Physical Review 136, B1224.
+239. Barausse, Morozova and Rezzolla 2012, [On the mass radiated by coalescing black-hole binaries](https://arxiv.org/abs/1206.3803), ApJ 758, 63, and Barausse and Rezzolla 2009, [Predicting the direction of the final spin from the coalescence of two black holes](https://arxiv.org/abs/0904.2577), ApJ 704, L40, as written by Gerosa and Kesden 2016, [Precession](https://arxiv.org/abs/1605.01067), Physical Review D 93, 124066.
+240. Berti, Cardoso and Will 2006, On gravitational-wave spectroscopy of massive black holes with the space interferometer LISA, Physical Review D 73, 064030.
+241. Scheel et al. 2009, [High-accuracy waveforms for binary black hole inspiral, merger, and ringdown](https://arxiv.org/abs/0810.1767), Physical Review D 79, 024003.
+242. Poisson and Israel 1990, Internal structure of black holes, Physical Review D 41, 1796.
+243. Page and Thorne 1974, Disk-accretion onto a black hole: time-averaged structure of accretion disk, ApJ 191, 499.
+244. Hammersley 1960, Monte Carlo methods for solving multivariable problems, Annals of the New York Academy of Sciences 86, 844.
+245. Eggleton 1983, Approximations to the radii of Roche lobes, ApJ 268, 368.
+280. Glynn 2010, The permanent of a square matrix, European Journal of Combinatorics 31, 1887.
+281. Bulmer, Paesani, Chadwick and Quesada 2022, Threshold detection statistics of bosonic states, [arXiv:2202.04600](https://arxiv.org/abs/2202.04600).
+282. Heurtel, Mansfield, Senellart and Valiron 2022, Strong simulation of linear optical processes, [arXiv:2206.10549](https://arxiv.org/abs/2206.10549).
+283. Shchesnovich 2015, Partial indistinguishability theory for multiphoton experiments in multiport devices, Physical Review A 91, 013844.
+284. Hong, Ou and Mandel 1987, Measurement of subpicosecond time intervals between two photons by interference, Physical Review Letters 59, 2044.
+285. Clauser, Horne, Shimony and Holt 1969, Proposed experiment to test local hidden-variable theories, Physical Review Letters 23, 880.
+286. Elitzur and Vaidman 1993, Quantum mechanical interaction-free measurements, Foundations of Physics 23, 987.
+287. Kwiat, Weinfurter, Herzog, Zeilinger and Kasevich 1995, Interaction-free measurement, Physical Review Letters 74, 4763.
+288. Walborn, Terra Cunha, Pádua and Monken 2002, Double-slit quantum eraser, Physical Review A 65, 033818.
+289. Jacques et al. 2007, Experimental realization of Wheeler's delayed-choice gedanken experiment, Science 315, 966.
+290. Bouwmeester, Pan, Daniell, Weinfurter and Zeilinger 1999, Observation of three-photon Greenberger-Horne-Zeilinger entanglement, Physical Review Letters 82, 1345.
+291. Mermin 1990, Extreme quantum entanglement in a superposition of macroscopically distinct states, Physical Review Letters 65, 1838.
+292. Bouwmeester et al. 1997, Experimental quantum teleportation, Nature 390, 575.
+293. Aaronson and Arkhipov 2011, The computational complexity of linear optics, [arXiv:1011.3245](https://arxiv.org/abs/1011.3245).
+294. Matsushima and Shimobaba 2009, Band-limited angular spectrum method for numerical simulation of free-space propagation in far and near fields, Optics Express 17, 19662.
+295. Englert 1996, Fringe visibility and which-way information: an inequality, Physical Review Letters 77, 2154.
+296. Kocsis et al. 2011, Observing the average trajectories of single photons in a two-slit interferometer, Science 332, 1170.
+297. Yoshida 1990, Construction of higher order symplectic integrators, Physics Letters A 150, 262.
+298. Blanes and Moan 2002, Practical symplectic partitioned Runge-Kutta and Runge-Kutta-Nyström methods, Journal of Computational and Applied Mathematics 142, 313.
+299. Chin and Chen 2002, Gradient symplectic algorithms for solving the Schrödinger equation with time-dependent potentials, [arXiv:nucl-th/0203008](https://arxiv.org/abs/nucl-th/0203008).
+300. Liu and Zhang 2026, A simple GPU-accelerated solver for the Schrödinger operator with applications to ground states and Hamiltonian simulation, [arXiv:2605.20491](https://arxiv.org/abs/2605.20491).
+301. Askar and Cakmak 1978, Explicit integration method for the time-dependent Schrödinger equation for collision problems, Journal of Chemical Physics 68, 2794.
+302. Feng, Chan and Tew 2026, Improved grid-based simulation of Coulombic dynamics, [arXiv:2603.02954](https://arxiv.org/abs/2603.02954).
+303. Caliari, Ostermann and Piazzola 2016, A splitting approach for the magnetic Schrödinger equation, [arXiv:1604.08044](https://arxiv.org/abs/1604.08044).
+304. Manolopoulos 2002, Derivation and reflection properties of a transmission-free absorbing potential, Journal of Chemical Physics 117, 9552.
+305. Eckart 1930, The penetration of a potential barrier by electrons, Physical Review 35, 1303.
+306. Aharonov and Bohm 1959, Significance of electromagnetic potentials in the quantum theory, Physical Review 115, 485.
+307. Crommie, Lutz and Eigler 1993, Confinement of electrons to quantum corrals on a metal surface, Science 262, 218.
+308. Heller, Crommie, Lutz and Eigler 1994, Scattering and absorption of surface electron waves in quantum corrals, Nature 369, 464.
+309. Tonomura, Endo, Matsuda, Kawasaki and Ezawa 1989, Demonstration of single-electron buildup of an interference pattern, American Journal of Physics 57, 117.
+310. Davisson and Germer 1927, Diffraction of electrons by a crystal of nickel, Physical Review 30, 705.
+311. Jaynes and Cummings 1963, Comparison of quantum and semiclassical radiation theories with application to the beam maser, Proceedings of the IEEE 51, 89.
+312. Eberly, Narozhny and Sanchez-Mondragon 1980, Periodic spontaneous collapse and revival in a simple quantum model, Physical Review Letters 44, 1323.
+313. Brune et al. 1996, Quantum Rabi oscillation: a direct test of field quantization in a cavity, Physical Review Letters 76, 1800.
+314. Gea-Banacloche 1990, Collapse and revival of the state vector in the Jaynes-Cummings model: an example of state preparation by a quantum apparatus, Physical Review Letters 65, 3385.
+315. Caruso, Giovannetti and Holevo 2006, One-mode bosonic Gaussian channels: a full weak-degradability classification, New Journal of Physics 8, 310.
+316. Appelö and Cheng 2024, Kraus is king: high-order completely positive and trace preserving (CPTP) low rank method for the Lindblad master equation, [arXiv:2409.08898](https://arxiv.org/abs/2409.08898).
+317. Hu, Appelö and Cheng 2025, Arbitrary high order low-rank completely positive and trace preserving (CPTP) schemes for Lindblad equations with time-dependent Hamiltonian, [arXiv:2511.12012](https://arxiv.org/abs/2511.12012).
+318. Dalibard, Castin and Mølmer 1992, Wave-function approach to dissipative processes in quantum optics, Physical Review Letters 68, 580.
+319. Kimble, Dagenais and Mandel 1977, Photon antibunching in resonance fluorescence, Physical Review Letters 39, 691.
+320. Carmichael and Walls 1976, A quantum-mechanical master equation treatment of the dynamical Stark effect, Journal of Physics B 9, 1199.
+321. Wigner 1932, On the quantum correction for thermodynamic equilibrium, Physical Review 40, 749.
+322. Kenfack and Życzkowski 2004, Negativity of the Wigner function as an indicator of non-classicality, Journal of Optics B 6, 396.
+323. Ottosson 2020, [A perceptual color space for image processing](https://bottosson.github.io/posts/oklab/).
+324. Harshman and Singh 2008, Entanglement mechanisms in one-dimensional potential scattering, Journal of Physics A 41, 155304, [arXiv:0712.0014](https://arxiv.org/abs/0712.0014).
+325. Najafian and Van Raamsdonk 2025, Entanglement spectrum and Schmidt mode evolution during two-particle scattering, [arXiv:2512.02239](https://arxiv.org/abs/2512.02239).
+326. Kinoshita, Wenger and Weiss 2006, A quantum Newton's cradle, Nature 440, 900.
+310. Nagra and York 1998, FDTD analysis of wave propagation in nonlinear absorbing and gain media, IEEE Transactions on Antennas and Propagation 46, 334.
+311. Andreasen and Cao 2009, Finite-difference time-domain formulation of stochastic noise in macroscopic atomic systems, Journal of Lightwave Technology 27, 4530, [arXiv:0901.0430](https://arxiv.org/abs/0901.0430).
+312. Andreasen and Cao 2010, Numerical study of amplified spontaneous emission and lasing in random media, Physical Review A 82, 063835, [arXiv:1008.3993](https://arxiv.org/abs/1008.3993).
+313. Tang, Statz and deMars 1963, Spectral output and spiking behavior of solid-state lasers, Journal of Applied Physics 34, 2289.
+314. Bokil, Cheng, Jiang, Li and Sakkaplangkul 2018, [High spatial order energy stable FDTD methods for Maxwell's equations in nonlinear optical media in one dimension](https://link.springer.com/doi/10.1007/s10915-018-0716-8), Journal of Scientific Computing 77, 330.
+315. Milam 1998, Review and assessment of measured values of the nonlinear refractive-index coefficient of fused silica, Applied Optics 37, 546.
+316. Morgenthaler 1958, Velocity modulation of electromagnetic waves, IRE Transactions on Microwave Theory and Techniques 6, 167.
+317. Segal et al. 2026, About time: observation of time-reflection at optical frequencies, [arXiv:2605.15632](https://arxiv.org/abs/2605.15632).
+318. Tirole et al. 2023, Double-slit time diffraction at optical frequencies, Nature Physics 19, 999, [arXiv:2206.04362](https://arxiv.org/abs/2206.04362).
+319. Lyubarov, Lumer, Dikopoltsev, Lustig, Sharabi and Segev 2022, Amplified emission and lasing in photonic time crystals, Science 377, 425, [arXiv:2201.12116](https://arxiv.org/abs/2201.12116).
+320. Kogelnik 1969, Coupled wave theory for thick hologram gratings, Bell System Technical Journal 48, 2909.
+321. Pham, Nore and Brachet 2005, Boundary layers and emitted excitations in nonlinear Schrödinger superflow past a disk, Physica D 210, 203, [arXiv:cond-mat/0408113](https://arxiv.org/abs/cond-mat/0408113).
+322. Glorieux, Piekarski, Schibler, Aladjidi and Baker-Rasooli 2025, Paraxial fluids of light, [arXiv:2504.06262](https://arxiv.org/abs/2504.06262).
+323. Weideman and Herbst 1986, Split-step methods for the solution of the nonlinear Schrödinger equation, SIAM Journal on Numerical Analysis 23, 485.
+324. Blanes and Moan 2002, Practical symplectic partitioned Runge-Kutta and Runge-Kutta-Nyström methods, Journal of Computational and Applied Mathematics 142, 313.
+325. Bogoliubov 1947, On the theory of superfluidity, Journal of Physics USSR 11, 23.
+326. Tsuzuki 1971, Nonlinear waves in the Pitaevskii-Gross equation, Journal of Low Temperature Physics 4, 441.
+327. Kuznetsov and Turitsyn 1988, Instability and collapse of solitons in media with a defocusing nonlinearity, JETP 67, 1583.
+328. Rica 2001, A remark on the critical speed for vortex nucleation in the nonlinear Schrödinger equation, Physica D 148, 221.
+329. Astrakharchik and Pitaevskii 2004, Motion of a heavy impurity through a Bose-Einstein condensate, Physical Review A 70, 013608.
+330. Larré, Recati, Carusotto and Pavloff 2012, Quantum fluctuations around black hole horizons in Bose-Einstein condensates, Physical Review A 85, 013621, [arXiv:1110.4464](https://arxiv.org/abs/1110.4464).
+331. Vlasov, Petrishchev and Talanov 1971, Averaged description of wave beams in linear and nonlinear media (the method of moments), Radiophysics and Quantum Electronics 14, 1062.
+332. Fibich and Gaeta 2000, Critical power for self-focusing in bulk media and in hollow waveguides, Optics Letters 25, 335.
+333. Love 1893, On the motion of paired vortices with a common axis, Proceedings of the London Mathematical Society 25, 185.
+334. Pendry, Schurig and Smith 2006, Controlling electromagnetic fields, Science 312, 1780.
+335. Kohn, Shen, Vogelius and Weinstein 2008, Cloaking via change of variables in electric impedance tomography, Inverse Problems 24, 015016.
+336. Schurig et al. 2006, Metamaterial electromagnetic cloak at microwave frequencies, Science 314, 977.
+337. Veselago 1968, The electrodynamics of substances with simultaneously negative values of ε and μ, Soviet Physics Uspekhi 10, 509.
+338. Pendry 2000, Negative refraction makes a perfect lens, Physical Review Letters 85, 3966.
+339. Werner, Bauer and Cary 2013, A more accurate, stable, FDTD algorithm for electromagnetics in anisotropic dielectrics, Journal of Computational Physics 255, 436, [arXiv:1212.4857](https://arxiv.org/abs/1212.4857).
+340. Nehls, Dineen, Liu, Poole, Brio and Moloney 2018, Stable 3D FDTD method for arbitrary fully electric and magnetic anisotropic Maxwell equations, [arXiv:1801.08506](https://arxiv.org/abs/1801.08506).
+341. Ashkin, Dziedzic, Bjorkholm and Chu 1986, Observation of a single-beam gradient force optical trap for dielectric particles, Optics Letters 11, 288.
+342. Bécache, Fauqueux and Joly 2003, Stability of perfectly matched layers, group velocities and anisotropic waves, Journal of Computational Physics 188, 399.
+343. Mie 1908, Beiträge zur Optik trüber Medien, Annalen der Physik 330, 377.
+344. Debye 1909, Der Lichtdruck auf Kugeln von beliebigem Material, Annalen der Physik 335, 57.
+345. MolTech, [Calomel](https://mt-berlin.com/frames_ao/descriptions/calomel.htm), data sheet with its indices.
+370. Groom, Mokhov and Striganov 2001, [Muon stopping power and range tables 10 MeV–100 TeV](https://pdg.web.cern.ch/2020/AtomicNuclearProperties/adndt.pdf), Atomic Data and Nuclear Data Tables 78, 183.
+371. Cullen, Hubbell and Kissel 1997, [EPDL97: the Evaluated Photon Data Library, '97 version](https://www-nds.iaea.org/epics2014/document/EPDL97.pdf), Lawrence Livermore National Laboratory, UCRL-50400 vol. 6, rev. 5.
+372. Elam, Ravel and Sieber 2002, A new atomic database for X-ray spectroscopic calculations, Radiation Physics and Chemistry 63, 121. Taken from [XrayDB](https://xraypy.github.io/XrayDB).
+373. Brown et al. 2018, [ENDF/B-VIII.0](https://doi.org/10.1016/j.nds.2018.02.001), Nuclear Data Sheets 148, 1. Its part about electrons is EEDL. The files are from the [National Nuclear Data Center](https://www.nndc.bnl.gov/endf-b8.0/).
+374. Baró, Sempau, Fernández-Varea and Salvat 1995, [PENELOPE: an algorithm for Monte Carlo simulation of the penetration and energy loss of electrons and positrons in matter](https://doi.org/10.1016/0168-583X(95)00349-5), Nuclear Instruments and Methods in Physics Research B 100, 31.
+375. Sternheimer and Peierls 1971, General expression for the density effect for the ionization loss of charged particles, Physical Review B 3, 3681.
+376. Barkas and Berger 1964, [Tables of energy losses and ranges of heavy charged particles](https://voyager.gsfc.nasa.gov/Library/Energy_Loss_Tables.pdf), NASA SP-3013.
+377. Tsai 1974, Pair production and bremsstrahlung of charged leptons, Reviews of Modern Physics 46, 815.
+378. Lynch and Dahl 1991, Approximations to multiple Coulomb scattering, Nuclear Instruments and Methods in Physics Research B 58, 6.
+379. Butcher and Messel 1960, Electron number distribution in electron-photon showers in air and aluminium absorbers, Nuclear Physics 20, 15.
+380. Longo and Sestili 1975, [Monte Carlo calculation of photon-initiated electromagnetic showers in lead glass](https://doi.org/10.1016/0029-554X(75)90679-5), Nuclear Instruments and Methods 128, 283.
+381. Heath 1964, [Scintillation spectrometry gamma-ray spectrum catalogue](https://inl.gov/content/uploads/2023/07/naicat.pdf), IDO-16880.
+382. Daimon and Masumura 2007, Measurement of the refractive index of distilled water from the near-infrared region to the ultraviolet region, Applied Optics 46, 3811.
+383. Pope and Fry 1997, [Absorption spectrum (380–700 nm) of pure water. II. Integrating cavity measurements](https://doi.org/10.1364/AO.36.008710), Applied Optics 36, 8710.
+384. Price and Woschnagg 2001, [Role of group and phase velocity in high-energy neutrino observatories](https://arxiv.org/abs/hep-ex/0008001), Astroparticle Physics 15, 97.
+385. Malitson 1965, [Interspecimen comparison of the refractive index of fused silica](https://doi.org/10.1364/JOSA.55.001205), Journal of the Optical Society of America 55, 1205.
+386. Ciddor 1996, [Refractive index of air: new equations for the visible and near infrared](https://doi.org/10.1364/AO.35.001566), Applied Optics 35, 1566.
+387. Fukuda et al. 2003, [The Super-Kamiokande detector](https://doi.org/10.1016/S0168-9002(03)00425-X), Nuclear Instruments and Methods in Physics Research A 501, 418.
+388. Abe et al. 2011, [Solar neutrino results in Super-Kamiokande-III](https://arxiv.org/abs/1010.0118), Physical Review D 83, 052010.
+389. Abe et al. 2014, [Calibration of the Super-Kamiokande detector](https://arxiv.org/abs/1307.0162), Nuclear Instruments and Methods in Physics Research A 737, 253.
+390. Aartsen et al. 2013, [Measurement of South Pole ice transparency with the IceCube LED calibration system](https://arxiv.org/abs/1301.5361), Nuclear Instruments and Methods in Physics Research A 711, 73.
+391. Aartsen et al. 2014, [Energy reconstruction methods in the IceCube neutrino telescope](https://arxiv.org/abs/1311.4767), Journal of Instrumentation 9, P03009.
+392. Chirkin 2013, [Photon tracking with GPUs in IceCube](https://icecube.wisc.edu/~dima/work/BKP/DCS/VLVNT11/paper/ppc.pdf).
+393. Rubbia 2009, [Underground neutrino detectors for particle and astroparticle science](https://arxiv.org/abs/0908.1286), Journal of Physics: Conference Series 171, 012020.
+394. Nakahata et al. 1999, [Calibration of Super-Kamiokande using an electron linac](https://arxiv.org/abs/hep-ex/9807027), Nuclear Instruments and Methods in Physics Research A 421, 113.
+395. Blyth 2025, [Opticks: GPU ray traced optical photon simulation](https://doi.org/10.1051/epjconf/202533701093), EPJ Web of Conferences 337, 01093.
+396. Galgoczi 2026, [Mitigating warp divergence in GPU optical photon Monte Carlo](https://arxiv.org/abs/2608.21396).
+397. Wald 2007, [On fast construction of SAH-based bounding volume hierarchies](https://www.sci.utah.edu/~wald/Publications/2007/ParallelBVHBuild/fastbuild.pdf), IEEE Symposium on Interactive Ray Tracing, 33.
+398. Möller and Trumbore 1997, [Fast, minimum storage ray-triangle intersection](https://doi.org/10.1080/10867651.1997.10487468), Journal of Graphics Tools 2(1), 21.
+399. International Atomic Energy Agency, Calibration of reference dosimeters for diagnostic radiology at the IAEA Dosimetry Laboratory, DOLA.013-B, rev. 7, tables I to III.
+400. Feldkamp, Davis and Kress 1984, Practical cone-beam algorithm, Journal of the Optical Society of America A 1(6), 612.
+401. Ramachandran and Lakshminarayanan 1971, [Three-dimensional reconstruction from radiographs and electron micrographs](https://pmc.ncbi.nlm.nih.gov/articles/PMC389392), Proceedings of the National Academy of Sciences 68(9), 2236.
+402. Shepp and Logan 1974, The Fourier reconstruction of a head section, IEEE Transactions on Nuclear Science 21(3), 21.
+403. Spiers 1946, [Effective atomic number and energy absorption in tissues](https://doi.org/10.1259/0007-1285-19-218-52), British Journal of Radiology 19(218), 52.
+404. Bartlett 2018, [Nautilus spirals and the meta-golden ratio chi](https://doi.org/10.1007/s00004-018-0419-3), Nexus Network Journal 21, 641. How fast the chambers grow is worked out there from scans by Tajika et al. 2015.
+405. Lane and Parma 2015, Delayed fission gamma-ray characteristics of 232Th, 233U, 235U, 238U, and 239Pu, Sandia National Laboratories, SAND2015-7024. We use its table of the prompt ones.
+406. Cammi et al. 2015, [Characterization of the TRIGA Mark II reactor full-power steady state](https://arxiv.org/abs/1503.00873).
+407. Dorer et al. 2026, [Reactor operation induced thermal effects on neutron flux measurements using 3He neutron detectors at a TRIGA Mk II research reactor](https://arxiv.org/abs/2606.21744). Only for the size of the pool in Vienna.
+408. Ravnik, [Reactor physics of pulsing: Fuchs-Hansen adiabatic model](https://ric.ijs.si/wp-content/uploads/2026/04/Reactor_Physics_Pulsing.pdf), lecture, Jožef Stefan Institute.
+409. Barros et al. 2026, [Evaluation of the Fuchs-Nordheim model including heat capacity variation for a TRIGA reactor](https://doi.org/10.15392/2319-0612.2026.3071), Brazilian Journal of Radiation Sciences 14(3), e3071.
+410. Castagna et al. 2018, [A new model with Serpent for the first criticality benchmarks of the TRIGA Mark II reactor](https://arxiv.org/abs/1707.05194), Annals of Nuclear Energy 113, 171.
+411. National Institute of Standards and Technology, [XCOM](https://www.nist.gov/pml/xcom-photon-cross-sections-database), and [ESTAR and PSTAR](https://www.nist.gov/pml/data/star/index.cfm).
+412. [Research on detection performance of NaI(Tl) detector based on Monte Carlo method](https://www.mdpi.com/1424-8220/26/12/3913), Sensors 26(12), 3913, 2026. It lists the measured values.
+413. van Sluis et al. 2019, [Performance characteristics of the digital Biograph Vision PET/CT system](https://doi.org/10.2967/jnumed.118.215418), Journal of Nuclear Medicine 60(7), 1031.
+414. Conti and Eriksson 2016, [Physics of pure and non-pure positron emitters for PET: a review and a discussion](https://doi.org/10.1186/s40658-016-0144-5), EJNMMI Physics 3, 8.
+415. Shibuya et al. 2007, [Annihilation photon acollinearity in PET: volunteer and phantom FDG studies](https://doi.org/10.1088/0031-9155/52/17/010), Physics in Medicine and Biology 52(17), 5249.
+416. Moses 2011, [Fundamental limits of spatial resolution in PET](https://doi.org/10.1016/j.nima.2010.11.092), Nuclear Instruments and Methods A 648, S236.
+417. Jødal, Le Loirec and Champion 2012, [Positron range in PET imaging: an alternative approach for assessing and correcting the blurring](https://doi.org/10.1088/0031-9155/57/12/3931), Physics in Medicine and Biology 57(12), 3931.
+418. Cal-González et al. 2013, [Positron range estimations with PeneloPET](https://doi.org/10.1088/0031-9155/58/15/5127), Physics in Medicine and Biology 58(15), 5127.
+419. Gavriilidis et al. 2024, [Performance evaluation of iterative PET reconstruction with resolution recovery incorporating Gallium-68 positron range correction](https://doi.org/10.1002/mp.17259), Medical Physics 51(9), 5927. It says how far the positrons of gallium get, which a test compares with.
+420. Hudson and Larkin 1994, [Accelerated image reconstruction using ordered subsets of projection data](https://doi.org/10.1109/42.363108), IEEE Transactions on Medical Imaging 13(4), 601.
+421. Peña-Acosta et al. 2025, [Application of NEMA protocols to verify GATE models based on the Digital Biograph Vision and the Biograph Vision Quadra scanners](https://doi.org/10.1016/j.zemedi.2024.01.005), Zeitschrift für Medizinische Physik 35(3), 318.
+422. Marquez Damian, Granada and Malaspina 2014, [CAB models for water](https://doi.org/10.1016/j.anucene.2013.11.014), Annals of Nuclear Energy 65, 280.
+423. Cranberg, Frye, Nereson and Rosen 1956, [Fission neutron spectrum of U-235](https://doi.org/10.1103/PhysRev.103.662), Physical Review 103(3), 662.
+424. DeJuren and Rosenwasser 1953, [Diffusion length of thermal neutrons in water](https://doi.org/10.6028/jres.051.027), Journal of Research of the National Bureau of Standards 51(4), 203.
+425. Lombard and Blanchard 1960, [Fission-to-indium age in water](https://doi.org/10.13182/nse60-a25743), Nuclear Science and Engineering 7(5), 448. We only read its summary.

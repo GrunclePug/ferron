@@ -1,0 +1,16 @@
+# Look from another side and closer.
+4 dump
+5 cursor 100 200
+6 press left
+7 cursor 120 170
+8 cursor 130 150
+9 release left
+10 scroll 2
+12 dump
+
+# Stop, and start over.
+13 key Space
+16 dump
+17 key KeyC
+18 key Space
+22 dump

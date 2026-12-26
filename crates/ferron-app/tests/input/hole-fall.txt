@@ -1,0 +1,42 @@
+# Fall for a while, and look to the side.
+5 dump
+6 cursor 100 200
+7 press left
+8 cursor 180 210
+9 cursor 260 190
+10 release left
+12 dump
+
+# Turn on the disk and stop the clock.
+13 key KeyD
+14 key Space
+16 dump
+
+# Go around the hole instead of falling, and go on.
+17 cursor 405 331
+18 press left
+19 release left
+20 key Space
+26 dump
+
+# Stay in one place.
+27 cursor 457 331
+28 press left
+29 release left
+32 dump
+
+# A hole that spins the other way, and fall from the start again.
+33 cursor 598 303
+34 press left
+35 cursor 520 303
+36 release left
+37 cursor 365 331
+38 press left
+39 release left
+40 key KeyC
+45 dump
+
+# See more of the sky.
+46 cursor 100 200
+47 scroll -3
+49 dump

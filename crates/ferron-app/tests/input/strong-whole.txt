@@ -1,0 +1,23 @@
+# Push the vortices apart on the sheet, which sends the light through again.
+5 cursor 120 230
+6 press right
+7 cursor 130 240
+10 cursor 150 250
+12 release right
+14 dump
+
+# Look from another side.
+15 cursor 100 300
+16 press left
+17 cursor 160 280
+18 release left
+19 dump
+
+# Move the sheet to the middle of the way.
+20 cursor 480 300
+21 scroll -30
+35 cursor 604 317
+36 press left
+37 cursor 560 317
+38 release left
+40 dump

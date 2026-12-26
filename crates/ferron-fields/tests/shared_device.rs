@@ -2,8 +2,9 @@
 
 use ferron_core::glam::{Vec2, Vec3};
 use ferron_fields::{
-    Beam, D2, D3, Deep, DeepSettings, Dim, FieldError, Floor, Heat, HeatSettings, Map, Matter,
-    Maxwell, MaxwellSettings, MaxwellSource, Pole, Shallow, ShallowSettings, Shape, Signal, Sound,
+    Atoms, Beam, Cage, Change, D2, D3, Deep, DeepSettings, Dim, FieldError, Floor, Grain, Heat,
+    HeatSettings, Late, Map, Matter, Maxwell, MaxwellSettings, MaxwellSource, Paraxial,
+    ParaxialSettings, Pole, Rich, Shallow, ShallowSettings, Shape, Signal, Slant, Sound,
     SoundSettings, SoundSource, Substance,
 };
 use ferron_gpu::{GpuContext, GpuError, block_on, read_buffer};
@@ -171,5 +172,125 @@ fn water_runs_with_only_the_published_limits() {
             water.encode(gpu, encoder, 40);
             water.levels().clone()
         })
+    });
+}
+
+/// Matter that can do everything at once.
+fn everything() -> Rich {
+    let slant = Slant {
+        strengths: [0.3, 0.1, 0.2],
+        frequency: 0.2,
+        friction: 0.0,
+    };
+    Rich {
+        poles: vec![Pole::Lorentz {
+            strength: 0.2,
+            frequency: 0.2,
+            friction: 0.01,
+        }],
+        magnetic: vec![Pole::Drude {
+            plasma: 0.05,
+            friction: 0.0,
+        }],
+        atoms: Some(Atoms {
+            frequency: 0.1,
+            width: 0.05,
+            strength: 0.02,
+            energy: 1.0,
+            density: 1e3,
+            pump: 0.01,
+            stays: [1.0, 100.0, 1.0],
+            two: false,
+            seed: 1,
+        }),
+        square: [0.01; 3],
+        kerr: 0.01,
+        late: Some(Late {
+            strength: 0.01,
+            frequency: 0.02,
+            friction: 0.02,
+        }),
+        changes: vec![Change::jump(0.2, 3.0, 2.0)],
+        grain: Grain::Along {
+            first: Vec3::new(1.0, 0.4, 0.0),
+            third: Vec3::Z,
+        },
+        electric: vec![slant],
+        permeable: vec![slant],
+        ..Rich::glass(1.3)
+    }
+}
+
+fn rich_light<D: Dim>(host: &Host, size: D::PerAxis<u32>) {
+    let map = things::<D>(size);
+    let count = map.cells().len();
+    let matter = vec![Matter::empty(), everything().into()];
+    let mut settings = MaxwellSettings::<D>::new(matter, 1.0);
+    settings.layer.depth = 6;
+    let limits = Maxwell::required_limits(&settings, size);
+    for what in ["field", "tones", "forces", "totals", "levels"] {
+        host.check(what, limits.clone(), |gpu| {
+            let mut light = Maxwell::new(gpu, settings.clone(), map.clone())?;
+            let source = MaxwellSource::Beam {
+                beam: beam(),
+                electric: Vec3::Z,
+            };
+            light.set_sources(gpu, &[source]);
+            light.set_tones(gpu, &[0.1], 10.0)?;
+            let cage = Cage {
+                lower: D::vec(|_| 7.0),
+                upper: D::vec(|_| 21.0),
+            };
+            light.set_cages(gpu, &[cage], 16);
+            let len = match what {
+                "forces" => 4 * 16,
+                "totals" | "levels" => 4,
+                _ => count,
+            };
+            encoded(gpu, len, |encoder| {
+                light.encode(gpu, encoder, 30);
+                light.encode_totals(encoder);
+                light.encode_atoms(encoder);
+                let from = match what {
+                    "tones" => light.tones(),
+                    "forces" => light.forces(),
+                    "totals" => light.totals(),
+                    "levels" => light.atoms(),
+                    _ => light.values(),
+                };
+                from.clone()
+            })
+        });
+    }
+}
+
+#[test]
+fn matter_that_does_more_runs_with_only_the_published_limits() {
+    let host = Host::new();
+    rich_light::<D2>(&host, [48, 32]);
+    rich_light::<D3>(&host, [30, 26, 28]);
+}
+
+#[test]
+fn whole_beams_run_with_only_the_published_limits() {
+    let host = Host::new();
+    let size = [64, 32];
+    host.check("beam", Paraxial::required_limits(size), |gpu| {
+        let settings = ParaxialSettings {
+            bend: -0.1,
+            ..ParaxialSettings::new(size, 0.5, 1.0)
+        };
+        let mut light = Paraxial::new(gpu, settings)?;
+        let values: Vec<[f32; 2]> = (0..64 * 32)
+            .map(|i| [if i % 64 < 32 { 1.0 } else { 0.5 }, 0.0])
+            .collect();
+        let mut sent = Ok(());
+        let end = encoded(gpu, 2 * 64 * 32, |encoder| {
+            sent = light.encode_values(gpu, encoder, &values);
+            light.encode(gpu, encoder, 20);
+            light.encode_totals(gpu, encoder);
+            light.values().clone()
+        });
+        sent.and(end)
     });
 }

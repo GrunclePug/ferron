@@ -31,7 +31,7 @@ Gold: 41% 82% 96%
 Copper: 54% 65% 94%
 passes: 8
 camera: Orbit { target: Vec3(0.0, 0.2, 0.0), distance: 5.4, azimuth: 6.0388393, elevation: 0.55850536, fov: 0.55850536 }
-egui: shapes=86 textures_set=3
+egui: shapes=68 textures_set=3
 frames: 29
 size: 640x400
 mode: Metals from Polished to Dull [light-metals]
@@ -65,7 +65,7 @@ Gold: 41% 82% 96%
 Copper: 54% 65% 94%
 passes: 12
 camera: Orbit { target: Vec3(0.0, 0.2, 0.0), distance: 5.4, azimuth: 6.0388393, elevation: 0.55850536, fov: 0.55850536 }
-egui: shapes=87 textures_set=3
+egui: shapes=69 textures_set=3
 frames: 30
 size: 640x400
 mode: Metals from Polished to Dull [light-metals]
@@ -99,4 +99,4 @@ Gold: 41% 82% 96%
 Copper: 54% 65% 94%
 passes: 13
 camera: Orbit { target: Vec3(0.0, 0.2, 0.0), distance: 5.4, azimuth: 6.0388393, elevation: 0.55850536, fov: 0.55850536 }
-egui: shapes=87 textures_set=3
+egui: shapes=69 textures_set=3

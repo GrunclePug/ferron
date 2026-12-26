@@ -162,7 +162,7 @@ impl Plan<D2> for Array {
         ]
     }
 
-    fn marks(&self, seen: &Seen, _now: &Choices) -> Vec<Mark> {
+    fn marks(&self, _field: &Field<D2>, seen: &Seen, _now: &Choices) -> Vec<Mark> {
         self.screen.marks(seen)
     }
 
@@ -532,7 +532,7 @@ impl Plan<D3> for Antenna {
         )]
     }
 
-    fn marks(&self, _seen: &Seen, _now: &Choices) -> Vec<Mark> {
+    fn marks(&self, _field: &Field<D3>, _seen: &Seen, _now: &Choices) -> Vec<Mark> {
         let gap = 0.5 * self.map.spacing();
         [-1.0, 1.0]
             .map(|way| {

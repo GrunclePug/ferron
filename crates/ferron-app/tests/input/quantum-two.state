@@ -1,0 +1,60 @@
+frames: 4
+size: 640x400
+mode: Two Atoms, One Wave [two-atoms]
+show_ui: true
+show_inspector: true
+quantum: Choices { seed: 2, cells: 256, knobs: [4.4, 208.0, 2.0, 0.0, 0.0], pick: 0, on: false, speed: 1.0, bright: 1.0, tool: 0 }
+time: 4.0427152273292775
+pair: 0, steps: 133
+sides: 0.4991, states: 2.0009
+places: 0.135 -0.135
+looks: 0, seen: None
+strokes: 0
+camera: Flat { centre: Vec2(12.0, -3.0), height: 88.0 }
+paused: false
+egui: shapes=92 textures_set=2
+frames: 12
+size: 640x400
+mode: Two Atoms, One Wave [two-atoms]
+show_ui: true
+show_inspector: true
+quantum: Choices { seed: 2, cells: 256, knobs: [4.4, 208.0, 2.0, 0.0, 0.0], pick: 0, on: false, speed: 1.0, bright: 1.0, tool: 0 }
+time: 4.133904292607381
+pair: 0, steps: 3
+sides: 0.0000, states: 1.0002
+places: -9.698 10.144
+looks: 1, seen: Some([-8.84, 4.04])
+strokes: 2
+camera: Flat { centre: Vec2(12.0, -3.0), height: 88.0 }
+paused: false
+egui: shapes=94 textures_set=7
+frames: 50
+size: 640x400
+mode: Two Atoms, One Wave [two-atoms]
+show_ui: true
+show_inspector: true
+quantum: Choices { seed: 3, cells: 256, knobs: [4.4, 208.0, 2.0, 0.0, 0.0], pick: 1, on: false, speed: 1.0, bright: 1.0, tool: 0 }
+time: 4.4074714884416935
+pair: 0, steps: 5
+sides: 0.0015, states: 1.0052
+places: -4.469 3.879
+looks: 1, seen: Some([-5.64, 4.26])
+strokes: 2
+camera: Flat { centre: Vec2(12.0, -3.0), height: 88.0 }
+paused: false
+egui: shapes=94 textures_set=13
+frames: 60
+size: 640x400
+mode: Two Atoms, One Wave [two-atoms]
+show_ui: true
+show_inspector: true
+quantum: Choices { seed: 3, cells: 256, knobs: [4.4, 208.0, 2.0, 0.0, 0.0], pick: 1, on: false, speed: 1.0, bright: 1.0, tool: 0 }
+time: 4.529056908812499
+pair: 0, steps: 9
+sides: 0.0015, states: 1.0052
+places: -5.143 4.556
+looks: 1, seen: Some([-5.64, 4.26])
+strokes: 2
+camera: Flat { centre: Vec2(12.0, -3.0), height: 88.0 }
+paused: false
+egui: shapes=94 textures_set=13
