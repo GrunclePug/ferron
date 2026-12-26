@@ -211,6 +211,58 @@ fn a_room_gets_the_light_that_it_should() {
     assert!(mean < 0.05 && worst < 0.2, "{mean} and {worst}");
 }
 
+/// Two rooms on one floor, under one ceiling, with a thin wall between them that goes right through the
+/// cells. The lamp is in one of them, so the other one is dark.
+#[test]
+fn light_stays_on_its_side_of_a_wall() {
+    let mut world = World::new();
+    let house = Affine3A::from_rotation_translation(
+        Quat::from_rotation_y(0.4) * Quat::from_rotation_x(0.2),
+        Vec3::new(3.0, 1.0, -2.0),
+    );
+    let half = Matter::matte(Bands([0.5; 4]));
+    let shining = Matter {
+        glow: Bands::ALL,
+        ..Matter::matte(Bands::NONE)
+    };
+    let across = Affine3A::from_rotation_translation(Quat::from_rotation_y(0.3), Vec3::X * 0.13);
+    let lamp = Affine3A::from_translation(Vec3::new(1.5, 0.9, 0.0));
+    for (mesh, matter, place) in [
+        (
+            Mesh::block(Vec3::new(4.0, 2.5, 4.0), 1.0).inside_out(),
+            half.clone(),
+            Affine3A::IDENTITY,
+        ),
+        (Mesh::block(Vec3::new(0.02, 2.6, 6.0), 1.0), half, across),
+        (Mesh::block(Vec3::splat(0.5), 1.0), shining, lamp),
+    ] {
+        world.add(mesh, matter, house * place).expect("it is fine");
+    }
+    let gpu = gpu();
+    let stage = Stage::new(&gpu, &mut world, Way::Tree).expect("it fits");
+    // At the line where the wall meets the floor, from both sides.
+    let [bright, dark] = [1.0_f32, -1.0].map(|side| {
+        // Cells of about half a metre.
+        let effort = Effort {
+            coarse: 0.2,
+            photons: 1 << 14,
+            ..EFFORT
+        };
+        let mut live = Live::new(&gpu, &stage, [32, 32], effort).expect("it fits");
+        let eye = Eye::towards(
+            house.transform_point3(Vec3::new(1.7 * side, 0.6, 0.9)),
+            house.transform_point3(Vec3::new(0.2 * side, -1.2, 0.0)),
+        );
+        let light: Vec<f64> = (0..24)
+            .map(|_| mean(&next(&gpu, &mut live, &stage, eye)))
+            .collect();
+        light[8..].iter().sum::<f64>() / 16.0
+    });
+    println!("{bright} on one side and {dark} on the other");
+    assert!(bright > 0.02, "{bright}");
+    assert!(dark < 0.002 * bright, "{dark} next to {bright}");
+}
+
 /// What changes is seen at once, and light that it left on the walls doesn't stay.
 #[test]
 fn light_follows_what_changes() {

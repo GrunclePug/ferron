@@ -106,6 +106,8 @@ pub struct Stage {
     changed: u32,
     /// Whether something else than a lamp moves.
     moving: bool,
+    /// How often anything else than the light of lamps has changed.
+    turns: u64,
     /// The mean luminance of the sky.
     sky_light: f32,
     /// Tables of the sky that the graphics card has, and how many rows they are.
@@ -270,6 +272,7 @@ impl Stage {
             sun_shines,
             changed: 0,
             moving: false,
+            turns: 0,
             sky_light: f32::NAN,
             sky_tables: None,
             clouds: None,
@@ -295,6 +298,13 @@ impl Stage {
     ) -> Result<(), LightError> {
         let mut changes = std::mem::take(&mut world.changes);
         self.updates += 1;
+        let mut is_calm = changes.meshes.is_empty()
+            && changes.things.list.is_empty()
+            && !changes.haze
+            && changes
+                .matters
+                .iter()
+                .all(|number| world.matters[*number as usize].glow != Bands::NONE);
         let mut anew = self.bring_pictures(gpu, encoder, world, &changes.matters)?;
         if world.haze.is_some() && !self.special.haze {
             self.special.haze = true;
@@ -349,7 +359,9 @@ impl Stage {
             if !self.sky_is_close(world) {
                 self.changed |= SKY_CHANGED;
             }
+            is_calm &= self.changed & SKY_CHANGED == 0 && self.sun_is_close(world);
         }
+        self.turns += u64::from(!is_calm);
         if changes.haze {
             // It changes how much light there is everywhere.
             self.changed |= SKY_CHANGED | LAMP_GONE;
@@ -691,6 +703,17 @@ impl Stage {
         old.is_nan() || (old - mean).abs() <= 0.1 * old.max(mean)
     }
 
+    /// Whether the Sun moved no further since the last update than it does in four seconds, and is about as bright.
+    fn sun_is_close(&self, world: &World) -> bool {
+        let old = self.row.sun.luminance();
+        let Some(sun) = world.sky.sun else {
+            return old == 0.0;
+        };
+        let new = sun.light.luminance();
+        let towards = sun.towards.normalize_or(Vec3::Y);
+        (old - new).abs() <= 0.1 * old.max(new) && towards.distance(self.row.sun_towards) < 3e-4
+    }
+
     /// What has changed since the last picture, as `cut` in `live.wgsl`.
     pub(crate) fn changed(&self) -> u32 {
         self.changed
@@ -700,6 +723,11 @@ impl Stage {
     pub(crate) fn any_quick(&self) -> u32 {
         u32::from(self.sun_shines.quick != 0 || self.crowd.any_quick())
             | u32::from(self.moving) << 1
+    }
+
+    /// How often anything else than the light of lamps has changed.
+    pub(crate) fn turns(&self) -> u64 {
+        self.turns
     }
 
     /// The light of the Sun now and in the picture before.
@@ -866,5 +894,62 @@ fn group(
 impl From<GpuError> for LightError {
     fn from(error: GpuError) -> Self {
         Self::Gpu(error)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use glam::Affine3A;
+
+    use super::*;
+    use crate::{Sky, Sun, Way};
+
+    /// Cells may remember more while the lamps flicker and the Sun goes its way, but not when something moves.
+    #[test]
+    fn it_knows_what_changes_the_light() {
+        let gpu = GpuContext::new_headless(true).expect("lavapipe is installed");
+        let mut world = World::new();
+        let sky = |turn: f32, light: f32| {
+            let mut sky = Sky::even(Bands::ALL);
+            sky.sun = Some(Sun {
+                towards: Vec3::new(turn, 1.0, 0.0),
+                light: Bands([light; 4]),
+                radius: 0.005,
+            });
+            sky
+        };
+        world.set_sky(sky(0.0, 100.0));
+        let glow = |light: f32| Matter {
+            glow: Bands([light; 4]),
+            ..Matter::matte(Bands::NONE)
+        };
+        let ball = |world: &mut World, matter| {
+            world
+                .add(Mesh::ball(0.1, 8), matter, Affine3A::IDENTITY)
+                .expect("a ball is fine")
+        };
+        let lamp = ball(&mut world, glow(1.0));
+        let lamp = world.thing(lamp).expect("it is there").matter;
+        let other = ball(&mut world, Matter::matte(Bands::ALL));
+        let mut stage = Stage::new(&gpu, &mut world, Way::Tree).expect("it fits");
+        let mut counts = |world: &mut World| {
+            let before = stage.turns();
+            let mut encoder = gpu.device.create_command_encoder(&Default::default());
+            stage.update(&gpu, &mut encoder, world).expect("it fits");
+            gpu.queue.submit(Some(encoder.finish()));
+            stage.turns() - before
+        };
+        counts(&mut world);
+        assert_eq!(counts(&mut world), 0, "nothing");
+        world.set_matter(lamp, glow(0.5));
+        assert_eq!(counts(&mut world), 0, "a lamp");
+        world.set_sky(sky(2e-4, 99.0));
+        assert_eq!(counts(&mut world), 0, "the Sun, a little");
+        world.set_sky(sky(2e-3, 99.0));
+        assert_eq!(counts(&mut world), 1, "the Sun, further");
+        world.set_sky(sky(2e-3, 50.0));
+        assert_eq!(counts(&mut world), 1, "a darker Sun");
+        world.move_thing(other, Affine3A::from_translation(Vec3::X));
+        assert_eq!(counts(&mut world), 1, "a thing");
     }
 }

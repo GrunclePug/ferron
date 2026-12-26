@@ -250,7 +250,8 @@ fn both(
 ) -> [[f32; 3]; 2] {
     let stage = Stage::new(gpu, world, Way::Tree).expect("the world is fine");
     let mut live = Live::new(gpu, &stage, [side; 2], EFFORT).expect("it fits");
-    let mut sum = [0.0; 3];
+    // In 64 bits, because 16 million small numbers get lost in a sum of 32.
+    let mut sum = [0.0_f64; 3];
     for frame in 0..32 + frames {
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         let jitter = [0.754_877_7, 0.569_840_3].map(|v| v * frame as f32);
@@ -261,7 +262,7 @@ fn both(
         if frame >= 32 {
             for pixel in read_float_texture(gpu, live.light()).expect("the device works") {
                 for i in 0..3 {
-                    sum[i] += pixel[i] / (side * side * frames) as f32;
+                    sum[i] += f64::from(pixel[i]) / f64::from(side * side * frames);
                 }
             }
         }
@@ -270,14 +271,14 @@ fn both(
     let mut picture = Reference::new(gpu, &stage, [side; 2], eye, 1).expect("it fits");
     picture.set_most(1000);
     picture.run(gpu, &stage, passes).expect("the device works");
-    let mut exact = [0.0; 3];
+    let mut exact = [0.0_f64; 3];
     for pixel in picture.read(gpu).expect("the device works") {
         let [x, y, z] = pixel.to_xyz();
         for (sum, v) in exact.iter_mut().zip([x / 0.95047, y, z / 1.08883]) {
-            *sum += v / (side * side) as f32;
+            *sum += f64::from(v) / f64::from(side * side);
         }
     }
-    [sum, exact]
+    [sum, exact].map(|all| all.map(|v| v as f32))
 }
 
 /// A game goes on without haze until the shaders for it are ready, and then it is there.
@@ -346,10 +347,10 @@ fn photons_know_that_white_haze_vanishes() {
         ..Haze::fog(10.0).up_to(2.0, 1.0)
     }));
     let eye = Eye {
-        fov: 0.4,
+        fov: 1.2,
         ..Eye::towards(Vec3::new(0.0, 1.2, 1.0), Vec3::new(0.0, 1.0, 0.0))
     };
-    let [seen, _] = both(&gpu, &mut world, eye, [48, 48], [48, 1]);
+    let [seen, _] = both(&gpu, &mut world, eye, [32, 96], [48, 1]);
     // What this light looks like.
     let [x, y, z] = Bands::ALL.to_xyz();
     let white = [x / 0.95047, y, z / 1.08883];

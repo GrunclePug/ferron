@@ -309,7 +309,7 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
                     if pixel.mirrored_wide != NONE {
                         // The second one like this on the way counts as even.
                         pixel.share = left * select(there.kept, Light(there.coat.kept), next.coat) / PI;
-                        pixel.plain = touch(where_is(met.thing, met.at, met.flat, kind_of(met.front, inside), 0), 16u);
+                        pixel.plain = touch_on(where_is(met.thing, met.at, met.flat, kind_of(met.front, inside), 0), 16u);
                         pixel.cell = pixel.plain;
                         is_last = true;
                     } else {
@@ -357,12 +357,13 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
                 }
             }
         } else {
-            pixel.plain = touch(here, 1u);
+            let both = touch_both(met.thing, met.at, side, face_there, what.zw);
+            pixel.plain = both.x;
+            pixel.cell = both.y;
             pixel.share = left * worth_there(there, pixel.plain) / there.chances.y;
             if behind {
                 pixel.share = left * there.through * there.lets / PI / there.chances.z;
             }
-            pixel.cell = touch(where_is(met.thing, beside(met.at, met.flat, here.code, what.zw), side, face_there, 0), 16u);
             is_last = true;
         }
         // At one place for both, so that neighbours look for lamps at the same time.

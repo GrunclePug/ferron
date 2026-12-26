@@ -3,7 +3,8 @@
 //!     compare <folder> <pictures> <passes of the exact way> <names of rooms ...>
 //!
 //! It writes both as PNG files, and prints how much the mean of all live pictures is off, how much noise
-//! each has, and the milliseconds of its steps.
+//! each has, and the milliseconds of its steps. With `FOG=60` in the environment, there is fog in which one
+//! can see 60 m.
 //!
 //!     compare films <folder> <passes of the exact way> <names of rooms ...>
 //!
@@ -16,7 +17,7 @@ mod rooms;
 use std::path::{Path, PathBuf};
 
 use ferron_gpu::{GpuContext, read_float_texture};
-use ferron_light::{Bands, Effort, Eye, Live, Reference, Stage, Way};
+use ferron_light::{Bands, Effort, Eye, Haze, Live, Reference, Stage, Way};
 
 const SIZE: [u32; 2] = [960, 540];
 type Failed = Box<dyn std::error::Error>;
@@ -151,6 +152,11 @@ fn main() -> Result<(), Failed> {
     };
     for name in &names {
         let mut room = rooms::room(name).ok_or("there is no such room")?;
+        let mut name = name.clone();
+        if let Ok(sight) = std::env::var("FOG") {
+            room.world.set_haze(Some(Haze::fog(sight.parse()?)));
+            name += &format!("-fog-{sight}");
+        }
         let stage = Stage::new(&gpu, &mut room.world, way)?;
         let kept = folder.join(format!("{name}-{passes}.f32"));
         let truth = exact(&gpu, &stage, SIZE, room.eye, passes, &kept)?;

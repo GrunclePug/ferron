@@ -38,7 +38,8 @@ pub struct Effort {
     pub coarse: f32,
     /// The same for light that glass and mirrors bring together, in pixels.
     pub fine: f32,
-    /// Most pictures that cells remember while nothing changes.
+    /// Pictures that cells remember. While nothing moves for long, it gets up to four times as many, because
+    /// the light that is still wrong a little changes more slowly then.
     pub remember: u32,
     /// Most cells, rounded up to a power of two. Each takes 248 bytes. If more than a quarter of them are
     /// in use, those that no picture wants any more are forgotten sooner than after 120 pictures. To find
@@ -153,6 +154,8 @@ pub struct Live {
     before: Option<(Eye, [Vec3; 3])>,
     /// Updates of the stage that the last picture had seen.
     updates: Option<u64>,
+    /// What `Stage::turns` said, and pictures since then.
+    calm: (u64, u32),
     /// Of the stage, for which the pipelines are.
     version: u32,
     source: String,
@@ -256,6 +259,7 @@ fn source(stage: &Stage) -> String {
         + include_str!("shaders/live.wgsl")
         + include_str!("shaders/live_guide.wgsl")
         + include_str!("shaders/live_haze.wgsl")
+        + include_str!("shaders/live_walls.wgsl")
 }
 
 impl Layouts {
@@ -633,6 +637,7 @@ impl Live {
             frame: 0,
             before: None,
             updates: None,
+            calm: (0, 0),
             version: stage.version(),
             source,
             pipelines,
@@ -735,6 +740,12 @@ impl Live {
         exposure: f32,
     ) -> Result<(), LightError> {
         self.bring_pipelines(gpu, stage);
+        self.calm = match self.calm {
+            (turns, calm) if turns == stage.turns() && !self.late => {
+                (turns, calm.saturating_add(1))
+            }
+            _ => (stage.turns(), 0),
+        };
         let hazy = stage.hazy() && self.pipelines.hazy;
         if hazy && !self.hazy {
             self.hazy = true;
@@ -842,6 +853,7 @@ impl Live {
         bins: u32,
     ) -> Settings {
         let shines = stage.sun_shines();
+        let remember = self.effort.remember.clamp(1, 1 << 16);
         let [width, height] = self.size;
         let axes = eye.axes(width as f32 / height as f32);
         let (old, [old_right, old_up, old_ahead]) = self.before.unwrap_or((eye, axes));
@@ -893,7 +905,8 @@ impl Live {
             sun_part: if sun.is_some() { share } else { 0.0 },
             lamps_sum: lamps_sum.max(1e-30),
             learned: self.effort.learned.clamp(0.0, 0.95),
-            most: self.effort.remember.max(1) as f32,
+            // Half of the time since something changed, so that light which came to rest replaces older one.
+            most: (self.calm.1 / 2).clamp(remember, 4 * remember) as f32,
             sky: u32::from(stage.sky_light() > 0.0),
             caustics: u32::from(stage.bends()),
             // What changed once isn't new in the next picture.

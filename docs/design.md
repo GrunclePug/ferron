@@ -1424,12 +1424,13 @@ A game hands over its world, and gets back the light that comes into an eye, in 
 
 After that, a denoiser turns one noisy picture of 960x540 into a clear one of 1920x1080: [DLSS or our own network](#ray-reconstruction-ferron-denoise). `Live` hands over what those need, with the motion of things behind mirrors and glass.
 
-**Cells.** Surfaces are cut into small squares, 2% of their distance wide, that belong to a thing and move with it. They live in a table that finds a place by its hash, as in the work of Binder and others [216] and of GI-1.0 [217], and only exist while someone asks for them. So the cost follows from what is in view, not from the size of the world. A cell adds up photons for up to 64 pictures. It holds only matte light, because rays follow all shine, however rough. Each lookup takes a random step to the side, so that no edges show.
+**Cells.** Surfaces are cut into small squares, 2% of their distance wide, that belong to a thing and move with it. They live in a table that finds a place by its hash, as in the work of Binder and others [216] and of GI-1.0 [217], and only exist while someone asks for them. So the cost follows from what is in view, not from the size of the world. A cell adds up photons for 64 pictures, and for up to 256 when nothing but lamps has changed for eight seconds (half of the time since then, so that light which came to rest replaces older one). It holds only matte light, because rays follow all shine, however rough. Each lookup takes a random step to the side, so that no edges show.
 
-Three things about cells took the light in a furnished house from up to 16% off in places to within about 2% nearly everywhere:
+Four things about cells took the light in a furnished house from up to 16% off in places to within about 2% nearly everywhere, and that around the windows of a church from up to 61% off to within 8%:
 
 * **Only surface that light can reach counts.** Where a table leg stands on a floor, or a book in a shelf, a cell also holds surface that is buried in something else. It would make the rest look darker. So each place that measures a cell looks a short way up, and doesn't count if it is inside of another thing.
 * **A cell knows from where its light comes.** Rough wood and stone send more light back to where it came from. With a mean direction and how much the directions differ, a cell counts as part light from one side and part light from everywhere, and the matte base is worked out for both.
+* **A wall parts a cell in two.** The sill of a window goes on outside of the pane, and a floor goes on in the next room, where the light has nothing to do with that on this side. To ask with a ray on which side each place is would be right, but it took 2 to 4 ms of a picture. Walls and panes are flat, though. So a new cell sends rays along its surface to 12 places. What they meet cuts the cell along a line, and up to two of these lines explain what can't be seen. Then a cell is two cells, and to know which one is meant takes a comparison instead of a ray. Legs of tables and leaves hide something, too, but no line explains what, so they part nothing. A cell looks again about once a second, because doors close. All of this takes 0.4 to 0.9 ms.
 * **Wet and dry are apart.** What is under water or inside of glass has cells of its own. Otherwise the bright bottom of a pool would leak over the waterline. Rays, photons and shadow rays all know what they are in, and lose light on the way through it, also after they have bounced.
 
 **Sparks.** Now and then a ray finds something very bright that few others find. One such pixel can't be told from a lamp by what makes the picture clear, and flashes. So a ray may bring no more than eight times what looks white and what its place gets straight from lamps (`Effort::brightest`). In the house, this leaves out less light than we can measure. In the church, where a few patches of sunlight light everything, it is up to 4%.
@@ -1459,6 +1460,7 @@ Three things about cells took the light in a furnished house from up to 16% off 
 | Light of the sky to the ground under 1 m of coloured water and back up, against a formula (exact and live) | 0.1% off |
 | A closed box whose walls all shine and reflect 20%, 50% or 80%, against the sum of a series (live) | 0.02%, 0.7% and 1% off |
 | A room with every kind of surface and lamp, against the exact tracer (live, on lavapipe) | 0.5% less light as a whole, squares of 8 pixels off by 2.4% on average and 14% at most |
+| Two rooms on one floor, with a thin wall between them that goes through the cells, and a lamp in one (live) | 0.1% of its light is in the other room |
 | A lamp that is turned down to a tenth (live) | there is 9% of the light in the next picture, and 11% on average in the eight after it |
 | A box that is put around the lamp, without telling anyone that this changes the light (live) | less than 0.1% of the light is left after 30 pictures |
 | The light under a glass ball that moves with 0.6 m/s (live) | 4% less than at rest, 5 cm around its bright spot. With one memory for all light it was 81% less |
@@ -1473,7 +1475,7 @@ What else we considered:
 What it can't do or gets wrong:
 
 * Cells blur what is finer than they are: the edge of a bright spot on a wall that one sees in a mirror, or a thin shadow in light that already came back from something.
-* Where a pane divides a surface, such as the opening of a window, a large cell can hold a bit of both sides. In the church, the stone around windows 30 m away is up to a third too bright.
+* The 12 rays of a new cell can miss a small corner that is cut off by a wall. A test with a lamp behind a wall that goes right through the cells finds 0.1% of its light on the dark side, and 0.9% without the lines.
 * The sky counts for cells through one ray for each of them, so its light in dark corners takes some tenths of a second to come to rest.
 * Four bands can't tell apart two lamps that look the same but have other spectra, such as sodium light and an orange LED.
 * Light isn't polarised, and doesn't interfere. `ferron-photons` [has scenes for that](#light-as-a-wave-ferron-photons).

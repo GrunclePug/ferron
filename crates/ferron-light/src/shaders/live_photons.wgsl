@@ -173,7 +173,7 @@ fn land(c: u32, light: Light, photon: Photon, dice: ptr<function, vec4<u32>>) ->
         }
     }
     // Compared with what the cell gets in a picture.
-    let usual = (bright(notes[c].light) + bright(notes[c].quick) * notes[c].area) / max(notes[c].frames, 1.0);
+    let usual = (bright(notes[c].light) + bright(notes[c].quick) * notes[c].area) / max(notes[c].frames, 0.001);
     let much = select(1.0, min(bright(light * (photon.now + photon.quick)) / usual, 64.0), usual > 0.0);
     return min(f32(wants), 1000.0) * much * much;
 }
@@ -371,7 +371,7 @@ fn photons(@builtin(global_invocation_id) id: vec3<u32>) {
             // Those that go through a surface with holes or glass in it miss here, so the others bring more.
             let look = look_of(spot, -along);
             let whole = left / (1.0 - spot.clear * (1.0 - spot.metal));
-            let c = seek(where_is(spot.thing, spot.at, spot.flat, kind_of(spot.front, inside), 0));
+            let c = seek_on(where_is(spot.thing, spot.at, spot.flat, kind_of(spot.front, inside), 0));
             useful += land_from(c, whole * taken(look), -along, photon, &dice);
             if !bent && !dull_before && photon.thing != NONE {
                 let g = guide_of(spot.thing, spot.at, spot.flat, spot.front);
