@@ -695,6 +695,7 @@ enum RadiationScene {
     Pool,
     #[value(name = "x-ray")]
     Xray,
+    Luggage,
     Scanner,
     #[value(name = "chamber-2d")]
     Chamber2d,
@@ -713,6 +714,7 @@ impl RadiationScene {
             Self::Shower => "shower",
             Self::Pool => "pool",
             Self::Xray => "x-ray",
+            Self::Luggage => "luggage",
             Self::Scanner => "scanner",
             Self::Chamber2d => "chamber-2d",
             Self::Tank2d => "tank-2d",

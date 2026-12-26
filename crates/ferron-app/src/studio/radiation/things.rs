@@ -319,8 +319,8 @@ fn nautilus(bodies: &mut Vec<Body>) {
             }
         }
     };
-    for i in 0..CHAMBERS {
-        part(i, i + 1, if i < 20 { 1 } else { 2 });
+    for i in 3..CHAMBERS {
+        part(i, i + 1, if i < 26 { 1 } else { 2 });
     }
     part(CHAMBERS, CHAMBERS + HOME, 2);
     // Its mouth is open.

@@ -1,6 +1,6 @@
 //! Where which matter is: bodies with simple shapes, one inside or over the other.
 
-use crate::dice::{Vec3, along, cross, dot, unit};
+use crate::dice::{Vec3, along, cross, dot, length, unit};
 use crate::{Matter, RadiationError};
 
 /// Shapes that a straight line crosses only once. In 2D they are cut at z = 0.
@@ -96,6 +96,16 @@ impl Body {
 
     pub fn axes(&self) -> [Vec3; 3] {
         self.axes
+    }
+
+    /// No place in it is further from its middle \[m\].
+    pub fn reach(&self) -> f64 {
+        let [x, y, z] = self.size;
+        match self.shape {
+            Shape::Ball => x.max(y).max(z),
+            Shape::Block => length(self.size),
+            Shape::Tube => libm::hypot(x.max(y), z),
+        }
     }
 
     /// Rows of the matrix from space to the plain shape.

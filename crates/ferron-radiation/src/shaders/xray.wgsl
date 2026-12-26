@@ -1,6 +1,6 @@
 // X-ray pictures: how much matter each ray goes through, and what that leaves of the light.
 //
-// `ferron_gpu::RANDOM` comes before this.
+// Before this come `ferron_gpu::RANDOM`, and WIDE and HIGH: the pixels that a workgroup takes.
 
 struct Settings {
     width: u32,
@@ -34,6 +34,8 @@ struct Body {
     x: vec4<f32>,       // rows of the matrix from space to the plain shape
     y: vec4<f32>,
     z: vec4<f32>,
+    center: vec3<f32>,
+    reach: f32,         // nothing of it is further from there
     shape: u32,
     matter: u32,
     _pad: vec2<u32>,
@@ -54,6 +56,9 @@ const BALL = 0u;
 const BLOCK = 1u;
 const MOST_HITS = 64u;
 const MOST_MATTERS = 16u;
+
+// A bit for each body that the rays of these 64 pixels may touch.
+var<workgroup> close: array<atomic<u32>, 256>;
 
 // Where a line is within a distance of 1 from the middle. The first is larger if it never is.
 fn round_part(start: vec3<f32>, along: vec3<f32>) -> vec2<f32> {
@@ -96,14 +101,20 @@ fn through(start: vec3<f32>, end: vec3<f32>, sums: ptr<function, array<f32, MOST
     var spans: array<vec2<f32>, MOST_HITS>;
     var matters: array<u32, MOST_HITS>;
     var hits = 0u;
-    for (var i = 0u; i < settings.bodies && hits < MOST_HITS; i++) {
-        let span = clamp(span_of(bodies[i], start, along), vec2(0.0), vec2(1.0));
-        if span.y > span.x {
-            spans[hits] = span;
-            matters[hits] = bodies[i].matter;
-            hits++;
-        } else if i == 0u {
-            return;
+    for (var word = 0u; 32u * word < settings.bodies; word++) {
+        // The first bit is the first body, so later ones still count.
+        var bits = atomicLoad(&close[word]);
+        while bits != 0u && hits < MOST_HITS {
+            let i = 32u * word + firstTrailingBit(bits);
+            bits &= bits - 1u;
+            let span = clamp(span_of(bodies[i], start, along), vec2(0.0), vec2(1.0));
+            if span.y > span.x {
+                spans[hits] = span;
+                matters[hits] = bodies[i].matter;
+                hits++;
+            } else if i == 0u {
+                return;
+            }
         }
     }
     let far = length(along);
@@ -140,12 +151,36 @@ fn scatter_at(channel: u32, place: vec2<f32>) -> f32 {
     return mix(above, below, t.y);
 }
 
-@compute @workgroup_size(8, 8)
-fn expose(@builtin(global_invocation_id) id: vec3<u32>) {
+// Whether a body may be in the way from the source to the pixels of a workgroup.
+fn may_touch(body: Body, view: View, tile: vec2<u32>) -> bool {
+    let size = vec2<f32>(vec2(WIDE, HIGH));
+    let middle = vec2<f32>(tile) * size + 0.5 * (size - 1.0);
+    let axis = view.corner + middle.x * view.right + middle.y * view.down - view.start;
+    // Half a pixel more on each side, because rays can go anywhere in one.
+    let wide = 0.5 * (size.x * length(view.right) + size.y * length(view.down));
+    let long = length(axis);
+    let there = body.center - view.start;
+    let along = dot(there, axis) / long;
+    let off = length(there - along * axis / long);
+    // The rays are as wide as the source at first and as the pixels at the end.
+    let part = clamp((along + body.reach) / long, 0.0, 1.0);
+    return off <= 1.0001 * (body.reach + 0.5 * settings.spot + wide * part) + 1e-6
+        && along >= -body.reach - settings.spot && along <= long + body.reach + wide;
+}
+
+@compute @workgroup_size(WIDE, HIGH)
+fn expose(@builtin(global_invocation_id) id: vec3<u32>, @builtin(workgroup_id) tile: vec3<u32>,
+    @builtin(local_invocation_index) own: u32) {
+    let view = views[id.z];
+    for (var i = own; i < settings.bodies; i += 64u) {
+        if i == 0u || may_touch(bodies[i], view, tile.xy) {
+            atomicOr(&close[i / 32u], 1u << (i % 32u));
+        }
+    }
+    workgroupBarrier();
     if id.x >= settings.width || id.y >= settings.height || id.z >= settings.views {
         return;
     }
-    let view = views[id.z];
     let pixel = id.x + id.y * settings.width;
     var arrived: array<f32, 4>;
     var spread: array<f32, 4>;

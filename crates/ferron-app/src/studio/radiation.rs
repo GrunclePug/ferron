@@ -4,12 +4,14 @@ mod chamber;
 mod crystal;
 mod events;
 mod film;
+mod luggage;
 mod plot;
 mod reactor;
 mod scanner;
 mod scenes;
 mod shower;
 mod slice;
+mod suitcase;
 mod things;
 
 use std::fmt::Write as _;
@@ -91,6 +93,9 @@ struct Choices {
     water: bool,
     /// Whether X-rays have all energies that a tube makes, and not only the mean one.
     all_energies: bool,
+    /// How fast a belt moves \[m/s\], and whether kinds of matter have colours.
+    belt: f64,
+    colourful: bool,
     /// Which axis a scan is cut across, and where, from 0 to 1.
     cut: Option<usize>,
     cut_at: f64,

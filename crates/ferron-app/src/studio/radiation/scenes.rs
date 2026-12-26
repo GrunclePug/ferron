@@ -9,6 +9,7 @@ use super::chamber::Chamber;
 use super::crystal::Crystal;
 use super::events::{Events, Place};
 use super::film::{WHOLE, XrayFilm};
+use super::luggage::Luggage;
 use super::reactor::Reactor;
 use super::scanner::Turning;
 use super::shower::{Block, Shower};
@@ -34,13 +35,14 @@ const fn scene(
     }
 }
 
-pub static SCENES: [Scene; 10] = [
+pub static SCENES: [Scene; 11] = [
     scene("tank", "Water Tank", "A Tank for Neutrinos", "3D PHOTONS"),
     scene("ice", "Deep Ice", "A Cubic Kilometre of Ice", "3D PHOTONS"),
     scene("crystal", "Crystal", "A Crystal That Flashes", "3D PHOTONS"),
     scene("shower", "Shower", "A Shower in Crystals", "3D PARTICLES"),
     scene("pool", "Reactor Pool", "The Glow of a Reactor", "3D LIGHT"),
     scene("x-ray", "X-Ray", "An X-Ray Picture", "3D X-RAYS"),
+    scene("luggage", "Luggage", "A Suitcase on a Belt", "3D X-RAYS"),
     scene("scanner", "CT Scanner", "Seen from All Sides", "3D X-RAYS"),
     scene(
         "chamber-2d",
@@ -116,6 +118,8 @@ const PLAIN: Choices = Choices {
     kernel: Kernel::Medium,
     water: true,
     all_energies: true,
+    belt: 0.15,
+    colourful: true,
     cut: None,
     cut_at: 0.5,
 };
@@ -126,7 +130,7 @@ const LOOK: &str = "Drag Orbit · Scroll Zoom · N Another One · Space Pause ·
 const DRAW: &str =
     "Drag Shoot · Right Drag Move · Scroll Zoom · N Another One · Space Pause · H Hide UI";
 
-pub static PRESETS: [Preset; 10] = [
+pub static PRESETS: [Preset; 11] = [
     Preset {
         camera: from_far(58.0, 0.9, 0.32),
         zoom: [6.0, 200.0],
@@ -229,6 +233,19 @@ pub static PRESETS: [Preset; 10] = [
         },
         show: || Box::new(XrayFilm::new()),
         hint: "Drag Turn · Scroll Zoom · Point Measure · Space Pause · H Hide UI",
+    },
+    Preset {
+        camera: from_far(1.0, 0.0, 0.0),
+        zoom: [1.0, 1.0],
+        flat: false,
+        random: false,
+        choices: Choices {
+            energy: 160.0,
+            dose: 1.0,
+            ..PLAIN
+        },
+        show: || Box::new(Luggage::new()),
+        hint: "Point Measure · Click Stop the Belt · Space Pause · H Hide UI",
     },
     Preset {
         camera: Camera::Orbit {

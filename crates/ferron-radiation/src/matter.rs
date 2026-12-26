@@ -136,6 +136,14 @@ impl Matter {
         Ok(matter)
     }
 
+    /// Moles of electrons in a cubic centimetre, for each of its elements.
+    pub fn electrons_by_element(&self) -> impl Iterator<Item = (u32, f64)> {
+        self.parts.iter().map(|&(z, share)| {
+            let moles = self.density * share / elements::element(z).weight;
+            (z, moles * f64::from(z))
+        })
+    }
+
     /// Mix elements by the number of atoms in a molecule.
     ///
     /// # Errors

@@ -53,7 +53,10 @@ impl Spectrum {
 
     /// What it leaves behind in air on its way \[MeV/m\].
     pub fn kerma(&self) -> f64 {
-        let air = Matter::air(0.001_205);
+        self.kerma_in(&Matter::air(0.001_205))
+    }
+
+    fn kerma_in(&self, air: &Matter) -> f64 {
         self.bins()
             .map(|(energy, photons)| photons * air.left_behind(energy))
             .sum()
@@ -61,14 +64,15 @@ impl Spectrum {
 
     /// The thickness that halves its [`Self::kerma`] \[m\].
     pub fn half_value(&self, matter: &Matter) -> f64 {
-        let half = 0.5 * self.kerma();
+        let air = Matter::air(0.001_205);
+        let half = 0.5 * self.kerma_in(&air);
         let (mut low, mut high) = (0.0, 1e-5);
-        while self.behind(matter, high).kerma() > half {
+        while self.behind(matter, high).kerma_in(&air) > half {
             high *= 2.0;
         }
         for _ in 0..40 {
             let middle = 0.5 * (low + high);
-            if self.behind(matter, middle).kerma() > half {
+            if self.behind(matter, middle).kerma_in(&air) > half {
                 low = middle;
             } else {
                 high = middle;

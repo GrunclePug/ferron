@@ -88,8 +88,20 @@ pub fn times(light: &Spectrum, photons: f64) -> Spectrum {
 /// What the picture is made for. Anything else takes new buffers.
 type Key = (Thing, bool, [u32; 2]);
 
+/// What comes out of the tube.
+struct Light {
+    voltage: f64,
+    /// One photon of it.
+    spectrum: Spectrum,
+    /// What that leaves in a kilogram of air for a photon on each square metre \[Gy m²\].
+    dose: f64,
+    /// Aluminium that halves it \[m\].
+    half: f64,
+}
+
 struct Stage {
     key: Key,
+    channel: [Channel; 1],
     xrays: Xrays,
     films: FilmRenderer,
 }
@@ -97,9 +109,7 @@ struct Stage {
 /// A thing between an X-ray tube and a panel.
 pub struct XrayFilm {
     space: Option<(Thing, bool, Space)>,
-    /// The voltage, one photon of its light, and the energy that it leaves in a kilogram of air for
-    /// a photon on each square metre \[Gy m²\].
-    light: Option<(f64, Spectrum, f64)>,
+    light: Option<Light>,
     stage: Option<Stage>,
     /// What was scattered, for which picture, or what is on its way.
     scattered: Option<Scatter>,
@@ -147,7 +157,7 @@ impl XrayFilm {
     fn photons(&self, now: &Choices, beam: &Beam, film: Rect) -> [f64; 2] {
         let wide = beam.right.iter().map(|v| v * v).sum::<f64>().sqrt();
         let pixel = wide / f64::from(film.width());
-        let each = self.light.as_ref().map_or(1.0, |light| light.2);
+        let each = self.light.as_ref().map_or(1.0, |light| light.dose);
         [now.dose * 1e-6 / each * pixel * pixel, pixel * pixel]
     }
 
@@ -155,7 +165,7 @@ impl XrayFilm {
     /// meets, and the light behind it.
     fn under(&self, canvas: &Canvas) -> Option<(Vec<f64>, Spectrum)> {
         let (_, _, space) = self.space.as_ref()?;
-        let (_, light, _) = self.light.as_ref()?;
+        let light = &self.light.as_ref()?.spectrum;
         let (now, camera, film) = self.last.as_ref()?;
         let at = canvas
             .cursor
@@ -187,9 +197,10 @@ impl Show for XrayFilm {
         let film = place(canvas);
         let edge = Stroke::new(1.0, Color32::from_rgb(52, 58, 70));
         painter.rect_stroke(film, 2.0, edge, egui::StrokeKind::Outside);
-        let (Some((_, light, _)), Some((sums, left))) = (&self.light, self.under(canvas)) else {
+        let (Some(light), Some((sums, left))) = (&self.light, self.under(canvas)) else {
             return;
         };
+        let light = &light.spectrum;
         if let Some((x, y)) = canvas.cursor
             && film.contains(Pos2::new(x as f32, y as f32))
         {
@@ -252,16 +263,21 @@ impl Show for XrayFilm {
     }
 
     fn facts(&self, now: &Choices) -> Facts {
-        let (Some((_, light, _)), Some((_, camera, film))) = (&self.light, &self.last) else {
+        let (Some(light), Some((_, camera, film))) = (&self.light, &self.last) else {
             return vec![];
         };
         let beam = Self::beam(camera, now.thing, *film);
         let [photons, _] = self.photons(now, &beam, *film);
         let count = f64::from(self.pictures);
-        let half = light.half_value(&Matter::aluminium()) * 1e3;
         vec![
-            ("Mean energy", format!("{:.0} keV", light.mean() * 1e3)),
-            ("Half-value layer", format!("{half:.2} mm aluminium")),
+            (
+                "Mean energy",
+                format!("{:.0} keV", light.spectrum.mean() * 1e3),
+            ),
+            (
+                "Half-value layer",
+                format!("{:.2} mm aluminium", light.half * 1e3),
+            ),
             ("Pictures added up", format!("{}", self.pictures)),
             (
                 "Dose at the panel",
@@ -308,17 +324,21 @@ impl Show for XrayFilm {
         if self
             .light
             .as_ref()
-            .is_none_or(|light| light.0 != now.energy)
+            .is_none_or(|light| light.voltage != now.energy)
         {
-            let light = light(now.energy, 2.5e-3)?;
-            let each = dose(&light);
-            self.light = Some((now.energy, light, each));
+            let spectrum = light(now.energy, 2.5e-3)?;
+            self.light = Some(Light {
+                voltage: now.energy,
+                dose: dose(&spectrum),
+                half: spectrum.half_value(&Matter::aluminium()),
+                spectrum,
+            });
         }
-        let (Some((_, _, space)), Some((_, light, _))) = (&self.space, &self.light) else {
+        let (Some((_, _, space)), Some(light)) = (&self.space, &self.light) else {
             return Ok(());
         };
+        let light = &light.spectrum;
         let beam = Self::beam(&view.camera, now.thing, film);
-        let channel = [Channel::plate()];
 
         // Pictures of the same thing add up.
         let what = (*now, view.camera, film);
@@ -352,23 +372,29 @@ impl Show for XrayFilm {
         let lit = times(light, photons);
         let stage = match &mut self.stage {
             Some(stage) => {
-                stage.xrays.light(gpu, encoder, space, &lit, &channel)?;
+                stage
+                    .xrays
+                    .light(gpu, encoder, space, &lit, &stage.channel)?;
                 stage
             }
-            None => self.stage.insert(Stage {
-                key,
-                xrays: Xrays::new(
-                    gpu,
-                    space,
-                    &lit,
-                    &channel,
-                    XraySettings {
-                        pixels: size,
-                        ..Default::default()
-                    },
-                )?,
-                films: FilmRenderer::new(gpu, format),
-            }),
+            None => {
+                let channel = [Channel::plate()];
+                self.stage.insert(Stage {
+                    key,
+                    xrays: Xrays::new(
+                        gpu,
+                        space,
+                        &lit,
+                        &channel,
+                        XraySettings {
+                            pixels: size,
+                            ..Default::default()
+                        },
+                    )?,
+                    films: FilmRenderer::new(gpu, format),
+                    channel,
+                })
+            }
         };
         if !same {
             let nothing = Scatter::none(1);

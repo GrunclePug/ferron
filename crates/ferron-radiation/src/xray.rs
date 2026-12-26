@@ -352,20 +352,27 @@ const _: () = assert!(size_of::<GpuView>() == 64);
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 struct GpuBody {
     to_shape: [[f32; 4]; 3],
+    center: [f32; 3],
+    reach: f32,
     shape: u32,
     matter: u32,
     _pad: [u32; 2],
 }
 
-const _: () = assert!(size_of::<GpuBody>() == 64);
+const _: () = assert!(size_of::<GpuBody>() == 80);
 
 /// As many kinds of matter as a picture can have, and as many channels.
 const MOST_MATTERS: usize = 16;
 const MOST_CHANNELS: usize = 4;
 
+/// A bit for each is in the memory of a workgroup.
+const MOST_BODIES: usize = 8192;
+
 /// Takes X-ray pictures of a [`Space`].
 pub struct Xrays {
     settings: XraySettings,
+    /// How many pixels a workgroup takes.
+    group_size: [u32; 2],
     counts: [u32; 4],
     pipeline: wgpu::ComputePipeline,
     settings_buffer: wgpu::Buffer,
@@ -382,8 +389,8 @@ impl Xrays {
     ///
     /// # Errors
     ///
-    /// If there is no light, there are more than 16 kinds of matter or 4 channels, or the device has
-    /// no room.
+    /// If there is no light, there are more than 16 kinds of matter, 4 channels or 8192 bodies, or
+    /// the device has no room.
     pub fn new(
         gpu: &GpuContext,
         space: &Space,
@@ -397,6 +404,9 @@ impl Xrays {
             || channels.len() > MOST_CHANNELS
         {
             return wrong("a picture has up to 16 kinds of matter and 4 channels");
+        }
+        if space.bodies.len() > MOST_BODIES {
+            return wrong("a picture has up to 8192 bodies");
         }
         if settings.pixels.contains(&0) || settings.views == 0 || settings.samples == 0 {
             return wrong("a picture needs pixels, views and samples");
@@ -412,7 +422,17 @@ impl Xrays {
             max_buffer_size: (4 * words).max(1 << 28),
             ..Default::default()
         })?;
-        let source = [RANDOM, include_str!("shaders/xray.wgsl")].concat();
+        // A line of pixels fills its workgroups too.
+        let group_size = match settings.pixels {
+            [1, _] => [1, 64],
+            [_, 1] => [64, 1],
+            _ => [8, 8],
+        };
+        let [wide, high] = group_size;
+        let source = format!(
+            "{RANDOM}const WIDE = {wide}u;\nconst HIGH = {high}u;\n{}",
+            include_str!("shaders/xray.wgsl")
+        );
         let pipeline = gpu.compute_pipeline(&source, "expose");
         let settings_buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("x-ray settings"),
@@ -421,7 +441,7 @@ impl Xrays {
             mapped_at_creation: false,
         });
         let views = gpu.storage_buffer("x-ray views", 16 * settings.views);
-        let bodies = gpu.storage_buffer("x-ray bodies", 16 * space.bodies.len() as u32);
+        let bodies = gpu.storage_buffer("x-ray bodies", 20 * space.bodies.len() as u32);
         let size = (space.matters.len() + 2 * channels.len()) * bins.len();
         let tables = gpu.storage_buffer("x-ray tables", size.max(4) as u32);
         let nothing = Scatter::none(channels.len());
@@ -446,6 +466,7 @@ impl Xrays {
                 channels.len() as u32,
             ],
             settings,
+            group_size,
             pipeline,
             settings_buffer,
             views,
@@ -540,6 +561,8 @@ impl Xrays {
             .iter()
             .map(|body| GpuBody {
                 to_shape: body.to_shape().map(|row| row.map(|v| v as f32)),
+                center: body.center().map(|v| v as f32),
+                reach: body.reach() as f32,
                 shape: match body.shape {
                     Shape::Ball => 0,
                     Shape::Block => 1,
@@ -642,8 +665,8 @@ impl Xrays {
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.group, &[]);
         pass.dispatch_workgroups(
-            settings.pixels[0].div_ceil(8),
-            settings.pixels[1].div_ceil(8),
+            settings.pixels[0].div_ceil(self.group_size[0]),
+            settings.pixels[1].div_ceil(self.group_size[1]),
             count as u32,
         );
     }
