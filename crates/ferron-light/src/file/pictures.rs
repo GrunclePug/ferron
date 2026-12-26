@@ -173,7 +173,8 @@ impl<'a> Gallery<'a> {
         };
         if let Some(transform) = &used.extensions.transform {
             let (sin, cos) = libm::sincosf(transform.rotation);
-            // The standard's formula turns the other way, but its test model and its viewer turn like this.
+            // The formula in the standard turns the other way, but its words, its test model and
+            // its viewer turn like this.
             let turn = Mat2::from_cols(Vec2::new(cos, -sin), Vec2::new(sin, cos));
             found.place = Affine2::from_mat2_translation(
                 turn * Mat2::from_diagonal(Vec2::from(transform.scale)),

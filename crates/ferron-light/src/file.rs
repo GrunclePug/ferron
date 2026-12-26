@@ -412,6 +412,20 @@ impl Model {
     ///
     /// The same as for [`World::add_mesh`].
     pub fn put(&self, world: &mut World, place: Affine3A) -> Result<Placed, LightError> {
+        self.put_as(world, place, &self.rest)
+    }
+
+    /// The same for everything as a pose has it.
+    ///
+    /// # Errors
+    ///
+    /// The same as for [`World::add_mesh`].
+    pub fn put_as(
+        &self,
+        world: &mut World,
+        place: Affine3A,
+        pose: &Pose,
+    ) -> Result<Placed, LightError> {
         let mut pictures = Vec::with_capacity(self.pictures.len());
         for picture in &self.pictures {
             pictures.push(world.add_picture(picture.clone())?);
@@ -441,7 +455,7 @@ impl Model {
                 Some(world.add_mesh(part.mesh.clone())?)
             });
         }
-        self.put_things(world, place, meshes, matters)
+        self.put_things(world, place, pose, meshes, matters)
     }
 
     /// Put another one into the same world, which shares its shapes and pictures with the first.
@@ -455,23 +469,24 @@ impl Model {
         first: &Placed,
         place: Affine3A,
     ) -> Result<Placed, LightError> {
-        self.put_things(world, place, first.meshes.clone(), first.matters.clone())
+        let (meshes, matters) = (first.meshes.clone(), first.matters.clone());
+        self.put_things(world, place, &self.rest, meshes, matters)
     }
 
     fn put_things(
         &self,
         world: &mut World,
         place: Affine3A,
+        pose: &Pose,
         meshes: Vec<Option<MeshId>>,
         matters: Vec<MatterId>,
     ) -> Result<Placed, LightError> {
-        let rest = self.rest();
-        let places = self.places(&rest, place);
+        let places = self.places(pose, place);
         let mut things = Vec::new();
         for piece in self.pieces() {
             let mesh = match meshes[piece.part] {
                 Some(mesh) => mesh,
-                None => world.add_mesh(self.shape(&piece, &rest))?,
+                None => world.add_mesh(self.shape(&piece, pose))?,
             };
             let thing = world.add_thing(Thing {
                 mesh,

@@ -4,7 +4,23 @@
 //!
 //! This is a place outdoors on the 6th of October 2025 in the middle of Europe, with the sky as `Air` works it
 //! out: at noon, in the golden hour, in the blue hour, at full moon, and with clouds. `make light-look` runs it.
+//!
+//!     look file <file> <folder> <what else ...>
+//!
+//! This opens a `.glb` or `.gltf`, and says what is in it. What else there is to say has the form `name=value`:
+//!
+//! * `name=chess` is the name of the pictures.
+//! * `passes=512` is for the exact way.
+//! * `eye=1,2,3` and `to=0,0,0` are where the camera is and to where it looks, and `fov=40` its angle in degrees.
+//!   Without them, it is the first camera of the file, or one that sees everything from the front. `turn=30` and
+//!   `up=20` go around by so many degrees.
+//! * `light=studio` has large lamps around and a floor, `light=day` the sky with a Sun `sun=35` degrees high in the
+//!   direction `compass=200`, and `light=none` only what shines in the file.
+//! * `motion=0` and `time=0.5` show a moment of a motion.
+//! * `glow=300` is the luminance of light that is 1 in the file, and `bright=5` makes the picture darker or
+//!   brighter.
 
+mod files;
 mod outdoors;
 
 use std::path::{Path, PathBuf};
@@ -229,6 +245,7 @@ fn main() -> Result<(), Failed> {
     let mut args = std::env::args().skip(1);
     match args.next().as_deref() {
         Some("sky") => sky(args),
-        _ => Err("say `look sky <folder>`".into()),
+        Some("file") => files::run(args),
+        _ => Err("say `look sky <folder>` or `look file <file> <folder>`".into()),
     }
 }
