@@ -1,0 +1,266 @@
+// What a ray meets, and what it is made of. Group 1 has the world.
+
+struct World {
+    // One over the square of 64 wavelengths in micrometres, less that at which `bend` was measured.
+    hues: array<vec4<f32>, 16>,
+    // What is left of each band at these wavelengths.
+    parts: array<vec4<f32>, 64>,
+    // The Sun: its light on a surface that faces it, its direction, and its radius in radians.
+    sun: vec4<f32>,
+    sun_towards: vec3<f32>,
+    sun_radius: f32,
+    lamps: u32,         // triangles that shine
+    sky_side: u32,      // pixels on each side of the sky
+    sheets: u32,        // whether there are sheets that light can go through on its way to a lamp
+    pad: u32,
+}
+
+struct Thing {
+    // Rows of the matrices from the shape to the world, now and in the picture before.
+    x: vec4<f32>,
+    y: vec4<f32>,
+    z: vec4<f32>,
+    old_x: vec4<f32>,
+    old_y: vec4<f32>,
+    old_z: vec4<f32>,
+    first_corner: u32,
+    first_face: u32,
+    matter: u32,
+    first_lamp: u32,    // or NONE
+}
+
+struct Corner {
+    at: vec3<f32>,
+    normal: u32,
+    place: vec2<f32>,
+    tangent: u32,
+    pad: u32,
+}
+
+struct Matter {
+    colour: vec4<f32>,
+    edge: vec4<f32>,
+    deep: vec4<f32>,
+    through: vec4<f32>,
+    glow: vec4<f32>,
+    rough: f32,
+    metal: f32,
+    bend: f32,
+    spread: f32,
+    grain: f32,
+    clear: f32,
+    beam: f32,
+    cut: f32,
+    pictures: vec4<u32>,
+    thin: u32,
+    pad_a: u32,
+    pad_b: u32,
+    pad_c: u32,
+}
+
+@group(1) @binding(0) var<uniform> world: World;
+@group(1) @binding(1) var<storage, read> things: array<Thing>;
+@group(1) @binding(2) var<storage, read> corners: array<Corner>;
+@group(1) @binding(3) var<storage, read> faces: array<u32>;
+@group(1) @binding(4) var<storage, read> matters: array<Matter>;
+@group(1) @binding(7) var smooth_picture: sampler;
+@group(1) @binding(8) var colours_0: texture_2d_array<f32>;
+@group(1) @binding(9) var colours_1: texture_2d_array<f32>;
+@group(1) @binding(10) var colours_2: texture_2d_array<f32>;
+@group(1) @binding(11) var colours_3: texture_2d_array<f32>;
+@group(1) @binding(12) var colours_4: texture_2d_array<f32>;
+@group(1) @binding(13) var numbers_0: texture_2d_array<f32>;
+@group(1) @binding(14) var numbers_1: texture_2d_array<f32>;
+@group(1) @binding(15) var numbers_2: texture_2d_array<f32>;
+@group(1) @binding(16) var numbers_3: texture_2d_array<f32>;
+@group(1) @binding(17) var numbers_4: texture_2d_array<f32>;
+
+// Kinds of things for rays. Everything has one of them.
+const SOLID = 1u;       // light can't get through
+const SHEET = 2u;       // clear sheets, and those with holes
+const CLEAR = 4u;       // glass and water, which bend light
+const ALL_KINDS = 7u;
+
+// A picture in bands. `wide` is how much of it the ray covers, as a power of two.
+fn colour_at(picture: u32, place: vec2<f32>, wide: f32) -> Light {
+    let layer = picture & 0xffffu;
+    let stack = picture >> 16u;
+    let level = max(wide + 8.0 + f32(stack), 0.0);
+    var c: vec4<f32>;
+    switch stack {
+        case 0u: { c = textureSampleLevel(colours_0, smooth_picture, place, layer, level); }
+        case 1u: { c = textureSampleLevel(colours_1, smooth_picture, place, layer, level); }
+        case 2u: { c = textureSampleLevel(colours_2, smooth_picture, place, layer, level); }
+        case 3u: { c = textureSampleLevel(colours_3, smooth_picture, place, layer, level); }
+        default: { c = textureSampleLevel(colours_4, smooth_picture, place, layer, level); }
+    }
+    return c.wxyz;
+}
+
+fn numbers_at(picture: u32, place: vec2<f32>, wide: f32) -> vec4<f32> {
+    let layer = picture & 0xffffu;
+    let stack = picture >> 16u;
+    let level = max(wide + 8.0 + f32(stack), 0.0);
+    switch stack {
+        case 0u: { return textureSampleLevel(numbers_0, smooth_picture, place, layer, level); }
+        case 1u: { return textureSampleLevel(numbers_1, smooth_picture, place, layer, level); }
+        case 2u: { return textureSampleLevel(numbers_2, smooth_picture, place, layer, level); }
+        case 3u: { return textureSampleLevel(numbers_3, smooth_picture, place, layer, level); }
+        default: { return textureSampleLevel(numbers_4, smooth_picture, place, layer, level); }
+    }
+}
+
+// A place that a ray has met.
+struct Spot {
+    at: vec3<f32>,
+    distance: f32,
+    flat: vec3<f32>,    // the normal of the triangle, on the side of the ray
+    front: bool,        // whether that is the front
+    normal: vec3<f32>,  // the same with everything that bends it
+    solid: f32,
+    colour: Light,
+    glow: Light,
+    rough: f32,         // as the material has it
+    metal: f32,
+    clear: f32,
+    matter: u32,
+    thing: u32,
+    part: u32,
+    across: vec2<f32>,
+}
+
+// The three corners of a triangle.
+fn corners_of(thing: Thing, part: u32) -> vec3<u32> {
+    let first = thing.first_face + 3u * part;
+    return thing.first_corner + vec3(faces[first], faces[first + 1u], faces[first + 2u]);
+}
+
+fn turned(thing: Thing, v: vec3<f32>) -> vec3<f32> {
+    return vec3(dot(thing.x.xyz, v), dot(thing.y.xyz, v), dot(thing.z.xyz, v));
+}
+
+fn placed(thing: Thing, v: vec3<f32>) -> vec3<f32> {
+    return turned(thing, v) + vec3(thing.x.w, thing.y.w, thing.z.w);
+}
+
+fn placed_before(thing: Thing, v: vec3<f32>) -> vec3<f32> {
+    let p = vec4(v, 1.0);
+    return vec3(dot(thing.old_x, p), dot(thing.old_y, p), dot(thing.old_z, p));
+}
+
+// Where in its shape a spot is.
+fn in_shape(spot: Spot) -> vec3<f32> {
+    let i = corners_of(things[spot.thing], spot.part);
+    let share = vec3(1.0 - spot.across.x - spot.across.y, spot.across);
+    return share.x * corners[i.x].at + share.y * corners[i.y].at + share.z * corners[i.z].at;
+}
+
+// Look at what a ray has met. `cone` is how wide the ray is there.
+fn look_at(met: Met, along: vec3<f32>, cone: f32) -> Spot {
+    var spot: Spot;
+    let thing = things[met.placed];
+    let i = corners_of(thing, met.part);
+    let a = corners[i.x];
+    let b = corners[i.y];
+    let c = corners[i.z];
+    let share = vec3(1.0 - met.across.x - met.across.y, met.across);
+    spot.distance = met.distance;
+    spot.thing = met.placed;
+    spot.part = met.part;
+    spot.across = met.across;
+    spot.matter = thing.matter;
+    spot.at = placed(thing, share.x * a.at + share.y * b.at + share.z * c.at);
+    // Normals are turned by the matrix of the cofactors. A mirror image keeps its front.
+    let mirrored = select(1.0, -1.0, dot(thing.x.xyz, cross(thing.y.xyz, thing.z.xyz)) < 0.0);
+    let across_triangle = cross(turned(thing, b.at - a.at), turned(thing, c.at - a.at));
+    let double_area = length(across_triangle);
+    spot.flat = across_triangle * (mirrored / max(double_area, 1e-30));
+    spot.front = dot(spot.flat, along) < 0.0;
+    let inner = share.x * unpack_direction(a.normal) + share.y * unpack_direction(b.normal)
+        + share.z * unpack_direction(c.normal);
+    let cofactors = mat3x3(
+        cross(thing.y.xyz, thing.z.xyz),
+        cross(thing.z.xyz, thing.x.xyz),
+        cross(thing.x.xyz, thing.y.xyz),
+    );
+    // Columns of WGSL are the rows here, so this multiplies by the matrix itself.
+    spot.normal = normalize((inner * cofactors) * mirrored);
+
+    let matter = matters[thing.matter];
+    let place = share.x * a.place + share.y * b.place + share.z * c.place;
+    let s = b.place - a.place;
+    let o = c.place - a.place;
+    // Ray cones (Akenine-Moeller and others 2021): how much of the picture the ray covers.
+    let slope = max(abs(dot(spot.flat, along)), 0.05);
+    let covered = abs(s.x * o.y - s.y * o.x) / max(double_area, 1e-30) * square(cone / slope);
+    let wide = 0.5 * log2(max(covered, 1e-30));
+
+    spot.colour = matter.colour;
+    if matter.pictures.x != NONE {
+        spot.colour *= colour_at(matter.pictures.x, place, wide);
+    }
+    spot.glow = Light(0.0);
+    if any(matter.glow > vec4(0.0)) && (spot.front || matter.thin == 1u) {
+        spot.glow = matter.glow;
+        if matter.pictures.w != NONE {
+            spot.glow *= colour_at(matter.pictures.w, place, wide);
+        }
+        if matter.beam > 0.0 {
+            spot.glow *= pow(abs(dot(spot.flat, along)), matter.beam);
+        }
+    }
+    spot.solid = 1.0;
+    spot.rough = matter.rough;
+    spot.metal = matter.metal;
+    spot.clear = matter.clear;
+    if matter.pictures.y != NONE {
+        let numbers = numbers_at(matter.pictures.y, place, wide);
+        spot.solid = select(1.0, 0.0, numbers.x < matter.cut);
+        spot.rough *= numbers.y;
+        spot.metal *= numbers.z;
+    }
+    if matter.pictures.z != NONE {
+        let bumps = numbers_at(matter.pictures.z, place, wide);
+        let tangents = share.x * unpack_direction(a.tangent) + share.y * unpack_direction(b.tangent)
+            + share.z * unpack_direction(c.tangent);
+        let n = spot.normal;
+        var x = turned(thing, tangents);
+        x = normalize(x - n * dot(n, x));
+        let y = cross(n, x) * select(1.0, -1.0, (a.tangent & 1u) == 1u) * mirrored;
+        let local = bumps.xyz * 2.0 - 1.0;
+        // Green goes up, and `y` goes down in the picture.
+        spot.normal = normalize(x * local.x - y * local.y + n * max(local.z, 0.01));
+        // What is too small to see makes the surface rougher.
+        let more = square(bumps.w);
+        spot.rough = sqrt(sqrt(min(square(square(spot.rough)) + more, 1.0)));
+    }
+    if !spot.front {
+        spot.flat = -spot.flat;
+        spot.normal = -spot.normal;
+    }
+    // Between the corners, a normal can point away from the ray although the triangle doesn't.
+    let facing = -dot(spot.normal, along);
+    if facing < 0.02 {
+        spot.normal = normalize(spot.normal - along * (0.02 - facing));
+    }
+    return spot;
+}
+
+// What a ray meets first, without what isn't solid there.
+fn find(start: vec3<f32>, along: vec3<f32>, cone_start: f32, spread: f32) -> Spot {
+    var spot: Spot;
+    var from_here = 0.0;
+    for (var i = 0u; i < 32u; i++) {
+        let met = first_met_of(ALL_KINDS, start, along, from_here, FAR);
+        if met.distance < 0.0 {
+            break;
+        }
+        spot = look_at(met, along, cone_start + spread * met.distance);
+        if spot.solid > 0.0 {
+            return spot;
+        }
+        from_here = met.distance * 1.000001 + 1e-6;
+    }
+    spot.distance = -1.0;
+    return spot;
+}

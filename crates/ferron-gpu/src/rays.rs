@@ -108,14 +108,24 @@ pub struct Placed {
     pub form: u32,
     /// Three rows of a matrix that turns, stretches and moves the form to its place in the world.
     pub place: [f32; 12],
+    /// A bit for each kind of thing that this is. A ray can look for some kinds only.
+    pub kinds: u8,
 }
 
 impl Placed {
-    /// A form that stays where it is.
+    /// No copy at all. It keeps a number for one that may come later.
+    pub const NOWHERE: Self = Self {
+        form: 0,
+        place: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+        kinds: 0,
+    };
+
+    /// A form that stays where it is, of all kinds.
     pub fn still(form: u32) -> Self {
         Self {
             form,
-            place: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+            kinds: u8::MAX,
+            ..Self::NOWHERE
         }
     }
 
@@ -123,6 +133,20 @@ impl Placed {
     fn point(&self, [x, y, z]: [f32; 3]) -> [f32; 3] {
         let row = |r: usize| &self.place[4 * r..4 * r + 4];
         std::array::from_fn(|r| row(r)[0] * x + row(r)[1] * y + row(r)[2] * z + row(r)[3])
+    }
+
+    /// A box in the world around the copy of a form with these bounds.
+    fn bounds(&self, form: &Bounds) -> Bounds {
+        let corner = |i: usize| {
+            std::array::from_fn(|axis| {
+                if i >> axis & 1 == 1 {
+                    form.high[axis]
+                } else {
+                    form.low[axis]
+                }
+            })
+        };
+        Bounds::around((0..8).map(|i| self.point(corner(i)))).padded()
     }
 
     /// The matrix that takes the world to the form, by rows.
@@ -165,8 +189,8 @@ struct Placing {
     /// Where its parts are in the order.
     parts: u32,
     count: u32,
-    /// 1 for triangles.
-    triangles: u32,
+    /// The first bit is set for triangles. The kinds of the copy come from bit 8 on.
+    flags: u32,
 }
 
 const _: () = assert!(size_of::<Placing>() == 64);
@@ -234,6 +258,47 @@ impl Tree {
                 count: count as u32,
             };
         }
+        tree
+    }
+
+    /// One leaf with everything.
+    fn flat(parts: &[Bounds]) -> Self {
+        let whole = parts
+            .iter()
+            .fold(Bounds::NOTHING, |all, &part| all.with(part));
+        Self {
+            branches: vec![Branch {
+                low: whole.low,
+                first: 0,
+                high: whole.high,
+                count: parts.len() as u32,
+            }],
+            order: (0..parts.len() as u32).collect(),
+        }
+    }
+
+    /// Over the copies that are somewhere. The order is as long as `placed`, however many there are.
+    fn over(placed: &[Placed], forms: &[Bounds]) -> Self {
+        let mut there: Vec<u32> = (0..placed.len() as u32)
+            .filter(|&i| placed[i as usize].kinds != 0)
+            .collect();
+        let mut bounds: Vec<Bounds> = there
+            .iter()
+            .map(|&i| placed[i as usize].bounds(&forms[placed[i as usize].form as usize]))
+            .collect();
+        if there.is_empty() {
+            // A tree can't be empty, but this one is out of reach, and its copy is of no kind.
+            there.push(0);
+            bounds.push(Bounds {
+                low: [1e30; 3],
+                high: [1e30; 3],
+            });
+        }
+        let mut tree = Self::new(&bounds);
+        for number in &mut tree.order {
+            *number = there[*number as usize];
+        }
+        tree.order.resize(placed.len(), 0);
         tree
     }
 
@@ -347,6 +412,9 @@ struct Bottom {
 /// fn first_met(start: vec3<f32>, along: vec3<f32>, nearest: f32, furthest: f32) -> Met
 /// // Whether there is anything at all.
 /// fn anything_met(start: vec3<f32>, along: vec3<f32>, nearest: f32, furthest: f32) -> bool
+/// // The same among copies that have at least one of some `kinds`.
+/// fn first_met_of(kinds: u32, start: vec3<f32>, along: vec3<f32>, nearest: f32, furthest: f32) -> Met
+/// fn anything_met_of(kinds: u32, start: vec3<f32>, along: vec3<f32>, nearest: f32, furthest: f32) -> bool
 ///
 /// struct Met { distance: f32, placed: u32, part: u32, across: vec2<f32> }
 /// ```
@@ -419,7 +487,12 @@ impl Rays {
         let mut bounds = vec![];
         for form in forms {
             let parts = parts_of(form)?;
-            let tree = Tree::new(&parts);
+            let tree = if way == Way::Hardware {
+                // It makes a tree of its own.
+                Tree::flat(&parts)
+            } else {
+                Tree::new(&parts)
+            };
             bounds.push(Bounds {
                 low: tree.branches[0].low,
                 high: tree.branches[0].high,
@@ -443,7 +516,7 @@ impl Rays {
             }
         }
         check_placed(placed, grown.len())?;
-        let top = Tree::new(&bounds_of(placed, &bounds));
+        let top = Tree::over(placed, &bounds);
         // The tree over the copies can have another number of branches after they moved.
         let room = 2 * placed.len();
         for form in &mut grown {
@@ -537,6 +610,50 @@ impl Rays {
         source.replace("RAYS_GROUP", &group.to_string())
     }
 
+    /// The bindings that [`Rays::source`] uses, for programs that describe the layout of their pipelines.
+    pub fn layout(&self, gpu: &GpuContext) -> wgpu::BindGroupLayout {
+        let mut entries: Vec<_> = self
+            .buffers()
+            .map(|(binding, _)| wgpu::BindGroupLayoutEntry {
+                binding,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Storage { read_only: true },
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            })
+            .collect();
+        if self.hardware.is_some() {
+            entries.push(wgpu::BindGroupLayoutEntry {
+                binding: 4,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::AccelerationStructure {
+                    vertex_return: false,
+                },
+                count: None,
+            });
+        }
+        gpu.device
+            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("rays"),
+                entries: &entries,
+            })
+    }
+
+    /// The buffers that the shader sees, with their numbers.
+    fn buffers(&self) -> impl Iterator<Item = (u32, &wgpu::Buffer)> {
+        let all = [&self.placings, &self.branches, &self.order, &self.faces];
+        (0..).zip(all).filter(|(binding, _)| match binding {
+            0 => !self.single,
+            1 => self.way == Way::Tree,
+            // The hardware has its own tree.
+            2 => self.way != Way::Hardware,
+            _ => self.way != Way::Hardware && self.has_triangles(),
+        })
+    }
+
     /// The buffers of [`Rays::source`] for a pipeline whose shader has one of the two functions.
     pub fn bind_group(
         &self,
@@ -544,16 +661,13 @@ impl Rays {
         pipeline: &wgpu::ComputePipeline,
         group: u32,
     ) -> wgpu::BindGroup {
-        let buffers = [&self.placings, &self.branches, &self.order, &self.faces];
-        let mut entries: Vec<_> = (0..)
-            .zip(buffers)
-            .filter(|(binding, _)| match binding {
-                0 => !self.single,
-                1 => self.way == Way::Tree,
-                // The hardware has its own tree.
-                2 => self.way != Way::Hardware,
-                _ => self.way != Way::Hardware && self.has_triangles(),
-            })
+        self.group(gpu, &pipeline.get_bind_group_layout(group))
+    }
+
+    /// The same for a layout from [`Rays::layout`].
+    pub fn group(&self, gpu: &GpuContext, layout: &wgpu::BindGroupLayout) -> wgpu::BindGroup {
+        let mut entries: Vec<_> = self
+            .buffers()
             .map(|(binding, buffer)| wgpu::BindGroupEntry {
                 binding,
                 resource: buffer.as_entire_binding(),
@@ -567,7 +681,7 @@ impl Rays {
         }
         gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("rays"),
-            layout: &pipeline.get_bind_group_layout(group),
+            layout,
             entries: &entries,
         })
     }
@@ -653,7 +767,7 @@ impl Rays {
 
     /// Make the tree over the copies again.
     fn write_top(&mut self, gpu: &GpuContext, encoder: &mut wgpu::CommandEncoder) {
-        self.top = Tree::new(&bounds_of(&self.placed, &self.bounds));
+        self.top = Tree::over(&self.placed, &self.bounds);
         gpu.record_write(encoder, &self.branches, &self.top.branches);
         gpu.record_write(encoder, &self.order, &self.top.order);
     }
@@ -690,6 +804,9 @@ fn parts_of(form: &Form<'_>) -> Result<Vec<Bounds>, GpuError> {
 
 fn check_placed(placed: &[Placed], forms: usize) -> Result<(), GpuError> {
     let good = |copy: &Placed| {
+        if copy.kinds == 0 {
+            return true;
+        }
         (copy.form as usize) < forms
             && copy.inverse().iter().flatten().all(|v| v.is_finite())
             && copy.place.iter().all(|v| v.is_finite())
@@ -702,26 +819,6 @@ fn check_placed(placed: &[Placed], forms: usize) -> Result<(), GpuError> {
     Ok(())
 }
 
-/// A box in the world around each copy.
-fn bounds_of(placed: &[Placed], forms: &[Bounds]) -> Vec<Bounds> {
-    placed
-        .iter()
-        .map(|copy| {
-            let Bounds { low, high } = forms[copy.form as usize];
-            let corner = |i: usize| {
-                std::array::from_fn(|axis| {
-                    if i >> axis & 1 == 1 {
-                        high[axis]
-                    } else {
-                        low[axis]
-                    }
-                })
-            };
-            Bounds::around((0..8).map(|i| copy.point(corner(i)))).padded()
-        })
-        .collect()
-}
-
 fn placings_of(placed: &[Placed], forms: &[Grown]) -> Vec<Placing> {
     placed
         .iter()
@@ -732,7 +829,7 @@ fn placings_of(placed: &[Placed], forms: &[Grown]) -> Vec<Placing> {
                 root: form.root as u32,
                 parts: form.parts as u32,
                 count: form.tree.order.len() as u32,
-                triangles: u32::from(form.triangles.is_some()),
+                flags: u32::from(form.triangles.is_some()) | u32::from(copy.kinds) << 8,
             }
         })
         .collect()
@@ -756,6 +853,8 @@ fn fill_faces(faces: &mut [Face], corners: &[[f32; 3]], by: &[[u32; 3]], order: 
 impl Hardware {
     fn new(gpu: &GpuContext, forms: &[Form<'_>], placed: &[Placed]) -> Result<Self, GpuError> {
         let limits = gpu.device.limits();
+        /// A copy has 24 bits for its number.
+        const NUMBERS: u32 = 1 << 24;
         let most = forms
             .iter()
             .map(|form| match form {
@@ -765,11 +864,12 @@ impl Hardware {
             .max()
             .unwrap_or(0);
         if most > limits.max_blas_primitive_count as usize
-            || placed.len() > limits.max_tlas_instance_count as usize
+            || placed.len() > limits.max_tlas_instance_count.min(NUMBERS) as usize
         {
             return Err(GpuError::Unsupported(format!(
                 "its hardware takes up to {} parts in a form and {} copies",
-                limits.max_blas_primitive_count, limits.max_tlas_instance_count
+                limits.max_blas_primitive_count,
+                limits.max_tlas_instance_count.min(NUMBERS)
             )));
         }
         let forms: Vec<Bottom> = forms.iter().map(|form| Bottom::new(gpu, form)).collect();
@@ -786,8 +886,10 @@ impl Hardware {
 
     fn place(&mut self, placed: &[Placed]) {
         for (i, copy) in placed.iter().enumerate() {
-            let form = &self.forms[copy.form as usize].blas;
-            self.top[i] = Some(wgpu::TlasInstance::new(form, copy.place, 0, 0xff));
+            self.top[i] = (copy.kinds != 0).then(|| {
+                let form = &self.forms[copy.form as usize].blas;
+                wgpu::TlasInstance::new(form, copy.place, i as u32, copy.kinds)
+            });
         }
     }
 

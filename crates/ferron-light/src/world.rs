@@ -1,0 +1,327 @@
+//! What there is to light: shapes, materials, things that move, the sky and the Sun.
+
+use bytemuck::{Pod, Zeroable};
+use glam::{Affine3A, Vec3};
+
+use crate::{Bands, LightError, Matter, Mesh, Picture};
+
+/// A shape in a [`World`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct MeshId(pub(crate) u32);
+
+/// A material in a [`World`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct MatterId(pub(crate) u32);
+
+/// A picture in a [`World`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct PictureId(pub(crate) u32);
+
+/// A thing in a [`World`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ThingId(pub(crate) u32);
+
+/// A shape made of some material at some place.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Thing {
+    /// Its shape.
+    pub mesh: MeshId,
+    /// What it is made of.
+    pub matter: MatterId,
+    /// How the shape is turned, stretched and moved to where it is.
+    pub place: Affine3A,
+}
+
+/// The Sun, or another light so far away that all of its rays are nearly parallel.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sun {
+    /// The direction in which one sees it.
+    pub towards: Vec3,
+    /// Light on a surface that faces it, in lux. Outside, at noon and without clouds, there are
+    /// 100,000.
+    pub light: Bands,
+    /// Its radius on the sky in radians. Ours has 0.00465, so its shadows get soft.
+    pub radius: f32,
+}
+
+/// What is all around.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sky {
+    /// Luminance in cd/m² for directions on a square: see [`Sky::direction`]. Rows and columns are as
+    /// many as each other.
+    pub(crate) pixels: Vec<Bands>,
+    pub(crate) side: u32,
+    /// The Sun, if it is up.
+    pub sun: Option<Sun>,
+}
+
+impl Default for Sky {
+    fn default() -> Self {
+        Self::even(Bands::NONE)
+    }
+}
+
+impl Sky {
+    /// The same luminance in cd/m² everywhere, without a Sun.
+    pub fn even(light: Bands) -> Self {
+        Self {
+            pixels: vec![light],
+            side: 1,
+            sun: None,
+        }
+    }
+
+    /// Luminance in cd/m² from a function of the direction. `side` squared directions are asked.
+    pub fn from_fn(side: u32, light: impl Fn(Vec3) -> Bands) -> Self {
+        let place = |i: u32| (i as f32 + 0.5) / side as f32;
+        Self {
+            pixels: (0..side)
+                .flat_map(|y| (0..side).map(move |x| (x, y)))
+                .map(|(x, y)| light(Self::direction(place(x), place(y))))
+                .collect(),
+            side,
+            sun: None,
+        }
+    }
+
+    /// The direction for a place on the square from 0 to 1. Equal areas on the square are equally large
+    /// on the sky (Clarberg 2008). The middle is straight up.
+    pub fn direction(x: f32, y: f32) -> Vec3 {
+        let (u, v) = (2.0 * x - 1.0, 2.0 * y - 1.0);
+        let down = 1.0 - (u.abs() + v.abs());
+        let radius = 1.0 - down.abs();
+        let turn = if radius == 0.0 {
+            0.0
+        } else {
+            ((v.abs() - u.abs()) / radius + 1.0) * std::f32::consts::FRAC_PI_4
+        };
+        let up = (1.0 - radius * radius).copysign(down);
+        let flat = radius * libm::sqrtf((2.0 - radius * radius).max(0.0));
+        let (sin, cos) = libm::sincosf(turn);
+        Vec3::new((flat * cos).copysign(u), up, (flat * sin).copysign(v))
+    }
+}
+
+/// Which parts of a [`World`] are new since they went to the graphics card.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Changes {
+    /// Shapes, pictures, or materials with other pictures.
+    pub stock: bool,
+    /// Materials.
+    pub matters: bool,
+    /// Things that came, went or changed their shape or material.
+    pub things: bool,
+    /// Places of things.
+    pub places: bool,
+    /// The sky or the Sun.
+    pub sky: bool,
+}
+
+/// Everything that light can meet.
+#[derive(Clone, Debug, Default)]
+pub struct World {
+    pub(crate) meshes: Vec<Mesh>,
+    pub(crate) matters: Vec<Matter>,
+    pub(crate) pictures: Vec<Picture>,
+    pub(crate) things: Vec<Option<Thing>>,
+    pub(crate) sky: Sky,
+    pub(crate) changes: Changes,
+}
+
+impl World {
+    /// An empty one in the dark.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Add a shape.
+    ///
+    /// # Errors
+    ///
+    /// If its triangles name corners that aren't there, its lists have different lengths, or a number
+    /// isn't finite.
+    pub fn add_mesh(&mut self, mesh: Mesh) -> Result<MeshId, LightError> {
+        self.meshes.push(mesh.complete()?);
+        self.changes.stock = true;
+        Ok(MeshId(self.meshes.len() as u32 - 1))
+    }
+
+    /// Add a picture for materials.
+    ///
+    /// # Errors
+    ///
+    /// If it doesn't have as many pixels as its size says.
+    pub fn add_picture(&mut self, picture: Picture) -> Result<PictureId, LightError> {
+        picture.check()?;
+        self.pictures.push(picture);
+        Ok(PictureId(self.pictures.len() as u32 - 1))
+    }
+
+    /// Add a material.
+    pub fn add_matter(&mut self, matter: Matter) -> MatterId {
+        self.matters.push(matter);
+        self.changes.stock = true;
+        MatterId(self.matters.len() as u32 - 1)
+    }
+
+    /// Change a material, for example to switch a lamp on.
+    pub fn set_matter(&mut self, id: MatterId, matter: Matter) {
+        let old = &mut self.matters[id.0 as usize];
+        if *old != matter {
+            self.changes.matters = true;
+            self.changes.stock |= old.pictures != matter.pictures;
+            *old = matter;
+        }
+    }
+
+    /// A material.
+    pub fn matter(&self, id: MatterId) -> &Matter {
+        &self.matters[id.0 as usize]
+    }
+
+    /// Put a thing into the world.
+    pub fn add_thing(&mut self, thing: Thing) -> ThingId {
+        self.changes.things = true;
+        let free = self.things.iter().position(Option::is_none);
+        let number = free.unwrap_or_else(|| {
+            self.things.push(None);
+            self.things.len() - 1
+        });
+        self.things[number] = Some(thing);
+        ThingId(number as u32)
+    }
+
+    /// Take a thing away. Its number goes to the next one that comes.
+    pub fn remove_thing(&mut self, id: ThingId) {
+        self.changes.things |= self.things[id.0 as usize].take().is_some();
+    }
+
+    /// Move, turn or stretch a thing.
+    pub fn move_thing(&mut self, id: ThingId, place: Affine3A) {
+        if let Some(thing) = &mut self.things[id.0 as usize]
+            && thing.place != place
+        {
+            thing.place = place;
+            self.changes.places = true;
+        }
+    }
+
+    /// A thing, unless it was taken away.
+    pub fn thing(&self, id: ThingId) -> Option<&Thing> {
+        self.things.get(id.0 as usize)?.as_ref()
+    }
+
+    /// Change what is all around.
+    pub fn set_sky(&mut self, sky: Sky) {
+        if self.sky != sky {
+            self.sky = sky;
+            self.changes.sky = true;
+        }
+    }
+
+    /// What is all around.
+    pub fn sky(&self) -> &Sky {
+        &self.sky
+    }
+
+    /// Add a shape, a material and a thing at once.
+    ///
+    /// # Errors
+    ///
+    /// The same as for [`World::add_mesh`].
+    pub fn add(
+        &mut self,
+        mesh: Mesh,
+        matter: Matter,
+        place: Affine3A,
+    ) -> Result<ThingId, LightError> {
+        let mesh = self.add_mesh(mesh)?;
+        let matter = self.add_matter(matter);
+        Ok(self.add_thing(Thing {
+            mesh,
+            matter,
+            place,
+        }))
+    }
+}
+
+/// `Corner` in `world.wgsl`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+pub(crate) struct CornerRow {
+    pub at: Vec3,
+    pub normal: u32,
+    pub place: [f32; 2],
+    pub tangent: u32,
+    pub pad: u32,
+}
+
+const _: () = assert!(size_of::<CornerRow>() == 32);
+
+/// A direction in 16 bits for each half, on an octahedron (Cigolle and others 2014).
+pub(crate) fn pack_direction(v: Vec3) -> u32 {
+    let sum = v.abs().element_sum().max(1e-20);
+    let (mut x, mut y) = (v.x / sum, v.y / sum);
+    if v.z < 0.0 {
+        let (a, b) = (x, y);
+        x = (1.0 - b.abs()).copysign(a);
+        y = (1.0 - a.abs()).copysign(b);
+    }
+    let part = |v: f32| (libm::roundf(v.clamp(-1.0, 1.0) * 32767.0) as i32 & 0xffff) as u32;
+    part(x) | part(y) << 16
+}
+
+impl CornerRow {
+    pub fn of(mesh: &Mesh) -> impl Iterator<Item = Self> {
+        (0..mesh.points.len()).map(|i| {
+            let tangent = mesh.tangents[i];
+            // The last bit says whether `y` is mirrored.
+            let packed = pack_direction(tangent.truncate()) & !1;
+            Self {
+                at: mesh.points[i],
+                normal: pack_direction(mesh.normals[i]),
+                place: mesh.places[i].to_array(),
+                tangent: packed | u32::from(tangent.w < 0.0),
+                pad: 0,
+            }
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_sky_has_equal_areas() {
+        // The average of a direction's squared parts is a third each, and straight up is the middle.
+        let sky = Sky::from_fn(64, |d| {
+            Bands([d.x * d.x, d.y * d.y, d.z * d.z, d.y.max(0.0)])
+        });
+        let mut sum = Bands::NONE;
+        for pixel in &sky.pixels {
+            sum += *pixel * (1.0 / 4096.0);
+        }
+        for (part, want) in sum.0.iter().zip([1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0, 0.25]) {
+            assert!((part - want).abs() < 1e-3, "{sum:?}");
+        }
+        assert!(Sky::direction(0.5, 0.5).abs_diff_eq(Vec3::Y, 1e-6));
+        for (x, y) in [(0.1, 0.9), (0.7, 0.3), (0.99, 0.5), (0.0, 0.0)] {
+            assert!((Sky::direction(x, y).length() - 1.0).abs() < 1e-5);
+        }
+    }
+
+    #[test]
+    fn things_come_and_go() {
+        let mut world = World::new();
+        let ball = world
+            .add(Mesh::ball(1.0, 8), Matter::default(), Affine3A::IDENTITY)
+            .expect("it is fine");
+        let thing = *world.thing(ball).expect("it is there");
+        let other = world.add_thing(thing);
+        assert_ne!(ball, other);
+        world.remove_thing(ball);
+        assert!(world.thing(ball).is_none());
+        assert_eq!(world.add_thing(thing), ball);
+    }
+}

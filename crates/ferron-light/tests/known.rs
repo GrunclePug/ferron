@@ -1,0 +1,283 @@
+//! The exact tracer against formulas.
+
+use std::f32::consts::PI;
+
+use ferron_gpu::GpuContext;
+use ferron_light::{
+    Bands, Eye, Matter, Mesh, Metal, Reference, Sky, Stage, Sun, Way, World, daylight,
+};
+use glam::{Affine3A, Quat, Vec2, Vec3};
+
+fn gpu() -> GpuContext {
+    GpuContext::new_headless(true).expect("lavapipe is installed")
+}
+
+/// The mean of a picture, and its largest and smallest band.
+struct Seen {
+    mean: Bands,
+    pixels: Vec<Bands>,
+}
+
+fn look(world: &mut World, size: [u32; 2], eye: Eye, passes: u32) -> Seen {
+    let gpu = gpu();
+    let stage = Stage::new(&gpu, world, Way::Tree).expect("the world is fine");
+    let mut picture = Reference::new(&gpu, &stage, size, eye, 1).expect("it fits");
+    picture.run(&gpu, &stage, passes).expect("the device works");
+    let pixels = picture.read(&gpu).expect("the device works");
+    let mut mean = Bands::NONE;
+    for pixel in &pixels {
+        mean += *pixel * (1.0 / pixels.len() as f32);
+    }
+    Seen { mean, pixels }
+}
+
+fn at(x: f32, y: f32, z: f32) -> Affine3A {
+    Affine3A::from_translation(Vec3::new(x, y, z))
+}
+
+/// Something that reflects everything can't be seen under a sky that is the same everywhere.
+#[test]
+fn white_things_vanish_in_front_of_a_white_sky() {
+    let sheet = Matter {
+        thin: true,
+        colour: Bands([0.6; 4]),
+        through: Bands([0.4; 4]),
+        ..Matter::matte(Bands::ALL)
+    };
+    let mirror = |rough| Matter {
+        colour: Bands::ALL,
+        ..Matter::metal(Metal::Silver, rough)
+    };
+    let cases = [
+        ("matte", Matter::matte(Bands::ALL), 0.002),
+        (
+            "clay",
+            Matter {
+                grain: 1.0,
+                ..Matter::matte(Bands::ALL)
+            },
+            0.01,
+        ),
+        ("mirror", mirror(0.0), 0.002),
+        ("metal, rather smooth", mirror(0.2), 0.02),
+        ("metal, rough", mirror(0.6), 0.03),
+        ("metal, very rough", mirror(1.0), 0.03),
+        ("paint, smooth", Matter::glossy(Bands::ALL, 0.0), 0.01),
+        (
+            "paint, rather smooth",
+            Matter::glossy(Bands::ALL, 0.3),
+            0.02,
+        ),
+        ("paint, rough", Matter::glossy(Bands::ALL, 0.9), 0.02),
+        ("glass", Matter::glass(), 0.01),
+        ("sheet", sheet, 0.005),
+        (
+            "pane",
+            Matter {
+                thin: true,
+                ..Matter::glass()
+            },
+            0.002,
+        ),
+    ];
+    std::thread::scope(|scope| {
+        for (name, matter, off) in cases {
+            scope.spawn(move || {
+                let mut world = World::new();
+                world
+                    .add(Mesh::ball(1.0, 96), matter, Affine3A::IDENTITY)
+                    .expect("a ball is fine");
+                world.set_sky(Sky::even(Bands::ALL));
+                let eye = Eye {
+                    fov: 0.45,
+                    ..Eye::towards(Vec3::new(0.0, 0.0, 4.0), Vec3::ZERO)
+                };
+                let seen = look(&mut world, [32, 32], eye, 128);
+                println!("{name}: {:?}", seen.mean);
+                for band in seen.mean.0 {
+                    assert!((band - 1.0).abs() < off, "{name}: {:?}", seen.mean);
+                }
+            });
+        }
+    });
+}
+
+/// How brightly a lamp lights a floor under it, compared with the integral over its area.
+#[test]
+fn a_lamp_lights_a_floor_as_the_formula_says() {
+    for beam in [0.0, 30.0] {
+        let mut world = World::new();
+        let half = 0.5;
+        let warm = Bands::of_heat(2700.0);
+        let lamp = Matter::beaming(warm, 1000.0, 4.0 * half * half, beam);
+        world
+            .add(
+                Mesh::floor(Vec2::splat(20.0), 1.0),
+                Matter::matte(Bands([0.5; 4])),
+                Affine3A::IDENTITY,
+            )
+            .expect("a floor is fine");
+        world
+            .add(
+                Mesh::floor(Vec2::splat(2.0 * half), 1.0),
+                lamp,
+                Affine3A::from_rotation_translation(
+                    Quat::from_rotation_x(PI),
+                    Vec3::new(0.0, 2.0, 0.0),
+                ),
+            )
+            .expect("a lamp is fine");
+        // The lamp is out of the picture, and the floor is seen from the side.
+        for x in [0.0_f32, 1.5] {
+            let eye = Eye {
+                fov: 0.01,
+                ..Eye::towards(Vec3::new(x, 1.0, 3.0), Vec3::new(x, 0.0, 0.0))
+            };
+            let seen = look(&mut world, [16, 16], eye, 512);
+            // Light on the floor by adding up small parts of the lamp.
+            let steps = 200;
+            let mut sum = 0.0_f64;
+            for i in 0..steps * steps {
+                let part = |i: i32| (i as f32 + 0.5) / steps as f32 * 2.0 * half - half;
+                let to = Vec3::new(part(i % steps) - x, 2.0, part(i / steps));
+                let cosine = to.normalize().y;
+                let luminance = 1000.0 * (beam + 2.0) / (2.0 * PI * 4.0 * half * half);
+                let glow = luminance * cosine.powf(beam);
+                sum += f64::from(glow * cosine * cosine / to.length_squared());
+            }
+            let area = f64::from(4.0 * half * half) / f64::from(steps * steps);
+            let want = (sum * area) as f32 * 0.5 / PI;
+            let found = seen.mean.luminance();
+            println!("beam {beam}, {x} m beside: {found} instead of {want} cd/m²");
+            assert!(
+                (found / want - 1.0).abs() < 0.01,
+                "{found} instead of {want}"
+            );
+        }
+    }
+}
+
+/// In a closed box whose walls all shine and reflect, every ray is as bright as the sum of a series.
+#[test]
+fn light_adds_up_in_a_closed_box() {
+    let mut world = World::new();
+    let walls = Matter {
+        glow: Bands([1.0, 2.0, 3.0, 4.0]),
+        ..Matter::matte(Bands([0.8, 0.5, 0.2, 0.0]))
+    };
+    world
+        .add(
+            Mesh::block(Vec3::new(4.0, 3.0, 5.0), 1.0).inside_out(),
+            walls,
+            Affine3A::IDENTITY,
+        )
+        .expect("a box is fine");
+    let eye = Eye::towards(Vec3::ZERO, Vec3::new(1.0, 0.2, 0.3));
+    let seen = look(&mut world, [32, 32], eye, 256);
+    println!("{:?}", seen.mean);
+    for (found, want) in seen.mean.0.iter().zip([5.0, 4.0, 3.75, 4.0]) {
+        assert!((found / want - 1.0).abs() < 0.01, "{:?}", seen.mean);
+    }
+}
+
+/// The Sun and the sky give a white floor the light that they are said to have.
+#[test]
+fn the_sun_lights_a_floor() {
+    let mut world = World::new();
+    world
+        .add(
+            Mesh::floor(Vec2::splat(20.0), 1.0),
+            Matter::matte(Bands([0.4; 4])),
+            Affine3A::IDENTITY,
+        )
+        .expect("a floor is fine");
+    let mut sky = Sky::even(Bands::of_light(daylight) * 5000.0);
+    let sun = 80_000.0;
+    sky.sun = Some(Sun {
+        towards: Vec3::new(0.0, 0.8, 0.6),
+        light: Bands::of_heat(5800.0) * sun,
+        radius: 0.00465,
+    });
+    world.set_sky(sky);
+    let eye = Eye {
+        fov: 0.2,
+        ..Eye::towards(Vec3::new(0.0, 3.0, 0.1), Vec3::ZERO)
+    };
+    let seen = look(&mut world, [16, 16], eye, 512);
+    let want = (0.8 * sun + PI * 5000.0) * 0.4 / PI;
+    let found = seen.mean.luminance();
+    println!("{found} instead of {want} cd/m²");
+    assert!((found / want - 1.0).abs() < 0.005);
+}
+
+/// Light that goes straight through a block of coloured glass loses some at both sides and more
+/// inside.
+#[test]
+fn coloured_glass_takes_light() {
+    let mut world = World::new();
+    let deep = Bands([2.0, 0.5, 0.1, 0.0]);
+    let glass = Matter {
+        deep,
+        abbe: 0.0,
+        bend: 1.5,
+        ..Matter::glass()
+    };
+    world
+        .add(
+            Mesh::block(Vec3::new(4.0, 4.0, 0.5), 1.0),
+            glass,
+            at(0.0, 0.0, -2.0),
+        )
+        .expect("a block is fine");
+    world.set_sky(Sky::even(Bands::ALL));
+    // Only the way through: the sky in front is what a reflection shows.
+    let eye = Eye {
+        fov: 0.02,
+        ..Eye::towards(Vec3::ZERO, Vec3::NEG_Z)
+    };
+    let seen = look(&mut world, [16, 16], eye, 400);
+    let back = 0.04_f32;
+    for (found, deep) in seen.mean.0.iter().zip(deep.0) {
+        let inside = (-deep * 0.5_f32).exp();
+        // Back and forth between the two sides, as often as it happens.
+        let through = (1.0 - back).powi(2) * inside / (1.0 - (back * inside).powi(2));
+        let mirrored =
+            back + (1.0 - back).powi(2) * back * inside * inside / (1.0 - (back * inside).powi(2));
+        let want = through + mirrored;
+        println!("{found} instead of {want}");
+        assert!((found - want).abs() < 0.01);
+    }
+}
+
+/// A mirror doubles a lamp, whether light finds it by chance or not.
+#[test]
+fn mirrors_show_what_is_behind_the_eye() {
+    let mut world = World::new();
+    world
+        .add(
+            Mesh::wall(Vec2::splat(4.0), 1.0),
+            Matter {
+                colour: Bands([0.9; 4]),
+                ..Matter::metal(Metal::Silver, 0.0)
+            },
+            at(0.0, 0.0, -2.0),
+        )
+        .expect("a wall is fine");
+    world
+        .add(
+            Mesh::wall(Vec2::splat(8.0), 1.0),
+            Matter::glowing(Bands::ALL, 10.0),
+            Affine3A::from_rotation_translation(
+                Quat::from_rotation_y(PI),
+                Vec3::new(0.0, 0.0, 3.0),
+            ),
+        )
+        .expect("a lamp is fine");
+    let eye = Eye {
+        fov: 0.1,
+        ..Eye::towards(Vec3::ZERO, Vec3::NEG_Z)
+    };
+    let seen = look(&mut world, [16, 16], eye, 4);
+    println!("{:?}", seen.mean);
+    assert!(seen.pixels.iter().all(|p| (p.0[1] - 9.0).abs() < 0.02));
+}

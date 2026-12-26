@@ -14,6 +14,7 @@ members = [
     "crates/ferron-materials",
     "crates/ferron-blackhole",
     "crates/ferron-photons",
+    "crates/ferron-light",
     "crates/ferron-space",
     "crates/ferron-coupling",
     "crates/ferron-app",
@@ -68,6 +69,7 @@ ferron-fields = { path = "crates/ferron-fields" }
 ferron-fluids = { path = "crates/ferron-fluids" }
 ferron-gravity = { path = "crates/ferron-gravity" }
 ferron-grid = { path = "crates/ferron-grid" }
+ferron-light = { path = "crates/ferron-light" }
 ferron-materials = { path = "crates/ferron-materials" }
 ferron-particles = { path = "crates/ferron-particles" }
 ferron-view = { path = "crates/ferron-view" }

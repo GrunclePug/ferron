@@ -6,7 +6,7 @@ struct Placing {
     root: u32,          // where its tree begins
     parts: u32,         // where its parts are in the order
     count: u32,
-    triangles: u32,
+    flags: u32,         // the first bit for triangles, and its kinds from bit 8 on
 }
 
 @group(RAYS_GROUP) @binding(0) var<storage, read> rays_placings: array<Placing>;
@@ -38,5 +38,9 @@ fn rays_count(placed: u32) -> u32 {
 }
 
 fn rays_has_triangles(placed: u32) -> bool {
-    return rays_placings[placed].triangles == 1u;
+    return (rays_placings[placed].flags & 1u) == 1u;
+}
+
+fn rays_kinds(placed: u32) -> u32 {
+    return rays_placings[placed].flags >> 8u;
 }

@@ -23,3 +23,7 @@ fn rays_count(placed: u32) -> u32 {
 fn rays_has_triangles(placed: u32) -> bool {
     return RAYS_TRIANGLES;
 }
+
+fn rays_kinds(placed: u32) -> u32 {
+    return 0xffu;
+}

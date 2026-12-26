@@ -90,7 +90,7 @@ fn rays_in_form(met: ptr<function, Met>, placed: u32, start: vec3<f32>, along: v
     }
 }
 
-fn rays_search(start: vec3<f32>, along: vec3<f32>, nearest: f32, furthest: f32, any: bool) -> Met {
+fn rays_search(kinds: u32, start: vec3<f32>, along: vec3<f32>, nearest: f32, furthest: f32, any: bool) -> Met {
     var met = Met(-1.0, 0u, 0u, vec2(0.0));
     if RAYS_SINGLE {
         rays_in_form(&met, 0u, start, along, nearest, furthest, any);
@@ -127,7 +127,11 @@ fn rays_search(start: vec3<f32>, along: vec3<f32>, nearest: f32, furthest: f32, 
             continue;
         }
         for (var i = 0u; i < count; i++) {
-            rays_in_form(&met, rays_order[first + i], start, along, nearest, furthest, any);
+            let placed = rays_order[first + i];
+            if (rays_kinds(placed) & kinds) == 0u {
+                continue;
+            }
+            rays_in_form(&met, placed, start, along, nearest, furthest, any);
             if any && met.distance >= 0.0 {
                 return met;
             }
