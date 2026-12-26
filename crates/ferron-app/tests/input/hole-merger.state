@@ -1,0 +1,114 @@
+frames: 4
+size: 640x400
+mode: Two Holes Become One [hole-merger]
+show_ui: true
+show_inspector: true
+merger: Choices { seed: 1, ratio: 0.7, spins: [0.6, 0.6], tilts: [0.0, 0.0], apart: 13.0, disks: true, kelvin: 5000.0, clouds: 0.5, sky: 2.0, exposure: 1.0, field: 42.0, speed: 40.0, mass: 0 }
+time: 2.666666805744171 of 2221.1231757564938
+Apart: 13.04 M
+Against each other: 0.250 c
+An orbit takes: 104.9 ms
+The wave has: 19.1 Hz
+Until they are one: 663.5 ms
+Mass that is left: 0.9282 M
+and its spin: 0.855
+Gone with the wave: 4.7 suns
+wave: 0.012720177 -0.012485106
+camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 34.0, azimuth: 0.0, elevation: 0.2, fov: 0.7330383 }
+paused: false
+egui: shapes=100 textures_set=1
+frames: 11
+size: 640x400
+mode: Two Holes Become One [hole-merger]
+show_ui: true
+show_inspector: true
+merger: Choices { seed: 1, ratio: 0.7, spins: [0.6, 0.6], tilts: [0.0, 0.0], apart: 13.0, disks: true, kelvin: 5000.0, clouds: 0.5, sky: 2.0, exposure: 1.0, field: 42.0, speed: 40.0, mass: 0 }
+time: 1058.0869743957414 of 2221.1231757564938
+Apart: 11.17 M
+Against each other: 0.267 c
+An orbit takes: 84.2 ms
+The wave has: 23.7 Hz
+Until they are one: 325.6 ms
+Mass that is left: 0.9282 M
+and its spin: 0.855
+Gone with the wave: 4.7 suns
+wave: 0.036159090 -0.006936531
+camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 34.0, azimuth: 0.0, elevation: 0.2, fov: 0.7330383 }
+paused: false
+egui: shapes=102 textures_set=1
+frames: 19
+size: 640x400
+mode: Two Holes Become One [hole-merger]
+show_ui: true
+show_inspector: true
+merger: Choices { seed: 1, ratio: 0.7, spins: [0.6, 0.6], tilts: [0.0, 0.0], apart: 13.0, disks: false, kelvin: 5000.0, clouds: 0.5, sky: 2.0, exposure: 1.0, field: 42.0, speed: 40.0, mass: 0 }
+time: 1063.4203080072298 of 2214.960021154443
+Apart: 11.15 M
+Against each other: 0.267 c
+An orbit takes: 84.0 ms
+The wave has: 23.8 Hz
+Until they are one: 321.9 ms
+Mass that is left: 0.9282 M
+and its spin: 0.855
+Gone with the wave: 4.7 suns
+wave: 0.047098199 0.019509845
+camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 27.836845, azimuth: 6.1031857, elevation: 0.62, fov: 0.7330383 }
+paused: false
+egui: shapes=102 textures_set=1
+frames: 25
+size: 640x400
+mode: Two Holes Become One [hole-merger]
+show_ui: true
+show_inspector: true
+merger: Choices { seed: 1, ratio: 0.7, spins: [0.6, 0.6], tilts: [0.0, 0.0], apart: 13.0, disks: false, kelvin: 5000.0, clouds: 0.5, sky: 2.0, exposure: 1.0, field: 42.0, speed: 40.0, mass: 1 }
+time: 1063.4203080072298 of 2214.960021154443
+Apart: 11.15 M
+Against each other: 0.267 c
+An orbit takes: 3.6 h
+The wave has: 154.85 µHz
+Until they are one: 13.8 h
+Mass that is left: 0.9282 M
+and its spin: 0.855
+Gone with the wave: 717973 suns
+wave: 0.047098199 0.019509845
+camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 27.836845, azimuth: 6.1031857, elevation: 0.62, fov: 0.7330383 }
+paused: true
+egui: shapes=102 textures_set=3
+frames: 38
+size: 640x400
+mode: Two Holes Become One [hole-merger]
+show_ui: true
+show_inspector: true
+merger: Choices { seed: 1, ratio: 0.7, spins: [0.6, 0.6], tilts: [0.0, 0.0], apart: 13.0, disks: false, kelvin: 5000.0, clouds: 0.5, sky: 2.0, exposure: 1.0, field: 42.0, speed: 40.0, mass: 1 }
+time: 8.000000417232513 of 2214.960021154443
+Apart: 13.03 M
+Against each other: 0.250 c
+An orbit takes: 4.5 h
+The wave has: 124.13 µHz
+Until they are one: 28.2 h
+Mass that is left: 0.9282 M
+and its spin: 0.855
+Gone with the wave: 717973 suns
+wave: 0.041624327 -0.015210546
+camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 27.836845, azimuth: 6.1031857, elevation: 0.62, fov: 0.7330383 }
+paused: false
+egui: shapes=100 textures_set=3
+frames: 40
+size: 640x400
+mode: Two Holes Become One [hole-merger]
+show_ui: true
+show_inspector: true
+merger: Choices { seed: 1, ratio: 0.7, spins: [0.6, 0.6], tilts: [0.0, 0.0], apart: 13.0, disks: false, kelvin: 5000.0, clouds: 0.5, sky: 2.0, exposure: 1.0, field: 42.0, speed: 40.0, mass: 1 }
+time: 9.333333820104599 of 2214.960021154443
+Apart: 13.03 M
+Against each other: 0.250 c
+An orbit takes: 4.5 h
+The wave has: 124.16 µHz
+Until they are one: 28.2 h
+Mass that is left: 0.9282 M
+and its spin: 0.855
+Gone with the wave: 717973 suns
+wave: 0.042471881 -0.013340714
+camera: Orbit { target: Vec3(0.0, 0.0, 0.0), distance: 27.836845, azimuth: 6.1031857, elevation: 0.62, fov: 0.7330383 }
+paused: false
+egui: shapes=100 textures_set=3

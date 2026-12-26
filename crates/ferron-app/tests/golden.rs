@@ -489,6 +489,26 @@ fn cases() -> Vec<Case> {
             script: Some("1 key KeyH\n".to_owned()),
         });
     }
+    // Black holes: inside the horizon of one, and shortly before two of them merge.
+    for (scene, more) in [
+        ("disk", ""),
+        ("stars", ""),
+        ("fall", "--at 23.5"),
+        ("m87", ""),
+        ("sgr-a", ""),
+        ("flare", ""),
+        ("jet", ""),
+        ("merger", "--at 1960"),
+    ] {
+        cases.push(Case {
+            name: format!("hole-{scene}"),
+            args: format!(
+                "blackhole view --scene {scene} {more} --width 480 --height 300 --frames 3"
+            ),
+            studio: true,
+            script: Some("1 key KeyH\n".to_owned()),
+        });
+    }
     cases
 }
 

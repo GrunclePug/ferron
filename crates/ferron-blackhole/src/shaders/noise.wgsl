@@ -5,27 +5,26 @@ fn smooth01(x: f32) -> f32 {
     return y * y * (3.0 - 2.0 * y);
 }
 
-fn hash(at: vec3<i32>, seed: u32) -> f32 {
-    var x = bitcast<vec3<u32>>(at) * vec3<u32>(0x8da6b343u, 0xd8163841u, 0xcb1ab31fu);
-    var y = x.x ^ x.y ^ x.z ^ (seed * 0x9e3779b9u);
-    y = (y ^ (y >> 15u)) * 0x2c1b3c6du;
-    y = (y ^ (y >> 12u)) * 0x297a2d39u;
-    y = y ^ (y >> 15u);
-    return f32(y >> 8u) / 16777216.0;
+fn mixed(corners: vec4<u32>) -> vec4<f32> {
+    var y = (corners ^ (corners >> vec4<u32>(15u))) * 0x2c1b3c6du;
+    y = (y ^ (y >> vec4<u32>(12u))) * 0x297a2d39u;
+    y = y ^ (y >> vec4<u32>(15u));
+    return vec4<f32>(y >> vec4<u32>(8u)) / 16777216.0;
 }
 
 /// Smooth noise from -1 to 1 that comes around after `period` along the second axis.
-fn noise(at: vec3<f32>, period: i32, seed: u32) -> f32 {
-    let low = vec3<i32>(floor(at));
-    let part = at - floor(at);
+fn noise(at: vec3<f32>, period: f32, seed: u32) -> f32 {
+    let low = floor(at);
+    let part = at - low;
     let t = part * part * (3.0 - 2.0 * part);
-    var sum = 0.0;
-    for (var corner = 0; corner < 8; corner++) {
-        let up = vec3<i32>(corner & 1, (corner >> 1u) & 1, (corner >> 2u) & 1);
-        let share = select(1.0 - t, t, up == vec3<i32>(1));
-        var cell = low + up;
-        cell.y = ((cell.y % period) + period) % period;
-        sum += share.x * share.y * share.z * hash(cell, seed);
-    }
-    return 2.0 * sum - 1.0;
+    // Both sides of the cell along each axis.
+    let x = bitcast<vec2<u32>>(vec2<i32>(i32(low.x)) + vec2<i32>(0, 1)) * 0x8da6b343u;
+    let z = bitcast<vec2<u32>>(vec2<i32>(i32(low.z)) + vec2<i32>(0, 1)) * 0xcb1ab31fu;
+    let left = low.y - period * floor(low.y / period);
+    let right = select(left + 1.0, 0.0, left + 1.0 >= period);
+    let y = vec2<u32>(u32(left), u32(right)) * 0xd8163841u ^ vec2<u32>(seed * 0x9e3779b9u);
+    let sides = x.xyxy ^ y.xxyy;
+    let values = mix(mixed(sides ^ z.xxxx), mixed(sides ^ z.yyyy), t.z);
+    let across = mix(values.xy, values.zw, t.y);
+    return 2.0 * mix(across.x, across.y, t.x) - 1.0;
 }

@@ -36,8 +36,8 @@ fn clouds(place: Place, height: f32) -> f32 {
         var size = 1.0;
         var share = 0.5;
         for (var octave = 0u; octave < 4u; octave++) {
-            let period = i32(10.0 * size);
-            let where_to = vec3<f32>(9.0 * radial * size, at * f32(period), height * 0.8 * size);
+            let period = 10.0 * size;
+            let where_to = vec3<f32>(9.0 * radial * size, at * period, height * 0.8 * size);
             one += share * noise(where_to, period, seed * 8u + octave);
             size *= 2.0;
             share *= 0.6;

@@ -185,6 +185,41 @@ impl Observer {
         }
         0.5 * (inside + outside)
     }
+
+    /// Where the shadow begins and ends to the left and right of straight ahead, as angles to the
+    /// right. For somebody who moves to the side it isn't straight ahead: light seems to come from
+    /// where they go. `None` if there is no shadow at that height.
+    pub fn shadow(&self, dark: impl Fn(&Ray) -> bool) -> Option<[f64; 2]> {
+        let at = |angle: f64| {
+            let (sin, cos) = libm::sincos(angle);
+            dark(&self.sees(DVec3::new(sin, 0.0, cos)))
+        };
+        // Further and further to both sides, in steps that can't miss it.
+        let step = (2.0 / self.place.radius).min(0.05);
+        let steps = (std::f64::consts::PI / step) as i32;
+        let middle = (0..=steps)
+            .flat_map(|index| [step, -step].map(|side| side * f64::from(index)))
+            .find(|&angle| at(angle))?;
+        let edge = |step: f64| {
+            let (mut inside, mut outside) = (middle, middle + step);
+            for _ in 0..2 * steps {
+                if !at(outside) {
+                    break;
+                }
+                (inside, outside) = (outside, outside + step);
+            }
+            for _ in 0..40 {
+                let half = 0.5 * (inside + outside);
+                if at(half) {
+                    inside = half;
+                } else {
+                    outside = half;
+                }
+            }
+            0.5 * (inside + outside)
+        };
+        Some([edge(-step), edge(step)])
+    }
 }
 
 /// Somebody who falls into the hole freely, from rest far away, with a clock of their own. They

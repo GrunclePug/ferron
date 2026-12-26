@@ -283,6 +283,18 @@ fn eyes_near_the_hole_see_the_known_shadow() {
     let eye = Observer::new(Kerr { spin: 0.0 }, place, Motion::AtRest).unwrap();
     let known = libm::asin(libm::sqrt(27.0 * 0.8) / 10.0);
     assert!((eye.edge(2.0, Ray::is_of_the_hole) - known).abs() < 1e-9);
+    // In orbit there, with a speed of 1/√(r - 2), the shadow moves ahead by aberration.
+    let place = Place::new(0.0, 10.0, FRAC_PI_2, 0.0);
+    let eye = Observer::new(Kerr { spin: 0.0 }, place, Motion::Orbit).unwrap();
+    let speed = 1.0 / libm::sqrt(8.0);
+    let faster = 1.0 / libm::sqrt(1.0 - speed * speed);
+    let (sin, cos) = libm::sincos(known);
+    let edges = [-sin, sin].map(|side| libm::atan2(faster * (side + speed), cos));
+    let found = eye.shadow(Ray::is_of_the_hole).unwrap();
+    println!("in orbit from {:.4} to {:.4} radians", found[0], found[1]);
+    for (found, known) in found.iter().zip(edges) {
+        assert!((found - known).abs() < 1e-9);
+    }
 }
 
 /// The frame of every observer has right angles and lengths of one, outside and inside.

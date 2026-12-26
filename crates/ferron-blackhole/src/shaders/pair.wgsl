@@ -281,8 +281,8 @@ fn disk_light(
         var size = 1.0;
         var weight = 0.5;
         for (var octave = 0u; octave < 3u; octave++) {
-            let period = i32(6.0 * size);
-            let where_to = vec3<f32>(7.0 * log(part) * size, at * f32(period), 0.5);
+            let period = 6.0 * size;
+            let where_to = vec3<f32>(7.0 * log(part) * size, at * period, 0.5);
             rough += weight * noise(where_to, period, seed * 8u + octave) * sin(PI * age);
             size *= 2.0;
             weight *= 0.6;

@@ -245,7 +245,7 @@ struct SizedResources {
     height: u32,
     ray_hits_buf: wgpu::Buffer,
     ray_skies_buf: wgpu::Buffer,
-    _hdr_tex: wgpu::Texture,
+    hdr_tex: wgpu::Texture,
     trace_bg: wgpu::BindGroup,
     shade_bg: wgpu::BindGroup,
     post_bg: wgpu::BindGroup,
@@ -694,7 +694,9 @@ impl BlackHolePipeline {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba16Float,
-            usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
+            usage: wgpu::TextureUsages::STORAGE_BINDING
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         let hdr_view = hdr_tex.create_view(&wgpu::TextureViewDescriptor::default());
@@ -787,7 +789,7 @@ impl BlackHolePipeline {
             height,
             ray_hits_buf,
             ray_skies_buf,
-            _hdr_tex: hdr_tex,
+            hdr_tex,
             trace_bg,
             shade_bg,
             post_bg,
@@ -827,6 +829,12 @@ impl BlackHolePipeline {
         );
         self.last_trace_key = None;
         Ok(())
+    }
+
+    /// The light of the last frame before Pass 3: linear Rec. 709 without an upper end, as
+    /// `Rgba16Float`. It can be copied from.
+    pub fn light(&self) -> &wgpu::Texture {
+        &self.sized.hdr_tex
     }
 
     /// Force Pass 1 to re-run on the next render call.
@@ -1391,4 +1399,75 @@ fn compute_ray_stats(
     };
 
     (mean_steps, p95, max_steps, simt_eff, counts)
+}
+
+#[cfg(test)]
+mod tests {
+    use ferron_gpu::read_float_texture;
+
+    use super::*;
+
+    /// All light of a picture without stars, in linear light.
+    fn light(gpu: &GpuContext, spin: f64, size: [u32; 2]) -> (Vec<f64>, Vec<GpuRayHit>) {
+        let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+        let mut pipeline =
+            BlackHolePipeline::new(gpu, size[0], size[1], format).expect("the size is fine");
+        let settings = RenderSettings {
+            sky_intensity: 0.0,
+            ..RenderSettings::default()
+        };
+        let params = KerrParams::new(spin, 16.0, 1000.0);
+        pipeline
+            .render_headless(gpu, &Camera::default(), &params, &settings, false)
+            .expect("the device works");
+        let light = read_float_texture(gpu, pipeline.light()).expect("the device works");
+        let hits = pipeline.read_ray_hits(gpu).expect("the device works");
+        (
+            light.iter().map(|pixel| f64::from(pixel[1])).collect(),
+            hits,
+        )
+    }
+
+    /// Pixels on the edge of the shadow have the light that a picture with 64 times the pixels has
+    /// there: the ring of light that went around once more has no gaps, and no bright dots. With one
+    /// ray for each pixel they would be off by 1.3e-2 without spin, and the worst by a quarter.
+    #[test]
+    fn the_thin_ring_is_closed() {
+        const FINER: usize = 8;
+        let gpu = GpuContext::new_headless(true).expect("lavapipe is installed");
+        for spin in [0.9, 0.0] {
+            let [width, height] = [480, 272];
+            let (light, hits) = light(&gpu, spin, [width, height]);
+            let fine = [width, height].map(|side| side * FINER as u32);
+            let (reference, _) = self::light(&gpu, spin, fine);
+            let [width, height] = [width, height].map(|side| side as usize);
+            let mean = |x: usize, y: usize| -> f64 {
+                let rows = FINER * y..FINER * (y + 1);
+                let row = |row: usize| FINER * (row * width + x)..FINER * (row * width + x + 1);
+                let sum: f64 = rows.flat_map(row).map(|index| reference[index]).sum();
+                sum / (FINER * FINER) as f64
+            };
+            let dark = |x: usize, y: usize| hits[y * width + x].status() == RayStatus::Captured;
+            let most = reference.iter().copied().fold(0.0, f64::max);
+            let (mut pixels, mut off, mut worst) = (0, 0.0, 0.0_f64);
+            for y in 1..height - 1 {
+                for x in 1..width - 1 {
+                    let around = [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)];
+                    if around
+                        .iter()
+                        .all(|&(near, row)| dark(near, row) == dark(x, y))
+                    {
+                        continue;
+                    }
+                    let apart = (light[y * width + x] - mean(x, y)).abs() / most;
+                    pixels += 1;
+                    off += apart;
+                    worst = worst.max(apart);
+                }
+            }
+            let off = off / f64::from(pixels);
+            println!("spin {spin}: {pixels} pixels are off by {off:.1e}, the worst by {worst:.1e}");
+            assert!(pixels > 400 && off < 2e-3 && worst < 0.02);
+        }
+    }
 }

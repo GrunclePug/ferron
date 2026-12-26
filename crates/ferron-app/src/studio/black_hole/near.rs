@@ -308,37 +308,34 @@ impl Near {
             facts.push(("Inner edge of the disk", format!("{inner:.3} M")));
             facts.push(("It goes around in", duration(around)));
         }
-        let [formula, rays] = shadow(&eye);
-        facts.push((
-            "Width of the shadow",
-            format!("{:.3}°", formula.to_degrees()),
-        ));
-        facts.push(("  by following rays", format!("{:.3}°", rays.to_degrees())));
+        if let Some([formula, rays]) = shadow(&eye) {
+            let degrees = |width: f64| format!("{:.3}°", width.to_degrees());
+            facts.push(("Width of the shadow", degrees(formula)));
+            facts.push(("  by following rays", degrees(rays)));
+        }
         facts
     }
 }
 
 /// How wide the shadow of the hole is in radians, by the formula and by following light.
-fn shadow(eye: &Observer) -> [f64; 2] {
-    let mut widths = [0.0; 2];
-    for turn in [0.0, PI] {
-        let edge = eye.edge(turn, Ray::is_of_the_hole);
-        widths[0] += edge;
+fn shadow(eye: &Observer) -> Option<[f64; 2]> {
+    let edges = eye.shadow(Ray::is_of_the_hole)?;
+    let mut followed = edges;
+    for (edge, inwards) in followed.iter_mut().zip([1.0, -1.0]) {
         // Rays only have to find it near there.
-        let (mut inside, mut outside) = (edge - 0.01, edge + 0.01);
+        let (mut inside, mut outside) = (*edge + 0.01 * inwards, *edge - 0.01 * inwards);
         for _ in 0..13 {
             let middle = 0.5 * (inside + outside);
             let (sin, cos) = libm::sincos(middle);
-            let side = sin * libm::cos(turn);
-            if eye.sees(DVec3::new(side, 0.0, cos)).origin(0.1).is_none() {
+            if eye.sees(DVec3::new(sin, 0.0, cos)).origin(0.1).is_none() {
                 inside = middle;
             } else {
                 outside = middle;
             }
         }
-        widths[1] += 0.5 * (inside + outside);
+        *edge = 0.5 * (inside + outside);
     }
-    widths
+    Some([edges, followed].map(|[left, right]| right - left))
 }
 
 impl Simulation for Near {
@@ -549,17 +546,23 @@ mod tests {
         near.scene = FALL;
         near.now = choices(HoleSetup::default(), FALL);
         near.restart();
-        for _ in 0..8 {
-            let [formula, rays] = shadow(&near.observer());
+        let check = |near: &Near| {
+            let widths = shadow(&near.observer()).expect("the hole is there");
             let radius = near.fall.place.radius;
-            println!(
-                "at {radius:.2}: {:.4}° and {:.4}°",
-                formula.to_degrees(),
-                rays.to_degrees()
-            );
-            assert!((formula - rays).abs() < 2e-5);
+            let [formula, rays] = widths.map(f64::to_degrees);
+            println!("at {radius:.2}: {formula:.4}° and {rays:.4}°");
+            assert!((formula - rays).abs() < 1e-3);
+        };
+        for _ in 0..8 {
+            check(&near);
             near.pass(3.5);
         }
         assert!(near.has_ended());
+        near.now.motion = Motion::Orbit;
+        for radius in [2.4, 6.0, 14.0, 30.0] {
+            near.now.radius = radius;
+            near.restart();
+            check(&near);
+        }
     }
 }
