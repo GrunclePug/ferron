@@ -29,7 +29,7 @@ use std::path::{Path, PathBuf};
 
 use ferron_denoise::{Denoiser, Frame};
 use ferron_gpu::{GpuContext, read_float_texture};
-use ferron_light::glam::Vec3;
+use ferron_light::glam::{Vec2, Vec3};
 use ferron_light::{
     Air, AirKind, Bands, Clouds, Effort, Eye, Live, Moment, Place, Reference, Sky, Stage, Way,
 };
@@ -109,10 +109,11 @@ fn halton(index: u32) -> [f32; 2] {
 }
 
 /// Both pictures of a world: `<name>-exact.png`, and `<name>-live.png`, which is what a game shows after half a
-/// second.
+/// second. `before` changes the world before each picture, from the number of pictures that are still to come.
 fn look(
     gpu: &GpuContext,
-    stage: &Stage,
+    stage: &mut Stage,
+    mut before: impl FnMut(u32, &mut Stage, &mut wgpu::CommandEncoder) -> Result<(), Failed>,
     eye: Eye,
     passes: u32,
     bright: f32,
@@ -134,6 +135,7 @@ fn look(
     for picture in 0..40 {
         let jitter = halton(picture);
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        before(39 - picture, stage, &mut encoder)?;
         live.encode(gpu, &mut encoder, stage, eye, jitter, 1.0 / white)?;
         let view = |texture: &wgpu::Texture| texture.create_view(&Default::default());
         let frame = Frame {
@@ -224,6 +226,7 @@ fn sky(mut args: impl Iterator<Item = String>) -> Result<(), Failed> {
         ("red", when(&place, noon, -0.5), Some(high), 6.0),
         ("heaps", noon + 1.5 * 3600.0, Some(heaps), 5.0),
         ("heaps-wide", noon + 1.5 * 3600.0, Some(heaps), 5.0),
+        ("heaps-wind", noon + 1.5 * 3600.0, Some(heaps), 5.0),
         ("heaps-low", when(&place, noon, 2.0), Some(heaps), 5.0),
         ("heaps-red", when(&place, noon, -0.7), Some(heaps), 6.0),
         ("heaps-moon", noon + 11.0 * 3600.0, Some(heaps), 9.0),
@@ -247,12 +250,22 @@ fn sky(mut args: impl Iterator<Item = String>) -> Result<(), Failed> {
         };
         // From a balloon one sees the shadows of the clouds.
         let eye = match name {
-            "heaps-wide" => {
+            "heaps-wide" | "heaps-wind" => {
                 Eye::towards(Vec3::new(0.0, 500.0, 0.0), Vec3::new(-1000.0, 360.0, 500.0))
             }
             _ => eye,
         };
-        look(&gpu, stage, eye, passes, bright, &folder.join(name))?;
+        // In a wind of 10 m/s, which ends where the exact picture is.
+        let blow = |left: u32, stage: &mut Stage, encoder: &mut wgpu::CommandEncoder| {
+            if let (Some(clouds), "heaps-wind") = (clouds, name) {
+                let drift = Vec2::new(-10.0 / 60.0 * left as f32, 0.0);
+                let clouds = Clouds { drift, ..clouds };
+                world.set_sky(air.sky_with(&moment, 0.0, Some(&clouds)));
+                stage.update(&gpu, encoder, &mut world)?;
+            }
+            Ok(())
+        };
+        look(&gpu, stage, blow, eye, passes, bright, &folder.join(name))?;
     }
     Ok(())
 }

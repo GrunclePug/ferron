@@ -459,54 +459,93 @@ fn report_cost() {
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         scape.whole(&gpu, &mut encoder, &row, 60);
         gpu.queue.submit(Some(encoder.finish()));
-        let mut all = vec![vec![]; 5];
-        for _ in 0..12 {
-            let timers = GpuTimers::with_passes(&gpu, 5).expect("the card has timers");
-            let mut encoder = gpu.device.create_command_encoder(&Default::default());
-            gpu.record_write(&mut encoder, &scape.stores.cloud, &[row]);
-            let Detail {
-                cells,
-                high,
-                plan,
-                sun,
-                dome,
-            } = scape.detail;
-            let grid = [cells / 4, cells / 4, high / 2];
-            for (i, (pass, count)) in [
-                (&scape.make_plan, [plan / 8, plan / 8, 2]),
-                (&scape.make_sunshine, [sun / 8, sun / 8, 1]),
-                (&scape.make_cells, grid),
-                (&scape.gather, grid),
-                (&scape.see, [dome / 8, dome / 8, 1]),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                let writes = timers.compute_writes(i as u32);
-                pass.run_timed(&mut encoder, 0, count, Some(writes));
-            }
-            timers.resolve(&mut encoder, 10);
-            gpu.queue.submit(Some(encoder.finish()));
-            gpu.wait_idle().expect("the device works");
-            let times = timers.read_pass_ms(&gpu, 5).expect("the device works");
-            for (all, time) in all.iter_mut().zip(times) {
-                all.push(time);
+        let steps: Vec<Step> = Step::all(GATHERS).collect();
+        let mut all = vec![vec![]; steps.len()];
+        for _ in 0..8 {
+            for (step, all) in steps.iter().zip(&mut all) {
+                let timers = GpuTimers::with_passes(&gpu, 1).expect("the card has timers");
+                let mut encoder = gpu.device.create_command_encoder(&Default::default());
+                let writes = Some(timers.compute_writes(0));
+                scape.run(&gpu, &mut encoder, &row, 0, *step, writes);
+                timers.resolve(&mut encoder, 2);
+                gpu.queue.submit(Some(encoder.finish()));
+                gpu.wait_idle().expect("the device works");
+                all.push(timers.read_pass_ms(&gpu, 1).expect("the device works")[0]);
             }
         }
-        let mut line = format!("{name}:");
-        for (what, times) in [
-            "plan",
-            "half the sunshine",
-            "cells",
-            "one order",
-            "half the sky",
-        ]
-        .iter()
-        .zip(&mut all)
-        {
+        let medians = all.iter_mut().map(|times| {
             times.sort_by(f64::total_cmp);
-            line += &format!(" {what} {:.2} ms,", times[times.len() / 2]);
+            times[times.len() / 2]
+        });
+        // What is done in each frame.
+        let (mut frames, mut kinds) = (vec![0.0], [0.0; 6]);
+        for (step, time) in steps.iter().zip(medians) {
+            let kind = match step {
+                Step::Plan => 0,
+                Step::Sunshine(_) => 1,
+                Step::Cells(_) => 2,
+                Step::Gather(_) => 3,
+                Step::Shade => 4,
+                Step::See(_) => 5,
+            };
+            kinds[kind] += time;
+            *frames.last_mut().expect("there is one") += time;
+            if !step.is_quick() {
+                frames.push(0.0);
+            }
+        }
+        frames.pop();
+        let whole: f64 = frames.iter().sum();
+        let most = frames.iter().copied().fold(0.0, f64::max);
+        let mut line = format!(
+            "{name}: {:.2} ms in a frame, at most {most:.2}, {} frames;",
+            whole / frames.len() as f64,
+            frames.len()
+        );
+        for (what, time) in ["plan", "sunshine", "cells", "light", "shadows", "picture"]
+            .iter()
+            .zip(kinds)
+        {
+            line += &format!(" {what} {time:.2}");
         }
         println!("{line}");
+    }
+}
+
+/// How often light has to be gathered until it stays the same.
+#[test]
+#[ignore = "it measures, on the graphics card"]
+fn report_settling() {
+    let gpu = card();
+    let heaps = Clouds {
+        depth: 20.0,
+        tall: 700.0,
+        ..Clouds::default()
+    };
+    let towers = Clouds {
+        depth: 60.0,
+        tall: 2200.0,
+        size: 5000.0,
+        ..heaps
+    };
+    let grey = Clouds {
+        cover: 0.95,
+        ..heaps
+    };
+    for (name, clouds) in [("heaps", heaps), ("towers", towers), ("grey", grey)] {
+        let (air, layer) = layer(&clouds, 0.6);
+        let bends = &air.fixed().bends;
+        let sums = [12, 24, 48, 96, 192, 768].map(|gathers| {
+            let mut scape = Cloudscape::new(&gpu, bends, 9);
+            let row = CloudRow::new(&layer, bends, scape.detail);
+            let mut encoder = gpu.device.create_command_encoder(&Default::default());
+            scape.whole(&gpu, &mut encoder, &row, gathers);
+            gpu.queue.submit(Some(encoder.finish()));
+            let light = shown(&gpu, &scape);
+            (gathers, light.iter().map(|light| light[0]).sum::<f32>())
+        });
+        let all = sums[5].1;
+        let line = sums.map(|(gathers, sum)| format!("{gathers}: {:.1}%", 100.0 * sum / all));
+        println!("{name}: {}", line.join(", "));
     }
 }

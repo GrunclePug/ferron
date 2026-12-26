@@ -362,11 +362,7 @@ impl Pass {
         Self { pipeline, groups }
     }
 
-    fn run(&self, encoder: &mut wgpu::CommandEncoder, group: usize, count: [u32; 3]) {
-        self.run_timed(encoder, group, count, None);
-    }
-
-    fn run_timed(
+    fn run(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         group: usize,
@@ -774,7 +770,7 @@ impl Cloudscape {
         }
         let row = self.pictures[making];
         for step in Step::all(GATHERS).skip(self.step as usize) {
-            self.run(gpu, encoder, &row, making, step);
+            self.run(gpu, encoder, &row, making, step, None);
             self.step += 1;
             if !step.is_quick() {
                 break;
@@ -804,12 +800,12 @@ impl Cloudscape {
         gathers: u32,
     ) {
         if !self.has_lumps {
-            self.make_lumps.run(encoder, 0, [LUMPS_SIDE / 4; 3]);
+            self.make_lumps.run(encoder, 0, [LUMPS_SIDE / 4; 3], None);
             self.has_lumps = true;
         }
         let slot = self.making();
         for step in Step::all(gathers) {
-            self.run(gpu, encoder, cloud, slot, step);
+            self.run(gpu, encoder, cloud, slot, step, None);
         }
         self.pictures[slot] = *cloud;
         self.shown = [slot; 2];
@@ -825,6 +821,7 @@ impl Cloudscape {
         cloud: &CloudRow,
         slot: usize,
         step: Step,
+        times: Option<wgpu::ComputePassTimestampWrites<'_>>,
     ) {
         let detail = self.detail;
         let mut row = CloudRow {
@@ -853,17 +850,15 @@ impl Cloudscape {
             detail.sun / 8,
             detail.dome / 8,
         ];
-        let group = self.turn as usize;
-        match step {
-            Step::Plan => self.make_plan.run(encoder, 0, [plan, plan, 2]),
-            Step::Sunshine(_) => self.make_sunshine.run(encoder, 0, [sun, count, 1]),
-            Step::Cells(_) => self.make_cells.run(encoder, 0, [cells, cells, count]),
-            Step::Gather(part) => {
-                self.gather.run(encoder, group, [cells, cells, count]);
-                self.turn += u32::from(part + 1 == GATHER_PARTS);
-            }
-            Step::Shade => self.make_shade.run(encoder, 0, [sun, sun, 1]),
-            Step::See(_) => self.see.run(encoder, group, [dome, count, 1]),
-        }
+        let (pass, count) = match step {
+            Step::Plan => (&self.make_plan, [plan, plan, 2]),
+            Step::Sunshine(_) => (&self.make_sunshine, [sun, count, 1]),
+            Step::Cells(_) => (&self.make_cells, [cells, cells, count]),
+            Step::Gather(_) => (&self.gather, [cells, cells, count]),
+            Step::Shade => (&self.make_shade, [sun, sun, 1]),
+            Step::See(_) => (&self.see, [dome, count, 1]),
+        };
+        pass.run(encoder, self.turn as usize, count, times);
+        self.turn += u32::from(step == Step::Gather(GATHER_PARTS - 1));
     }
 }
