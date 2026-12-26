@@ -256,7 +256,12 @@ impl Lighting {
                 }
             }
         });
-        labeled_slider(ui, "Hour", &mut weather.hour, 0.0..=23.99, false);
+        // The slider rounds what it shows, which would hold the time back.
+        let mut hour = weather.hour;
+        labeled_slider(ui, "Hour", &mut hour, 0.0..=23.99, false);
+        if (hour - weather.hour).abs() > 0.006 {
+            weather.hour = hour;
+        }
         labeled_slider(ui, "Day of the year", &mut weather.day, 1..=365, false);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 2.5;
