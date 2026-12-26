@@ -10,6 +10,10 @@ repository.workspace = true
 [lints]
 workspace = true
 
+[features]
+# To compare pictures that DLSS made clear, too: see `ferron-denoise`.
+dlss = ["ferron-denoise/dlss"]
+
 [dependencies]
 bytemuck.workspace = true
 ferron-gpu.workspace = true
@@ -20,6 +24,7 @@ thiserror.workspace = true
 wgpu.workspace = true
 
 [dev-dependencies]
+ferron-denoise.workspace = true
 ferron-photons.workspace = true
 env_logger.workspace = true
 ferron-gpu = { workspace = true, features = ["ray-device"] }

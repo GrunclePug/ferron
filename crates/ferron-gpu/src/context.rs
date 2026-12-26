@@ -10,7 +10,7 @@ use std::time::Duration;
 use bytemuck::Pod;
 use wgpu::util::DeviceExt as _;
 
-use crate::GpuError;
+use crate::{GpuError, Rays};
 
 /// Serializes Vulkan instance, adapter, and device creation across the process.
 ///
@@ -50,12 +50,17 @@ pub fn block_on<F: Future>(future: F) -> F::Output {
     }
 }
 
-/// A device as `wgpu` makes it.
+/// A device as `wgpu` makes it. That is without ray tracing hardware, which it counts as an experiment
+/// and only gives to `unsafe` code.
 pub fn plain_device(
     adapter: &wgpu::Adapter,
     descriptor: &wgpu::DeviceDescriptor<'_>,
 ) -> Result<(wgpu::Device, wgpu::Queue), GpuError> {
-    Ok(block_on(adapter.request_device(descriptor))?)
+    let descriptor = wgpu::DeviceDescriptor {
+        required_features: descriptor.required_features - Rays::FEATURES,
+        ..descriptor.clone()
+    };
+    Ok(block_on(adapter.request_device(&descriptor))?)
 }
 
 /// Shared GPU device, queue, and adapter capability metadata. Clones share all of it.
@@ -97,7 +102,8 @@ impl GpuContext {
     }
 
     /// The same with a device that `request` makes from the description, for libraries that turn on
-    /// more of the driver than `wgpu` does. Without a `surface` it can't draw to windows.
+    /// more of the driver than `wgpu` does. If the card has ray tracing hardware, the description asks
+    /// for it, and [`plain_device`] leaves it out. Without a `surface` it can't draw to windows.
     pub fn new_with_device(
         instance: wgpu::Instance,
         surface: Option<&wgpu::Surface<'_>>,
@@ -159,8 +165,10 @@ impl GpuContext {
             }))?
         };
 
-        // Timestamps are only used for profiling, so take them if they're there.
-        let required_features = adapter.features() & wgpu::Features::TIMESTAMP_QUERY;
+        // Timestamps are only used for profiling, and rays also work without hardware, so take them if
+        // they're there.
+        let required_features =
+            adapter.features() & (wgpu::Features::TIMESTAMP_QUERY | Rays::FEATURES);
 
         // Up to 1 GiB, for the rays of a picture in 4K and the contacts of 50,000 bodies.
         const LARGEST: u64 = 1 << 30;
@@ -180,6 +188,11 @@ impl GpuContext {
                 .max_storage_textures_per_shader_stage
                 .min(8),
             ..Default::default()
+        };
+        let required_limits = if required_features.contains(Rays::FEATURES) {
+            Rays::hardware_limits(required_limits)
+        } else {
+            required_limits
         };
 
         let descriptor = wgpu::DeviceDescriptor {

@@ -1,16 +1,22 @@
-//! Compares the live light with pictures that are exactly right. `make light-check` runs it.
+//! Compares the live light with pictures that are exactly right. `make light-compare` runs it.
 //!
 //!     compare <folder> <pictures> <passes of the exact way> <names of rooms ...>
 //!
 //! It writes both as PNG files, and prints how much the mean of all live pictures is off, how much noise
 //! each has, and the milliseconds of its steps.
+//!
+//!     compare films <folder> <passes of the exact way> <names of rooms ...>
+//!
+//! This walks through the rooms, makes the pictures clear as in a game, and compares the last one with
+//! the exact way.
 
+mod films;
 mod rooms;
 
 use std::path::{Path, PathBuf};
 
 use ferron_gpu::{GpuContext, read_float_texture};
-use ferron_light::{Bands, Effort, Live, Reference, Stage, Way};
+use ferron_light::{Bands, Effort, Eye, Live, Reference, Stage, Way};
 
 const SIZE: [u32; 2] = [960, 540];
 type Failed = Box<dyn std::error::Error>;
@@ -25,8 +31,8 @@ fn to_xyz(film: Vec<Bands>) -> Film {
         .collect()
 }
 
-/// A picture with a simple curve for bright light, to look at.
-fn write(path: &Path, film: &Film, white: f32) -> Result<(), Failed> {
+/// What a screen shows, with a simple curve for bright light.
+fn shown(film: &Film, white: f32) -> Vec<u8> {
     let curve = |v: f32| {
         let v = (v / white).max(0.0);
         let v = v * (1.0 + v / 16.0) / (1.0 + v) * 1.4;
@@ -48,9 +54,55 @@ fn write(path: &Path, film: &Film, white: f32) -> Result<(), Failed> {
             255,
         ]);
     }
+    bytes
+}
+
+fn write(path: &Path, film: &Film, white: f32) -> Result<(), Failed> {
     Ok(ferron_view::image::write_rgba8_png(
-        path, SIZE[0], SIZE[1], &bytes,
+        path,
+        SIZE[0],
+        SIZE[1],
+        &shown(film, white),
     )?)
+}
+
+/// The exact picture, kept for the next time.
+fn exact(
+    gpu: &GpuContext,
+    stage: &Stage,
+    size: [u32; 2],
+    eye: Eye,
+    passes: u32,
+    kept: &Path,
+) -> Result<Film, Failed> {
+    if let Ok(bytes) = std::fs::read(kept) {
+        return Ok(bytemuck::pod_collect_to_vec(&bytes));
+    }
+    let mut reference = Reference::new(gpu, stage, size, eye, 1)?;
+    reference.run(gpu, stage, passes)?;
+    let film = to_xyz(reference.read(gpu)?);
+    std::fs::write(kept, bytemuck::cast_slice::<[f32; 3], u8>(&film))?;
+    Ok(film)
+}
+
+/// A number from the environment.
+fn number(name: &str, usual: f32) -> f32 {
+    std::env::var(name)
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(usual)
+}
+
+fn effort() -> Effort {
+    let usual = Effort::default();
+    Effort {
+        photons: number("PHOTONS", usual.photons as f32) as u32,
+        coarse: number("COARSE", usual.coarse),
+        fine: number("FINE", usual.fine),
+        remember: number("REMEMBER", usual.remember as f32) as u32,
+        learned: number("LEARNED", usual.learned),
+        ..usual
+    }
 }
 
 /// Mean of the squares of the errors as parts of the light, without the worst thousandth.
@@ -72,16 +124,14 @@ fn noise(film: &Film, truth: &Film, white: f32) -> f64 {
 fn main() -> Result<(), Failed> {
     env_logger::init();
     let mut args = std::env::args().skip(1);
-    let folder = PathBuf::from(args.next().ok_or("where should the pictures go?")?);
+    let first = args.next().ok_or("where should the pictures go?")?;
+    if first == "films" {
+        return films::run(args);
+    }
+    let folder = PathBuf::from(first);
     let pictures: u32 = args.next().map_or(Ok(64), |a| a.parse())?;
     let passes: u32 = args.next().map_or(Ok(256), |a| a.parse())?;
     let names: Vec<String> = args.collect();
-    let number = |name: &str, usual: f32| {
-        std::env::var(name)
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(usual)
-    };
     std::fs::create_dir_all(&folder)?;
     let gpu = GpuContext::new_headless_with_rays().or_else(|_| GpuContext::new_headless(false))?;
     let way = Way::best(&gpu);
@@ -92,37 +142,15 @@ fn main() -> Result<(), Failed> {
         }
         let mut room = rooms::room(name).ok_or("there is no such room")?;
         let stage = Stage::new(&gpu, &mut room.world, way)?;
-        // The exact picture, kept for the next time.
         let kept = folder.join(format!("{name}-{passes}.f32"));
-        let truth: Film = if let Ok(bytes) = std::fs::read(&kept) {
-            bytemuck::pod_collect_to_vec(&bytes)
-        } else {
-            let start = std::time::Instant::now();
-            let mut reference = Reference::new(&gpu, &stage, SIZE, room.eye, 1)?;
-            reference.run(&gpu, &stage, passes)?;
-            let film = to_xyz(reference.read(&gpu)?);
-            println!(
-                "{name}: {passes} exact passes in {:.1} s",
-                start.elapsed().as_secs_f64()
-            );
-            std::fs::write(&kept, bytemuck::cast_slice::<[f32; 3], u8>(&film))?;
-            film
-        };
+        let truth = exact(&gpu, &stage, SIZE, room.eye, passes, &kept)?;
         write(
             &folder.join(format!("{name}-exact.png")),
             &truth,
             room.white,
         )?;
 
-        let effort = Effort {
-            photons: number("PHOTONS", (1 << 18) as f32) as u32,
-            coarse: number("COARSE", Effort::default().coarse),
-            fine: number("FINE", Effort::default().fine),
-            remember: number("REMEMBER", 64.0) as u32,
-            learned: number("LEARNED", Effort::default().learned),
-            ..Effort::default()
-        };
-        let mut live = Live::new(&gpu, &stage, SIZE, effort)?;
+        let mut live = Live::new(&gpu, &stage, SIZE, effort())?;
         live.measure(&gpu);
         let warm = 48;
         let mut sum: Film = vec![[0.0; 3]; truth.len()];

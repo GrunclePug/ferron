@@ -1080,6 +1080,7 @@ version = "0.27.0"
 dependencies = [
  "bytemuck",
  "env_logger",
+ "ferron-denoise",
  "ferron-gpu",
  "ferron-photons",
  "ferron-view",
