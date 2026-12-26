@@ -1,0 +1,162 @@
+//! Things with several materials, and how they get into a world.
+
+use glam::{Affine3A, Quat, Vec2, Vec3};
+
+use crate::craft::{Skin, Surface};
+use crate::{LightError, Matter, MatterId, Mesh, MeshId, Thing, ThingId, World};
+
+/// A place without a turn.
+pub fn at(x: f32, y: f32, z: f32) -> Affine3A {
+    Affine3A::from_translation(Vec3::new(x, y, z))
+}
+
+/// A place, turned around the vertical axis by so many degrees to the left.
+pub fn turned(x: f32, y: f32, z: f32, degrees: f32) -> Affine3A {
+    Affine3A::from_rotation_translation(Quat::from_rotation_y(degrees.to_radians()), Vec3::new(x, y, z))
+}
+
+/// Shapes with the surfaces that they are made of, such as a chair with its legs and its cushion.
+#[derive(Clone, Debug, Default)]
+pub struct Assembly {
+    parts: Vec<(Skin, Vec<Mesh>)>,
+    copies: Vec<(Skin, Mesh, Vec<Affine3A>)>,
+}
+
+impl Assembly {
+    /// Nothing yet.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Add a shape. All that have the same skin become one thing.
+    pub fn add(&mut self, skin: Skin, mesh: Mesh) -> &mut Self {
+        match self.parts.iter_mut().find(|(other, _)| *other == skin) {
+            Some((_, meshes)) => meshes.push(mesh),
+            None => self.parts.push((skin, vec![mesh])),
+        }
+        self
+    }
+
+    /// Add many copies of a shape, which take the room of one.
+    pub fn copies(&mut self, skin: Skin, mesh: Mesh, places: Vec<Affine3A>) -> &mut Self {
+        self.copies.push((skin, mesh, places));
+        self
+    }
+
+    /// Add another one at a place in this.
+    pub fn include(&mut self, other: Self, place: Affine3A) -> &mut Self {
+        for (skin, meshes) in other.parts {
+            for mesh in meshes {
+                self.add(skin, mesh.placed(place));
+            }
+        }
+        for (skin, mesh, places) in other.copies {
+            self.copies
+                .push((skin, mesh, places.iter().map(|p| place * *p).collect()));
+        }
+        self
+    }
+}
+
+/// Things that are in a world and wait for their places. It can be put anywhere, any number of times.
+#[derive(Clone, Debug, Default)]
+pub struct Model(Vec<(MeshId, MatterId, Affine3A)>);
+
+impl Model {
+    /// The shape and the material of the first part.
+    pub fn first(&self) -> (MeshId, MatterId) {
+        (self.0[0].0, self.0[0].1)
+    }
+}
+
+/// Puts things into a world.
+#[derive(Clone, Debug, Default)]
+pub struct Kit {
+    /// The world so far.
+    pub world: World,
+}
+
+impl Kit {
+    /// Take the pictures of a surface.
+    ///
+    /// # Errors
+    ///
+    /// See [`Surface::add_to`].
+    pub fn skin(&mut self, surface: Surface) -> Result<Skin, LightError> {
+        surface.add_to(&mut self.world)
+    }
+
+    /// A material without pictures.
+    pub fn plain(&mut self, matter: Matter) -> Skin {
+        Skin {
+            matter: self.world.add_matter(matter),
+            metres: Vec2::ONE,
+        }
+    }
+
+    /// The same pictures with other numbers, such as another roughness.
+    pub fn like(&mut self, skin: Skin, change: impl Fn(Matter) -> Matter) -> Skin {
+        let matter = change(*self.world.matter(skin.matter));
+        Skin {
+            matter: self.world.add_matter(matter),
+            ..skin
+        }
+    }
+
+    /// Bring over the shapes of an assembly.
+    ///
+    /// # Errors
+    ///
+    /// See [`World::add_mesh`].
+    pub fn model(&mut self, assembly: Assembly) -> Result<Model, LightError> {
+        let mut model = vec![];
+        for (skin, meshes) in assembly.parts {
+            let mesh = self.world.add_mesh(Mesh::joined(meshes).for_skin(&skin))?;
+            model.push((mesh, skin.matter, Affine3A::IDENTITY));
+        }
+        for (skin, mesh, places) in assembly.copies {
+            let mesh = self.world.add_mesh(mesh.for_skin(&skin))?;
+            model.extend(places.into_iter().map(|place| (mesh, skin.matter, place)));
+        }
+        Ok(Model(model))
+    }
+
+    /// Put it somewhere.
+    pub fn put(&mut self, model: &Model, place: Affine3A) -> Vec<ThingId> {
+        model
+            .0
+            .iter()
+            .map(|(mesh, matter, own)| {
+                self.world.add_thing(Thing {
+                    mesh: *mesh,
+                    matter: *matter,
+                    place: place * *own,
+                })
+            })
+            .collect()
+    }
+
+    /// Bring over an assembly and put it somewhere.
+    ///
+    /// # Errors
+    ///
+    /// See [`World::add_mesh`].
+    pub fn build(&mut self, assembly: Assembly, place: Affine3A) -> Result<Vec<ThingId>, LightError> {
+        let model = self.model(assembly)?;
+        Ok(self.put(&model, place))
+    }
+
+    /// The same for one shape.
+    ///
+    /// # Errors
+    ///
+    /// See [`World::add_mesh`].
+    pub fn set(&mut self, skin: Skin, mesh: Mesh, place: Affine3A) -> Result<ThingId, LightError> {
+        let mesh = self.world.add_mesh(mesh.for_skin(&skin))?;
+        Ok(self.world.add_thing(Thing {
+            mesh,
+            matter: skin.matter,
+            place,
+        }))
+    }
+}
