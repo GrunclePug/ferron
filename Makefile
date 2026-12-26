@@ -178,8 +178,8 @@ space-bench: sweep
 coupling-bench: sweep
 	$(CARGO) run --release -p ferron-coupling --example bench -- $(ARGS)
 
-# How fast particles and photons are followed, and X-ray pictures are taken. Its parts: particles
-# pictures rays orders.
+# How fast particles and photons are followed, and X-ray and PET pictures are taken. Its parts: particles
+# neutrons pictures pet rays orders.
 radiation-bench: sweep
 	$(CARGO) run --release -p ferron-radiation --features gpu --example bench -- $(ARGS)
 
