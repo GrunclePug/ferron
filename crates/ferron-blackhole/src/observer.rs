@@ -49,8 +49,9 @@ impl Kerr {
         (self.metric(place.radius, place.direction.z) * a).dot(b)
     }
 
-    /// The four-velocity of something that goes around `omega` times as fast as time passes.
-    fn circling(self, place: &Place, omega: f64) -> Option<DVec4> {
+    /// The four-velocity of something that goes around by `omega` for each unit of time far away,
+    /// or `None` where nothing can.
+    pub fn circling(self, place: &Place, omega: f64) -> Option<DVec4> {
         let along = DVec4::new(1.0, 0.0, 0.0, omega * place.width());
         let length = self.dot(place, along, along);
         (length < 0.0).then(|| along / libm::sqrt(-length))

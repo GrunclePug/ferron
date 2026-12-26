@@ -77,6 +77,7 @@ fn main() {
                 faraday,
                 blobs: !blobs.is_empty(),
                 frozen: false,
+                fine: false,
             };
             let mut tracer =
                 GasTracer::new(&gpu, size[0], size[1], kind).expect("the device can do it");
@@ -88,6 +89,7 @@ fn main() {
                         phi: 0.0,
                         width: 24.0,
                         time: 0.0,
+                        roll: 0.0,
                     },
                     gas: Source::Formula(shape),
                     blobs,
@@ -101,7 +103,7 @@ fn main() {
                 };
                 let milliseconds = time(&gpu, |encoder, writes| {
                     tracer
-                        .encode(&gpu, encoder, &view, writes)
+                        .encode(&gpu, encoder, &view, [writes, None])
                         .expect("the gas is of that kind");
                 });
                 println!(

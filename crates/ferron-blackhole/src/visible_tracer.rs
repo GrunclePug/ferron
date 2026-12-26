@@ -19,6 +19,7 @@ use crate::gas::{SoftDisk, hottest};
 use crate::gas_tracer::GasError;
 use crate::kerr::r_isco;
 use crate::rays::Kerr;
+use crate::refine::{Refine, Room};
 use crate::settings::{Eye, Uniforms};
 use crate::sky::{BUCKETS, LARGEST, SkyLook, Stars};
 use crate::synchrotron::{BOLTZMANN, PLANCK};
@@ -84,16 +85,13 @@ pub const PICTURE: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// Pictures of a black hole as an eye would see it.
 pub struct VisibleTracer {
     size: [u32; 2],
-    /// Without a disk, with a smooth one, and with clouds. Each is made when it is needed. The
-    /// others of each pick where one ray isn't enough, and look again there.
-    pipelines: [Option<[wgpu::ComputePipeline; 3]>; 3],
+    /// Without a disk, with a smooth one, and with clouds. Each is made when it is needed.
+    pipelines: [Option<(wgpu::ComputePipeline, Refine)>; 3],
     find: wgpu::ComputePipeline,
     compose: wgpu::ComputePipeline,
     settings: wgpu::Buffer,
     sky_settings: wgpu::Buffer,
     tables: wgpu::Buffer,
-    /// A dispatch for the pixels that get more rays.
-    wanted: wgpu::Buffer,
     stars: Stars,
     targets: Targets,
     /// What the table for the disk was made for.
@@ -103,9 +101,7 @@ pub struct VisibleTracer {
 /// What depends on the size of the picture.
 struct Targets {
     glow: wgpu::Buffer,
-    fine: wgpu::Buffer,
-    /// How many pixels get more rays, and which.
-    list: wgpu::Buffer,
+    fine: Room,
     ways: wgpu::Buffer,
     sums: wgpu::Buffer,
     picture: wgpu::Texture,
@@ -116,8 +112,7 @@ impl Targets {
         let count = size[0] * size[1];
         Self {
             glow: gpu.storage_buffer("visible-glow", 4 * count),
-            fine: gpu.storage_buffer("visible-fine", 4 * count),
-            list: gpu.storage_buffer("visible-list", count + 1),
+            fine: Room::new(gpu, size),
             ways: gpu.storage_buffer("visible-ways", 4 * count),
             sums: gpu.storage_buffer("visible-sums", 3 * count),
             picture: gpu.device.create_texture(&wgpu::TextureDescriptor {
@@ -181,14 +176,6 @@ impl VisibleTracer {
             settings: uniform("visible-settings", size_of::<Uniforms>()),
             sky_settings: uniform("sky-settings", size_of::<SkyUniforms>()),
             tables,
-            wanted: gpu.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("visible-wanted"),
-                size: 12,
-                usage: wgpu::BufferUsages::STORAGE
-                    | wgpu::BufferUsages::INDIRECT
-                    | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            }),
             stars,
             targets: Targets::new(gpu, size),
             warm: None,
@@ -240,37 +227,35 @@ impl VisibleTracer {
             Some(_) => 2,
         };
         self.write_settings(gpu, encoder, view);
-        let [trace, pick, refine] = &*self.pipelines[kind].get_or_insert_with(|| {
-            ["visible", "pick", "refine"].map(|entry| gpu.compute_pipeline(&source(kind), entry))
+        let (trace, refine) = &*self.pipelines[kind].get_or_insert_with(|| {
+            let source = source(kind);
+            let trace = gpu.compute_pipeline(&source, "visible");
+            (trace, Refine::new(gpu, &source))
         });
         let targets = &self.targets;
-        let all = [
-            (0, &self.settings),
-            (1, &self.tables),
-            (2, &targets.glow),
-            (3, &targets.ways),
-            (4, &targets.fine),
-            (5, &targets.list),
-            (6, &self.wanted),
-        ];
         let groups = self.size.map(|side| side.div_ceil(8));
-        let group = gpu.bind_group(trace, &all[..4]);
+        let group = gpu.bind_group(
+            trace,
+            &[
+                (0, &self.settings),
+                (1, &self.tables),
+                (2, &targets.glow),
+                (3, &targets.ways),
+            ],
+        );
         run(encoder, "visible-rays", trace, &group, writes.rays, groups);
         // Without a disk there is nothing that is thinner than a pixel, but for the stars.
         let glow = if view.disk.is_some() {
-            gpu.record_write(encoder, &self.wanted, &[0_u32, 0, 1]);
-            encoder.clear_buffer(&targets.list, 0, Some(4));
-            let group = gpu.bind_group(pick, &[all[0], all[2], all[4], all[5], all[6]]);
-            run(encoder, "visible-pick", pick, &group, None, groups);
-            let group = gpu.bind_group(refine, &[all[0], all[1], all[4], all[5]]);
-            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("visible-refine"),
-                timestamp_writes: writes.refine,
-            });
-            pass.set_pipeline(refine);
-            pass.set_bind_group(0, &group, &[]);
-            pass.dispatch_workgroups_indirect(&self.wanted, 0);
-            &targets.fine
+            let buffers = [&self.settings, &self.tables, &targets.glow];
+            refine.encode(
+                gpu,
+                encoder,
+                buffers,
+                &targets.fine,
+                |_| None,
+                writes.refine,
+            );
+            &targets.fine.light
         } else {
             &targets.glow
         };
@@ -426,7 +411,7 @@ fn constants() -> String {
 
 fn source(kind: usize) -> String {
     format!(
-        "const TURNS: bool = true;\nconst GAS: bool = {};\nconst ROUGH: bool = {};\n{}{}{}{}{}{}",
+        "const TURNS: bool = true;\nconst GAS: bool = {};\nconst ROUGH: bool = {};\n{}{}{}{}{}{}{}",
         kind > 0,
         kind > 1,
         constants(),
@@ -435,6 +420,7 @@ fn source(kind: usize) -> String {
         include_str!("shaders/gas_moves.wgsl"),
         include_str!("shaders/gas_disk.wgsl"),
         include_str!("shaders/visible.wgsl"),
+        include_str!("shaders/refine.wgsl"),
     )
 }
 

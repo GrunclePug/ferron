@@ -54,6 +54,9 @@ pub enum Eye {
         width: f64,
         /// When the light arrives, as `t - r*`.
         time: f64,
+        /// Where the axis of the hole points on the picture, from up towards the left. On the sky
+        /// that is from north towards east.
+        roll: f64,
     },
     /// Somebody near the hole. The shorter side of the picture shows this angle in radians.
     Near { observer: Observer, field: f64 },
@@ -85,13 +88,18 @@ impl Uniforms {
         let middle = [0.5 * width, 0.5 * height].map(|at| at as f32);
         let pixel = match *eye {
             Eye::Afar {
-                theta, phi, width, ..
+                theta,
+                phi,
+                width,
+                roll,
+                ..
             } => {
                 let eye = Place::new(0.0, 1.0, theta, phi).direction;
                 let (south, east) = compass(eye);
                 uniforms.eye = short(eye.extend(0.0));
-                uniforms.right = short(east.extend(0.0));
-                uniforms.up = short((-south).extend(0.0));
+                let (sin, cos) = libm::sincos(roll);
+                uniforms.right = short((east * cos + south * sin).extend(0.0));
+                uniforms.up = short((east * sin - south * cos).extend(0.0));
                 width / least
             }
             Eye::Near { observer, field } => {

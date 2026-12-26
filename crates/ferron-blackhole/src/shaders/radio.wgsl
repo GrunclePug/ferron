@@ -242,11 +242,24 @@ fn blob_stride(ray: Ray) -> f32 {
     return part;
 }
 
+/// The ray through a point of the picture, in pixels from its upper left corner.
+fn light_through(point: vec2<f32>) -> vec4<f32> {
+    return gather(start((point - s.view.zw) * vec2<f32>(1.0, -1.0)));
+}
+
 @compute @workgroup_size(8, 8)
 fn radio(@builtin(global_invocation_id) id: vec3<u32>) {
     if any(id.xy >= s.size.xy) {
         return;
     }
-    let at = (vec2<f32>(id.xy) + 0.5 - s.view.zw) * vec2<f32>(1.0, -1.0);
-    light_out[id.y * s.size.x + id.x] = gather(start(at));
+    light_out[id.y * s.size.x + id.x] = light_through(vec2<f32>(id.xy) + 0.5);
+}
+
+/// If a pixel is far from the middle between those on both sides of it: see refine.wgsl.
+fn differs(own: vec4<f32>, one: vec4<f32>, other: vec4<f32>) -> bool {
+    return abs(2.0 * own.x - one.x - other.x) > 0.12 * (own.x + one.x + other.x);
+}
+
+fn first(index: u32) -> vec4<f32> {
+    return light_out[index];
 }

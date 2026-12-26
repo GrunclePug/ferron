@@ -40,7 +40,7 @@ fn draw(gpu: &GpuContext, kind: Kind, view: &GasView) -> Vec<[f32; 4]> {
     let mut tracer = GasTracer::new(gpu, PIXELS, PIXELS, kind).expect("the size is fine");
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
     tracer
-        .encode(gpu, &mut encoder, view, None)
+        .encode(gpu, &mut encoder, view, [None, None])
         .expect("the gas is of that kind");
     gpu.queue.submit(Some(encoder.finish()));
     read_buffer(gpu, tracer.light(), (PIXELS * PIXELS) as usize).expect("the device works")
@@ -81,6 +81,7 @@ fn check(name: &str, spin: f64, theta: f64, shape: Shape, blobs: &[Blob]) {
         faraday: true,
         blobs: !blobs.is_empty(),
         frozen: false,
+        fine: false,
     };
     let view = GasView {
         kerr,
@@ -89,6 +90,7 @@ fn check(name: &str, spin: f64, theta: f64, shape: Shape, blobs: &[Blob]) {
             phi: 0.3,
             width: 24.0,
             time,
+            roll: 0.0,
         },
         gas: Source::Formula(shape),
         blobs,
@@ -228,6 +230,7 @@ fn cells_agree_with_the_formula() {
             faraday: true,
             blobs: false,
             frozen: false,
+            fine: false,
         };
         let view = GasView {
             kerr,
@@ -236,6 +239,7 @@ fn cells_agree_with_the_formula() {
                 phi: 0.0,
                 width: 24.0,
                 time: 0.0,
+                roll: 0.0,
             },
             gas: Source::Cells(CellSource {
                 grid,
@@ -275,6 +279,7 @@ fn pictures_repeat() {
         faraday: false,
         blobs: false,
         frozen: false,
+        fine: false,
     };
     let view = GasView {
         kerr: Kerr { spin: 0.9 },
@@ -283,6 +288,7 @@ fn pictures_repeat() {
             phi: 0.0,
             width: 30.0,
             time: 0.0,
+            roll: 0.0,
         },
         gas: Source::Formula(Shape::HotFlow(flow())),
         blobs: &[],
@@ -297,5 +303,9 @@ fn pictures_repeat() {
     };
     let mut tracer = GasTracer::new(&gpu, 8, 8, other).unwrap();
     let mut encoder: wgpu::CommandEncoder = gpu.device.create_command_encoder(&Default::default());
-    assert!(tracer.encode(&gpu, &mut encoder, &view, None).is_err());
+    assert!(
+        tracer
+            .encode(&gpu, &mut encoder, &view, [None, None])
+            .is_err()
+    );
 }

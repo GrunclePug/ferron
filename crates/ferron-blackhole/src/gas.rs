@@ -138,7 +138,8 @@ impl Kerr {
     }
 
     /// The four-velocity of gas that circles, and `infall` of the way to a free fall. All of these
-    /// are free to do so in the plane of the equator. Above it, it has less spin.
+    /// are free to do so in the plane of the equator. Above it, it has less spin and sinks a little
+    /// even without `infall`: at about the cosine of the angle to the axis times its speed around it.
     pub fn sinking(self, place: &Place, infall: f64) -> DVec4 {
         let (energy, spin) = self.circle(place.radius);
         let wide = place.width();

@@ -13,6 +13,7 @@ use crate::cells::{CellGrid, Plasma};
 use crate::gas::{Blob, MAX_BLOBS, Radio, Shape};
 use crate::kerr::r_isco;
 use crate::rays::Kerr;
+use crate::refine::{Refine, Room};
 pub use crate::settings::Eye;
 use crate::settings::Uniforms;
 use crate::synchrotron::{
@@ -61,6 +62,8 @@ pub struct Kind {
     pub blobs: bool,
     /// Gas that all of its light sees at the same time, instead of when it left.
     pub frozen: bool,
+    /// 16 rays instead of one for pixels that differ from those around them, as at thin rings.
+    pub fine: bool,
 }
 
 /// Where the gas comes from.
@@ -114,6 +117,7 @@ pub struct GasTracer {
     snapshots: wgpu::Buffer,
     light: wgpu::Buffer,
     group: wgpu::BindGroup,
+    refine: Option<(Refine, Room)>,
     /// What the table for `θ` was made for.
     squeeze: Option<f64>,
 }
@@ -136,7 +140,9 @@ impl GasTracer {
             return Err(GasError::NoPixels);
         }
         gpu.require_limits(&Self::required_limits(width, height, 0))?;
-        let pipeline = gpu.compute_pipeline(&source(kind), "radio");
+        let source = source(kind);
+        let pipeline = gpu.compute_pipeline(&source, "radio");
+        let size = [width, height];
         let settings = gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("gas-settings"),
             size: size_of::<Uniforms>() as u64,
@@ -152,13 +158,14 @@ impl GasTracer {
         let group = group(gpu, &pipeline, &settings, &tables, &light);
         Ok(Self {
             kind,
-            size: [width, height],
+            size,
             pipeline,
             settings,
             tables,
             snapshots: gpu.storage_buffer("gas-snapshots", MAX_SNAPSHOTS as u32),
             light,
             group,
+            refine: (kind.fine).then(|| (Refine::new(gpu, &source), Room::new(gpu, size))),
             squeeze: None,
         })
     }
@@ -187,6 +194,9 @@ impl GasTracer {
                 &self.tables,
                 &self.light,
             );
+            if let Some((_, room)) = &mut self.refine {
+                *room = Room::new(gpu, self.size);
+            }
         }
         Ok(())
     }
@@ -194,16 +204,17 @@ impl GasTracer {
     /// The light in each pixel, row by row from the top: `I`, `Q`, `U` and `V` as four `f32`, in
     /// erg/s/cm²/Hz/sr. North is up and east on the left. Only `I` without polarisation.
     pub fn light(&self) -> &wgpu::Buffer {
-        &self.light
+        (self.refine.as_ref()).map_or(&self.light, |(_, room)| &room.light)
     }
 
-    /// Record a picture into [`GasTracer::light`].
+    /// Record a picture into [`GasTracer::light`]. The rays, and the finer ones where they are
+    /// wanted, can write how long they take.
     pub fn encode(
         &mut self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
         view: &GasView,
-        writes: Option<wgpu::ComputePassTimestampWrites<'_>>,
+        writes: [Option<wgpu::ComputePassTimestampWrites<'_>>; 2],
     ) -> Result<(), GasError> {
         let kind = match view.gas {
             Source::Formula(Shape::HotFlow(_)) => GasKind::HotFlow,
@@ -214,7 +225,6 @@ impl GasTracer {
         if kind != self.kind.gas {
             return Err(GasError::OtherGas);
         }
-        let mut cells = None;
         if let Source::Cells(source) = &view.gas {
             source.check()?;
             // Times are counted from that of the eye, so that they keep their digits.
@@ -225,9 +235,14 @@ impl GasTracer {
                 gpu.record_write(encoder, &self.tables, &squeeze_rows(&source.grid));
                 self.squeeze = Some(source.grid.squeeze);
             }
-            cells = Some(gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        }
+        let cells = |pipeline: &wgpu::ComputePipeline| {
+            let Source::Cells(source) = &view.gas else {
+                return None;
+            };
+            Some(gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("gas-cells"),
-                layout: &self.pipeline.get_bind_group_layout(1),
+                layout: &pipeline.get_bind_group_layout(1),
                 entries: &[
                     wgpu::BindGroupEntry {
                         binding: 0,
@@ -238,19 +253,27 @@ impl GasTracer {
                         resource: self.snapshots.as_entire_binding(),
                     },
                 ],
-            }));
-        }
+            }))
+        };
         gpu.record_write(encoder, &self.settings, &[self.uniforms(view)]);
-        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-            label: Some("gas"),
-            timestamp_writes: writes,
-        });
-        pass.set_pipeline(&self.pipeline);
-        pass.set_bind_group(0, &self.group, &[]);
-        if let Some(cells) = &cells {
-            pass.set_bind_group(1, cells, &[]);
+        let [first, second] = writes;
+        {
+            let own = cells(&self.pipeline);
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("gas"),
+                timestamp_writes: first,
+            });
+            pass.set_pipeline(&self.pipeline);
+            pass.set_bind_group(0, &self.group, &[]);
+            if let Some(own) = &own {
+                pass.set_bind_group(1, own, &[]);
+            }
+            pass.dispatch_workgroups(self.size[0].div_ceil(8), self.size[1].div_ceil(8), 1);
         }
-        pass.dispatch_workgroups(self.size[0].div_ceil(8), self.size[1].div_ceil(8), 1);
+        if let Some((refine, room)) = &self.refine {
+            let buffers = [&self.settings, &self.tables, &self.light];
+            refine.encode(gpu, encoder, buffers, room, cells, second);
+        }
         Ok(())
     }
 
@@ -390,7 +413,7 @@ fn source(kind: Kind) -> String {
          const RANGE_HEAT: f32 = {:?};\n\
          const LOWEST_X: f32 = {:?};\n\
          const RANGE_X: f32 = {:?};\n\
-         {}{}{}{gas}{}",
+         {}{}{}{gas}{}{}",
         kind.polarised,
         kind.polarised && kind.faraday,
         kind.blobs,
@@ -404,6 +427,7 @@ fn source(kind: Kind) -> String {
         include_str!("shaders/rays.wgsl"),
         include_str!("shaders/gas_moves.wgsl"),
         include_str!("shaders/radio.wgsl"),
+        include_str!("shaders/refine.wgsl"),
     )
 }
 

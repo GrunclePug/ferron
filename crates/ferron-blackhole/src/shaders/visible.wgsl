@@ -5,12 +5,6 @@
 // The direction of the sky, and by how much its light was redder or bluer there: the frequency at
 // the sky over that at the eye. Zero where there is no sky.
 @group(0) @binding(3) var<storage, read_write> sky_out: array<vec4<f32>>;
-// The same as `glow_out`, from more rays where one isn't enough.
-@group(0) @binding(4) var<storage, read_write> fine_out: array<vec4<f32>>;
-// How many pixels get more rays, and then which, and a dispatch for them.
-@group(0) @binding(5) var<storage, read_write> list: array<atomic<u32>>;
-@group(0) @binding(6) var<storage, read_write> wanted: array<atomic<u32>, 3>;
-
 struct Seen {
     glow: vec4<f32>,
     sky: vec4<f32>,
@@ -81,70 +75,24 @@ fn visible(@builtin(global_invocation_id) id: vec3<u32>) {
     sky_out[index] = seen.sky;
 }
 
-/// About how bright light is on a screen.
+/// About how much light is on a screen, and how much of what is behind it.
 fn on_screen(light: vec4<f32>) -> vec2<f32> {
     let bright = dot(light.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
     return vec2<f32>(bright / (1.0 + bright), light.a);
 }
 
-fn beside(id: vec2<u32>, side: vec2<i32>) -> vec2<f32> {
-    let at = vec2<u32>(clamp(vec2<i32>(id) + side, vec2<i32>(0), vec2<i32>(s.size.xy) - 1));
-    return on_screen(glow_out[at.y * s.size.x + at.x]);
+/// If a pixel is far from the middle between those on both sides of it: see refine.wgsl.
+fn differs(own: vec4<f32>, one: vec4<f32>, other: vec4<f32>) -> bool {
+    let off = abs(2.0 * on_screen(own) - on_screen(one) - on_screen(other));
+    return max(off.x, 0.2 * off.y) > 0.03;
 }
 
-/// Pick the pixels that differ much from those around them. The images of the disk that went around
-/// the hole once more are thinner than a pixel, and single rays hit or miss them.
-@compute @workgroup_size(8, 8)
-fn pick(@builtin(global_invocation_id) id: vec3<u32>) {
-    if any(id.xy >= s.size.xy) {
-        return;
-    }
-    let index = id.y * s.size.x + id.x;
-    let own = glow_out[index];
-    fine_out[index] = own;
-    let here = on_screen(own);
-    // How far a pixel is from the middle between those on both sides of it.
-    var apart = 0.0;
-    let sides = array<vec2<i32>, 4>(
-        vec2<i32>(1, 0), vec2<i32>(0, 1), vec2<i32>(1, 1), vec2<i32>(1, -1),
-    );
-    for (var side = 0; side < 4; side++) {
-        let off = abs(2.0 * here - beside(id.xy, sides[side]) - beside(id.xy, -sides[side]));
-        apart = max(apart, max(off.x, 0.2 * off.y));
-    }
-    if apart > 0.03 {
-        let place = atomicAdd(&list[0], 1u);
-        atomicStore(&list[place + 1u], index);
-        atomicMax(&wanted[0], min(place + 1u, 1024u));
-        atomicMax(&wanted[1], place / 1024u + 1u);
-    }
+fn first(index: u32) -> vec4<f32> {
+    return glow_out[index];
 }
 
-var<workgroup> parts: array<vec4<f32>, 16>;
-
-/// Look again at one pixel, with 16 rays side by side.
-@compute @workgroup_size(16)
-fn refine(
-    @builtin(workgroup_id) group: vec3<u32>,
-    @builtin(local_invocation_index) part: u32,
-) {
-    let place = group.y * 1024u + group.x;
-    let some = place < atomicLoad(&list[0]);
-    var index = 0u;
-    if some {
-        index = atomicLoad(&list[place + 1u]);
-        let inside = vec2<f32>(vec2<u32>(part % 4u, part / 4u)) * 0.25 + 0.125;
-        let corner = vec2<u32>(index % s.size.x, index / s.size.x);
-        parts[part] = look(vec2<f32>(corner) + inside).glow;
-    }
-    workgroupBarrier();
-    if some && part == 0u {
-        var sum = vec4<f32>(0.0);
-        for (var each = 0; each < 16; each++) {
-            sum += parts[each];
-        }
-        fine_out[index] = sum / 16.0;
-    }
+fn light_through(point: vec2<f32>) -> vec4<f32> {
+    return look(point).glow;
 }
 
 /// Red, green and blue of a black body, against the brightness of one with the temperature that

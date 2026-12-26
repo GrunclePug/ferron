@@ -69,6 +69,7 @@ fn a_disk_agrees() {
                     phi: 0.0,
                     width: 30.0,
                     time: 0.0,
+                    roll: 0.0,
                 },
                 disk: Some(DISK),
                 white: 6500.0,

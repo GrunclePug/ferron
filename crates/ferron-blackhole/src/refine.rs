@@ -1,0 +1,103 @@
+//! More rays for the pixels that need them.
+
+use ferron_gpu::GpuContext;
+
+/// Passes that look again with 16 rays where a pixel differs from those around it, for any shader
+/// that ends with `shaders/refine.wgsl`.
+pub(crate) struct Refine {
+    pick: wgpu::ComputePipeline,
+    look: wgpu::ComputePipeline,
+}
+
+/// What they work with, which depends on the size of the picture.
+pub(crate) struct Room {
+    size: [u32; 2],
+    /// The finished picture, as `vec4<f32>`.
+    pub light: wgpu::Buffer,
+    /// How many pixels get more rays, and which.
+    list: wgpu::Buffer,
+    /// A dispatch for them.
+    wanted: wgpu::Buffer,
+}
+
+impl Room {
+    pub fn new(gpu: &GpuContext, size: [u32; 2]) -> Self {
+        let count = size[0] * size[1];
+        Self {
+            size,
+            light: gpu.storage_buffer("fine-light", 4 * count),
+            list: gpu.storage_buffer("fine-list", count + 1),
+            wanted: gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("fine-wanted"),
+                size: 12,
+                usage: wgpu::BufferUsages::STORAGE
+                    | wgpu::BufferUsages::INDIRECT
+                    | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }),
+        }
+    }
+}
+
+impl Refine {
+    pub fn new(gpu: &GpuContext, source: &str) -> Self {
+        Self {
+            pick: gpu.compute_pipeline(source, "pick"),
+            look: gpu.compute_pipeline(source, "refine"),
+        }
+    }
+
+    /// Record both passes. `first` is what one ray for each pixel saw, and `gas` makes the bind
+    /// group 1 for a pipeline whose gas is in cells.
+    pub fn encode(
+        &self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        [settings, tables, first]: [&wgpu::Buffer; 3],
+        room: &Room,
+        gas: impl Fn(&wgpu::ComputePipeline) -> Option<wgpu::BindGroup>,
+        writes: Option<wgpu::ComputePassTimestampWrites<'_>>,
+    ) {
+        gpu.record_write(encoder, &room.wanted, &[0_u32, 0, 1]);
+        encoder.clear_buffer(&room.list, 0, Some(4));
+        let group = gpu.bind_group(
+            &self.pick,
+            &[
+                (0, settings),
+                (2, first),
+                (4, &room.light),
+                (5, &room.list),
+                (6, &room.wanted),
+            ],
+        );
+        {
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("fine-pick"),
+                timestamp_writes: None,
+            });
+            pass.set_pipeline(&self.pick);
+            pass.set_bind_group(0, &group, &[]);
+            pass.dispatch_workgroups(room.size[0].div_ceil(8), room.size[1].div_ceil(8), 1);
+        }
+        let group = gpu.bind_group(
+            &self.look,
+            &[
+                (0, settings),
+                (1, tables),
+                (4, &room.light),
+                (5, &room.list),
+            ],
+        );
+        let gas = gas(&self.look);
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("fine-look"),
+            timestamp_writes: writes,
+        });
+        pass.set_pipeline(&self.look);
+        pass.set_bind_group(0, &group, &[]);
+        if let Some(gas) = &gas {
+            pass.set_bind_group(1, gas, &[]);
+        }
+        pass.dispatch_workgroups_indirect(&room.wanted, 0);
+    }
+}
