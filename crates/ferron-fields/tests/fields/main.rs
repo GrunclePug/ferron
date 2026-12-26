@@ -8,6 +8,7 @@ mod forces;
 mod heat;
 mod laser;
 mod maxwell;
+mod paraxial;
 mod rich;
 mod shallow;
 mod slanted;

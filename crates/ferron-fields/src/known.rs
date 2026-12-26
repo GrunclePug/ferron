@@ -2,8 +2,10 @@
 
 use std::f64::consts::{PI, TAU};
 
+mod fluid;
 mod strong;
 
+pub use fluid::{Fluid, Waterfall, Whirls, beam_width, collapse};
 pub use strong::{
     Doubling, Laser, Lasing, atoms_permittivity, ball_push, gain, metal_rod, rod_push,
     sheet_soliton, time_change, time_crystal, time_jump,
