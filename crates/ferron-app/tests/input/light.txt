@@ -11,7 +11,7 @@
 7 skip
 7 cursor 523 300
 8 skip
-8 scroll -2.3
+8 scroll -2.9
 9 skip
 10 skip
 11 skip
@@ -94,7 +94,7 @@
 52 skip
 52 key KeyR
 53 skip
-53 cursor 390 247
+53 cursor 390 254
 54 skip
 54 press left
 55 release left
@@ -105,7 +105,7 @@
 57 skip
 57 key KeyR
 58 skip
-58 cursor 509 101
+58 cursor 509 78
 59 skip
 59 press left
 60 skip
