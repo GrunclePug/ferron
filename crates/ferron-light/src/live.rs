@@ -41,6 +41,10 @@ pub struct Effort {
     pub cells: u32,
     /// Part of the photons that go where others were useful, instead of everywhere.
     pub learned: f32,
+    /// The most light that a single ray may bring to a matte surface, as a multiple of what looks white.
+    /// Few rays find more. Without this limit, they make sparks that come and go, and with it, the picture
+    /// misses their light. `f32::INFINITY` leaves nothing out.
+    pub brightest: f32,
 }
 
 impl Default for Effort {
@@ -52,6 +56,7 @@ impl Default for Effort {
             remember: 64,
             cells: 1 << 19,
             learned: 0.8,
+            brightest: 8.0,
         }
     }
 }
@@ -96,7 +101,7 @@ struct Settings {
     white: f32,
     any_quick: u32,
     sun_quick: u32,
-    pad: u32,
+    brightest: f32,
     sun_most: Bands,
     sun_now: Bands,
     sun_was: Bands,
@@ -751,7 +756,7 @@ impl Live {
             white: 1.0 / exposure.max(1e-12),
             any_quick: stage.any_quick(),
             sun_quick: shines.quick,
-            pad: 0,
+            brightest: self.effort.brightest / exposure.max(1e-12),
             sun_most: shines.most,
             sun_now: shines.now,
             sun_was: shines.was,

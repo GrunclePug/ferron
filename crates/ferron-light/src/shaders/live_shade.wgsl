@@ -11,8 +11,7 @@ fn shade(@builtin(global_invocation_id) id: vec3<u32>) {
     var light = pixel.light;
     if pixel.thing != NONE {
         let cell = select(pixel.plain, pixel.cell, is_sound(pixel.cell));
-        let found = pixel.ray + pixel.share * light_on(cell);
-        light += found;
+        var found = pixel.ray + pixel.share * light_on(cell);
         if pixel.lesson != NONE {
             var dice = vec4(id.xy, live.frame, (live.seed << 16u) + 3000u);
             teach_guide(pixel.lesson / WAYS, pixel.lesson % WAYS, bright(found * pixel.worth), roll(&dice).x);
@@ -23,8 +22,13 @@ fn shade(@builtin(global_invocation_id) id: vec3<u32>) {
             light += pixel.left * bent_light_from(look, pixel.fine, pixel.wide);
         }
         if pixel.mirrored_fine != NONE || pixel.mirrored_wide != NONE {
-            light += pixel.mirrored * bent_light_on(pixel.mirrored_fine, pixel.mirrored_wide);
+            found += pixel.mirrored * bent_light_on(pixel.mirrored_fine, pixel.mirrored_wide);
         }
+        if pixel.lesson != NONE {
+            // A ray that is lucky beyond measure makes a spark, which nothing after this can tell from a lamp.
+            found *= min(live.brightest / max(dot(found, SEEN_Y), 1e-20), 1.0);
+        }
+        light += found;
     }
     // Each part is 1 for white light with a luminance of 1 cd/m².
     let seen = vec3(dot(light, SEEN_X) / 0.95047, dot(light, SEEN_Y), dot(light, SEEN_Z) / 1.08883);

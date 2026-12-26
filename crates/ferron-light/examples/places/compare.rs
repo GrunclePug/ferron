@@ -46,17 +46,26 @@ fn differ(one: &[f32], right: &[f32]) -> [f32; 3] {
     .map(|part| 100.0 * part)
 }
 
-/// The mean of many pictures of `Live` for an eye that rests, and the milliseconds that each took: the
-/// middle one, and the one that was slower than 19 of 20.
-fn live(gpu: &GpuContext, stage: &Stage, eye: Eye) -> Result<(Vec<f32>, [f64; 2]), Failed> {
-    let mut live = Live::new(gpu, stage, SIZE, Effort::default())?;
+/// The mean of many pictures of `Live` for an eye that rests and is used to that much light, and the
+/// milliseconds that each took: the middle one, and the one that was slower than 19 of 20.
+fn live(
+    gpu: &GpuContext,
+    stage: &Stage,
+    eye: Eye,
+    white: f32,
+) -> Result<(Vec<f32>, [f64; 2]), Failed> {
+    let effort = Effort {
+        cells: 1 << 21,
+        ..Effort::default()
+    };
+    let mut live = Live::new(gpu, stage, SIZE, effort)?;
     let pictures = number("PICTURES", 300);
     let mut sum = vec![0.0; (SIZE[0] * SIZE[1]) as usize];
     let (mut times, mut count) = (vec![], 0.0);
     for picture in 0..pictures {
         let start = now();
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
-        live.encode(gpu, &mut encoder, stage, eye, halton(picture), 0.01)?;
+        live.encode(gpu, &mut encoder, stage, eye, halton(picture), 1.0 / white)?;
         gpu.queue.submit(Some(encoder.finish()));
         gpu.wait_idle()?;
         times.push(since(start));
@@ -98,11 +107,12 @@ pub fn print(gpu: &GpuContext, passes: u32, names: &[String]) -> Result<(), Fail
         let right = read(passes - passes / 2)?;
         // Half of the picture is in both, so they differ as much as the whole does from the truth.
         let [_, noise, _] = differ(&half, &right);
-        let (seen, [usual, slow]) = live(gpu, &stage, *eye)?;
+        let mean = right.iter().sum::<f32>() / right.len() as f32;
+        // What the mean is for an eye that is used to a picture.
+        let (seen, [usual, slow]) = live(gpu, &stage, *eye, mean / 0.2)?;
         let [whole, middle, most] = differ(&seen, &right);
         println!(
-            "| {name}: {view} | {:.3} | {whole:+.1}% | {middle:.1}% | {most:.1}% | {noise:.1}% | {usual:.1} to {slow:.1} |",
-            right.iter().sum::<f32>() / right.len() as f32
+            "| {name}: {view} | {mean:.3} | {whole:+.1}% | {middle:.1}% | {most:.1}% | {noise:.1}% | {usual:.1} to {slow:.1} |"
         );
     }
     Ok(())

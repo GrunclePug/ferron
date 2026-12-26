@@ -41,7 +41,7 @@ struct Live {
     white: f32,             // the luminance that looks white
     any_quick: u32,         // whether lamps move or flicker (1), and whether other things move (2)
     sun_quick: u32,         // the same as `quick` of a lamp, for the Sun
-    pad: u32,
+    brightest: f32,         // luminance that a ray may bring to a surface that isn't a mirror
     sun_most: vec4<f32>,
     sun_now: vec4<f32>,
     sun_was: vec4<f32>,

@@ -18,6 +18,7 @@ const EFFORT: Effort = Effort {
     remember: 64,
     cells: 1 << 16,
     learned: 0.8,
+    brightest: 8.0,
 };
 
 /// The next picture: X, Y and Z of each pixel.
