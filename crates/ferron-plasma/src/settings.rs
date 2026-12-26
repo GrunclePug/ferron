@@ -288,11 +288,19 @@ impl Settings {
         self.check()?;
         let borders = match self.world {
             World::Flat { edges, .. } => edges.map(|ends| ends.map(Border::Edge)),
-            World::Hole(hole) => [
-                [Border::Outlet, Border::Edge(hole.beyond)],
-                [Border::Axis; 2],
-                [Border::Edge(Edge::Wrap); 2],
-            ],
+            World::Hole(hole) => {
+                // Nothing gets out at the inner edge, which is behind the horizon. At the outer one
+                // gas could come in from nowhere.
+                let beyond = match hole.beyond {
+                    Edge::Open => Border::Outlet,
+                    held => Border::Edge(held),
+                };
+                [
+                    [Border::Edge(Edge::Open), beyond],
+                    [Border::Axis; 2],
+                    [Border::Edge(Edge::Wrap); 2],
+                ]
+            }
         };
         Ok(Plan {
             cells: self.cells().map(|cells| cells as usize),

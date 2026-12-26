@@ -250,3 +250,25 @@ fn a_ring_falls_in() {
 fn a_ring_falls_in_3d() {
     a_ring_falls([32, 24, 16], 40.0);
 }
+
+/// Gas that falls in from far away leaves nothing behind it: beyond an open edge there is none.
+#[test]
+fn nothing_comes_in_from_outside() {
+    let gpu = gpu();
+    let inflow = Inflow {
+        sonic: 8.0,
+        heat_ratio: 4.0 / 3.0,
+    };
+    let fall = |[r, _, _]: [f64; 3]| inflow.at(r);
+    let mut settings = around([32, 16, 1], 0.0, 1.5, 20.0);
+    settings.least = [1e-7, 1e-10];
+    let mut plasma = start(&gpu, settings, &Start::new(&fall));
+    plasma.watch(&gpu, 1e9, 1);
+    until(&gpu, &mut plasma, 100.0);
+    let falls = plasma.read_falls(&gpu).expect("the device works");
+    let come: f64 = falls.iter().map(|fall| fall.mass * fall.step).sum();
+    let share = come / (inflow.rate() * 100.0);
+    println!("{share:.3} of the gas that fell in before comes in");
+    // All of it would come in if the gas at the edge went on beyond it.
+    assert!((-0.01..0.1).contains(&share));
+}
