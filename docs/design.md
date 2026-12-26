@@ -647,27 +647,27 @@ Light on the grid of `Maxwell` can also meet matter that does more than slow it 
 
 **The electric field from the displacement.** In rich matter, the step first moves everything that has a history (atoms, poles, what follows light late) and then finds the electric field for which it and all that it polarises add up to the displacement. If the matter bends light, that is Newton's method, four rounds in each cell from the last field, which is as exact as `f32` can be. Neither the displacement nor the magnetic field jumps when the matter changes, as Maxwell's equations want.
 
-**Atoms that give light energy** have four levels and a dipole that swings with the field, which is the way of Nagra and York [310]. A pump lifts them, and light makes them fall in step with it. The energy that an atom gets or gives is exactly the work of the field on its dipole, so what light wins, the atoms lose. Two levels make an absorber that lets strong light pass.
+**Atoms that give light energy** have four levels and a dipole that swings with the field, which is the way of Nagra and York [610]. A pump lifts them, and light makes them fall in step with it. The energy that an atom gets or gives is exactly the work of the field on its dipole, so what light wins, the atoms lose. Two levels make an absorber that lets strong light pass.
 
-* **Glow.** A laser has to start from something. Atoms in the upper level push the field at random, after Andreasen and Cao [311, 312]. The strength follows from a balance: warm atoms in a closed box have to give every way in which light can swing there the energy that their temperature says. That is also the test.
-* The rate equations for a laser [313] are the known answer, together with the formula for the first spikes.
+* **Glow.** A laser has to start from something. Atoms in the upper level push the field at random, after Andreasen and Cao [611, 612]. The strength follows from a balance: warm atoms in a closed box have to give every way in which light can swing there the energy that their temperature says. That is also the test.
+* The rate equations for a laser [613] are the known answer, together with the formula for the first spikes.
 
-**An index that grows with the light in it** (Kerr) is made of the square of the whole field at that moment, so light of other colours comes by itself: the third harmonic and the mixing of waves. A part of it can come late, as atoms do that have to move (Raman). Matter without a middle also answers to the square of the field, which makes light of twice the frequency, and layers of it that point opposite ways keep the two colours in step. Bokil et al. [314] have schemes whose energy never grows, however long a step is, but they solve for all of space at once. With ours, the energy of strong light in a closed box is off by at most 0.25%, and by 0.10% with half the step.
+**An index that grows with the light in it** (Kerr) is made of the square of the whole field at that moment, so light of other colours comes by itself: the third harmonic and the mixing of waves. A part of it can come late, as atoms do that have to move (Raman). Matter without a middle also answers to the square of the field, which makes light of twice the frequency, and layers of it that point opposite ways keep the two colours in step. Bokil et al. [614] have schemes whose energy never grows, however long a step is, but they solve for all of space at once. With ours, the energy of strong light in a closed box is off by at most 0.25%, and by 0.10% with half the step.
 
-**Matter that changes in time.** The permittivity can jump, swing, or do that as a wave that runs through the matter. A jump turns a part of the light around in time (Morgenthaler 1958 [316]). Its waves keep their length and get another frequency, and the change itself gives or takes energy. This was first seen with light in 2026, in the infrared [317], two slits in time in 2023 [318], and crystals in time that make light stronger are a proposal [319].
+**Matter that changes in time.** The permittivity can jump, swing, or do that as a wave that runs through the matter. A jump turns a part of the light around in time (Morgenthaler 1958 [616]). Its waves keep their length and get another frequency, and the change itself gives or takes energy. This was first seen with light in 2026, in the infrared [617], two slits in time in 2023 [618], and crystals in time that make light stronger are a proposal [619].
 
 **Matter with a direction.** Permittivity and permeability can differ along three axes that point any way, also around a line or away from a point.
 
-* Such matter moves in the middles of the cells. The field gets there as a mean of the edges around it, and the current goes back by the same weights. So whatever the direction, no energy is made, and it stays stable. Werner, Bauer and Cary [339] and Nehls et al. [340] do the same for matter without poles. Here every direction is a set of poles, because a permittivity below 1 is only possible for some frequencies.
+* Such matter moves in the middles of the cells. The field gets there as a mean of the edges around it, and the current goes back by the same weights. So whatever the direction, no energy is made, and it stays stable. Werner, Bauer and Cary [639] and Nehls et al. [640] do the same for matter without poles. Here every direction is a set of poles, because a permittivity below 1 is only possible for some frequencies.
 * The magnetic field through a surface is the same on both sides. Half of the matter doesn't have half of the effect there: with a permeability of 1 and −1 on both sides, a simple mean is 0. The field on a face counts for how much the face lies along the surface. Without that, only 14% to 48% of slanted light got through a slab with an index of −1 in three of four tests. Now it is all of it within 0.2%.
-* `Cloak` makes the shell that leads light around a thing, after Pendry, Schurig and Smith [334]. A perfect one needs matter that is infinitely strong at its inner side. So ours makes the thing look smaller instead of invisible, as Kohn et al. propose [335], and says how small.
+* `Cloak` makes the shell that leads light around a thing, after Pendry, Schurig and Smith [634]. A perfect one needs matter that is infinitely strong at its inner side. So ours makes the thing look smaller instead of invisible, as Kohn et al. propose [635], and says how small.
 
 **Forces.** `Cage` adds up Maxwell's stress on the sides of a box, on the GPU after every step. Only the mean over whole turns is a force on what is in the box.
 
-**Beams, and fluids of light.** Behind a lens or in a laser, light goes nearly straight ahead. Then only its slow changes from place to place count, which takes hundreds of times fewer steps than following every wave, on cells that are wider than a wave. If bright light makes the index smaller, these obey the equation of a superfluid, with the way along the beam in the place of time [322]. The brightness is the density, the slope of the phase is the flow, and sound, vortices and flow without drag are all there.
+**Beams, and fluids of light.** Behind a lens or in a laser, light goes nearly straight ahead. Then only its slow changes from place to place count, which takes hundreds of times fewer steps than following every wave, on cells that are wider than a wave. If bright light makes the index smaller, these obey the equation of a superfluid, with the way along the beam in the place of time [622]. The brightness is the density, the slope of the phase is the flow, and sound, vortices and flow without drag are all there.
 
-* **Steps.** Half of the bending of the matter, all of the spreading with Fourier's transform, and the other half (Strang [191]). Each of the two is exact by itself. A step is at most as long as the shortest waves on the grid allow, because otherwise some grow that shouldn't [323].
-* **Tried and removed:** the fourth-order splitting of Blanes and Moan [324]. With 128 × 128 cells both end where `f32` ends, at 2.4e-4, but Strang's gets there with half the transforms. With 256 × 256 the fourth order got from 1.9e-4 to 1.2e-4 for 1.5 times the work. That isn't worth a second method.
+* **Steps.** Half of the bending of the matter, all of the spreading with Fourier's transform, and the other half (Strang [191]). Each of the two is exact by itself. A step is at most as long as the shortest waves on the grid allow, because otherwise some grow that shouldn't [623].
+* **Tried and removed:** the fourth-order splitting of Blanes and Moan [624]. With 128 × 128 cells both end where `f32` ends, at 2.4e-4, but Strang's gets there with half the transforms. With 256 × 256 the fourth order got from 1.9e-4 to 1.2e-4 for 1.5 times the work. That isn't worth a second method.
 * **The whole beam in 3D** is the stack of its slices. The studio keeps them and draws them as a cloud.
 
 What we measured, all in `make test` on lavapipe. `cargo test -p ferron-fields --test fields -- --nocapture` prints it:
@@ -698,7 +698,7 @@ What we measured, all in `make test` on lavapipe. `cargo test -p ferron-fields -
 | Light that a jump sends back and on, and its energy | off by at most 0.02% |
 | Its momentum | the same within 1e-5 |
 | Growth in a crystal in time against Floquet's theory | off by 0.33% |
-| Light that a moving grating sends back, with its new colour [320] | off by 0.48% |
+| Light that a moving grating sends back, with its new colour [620] | off by 0.48% |
 | **Matter with a direction** | |
 | Speed of light in a crystal, for three directions of its axes | off by at most 1.2% with 16 cells for each wave, and 0.29% with 32 |
 | How far a crystal leads a beam aside | 4.1% less |
@@ -707,20 +707,20 @@ What we measured, all in `make test` on lavapipe. `cargo test -p ferron-fields -
 | The same at 30° and 46° | within 0.2% of all of it, crests off by 0.02 radians |
 | A cloak around a metal rod, 24 and 36 cells for each wave | throws 2.7 and 3.9 times less light aside than bare metal, and could reach 6 times |
 | **Forces** | |
-| Push on glass rods, for both polarisations [343] | off by −2.3% to +3.0% |
-| Push on a ball in 3D [344] | 5.4% too low, with stairs on its surface |
+| Push on glass rods, for both polarisations [643] | off by −2.3% to +3.0% |
+| Push on a ball in 3D [644] | 5.4% too low, with stairs on its surface |
 | Pull of a beam on a small rod (Rayleigh) | 2.8% too low |
 | Push of a narrow beam on a rod, in three places | off by at most 0.4% of all light |
 | An empty box | at most 2% of what falls on it |
 | **Beams** | |
-| Width of a beam at 0.1%, 50% and 90% of the critical power [331] | off by at most 0.01% |
-| The critical power [332] | 0.97 of it spreads, and 1.04 collapses |
-| Sound in the fluid, for four lengths [325] | off by at most 0.06% |
-| Dark lines at 0, 0.5 and 0.8 of the speed of sound [326] | keep their shape within 2.2e-4 |
-| How fast dark lines bend [327] | off by 0.35% and 0.01% |
-| Drag on a small dent [329] | 0.2% and 0.9% at 0.5 and 0.8 of the speed of sound, where it should be 0, and off by at most 1.7% above |
+| Width of a beam at 0.1%, 50% and 90% of the critical power [631] | off by at most 0.01% |
+| The critical power [632] | 0.97 of it spreads, and 1.04 collapses |
+| Sound in the fluid, for four lengths [625] | off by at most 0.06% |
+| Dark lines at 0, 0.5 and 0.8 of the speed of sound [626] | keep their shape within 2.2e-4 |
+| How fast dark lines bend [627] | off by 0.35% and 0.01% |
+| Drag on a small dent [629] | 0.2% and 0.9% at 0.5 and 0.8 of the speed of sound, where it should be 0, and off by at most 1.7% above |
 | Two vortices side by side | off by 0.04 healing lengths after 5.2 |
-| Sound at the edge of a waterfall [330] | 2e-6 of it gets out |
+| Sound at the edge of a waterfall [630] | 2e-6 of it gets out |
 | Half the step | a quarter of the error (order 1.95) |
 | Power, energy and momentum | the same within 2.2e-5, 6.0e-5 and 2.1e-5 of what they should be |
 
@@ -752,23 +752,23 @@ The studio's scenes show their numbers next to formulas. After `ferron fields vi
 | `split-3d` | 26 | Angle between the beams | 14.5° | 16.4° |
 | `tweezers-2d` | 3 | Push up on the bead | −0.18 pN | −0.16 pN |
 
-The formulas are those of Kogelnik [320] for the moving grating, Love [333] for the vortices that leapfrog, Pendry, Schurig and Smith [334] for the rod that looks smaller, Veselago [337] and Pendry [338] for the flat lens, and sums of flat waves around a rod after Mie [343] and Debye [344] for the bead, which is held as Ashkin et al. [341] first did it. The crystal is calomel, which splits light more than almost anything else [345]. Vortices should come off a large disc at 0.3697 of the speed of sound [321, 328] if its edge is sharp and it is much larger than a vortex.
+The formulas are those of Kogelnik [620] for the moving grating, Love [633] for the vortices that leapfrog, Pendry, Schurig and Smith [634] for the rod that looks smaller, Veselago [637] and Pendry [638] for the flat lens, and sums of flat waves around a rod after Mie [643] and Debye [644] for the bead, which is held as Ashkin et al. [641] first did it. The crystal is calomel, which splits light more than almost anything else [645]. Vortices should come off a large disc at 0.3697 of the speed of sound [621, 628] if its edge is sharp and it is much larger than a vortex.
 
 Where the numbers are further off, we know why. The formula for the laser has light that is the same everywhere across the beam. The one for the vortices takes them as points, while theirs is a hole a few healing lengths wide. The pulse is only a few waves long, and the formula is for long ones. The cloak and the crystal get closer with more cells: the cloak shows 1.2 cm with 1440 cells instead of 960, and the crystal gave 13.1° and 14.5° with 224 and 320 cells.
 
 What isn't as in nature in the scenes:
 
 * The atoms of the lasers stay in their upper level for at most 3 picoseconds. In real ones it is nanoseconds to milliseconds, and a laser takes as much longer to start. What decides how it behaves is the pump against the threshold, and the time in that level against the time that light stays between the mirrors.
-* The mirror in time lets the index of everything fall from 2 to 1 at once. In the first experiment with light [317] it changed by about 1 in 8 femtoseconds, in a layer that was 3 µm thick.
-* In the scenes with solitons and mixing, light changes the index by 0.0015 and 0.011. Quartz glass [315] needs 6 and 40 times 10¹⁶ watts on each square metre for that. Only very short pulses are that strong, and the beams for mixing shine all the time.
+* The mirror in time lets the index of everything fall from 2 to 1 at once. In the first experiment with light [617] it changed by about 1 in 8 femtoseconds, in a layer that was 3 µm thick.
+* In the scenes with solitons and mixing, light changes the index by 0.0015 and 0.011. Quartz glass [615] needs 6 and 40 times 10¹⁶ watts on each square metre for that. Only very short pulses are that strong, and the beams for mixing shine all the time.
 * The lanes of the soliton make short waves faster than long ones as a narrow pipe does, and much more than a glass fibre. In a fibre the same takes metres.
-* In the fluids of light, light changes the index by 6 parts in 100,000, and the way ahead goes up to 90 cm. The labs in the review [322] have 1 part in 100,000 in hot rubidium gas, and cells of 1 to 20 cm.
+* In the fluids of light, light changes the index by 6 parts in 100,000, and the way ahead goes up to 90 cm. The labs in the review [622] have 1 part in 100,000 in hot rubidium gas, and cells of 1 to 20 cm.
 * A real bead needs milliseconds to move, in which light swings a hundred billion times. Here the bead has its own clock. When the beam is dragged, both move at up to 2% of the speed of light, and the push is off by about that part of what all of the light could push.
-* The cloak and the slab work for one frequency. The first cloak [336] did that for microwaves of 8.5 GHz, which is what the scene has.
+* The cloak and the slab work for one frequency. The first cloak [636] did that for microwaves of 8.5 GHz, which is what the scene has.
 
 What it can't do:
 
-* Keep slanted matter out of open edges. Some waves in it carry their energy against the way of their crests, and those grow in absorbing layers [342]. The crystal in the studio ends before the edges.
+* Keep slanted matter out of open edges. Some waves in it carry their energy against the way of their crests, and those grow in absorbing layers [642]. The crystal in the studio ends before the edges.
 * Use `Stencil::Simple` where the permeability changes its sign. A wide stencil reaches across the surface, and 1.6 times as much light came out of the slab as went in.
 * Electric matter with a direction has no such care for surfaces as the magnetic one. That costs accuracy when the electric field crosses them, as for [usual matter](#fields-ferron-fields).
 * Atoms swing along each axis by themselves, with a share of the atoms each. Matter doesn't tear apart in strong light, doesn't get warm, and light has no quanta: the glow is noise with the right strength.
@@ -856,13 +856,86 @@ In the [benchmark](benchmarks.md#light-in-3d), ours beats the plain method at eq
 
 What it can't do or gets wrong:
 
-* Light is rays. There is no diffraction or interference, so no colours of thin films, and no polarisation: glass reflects the mean of both kinds.
+* Light is rays, unless a scene asks for [more](#light-as-a-wave-ferron-photons): glass reflects the mean of both kinds of polarisation, and films, grooves and crystals have to be named as such.
 * Bright patterns are a little blurred in the first passes, by as much as the distance at which paths meet.
 * A scene has at most 48 things, 32 of them clear, and 16 lamps. All rays try all things, which is fast for these numbers and slow for thousands. That is the place for a tree of boxes, or for ray tracing hardware.
 * Space near a mass must be clear, without haze.
 * Gas that glows can't flash, so the studio shows no fire in slow motion.
-* Sapphire has no double refraction, and the stars in the background are made up.
+* Sapphire as a glass has no double refraction. As a [crystal](#light-as-a-wave-ferron-photons) it has. The stars in the background are made up.
 * Stained glass is worked out in red, green and blue, not wavelength by wavelength, because nobody knows the spectrum of three numbers in a deep layer.
+
+### Light as a wave (`ferron-photons`)
+
+Paths of light in 3D are rays, but what each thing does to them can come from waves. `volume::optics` does that for polarised light, thin films, plastic under stress, crystals, grooves, small drops and ice, and at the camera for its opening and for the light of a laser. It works with all ways to join paths, with live pictures and with ray reconstruction.
+
+**Why not trace waves.** Steinberg and Pharr [250] follow waves through a whole scene, which takes from 24 minutes to 13 hours for a picture by their own numbers. They also show what a sum over single paths can have without that: dispersion, any polarisation, Fresnel's equations, thin layers, even gratings, rough surfaces and drops, as long as the sensor adds up light over time and things are far apart next to a wave. That is what we do. Each thing gets the exact answer of Maxwell's equations for itself, and paths join the things. What it leaves out stands below.
+
+**Polarisation.** Each path carries a Stokes vector for its four wavelengths. A path from the eye carries the polarisation of light that would leave the eye the same way backwards. All matter here does the same to light in both directions, so both kinds of paths go through the same functions, and where they meet, one product says how much of the light arrives. Others join polarised paths from both ends with a whole matrix for the paths from the eye [251, 252]. A vector is a quarter of the size, and says the same for a camera with one filter. The weights of the ways to join stay as they were. Fresnel's equations keep their phases, for glass and metals. There are polarising sheets, wave plates with the measured indices of their crystal, a filter for the camera that can be turned, and a sky with the polarisation of Rayleigh's law. Matte things and haze take the polarisation away. Rough metal keeps that of its little mirrors, and small drops change it by Mie's theory.
+
+**Thin films.** A film has up to four layers, which can follow each other 64 times, on glass, metal or water, or between air and air. All reflections between all layers count, by the recursion of Airy and Rouard [253]. Belcour and Barla [254] and Kneiphof et al. [255] average that sum over wavelengths beforehand, because a renderer in red, green and blue gets wrong colours from it. Ours has wavelengths, so the exact sum is right as it is. A map can say how thick a film is at each place. A rough metal with a film is asked for its reflection hundreds of times for each path, so a small shader writes a table of it for each pass.
+
+**A soap film that flows.** `optics::Bubble` moves the film of a bubble on its ball, and the studio lets you stir it with the mouse. The film is so thin that it moves as a sheet that keeps its area, in which thick places sink and thin ones rise [256, 257]. We solve that for the spin of the flow, with a Fourier transform around the ball and a direct solution from top to bottom. Water runs down inside the film, evaporates, and is lost at the drop at the bottom, where thin patches rise into the film [258]. No simple law is known for that last part, so the size and rate of the patches are set by hand. Huang et al. [259] also follow the soap in the film, which we leave out.
+
+**Plastic under stress.** Stress splits light into two parts along its two main directions [260]. A ray through a plate goes through its stress in steps and turns the polarisation at each. The stress comes from a formula, for a disc that is pressed from two sides [261] and a bent beam, or from a map. The ruler has such a map: stress that stays when plastic cools unevenly, made by us so that all forces in it balance.
+
+**Crystals.** In a crystal with one axis, light goes on as two waves, and one of them goes another way than its wave fronts. At each face we solve Maxwell's equations for the waves on both sides, which is two equations with two unknowns, and holds for total reflection too. The published formulas [262, 263] are longer and say the same. A path follows one of the waves, by chance and by its strength. The indices of calcite, quartz, magnesium fluoride and sapphire are measured ones [264-266]. A crystal can also swallow one of the waves more than the other, as tourmaline does.
+
+**Grooves.** Where the light goes follows from the spacing of the tracks. How much goes into each order comes from Maxwell's equations for rectangular grooves in a perfect conductor, as a sum of the waves that fit into a groove [267, 268]. It is exact for grooves as narrow as a wave, where the usual formula for a phase grating is wrong. The aluminium's own reflection is a factor. Below a clear cover, light that the cover throws back meets the grooves again. The tracks of a CD are 1.6 micrometres apart, those of a DVD 0.74 [269].
+
+**Small drops.** Mie's theory [270, 271] gives the light around one drop, by Wiscombe's rule for how many terms it needs [272]. Clouds have drops of many sizes, spread as Hansen and Travis have them [273]. A table over angle and wavelength is worked out on the processor when the drops change, and paths draw their direction from it. Large drops by rays, as before, are the check for it.
+
+**Ice.** Crystals of ice are much larger than a wave, so rays make halos [274-276]. Where the light goes depends on how high the Sun is and how the crystals fall. A shader follows rays through many random crystals, and each pass adds more of them to the table, so its noise goes away together with that of the picture. Crystals tumble, fall flat as plates, lie as columns, or lie with two sides level too. The index of ice is measured [277].
+
+**The opening of the camera.** Light spreads at a small opening. Straight blades make spikes, a round one makes rings. The simple way bends each path from the eye by a random angle, and nearly none of those hits the lamp. Ours lets a second shader look at the light of a whole pass: each pixel picks others by how bright they are and by how much of their light comes over, and weighs both ways together [278]. It adds only the difference to its own light, so an even sky stays exactly as it is. The pattern is the exact Fourier transform of the polygon [279].
+
+**A laser's grains.** All light of a scene can be that of one laser. What is rough then shows grains, because light from places close together adds up as a wave [650]. Their size depends only on the wavelength and the opening. Others work out the statistics of that field from what light meets [651, 652]. For one camera and a rough scene the opening alone decides them, so we add up 128 waves from random places of the opening. The pattern is a factor with a mean of one. It goes on when a picture is shown, after the denoiser, which would take it for noise.
+
+**Only what a scene needs.** Each effect is a shader file with an empty twin, and a scene gets only those that it uses. Scenes without any give the same bytes as before and [take the same time](benchmarks.md#light-in-3d).
+
+Results. `make test` checks all of them on lavapipe:
+
+| Test | Result |
+| --- | --- |
+| Two sheets at an angle, by Malus's law | within 0.00001 |
+| Three sheets, each turned by 45 degrees | 0.12500, and by the law 0.125 |
+| What glass reflects at Brewster's angle, across and within the plane | 0.07416 and 0, and by Fresnel's equations 0.07397 and 0 |
+| A Fresnel rhomb, and plates of a half and a quarter wave | 0.9155 of the light turns round behind the rhomb, exactly 0.9170; plates within 0.00035 |
+| A scene that needs no polarisation, with and without it | the same light |
+| Colours of a film in air over its thickness (Newton's scale) at 0, 45 and 75 degrees | within 0.0040, 0.0046 and 0.0075 of the exact sum |
+| The film in the shader against the sum in `f64`, and that against a second exact method | within 0.000031, and 4e-15 |
+| A pane with and without a quarter wave of magnesium fluoride, light that goes through | 0.9739 and 0.9179, exactly 0.9740 and 0.9187 |
+| A soap film that turns, one that swings, and one that thins | within 0.05%, 0.15% and 0.01% of their formulas |
+| How bright a pressed disc is between polarisers, in three cases | 0.4539, 0.0250 and 0.3441, and by the formula 0.4550, 0.0250 and 0.3449 |
+| Double pictures under calcite, how far apart | 0.05509, and by Snell's law for both waves 0.05510 |
+| Crystals between polarisers, five slabs | within 0.0008 of the exact numbers |
+| Light at the face of a crystal, over all directions | none lost or gained but for rounding (1e-13) |
+| Energy in all orders of a grating | 1 within 1e-12 |
+| Wide grooves against the usual formula for them | within 0.0015 |
+| Mie's efficiencies, and light around a drop, against published tables [271, 272, 653] | the same in all printed digits, for sizes up to 10,000 |
+| Bows inside the rainbow, against Airy's theory of them [654] | within 0.07 degrees |
+| Large drops against rays | within 2% where most of the light goes, and 6% from 70 to 125 degrees |
+| The halo's inner edge in blue and red, at 22 and at 46 degrees | 22.25 and 21.50, 47.00 and 45.25; by formula 22.37 and 21.63, 47.26 and 45.16 degrees |
+| Distance of sundogs from the Sun at a height of 10, 25 and 40 degrees | 22.62, 26.38 and 36.38, by formula 22.48, 26.33 and 36.32 degrees |
+| Height of the arcs that plates and columns make, for three heights of the Sun | within 0.2 degrees of their formulas |
+| Light within the first three dark rings of a round opening | 0.8378, 0.9100 and 0.9377, by Airy [655] 0.838, 0.910 and 0.938 |
+| A star in a picture against the exact pattern | 97.6% to 99.9% of its light in rings, and all of it in the picture within 0.12% |
+| Contrast of a laser's grains, one pattern and two | 0.994 and 0.70, by theory 1 and 0.707 |
+| Contrast when a pixel is larger than the grains | within 0.02 of the integral over the pattern |
+| White furnace with polarisation: glass, films, crystals, clouds and ice that absorb nothing | as bright as the sky within 0.2% |
+| All ways to join paths against the plain one, for each effect | total light within 0.55%, where chance explains 0.2% to 0.8% |
+
+What it can't do or gets wrong:
+
+* **Paths don't meet each other as waves.** So there are no double slits and no interferometers in a scene, no light that is split in one place and joined in another, no bending of light at edges and holes in the scene, no scratches that shine in colours, and no fields closer than a few waves. Steinberg and Pharr's method has most of these, and light at edges alone can also be had by drawing directions near them [656]. The opening of the camera and the grains of a laser only work because they come last, after all paths. In 2D and 3D, [`ferron-fields`](#fields-ferron-fields) solves the waves themselves for small things.
+* **Metal inside of glass or water** counts its surroundings only in scenes with polarisation. Tables of rough metal with a film take air for what is around it.
+* **Stress:** the coefficient is the same for all colours, and light goes straight through.
+* **Crystals** can't touch each other or have things inside of them. The colours of tourmaline in the studio are made up. Quartz doesn't turn light along its axis.
+* **Grooves** go on forever. Real discs have pits, which send a little light everywhere. The depth and width of the pits of a DVD are typical values.
+* **Drops** scatter all colours equally much, only not in the same directions. Really, red is scattered 3% more than blue by drops of 4 micrometres, and 22% more by drops of 1. When the drops change, a picture waits up to some seconds for the table.
+* **Ice** makes halos only for the light of a sun. It isn't polarised, and has no spot of light right at the Sun, because that is diffraction.
+* **The opening** spreads only light that is in the picture. Stars are as sharp as a pixel and no sharper, and a little rough while the camera moves. There is no depth of field, no dust and no lashes. Paths from the lamps that aim at the eye aren't spread, so they are off when the spread is wider than a pixel.
+* **A laser** is all the light or none. Its grains also lie on mirrors and the sky, where there would be none, and don't boil when the eye moves a little.
+* **Denoisers** get the colours of films, but don't know the stripes between crossed polarisers or the second picture in a crystal. They keep these from the light alone, so fine stripes take longer to settle.
 
 ### Ray reconstruction (`ferron-denoise`)
 
@@ -1328,8 +1401,6 @@ This is the plan for stages 11 to 18. Everything in it is a *candidate* until it
 
 **The gas around a black hole.** It needs magnetohydrodynamics in the metric of Kerr. That is a crate of its own, `ferron-plasma`, whose cells the renderer [already reads](#black-holes-ferron-blackhole).
 
-**Waves in 3D light.** Following waves through a whole scene (Steinberg and Pharr 2026) takes minutes to hours for a picture. Formulas for each thing are exact enough where the waves only matter in a small place: the layers of a film, the lines of a grating, a drop, a crystal. Light then carries its polarisation between them.
-
 **Lighting made of photons.** A crate that a game can use instead of traditional lighting: `ferron-light`. Nothing is baked, and there are no probes, shadow maps or ambient light. In each frame, lamps, the Sun and the sky send photons into a world of triangle meshes, and the picture comes from what these do. What it is made of:
 
 * **Worlds** with meshes, copies of them that move, the materials of glTF with their textures, clear matter, haze, and thousands of lamps in lumens. Rays go through `wgpu`'s ray queries.
@@ -1446,7 +1517,7 @@ Stages 1 to 10 and 14 are done, light in slow motion from stage 11, and black ho
 
 11. **Light in slow motion.** The time that light takes, in `ferron-photons`. Then an observer at almost the speed of light, and seeing around the corner.
 12. **Black holes with gas.** Glowing gas with depth, polarised light, two black holes that merge, and an observer who falls in are done, in [`ferron-blackhole`](#black-holes-ferron-blackhole). The magnetised gas itself, in `ferron-plasma`, isn't yet.
-13. **Waves in 3D light.** Polarised light, thin films, crystals, gratings, small drops and ice, in `ferron-photons`.
+13. **Waves in 3D light.** Polarised light, thin films, stress, crystals, gratings, small drops and ice, stars at the camera's opening and laser light, in [`ferron-photons`](#light-as-a-wave-ferron-photons). Done.
 14. **Single photons.** Photons one by one on an optical table and in space, waves of matter, and atoms with light, in [`ferron-quantum`](#single-photons-and-matter-waves-ferron-quantum).
 15. **Strong and fast light.** Lasers, light that changes what it goes through, matter that changes while light is in it, fluids of light, cloaks and tweezers, in [`ferron-fields`](#strong-and-fast-light-ferron-fields). Done.
 16. **Radiation.** Cherenkov light, X-rays, PET, neutrons, and what detects them, in `ferron-radiation`. [Done](#radiation-ferron-radiation).
@@ -1686,6 +1757,36 @@ Stages 1 to 10 and 14 are done, light in slow motion from stage 11, and black ho
 243. Page and Thorne 1974, Disk-accretion onto a black hole: time-averaged structure of accretion disk, ApJ 191, 499.
 244. Hammersley 1960, Monte Carlo methods for solving multivariable problems, Annals of the New York Academy of Sciences 86, 844.
 245. Eggleton 1983, Approximations to the radii of Roche lobes, ApJ 268, 368.
+250. Steinberg and Pharr 2025, [Wave tracing: generalizing the path integral to wave optics](https://arxiv.org/abs/2508.17386).
+251. Mojzík, Skřivan, Wilkie and Křivánek 2016, [Bi-directional polarised light transport](https://cgg.mff.cuni.cz/~jaroslav/papers/2016-polarised-bidir/), Eurographics Symposium on Rendering, Experimental Ideas and Implementations.
+252. Jarabo and Arellano 2018, [Bidirectional rendering of vector light transport](https://graphics.unizar.es/projects/Jarabo2018bidirectional/), Computer Graphics Forum 37(6), 96.
+253. Airy 1833, On the phænomena of Newton's rings when formed between two transparent substances of different refractive powers, Philosophical Magazine 2, 20. Rouard 1937, Études des propriétés optiques des lames métalliques très minces, Annales de Physique 11(7), 291, for many layers.
+254. Belcour and Barla 2017, [A practical extension to microfacet theory for the modeling of varying iridescence](https://hal.science/hal-01518344v2), ACM TOG 36(4), 65.
+255. Kneiphof, Golla and Klein 2019, [Real-time image-based lighting of microfacet BRDFs with varying iridescence](https://doi.org/10.1111/cgf.13772), Computer Graphics Forum 38(4), 77.
+256. Couder, Chomaz and Rabaud 1989, On the hydrodynamics of soap films, Physica D 37, 384.
+257. Chomaz 2001, The dynamics of a viscous soap film with soluble surfactant, Journal of Fluid Mechanics 442, 387.
+258. Mysels, Shinoda and Frankel 1959, Soap films: studies of their thinning, Pergamon.
+259. Huang, Iseringhausen, Kneiphof, Qu, Jiang and Hullin 2020, [Chemomechanical simulation of soap film flow on spherical bubbles](https://doi.org/10.1145/3386569.3392094), ACM TOG 39(4).
+260. Maxwell 1853, On the equilibrium of elastic solids, Transactions of the Royal Society of Edinburgh 20, 87.
+261. Hertz 1883, in Timoshenko and Goodier, Theory of Elasticity, section 41. The stress-optic coefficient of polycarbonate is from [DoITPoMS](https://doitpoms.ac.uk/tlplib/photoelasticity/activities.php), University of Cambridge.
+262. McClain, Hillman and Chipman 1993, Polarization ray tracing in anisotropic optically active media, Journal of the Optical Society of America A 10, 2371.
+263. Weidlich and Wilkie 2008, [Realistic rendering of birefringency in uniaxial crystals](https://cgg.mff.cuni.cz/wp-content/uploads/2021/05/weidlich_2007_rrbuc-paper.pdf), ACM TOG 27(1), 6.
+264. Ghosh 1999, Dispersion-equation coefficients for the refractive index and birefringence of calcite and quartz crystals, Optics Communications 163, 95.
+265. Dodge 1984, Refractive properties of magnesium fluoride, Applied Optics 23, 1980.
+266. Malitson and Dodge 1972, Refractive index and birefringence of synthetic sapphire, Journal of the Optical Society of America 62, 1405.
+267. Botten, Craig, McPhedran, Adams and Andrewartha 1981, The dielectric lamellar diffraction grating, Optica Acta 28, 413.
+268. Li 1993, [A modal analysis of lamellar diffraction gratings in conical mountings](https://ntrs.nasa.gov/api/citations/19930006330/downloads/19930006330.pdf), Journal of Modern Optics 40, 553.
+269. [ECMA-130](https://ecma-international.org/publications-and-standards/standards/ecma-130/) for the CD and [ECMA-267](https://ecma-international.org/publications-and-standards/standards/ecma-267/) for the DVD.
+270. Mie 1908, Beiträge zur Optik trüber Medien, speziell kolloidaler Metallösungen, Annalen der Physik 330, 377.
+271. Bohren and Huffman 1983, Absorption and scattering of light by small particles, Wiley. Its appendix A has the example.
+272. Wiscombe 1980, Improved Mie scattering algorithms, Applied Optics 19, 1505, and the test cases of his program MIEV0.
+273. Hansen and Travis 1974, Light scattering in planetary atmospheres, Space Science Reviews 16, 527.
+274. Wegener 1926, Theorie der Haupthalos, Aus dem Archiv der Deutschen Seewarte 43.
+275. Tricker 1970, Introduction to meteorological optics, and Greenler 1980, Rainbows, halos, and glories, Cambridge.
+276. Wendling, Wendling and Weickmann 1979, Scattering of solar radiation by hexagonal ice crystals, Applied Optics 18, 2663.
+277. Warren and Brandt 2008, [Optical constants of ice from the ultraviolet to the microwave](https://atmos.uw.edu/ice_optical_constants/), Journal of Geophysical Research 113, D14220.
+278. Veach and Guibas 1995, Optimally combining sampling techniques for Monte Carlo rendering, Proceedings of SIGGRAPH, 419.
+279. Born and Wolf, Principles of Optics, sections 8.3 and 8.5.
 280. Glynn 2010, The permanent of a square matrix, European Journal of Combinatorics 31, 1887.
 281. Bulmer, Paesani, Chadwick and Quesada 2022, Threshold detection statistics of bosonic states, [arXiv:2202.04600](https://arxiv.org/abs/2202.04600).
 282. Heurtel, Mansfield, Senellart and Valiron 2022, Strong simulation of linear optical processes, [arXiv:2206.10549](https://arxiv.org/abs/2206.10549).
@@ -1733,42 +1834,6 @@ Stages 1 to 10 and 14 are done, light in slow motion from stage 11, and black ho
 324. Harshman and Singh 2008, Entanglement mechanisms in one-dimensional potential scattering, Journal of Physics A 41, 155304, [arXiv:0712.0014](https://arxiv.org/abs/0712.0014).
 325. Najafian and Van Raamsdonk 2025, Entanglement spectrum and Schmidt mode evolution during two-particle scattering, [arXiv:2512.02239](https://arxiv.org/abs/2512.02239).
 326. Kinoshita, Wenger and Weiss 2006, A quantum Newton's cradle, Nature 440, 900.
-310. Nagra and York 1998, FDTD analysis of wave propagation in nonlinear absorbing and gain media, IEEE Transactions on Antennas and Propagation 46, 334.
-311. Andreasen and Cao 2009, Finite-difference time-domain formulation of stochastic noise in macroscopic atomic systems, Journal of Lightwave Technology 27, 4530, [arXiv:0901.0430](https://arxiv.org/abs/0901.0430).
-312. Andreasen and Cao 2010, Numerical study of amplified spontaneous emission and lasing in random media, Physical Review A 82, 063835, [arXiv:1008.3993](https://arxiv.org/abs/1008.3993).
-313. Tang, Statz and deMars 1963, Spectral output and spiking behavior of solid-state lasers, Journal of Applied Physics 34, 2289.
-314. Bokil, Cheng, Jiang, Li and Sakkaplangkul 2018, [High spatial order energy stable FDTD methods for Maxwell's equations in nonlinear optical media in one dimension](https://link.springer.com/doi/10.1007/s10915-018-0716-8), Journal of Scientific Computing 77, 330.
-315. Milam 1998, Review and assessment of measured values of the nonlinear refractive-index coefficient of fused silica, Applied Optics 37, 546.
-316. Morgenthaler 1958, Velocity modulation of electromagnetic waves, IRE Transactions on Microwave Theory and Techniques 6, 167.
-317. Segal et al. 2026, About time: observation of time-reflection at optical frequencies, [arXiv:2605.15632](https://arxiv.org/abs/2605.15632).
-318. Tirole et al. 2023, Double-slit time diffraction at optical frequencies, Nature Physics 19, 999, [arXiv:2206.04362](https://arxiv.org/abs/2206.04362).
-319. Lyubarov, Lumer, Dikopoltsev, Lustig, Sharabi and Segev 2022, Amplified emission and lasing in photonic time crystals, Science 377, 425, [arXiv:2201.12116](https://arxiv.org/abs/2201.12116).
-320. Kogelnik 1969, Coupled wave theory for thick hologram gratings, Bell System Technical Journal 48, 2909.
-321. Pham, Nore and Brachet 2005, Boundary layers and emitted excitations in nonlinear Schrödinger superflow past a disk, Physica D 210, 203, [arXiv:cond-mat/0408113](https://arxiv.org/abs/cond-mat/0408113).
-322. Glorieux, Piekarski, Schibler, Aladjidi and Baker-Rasooli 2025, Paraxial fluids of light, [arXiv:2504.06262](https://arxiv.org/abs/2504.06262).
-323. Weideman and Herbst 1986, Split-step methods for the solution of the nonlinear Schrödinger equation, SIAM Journal on Numerical Analysis 23, 485.
-324. Blanes and Moan 2002, Practical symplectic partitioned Runge-Kutta and Runge-Kutta-Nyström methods, Journal of Computational and Applied Mathematics 142, 313.
-325. Bogoliubov 1947, On the theory of superfluidity, Journal of Physics USSR 11, 23.
-326. Tsuzuki 1971, Nonlinear waves in the Pitaevskii-Gross equation, Journal of Low Temperature Physics 4, 441.
-327. Kuznetsov and Turitsyn 1988, Instability and collapse of solitons in media with a defocusing nonlinearity, JETP 67, 1583.
-328. Rica 2001, A remark on the critical speed for vortex nucleation in the nonlinear Schrödinger equation, Physica D 148, 221.
-329. Astrakharchik and Pitaevskii 2004, Motion of a heavy impurity through a Bose-Einstein condensate, Physical Review A 70, 013608.
-330. Larré, Recati, Carusotto and Pavloff 2012, Quantum fluctuations around black hole horizons in Bose-Einstein condensates, Physical Review A 85, 013621, [arXiv:1110.4464](https://arxiv.org/abs/1110.4464).
-331. Vlasov, Petrishchev and Talanov 1971, Averaged description of wave beams in linear and nonlinear media (the method of moments), Radiophysics and Quantum Electronics 14, 1062.
-332. Fibich and Gaeta 2000, Critical power for self-focusing in bulk media and in hollow waveguides, Optics Letters 25, 335.
-333. Love 1893, On the motion of paired vortices with a common axis, Proceedings of the London Mathematical Society 25, 185.
-334. Pendry, Schurig and Smith 2006, Controlling electromagnetic fields, Science 312, 1780.
-335. Kohn, Shen, Vogelius and Weinstein 2008, Cloaking via change of variables in electric impedance tomography, Inverse Problems 24, 015016.
-336. Schurig et al. 2006, Metamaterial electromagnetic cloak at microwave frequencies, Science 314, 977.
-337. Veselago 1968, The electrodynamics of substances with simultaneously negative values of ε and μ, Soviet Physics Uspekhi 10, 509.
-338. Pendry 2000, Negative refraction makes a perfect lens, Physical Review Letters 85, 3966.
-339. Werner, Bauer and Cary 2013, A more accurate, stable, FDTD algorithm for electromagnetics in anisotropic dielectrics, Journal of Computational Physics 255, 436, [arXiv:1212.4857](https://arxiv.org/abs/1212.4857).
-340. Nehls, Dineen, Liu, Poole, Brio and Moloney 2018, Stable 3D FDTD method for arbitrary fully electric and magnetic anisotropic Maxwell equations, [arXiv:1801.08506](https://arxiv.org/abs/1801.08506).
-341. Ashkin, Dziedzic, Bjorkholm and Chu 1986, Observation of a single-beam gradient force optical trap for dielectric particles, Optics Letters 11, 288.
-342. Bécache, Fauqueux and Joly 2003, Stability of perfectly matched layers, group velocities and anisotropic waves, Journal of Computational Physics 188, 399.
-343. Mie 1908, Beiträge zur Optik trüber Medien, Annalen der Physik 330, 377.
-344. Debye 1909, Der Lichtdruck auf Kugeln von beliebigem Material, Annalen der Physik 335, 57.
-345. MolTech, [Calomel](https://mt-berlin.com/frames_ao/descriptions/calomel.htm), data sheet with its indices.
 370. Groom, Mokhov and Striganov 2001, [Muon stopping power and range tables 10 MeV–100 TeV](https://pdg.web.cern.ch/2020/AtomicNuclearProperties/adndt.pdf), Atomic Data and Nuclear Data Tables 78, 183.
 371. Cullen, Hubbell and Kissel 1997, [EPDL97: the Evaluated Photon Data Library, '97 version](https://www-nds.iaea.org/epics2014/document/EPDL97.pdf), Lawrence Livermore National Laboratory, UCRL-50400 vol. 6, rev. 5.
 372. Elam, Ravel and Sieber 2002, A new atomic database for X-ray spectroscopic calculations, Radiation Physics and Chemistry 63, 121. Taken from [XrayDB](https://xraypy.github.io/XrayDB).
@@ -1825,3 +1890,46 @@ Stages 1 to 10 and 14 are done, light in slow motion from stage 11, and black ho
 423. Cranberg, Frye, Nereson and Rosen 1956, [Fission neutron spectrum of U-235](https://doi.org/10.1103/PhysRev.103.662), Physical Review 103(3), 662.
 424. DeJuren and Rosenwasser 1953, [Diffusion length of thermal neutrons in water](https://doi.org/10.6028/jres.051.027), Journal of Research of the National Bureau of Standards 51(4), 203.
 425. Lombard and Blanchard 1960, [Fission-to-indium age in water](https://doi.org/10.13182/nse60-a25743), Nuclear Science and Engineering 7(5), 448. We only read its summary.
+610. Nagra and York 1998, FDTD analysis of wave propagation in nonlinear absorbing and gain media, IEEE Transactions on Antennas and Propagation 46, 334.
+611. Andreasen and Cao 2009, Finite-difference time-domain formulation of stochastic noise in macroscopic atomic systems, Journal of Lightwave Technology 27, 4530, [arXiv:0901.0430](https://arxiv.org/abs/0901.0430).
+612. Andreasen and Cao 2010, Numerical study of amplified spontaneous emission and lasing in random media, Physical Review A 82, 063835, [arXiv:1008.3993](https://arxiv.org/abs/1008.3993).
+613. Tang, Statz and deMars 1963, Spectral output and spiking behavior of solid-state lasers, Journal of Applied Physics 34, 2289.
+614. Bokil, Cheng, Jiang, Li and Sakkaplangkul 2018, [High spatial order energy stable FDTD methods for Maxwell's equations in nonlinear optical media in one dimension](https://link.springer.com/doi/10.1007/s10915-018-0716-8), Journal of Scientific Computing 77, 330.
+615. Milam 1998, Review and assessment of measured values of the nonlinear refractive-index coefficient of fused silica, Applied Optics 37, 546.
+616. Morgenthaler 1958, Velocity modulation of electromagnetic waves, IRE Transactions on Microwave Theory and Techniques 6, 167.
+617. Segal et al. 2026, About time: observation of time-reflection at optical frequencies, [arXiv:2605.15632](https://arxiv.org/abs/2605.15632).
+618. Tirole et al. 2023, Double-slit time diffraction at optical frequencies, Nature Physics 19, 999, [arXiv:2206.04362](https://arxiv.org/abs/2206.04362).
+619. Lyubarov, Lumer, Dikopoltsev, Lustig, Sharabi and Segev 2022, Amplified emission and lasing in photonic time crystals, Science 377, 425, [arXiv:2201.12116](https://arxiv.org/abs/2201.12116).
+620. Kogelnik 1969, Coupled wave theory for thick hologram gratings, Bell System Technical Journal 48, 2909.
+621. Pham, Nore and Brachet 2005, Boundary layers and emitted excitations in nonlinear Schrödinger superflow past a disk, Physica D 210, 203, [arXiv:cond-mat/0408113](https://arxiv.org/abs/cond-mat/0408113).
+622. Glorieux, Piekarski, Schibler, Aladjidi and Baker-Rasooli 2025, Paraxial fluids of light, [arXiv:2504.06262](https://arxiv.org/abs/2504.06262).
+623. Weideman and Herbst 1986, Split-step methods for the solution of the nonlinear Schrödinger equation, SIAM Journal on Numerical Analysis 23, 485.
+624. Blanes and Moan 2002, Practical symplectic partitioned Runge-Kutta and Runge-Kutta-Nyström methods, Journal of Computational and Applied Mathematics 142, 313.
+625. Bogoliubov 1947, On the theory of superfluidity, Journal of Physics USSR 11, 23.
+626. Tsuzuki 1971, Nonlinear waves in the Pitaevskii-Gross equation, Journal of Low Temperature Physics 4, 441.
+627. Kuznetsov and Turitsyn 1988, Instability and collapse of solitons in media with a defocusing nonlinearity, JETP 67, 1583.
+628. Rica 2001, A remark on the critical speed for vortex nucleation in the nonlinear Schrödinger equation, Physica D 148, 221.
+629. Astrakharchik and Pitaevskii 2004, Motion of a heavy impurity through a Bose-Einstein condensate, Physical Review A 70, 013608.
+630. Larré, Recati, Carusotto and Pavloff 2012, Quantum fluctuations around black hole horizons in Bose-Einstein condensates, Physical Review A 85, 013621, [arXiv:1110.4464](https://arxiv.org/abs/1110.4464).
+631. Vlasov, Petrishchev and Talanov 1971, Averaged description of wave beams in linear and nonlinear media (the method of moments), Radiophysics and Quantum Electronics 14, 1062.
+632. Fibich and Gaeta 2000, Critical power for self-focusing in bulk media and in hollow waveguides, Optics Letters 25, 335.
+633. Love 1893, On the motion of paired vortices with a common axis, Proceedings of the London Mathematical Society 25, 185.
+634. Pendry, Schurig and Smith 2006, Controlling electromagnetic fields, Science 312, 1780.
+635. Kohn, Shen, Vogelius and Weinstein 2008, Cloaking via change of variables in electric impedance tomography, Inverse Problems 24, 015016.
+636. Schurig et al. 2006, Metamaterial electromagnetic cloak at microwave frequencies, Science 314, 977.
+637. Veselago 1968, The electrodynamics of substances with simultaneously negative values of ε and μ, Soviet Physics Uspekhi 10, 509.
+638. Pendry 2000, Negative refraction makes a perfect lens, Physical Review Letters 85, 3966.
+639. Werner, Bauer and Cary 2013, A more accurate, stable, FDTD algorithm for electromagnetics in anisotropic dielectrics, Journal of Computational Physics 255, 436, [arXiv:1212.4857](https://arxiv.org/abs/1212.4857).
+640. Nehls, Dineen, Liu, Poole, Brio and Moloney 2018, Stable 3D FDTD method for arbitrary fully electric and magnetic anisotropic Maxwell equations, [arXiv:1801.08506](https://arxiv.org/abs/1801.08506).
+641. Ashkin, Dziedzic, Bjorkholm and Chu 1986, Observation of a single-beam gradient force optical trap for dielectric particles, Optics Letters 11, 288.
+642. Bécache, Fauqueux and Joly 2003, Stability of perfectly matched layers, group velocities and anisotropic waves, Journal of Computational Physics 188, 399.
+643. Mie 1908, Beiträge zur Optik trüber Medien, Annalen der Physik 330, 377.
+644. Debye 1909, Der Lichtdruck auf Kugeln von beliebigem Material, Annalen der Physik 335, 57.
+645. MolTech, [Calomel](https://mt-berlin.com/frames_ao/descriptions/calomel.htm), data sheet with its indices.
+650. Goodman 2007, Speckle phenomena in optics, Roberts, section 4.4.
+651. Bar, Alterman, Gkioulekas and Levin 2019, [A Monte Carlo framework for rendering speckle statistics in scattering media](https://arxiv.org/abs/1901.06931), ACM TOG 38(4).
+652. Steinberg and Yan 2022, [Rendering of subjective speckle formed by rough statistical surfaces](https://sites.cs.ucsb.edu/~lingqi/publications/paper_subjective_speckle.pdf), ACM TOG 41(1).
+653. [miepython 3.2](https://github.com/scottprahl/miepython), whose tests list the published numbers.
+654. Airy 1838, On the intensity of light in the neighbourhood of a caustic, Transactions of the Cambridge Philosophical Society 6, 379.
+655. Airy 1835, On the diffraction of an object-glass with circular aperture, Transactions of the Cambridge Philosophical Society 5, 283.
+656. Steinberg, Ramamoorthi, Bitterli, Mollazainali, d'Eon and Pharr 2024, [A free-space diffraction BSDF](https://research.nvidia.com/labs/rtr/publication/steinberg2024diffraction/), ACM TOG 43(4), 113.

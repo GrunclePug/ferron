@@ -92,17 +92,57 @@ fn draws_on_a_device_with_only_the_published_limits() {
     assert_eq!(picture.len(), (SIZE.0 * SIZE.1 * 4) as usize);
 }
 
-/// The same for light in 3D.
-#[test]
-fn light_in_3d_runs_on_a_device_with_only_the_published_limits() {
-    const PATHS: u32 = 4096;
+/// Paths from the lamps for light in 3D.
+const PATHS: u32 = 4096;
+
+/// A device with what light in 3D publishes.
+fn host_of_light() -> GpuContext {
     let own = GpuContext::new_headless(true).expect("lavapipe is installed");
     let (device, queue) = block_on(own.adapter.request_device(&wgpu::DeviceDescriptor {
         required_limits: tracer::required_limits(SIZE.0, SIZE.1, PATHS),
         ..Default::default()
     }))
     .expect("lavapipe meets the published limits");
-    let host = GpuContext::from_wgpu(own.instance, own.adapter, device, queue);
+    GpuContext::from_wgpu(own.instance, own.adapter, device, queue)
+}
+
+/// Scenes that need light to be a wave have tables for films, stress, gratings, drops and ice, and more
+/// light in the film for the opening.
+#[test]
+fn light_as_a_wave_runs_on_a_device_with_only_the_published_limits() {
+    let host = host_of_light();
+    let own = GpuContext::new_headless(true).expect("lavapipe is installed");
+    for id in [
+        PresetId::Bubble,
+        PresetId::Ruler,
+        PresetId::Calcite,
+        PresetId::Discs,
+        PresetId::Fog,
+        PresetId::Halo,
+        PresetId::Night,
+        PresetId::Laser,
+    ] {
+        let [on_host, alone] = [&host, &own].map(|gpu| {
+            let mut tracer =
+                Tracer::new(gpu, SIZE.0, SIZE.1, PATHS).expect("the device meets the limits");
+            let preset = id.build();
+            preset.show(&mut tracer).expect("a scene to start from");
+            let mut encoder = gpu.device.create_command_encoder(&Default::default());
+            for _ in 0..2 {
+                tracer.encode(gpu, &mut encoder);
+            }
+            gpu.queue.submit(Some(encoder.finish()));
+            tracer.read(gpu).expect("reads the film")
+        });
+        assert!(on_host == alone, "{id:?}: the device matters");
+        assert!(on_host.iter().any(|xyz| xyz[1] > 0.0), "{id:?} is dark");
+    }
+}
+
+/// The same for light in 3D.
+#[test]
+fn light_in_3d_runs_on_a_device_with_only_the_published_limits() {
+    let host = host_of_light();
     assert!(host.device.features().is_empty());
 
     let picture = |gpu: &GpuContext, together: bool| {

@@ -57,7 +57,11 @@ fn show(v: Vertex, light: Light, sum: Sum) {
     let paths = f32(settings.paths);
     // The scattering of fog is already in `light`.
     let cosine = select(lean, 1.0, v.thing == NOTHING);
-    let value = light * turn.light * gap.light * (density * cosine / (distance * distance) / (paths + others));
+    var shown = light;
+    if OPTICS {
+        shown *= polar_show(v, out, turn.light);
+    }
+    let value = shown * turn.light * gap.light * (density * cosine / (distance * distance) / (paths + others));
     let at = vec2<u32>((vec2(across, down) * 0.5 + 0.5) * size);
     let there = min(at.y, settings.height - 1u) * settings.width + min(at.x, settings.width - 1u);
     let slot = 6u * there;
@@ -169,6 +173,9 @@ fn leave_mark(slot: u32, walk: Walk, v: Vertex, sum: Sum) {
         walk.light,
     );
     leave_way(slot);
+    if OPTICS {
+        leave_polar(slot, v.back);
+    }
     // Marks where light arrives sharply are sorted by the cell of the grid. After them come the
     // other marks, then the slots that nothing used. Each of those gets one key for 64 slots,
     // because sorting takes longer when many share a key.
@@ -189,6 +196,7 @@ fn light_paths(@builtin(global_invocation_id) id: vec3<u32>) {
     random_key = vec2(settings.seed, path ^ 0x80000000u);
     random_group = 0x80000000u ^ (path / 64u);
     random_count = 0u;
+    cloud_side(true);
     move_grid();
     // The golden ratio spreads the paths evenly.
     split = fract(settings.split + f32(path * 2654435769u) / 4294967296.0);
@@ -254,6 +262,9 @@ fn light_paths(@builtin(global_invocation_id) id: vec3<u32>) {
         1.0 / start_flow, 0.0, 1.0, 1.0, 0.0, false, false, false, 0u,
     );
     start_way(0u, from_afar(lamp), true);
+    if OPTICS {
+        walk.light *= start_polar(along, false);
+    }
     var slot = 0u;
     for (var step = 0u; step < MOST_STEPS && work_left > 0; step++) {
         // A path that this pass adds light with has one piece more than up to here.
@@ -264,6 +275,9 @@ fn light_paths(@builtin(global_invocation_id) id: vec3<u32>) {
         var hit: Hit;
         if settings.mass.w > 0.0 {
             let bent = nearest_bent(walk.place, walk.along, walk.solids, walk.last);
+            if OPTICS {
+                carry_polar(walk.along, bent.along);
+            }
             hit = bent.hit;
             walk.place = bent.place;
             walk.along = bent.along;
@@ -287,6 +301,9 @@ fn light_paths(@builtin(global_invocation_id) id: vec3<u32>) {
         let wanted = select(FAR, -log(1.0 - random().x) / medium.scatter, medium.scatter > 0.0);
         let way = march(medium, walk.place, walk.along, reach, wanted);
         walk.light *= exp(-absorbed(medium, walk.place, walk.along, way));
+        if OPTICS {
+            walk.light *= optic_way(walk.solids, walk.place, walk.along, way.at);
+        }
         walk.travelled += way.at;
         tick(walk, way.at);
         walk.unscattered *= exp(-medium.scatter * way.amount);
