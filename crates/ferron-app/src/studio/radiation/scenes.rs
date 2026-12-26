@@ -7,6 +7,7 @@ use ferron_view::flights::SensorColours;
 
 use super::chamber::Chamber;
 use super::events::{Events, Place};
+use super::reactor::Reactor;
 use super::{Choices, Show};
 use crate::studio::simulation::Scene;
 use crate::studio::view::View;
@@ -27,9 +28,10 @@ const fn scene(
     }
 }
 
-pub static SCENES: [Scene; 4] = [
+pub static SCENES: [Scene; 5] = [
     scene("tank", "Water Tank", "A Tank for Neutrinos", "3D PHOTONS"),
     scene("ice", "Deep Ice", "A Cubic Kilometre of Ice", "3D PHOTONS"),
+    scene("pool", "Reactor Pool", "The Glow of a Reactor", "3D LIGHT"),
     scene(
         "chamber-2d",
         "Bubble Chamber",
@@ -88,6 +90,9 @@ const PLAIN: Choices = Choices {
     field: 0.0,
     plate: false,
     count: 1,
+    power: 250e3,
+    pulse: 0.0,
+    exposure: 1.0,
 };
 
 const SHOOT: &str =
@@ -95,7 +100,7 @@ const SHOOT: &str =
 const DRAW: &str =
     "Drag Shoot · Right Drag Move · Scroll Zoom · N Another One · Space Pause · H Hide UI";
 
-pub static PRESETS: [Preset; 4] = [
+pub static PRESETS: [Preset; 5] = [
     Preset {
         camera: from_far(58.0, 0.9, 0.32),
         zoom: [6.0, 200.0],
@@ -126,6 +131,24 @@ pub static PRESETS: [Preset; 4] = [
         },
         show: || Box::new(Events::new(Place::Ice)),
         hint: SHOOT,
+    },
+    Preset {
+        camera: Camera::Orbit {
+            target: Vec3::new(0.0, 0.25, 0.0),
+            distance: 2.3,
+            azimuth: 0.6,
+            elevation: 0.42,
+            fov: 0.75,
+        },
+        zoom: [0.35, 14.0],
+        flat: false,
+        random: false,
+        choices: Choices {
+            speed: 1.2e7,
+            ..PLAIN
+        },
+        show: || Box::new(Reactor::new()),
+        hint: "Drag Orbit · Scroll Zoom · Click Fire a Pulse · Space Pause · H Hide UI",
     },
     Preset {
         camera: flat(1.7),

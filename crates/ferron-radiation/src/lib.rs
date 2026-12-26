@@ -10,6 +10,7 @@ mod light;
 mod matter;
 mod optics;
 mod photons;
+mod pool;
 mod space;
 mod tube;
 mod xray;
@@ -32,6 +33,7 @@ pub use photons::{
     THOMSON, ahead, compton, compton_edge, compton_loss, compton_share, klein_nishina,
     klein_nishina_at,
 };
+pub use pool::{Eye, Glow, Pool, PoolRenderer, Pulse, gammas_a_second};
 pub use space::{Body, Shape, Space};
 pub use tube::{Spectrum, Tube};
 pub use xray::{Channel, Scatter, View, XraySettings, Xrays, scatter};

@@ -2,6 +2,7 @@
 
 mod chamber;
 mod events;
+mod reactor;
 mod scenes;
 
 use std::fmt::Write as _;
@@ -56,6 +57,10 @@ struct Choices {
     plate: bool,
     /// How many particles come in next to each other.
     count: u32,
+    /// Of a reactor \[W\], and by how much one is above what it needs for a pulse, or 0 if it is steady.
+    power: f64,
+    pulse: f64,
+    exposure: f32,
 }
 
 /// Names and values.
