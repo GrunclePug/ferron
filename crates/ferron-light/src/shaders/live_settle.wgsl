@@ -70,7 +70,7 @@ fn measure(note: Note, at: vec2<f32>, before: f32, dice: ptr<function, vec4<u32>
         let kind = note.code & (FINE | WIDE) | kind_of(spot.front, clear_around(off(spot.at, spot.flat, spot.skin)));
         let there = where_is(note.thing, spot.at, spot.flat, kind, 0);
         if all(there.at == note.at) && there.code == note.code {
-            let more = across / max(abs(dot(spot.flat, down)), 0.05) * open_part(spot, size);
+            let more = spot.solid * across / max(abs(dot(spot.flat, down)), 0.05) * open_part(spot, size);
             area += more;
             if roll(dice).x * (before + area) < more {
                 *found = spot;
@@ -121,7 +121,7 @@ fn sky_from(spot: Spot, is_wet: bool, first: vec3<f32>, dice: ptr<function, vec4
             inside = inside_after(met, along, inside);
         } else {
             let look = look_of(met, -along);
-            let lobe = choose_lobe(look, met.rough, roll(dice));
+            let lobe = choose_lobe(look, roll(dice));
             if lobe.base {
                 let c = seek(where_is(met.thing, met.at, met.flat, kind_of(met.front, inside), 0));
                 if c != NONE && notes[c].sky_shown.x >= 0.0 {

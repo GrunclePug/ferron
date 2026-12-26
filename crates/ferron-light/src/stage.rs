@@ -1,19 +1,20 @@
 //! A world on the graphics card.
 
+use std::sync::Arc;
+
 use bytemuck::{Pod, Zeroable};
 use ferron_gpu::{Form, GpuContext, GpuError, Placed, Rays, Way};
 use glam::Vec3;
 
-use crate::bands::{TO_XYZ, hues};
+use crate::air::{Fixed, HeavenRow, plains};
+use crate::bands::{TO_XYZ, hues, unseen};
+use crate::cloudscape::{Cloudscape, LightMap, deep};
 use crate::crowd::{Crowd, News, Part, SKY_CHANGED, ShinerRow, Shines, alias_table};
-use crate::matter::{Matter, MatterRow};
+use crate::matter::{Matter, MatterPictures, MatterRow, Special, tables};
 use crate::mesh::Mesh;
-use crate::picture::{Layers, SIZES};
+use crate::picture::{Layers, STACKS};
 use crate::world::{CornerRow, World};
 use crate::{Bands, LightError, daylight};
-
-/// Pixels on each side of the table in `shine.wgsl`.
-const SHINE: u32 = 64;
 
 /// `World` in `world.wgsl`.
 #[repr(C)]
@@ -32,19 +33,6 @@ struct WorldRow {
 
 const _: () = assert!(size_of::<WorldRow>() == 1328);
 
-/// `Heaven` in `lamps.wgsl`.
-#[repr(C)]
-#[derive(Clone, Copy, Pod, Zeroable)]
-struct HeavenRow {
-    light: Bands,
-    chance: f32,
-    keep: f32,
-    alias_to: u32,
-    pad: u32,
-}
-
-const _: () = assert!(size_of::<HeavenRow>() == 32);
-
 /// Buffers and textures of a [`World`], for the shaders of this crate.
 ///
 /// It holds shapes and pictures once, however many things use them. [`Stage::update`] brings over what
@@ -58,10 +46,11 @@ pub struct Stage {
     used: [usize; 2],
     layers: Layers,
     /// Where the pictures of each material are.
-    pictures: Vec<[u32; 4]>,
+    pictures: Vec<MatterPictures>,
+    special: Special,
     crowd: Crowd,
     buffers: Buffers,
-    views: [wgpu::TextureView; 2 * SIZES.len()],
+    views: [wgpu::TextureView; STACKS],
     shine: wgpu::TextureView,
     samplers: [wgpu::Sampler; 2],
     layout: wgpu::BindGroupLayout,
@@ -80,6 +69,10 @@ pub struct Stage {
     moving: bool,
     /// The mean luminance of the sky.
     sky_light: f32,
+    /// Tables of the sky that the graphics card has, and how many rows they are.
+    sky_tables: Option<(Arc<Fixed>, usize)>,
+    /// Clouds with a depth, if there are any, and the light of the sky with them.
+    clouds: Option<(Cloudscape, Option<LightMap>)>,
 }
 
 struct Buffers {
@@ -91,6 +84,8 @@ struct Buffers {
     lamps: wgpu::Buffer,
     heavens: wgpu::Buffer,
     shiners: wgpu::Buffer,
+    /// What the shaders find where there are no clouds with a depth: only zeros.
+    no_clouds: wgpu::Buffer,
 }
 
 /// Corners for the rays.
@@ -111,7 +106,8 @@ impl Stage {
     /// for each triangle.
     pub fn required_limits() -> wgpu::Limits {
         wgpu::Limits {
-            max_storage_buffers_per_shader_stage: 20,
+            max_storage_buffers_per_shader_stage: 21,
+            max_sampled_textures_per_shader_stage: 24,
             ..wgpu::Limits::default()
         }
     }
@@ -155,6 +151,7 @@ impl Stage {
             lamps: storage("light-lamps"),
             heavens: storage("light-heavens"),
             shiners: storage("light-shiners"),
+            no_clouds: buffer("light-no-clouds", 512, wgpu::BufferUsages::STORAGE),
         };
         let sampler = |label, address, mipmap_filter| {
             device.create_sampler(&wgpu::SamplerDescriptor {
@@ -181,9 +178,17 @@ impl Stage {
         ];
         let layers = Layers::new(gpu);
         let views = layers.views();
-        let shine = shine_table(gpu);
+        let shine = tables::tables(gpu);
         let layout = layout(gpu);
-        let group = group(gpu, &layout, &buffers, &views, &shine, &samplers);
+        let group = group(
+            gpu,
+            &layout,
+            &buffers,
+            &views,
+            &shine,
+            &samplers,
+            &buffers.no_clouds,
+        );
         let rays_layout = rays.layout(gpu);
         let rays_group = rays.group(gpu, &rays_layout);
         let (parts, at) = hues();
@@ -201,6 +206,7 @@ impl Stage {
             used: [0; 2],
             layers,
             pictures: vec![],
+            special: Special::default(),
             crowd,
             buffers,
             views,
@@ -221,6 +227,8 @@ impl Stage {
             changed: 0,
             moving: false,
             sky_light: f32::NAN,
+            sky_tables: None,
+            clouds: None,
         };
         let mut encoder = device.create_command_encoder(&Default::default());
         stage.update(gpu, &mut encoder, world)?;
@@ -286,10 +294,7 @@ impl Stage {
         self.sun_shines = self.crowd.shine_sun(world);
         self.changed = self.crowd.changed;
         if changes.sky {
-            let rows = heavens(world);
-            let bytes = size_of_val(rows.as_slice()) as u64;
-            anew |= gpu.make_room(encoder, &mut self.buffers.heavens, bytes)?;
-            gpu.record_write(encoder, &self.buffers.heavens, &rows);
+            anew |= self.bring_sky(gpu, encoder, world)?;
             if !self.sky_is_close(world) {
                 self.changed |= SKY_CHANGED;
             }
@@ -309,7 +314,17 @@ impl Stage {
             self.row = row;
             gpu.record_write(encoder, &self.buffers.world, &[row]);
         }
+        let clouds = deep(world.sky.fine.as_ref());
+        let had = self.clouds.as_ref().map(|(clouds, _)| clouds.map_side());
+        if clouds.map(|_| world.sky.side) != had {
+            self.clouds = clouds.map(|(fine, _)| {
+                let scape = Cloudscape::new(gpu, &fine.fixed.bends, world.sky.side);
+                (scape, None)
+            });
+            anew = true;
+        }
         if anew {
+            let clouds = self.clouds.as_ref();
             self.group = group(
                 gpu,
                 &self.layout,
@@ -317,13 +332,65 @@ impl Stage {
                 &self.views,
                 &self.shine,
                 &self.samplers,
+                clouds.map_or(&self.buffers.no_clouds, |(clouds, _)| clouds.buffer()),
             );
         }
         if new_rays {
             self.rays_group = self.rays.group(gpu, &self.rays_layout);
         }
+        if let Some((fine, layer)) = clouds
+            && let Some((mut scape, map)) = self.clouds.take()
+        {
+            let peak = fine.fixed.slab.peak();
+            let first = map.is_none();
+            let map = map.unwrap_or_else(|| LightMap::new(gpu, self, world.sky.side));
+            if scape.follow(gpu, encoder, layer, peak, changes.sky) || first {
+                map.run(encoder, self, &scape);
+            }
+            self.clouds = Some((scape, Some(map)));
+        }
         self.version += u32::from(anew || new_rays);
         Ok(())
+    }
+
+    /// Write the sky: `Heavens` in `sky.wgsl`, then tables that stay the same, the map, and tables for this
+    /// moment.
+    fn bring_sky(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        world: &World,
+    ) -> Result<bool, LightError> {
+        const HEAD: usize = size_of::<HeavenRow>() / 16;
+        let fine = world.sky.fine.as_ref();
+        let mut fixed_rows = None;
+        match (fine, &self.sky_tables) {
+            (Some(fine), Some((old, _))) if Arc::ptr_eq(old, &fine.fixed) => {}
+            (Some(fine), _) => {
+                let rows = fine.fixed.rows();
+                self.sky_tables = Some((fine.fixed.clone(), rows.len()));
+                fixed_rows = Some(rows);
+            }
+            (None, _) => {}
+        }
+        // A sky without tables leaves those of another one where they are.
+        let first = self.sky_tables.as_ref().map_or(0, |(_, count)| *count);
+        let mut rows = map_rows(world);
+        let mut head = HeavenRow::default();
+        if let Some(fine) = fine {
+            let (row, more) = fine.rows(first + rows.len());
+            head = row;
+            rows.extend(more);
+        }
+        head.map = first as u32;
+        let bytes = ((HEAD + first + rows.len()) * 16) as u64;
+        let anew = gpu.make_room(encoder, &mut self.buffers.heavens, bytes)?;
+        gpu.record_write(encoder, &self.buffers.heavens, &[head]);
+        if let Some(fixed) = fixed_rows {
+            gpu.record_write_at(encoder, &self.buffers.heavens, HEAD, &fixed);
+        }
+        gpu.record_write_at(encoder, &self.buffers.heavens, HEAD + first, &rows);
+        Ok(anew)
     }
 
     /// Bring new and changed materials with their pictures. Like the ones below, this returns whether
@@ -339,14 +406,20 @@ impl Stage {
         if world.matters.len() == had && changed.is_empty() {
             return Ok(false);
         }
-        self.pictures.resize(world.matters.len(), [0; 4]);
+        self.pictures
+            .resize(world.matters.len(), MatterPictures::NONE);
         let mut numbers: Vec<u32> = changed.iter().copied().collect();
         numbers.extend(had as u32..world.matters.len() as u32);
         for number in &numbers {
             let matter = &world.matters[*number as usize];
             self.pictures[*number as usize] = self.layers.of(matter, &world.pictures);
         }
-        let mut anew = self.layers.bring(gpu, encoder, &world.pictures)?;
+        let special = numbers.iter().fold(self.special, |special, number| {
+            special.and(&world.matters[*number as usize])
+        });
+        let new_kind = special != self.special;
+        self.special = special;
+        let mut anew = self.layers.bring(gpu, encoder, &world.pictures)? || new_kind;
         if anew {
             self.views = self.layers.views();
         }
@@ -466,13 +539,22 @@ impl Stage {
             + &row("SEEN_Y", TO_XYZ[1])
             + &row("SEEN_Z", TO_XYZ[2])
             + &row("DAYLIGHT", Bands::of_light(daylight).0.map(f64::from))
+            + &row("UNSEEN", unseen())
+            + &plains_source()
             + &row("SEEN_RED", colour([3.2404542, -1.5371385, -0.4985314]))
             + &row("SEEN_GREEN", colour([-0.969266, 1.8760108, 0.041556]))
             + &row("SEEN_BLUE", colour([0.0556434, -0.2040259, 1.0572252]))
+            + &tables::source()
+            + &self.special.source()
             + include_str!("shaders/common.wgsl")
+            + include_str!("shaders/velvet.wgsl")
             + include_str!("shaders/world.wgsl")
             + include_str!("shaders/matter.wgsl")
+            + include_str!("shaders/under.wgsl")
             + include_str!("shaders/lamps.wgsl")
+            + include_str!("shaders/lumps.wgsl")
+            + include_str!("shaders/scape.wgsl")
+            + include_str!("shaders/sky.wgsl")
     }
 
     /// Pipelines for shaders that begin with [`Stage::source`]. Their own bindings are in group 0.
@@ -505,6 +587,11 @@ impl Stage {
     pub(crate) fn bind(&self, pass: &mut wgpu::ComputePass<'_>) {
         pass.set_bind_group(1, &self.group, &[]);
         pass.set_bind_group(2, &self.rays_group, &[]);
+    }
+
+    /// How many bytes all pictures take on the graphics card.
+    pub fn picture_bytes(&self) -> u64 {
+        self.layers.bytes()
     }
 
     /// How rays find things.
@@ -578,7 +665,9 @@ impl Stage {
     }
 }
 
-fn heavens(world: &World) -> Vec<HeavenRow> {
+/// The map of the sky in two rows for each pixel: its light, and then the chance to choose it over its part of the
+/// sky, with an alias table for that.
+fn map_rows(world: &World) -> Vec<[f32; 4]> {
     let sky = &world.sky;
     // Every direction has some chance, because the light between two pixels isn't that of either.
     let bright: Vec<f64> = sky
@@ -594,18 +683,24 @@ fn heavens(world: &World) -> Vec<HeavenRow> {
         .iter()
         .zip(&weights)
         .zip(alias_table(&weights))
-        .map(|((light, weight), (keep, alias_to))| HeavenRow {
-            light: *light,
-            chance: if sum > 0.0 {
+        .flat_map(|((light, weight), (keep, alias_to))| {
+            let chance = if sum > 0.0 {
                 (weight / sum / solid) as f32
             } else {
                 0.0
-            },
-            keep,
-            alias_to,
-            pad: 0,
+            };
+            [light.0, [chance, keep, f32::from_bits(alias_to), 0.0]]
         })
         .collect()
+}
+
+/// The dark plains of the Moon for `face_at` in `sky.wgsl`.
+fn plains_source() -> String {
+    let rows: Vec<String> = plains()
+        .iter()
+        .map(|[x, y, z, radius]| format!("vec4<f32>({x:?}, {y:?}, {z:?}, {radius:?})"))
+        .collect();
+    format!("const PLAINS = array({});\n", rows.join(", "))
 }
 
 fn layout(gpu: &GpuContext) -> wgpu::BindGroupLayout {
@@ -635,15 +730,17 @@ fn layout(gpu: &GpuContext) -> wgpu::BindGroupLayout {
     }));
     entries.push(entry(7, smooth));
     entries.extend(
-        (8..8 + 2 * SIZES.len() as u32)
+        (8..8 + STACKS as u32)
             .map(|binding| entry(binding, texture(wgpu::TextureViewDimension::D2Array))),
     );
-    entries.push(entry(18, texture(wgpu::TextureViewDimension::D2)));
-    entries.push(entry(19, smooth));
-    entries.push(entry(
-        20,
-        buffer(wgpu::BufferBindingType::Storage { read_only: true }),
-    ));
+    entries.push(entry(23, texture(wgpu::TextureViewDimension::D2)));
+    entries.push(entry(24, smooth));
+    entries.extend((25..=26).map(|binding| {
+        entry(
+            binding,
+            buffer(wgpu::BufferBindingType::Storage { read_only: true }),
+        )
+    }));
     gpu.device
         .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("light-world"),
@@ -658,6 +755,7 @@ fn group(
     views: &[wgpu::TextureView],
     shine: &wgpu::TextureView,
     samplers: &[wgpu::Sampler; 2],
+    clouds: &wgpu::Buffer,
 ) -> wgpu::BindGroup {
     let all = [
         &buffers.world,
@@ -674,6 +772,7 @@ fn group(
     resources.push(wgpu::BindingResource::TextureView(shine));
     resources.push(wgpu::BindingResource::Sampler(&samplers[1]));
     resources.push(buffers.shiners.as_entire_binding());
+    resources.push(clouds.as_entire_binding());
     let entries: Vec<_> = (0..)
         .zip(resources)
         .map(|(binding, resource)| wgpu::BindGroupEntry { binding, resource })
@@ -683,42 +782,6 @@ fn group(
         layout,
         entries: &entries,
     })
-}
-
-/// Make the table for `shine_at` in `matter.wgsl`.
-fn shine_table(gpu: &GpuContext) -> wgpu::TextureView {
-    let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("light-shine"),
-        size: wgpu::Extent3d {
-            width: SHINE,
-            height: SHINE,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba16Float,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING,
-        view_formats: &[],
-    });
-    let view = texture.create_view(&Default::default());
-    let pipeline = gpu.compute_pipeline(include_str!("shaders/shine.wgsl"), "shine");
-    let bind = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("light-shine"),
-        layout: &pipeline.get_bind_group_layout(0),
-        entries: &[wgpu::BindGroupEntry {
-            binding: 0,
-            resource: wgpu::BindingResource::TextureView(&view),
-        }],
-    });
-    let mut encoder = gpu.device.create_command_encoder(&Default::default());
-    let mut pass = encoder.begin_compute_pass(&Default::default());
-    pass.set_pipeline(&pipeline);
-    pass.set_bind_group(0, &bind, &[]);
-    pass.dispatch_workgroups(SHINE / 8, SHINE / 8, 1);
-    drop(pass);
-    gpu.queue.submit(Some(encoder.finish()));
-    view
 }
 
 impl From<GpuError> for LightError {

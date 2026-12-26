@@ -1,8 +1,11 @@
 //! Places to try light in.
 
+#[cfg(feature = "craft")]
 use ferron_light::craft::places::{Hour, house};
 use ferron_light::glam::{Affine3A, Quat, Vec2, Vec3};
-use ferron_light::{Bands, Eye, Matter, Mesh, Metal, Sky, Sun, ThingId, World, daylight};
+use ferron_light::{
+    Bands, Eye, Film, Matter, Mesh, Metal, Sky, Soft, Sun, ThingId, World, daylight,
+};
 
 pub struct Room {
     pub world: World,
@@ -11,9 +14,9 @@ pub struct Room {
     pub white: f32,
 }
 
-pub const NAMES: [&str; 10] = [
-    "evening", "morning", "glass", "pool", "hall", "corner", "small", "living", "kitchen",
-    "terrace",
+pub const NAMES: [&str; 12] = [
+    "evening", "morning", "glass", "pool", "hall", "corner", "surfaces", "soft", "small", "living",
+    "kitchen", "terrace",
 ];
 
 pub fn room(name: &str) -> Option<Room> {
@@ -24,6 +27,8 @@ pub fn room(name: &str) -> Option<Room> {
         "pool" => pool(),
         "hall" => hall(),
         "corner" => corner(),
+        "surfaces" => surfaces(),
+        "soft" => soft(),
         "small" => {
             let (world, _, eye) = small();
             Room {
@@ -32,11 +37,21 @@ pub fn room(name: &str) -> Option<Room> {
                 white: 200.0,
             }
         }
-        // The house of the studio, with millions of leaves around it.
-        "living" => part_of_house(Hour::Day, name)?,
-        "kitchen" => part_of_house(Hour::Night, name)?,
-        "terrace" => part_of_house(Hour::Evening, name)?,
-        // Any other view of it, such as `night:pool`.
+        #[cfg(feature = "craft")]
+        _ => part_of_house(name)?,
+        #[cfg(not(feature = "craft"))]
+        _ => return None,
+    })
+}
+
+/// The house of the studio, with millions of leaves around it: `living`, `kitchen`, `terrace`, or any other
+/// view of it, such as `night:pool`.
+#[cfg(feature = "craft")]
+fn part_of_house(name: &str) -> Option<Room> {
+    let (hour, view) = match name {
+        "living" => (Hour::Day, name),
+        "kitchen" => (Hour::Night, name),
+        "terrace" => (Hour::Evening, name),
         _ => {
             let (hour, view) = name.split_once(':')?;
             let hour = match hour {
@@ -45,12 +60,9 @@ pub fn room(name: &str) -> Option<Room> {
                 "night" => Hour::Night,
                 _ => return None,
             };
-            part_of_house(hour, view)?
+            (hour, view)
         }
-    })
-}
-
-fn part_of_house(hour: Hour, view: &str) -> Option<Room> {
+    };
     let place = house(hour, 1).ok()?;
     let (_, eye) = place.views.iter().find(|(name, _)| *name == view)?;
     Some(Room {
@@ -390,6 +402,185 @@ fn corner() -> Room {
         world,
         eye: Eye::towards(Vec3::new(-2.0, 1.5, 2.8), Vec3::new(1.0, 1.2, -0.5)),
         white: 60.0,
+    }
+}
+
+/// Things on a table under whose surface light goes: marble and the same without that, a piece of skin 4 mm thick with
+/// a lamp behind it, and a ball of wax. A narrow beam falls on both blocks.
+fn soft() -> Room {
+    let mut world = World::new();
+    block(
+        &mut world,
+        [0.6, 0.02, 0.4],
+        [0.0, -0.01, 0.0],
+        paint(70, 66, 62),
+    );
+    block(
+        &mut world,
+        [0.6, 0.3, 0.02],
+        [0.0, 0.15, -0.2],
+        paint(60, 66, 76),
+    );
+    let marble = Matter::soft(Soft::Marble, 0.4);
+    let hard = Matter {
+        under: Bands::NONE,
+        ..marble
+    };
+    for (x, matter) in [(-0.075, marble), (-0.025, hard)] {
+        block(&mut world, [0.03, 0.03, 0.03], [x, 0.0151, 0.0], matter);
+        let beam = Matter::beaming(Bands::of_heat(3000.0), 4.0, 1e-6, 4000.0);
+        put(
+            &mut world,
+            Mesh::floor(Vec2::splat(0.001), 1.0),
+            beam,
+            Affine3A::from_rotation_translation(
+                Quat::from_rotation_x(std::f32::consts::PI * 1.25),
+                Vec3::new(x, 0.13, 0.1301),
+            ),
+        );
+    }
+    block(
+        &mut world,
+        [0.03, 0.04, 0.004],
+        [0.03, 0.0201, 0.0],
+        Matter::soft(Soft::Skin, 0.5),
+    );
+    put(
+        &mut world,
+        Mesh::ball(0.004, 24),
+        Matter::lamp(
+            Bands::of_heat(2700.0),
+            12.0,
+            4.0 * std::f32::consts::PI * 0.004 * 0.004,
+        ),
+        at(0.03, 0.02, -0.025),
+    );
+    let wax = Matter {
+        under: Bands([0.0012, 0.0015, 0.0025, 0.003]),
+        ..Matter::glossy(Bands::of_srgb([236, 214, 170]), 0.35)
+    };
+    put(
+        &mut world,
+        Mesh::ball(0.016, 96),
+        wax,
+        at(0.078, 0.0161, 0.0),
+    );
+    put(
+        &mut world,
+        Mesh::floor(Vec2::splat(0.05), 1.0),
+        Matter::lamp(Bands::of_heat(5000.0), 60.0, 0.0025),
+        Affine3A::from_rotation_translation(
+            Quat::from_rotation_x(std::f32::consts::PI),
+            Vec3::new(0.12, 0.2, 0.02),
+        ),
+    );
+    Room {
+        world,
+        eye: Eye {
+            fov: 0.45,
+            ..Eye::towards(Vec3::new(0.0, 0.09, 0.3), Vec3::new(0.0, 0.015, 0.0))
+        },
+        white: 1500.0,
+    }
+}
+
+/// Balls of everything that surfaces can be, in front of a wall, with a wide lamp and a small one.
+fn surfaces() -> Room {
+    let mut world = World::new();
+    block(
+        &mut world,
+        [6.0, 0.1, 4.0],
+        [0.0, -0.05, 0.0],
+        paint(150, 146, 140),
+    );
+    block(
+        &mut world,
+        [6.0, 2.6, 0.1],
+        [0.0, 1.3, -1.6],
+        paint(92, 104, 120),
+    );
+    let steel = Matter {
+        rough: 0.25,
+        ..Matter::metal(Metal::Silver, 0.25)
+    };
+    let film = |thick, bend| Some(Film { thick, bend });
+    let velvet = Matter::velvet(
+        Bands::of_srgb([96, 12, 24]),
+        Bands::of_srgb([226, 120, 130]),
+    );
+    let dusty = Matter {
+        fuzz: Bands::of_srgb([150, 140, 128]),
+        fuzz_rough: 1.0,
+        ..Matter::glossy(Bands::of_srgb([30, 60, 44]), 0.2)
+    };
+    let brushed = Matter {
+        brushed: 0.7,
+        ..steel
+    };
+    let car = Matter {
+        colour: Bands::of_srgb([190, 24, 20]),
+        rough: 0.45,
+        varnish: 1.0,
+        ..steel
+    };
+    let wood = Matter {
+        varnish: 1.0,
+        varnish_rough: 0.12,
+        ..Matter::glossy(Bands::of_srgb([150, 92, 48]), 0.6)
+    };
+    let hot = Matter {
+        film: film(140.0, 2.2),
+        ..Matter::metal(Metal::Aluminium, 0.15)
+    };
+    let oil = Matter {
+        film: film(420.0, 1.6),
+        ..Matter::glossy(Bands::of_srgb([14, 14, 16]), 0.1)
+    };
+    let rows = [
+        [velvet, dusty, brushed, car],
+        [wood, hot, oil, Matter::soap(420.0)],
+    ];
+    for (row, matters) in rows.into_iter().enumerate() {
+        for (i, matter) in matters.into_iter().enumerate() {
+            put(
+                &mut world,
+                Mesh::ball(0.27, 96),
+                matter,
+                at(
+                    -0.99 + 0.66 * i as f32,
+                    0.271 + 0.62 * (1 - row) as f32,
+                    0.55 * row as f32 - 0.55,
+                ),
+            );
+        }
+    }
+    for x in [-1.0, -0.33, 0.33, 1.0] {
+        block(
+            &mut world,
+            [0.3, 0.6, 0.3],
+            [x, 0.3, -0.55],
+            paint(200, 200, 200),
+        );
+    }
+    let lamp = |world: &mut World, side: f32, lumens, from: Vec3| {
+        let turn = Quat::from_rotation_arc(Vec3::Y, (Vec3::new(0.0, 0.4, 0.0) - from).normalize());
+        put(
+            world,
+            Mesh::floor(Vec2::splat(side), 1.0),
+            Matter::lamp(Bands::of_heat(4500.0), lumens, side * side),
+            Affine3A::from_rotation_translation(turn, from),
+        );
+    };
+    lamp(&mut world, 1.0, 1500.0, Vec3::new(-2.0, 2.4, 1.2));
+    lamp(&mut world, 0.08, 500.0, Vec3::new(1.8, 1.9, 1.0));
+    world.set_sky(Sky::even(Bands::of_light(daylight) * 20.0));
+    Room {
+        world,
+        eye: Eye {
+            fov: 0.62,
+            ..Eye::towards(Vec3::new(0.0, 1.05, 3.6), Vec3::new(0.0, 0.5, 0.0))
+        },
+        white: 150.0,
     }
 }
 

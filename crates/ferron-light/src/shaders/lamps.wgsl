@@ -1,4 +1,4 @@
-// Where light comes from: triangles that shine, the Sun and the sky.
+// Where light comes from: triangles that shine, the Sun and the sky, which is in `sky.wgsl`.
 
 // A triangle that shines, in the world.
 struct Lamp {
@@ -36,17 +36,8 @@ struct Shiner {
     pad_c: u32,
 }
 
-struct Heaven {
-    light: vec4<f32>,
-    chance: f32,        // to choose it, over its part of the sky
-    keep: f32,
-    alias_to: u32,
-    pad: u32,
-}
-
 @group(1) @binding(5) var<storage, read> lamps: array<Lamp>;
-@group(1) @binding(6) var<storage, read> heavens: array<Heaven>;
-@group(1) @binding(20) var<storage, read> shiners: array<Shiner>;
+@group(1) @binding(25) var<storage, read> shiners: array<Shiner>;
 
 // Light for a surface from one place of a lamp.
 struct Beam {
@@ -81,11 +72,11 @@ fn lamp_glow(whole: Light, lamp: Lamp, across: vec2<f32>, cosine: f32) -> Light 
     if matter.beam > 0.0 {
         glow *= pow(cosine, matter.beam);
     }
-    if matter.pictures.w != NONE {
+    if matter.glows != NONE {
         let i = corners_of(things[lamp.thing], lamp.part);
         let place = (1.0 - across.x - across.y) * corners[i.x].place + across.x * corners[i.y].place
             + across.y * corners[i.z].place;
-        glow = glow * colour_at(matter.pictures.w, place, -8.0);
+        glow = glow * colour_at(matter.glows, place, -8.0);
     }
     return glow;
 }
@@ -136,7 +127,7 @@ fn sun_share() -> f32 {
     return 4.0 * PI * square(sin(0.5 * world.sun_radius));
 }
 
-fn from_sun(dice: vec2<f32>) -> Beam {
+fn from_sun(at: vec3<f32>, dice: vec2<f32>) -> Beam {
     var beam: Beam;
     if world.sun_radius <= 0.0 {
         return beam;
@@ -148,84 +139,25 @@ fn from_sun(dice: vec2<f32>) -> Beam {
     let turn = 2.0 * PI * dice.y;
     beam.along = frame(world.sun_towards) * vec3(out * cos(turn), out * sin(turn), cosine);
     beam.distance = FAR;
-    beam.light = world.sun;
+    beam.light = world.sun * sun_face(beam.along) * sun_passes(at);
     beam.chance = 1.0 / sun_share();
     return beam;
 }
 
-// Where a direction is on the square of the sky, from 0 to 1: the way back from `Sky::direction`.
-fn on_sky(along: vec3<f32>) -> vec2<f32> {
-    let radius = sqrt(max(1.0 - abs(along.y), 0.0));
-    let a = abs(along.xz);
-    let turn = select(atan2(a.y, a.x) * (2.0 / PI), 0.0, all(a == vec2(0.0)));
-    var p = vec2(radius - turn * radius, turn * radius);
-    if along.y < 0.0 {
-        p = 1.0 - p.yx;
-    }
-    p = select(-p, p, along.xz >= vec2(0.0));
-    return p * 0.5 + 0.5;
-}
-
-fn heaven(p: vec2<i32>) -> Light {
-    let side = i32(world.sky_side);
-    // Over an edge of the square, the sky goes on at the other half of the same edge.
-    var q = p;
-    if q.x < 0 { q = vec2(-1 - q.x, side - 1 - q.y); }
-    if q.x >= side { q = vec2(2 * side - 1 - q.x, side - 1 - q.y); }
-    if q.y < 0 { q = vec2(side - 1 - q.x, -1 - q.y); }
-    if q.y >= side { q = vec2(side - 1 - q.x, 2 * side - 1 - q.y); }
-    return heavens[q.y * side + q.x].light;
-}
-
-fn sky_light(along: vec3<f32>) -> Light {
-    let at = on_sky(along) * f32(world.sky_side) - 0.5;
-    let low = floor(at);
-    let share = at - low;
-    let p = vec2<i32>(low);
-    return mix(
-        mix(heaven(p), heaven(p + vec2(1, 0)), share.x),
-        mix(heaven(p + vec2(0, 1)), heaven(p + vec2(1, 1)), share.x),
-        share.y,
-    );
-}
-
-fn sky_chance(along: vec3<f32>) -> f32 {
-    let side = world.sky_side;
-    let p = min(vec2<u32>(on_sky(along) * f32(side)), vec2(side - 1u));
-    return heavens[p.y * side + p.x].chance;
-}
-
-fn from_sky(dice: vec4<f32>) -> Beam {
+// Light from the sky, more often from where it is bright.
+fn from_sky(at: vec3<f32>, dice: vec4<f32>) -> Beam {
     var beam: Beam;
-    let side = world.sky_side;
-    let count = side * side;
-    var at = min(u32(dice.x * f32(count)), count - 1u);
-    if dice.y >= heavens[at].keep {
-        at = heavens[at].alias_to;
-    }
-    let place = (vec2(f32(at % side), f32(at / side)) + dice.zw) / f32(side);
-    beam.along = sky_direction(place);
+    beam.along = any_sky(dice);
     beam.distance = FAR;
-    beam.chance = heavens[at].chance;
-    beam.light = select(Light(0.0), sky_light(beam.along) / beam.chance, beam.chance > 0.0);
+    beam.chance = sky_chance(beam.along);
+    if beam.chance > 0.0 {
+        beam.light = sky_exact(at, beam.along, 1.0) / beam.chance;
+    }
     return beam;
 }
 
-// The same as `Sky::direction`.
-fn sky_direction(place: vec2<f32>) -> vec3<f32> {
-    let p = 2.0 * place - 1.0;
-    let a = abs(p);
-    let down = 1.0 - (a.x + a.y);
-    let radius = 1.0 - abs(down);
-    let turn = select(((a.y - a.x) / radius + 1.0) * PI / 4.0, 0.0, radius == 0.0);
-    let up = select(-1.0, 1.0, down >= 0.0) * (1.0 - radius * radius);
-    let flat = radius * sqrt(max(2.0 - radius * radius, 0.0));
-    let s = select(vec2(-1.0), vec2(1.0), p >= vec2(0.0));
-    return vec3(s.x * flat * cos(turn), up, s.y * flat * sin(turn));
-}
-
-// What comes through from a lamp to a place on a surface, `inside` something clear or air: nothing behind solid things and glass that bends light, and a part
-// behind clear sheets.
+// What comes through from a lamp to a place on a surface, `inside` something clear or air: nothing behind solid
+// things and glass that bends light, and a part behind clear sheets.
 fn lets_through(at: vec3<f32>, flat: vec3<f32>, skin: f32, inside: vec2<u32>, beam: Beam) -> Light {
     let start = off(at, flat * select(-1.0, 1.0, dot(beam.along, flat) > 0.0), skin);
     var along = beam.along;
@@ -255,10 +187,14 @@ fn lets_through(at: vec3<f32>, flat: vec3<f32>, skin: f32, inside: vec2<u32>, be
         if spot.solid > 0.0 {
             let matter = matters[spot.matter];
             // Frosted glass sends light somewhere else.
-            if spot.clear * (1.0 - spot.metal) < 1.0 || matter.thin == 0u || spot.rough >= MIRROR {
-                return Light(0.0);
+            var lets = Light(0.0);
+            if spot.clear * (1.0 - spot.metal) >= 1.0 && matter.thin == 1u && spot.rough < MIRROR {
+                lets = sheet_lets(spot, along);
             }
-            left *= sheet_lets(spot, along);
+            left *= mix(Light(1.0), lets, spot.solid);
+            if all(left <= vec4(0.0)) {
+                return left;
+            }
         }
         from_here = met.distance * 1.000001 + 1e-6;
     }

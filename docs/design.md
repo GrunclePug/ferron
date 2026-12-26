@@ -1492,7 +1492,22 @@ Newer work agrees with parts of it: haze by the formulas of Mie, computed in adv
 
 **Time and place.** `Moment::at` gives the Sun and the Moon for a place on Earth and a time, by the short formulas of the Astronomical Almanac and Meeus [546]. The Moon is a lamp with the brightness of its phase [547], including how much brighter it gets close to full [548]. Far from it, there is the glow of the air itself, brighter near the horizon [549], light of the zodiac [550], and the Milky Way as two bands and a bulge whose brightness was measured by Gaia and Hipparcos [551].
 
-**Clouds** are a layer at one height that covers a part of the sky. Its lumps have the sizes of real ones, down to a pixel. Each piece is a flat slab of drops, and how much light a slab lets through and sends back is worked out once for light that is scattered as often as it likes, by adding and doubling [552]. Light that was scattered once keeps the exact glow of the drops, so thin edges shine around the Sun. Clouds take light from the Sun, light the ground, and get light back from it.
+**Clouds** are a flat layer at one height that covers a part of the sky, or [heaps with a depth](#clouds-with-a-depth-ferron-light). Its lumps have the sizes of real ones, down to a pixel. Each piece is a flat slab of drops, and how much light a slab lets through and sends back is worked out once for light that is scattered as often as it likes, by adding and doubling [552]. Light that was scattered once keeps the exact glow of the drops, so thin edges shine around the Sun. Clouds take light from the Sun, light the ground, and get light back from it.
+
+**Two ways to look at it.** The map says how much light comes from where, so the world is lit by it, and photons and rays that go anywhere choose their directions from it. A ray that sees less than a pixel of the map (from the eye, through glass, off a smooth mirror) works out the sky in the shader instead, from the tables that the map was made of: 42 heights by 24 directions with eight numbers each (32 KB) for each lamp, and the glow of haze and drops over the angle from the Sun. The exact tracer does so for all of its rays. A mean over the pixels of the map gives the same light:
+
+| Sky | The map against a mean of what one sees | A single pixel, on average |
+| --- | ---: | ---: |
+| Noon, low Sun, dusk, full Moon, from a mountain | -0.21% to -0.03% | 0.12% to 0.18% |
+| A night with stars and no Moon | -0.31% | 2.2% |
+| Clouds by day, as a grey sky, red ones, and at night | -0.04% to +1.6% | 2.5% to 3.2% |
+
+What a ray sees is a mean over its own width, so nothing flickers when the camera moves:
+
+* **Clouds** have nine sizes of lumps, from noise with slopes that turn as the clouds get older [451, 461]. Lumps that are smaller than the ray are left out. In their place, the ray gets the part of the bell curve that would be over the edge, and how deep the clouds are there. So a cover of 40% stays 40% at every distance.
+* **The Sun** is darker and redder towards its rim, by a formula that was fitted to measurements of the real one [462]. The air makes it flat, cuts it off at the horizon, and reddens its lower side. Its mean stays the light of the lamp.
+* **The Moon** shows its phase and its dark plains, with the north where it is at that time. It is lit by the law of Lommel and Seeliger [463], and its dark part by the light of the Earth. The plains are 16 circles with the places and sizes of the real ones [464], so it looks right without a glass, and has no craters.
+* **Stars** are the 1,630 brightest [465] as points with the colours of their heat [466], and spread over little more than a pixel. All others stay in the glow, so together they are as bright as before. `Air::with_stars` takes another list, such as one from `ferron-space`.
 
 | Test | Result |
 | --- | --- |
@@ -1511,7 +1526,7 @@ Newer work agrees with parts of it: haze by the formulas of Mie, computed in adv
 | Clouds lose no light | what goes through and what comes back add up to all of it within 1%, and match van de Hulst's tables [552] in the third digit |
 | Night without the Moon | 0.00098 lux |
 
-**What it can't do.** Light isn't polarised. Water vapour and oxygen take no light, which is little of what one sees, because their bands lie in the red. Rays from the eye aren't bent, only those of the Sun. The disc of the Moon is evenly bright, and doesn't show its phase. There is one lamp in the sky, the Sun or the Moon. Stars are a faint glow, not points. There are no eclipses. Light of the zodiac close to the Sun is a guess. Clouds are flat, with a guess for their sides, one Sun for the whole world, and no shadows of single clouds on the ground. The eye has to be below them.
+**What it can't do.** Light isn't polarised. Water vapour and oxygen take no light, which is little of what one sees, because their bands lie in the red. Rays from the eye aren't bent, only those of the Sun. There is one lamp in the sky, the Sun or the Moon. The other one is there to see, but lights nothing. Photons of the live picture leave the Sun evenly from all of its disc. Stars don't twinkle, and the live picture smooths away the faintest ones. There are no eclipses. Light of the zodiac close to the Sun is a guess. The flat layer of clouds has a guess for its sides, one Sun for the whole world, and no shadows of single clouds on the ground. The eye has to be below the clouds. At medium angles from the Sun, random walks find up to 29% less light in thin clouds than its tables have.
 
 **How good a map of the sky is.** `Sky` is a square map. Light on the ground is the same within 0.1% with 65, 129 or 257 pixels on a side, so 65 are enough to light a world. They aren't enough to look at. The mean errors against the tables themselves, with the Sun at 5° (a map always has an odd side, because its folds then go through the middles of pixels):
 
@@ -1521,11 +1536,130 @@ Newer work agrees with parts of it: haze by the formulas of Mie, computed in adv
 | 129 | 21% | 12% | 3.9% | 1.3% | 0.3% | 34% |
 | 257 | 14% | 3.3% | 0.3% | 0.3% | 0.1% | 12% |
 
-So the picture and smooth mirrors need something finer than the light. The proposal is to give the shader what `Air::sky` mixes: 42 heights by 24 directions with eight numbers each (32 KB), whose rows are close together at the horizon, and the glow of haze as a table over the angle from the Sun. A ray that sees the sky then reads two tables instead of the map. Clouds need a second map in the same shape, with the square root of the height as one side.
+So the picture and smooth mirrors don't use it. What they do costs 0.04 ms to 0.27 ms for 1920x1080 pixels that all see the sky, on an RTX 4080 (see [the numbers](benchmarks.md#the-sky)).
 
 **Air between things.** The same tables hold how much light the air scatters towards an eye. A mountain 20 km away needs that, too: light that the way takes, and light that it adds. The shader could get it from a grid of 32 by 32 by 32 in front of the camera, made in each frame as Hillaire does [154], but with our orders of scattering in it.
 
-**Clouds in space**, if they are wanted one day. A grid of 100 m over 20 km holds how dense clouds are, and noise adds what is smaller. Rays of the camera and photons go through them by random steps that are right for the densest place nearby (null collisions [557]). Light that was scattered many times is too slow to follow in a frame, but it changes slowly: the same spherical harmonics as here, on the grid, one more order in each frame, on the graphics card. A map from above says how much sunlight gets through to each place on the ground. The slabs here are the known answer for it. This is weeks of work, and the layer looks right as long as nobody flies through it.
+### Clouds with a depth (`ferron-light`)
+
+With `Clouds::tall` above 0, clouds have a flat bottom and heaps on it, up to that many metres. They hide what is behind them, one lights the other, and their shadows go over the land with the wind. The same clouds from straight below have the same places and nearly the same depths as the flat layer.
+
+**What they are made of.** Real heaps have more and larger drops the higher one gets over their bottom, so how much light they take in a metre grows with the height to the power of 2/3 [490], and how deep they are grows with their height to the power of 5/3. The shapes are made up from noise [451], as they are in games, with lumps in space on their sides. The drops, and what they do with light, are the same as those of the flat layer: Mie's theory for all sizes together.
+
+**How it was done before.** Games take steps along each ray and guess the light that was scattered often. Unreal adds a few weaker copies of the light that was scattered once [486, 487]. Nubis Cubed, for clouds one can fly through, derives it from how deep a place is in its cloud, and takes steps for 2.2 to 4 ms in each frame [485]. A network [488] gets within 1.6% to 3.5% of white of an exact picture with 1024x1024 pixels, in 5 ms on an RTX 2080, after it was trained for it. A grid of spherical harmonics that are kept from frame to frame [489] is closest to what we do, and was made for fog and clouds.
+
+**What we do.** Light that was scattered many times changes slowly from place to place, so grids can hold it. All of it is worked out on the graphics card, a little in each frame:
+
+1. A **plan** from above holds where clouds are and how tall, and a **table of sunlight** how deep the clouds are from each place towards the Sun.
+2. **Two grids** hold the light, a fine one around the middle of the world and a coarse one for the rest, each with 128 by 128 by 20 cells. With the usual size of clouds, their cells are 100 m and 400 m wide. Each cell gathers light from 48 directions (24 that are right for even smoother light than this [492], and the same ones turned). It keeps it as spherical harmonics up to the second order, with one part for the light of the Sun and one for even light from above, so colours can change without gathering again.
+3. Drops send most light nearly straight on. The grids count two thirds of all scattered light as not scattered for that [544]. Light that was only bent a little is added when the clouds are looked at, from a table by the theory of Goudsmit and Saunderson [491]. This is what makes thin edges shine around the Sun. For light that bends once by a larger angle and otherwise a little, there is a curve that was **fitted**: with it, even layers that are 1, 4 and 16 deep are as bright as they are for random walks. Heaps were not used for the fit.
+4. A **picture of half the sky** with 1536x1536 pixels is made from the grids. Two finished ones are shown, and one turns into the other while the next is made. Rays of the eye, of mirrors and through glass look the clouds up there, and a small map that is made from it lights the world. The picture knows how far away each cloud is, so clouds are at the right place for an eye that isn't in the middle of the world, and go on with the wind between two pictures.
+5. **Shadows** come from a map of how much sunlight gets below the clouds. All light of the Sun asks it: rays to the Sun, photons, and the exact tracer.
+
+After 20 times the size of the largest clouds, everything repeats, so the clouds have no end at the horizon.
+
+**How right it is.** Random walks through the same clouds with null collisions [493, 557] take no shortcuts. For heaps they are an independent check. Sunlight and even light from above by themselves, for 48x48 directions over the sky:
+
+| Clouds | Sun, on average | Sun, within 20° of it | Light from above |
+| --- | ---: | ---: | ---: |
+| Heaps, high Sun | -5.8% | +2.5% | +0.7% |
+| Heaps, Sun at 14° | -13.6% | -6.7% | +0.7% |
+| Heaps, Sun at 6° | -29.6% | -22.1% | +0.7% |
+| Thin heaps, high Sun | -2.5% | -1.7% | +0.9% |
+| Nearly all of the sky, high Sun | +0.8% | -0.5% | +1.1% |
+| Heaps, Sun behind the eye | -7.9% | | +0.7% |
+| Nearly all of the sky, Sun behind the eye | -2.5% | | +1.0% |
+
+For a single direction, half of the errors of sunlight are below 6% to 21%, of which the noise of the walks alone makes 6% to 19%. With the Sun at 6° it is 35% to 41%, against 24% to 25%. For light from above, it is 2% to 4%. Even layers that are 1, 4 and 16 deep are within 9% of the walks from everywhere, but for two views of the thinnest one, which are 16% and 28% too bright. The exact tracer of the crate sees the same clouds as the live picture, from the same pictures of the sky. So those two agree within 0.1% on average by day, and within 0.7% with the land and its shadows from a height of 500 m, but that says nothing about the light in the clouds.
+
+**What it can't do.**
+
+* The eye has to be below the clouds, and there is one layer of them. There are no beams of light below them.
+* A low Sun lights clouds too little, as the table says. For the clouds, it is never lower than 6°.
+* Storm clouds let too much light through: 26% to 28% more for layers that are 64 deep with a high Sun, and 66% more with a low one.
+* The pictures are made for an eye in the middle of the world. From 1 km away, clouds are at the right places, but one sees the same sides of them.
+* New light needs time. At 60 pictures per second, heaps have 74% of theirs after 5 seconds and 99% after 40, and towers of 2 km have 90% by then. When clouds appear or jump, all of it is worked out at once, which takes about 0.4 s for the first picture.
+* Photons and rays that go anywhere choose directions as if the clouds were flat. That adds noise, but no error.
+* It needs about 180 MB on the graphics card. Without a card, everything has a quarter of the detail on each side.
+* The shapes are made up. Clouds don't rise or rain.
+
+What it costs is in [the numbers](benchmarks.md#the-sky).
+
+### Surfaces (`ferron-light`)
+
+`Matter` says what a surface does with light, and the exact tracer, the live picture and photons all use the same shader for it (`matter.wgsl`). A surface has up to four layers. From above, they are fibres, varnish, the main shine, and a matte base:
+
+* **The base** is matte, from smooth paper to the Moon (EON [467]). It gets the light that all layers above let through, and what they let out again.
+* **The main shine** comes from many small mirrors (GGX, with the light that several mirrors send on, by Turquin's rule [468]).
+* **Brushed metal** (`Matter::brushed`) has a shine that is drawn out across the lines [469], in one direction or as a picture says. How much of its light comes back is in a table, and directions are chosen as for even metal [144].
+* **Thin films** (`Matter::film`), such as soap, oil on water, or the skin of hot steel. Light goes back and forth in the film, and each time comes out later. Its waves add up or cancel, so the colour depends on how thick the film is and where one looks from. We add these waves for both directions of polarisation. Their means over each of the four bands come from a table, as in Belcour and Barla [470], so it costs no more than any other colour.
+* **Varnish** (`Matter::varnish`) is a clear coat with a shine of its own, which bumps below don't disturb. What is under it loses some of its own shine, because both bend light alike, and looks rougher if the varnish is rough, as in OpenPBR [471].
+* **Velvet, peaches and dust** (`Matter::fuzz`) have short fibres that stand up, and are brightest at their edges. The light in such a layer is a fit to a simulation by Zeltner and others [472]. Their fit differs by up to 70% between the way there and the way back. We take the mean of both, which is alike by itself.
+
+**Layers without a loss.** A layer lets a part of the light in and a part of it out again. For the matte base, the product of both over their mean is exact. For the shine, light leaves close to where a mirror would send it, so the mean has to be one between that of all directions and that of the mirror. Our rule for it is a fit: 1.8% off on average over a white surface, and 6% at worst.
+
+**Light under a surface** (`Matter::under`). In skin, wax, marble and milk, light goes in, is thrown about, and comes out somewhere else. `under` says for each band how far it goes on average before something throws it another way. `Matter::soft` has the numbers of skin, marble and milk from measurements [474]. Only the matte base does this. Light goes through the layers above it on the way in and again on the way out.
+
+* **Exact.** The tracer follows light from one grain to the next until it comes out, as a random walk [475]. `Matter::colour` stays the colour of a flat surface: a formula turns it into how much light each grain takes [471]. The chance to go one way is the same as to come back.
+* **Live.** A long walk is too much for a picture in real time: milk that fills it takes 49 steps for its brightest band. So after eight steps, the light leaps out. We draw a line in a random direction through the place where it is, up to the surface on both sides, and light comes out at one of the two ends. In a thick flat thing, the ends of such lines lie exactly where diffusion brings light. In a flat layer of any thickness, as much light as by diffusion comes out on each side. We have not found this described elsewhere; a way from 2025 also follows the first steps, but then uses a formula [478]. A usual way is a formula for how much light comes out at which distance [476], found with rays through the surface nearby [477]. We built that first. It costs a bit less, but only knows flat and thick things: just 0.37 of the light came through a sheet of skin.
+
+**How good it is.** White surfaces have to give back all light, and light has to go both ways alike. `matter::tests` asks for this on lavapipe, with light from everywhere and an eye 6°, 24° and 64° over the surface:
+
+| White surface | Light that comes back | The way there against the way back, on average |
+| --- | ---: | ---: |
+| Matte, paint, clay | 100.0% to 100.2% | below 0.1% |
+| Mirrors and smooth metal | 99.8% to 100.0% | up to 3% |
+| Rough metal | 100.0% | 5% to 15% |
+| Brushed metal | 99.8% to 100.3% | up to 6% if it is little, 27% if it is much |
+| Varnish on plaster or paint | 99.8% to 100.0% | below 0.1% |
+| Varnish on a mirror or metal | 97.2% to 104.1% | up to 3% |
+| Velvet | 100.0% to 100.2% | below 0.1% |
+| Dust on paint or metal | 98.3% to 101.5% | up to 2% |
+| Varnish and velvet on brushed metal | 101.2% to 103.4% | up to 2% |
+| A film on paint | 99.0% to 100.7% | up to 2% |
+
+That rough metal isn't quite alike both ways comes from Turquin's rule, which only knows of the eye. The exact tracer follows light from the eye with the same rule, so both agree, and only photons see it the other way.
+
+**Films against the whole spectrum.** The test sums up the same waves at every nanometre. For soap, oil on water and a coat on glass, from 100 to 1,900 nm thick and at all angles, the four bands are off by 0.0015 or less on average, as a part of all light. The worst place is soap of 700 nm at a grazing angle, with 0.053.
+
+**Light under a surface, exact and live.** `tests/under.rs` checks that a flat block has the colour of its material (off by 0.003 at most), that a white ball can't be seen before a white sky (within 0.3%), and that the live picture of a thin sheet has as much light as the exact one (within 0.8%). The room `soft` of `examples/compare` has a beam on marble, skin with a lamp behind it, and a ball of wax:
+
+| Place | Live light against exact light | With the formula [476] instead |
+| --- | ---: | ---: |
+| The whole picture | 1.000 | 0.989 |
+| Where the beam meets marble | 0.998 | 1.000 |
+| Marble next to the beam, with 1/100 of the light and less | 0.92 | 0.72 |
+| Skin, 4 mm thick, with the lamp behind | 1.01 | 0.37 |
+| Wax, a ball of 32 mm | 1.06 | 0.83 |
+
+**What it can't do.** Metals under a film count as if they bent light without taking any, which shifts the colours of films on metal a bit. Films don't get thicker by themselves where a liquid runs down. Varnish has no colour of its own, and no bumps. It isn't there on clear matter. Fibres have no direction, so one can't stroke velvet, and hair is something else. Light under a surface is right for closed things in their true size, made of one material all through. Real skin has layers with blood in one of them. In a thin sheet (`Matter::thin`) there is no such light. Photons, and the live picture where it looks at a thing by way of others, take it as matte, so the light that a glass gathers on marble stays sharp. glTF files can't ask for it yet.
+
+**What a kind of surface costs.** The shader only has the parts that the world needs. When the first thing with velvet, varnish, a film or brushed metal comes into a world, its programs are compiled anew, and that stops the picture for half a second, or for much longer when the driver sees them for the first time. So a game puts one such thing into the world from the start. See [the numbers](benchmarks.md#surfaces).
+
+**Round shapes** turn the normals within a triangle. That isn't a bump, but a mirror at the outline would send light into its triangle. It goes up from there instead.
+
+**Bumps on metal.** A picture of bumps turns the normal of a surface that stays flat. A smooth metal then sends some rays into itself, and with their light lost, each bump has a dark rim. So a bump is a small step here [560]: one side has the turned normal, and a second one goes straight up from the surface like a mirror that takes nothing. A ray meets the first side, or one after the other. We add one thing to the paper: light that still goes down comes out as if from a level mirror, where reality has more bumps. White metal then gives back 99.9% to 100.1% of the light with bumps of 6° to 34°, seen from 6° to 64° over the surface (`bumps_have_no_dark_rims`). What it costs: light doesn't go both ways alike on steep bumps. Matte surfaces keep the simple way, which loses little.
+
+**Things that are partly there**, such as a veil, a feather or a decal: each ray meets them by chance (`Matter::sheer`), and the same ray always finds the same. Rays to lamps don't roll dice but take the part that gets through, so shadows aren't noisier. Seven tenths of the light come through three tenths of a veil within 0.3%.
+
+**Pictures** (`pack.wgsl`). The card itself turns the pixels of a picture into what shaders need, makes smaller ones for things that are far away, and packs them in blocks of 4x4 pixels, as the formats BC7, BC5 and BC4 say [479]. That happens when a picture is first used. A card or a program that can't read packed pictures gets them as they are.
+
+| Picture | Kept as | Bytes for a pixel, instead of |
+| --- | --- | ---: |
+| Colours and light, in four bands | BC7 | 1, not 4 |
+| How rough, and how much metal | BC5 | 1, not 2 |
+| Only how rough, how solid, or how thick a film is | BC4 | 0.5, not 1 |
+| Bumps: two parts of the normal, and the third follows from them | BC5 | 1, not 2 |
+| How much rougher bumps make things from afar, half as large | BC4 | 0.125 |
+| Which way something is brushed, as long as the brushing is strong | BC5 | 1, not 2 |
+
+* **BC7** puts the pixels of a block on lines through the space of colours. The packer tries one line with 16 steps, two lines with 4 steps for the best of 64 ways to part the block, and a line for three bands next to one for the fourth. For each, it finds the direction in which the colours differ most, and fits the ends to the steps twice. The other five kinds of blocks have no fourth channel, or gain little.
+* **Means** are made from light, from the square of the roughness, and from normals that get shorter where they point in many directions, not from the bytes in the file.
+* **Memory.** `World::forget_pictures` drops the pixels in the program once the card has them, and `Stage::picture_bytes` says how much they take there. See [the numbers](benchmarks.md#pictures-on-surfaces).
+
+A picture bigger than 4096 pixels along a side is made smaller, and one that isn't square, or whose sides aren't powers of two, goes on the next larger square.
+
+**Corners** tint the material (`Mesh::colours`), in 8 bits for the root of each band.
 
 ### Worlds from files (`ferron-light`)
 
@@ -1533,7 +1667,7 @@ So the picture and smooth mirrors need something finer than the light. The propo
 
 The reader is our own, with `serde_json` for the text. A file is untrusted: every number of a thing, offset and length is checked, sizes have limits, a `.gltf` only opens files in its own folder and below it, and an error says which part is wrong. A test changes each number of a file that uses everything, cuts it off everywhere, and damages it at random places. Nothing of it may crash or take long.
 
-**What fits.** Triangles in all their forms, with normals and tangents worked out if they are missing. The tangents are made like those that tools bake bumps with [559]. Metal, roughness, bumps, light, cut-out leaves and both kinds of sides. Clear matter with its bend, colour by depth and dispersion. Lamps with their candela and lux. Cameras. Copies by `EXT_mesh_gpu_instancing`. Our surfaces read all their pictures at one place, so pictures that are moved, turned or mirrored against each other are drawn anew when the file is read.
+**What fits.** Triangles in all their forms, with normals and tangents worked out if they are missing. The tangents are made like those that tools bake bumps with [559]. Metal, roughness, bumps, light, varnish, velvet, brushed metal, thin films, cut-out leaves and both kinds of sides. Clear matter with its bend, colour by depth and dispersion. Lamps with their candela and lux. Cameras. Copies by `EXT_mesh_gpu_instancing`. Our surfaces read all their pictures at one place, so pictures that are moved, turned or mirrored against each other are drawn anew when the file is read.
 
 **What becomes something else.** The reader says so in `Model::notes`:
 
@@ -1541,19 +1675,25 @@ The reader is our own, with `serde_json` for the text. A file is untrusted: ever
 | --- | --- |
 | Points of light and cones | a ball or a disc with a radius of 3 cm (`Reading::lamp`), or 1/500 of the size of a small model, and as many candela in its middle and lumens in total. Sharp cones become soft beams, and light has no range where it ends |
 | Light of a surface. By the standard, a value of 1 is 1 cd/m², but hardly any file means that | 300 cd/m² (`Reading::glow`), like a bright screen |
-| A picture that is half clear | solid or not there, cut at one half. If the whole surface is about as clear, it becomes a thin sheet that takes a part of the light |
+| A surface that is half clear everywhere | a thin sheet that takes a part of the light |
 | Clear in some places by a picture | each triangle is clear or not |
-| Varnish over matte paint | the shine of the varnish instead of that of the paint. Over metal and over clear matter, it is left out |
-| Colours of corners | their mean for the whole shape |
+| Varnish and fibres with pictures of where they are and how rough | the same everywhere, with the mean of the picture. Over clear matter, varnish is left out, and so are its own bumps |
+| A thin film that is only partly there | all of it from a half on, or nothing |
+| How rough fibres are, by another formula [473] | the number with which ours send back as much, at nearly the same angles |
 | How thick clear matter is | the real shape. The number in the file is for programs that can't follow light through it |
 | Dark corners painted in advance (occlusion) | nothing, as the standard asks of programs that follow light |
 | Faces with one side | the same from behind. A wall doesn't vanish when one walks around it, and lets no light through |
 
-**What is left out**, with a note: velvet, thin films and brushed metal (`KHR_materials_sheen`, `_iridescence`, `_anisotropy`), variants, and points and lines. Files packed with Draco or meshopt, or with KTX2 or WebP pictures, give an error if they can't do without. Many worlds on the web are packed like that, so this is the next thing to add: about 1,200 lines for meshopt, the UASTC pictures in KTX2, and Zstandard, or fewer with a crate for the last one.
+**What is packed** is unpacked by our own code, from the specifications:
 
-`examples/look` writes pictures of a file, the exact way and live. We compared them with those of Khronos' own viewer for the test models that `make light-assets` downloads. For the 29 models that we put side by side, shapes, pictures, motions and materials agree but for what is in the table and the list above. Where the light differs, it is because it is followed here: things shade and tint each other, and glass bends and takes light on each side.
+* **Tables** packed by meshopt, in both forms of the extension, with all of its modes and filters [482].
+* **Pictures** as KTX2 [481, 483], with the blocks that Basis Universal made: UASTC, also in Zstandard [480], and ETC1S in BasisLZ. A graphics card can't read those, so they become pixels, and the card packs those again like all other pictures. That costs a little quality, and is one way for everything. Copies for afar in the file aren't used, because ours are made from light and not from bytes. If a file has the same picture as PNG or JPEG too, that one is taken.
 
-One thing looks worse. Bumps painted on a smooth metal have a dark rim, because a mirrored ray there would have to go into the surface, and its light is lost. Turning the bump's surface together with a second one that faces the other way keeps all light [560]. This belongs into the shader for all surfaces.
+We compared the pixels with those that Basis Universal itself reads [484], for 36 files that we made with it. They have every kind of block, and are the same but for sRGB in UASTC: there, the specification rounds in another way, which changes some pixels by 1 of 255. For Zstandard, 544 files by the original program came out as they went in, from all its levels. What the specification of meshopt leaves open, the tables with which meshoptimizer tests itself showed.
+
+**What is left out**, with a note: variants, and points and lines. Files packed with Draco, or with WebP or AVIF pictures, give an error if they can't do without.
+
+`examples/look` writes pictures of a file, the exact way and live. We compared them with those of Khronos' own viewer for the test models that `make light-assets` downloads. For the 38 models that we put side by side, shapes, pictures, motions and materials agree but for what is in the table and the list above. Where the light differs, it is because it is followed here: things shade and tint each other, and glass bends and takes light on each side.
 
 ### Places made in code (`ferron-light`)
 
@@ -2158,6 +2298,39 @@ Stages 1 to 10 and 14 are done, light in slow motion from stage 11, and black ho
 452. Worley 1996, [A cellular texture basis function](https://doi.org/10.1145/237170.237267), SIGGRAPH 1996, 291.
 453. Jarzynski and Olano 2020, [Hash functions for GPU rendering](https://www.jcgt.org/published/0009/03/02/paper.pdf), Journal of Computer Graphics Techniques 9(3).
 454. Gibson 1998, [Constrained elastic surface nets](https://doi.org/10.1007/BFb0056277), MICCAI 1998, 888.
+461. Perlin and Neyret 2001, Flow noise, SIGGRAPH Technical Sketches and Applications, 187.
+462. Hestroffer and Magnan 1998, Wavelength dependency of the solar limb darkening, Astronomy & Astrophysics 333, 338.
+463. Tatum and Fairbairn, [Planetary photometry](https://phys.libretexts.org/Bookshelves/Astronomy__Cosmology/Planetary_Photometry_(Tatum_and_Fairbairn)), chapter 1.
+464. International Astronomical Union, [Gazetteer of planetary nomenclature](https://planetarynames.wr.usgs.gov/), kept by the U.S. Geological Survey.
+465. Hoffleit and Warren 1991, The bright star catalogue, fifth revised edition, Yale University Observatory.
+466. Ballesteros 2012, [New insights into black bodies](https://doi.org/10.1209/0295-5075/97/34008), Europhysics Letters 97, 34008.
+467. Portsmouth, Kutz and Hill 2025, EON: a practical energy-preserving rough diffuse BRDF, Journal of Computer Graphics Techniques 14(1), [arXiv:2410.18026](https://arxiv.org/abs/2410.18026).
+468. Turquin 2019, [Practical multiple scattering compensation for microfacet models](https://blog.selfshadow.com/publications/turquin/ms_comp_final.pdf), Industrial Light & Magic.
+469. Heitz 2014, [Understanding the masking-shadowing function in microfacet-based BRDFs](https://jcgt.org/published/0003/02/03/), Journal of Computer Graphics Techniques 3(2).
+470. Belcour and Barla 2017, [A practical extension to microfacet theory for the modeling of varying iridescence](https://doi.org/10.1145/3072959.3073620), ACM Transactions on Graphics 36(4).
+471. Academy Software Foundation 2024, [OpenPBR surface specification](https://academysoftwarefoundation.github.io/OpenPBR/).
+472. Zeltner, Burley and Chiang 2022, [Practical multiple-scattering sheen using linearly transformed cosines](https://tizianzeltner.com/projects/Zeltner2022Practical/), SIGGRAPH Talks. The formulas are from their [code](https://github.com/tizian/ltc-sheen) and from [MaterialX](https://github.com/AcademySoftwareFoundation/MaterialX), both under the Apache License 2.0.
+473. Estevez and Kulla 2017, [Production friendly microfacet sheen BRDF](https://blog.selfshadow.com/publications/s2017-shading-course/imageworks/s2017_pbs_imageworks_sheen.pdf), SIGGRAPH course on physically based shading.
+474. Jensen, Marschner, Levoy and Hanrahan 2001, [A practical model for subsurface light transport](https://graphics.stanford.edu/papers/bssrdf/), SIGGRAPH.
+475. Chiang, Kutz and Burley 2016, [Practical and controllable subsurface scattering for production path tracing](https://doi.org/10.1145/2897839.2927433), SIGGRAPH Talks.
+476. Christensen and Burley 2015, [Approximate reflectance profiles for efficient subsurface scattering](https://graphics.pixar.com/library/ApproxBSSRDF/), Pixar Technical Memo 15-04.
+477. King, Kulla, Conty and Fajardo 2013, [BSSRDF importance sampling](https://doi.org/10.1145/2504459.2504520), SIGGRAPH Talks.
+478. Zhang and d'Eon 2025, [Real-time subsurface scattering via hybrid ReSTIR path tracing and diffusion](https://www.advances.realtimerendering.com/s2025/content/sss-siggraph-2025-advances-published.pdf), SIGGRAPH course on advances in real-time rendering in games.
+479. Khronos Group 2024, [Khronos Data Format Specification 1.4](https://registry.khronos.org/DataFormat/specs/1.4/dataformat.1.4.html), with the formats BC4, BC5, BC7, ETC1S and UASTC.
+480. Collet and Kucherawy 2021, [RFC 8878: Zstandard compression and the application/zstd media type](https://www.rfc-editor.org/rfc/rfc8878.html), IETF.
+481. Khronos Group 2025, [KTX file format specification 2.0](https://registry.khronos.org/KTX/specs/2.0/ktxspec.v2.html), with BasisLZ in its appendices.
+482. Kapoulkine and others, [KHR_meshopt_compression](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_meshopt_compression), an extension of glTF 2.0, a release candidate. `EXT_meshopt_compression` is its older form.
+483. Khronos Group 2021, [KHR_texture_basisu](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_texture_basisu), an extension of glTF 2.0.
+484. Binomial, [Basis Universal](https://github.com/BinomialLLC/basis_universal), version 2.50. The program only made and read files for tests.
+485. Schneider 2023, [Nubis Cubed](https://advances.realtimerendering.com/s2023/Nubis%20Cubed%20(Advances%202023).pdf), SIGGRAPH course on advances in real-time rendering in games.
+486. Hillaire 2020, [Slides on the atmosphere and clouds of Unreal Engine](https://blog.selfshadow.com/publications/s2020-shading-course/hillaire/s2020_pbs_hillaire_slides.pdf), SIGGRAPH course on physically based shading.
+487. Wrenninge, Kulla and Lundqvist 2013, [Oz: the great and volumetric](https://doi.org/10.1145/2504459.2504518), SIGGRAPH Talks. We only read about it in [486].
+488. Hu, Yu, Liu, Yan, Wu and Jin 2023, [Deep real-time volumetric rendering using multi-feature fusion](https://doi.org/10.1145/3588432.3591493), SIGGRAPH Conference Proceedings.
+489. Stadlbauer et al. 2025, [Adaptive multi-view radiance caching for heterogeneous participating media](https://doi.org/10.1111/cgf.70051), Computer Graphics Forum 44(2), e70051. We only read its summary.
+490. Brenguier et al. 2000, [Radiative properties of boundary layer clouds: droplet effective radius versus number concentration](https://doi.org/10.1175/1520-0469(2000)057%3C0803:RPOBLC%3E2.0.CO;2), Journal of the Atmospheric Sciences 57(6), 803.
+491. Goudsmit and Saunderson 1940, [Multiple scattering of electrons](https://doi.org/10.1103/PhysRev.57.24), Physical Review 57, 24.
+492. Hardin and Sloane 1996, [McLaren's improved snub cube and other new spherical designs in three dimensions](https://doi.org/10.1007/BF02711518), Discrete & Computational Geometry 15, 429.
+493. Novák, Selle and Jarosz 2014, [Residual ratio tracking for estimating attenuation in participating media](https://doi.org/10.1145/2661229.2661292), ACM Transactions on Graphics 33(6).
 610. Nagra and York 1998, FDTD analysis of wave propagation in nonlinear absorbing and gain media, IEEE Transactions on Antennas and Propagation 46, 334.
 611. Andreasen and Cao 2009, Finite-difference time-domain formulation of stochastic noise in macroscopic atomic systems, Journal of Lightwave Technology 27, 4530, [arXiv:0901.0430](https://arxiv.org/abs/0901.0430).
 612. Andreasen and Cao 2010, Numerical study of amplified spontaneous emission and lasing in random media, Physical Review A 82, 063835, [arXiv:1008.3993](https://arxiv.org/abs/1008.3993).

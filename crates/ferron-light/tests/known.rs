@@ -4,7 +4,8 @@ use std::f32::consts::PI;
 
 use ferron_gpu::GpuContext;
 use ferron_light::{
-    Bands, Eye, Matter, Mesh, Metal, Reference, Sky, Stage, Sun, Way, World, daylight,
+    Bands, Eye, Matter, Mesh, Metal, Picture, Pictures, Reference, Sky, Stage, Sun, Way, World,
+    daylight,
 };
 use glam::{Affine3A, Quat, Vec2, Vec3};
 
@@ -306,6 +307,95 @@ fn the_sun_lights_a_floor() {
     let found = seen.mean.luminance();
     println!("{found} instead of {want} cd/m²");
     assert!((found / want - 1.0).abs() < 0.005);
+}
+
+/// Corners tint the material, evenly in between.
+#[test]
+fn corners_have_colours() {
+    let mut world = World::new();
+    let mut floor = Mesh::floor(Vec2::splat(2.0), 1.0);
+    let colours = [[0.1, 0.4, 0.9, 1.0], [0.5, 0.2, 0.3, 0.0]].map(Bands);
+    floor.colours = floor
+        .points
+        .iter()
+        .map(|p| colours[usize::from(p.x > 0.0)])
+        .collect();
+    world
+        .add(floor, Matter::matte(Bands([0.5; 4])), Affine3A::IDENTITY)
+        .expect("a floor is fine");
+    world.set_sky(Sky::even(Bands::ALL));
+    for (x, share) in [(-0.95, 0.025), (0.0, 0.5), (0.5, 0.75)] {
+        let eye = Eye {
+            fov: 0.01,
+            ..Eye::towards(Vec3::new(x, 3.0, 0.001), Vec3::new(x, 0.0, 0.0))
+        };
+        let seen = look(&mut world, [8, 8], eye, 64).mean;
+        for band in 0..4 {
+            let [a, b] = colours.map(|c| c.0[band]);
+            let want = 0.5 * (a + (b - a) * share);
+            println!("{x}, band {band}: {} instead of {want}", seen.0[band]);
+            assert!((seen.0[band] - want).abs() < 0.004);
+        }
+    }
+}
+
+/// A black veil of which three tenths are there lets seven tenths of all light through: to the eye, and to a floor from
+/// the Sun and the sky. A thing without a size, and one that is nowhere, change nothing.
+#[test]
+fn veils_are_partly_there() {
+    let mut world = World::new();
+    let picture = world
+        .add_picture(Picture::from_fn([4, 4], |x, _| {
+            [0, 0, 0, if x < 0.5 { 51 } else { 102 }]
+        }))
+        .expect("it is fine");
+    let veil = Matter {
+        sheer: Some(1.0),
+        thin: true,
+        pictures: Pictures {
+            colour: Some(picture),
+            ..Pictures::default()
+        },
+        ..Matter::matte(Bands::ALL)
+    };
+    let floor = Matter::matte(Bands([0.5; 4]));
+    let size = Vec2::splat(200.0);
+    world
+        .add(Mesh::floor(size, 0.01), veil, at(0.0, 1.0, 0.0))
+        .expect("a veil is fine");
+    world
+        .add(Mesh::floor(size, 1.0), floor, Affine3A::IDENTITY)
+        .expect("a floor is fine");
+    for place in [
+        Affine3A::from_scale(Vec3::ZERO),
+        Affine3A::from_translation(Vec3::splat(f32::NAN)),
+    ] {
+        world
+            .add(Mesh::ball(50.0, 16), floor, place)
+            .expect("a ball is fine");
+    }
+    let mut sky = Sky::even(Bands::ALL);
+    sky.sun = Some(Sun {
+        towards: Vec3::new(0.0, 0.8, 0.6),
+        light: Bands([2.0; 4]),
+        radius: 0.00465,
+    });
+    world.set_sky(sky);
+    let eye = |to| Eye {
+        fov: 0.1,
+        ..Eye::towards(Vec3::new(0.0, 0.5, 0.0), to)
+    };
+    let up = look(&mut world, [32, 32], eye(Vec3::new(0.01, 1.0, -0.2)), 256)
+        .mean
+        .0[1];
+    let down = look(&mut world, [32, 32], eye(Vec3::new(0.01, 0.0, 0.0)), 256)
+        .mean
+        .0[1];
+    // Light that the floor sends up doesn't come back.
+    let want = 0.7 * (PI + 0.8 * 2.0) * 0.5 / PI;
+    println!("{up} instead of 0.7, {down} instead of {want}");
+    assert!((up - 0.7).abs() < 0.005);
+    assert!((down / want - 1.0).abs() < 0.01);
 }
 
 /// Light that goes straight through a block of coloured glass loses some at both sides and more

@@ -1,10 +1,13 @@
 //! What there is to light: shapes, materials, things that move, the sky and the Sun.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
 use glam::{Affine3A, Vec3, Vec4};
 
+use crate::air::{Fine, between, square};
+use crate::picture::Shown;
 use crate::{Bands, LightError, Matter, Mesh, Picture};
 
 /// A shape in a [`World`].
@@ -55,6 +58,8 @@ pub struct Sky {
     pub(crate) side: u32,
     /// The Sun, if it is up.
     pub sun: Option<Sun>,
+    /// The same sky without pixels, for looking at it.
+    pub(crate) fine: Option<Fine>,
 }
 
 impl Default for Sky {
@@ -70,6 +75,7 @@ impl Sky {
             pixels: vec![light],
             side: 1,
             sun: None,
+            fine: None,
         }
     }
 
@@ -83,7 +89,22 @@ impl Sky {
                 .collect(),
             side,
             sun: None,
+            fine: None,
         }
+    }
+
+    /// Luminance in cd/m² from a direction, without the disc of the [`Sun`]. A sky from [`Air`](crate::Air) has it
+    /// for every direction by itself, with small clouds, but without single stars. Others are mixed between their
+    /// pixels.
+    pub fn light_from(&self, towards: Vec3) -> Bands {
+        let towards = towards.normalize_or(Vec3::Y);
+        if let Some(fine) = &self.fine {
+            return fine.light(towards, 0.01);
+        }
+        let side = self.side as usize;
+        Bands(between(square(towards), self.side as i32, |x, y| {
+            self.pixels[y * side + x].0
+        }))
     }
 
     /// The direction for a place on the square from 0 to 1. Equal areas on the square are equally large
@@ -151,7 +172,7 @@ impl Touched {
 pub struct World {
     pub(crate) meshes: Vec<Mesh>,
     pub(crate) matters: Vec<Matter>,
-    pub(crate) pictures: Vec<Picture>,
+    pub(crate) pictures: Vec<Shown>,
     pub(crate) things: Vec<Option<Thing>>,
     /// Numbers of things that were taken away.
     free: Vec<u32>,
@@ -208,9 +229,24 @@ impl World {
     ///
     /// If it doesn't have as many pixels as its size says.
     pub fn add_picture(&mut self, picture: Picture) -> Result<PictureId, LightError> {
-        picture.check()?;
-        self.pictures.push(picture);
+        self.share_picture(Arc::new(picture))
+    }
+
+    /// The same for one that others also need, without a copy of its pixels.
+    ///
+    /// # Errors
+    ///
+    /// The same as for [`World::add_picture`].
+    pub fn share_picture(&mut self, picture: Arc<Picture>) -> Result<PictureId, LightError> {
+        self.pictures.push(Shown::new(picture)?);
         Ok(PictureId(self.pictures.len() as u32 - 1))
+    }
+
+    /// Forget the pixels of all pictures, once a [`Stage`](crate::Stage) has brought them to the graphics
+    /// card, where they need a quarter of the room or less. After that, the world can't go to another
+    /// stage, and no material can use one of these pictures in a new way.
+    pub fn forget_pictures(&mut self) {
+        self.pictures.iter_mut().for_each(Shown::forget);
     }
 
     /// Add a material.
@@ -326,7 +362,8 @@ pub(crate) struct CornerRow {
     pub normal: u32,
     pub place: [f32; 2],
     pub tangent: u32,
-    pub pad: u32,
+    /// From [`pack_colour`].
+    pub colour: u32,
 }
 
 const _: () = assert!(size_of::<CornerRow>() == 32);
@@ -344,6 +381,12 @@ pub(crate) fn pack_direction(v: Vec3) -> u32 {
     part(x) | part(y) << 16
 }
 
+/// Parts from 0 to 1 in 8 bits each. Their roots are, so that dark ones are as exact as bright ones look.
+fn pack_colour(colour: Bands) -> u32 {
+    let byte = |part: f32| libm::roundf(libm::sqrtf(part.clamp(0.0, 1.0)) * 255.0) as u8;
+    u32::from_le_bytes(colour.0.map(byte))
+}
+
 impl CornerRow {
     pub fn of(mesh: &Mesh) -> impl Iterator<Item = Self> {
         (0..mesh.points.len()).map(|i| {
@@ -355,7 +398,7 @@ impl CornerRow {
                 normal: pack_direction(mesh.normals[i]),
                 place: mesh.places[i].to_array(),
                 tangent: packed | u32::from(tangent.w < 0.0),
-                pad: 0,
+                colour: mesh.colours.get(i).map_or(u32::MAX, |c| pack_colour(*c)),
             }
         })
     }

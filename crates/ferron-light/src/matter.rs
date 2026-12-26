@@ -4,6 +4,8 @@ use bytemuck::{Pod, Zeroable};
 
 use crate::{Bands, PictureId};
 
+pub(crate) mod tables;
+
 /// What a thing is made of. It follows the parts of [OpenPBR](https://academysoftwarefoundation.github.io/OpenPBR/)
 /// that surfaces in games have, and pictures as in glTF fit on it.
 ///
@@ -30,6 +32,11 @@ pub struct Matter {
     /// How rough a matte surface is, from 0 for paper to 1 for clay or the Moon. It is brighter at its
     /// edges then.
     pub grain: f32,
+    /// How far light goes under the surface before it meets something, in metres: 0 for a matte surface, and a few
+    /// tenths of a millimetre to a few millimetres for skin, wax, marble and milk ([`Matter::soft`]). It comes out
+    /// again nearby, with the same colour as from a matte surface. The thing has to be closed, as large as in reality,
+    /// and not [`Matter::thin`].
+    pub under: Bands,
     /// Part of the light that goes through instead of being matte: 1 for glass and water.
     pub clear: f32,
     /// How well glass keeps colours together (the Abbe number): 64 for window glass, 55 for water, 25
@@ -50,8 +57,38 @@ pub struct Matter {
     pub beam: f32,
     /// Where a picture says less than this for how solid it is, there is nothing. 0 for solid things.
     pub cut: f32,
+    /// Short fibres that stand on the surface, as on velvet, peaches and dust: how much of the light they send back in
+    /// each band where they hide everything else. They are brightest at the edges of things.
+    pub fuzz: Bands,
+    /// How much these fibres stand in all directions, from 0.1 for a thin glow at the edges to 1 for dust.
+    pub fuzz_rough: f32,
+    /// How far lines from brushing draw out the shine across them, from 0 for an even surface to 1.
+    pub brushed: f32,
+    /// Where the shine is drawn out to: an angle in radians from the direction in which pictures go to the right,
+    /// towards their top. The lines themselves go across it.
+    pub brush_turn: f32,
+    /// How much of the surface is under varnish: a clear, smooth coat with a shine of its own that bends light like
+    /// glass. Bumps don't go through to it.
+    pub varnish: f32,
+    /// How rough the varnish is. Below 0.05 it looks like 0.05, which is as good as smooth.
+    pub varnish_rough: f32,
+    /// A film so thin that it has colours, such as soap, oil on water, or the skin of hot steel.
+    pub film: Option<Film>,
+    /// For what is only partly there, such as a veil or the edge of a feather: how much of it, times what the picture
+    /// says. Light goes straight on through the rest. Each ray meets it or not by chance, so it is a little noisy.
+    pub sheer: Option<f32>,
     /// Pictures of all this.
     pub pictures: Pictures,
+}
+
+/// A thin film on a surface. Light from its front and its back together is stronger at some wavelengths and weaker at
+/// others.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Film {
+    /// Nanometres. Colours are strongest from 100 to 1,000, and gone above 3,000.
+    pub thick: f32,
+    /// How much it bends light: 1.33 for soap, 1.5 for oil, 2.4 for the skin of titanium.
+    pub bend: f32,
 }
 
 /// Pictures on a surface. Their numbers are multiplied with those of the [`Matter`].
@@ -59,10 +96,14 @@ pub struct Matter {
 pub struct Pictures {
     /// Colour. Its last channel says how solid the surface is.
     pub colour: Option<PictureId>,
-    /// How rough it is in green, and how much of it is metal in blue.
+    /// How rough it is in green, and how much of it is metal in blue. The last channel says how thick its film is, as a
+    /// part of [`Film::thick`].
     pub surface: Option<PictureId>,
     /// Small bumps: the normal in red, green and blue, with green up.
     pub bumps: Option<PictureId>,
+    /// Which way it is brushed: the direction in which the shine is drawn out in red (to the right) and green (up),
+    /// where a half is none, and how much in blue. [`Matter::brush_turn`] turns it further.
+    pub brush: Option<PictureId>,
     /// Light that it gives off.
     pub glow: Option<PictureId>,
 }
@@ -76,6 +117,7 @@ impl Default for Matter {
             edge: Bands::ALL,
             bend: 1.5,
             grain: 0.0,
+            under: Bands::NONE,
             clear: 0.0,
             abbe: 0.0,
             deep: Bands::NONE,
@@ -84,6 +126,14 @@ impl Default for Matter {
             glow: Bands::NONE,
             beam: 0.0,
             cut: 0.0,
+            sheer: None,
+            fuzz: Bands::NONE,
+            fuzz_rough: 0.5,
+            brushed: 0.0,
+            brush_turn: 0.0,
+            varnish: 0.0,
+            varnish_rough: 0.05,
+            film: None,
             pictures: Pictures::default(),
         }
     }
@@ -116,6 +166,39 @@ impl Matter {
             edge,
             rough,
             metal: 1.0,
+            ..Self::default()
+        }
+    }
+
+    /// Something into which light goes a bit, with a shine on it.
+    pub fn soft(soft: Soft, rough: f32) -> Self {
+        let (colour, under) = soft.numbers();
+        Self {
+            under,
+            ..Self::glossy(colour, rough)
+        }
+    }
+
+    /// Cloth with short fibres that stand on it, such as velvet.
+    pub fn velvet(colour: Bands, fuzz: Bands) -> Self {
+        Self {
+            fuzz,
+            ..Self::matte(colour)
+        }
+    }
+
+    /// A soap film with this many nanometres, as on a bubble.
+    pub fn soap(nanometres: f32) -> Self {
+        Self {
+            colour: Bands::ALL,
+            rough: 0.0,
+            bend: 1.0,
+            clear: 1.0,
+            thin: true,
+            film: Some(Film {
+                thick: nanometres,
+                bend: 1.33,
+            }),
             ..Self::default()
         }
     }
@@ -221,6 +304,78 @@ impl Metal {
     }
 }
 
+/// Things under whose surface light goes a bit, as it was measured (Jensen and others 2001).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Soft {
+    /// Light skin, the same everywhere. Real skin has layers, and blood in some places.
+    Skin,
+    /// White marble.
+    Marble,
+    /// Whole milk.
+    Milk,
+}
+
+impl Soft {
+    /// Every kind.
+    pub const ALL: [Self; 3] = [Self::Skin, Self::Marble, Self::Milk];
+
+    /// The colour of a flat surface, and how far light goes in metres.
+    fn numbers(self) -> (Bands, Bands) {
+        let millimetres = |bands: [f32; 4]| Bands(bands.map(|v| v / 1000.0));
+        match self {
+            Self::Skin => (
+                Bands::of_colour([0.44, 0.22, 0.13]),
+                millimetres([0.734, 0.80, 1.14, 1.20]),
+            ),
+            Self::Marble => (
+                Bands::of_colour([0.83, 0.79, 0.75]),
+                millimetres([0.342, 0.354, 0.421, 0.435]),
+            ),
+            Self::Milk => (
+                Bands::of_colour([0.91, 0.88, 0.76]),
+                millimetres([0.272, 0.284, 0.353, 0.368]),
+            ),
+        }
+    }
+}
+
+/// Kinds of surfaces that few worlds have. Shaders for a world without them are made without them, too, because even
+/// the way around them takes time.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Special {
+    films: bool,
+    velvet: bool,
+    brushed: bool,
+    varnish: bool,
+    under: bool,
+}
+
+impl Special {
+    /// With the kinds of one more material.
+    pub fn and(self, matter: &Matter) -> Self {
+        Self {
+            films: self.films || matter.film.is_some(),
+            velvet: self.velvet || matter.fuzz != Bands::NONE,
+            brushed: self.brushed || matter.brushed > 0.0,
+            varnish: self.varnish || matter.varnish > 0.0,
+            under: self.under || matter.under != Bands::NONE,
+        }
+    }
+
+    /// WGSL that says which kinds there are.
+    pub fn source(self) -> String {
+        [
+            ("HAS_FILMS", self.films),
+            ("HAS_VELVET", self.velvet),
+            ("HAS_BRUSHED", self.brushed),
+            ("HAS_VARNISH", self.varnish),
+            ("HAS_UNDER", self.under),
+        ]
+        .map(|(name, there)| format!("const {name} = {there};\n"))
+        .concat()
+    }
+}
+
 /// `Matter` in `world.wgsl`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
@@ -230,6 +385,8 @@ pub(crate) struct MatterRow {
     pub deep: Bands,
     pub through: Bands,
     pub glow: Bands,
+    pub fuzz: Bands,
+    pub under: Bands,
     pub rough: f32,
     pub metal: f32,
     pub bend: f32,
@@ -238,18 +395,68 @@ pub(crate) struct MatterRow {
     pub grain: f32,
     pub clear: f32,
     pub beam: f32,
+    /// Below 0, this is minus [`Matter::sheer`].
     pub cut: f32,
-    /// Where each picture is, or `u32::MAX`.
-    pub pictures: [u32; 4],
+    pub colours: u32,
+    pub surface: u32,
+    pub bumps: u32,
+    pub glows: u32,
     /// 1 for thin sheets.
     pub thin: u32,
-    pub pad: [u32; 3],
+    pub fuzz_rough: f32,
+    pub brushed: f32,
+    pub brush_turn: f32,
+    pub varnish: f32,
+    pub varnish_rough: f32,
+    /// Nanometres, or 0.
+    pub film: f32,
+    pub film_bend: f32,
+    pub brush: u32,
+    pub solid: u32,
+    pub spreads: u32,
+    pub films: u32,
 }
 
-const _: () = assert!(size_of::<MatterRow>() == 144);
+const _: () = assert!(size_of::<MatterRow>() == 208);
+
+/// Where the pictures of a material are, or `u32::MAX`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct MatterPictures {
+    pub colour: u32,
+    /// How rough it is and how much metal, or only the first.
+    pub surface: u32,
+    pub bumps: u32,
+    /// How much rougher the bumps make it from afar.
+    pub spread: u32,
+    pub glow: u32,
+    pub brush: u32,
+    pub solid: u32,
+    pub film: u32,
+}
+
+impl MatterPictures {
+    pub const NONE: Self = Self {
+        colour: u32::MAX,
+        surface: u32::MAX,
+        bumps: u32::MAX,
+        spread: u32::MAX,
+        glow: u32::MAX,
+        brush: u32::MAX,
+        solid: u32::MAX,
+        film: u32::MAX,
+    };
+}
+
+/// Varnish that is smoother looks the same, but lamps would find it too seldom.
+const SMOOTHEST_VARNISH: f32 = 0.05;
+
+/// A number from 0 to 1.
+fn part(v: f32) -> f32 {
+    v.clamp(0.0, 1.0)
+}
 
 impl MatterRow {
-    pub fn new(matter: &Matter, pictures: [u32; 4]) -> Self {
+    pub fn new(matter: &Matter, pictures: MatterPictures) -> Self {
         // Cauchy's formula through the wavelengths of the Abbe number, 486, 588 and 656 nm.
         let spread = if matter.abbe > 0.0 && matter.clear > 0.0 && !matter.thin {
             let part = |micrometres: f32| 1.0 / (micrometres * micrometres);
@@ -271,6 +478,8 @@ impl MatterRow {
             deep: matter.deep,
             through: through * Bands(fits),
             glow: matter.glow,
+            fuzz: Bands(matter.fuzz.0.map(part)),
+            under: Bands(matter.under.0.map(|v| v.max(0.0))),
             rough: matter.rough.clamp(0.0, 1.0),
             metal: matter.metal.clamp(0.0, 1.0),
             bend: matter.bend.max(1.0),
@@ -278,10 +487,29 @@ impl MatterRow {
             grain: matter.grain.clamp(0.0, 1.0),
             clear: matter.clear.clamp(0.0, 1.0),
             beam: matter.beam.max(0.0),
-            cut: matter.cut,
-            pictures,
+            cut: match matter.sheer {
+                Some(much) => -much.clamp(1e-6, 1.0),
+                None => matter.cut.max(0.0),
+            },
+            colours: pictures.colour,
+            surface: pictures.surface,
+            bumps: pictures.bumps,
+            glows: pictures.glow,
             thin: u32::from(matter.thin),
-            pad: [0; 3],
+            fuzz_rough: matter.fuzz_rough.clamp(0.1, 1.0),
+            brushed: part(matter.brushed),
+            brush_turn: matter.brush_turn,
+            varnish: part(matter.varnish),
+            varnish_rough: matter.varnish_rough.clamp(SMOOTHEST_VARNISH, 1.0),
+            film: matter.film.map_or(0.0, |film| film.thick.max(0.0)),
+            film_bend: matter.film.map_or(1.0, |film| film.bend.max(1.0)),
+            brush: pictures.brush,
+            solid: pictures.solid,
+            spreads: pictures.spread,
+            films: pictures.film,
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

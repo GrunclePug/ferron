@@ -295,7 +295,12 @@ pub(crate) fn gains(world: &World) -> Vec<String> {
         match matter.pictures.colour {
             None => most = Bands::ALL,
             Some(picture) => {
-                for [r, g, b, _] in world.pictures[picture.0 as usize].pixels.iter().step_by(61) {
+                for [r, g, b, _] in world.pictures[picture.0 as usize]
+                    .picture
+                    .pixels
+                    .iter()
+                    .step_by(61)
+                {
                     let colour = Bands::of_srgb([*r, *g, *b]);
                     most = Bands(std::array::from_fn(|i| most.0[i].max(colour.0[i])));
                 }

@@ -6,9 +6,9 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use glam::{Affine3A, Mat3, Quat, Vec2, Vec3};
 
-use crate::Mesh;
 use crate::craft::Skin;
 use crate::craft::noise::{mix, smooth, waves};
+use crate::{Bands, Mesh};
 
 impl Mesh {
     /// Several shapes as one. They all need normals and places.
@@ -19,6 +19,11 @@ impl Mesh {
             all.points.extend(part.points);
             all.normals.extend(part.normals);
             all.places.extend(part.places);
+            if !(all.colours.is_empty() && part.colours.is_empty()) {
+                all.colours.resize(first as usize, Bands::ALL);
+                all.colours.extend(part.colours);
+                all.colours.resize(all.points.len(), Bands::ALL);
+            }
             all.faces
                 .extend(part.faces.iter().map(|face| face.map(|i| i + first)));
         }

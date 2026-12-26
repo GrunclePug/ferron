@@ -6,7 +6,7 @@ use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
 
 use super::json::{Accessor, Root};
-use super::{FileError, Found, broken};
+use super::{FileError, Found, broken, meshopt};
 
 /// The most bytes that a file and those beside it may have together.
 const MOST_BYTES: u64 = 2 << 30;
@@ -17,6 +17,8 @@ const MOST_NUMBERS: u64 = 400_000_000;
 /// The bytes of a file.
 pub struct Data {
     buffers: Vec<Vec<u8>>,
+    /// The bytes of views that were packed.
+    unpacked: Vec<Option<Vec<u8>>>,
     /// Bytes and numbers that may still come.
     bytes_left: u64,
     numbers_left: std::cell::Cell<u64>,
@@ -202,6 +204,7 @@ impl Data {
     pub fn new(folder: Option<PathBuf>, first: u64) -> Self {
         Self {
             buffers: Vec::new(),
+            unpacked: Vec::new(),
             bytes_left: MOST_BYTES.saturating_sub(first),
             numbers_left: std::cell::Cell::new(MOST_NUMBERS),
             folder,
@@ -234,6 +237,35 @@ impl Data {
             }
             bytes.truncate(buffer.byte_length as usize);
             self.buffers.push(bytes);
+        }
+        self.unpack(root)
+    }
+
+    /// Unpack the views that have no other bytes.
+    fn unpack(&mut self, root: &Root) -> Found<()> {
+        for (i, view) in root.buffer_views.iter().enumerate() {
+            let packed = view.extensions.meshopt.as_ref().filter(|_| {
+                let buffer = self.buffers.get(view.buffer);
+                buffer.is_none_or(Vec::is_empty)
+            });
+            let Some(packed) = packed else {
+                self.unpacked.push(None);
+                continue;
+            };
+            let place = format!("view {i}");
+            let (offset, length) = (packed.byte_offset, packed.byte_length);
+            let bytes = self.part(packed.buffer, offset, length, &place)?;
+            match meshopt::unpack(packed, bytes, self.bytes_left) {
+                Ok(bytes) if bytes.len() as u64 == view.byte_length => {
+                    self.bytes_left -= view.byte_length;
+                    self.unpacked.push(Some(bytes));
+                }
+                Ok(bytes) => {
+                    let (want, have) = (view.byte_length, bytes.len());
+                    return broken(&place, format!("it has {have} bytes instead of {want}"));
+                }
+                Err(what) => return broken(&place, what),
+            }
         }
         Ok(())
     }
@@ -273,30 +305,28 @@ impl Data {
         let Some(found) = root.buffer_views.get(view) else {
             return broken(place, format!("there is no view {view}"));
         };
-        if found.extensions.meshopt.is_some()
-            && self.buffers.get(found.buffer).is_some_and(Vec::is_empty)
-        {
-            return Err(FileError::Needs("EXT_meshopt_compression".to_owned()));
+        if let Some(Some(bytes)) = self.unpacked.get(view) {
+            return Ok(bytes);
         }
-        let range = found
-            .byte_offset
-            .checked_add(found.byte_length)
-            .and_then(|end| {
-                Some(usize::try_from(found.byte_offset).ok()?..usize::try_from(end).ok()?)
-            });
+        let place = format!("{place}, view {view}");
+        self.part(found.buffer, found.byte_offset, found.byte_length, &place)
+    }
+
+    /// Some bytes of a buffer.
+    fn part(&self, buffer: usize, offset: u64, length: u64, place: &str) -> Found<&[u8]> {
+        let range = offset
+            .checked_add(length)
+            .and_then(|end| Some(usize::try_from(offset).ok()?..usize::try_from(end).ok()?));
         let bytes = self
             .buffers
-            .get(found.buffer)
+            .get(buffer)
             .zip(range)
             .and_then(|(buffer, range)| buffer.get(range));
         match bytes {
             Some(bytes) => Ok(bytes),
             None => broken(
                 place,
-                format!(
-                    "view {view} goes over the end of buffer {}, or there is no such buffer",
-                    found.buffer
-                ),
+                format!("it goes over the end of buffer {buffer}, or there is no such buffer"),
             ),
         }
     }

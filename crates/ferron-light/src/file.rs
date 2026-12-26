@@ -3,18 +3,23 @@
 //! [`Model::open`] reads a file, [`Model::put`] puts it into a [`World`], and [`Placed`] moves it there. Nothing in
 //! a file is trusted: what doesn't fit together is an error that says what is wrong.
 
+mod bytes;
 mod data;
 mod json;
+mod ktx;
 mod matters;
+mod meshopt;
 mod motion;
 mod pictures;
 mod shapes;
 #[cfg(test)]
 mod tests;
+mod zstd;
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use glam::{Affine3A, Mat3, Mat4, Quat, Vec3, Vec3A};
+use glam::{Affine3A, Mat4, Quat, Vec3};
 use thiserror::Error;
 
 pub use motion::{Motion, Pose};
@@ -142,7 +147,7 @@ pub struct Model {
     parts: Vec<Part>,
     /// Their pictures have the numbers of ours.
     matters: Vec<Matter>,
-    pictures: Vec<Picture>,
+    pictures: Vec<Arc<Picture>>,
     skins: Vec<Skin>,
     motions: Vec<Motion>,
     rest: Pose,
@@ -150,18 +155,22 @@ pub struct Model {
 }
 
 /// Extensions that are understood, or that need nothing to be done.
-const KNOWN: [&str; 18] = [
+const KNOWN: [&str; 22] = [
     "KHR_lights_punctual",
+    "KHR_materials_anisotropy",
     "KHR_materials_clearcoat",
     "KHR_materials_diffuse_transmission",
     "KHR_materials_dispersion",
     "KHR_materials_emissive_strength",
     "KHR_materials_ior",
+    "KHR_materials_iridescence",
+    "KHR_materials_sheen",
     "KHR_materials_specular",
     "KHR_materials_transmission",
     "KHR_materials_volume",
     "KHR_mesh_quantization",
     "KHR_node_visibility",
+    "KHR_texture_basisu",
     "KHR_texture_transform",
     "EXT_mesh_gpu_instancing",
     // Notes about the file itself.
@@ -376,7 +385,7 @@ impl Model {
 
     fn place_of(&self, piece: &Piece, places: &[Affine3A], place: Affine3A) -> Affine3A {
         match piece.kind {
-            Kind::Usual => with_size(places[piece.node] * piece.copy),
+            Kind::Usual => places[piece.node] * piece.copy,
             // The joints say where it is.
             Kind::Skinned => place,
             Kind::Lamp => {
@@ -431,7 +440,7 @@ impl Model {
     ) -> Result<Placed, LightError> {
         let mut pictures = Vec::with_capacity(self.pictures.len());
         for picture in &self.pictures {
-            pictures.push(world.add_picture(picture.clone())?);
+            pictures.push(world.share_picture(Arc::clone(picture))?);
         }
         let matters: Vec<MatterId> = self
             .matters
@@ -444,6 +453,7 @@ impl Model {
                     &mut ours.surface,
                     &mut ours.bumps,
                     &mut ours.glow,
+                    &mut ours.brush,
                 ] {
                     *id = id.map(|PictureId(i)| pictures[i as usize]);
                 }
@@ -514,42 +524,6 @@ impl Model {
             matters,
             things,
         })
-    }
-}
-
-/// The same with a tiny size where it has none. Files hide things by making them as small as nothing, and rays need
-/// a way back from a thing's place.
-fn with_size(place: Affine3A) -> Affine3A {
-    if place.inverse().is_finite() {
-        return place;
-    }
-    let at = place.translation.into();
-    let sides = [0, 1, 2].map(|i| place.matrix3.col(i));
-    let longest = sides
-        .map(|side| side.length())
-        .into_iter()
-        .fold(0.0, f32::max);
-    let tiny = 1e-5 * longest.max(1.0);
-    // Each side that is missing goes across the others.
-    let side = |side: Vec3A, a: Vec3A, b: Vec3A| {
-        if side.length() > 1e-6 * longest {
-            return side;
-        }
-        let along = (a + b).normalize_or(Vec3A::X);
-        a.normalize_or_zero()
-            .cross(b.normalize_or_zero())
-            .normalize_or(along.any_orthonormal_vector())
-            * tiny
-    };
-    let [x, y, z] = sides;
-    let x = side(x, y, z);
-    let y = side(y, z, x);
-    let z = side(z, x, y);
-    let found = Affine3A::from_mat3_translation(Mat3::from_cols(x.into(), y.into(), z.into()), at);
-    if found.inverse().is_finite() {
-        found
-    } else {
-        Affine3A::from_scale_rotation_translation(Vec3::splat(tiny), Quat::IDENTITY, at)
     }
 }
 
@@ -885,7 +859,10 @@ impl Model {
                 None
             });
         }
-        self.pictures = std::mem::take(&mut gallery.pictures);
+        self.pictures = std::mem::take(&mut gallery.pictures)
+            .into_iter()
+            .map(Arc::new)
+            .collect();
         let mut parts_of: Vec<Vec<usize>> = Vec::new();
         for raws in &raws {
             let mut numbers = Vec::new();
@@ -896,13 +873,10 @@ impl Model {
                 if look.gone {
                     continue;
                 }
-                let (tint, differ) = raw.tint();
-                if differ {
-                    notes.add(
-                        "corners with different colours all get the mean of their shape".to_owned(),
-                    );
+                if look.matter.sheer.is_some() && raw.has_clear_corners() {
+                    notes.add("how clear corners are is left out".to_owned());
                 }
-                let matters = look.on(raw.is_closed(), tint, notes);
+                let matters = look.on(raw.is_closed(), notes);
                 let marks = look.marked.as_ref();
                 let holds = marks.map(|marked| |corners| marked.holds(corners));
                 let parts = raw.finish(&Finish {

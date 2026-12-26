@@ -55,9 +55,9 @@ fn look_along(towards: vec3<f32>, dice: ptr<function, vec4<u32>>, by_chance: boo
         seen.along = along;
         seen.spot = spot;
         if spot.distance < 0.0 {
-            seen.light += seen.left * sky_light(along);
-            if !sun_found && world.sun_radius > 0.0 && dot(along, world.sun_towards) > cos(world.sun_radius) {
-                seen.light += seen.left * world.sun / sun_share();
+            seen.light += seen.left * sky_seen(start, along, abs(spread));
+            if !sun_found {
+                seen.light += seen.left * sun_seen(start, along);
             }
             return seen;
         }
@@ -99,8 +99,9 @@ fn look_along(towards: vec3<f32>, dice: ptr<function, vec4<u32>>, by_chance: boo
             }
             seen.bent = true;
             spread += 2.0 * turn;
-            along = reflect(along, spot.normal);
-            seen.left *= facet(look, look.facing) * select(0.0, 1.0, dot(along, spot.flat) > 0.0);
+            let shown = mirrored(look, chance.y);
+            along = shown.along;
+            seen.left *= shown.light;
         }
         if all(seen.left <= vec4(0.0)) {
             break;
@@ -113,8 +114,8 @@ fn look_along(towards: vec3<f32>, dice: ptr<function, vec4<u32>>, by_chance: boo
             let radius = min(sqrt(square(world.sun_radius) + square(spread * 0.5642)), 1.5);
             if dot(along, world.sun_towards) > cos(radius) {
                 let share = 2.0 * PI * (1.0 - cos(radius));
-                seen.light += seen.left * world.sun / share
-                    * lets_through(spot.at, outwards, spot.skin, seen.inside, from_sun(roll(dice).xy));
+                seen.light += seen.left * world.sun / share * sun_passes(spot.at)
+                    * lets_through(spot.at, outwards, spot.skin, seen.inside, from_sun(spot.at, roll(dice).xy));
             }
             sun_found = true;
         }
@@ -179,9 +180,10 @@ fn see(@builtin(global_invocation_id) id: vec3<u32>) {
     if steady.spot.distance >= 0.0 {
         let spot = steady.spot;
         let look = look_of(spot, -steady.along);
-        diffuse = as_seen(steady.left * (look.matte + look.through) * (1.0 - look.kept));
-        specular = as_seen(steady.left * look.kept);
-        normal = vec4(spot.normal, spot.rough);
+        diffuse = as_seen(steady.left * (look.dull + look.through * look.lets));
+        specular = as_seen(steady.left * (look.kept + look.coat.kept));
+        // The shine that is stronger says how rough it is.
+        normal = vec4(spot.normal, select(look.rough, sqrt(look.coat.alpha), look.chances.w > look.chances.x));
         before += spot_before(spot) - spot.at;
     } else {
         place = along;

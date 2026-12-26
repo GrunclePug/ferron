@@ -7,6 +7,7 @@
 
 mod air;
 mod bands;
+mod cloudscape;
 #[cfg(feature = "craft")]
 pub mod craft;
 mod crowd;
@@ -22,14 +23,14 @@ mod sight;
 mod stage;
 mod world;
 
-pub use air::{Air, AirKind, Clouds, HazeKind, Moment, Moon, Place};
+pub use air::{Air, AirKind, Clouds, HazeKind, Moment, Moon, Place, Star};
 pub use bands::{Bands, daylight};
 pub use eye::Eye;
 pub use ferron_gpu::Way;
 pub use file::{FileError, Model, Motion, NodeId, Placed, Pose, Reading};
 pub use glam;
 pub use live::{Effort, Live, News};
-pub use matter::{Matter, Metal, Pictures};
+pub use matter::{Film, Matter, Metal, Pictures, Soft};
 pub use mesh::Mesh;
 pub use picture::Picture;
 pub use reference::Reference;

@@ -323,6 +323,7 @@ impl Surface {
             surface,
             bumps,
             glow: None,
+            brush: None,
         };
         Ok(Skin {
             matter: world.add_matter(Matter {

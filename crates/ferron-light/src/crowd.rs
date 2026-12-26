@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use bytemuck::{Pod, Zeroable};
 use ferron_gpu::Placed;
-use glam::{Affine3A, Mat3A, Vec3};
+use glam::{Affine3A, Mat3, Mat3A, Quat, Vec3, Vec3A};
 
 use crate::matter::Matter;
 use crate::picture::NONE;
@@ -297,7 +297,7 @@ impl Crowd {
             let at = number as usize;
             let fresh = touched.is_fresh(number);
             news.things.push(number);
-            let Some(thing) = &world.things[at] else {
+            let Some(thing) = &there(world, number) else {
                 self.things[at] = ThingRow::zeroed();
                 self.known[at] = None;
                 news.placed.push((number, Placed::NOWHERE));
@@ -398,7 +398,7 @@ impl Crowd {
     /// Follow the lamps.
     fn shine(&mut self, world: &World, parts: &[Part], touched: &Touched, news: &mut News) {
         let glows = |number: u32| {
-            world.things[number as usize]
+            there(world, number)
                 .is_some_and(|thing| lights(world.matters[thing.matter.0 as usize].glow))
         };
         let settled = self.is_settled();
@@ -433,8 +433,10 @@ impl Crowd {
         for number in members {
             let known = before.get(&number).copied();
             let old = old_of(number);
-            let there = world.things[number as usize].as_ref();
-            let shining = there.map(|thing| (thing, &world.matters[thing.matter.0 as usize]));
+            let there = there(world, number);
+            let shining = there
+                .as_ref()
+                .map(|thing| (thing, &world.matters[thing.matter.0 as usize]));
             // One that was just switched off still counts, to take back what it brought.
             let shining = shining.filter(|(_, matter)| {
                 lights(matter.glow) || known.is_some_and(|shone| lights(shone.light))
@@ -571,10 +573,19 @@ fn fill_lamps(lamps: &mut [LampRow], world: &World, thing: &Thing, number: u32) 
     [areas.iter().sum::<f64>() as f32, across.length()]
 }
 
+/// A thing as rays can meet it. One at a place that isn't a number is nowhere.
+fn there(world: &World, number: u32) -> Option<Thing> {
+    let thing = world.things[number as usize]?;
+    thing.place.is_finite().then(|| Thing {
+        place: with_size(thing.place),
+        ..thing
+    })
+}
+
 /// Which rays look for a thing made of this.
 fn kinds(matter: &Matter) -> u8 {
     let clear = matter.clear > 0.0 && matter.metal < 1.0;
-    if matter.cut > 0.0 || clear && matter.thin {
+    if matter.cut > 0.0 || matter.sheer.is_some() || clear && matter.thin {
         SHEET
     } else if clear {
         CLEAR
@@ -586,6 +597,42 @@ fn kinds(matter: &Matter) -> u8 {
 /// Whether something made of this can bring light together.
 fn bends(matter: &Matter) -> bool {
     matter.clear > 0.0 || matter.rough < 0.3 && (matter.metal > 0.0 || matter.bend > 1.0)
+}
+
+/// The same with a tiny size where it has none. Games hide things by making them as small as nothing, and
+/// rays need a way back from a thing's place.
+fn with_size(place: Affine3A) -> Affine3A {
+    if place.inverse().is_finite() {
+        return place;
+    }
+    let at = place.translation.into();
+    let sides = [0, 1, 2].map(|i| place.matrix3.col(i));
+    let longest = sides
+        .map(|side| side.length())
+        .into_iter()
+        .fold(0.0, f32::max);
+    let tiny = 1e-5 * longest.max(1.0);
+    // Each side that is missing goes across the others.
+    let side = |side: Vec3A, a: Vec3A, b: Vec3A| {
+        if side.length() > 1e-6 * longest {
+            return side;
+        }
+        let along = (a + b).normalize_or(Vec3A::X);
+        a.normalize_or_zero()
+            .cross(b.normalize_or_zero())
+            .normalize_or(along.any_orthonormal_vector())
+            * tiny
+    };
+    let [x, y, z] = sides;
+    let x = side(x, y, z);
+    let y = side(y, z, x);
+    let z = side(z, x, y);
+    let found = Affine3A::from_mat3_translation(Mat3::from_cols(x.into(), y.into(), z.into()), at);
+    if found.inverse().is_finite() {
+        found
+    } else {
+        Affine3A::from_scale_rotation_translation(Vec3::splat(tiny), Quat::IDENTITY, at)
+    }
 }
 
 /// The ball around a shape, where the thing is.
@@ -722,5 +769,35 @@ mod tests {
         for (chance, weight) in chances.iter().zip(weights) {
             assert!((chance - weight / 10.0).abs() < 1e-6, "{chances:?}");
         }
+    }
+
+    /// Games hide things by making them as small as nothing.
+    #[test]
+    fn things_without_a_size_keep_a_way_back() {
+        let turn = Quat::from_euler(glam::EulerRot::XYZ, 0.3, 1.9, -0.7);
+        let at = Vec3::new(3.0, 4.0, 5.0);
+        for scale in [
+            [0.0, 0.0, 0.0],
+            [2.0, 0.0, 0.0],
+            [0.0, 2.0, 0.0],
+            [0.0, 0.0, 2.0],
+            [2.0, 3.0, 0.0],
+            [2.0, 0.0, -3.0],
+            [0.0, 2.0, 3.0],
+            [1e-30, 1e-30, 1e-30],
+        ] {
+            let place = Affine3A::from_scale_rotation_translation(Vec3::from(scale), turn, at);
+            let found = with_size(place);
+            assert!(found.inverse().is_finite(), "{scale:?}: {found}");
+            for corner in [Vec3::ONE, Vec3::X, Vec3::NEG_Y, Vec3::Z] {
+                let (a, b) = (
+                    place.transform_point3(corner),
+                    found.transform_point3(corner),
+                );
+                assert!(a.abs_diff_eq(b, 1e-4), "{scale:?}: {a} {b}");
+            }
+        }
+        let place = Affine3A::from_scale_rotation_translation(Vec3::splat(1e-3), turn, at);
+        assert_eq!(with_size(place), place);
     }
 }

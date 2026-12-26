@@ -209,7 +209,7 @@ fn cosine_of(i: usize) -> f64 {
 
 /// How much light goes on in each direction for each steradian, from its cosine with straight on. All of
 /// it together is 1.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Glow {
     table: Box<[f32; ANGLES]>,
 }
@@ -246,6 +246,25 @@ impl Glow {
     /// The mean of a Legendre polynomial over all directions.
     pub fn moment(&self, order: usize) -> f64 {
         self.sum(|cosine| legendre(order, cosine))
+    }
+
+    /// The means of the first Legendre polynomials, all at once.
+    pub fn moments(&self, count: usize) -> Vec<f64> {
+        let mut moments = vec![0.0; count];
+        for i in 0..ANGLES - 1 {
+            let (from, to) = (cosine_of(i), cosine_of(i + 1));
+            for part in 0..4 {
+                let x = from + (to - from) * (f64::from(part) + 0.5) / 4.0;
+                let light = 2.0 * PI * f64::from(self.at(x as f32)) * (from - to) / 4.0;
+                let (mut before, mut now) = (0.0, 1.0);
+                for (l, moment) in moments.iter_mut().enumerate() {
+                    *moment += light * now;
+                    let l = l as f64;
+                    (before, now) = (now, ((2.0 * l + 1.0) * x * now - l * before) / (l + 1.0));
+                }
+            }
+        }
+        moments
     }
 
     /// The integral over all directions of this, times a function of the cosine.
@@ -383,7 +402,7 @@ impl Many {
 }
 
 /// What haze or a cloud does with light of every wavelength.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Drops {
     /// How much light of each wavelength it takes out of a beam, over that of 550 nm.
     pub out: Waves,
