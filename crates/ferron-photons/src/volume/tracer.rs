@@ -8,6 +8,7 @@ use glam::{DVec3, Vec3};
 use super::level::{Level, LevelBuffers, Levels};
 use super::live::LiveFilm;
 use super::optics::grating::{Grating, Table as OrderTable};
+use super::optics::ice::{Ice, IceTable, TABLE_ROWS as ICE_ROWS};
 use super::optics::mie::{self, Table as MistTable};
 use super::optics::{self, FilmMap, Filter, Maps, Mist, Needs, Optic, SkyPolar, StressMap};
 use super::scene::{Eye, Gas, Haze, Lamp, MOST_THINGS, Matter, Scene, SceneError, Sky, Toward};
@@ -342,6 +343,8 @@ pub struct Tracer {
     orders_changed: bool,
     /// Of the clouds in the scene.
     mists: Vec<(Mist, MistTable)>,
+    /// Of the ice in the scene.
+    ices: Vec<IceTable>,
     tables_changed: bool,
     /// Whether places for marks beyond those of `paths` may hold old ones.
     old_marks: bool,
@@ -698,6 +701,7 @@ impl Tracer {
             orders: Vec::new(),
             orders_changed: false,
             mists: Vec::new(),
+            ices: Vec::new(),
             tables_changed: true,
             old_marks: false,
             buffers,
@@ -1130,8 +1134,9 @@ impl Tracer {
         let map_rows = self.film_rows()
             + self.stress_rows()
             + self.order_rows()
-            + self.mists.len() * mie::ROWS;
-        if (needs.films || needs.stress || needs.gratings || needs.clouds)
+            + self.mists.len() * mie::ROWS
+            + self.scene.ices.len() * ICE_ROWS;
+        if (needs.films || needs.stress || needs.gratings || needs.clouds || needs.ice)
             && MAPS + map_rows > self.buffers.table_rows
         {
             self.buffers.table_rows = MAPS + map_rows;
@@ -1238,8 +1243,27 @@ impl Tracer {
             let rows = table.rows(waves.lengths);
             gpu.record_write_at(encoder, &self.buffers.tables, first + at * mie::ROWS, &rows);
         }
+        self.fill_ice(gpu, encoder, waves);
         self.sum_gas(gpu, encoder, waves);
         self.buffers.levels.encode(gpu, encoder);
+    }
+
+    /// Follow light through more crystals of ice.
+    fn fill_ice(&mut self, gpu: &GpuContext, encoder: &mut wgpu::CommandEncoder, waves: &Waves) {
+        let first = self.cloud_rows() + self.mists.len() * mie::ROWS;
+        self.ices.truncate(self.scene.ices.len());
+        let Some(sun) = self.scene.sun else {
+            return;
+        };
+        for (at, ice) in self.scene.ices.iter().enumerate() {
+            if at == self.ices.len() {
+                self.ices.push(IceTable::new(gpu, *ice, sun));
+            }
+            let table = &mut self.ices[at];
+            table.set(*ice, sun);
+            let rows = (&self.buffers.tables, first + at * ICE_ROWS);
+            table.encode(gpu, encoder, waves.lengths, rows);
+        }
     }
 
     /// Find out which parts of the gas send how much light, to aim at the brightest ones.
@@ -1334,8 +1358,9 @@ impl Tracer {
             halves: self.stresses.iter().map(|map| map.half).collect(),
         };
         let edges = self.eye.edges(1.0);
-        let clouds = self.cloud_rows() as u32;
-        let mut rows = optics::head(self.filter, edges, self.scene.sky_polar, clouds).to_vec();
+        let clouds = self.cloud_rows();
+        let skies = [clouds, clouds + self.mists.len() * mie::ROWS].map(|row| row as u32);
+        let mut rows = optics::head(self.filter, edges, self.scene.sky_polar, skies).to_vec();
         for thing in &self.scene.things {
             if let Matter::Optic(optic) = &thing.source.matter {
                 rows.extend(optic.rows(&thing.source.shape, waves.lengths, &maps));
@@ -1517,7 +1542,7 @@ impl Tracer {
             first: 0,
             fog_absorb: [0.0; 4],
             fog_scatter: scene.air.scatter,
-            fog_lean: lean(scene.air, &scene.mists),
+            fog_lean: lean(scene.air, (&scene.mists, &scene.ices)),
             sky_kind: match scene.sky {
                 Sky::Even(_) => 0,
                 Sky::Day { .. } | Sky::Clear { .. } => 1,
@@ -1581,12 +1606,14 @@ fn split_in(seed: u32, pass: u32) -> f32 {
 }
 
 /// How the shader is told where haze sends light: up to 1 is the number of the formula, 2 is the
-/// table for drops, and from 3 on there is a table for each kind of small drops.
-fn lean(haze: Haze, mists: &[Mist]) -> f32 {
+/// table for drops, and from 3 on there is a table for each kind of small drops. From -2 on down, there is
+/// one for each kind of ice.
+fn lean(haze: Haze, (mists, ices): (&[Mist], &[Ice])) -> f32 {
     match haze.toward {
         Toward::Ahead(lean) => lean.clamp(-0.98, 0.98),
         Toward::Drops => 2.0,
         Toward::Small(mist) => 3.0 + mists.iter().position(|own| *own == mist).unwrap_or(0) as f32,
+        Toward::Ice(ice) => -2.0 - ices.iter().position(|own| *own == ice).unwrap_or(0) as f32,
     }
 }
 
@@ -1602,6 +1629,8 @@ struct Prepared {
     shapes: Vec<[f32; 4]>,
     air: Haze,
     sky: Sky,
+    /// Towards the Sun, and the radius of its disc in degrees.
+    sun: Option<(Vec3, f32)>,
     sky_low: Spectrum,
     sky_high: Spectrum,
     mass: [f32; 4],
@@ -1610,6 +1639,8 @@ struct Prepared {
     has_drops: bool,
     /// All kinds of small drops in it.
     mists: Vec<Mist>,
+    /// All kinds of ice.
+    ices: Vec<Ice>,
     needs: Needs,
     sky_polar: SkyPolar,
 }
@@ -1645,18 +1676,22 @@ impl Prepared {
             .chain(hazes)
             .filter(|haze| haze.scatter > 0.0)
             .collect();
-        let mut mists = Vec::new();
+        let (mut mists, mut ices) = (Vec::new(), Vec::new());
         for haze in &hazes {
-            if let Toward::Small(mist) = haze.toward
-                && !mists.contains(&mist)
-            {
-                mists.push(mist);
+            match haze.toward {
+                Toward::Small(mist) if !mists.contains(&mist) => mists.push(mist),
+                Toward::Ice(ice) if !ices.contains(&ice) => ices.push(ice),
+                _ => {}
             }
         }
         let mut shapes = Vec::new();
         let mut things = Vec::new();
         for index in &order {
-            things.push(prepare_thing(&scene.things[*index], &mut shapes, &mists));
+            things.push(prepare_thing(
+                &scene.things[*index],
+                &mut shapes,
+                (&mists, &ices),
+            ));
         }
         let (middle, reach) = scene.bounds();
         let (sky_low, sky_high) = match scene.sky {
@@ -1679,6 +1714,7 @@ impl Prepared {
             shapes,
             air: scene.air,
             sky: scene.sky,
+            sun: scene.sun.map(|sun| (sun.toward, sun.radius)),
             sky_low,
             sky_high,
             mass: scene
@@ -1688,15 +1724,20 @@ impl Prepared {
             farthest: 1.5 * reach,
             has_drops: false,
             mists: Vec::new(),
+            ices: Vec::new(),
             needs: Needs::default(),
             sky_polar: SkyPolar::default(),
         };
-        if let (Sky::Clear { most, .. }, Some(sun)) = (scene.sky, scene.sun) {
-            prepared.needs.polar = true;
+        if let Some(sun) = scene.sun {
             prepared.sky_polar = SkyPolar {
                 sun: sun.toward.normalize(),
-                most: most.clamp(0.0, 1.0),
+                near: 1.05 * sun.radius.to_radians(),
+                most: 0.0,
             };
+            if let Sky::Clear { most, .. } = scene.sky {
+                prepared.needs.polar = true;
+                prepared.sky_polar.most = most.clamp(0.0, 1.0);
+            }
         }
         // Where the rows of each optic are, after those for the whole scene.
         let mut optic_rows = optics::HEAD;
@@ -1712,7 +1753,11 @@ impl Prepared {
             prepared.needs.polar = true;
             prepared.needs.clouds = true;
         }
-        prepared.mists = mists;
+        if !ices.is_empty() {
+            prepared.needs.polar = true;
+            prepared.needs.ice = true;
+        }
+        (prepared.mists, prepared.ices) = (mists, ices);
         prepared.has_drops = hazes.iter().any(|haze| haze.toward == Toward::Drops);
         for (place, thing) in prepared.things.iter().enumerate() {
             let smooth = match thing.source.matter {
@@ -1919,7 +1964,7 @@ fn bright_colour(rgb: [f32; 3]) -> Spectrum {
 fn prepare_thing(
     thing: &super::scene::Thing,
     shapes: &mut Vec<[f32; 4]>,
-    mists: &[Mist],
+    kinds: (&[Mist], &[Ice]),
 ) -> PreparedThing {
     let first = (SHAPES + shapes.len()) as u32;
     let (shape, size) = match &thing.shape {
@@ -2028,7 +2073,7 @@ fn prepare_thing(
         } => {
             row.matter = 3;
             row.scatter = haze.scatter;
-            row.lean = lean(haze, mists);
+            row.lean = lean(haze, kinds);
             prepared.glass = Some(glass);
             // What is left after `depth` gives the part absorbed for each metre.
             let left = Spectrum::colour(tint);
@@ -2040,7 +2085,7 @@ fn prepare_thing(
         Matter::Cloud(haze) => {
             row.matter = 4;
             row.scatter = haze.scatter;
-            row.lean = lean(haze, mists);
+            row.lean = lean(haze, kinds);
         }
         Matter::Gas(gas) => {
             // Without its cells, gas is a cloud.

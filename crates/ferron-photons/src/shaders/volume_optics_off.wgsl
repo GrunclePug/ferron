@@ -45,3 +45,7 @@ fn cloud_lobe(lean: f32, along: vec3<f32>, out: vec3<f32>) -> Lobe {
 fn cloud_choose(lean: f32, along: vec3<f32>, chance: vec2<f32>) -> vec3<f32> {
     return along;
 }
+
+fn ice_lobe(lean: f32, along: vec3<f32>, out: vec3<f32>) -> Lobe {
+    return DARK;
+}

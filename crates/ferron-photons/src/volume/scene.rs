@@ -3,7 +3,7 @@
 use glam::{DQuat, DVec3, Mat4, Quat, Vec3};
 
 use super::level::MOST_NODES;
-use super::optics::{Mist, Optic};
+use super::optics::{Ice, Mist, Optic};
 use super::shape::Shape;
 use super::spectrum::{Glass, Metal, Spectrum};
 
@@ -119,6 +119,8 @@ pub enum Toward {
     /// Like drops of water that are so small that light is a wave for them, by Mie's theory. The light
     /// gets polarised, so passes take longer.
     Small(Mist),
+    /// Like crystals of ice, which make halos around the Sun. Light from elsewhere follows a smooth curve.
+    Ice(Ice),
 }
 
 impl Haze {

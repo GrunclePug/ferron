@@ -6,6 +6,7 @@ mod optics {
     mod crystal;
     mod film;
     mod grating;
+    mod ice;
     mod polar;
     mod stress;
 }

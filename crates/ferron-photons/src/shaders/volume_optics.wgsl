@@ -111,8 +111,8 @@ fn optic_of(thing: u32) -> u32 {
 //
 //     0: q, v and strength behind the filter of the camera, most polarisation of the sky
 //     1: the direction that the filter stops, and whether there is one
-//     2: towards the Sun
-//     3: first row of the tables of clouds
+//     2: towards the Sun, and the square of a distance on the ball around, a little beyond its edge
+//     3: first row of the tables of clouds, and of those of ice
 fn start_polar(along: vec3<f32>, eye: bool) -> f32 {
     let filter_row = tables[OPTIC_ROWS];
     let stopped = tables[OPTIC_ROWS + 1u];

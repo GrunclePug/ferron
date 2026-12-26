@@ -240,6 +240,10 @@ fn lean_of(v: Vertex, direction: vec3<f32>) -> f32 {
 const DROPS_LEAN: f32 = 2.0;
 // From here on, clouds of small drops. Each kind has a number and a table.
 const CLOUDS_LEAN: f32 = 3.0;
+// From here on down, ice in the air, in the same way.
+const ICE_LEAN: f32 = -2.0;
+// Mean cosine of the angle that ice turns light by, for light that isn't from the Sun.
+const ICE_AHEAD: f32 = 0.42;
 const DROP_ROWS: u32 = 720u;
 const ROUGH_ROWS: u32 = 32u;
 
@@ -359,6 +363,9 @@ fn lobe(v: Vertex, out: vec3<f32>) -> Lobe {
         if CLOUDS && v.lean >= CLOUDS_LEAN {
             return cloud_lobe(v.lean, -v.back, out);
         }
+        if ICE && v.lean <= ICE_LEAN {
+            return ice_lobe(v.lean, -v.back, out);
+        }
         return phase(-dot(v.back, out), v.lean);
     }
     if scene.things[v.thing].matter != MATTE {
@@ -379,7 +386,11 @@ fn choose(v: Vertex) -> vec3<f32> {
         if CLOUDS && v.lean >= CLOUDS_LEAN {
             return cloud_choose(v.lean, -v.back, chance);
         }
-        let cosine = turn_in_fog(v.lean, chance);
+        var lean = v.lean;
+        if ICE && lean <= ICE_LEAN {
+            lean = ICE_AHEAD;
+        }
+        let cosine = turn_in_fog(lean, chance);
         let turn = 2.0 * PI * random().x;
         let across = sqrt(max(1.0 - cosine * cosine, 0.0));
         return frame(-v.back) * vec3(across * cos(turn), across * sin(turn), cosine);
