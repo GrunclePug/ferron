@@ -10,5 +10,6 @@ mod optics {
     mod live;
     mod opening;
     mod polar;
+    mod speckle;
     mod stress;
 }

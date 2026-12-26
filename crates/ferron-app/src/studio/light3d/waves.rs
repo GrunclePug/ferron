@@ -260,6 +260,9 @@ impl Waves {
         if let Some(opening) = world.opening {
             let _ = writeln!(out, "opening: {opening:?}");
         }
+        if let Some(length) = world.laser {
+            let _ = writeln!(out, "laser: {length} nm");
+        }
     }
 }
 
@@ -358,5 +361,23 @@ pub fn opening(ui: &mut egui::Ui, opening: &mut Option<Opening>) {
         if exact_slider(ui, "Turned by", &mut degrees, 0.0..=90.0, false, short) {
             opening.turn = degrees.to_radians();
         }
+    }
+}
+
+/// A laser in the place of all lamps.
+pub fn laser(ui: &mut egui::Ui, laser: &mut Option<f32>) {
+    let mut on = laser.is_some();
+    if checkbox(ui, &mut on, "All light comes from a laser").changed() {
+        *laser = on.then_some(532.0);
+    }
+    if let Some(length) = laser {
+        exact_slider(
+            ui,
+            "Its wavelength, nm",
+            length,
+            420.0..=680.0,
+            false,
+            short,
+        );
     }
 }

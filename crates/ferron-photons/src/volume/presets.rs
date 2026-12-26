@@ -72,6 +72,8 @@ pub enum PresetId {
     Halo,
     /// Lamps at night that the opening of the camera turns into stars.
     Night,
+    /// Things in the light of a laser, which has grains.
+    Laser,
 }
 
 /// A scene, and how to look at it.
@@ -103,6 +105,8 @@ pub struct Preset {
     pub filter: Option<Filter>,
     /// The opening of the camera, if light spreads at it.
     pub opening: Option<Opening>,
+    /// The wavelength of a laser that all light comes from, in nanometres.
+    pub laser: Option<f32>,
 }
 
 impl Default for Preset {
@@ -121,6 +125,7 @@ impl Default for Preset {
             stresses: Vec::new(),
             filter: None,
             opening: None,
+            laser: None,
         }
     }
 }
@@ -131,7 +136,7 @@ const WARM: f32 = 3200.0;
 
 impl PresetId {
     /// Every scene.
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 28] = [
         Self::Prism,
         Self::Balls,
         Self::Wine,
@@ -159,6 +164,7 @@ impl PresetId {
         Self::Corona,
         Self::Halo,
         Self::Night,
+        Self::Laser,
     ];
 
     /// Short name, as on the command line.
@@ -191,6 +197,7 @@ impl PresetId {
             Self::Corona => "corona",
             Self::Halo => "halo",
             Self::Night => "night",
+            Self::Laser => "laser",
         }
     }
 
@@ -224,13 +231,14 @@ impl PresetId {
             Self::Corona => waves::corona(),
             Self::Halo => waves::halo(),
             Self::Night => waves::night(),
+            Self::Laser => waves::laser(),
         }
     }
 }
 
 impl Preset {
-    /// Give a tracer the scene, the maps that its things name, the filter, the opening, the camera at its
-    /// start and the settings.
+    /// Give a tracer the scene, the maps that its things name, the filter, the opening, the laser, the camera
+    /// at its start and the settings.
     ///
     /// # Errors
     ///
@@ -241,6 +249,7 @@ impl Preset {
         tracer.set_stresses(&self.stresses);
         tracer.set_filter(self.filter);
         tracer.set_opening(self.opening);
+        tracer.set_laser(self.laser);
         tracer.set_eye(self.eye());
         tracer.set_settings(TraceSettings {
             bounces: self.bounces,

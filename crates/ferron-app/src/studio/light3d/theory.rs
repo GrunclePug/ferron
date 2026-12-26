@@ -45,7 +45,7 @@ pub fn of_scene(
         PresetId::Halo => scene.sun.map_or(vec![], halo),
         _ => vec![],
     };
-    rows.extend(world.opening.iter().flat_map(star));
+    rows.extend(world.opening.iter().flat_map(|own| star(own, world.laser)));
     let Some(pointer) = pointer else {
         return rows;
     };
@@ -97,19 +97,19 @@ fn percent(part: f64) -> String {
 }
 
 /// What the opening of the camera makes of a small lamp.
-fn star(opening: &Opening) -> Vec<Row> {
+fn star(opening: &Opening, laser: Option<f32>) -> Vec<Row> {
     const GREEN: f64 = 560.0;
-    let first = if opening.blades == 0 {
-        // Airy's first dark ring.
-        let angle = 1.2197 * GREEN * 1e-9 / f64::from(opening.width);
-        (
-            "First dark ring",
-            format!("{:.2}'", 60.0 * angle.to_degrees()),
-        )
-    } else {
-        ("Spikes of a star", opening.spikes().to_string())
+    let length = laser.map_or(GREEN, f64::from);
+    // Airy's first dark ring.
+    let ring = 1.2197 * length * 1e-9 / f64::from(opening.width);
+    let ring = format!("{:.2}'", 60.0 * ring.to_degrees());
+    let far = opening.beyond(length, 1_f64.to_radians());
+    let first = match laser {
+        // Goodman 2007: they are alike over the same distance.
+        Some(_) => ("Grains are as wide as", ring),
+        None if opening.blades == 0 => ("First dark ring", ring),
+        None => ("Spikes of a star", opening.spikes().to_string()),
     };
-    let far = opening.beyond(GREEN, 1_f64.to_radians());
     vec![
         first,
         ("Light beyond 1 degree", format!("{:.2}%", 100.0 * far)),
@@ -623,6 +623,9 @@ mod tests {
         assert_eq!(number(&own, "Spikes of a star"), 6.0);
         // Length of the edge over pi, the area, and the phase at this angle.
         assert!((number(&own, "Light beyond 1 degree") - 0.50).abs() < 0.01);
+
+        let own = rows(PresetId::Laser);
+        assert!((number(&own, "Grains are as wide as") - 2.03).abs() < 0.01);
 
         for id in PresetId::ALL {
             let is_new = PresetId::ALL

@@ -12,11 +12,21 @@ struct Show {
     chosen: u32,
     // Part of the film in a clear picture.
     share: f32,
-    pad_a: u32,
-    pad_b: u32,
+    // Grains of a laser: how many patterns lie on each other, and how much of the light has them.
+    patterns: u32,
+    strength: f32,
     // X, Y and Z of white light.
     white: vec3<f32>,
+    pad_a: u32,
+    // For the grains: directions that stay when the camera turns, half of the width and of the height of
+    // the picture one unit ahead, and the waves.
+    across: vec3<f32>,
+    pad_b: u32,
+    along: vec3<f32>,
     pad_c: u32,
+    edge: vec2<f32>,
+    pad_d: vec2<f32>,
+    places: array<vec4<f32>, PLACES>,
 }
 
 @group(0) @binding(0) var<uniform> show: Show;
@@ -86,6 +96,7 @@ fn picture(in: Corner) -> @location(0) vec4<f32> {
             part.y,
         );
     }
+    colour *= speckle(in.at, abs(vec2(dpdx(in.at.x), dpdy(in.at.y))));
     if show.chosen > 0u {
         let here = vec2<i32>(round(at));
         var inside = 0;
@@ -133,7 +144,7 @@ fn clear_picture(in: Corner) -> @location(0) vec4<f32> {
     if show.share > 0.0 {
         xyz = mix(xyz, calm_film_at(vec2<i32>(in.at * show.size), xyz.y), show.share);
     }
-    var colour = on_screen(xyz);
+    var colour = on_screen(xyz) * speckle(in.at, abs(vec2(dpdx(in.at.x), dpdy(in.at.y))));
     if show.chosen > 0u {
         let size = vec2<i32>(textureDimensions(light));
         let here = vec2<i32>(in.at * vec2<f32>(size));

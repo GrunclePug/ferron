@@ -14,7 +14,7 @@ use ferron_photons::volume::optics::{Bubble, Mist, Opening, Soap};
 use ferron_photons::volume::presets::{Preset, PresetId};
 use ferron_photons::volume::scene::{Haze, Matter, Scene, Toward};
 use ferron_photons::volume::shape::{Shape, Wave};
-use ferron_photons::volume::tracer::{Joints, Method, TraceSettings, Tracer};
+use ferron_photons::volume::tracer::{Joints, Look, Method, TraceSettings, Tracer};
 use ferron_photons::volume::{Guides, Level, LevelBuffers, Pacer};
 use glam::Vec3;
 
@@ -211,6 +211,39 @@ fn milliseconds(times: u32, mut work: impl FnMut() -> Result<(), Failed>) -> Res
     Ok(fastest)
 }
 
+/// Milliseconds to turn a film into a picture.
+fn show(gpu: &GpuContext, [width, height]: [u32; 2], laser: Option<f32>) -> Result<f64, Failed> {
+    let mut tracer = Tracer::new(gpu, width, height, 64)?;
+    PresetId::Laser.build().show(&mut tracer)?;
+    tracer.set_laser(laser);
+    let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("bench-picture"),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba16Float,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
+    let view = texture.create_view(&Default::default());
+    let mut pace = Pace::new(gpu, 6.0, 1, 1, 1);
+    let mut times = Vec::new();
+    for _ in 0..24 {
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        pace.start(&mut encoder);
+        tracer.encode_picture(gpu, &mut encoder, &view, &Look::default());
+        pace.stop(&mut encoder, 0, 1);
+        gpu.queue.submit(Some(encoder.finish()));
+        times.push(pace.wait(gpu)?);
+    }
+    Ok(fast(times))
+}
+
 /// What light costs that is a wave.
 fn waves(gpu: &GpuContext, scenes: &[PresetId]) -> Result<(), Failed> {
     const SIZE: [u32; 2] = [1600, 900];
@@ -246,6 +279,12 @@ fn waves(gpu: &GpuContext, scenes: &[PresetId]) -> Result<(), Failed> {
             guides(gpu, *id)?
         );
     }
+    println!("| ms to show a picture | with a laser's grains |");
+    println!(
+        "| {:.2} | {:.2} |",
+        show(gpu, SIZE, None)?,
+        show(gpu, SIZE, Some(532.0))?
+    );
     println!("| film of a bubble, rows | ms for a step of 1/60 s |");
     for rows in [64, 128, 256] {
         let mut film = Bubble::new(Soap::default(), rows, 700.0, 3);

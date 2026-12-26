@@ -16,6 +16,7 @@ pub(super) mod mirror;
 pub mod opening;
 pub mod polar;
 pub mod soap;
+pub mod speckle;
 pub mod stress;
 
 use glam::Vec3;
@@ -29,6 +30,7 @@ pub(super) use mirror::{Mirror, MirrorFill};
 pub use opening::Opening;
 pub(super) use opening::{Pass as OpeningPass, Spread};
 pub use soap::{Bubble, Soap};
+pub(super) use speckle::{PLACES, Speckle};
 pub use stress::{Load, StressMap, Stressed};
 
 use super::shape::Shape;

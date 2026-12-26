@@ -110,6 +110,11 @@ static SCENES: [Scene; PresetId::ALL.len()] = [
         "Night Lamps",
         "Lamps at Night, and the Stars that a Camera Makes of Them",
     ),
+    scene(
+        "light-laser",
+        "Laser Light",
+        "Things in the Light of a Laser, and Its Grains",
+    ),
 ];
 
 /// How to start one of the scenes, with its defaults for what is `None`.
@@ -523,6 +528,7 @@ impl Light3d {
         tracer.set_stresses(&world.stresses);
         tracer.set_filter(world.filter);
         tracer.set_opening(world.opening);
+        tracer.set_laser(world.laser);
     }
 
     /// Follow a few paths and make a clear picture of them.
@@ -947,9 +953,13 @@ impl Simulation for Light3d {
         let before = self.world.filter;
         waves::filter(ui, &mut self.world.filter);
         changed |= self.world.filter != before;
-        let before = self.world.opening;
+        let before = (self.world.opening, self.world.laser);
         waves::opening(ui, &mut self.world.opening);
-        changed |= self.world.opening != before;
+        // Without an opening, its light has no grains.
+        if self.world.opening.is_some() || self.world.laser.is_some() {
+            waves::laser(ui, &mut self.world.laser);
+        }
+        changed |= (self.world.opening, self.world.laser) != before;
         self.method(ui);
         if let Some(problem) = &self.problem {
             ui.label(RichText::new(problem).size(10.5));

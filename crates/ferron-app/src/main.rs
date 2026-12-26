@@ -1154,6 +1154,7 @@ enum LightScene {
     Corona,
     Halo,
     Night,
+    Laser,
 }
 
 impl LightScene {
@@ -1186,6 +1187,7 @@ impl LightScene {
             Self::Corona => "light-corona",
             Self::Halo => "light-halo",
             Self::Night => "light-night",
+            Self::Laser => "light-laser",
         }
     }
 }

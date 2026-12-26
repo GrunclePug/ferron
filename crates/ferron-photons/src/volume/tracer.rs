@@ -3,7 +3,7 @@
 use bytemuck::{Pod, Zeroable};
 use ferron_gpu::{CountingSort, GpuContext, GpuError, RANDOM, write_out_loops};
 use ferron_view::agx::AgxPresentPass;
-use glam::{DVec3, Vec3};
+use glam::{DVec3, Vec2, Vec3};
 
 use super::level::{Level, LevelBuffers, Levels};
 use super::live::LiveFilm;
@@ -12,7 +12,7 @@ use super::optics::ice::{Ice, IceTable, TABLE_ROWS as ICE_ROWS};
 use super::optics::mie::{self, Table as MistTable};
 use super::optics::{
     self, FilmMap, Filter, Maps, Mirror, MirrorFill, Mist, Needs, Opening, OpeningPass, Optic,
-    SkyPolar, Spread, StressMap,
+    PLACES, SkyPolar, Speckle, Spread, StressMap,
 };
 use super::scene::{Eye, Gas, Haze, Lamp, MOST_THINGS, Matter, Scene, SceneError, Sky, Toward};
 use super::shape::{Piece, Shape};
@@ -174,10 +174,19 @@ struct ShowRow {
     chosen: u32,
     /// Part of the film in a clear picture.
     share: f32,
-    pad: [u32; 2],
+    /// Patterns of grains that lie on each other, or 0 if the light isn't that of a laser.
+    patterns: u32,
+    strength: f32,
     /// X, Y and Z of white light.
     white: Vec3,
     pad_white: u32,
+    across: Vec3,
+    pad_across: u32,
+    along: Vec3,
+    pad_along: u32,
+    edge: [f32; 2],
+    pad_edge: [u32; 2],
+    places: [[f32; 4]; PLACES],
 }
 
 // Layouts must match the WGSL structs byte for byte.
@@ -191,8 +200,9 @@ const _: () = {
     assert!(std::mem::offset_of!(ThingRow, colour) == 64);
     assert!(size_of::<LampRow>() == 64);
     assert!(size_of::<SceneRows>() == 48 * 160 + 16 * 64 + 48 * 4);
-    assert!(size_of::<ShowRow>() == 96);
+    assert!(size_of::<ShowRow>() == 144 + 16 * PLACES);
     assert!(std::mem::offset_of!(ShowRow, white) == 80);
+    assert!(std::mem::offset_of!(ShowRow, places) == 144);
 };
 
 /// How paths of light are made.
@@ -337,6 +347,8 @@ pub struct Tracer {
     filter: Option<Filter>,
     /// The opening of the camera, and what lets light go through it.
     opening: Option<Opening>,
+    /// The only wavelength of all light in nanometres.
+    laser: Option<f32>,
     spread: Option<Spread>,
     /// Whether paths carry their polarisation even if nothing needs it.
     polar: bool,
@@ -722,6 +734,7 @@ impl Tracer {
             scene: Prepared::new(&Scene::default()),
             filter: None,
             opening: None,
+            laser: None,
             spread: None,
             polar: false,
             films: Vec::new(),
@@ -908,6 +921,19 @@ impl Tracer {
         }
     }
 
+    /// Let all light come from a laser with this wavelength in nanometres instead, as bright as it was,
+    /// or don't. The picture starts over if this changes anything.
+    ///
+    /// Behind an opening ([`Tracer::set_opening`]), a picture of such light has grains when it is shown.
+    /// [`Tracer::read`] returns the light without them. Behind a filter there is one pattern of grains, and
+    /// without one there are two that lie on each other.
+    pub fn set_laser(&mut self, laser: Option<f32>) {
+        if self.laser != laser {
+            self.laser = laser;
+            self.restart();
+        }
+    }
+
     /// Let paths carry the polarisation of their light even if nothing in the scene needs that. Light
     /// that glass and metal have reflected before is brighter or darker with it after they reflect it
     /// again, as in nature. Otherwise they treat all light as if it weren't polarised. The picture
@@ -988,6 +1014,9 @@ impl Tracer {
     /// The wavelengths of this pass.
     fn waves(&self) -> Waves {
         let number = self.number();
+        if let Some(length) = self.laser {
+            return Waves::of_laser(length.into());
+        }
         match &self.balance {
             None => Waves::of_pass(number),
             Some(balance) => {
@@ -1532,7 +1561,8 @@ impl Tracer {
         self.scene.order.iter().copied().zip(things)
     }
 
-    fn show_row(&self, look: &Look) -> ShowRow {
+    /// How a picture with this many pixels is shown.
+    fn show_row(&self, look: &Look, size: [u32; 2]) -> ShowRow {
         let white = look.white().xyz();
         let to_rgb = develop(white).transpose();
         let row = |row: DVec3| row.as_vec3().extend(0.0).to_array();
@@ -1540,6 +1570,18 @@ impl Tracer {
             .chosen
             .and_then(|chosen| self.scene.order.iter().position(|index| *index == chosen))
             .map_or(0, |place| place as u32 + 1);
+        let edges = self.eye.edges(self.width as f32 / self.height as f32);
+        let edge = Vec2::from_array(edges.map(Vec3::length));
+        let speckle = self.laser.zip(self.opening).map(|(length, opening)| {
+            let pixel = 2.0 * edge / Vec2::from_array(size.map(|size| size.max(1) as f32));
+            Speckle::new(&self.eye, &opening, length.into(), pixel)
+        });
+        let patterns = match (&speckle, self.filter) {
+            (None, _) => 0,
+            (Some(_), Some(_)) => 1,
+            (Some(_), None) => 2,
+        };
+        let speckle = speckle.unwrap_or(Speckle::NONE);
         ShowRow {
             to_rgb: [row(to_rgb.x_axis), row(to_rgb.y_axis), row(to_rgb.z_axis)],
             size: [self.width as f32, self.height as f32],
@@ -1547,9 +1589,17 @@ impl Tracer {
             paths: self.paths as f32,
             chosen,
             share: 0.0,
-            pad: [0; 2],
+            patterns,
+            strength: speckle.strength,
             white: white.as_vec3(),
             pad_white: 0,
+            across: speckle.across,
+            pad_across: 0,
+            along: speckle.along,
+            pad_along: 0,
+            edge: edge.to_array(),
+            pad_edge: [0; 2],
+            places: speckle.places,
         }
     }
 
@@ -1562,7 +1612,8 @@ impl Tracer {
         target: &wgpu::TextureView,
         look: &Look,
     ) {
-        gpu.record_write(encoder, &self.show.settings, &[self.show_row(look)]);
+        let size = [target.texture().width(), target.texture().height()];
+        gpu.record_write(encoder, &self.show.settings, &[self.show_row(look, size)]);
         draw_show(encoder, &self.show.pipeline, &self.show.group, target);
     }
 
@@ -2231,7 +2282,11 @@ fn prepare_thing(
 
 /// Fills the target with `entry` of `shaders/volume_show.wgsl`.
 fn show_pipeline(gpu: &GpuContext, entry: &str) -> wgpu::RenderPipeline {
-    let source = include_str!("../shaders/volume_show.wgsl");
+    let source = [
+        include_str!("../shaders/volume_show.wgsl"),
+        include_str!("../shaders/volume_speckle.wgsl"),
+    ]
+    .concat();
     let shader = gpu
         .device
         .create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -2409,7 +2464,7 @@ impl Developer {
         let (tracer, share) = clear.film.unwrap_or((clear.live.film(), 0.0));
         let row = ShowRow {
             share,
-            ..tracer.show_row(look)
+            ..tracer.show_row(look, size)
         };
         gpu.record_write(encoder, settings, &[row]);
         let light = clear.live.light().create_view(&Default::default());

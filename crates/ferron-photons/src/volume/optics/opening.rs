@@ -136,8 +136,17 @@ impl Opening {
     }
 
     /// How fast the phase changes from the middle to a corner with the direction, in radians.
-    fn waves(&self, nanometres: f64) -> f64 {
+    pub(super) fn waves(&self, nanometres: f64) -> f64 {
         PI * f64::from(self.width.max(1e-6)) / (nanometres * 1e-9)
+    }
+
+    /// Whether light gets through at a place, if the circle through the corners has a radius of one.
+    pub(super) fn holds(&self, place: DVec2) -> bool {
+        let outline = self.outline();
+        if outline.blades == 0 {
+            return place.length_squared() < 1.0;
+        }
+        (0..outline.blades).all(|blade| outline.normal(blade).dot(place) < outline.far)
     }
 
     /// How much light of a wavelength goes in another direction. `apart` is the difference between both

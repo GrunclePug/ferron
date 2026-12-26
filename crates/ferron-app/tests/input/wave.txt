@@ -88,3 +88,12 @@
 75 press left
 76 release left
 77 dump
+
+# Make the opening round, and let all light come from a laser.
+78 cursor 362 315
+79 press left
+80 release left
+82 cursor 350 365
+83 press left
+84 release left
+85 dump

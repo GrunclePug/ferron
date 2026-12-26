@@ -1230,3 +1230,50 @@ pub(super) fn night() -> Preset {
         ..Default::default()
     }
 }
+
+pub(super) fn laser() -> Preset {
+    let steel = |roughness| Matter::Metal {
+        metal: Metal::Aluminium,
+        roughness,
+    };
+    let things = vec![
+        Thing::new(
+            Shape::Ball(0.03),
+            lamp(Colours::Even, 900.0, 90.0),
+            vec3(-1.5, 1.3, 0.2),
+        ),
+        floor_at(6.0, matte([0.3; 3]), Vec3::ZERO),
+        Thing::new(
+            Shape::block(vec3(4.0, 2.0, 0.1)),
+            matte([0.16; 3]),
+            vec3(0.0, 2.0, -1.0),
+        ),
+        Thing::new(
+            Shape::block(vec3(0.16, 0.24, 0.16)),
+            matte([0.8; 3]),
+            vec3(-0.5, 0.24, -0.35),
+        )
+        .turned(Quat::from_rotation_y(0.5)),
+        Thing::new(Shape::Ball(0.2), clear(Glass::Crown), vec3(0.06, 0.2, 0.12)),
+        Thing::new(Shape::Ball(0.2), steel(0.35), vec3(0.55, 0.2, -0.3)),
+    ];
+    Preset {
+        scene: Scene {
+            things,
+            ..Default::default()
+        },
+        target: vec3(0.0, 0.26, -0.1),
+        distance: 2.6,
+        angles: [6.0, 12.0],
+        height: 32.0,
+        exposure: 1.7,
+        radius: 0.006,
+        opening: Some(Opening {
+            width: 0.0011,
+            blades: 0,
+            turn: 0.0,
+        }),
+        laser: Some(532.0),
+        ..Default::default()
+    }
+}
