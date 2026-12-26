@@ -9,6 +9,7 @@ mod check;
 pub mod complex;
 pub mod crystal;
 pub mod film;
+pub mod grating;
 pub mod polar;
 pub mod soap;
 pub mod stress;
@@ -17,6 +18,7 @@ use glam::Vec3;
 
 pub use crystal::{Block, Crystal};
 pub use film::{Film, FilmMap, Index, Layer};
+pub use grating::{Grating, Grooves};
 pub use soap::{Bubble, Soap};
 pub use stress::{Load, StressMap, Stressed};
 
@@ -40,6 +42,8 @@ pub enum Optic {
     Stressed(Stressed),
     /// A block of a crystal that splits light in two. The thing has to be a solid.
     Crystal(Block),
+    /// Metal with fine grooves, such as a disc with music. It has to be a flat thing.
+    Grating(Grating),
 }
 
 /// What is below a film.
@@ -147,6 +151,7 @@ pub(super) struct Needs {
     pub(super) films: bool,
     pub(super) stress: bool,
     pub(super) crystals: bool,
+    pub(super) gratings: bool,
 }
 
 impl Needs {
@@ -157,15 +162,21 @@ impl Needs {
             films: self.films || other.films,
             stress: self.stress || other.stress,
             crystals: self.crystals || other.crystals,
+            gratings: self.gratings || other.gratings,
         }
     }
 
     /// The first lines of the shaders. `rows` is where [`rows`] are in the tables.
     pub(super) fn first_lines(self, rows: usize) -> String {
-        format!(
-            "const OPTICS = {};\nconst FILMS = {};\nconst STRESS = {};\nconst CRYSTALS = {};\nconst OPTIC_ROWS: u32 = {rows}u;\n",
-            self.polar, self.films, self.stress, self.crystals
-        )
+        let flags = [
+            ("OPTICS", self.polar),
+            ("FILMS", self.films),
+            ("STRESS", self.stress),
+            ("CRYSTALS", self.crystals),
+            ("GRATINGS", self.gratings),
+        ];
+        let flags = flags.map(|(name, needed)| format!("const {name} = {needed};\n"));
+        format!("{}const OPTIC_ROWS: u32 = {rows}u;\n", flags.concat())
     }
 
     /// What the shaders with `volume_matter.wgsl` need.
@@ -173,26 +184,31 @@ impl Needs {
         if !self.polar {
             return include_str!("../shaders/volume_optics_off.wgsl").to_owned();
         }
-        let films = if self.films {
-            include_str!("../shaders/volume_films.wgsl")
-        } else {
-            include_str!("../shaders/volume_films_off.wgsl")
-        };
-        let stress = if self.stress {
-            include_str!("../shaders/volume_stress.wgsl")
-        } else {
-            "fn strain_way(solids: u32, start: vec3<f32>, along: vec3<f32>, distance: f32) {\n}\n"
-        };
-        let crystals = if self.crystals {
-            include_str!("../shaders/volume_crystal.wgsl")
-        } else {
-            include_str!("../shaders/volume_crystal_off.wgsl")
+        let pick = |needed: bool, with: &'static str, without: &'static str| {
+            if needed { with } else { without }
         };
         [
             include_str!("../shaders/volume_optics.wgsl"),
-            films,
-            stress,
-            crystals,
+            pick(
+                self.films,
+                include_str!("../shaders/volume_films.wgsl"),
+                include_str!("../shaders/volume_films_off.wgsl"),
+            ),
+            pick(
+                self.stress,
+                include_str!("../shaders/volume_stress.wgsl"),
+                include_str!("../shaders/volume_stress_off.wgsl"),
+            ),
+            pick(
+                self.crystals,
+                include_str!("../shaders/volume_crystal.wgsl"),
+                include_str!("../shaders/volume_crystal_off.wgsl"),
+            ),
+            pick(
+                self.gratings,
+                include_str!("../shaders/volume_grating.wgsl"),
+                include_str!("../shaders/volume_grating_off.wgsl"),
+            ),
         ]
         .concat()
     }
@@ -262,7 +278,7 @@ impl Optic {
     /// Whether light goes into a thing that is made of it, which may be `solid` or flat.
     pub fn is_clear(&self, solid: bool) -> bool {
         match self {
-            Self::Polariser(_) | Self::Plate(_) => false,
+            Self::Polariser(_) | Self::Plate(_) | Self::Grating(_) => false,
             // A bubble is a solid of air.
             Self::Skin(_) => solid,
             Self::Coated(base, _) => matches!(base, Base::Glass(_)),
@@ -273,7 +289,7 @@ impl Optic {
     /// Whether this shape can be made of it.
     pub(super) fn fits(&self, shape: &Shape) -> bool {
         match self {
-            Self::Polariser(_) | Self::Plate(_) => {
+            Self::Polariser(_) | Self::Plate(_) | Self::Grating(_) => {
                 matches!(shape, Shape::Sheet(_) | Shape::Disc(..))
             }
             Self::Skin(_) => {
@@ -306,6 +322,7 @@ impl Optic {
             films: matches!(self, Self::Skin(_) | Self::Coated(..)),
             stress: matches!(self, Self::Stressed(_)),
             crystals: matches!(self, Self::Crystal(_)),
+            gratings: matches!(self, Self::Grating(_)),
         }
     }
 
@@ -314,7 +331,7 @@ impl Optic {
         match self {
             Self::Polariser(_) | Self::Plate(_) | Self::Skin(_) => 6,
             Self::Coated(Base::Glass(_), _) | Self::Stressed(_) | Self::Crystal(_) => 3,
-            Self::Coated(..) => 1,
+            Self::Coated(..) | Self::Grating(_) => 1,
         }
     }
 
@@ -330,7 +347,9 @@ impl Optic {
     /// The real and the imaginary part of its index, if it is metal or dark.
     pub(super) fn metal(&self) -> Option<[Spectrum; 2]> {
         match self {
-            Self::Coated(Base::Metal { metal, .. }, _) => Some(metal.index()),
+            Self::Coated(Base::Metal { metal, .. }, _) | Self::Grating(Grating { metal, .. }) => {
+                Some(metal.index())
+            }
             Self::Coated(Base::Dark { index, .. }, _) => {
                 Some(index.map(|part| Spectrum([part; SAMPLES])))
             }
@@ -356,6 +375,12 @@ impl Optic {
             }
             Self::Stressed(stressed) => stressed.rows(shape, lengths, maps).to_vec(),
             Self::Crystal(block) => block.rows(lengths).to_vec(),
+            Self::Grating(grating) => {
+                let own = maps.gratings.iter().find(|(own, _)| *own == grating);
+                grating
+                    .rows(lengths, own.map_or(0, |(_, first)| *first))
+                    .to_vec()
+            }
             Self::Polariser(Polariser {
                 along,
                 across,
@@ -389,6 +414,8 @@ pub(super) struct Maps {
     pub(super) stresses: Vec<[u32; 3]>,
     /// What each of the latter covers.
     pub(super) halves: Vec<[f32; 2]>,
+    /// First row of the table of each grating.
+    pub(super) gratings: Vec<(Grating, u32)>,
 }
 
 /// What `film_change` in `shaders/volume_films.wgsl` reads.

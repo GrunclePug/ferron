@@ -7,6 +7,7 @@ use glam::{DVec3, Vec3};
 
 use super::level::{Level, LevelBuffers, Levels};
 use super::live::LiveFilm;
+use super::optics::grating::{Grating, Table as OrderTable};
 use super::optics::{self, FilmMap, Filter, Maps, Needs, Optic, SkyPolar, StressMap};
 use super::scene::{Eye, Gas, Haze, Lamp, MOST_THINGS, Matter, Scene, SceneError, Sky, Toward};
 use super::shape::{Piece, Shape};
@@ -335,6 +336,9 @@ pub struct Tracer {
     films_changed: bool,
     stresses: Vec<StressMap>,
     stresses_changed: bool,
+    /// Of the gratings in the scene.
+    orders: Vec<(Grating, OrderTable)>,
+    orders_changed: bool,
     tables_changed: bool,
     /// Whether places for marks beyond those of `paths` may hold old ones.
     old_marks: bool,
@@ -688,6 +692,8 @@ impl Tracer {
             films_changed: false,
             stresses: Vec::new(),
             stresses_changed: false,
+            orders: Vec::new(),
+            orders_changed: false,
             tables_changed: true,
             old_marks: false,
             buffers,
@@ -748,6 +754,7 @@ impl Tracer {
             return Err(SceneError::TooManyRows(prepared.shapes.len()));
         }
         self.scene = prepared;
+        self.find_orders();
         self.buffers.levels.clear();
         self.tables_changed = true;
         self.restart();
@@ -862,7 +869,9 @@ impl Tracer {
     pub fn set_films(&mut self, films: &[FilmMap]) {
         // The maps of stress follow those of the films, and move if there is more or less of these.
         let size = |films: &[FilmMap]| films.iter().map(FilmMap::rows).sum::<usize>();
-        self.stresses_changed |= size(&self.films) != size(films);
+        let moved = size(&self.films) != size(films);
+        self.stresses_changed |= moved;
+        self.orders_changed |= moved;
         self.films.resize(films.len(), FilmMap::default());
         for (own, film) in self.films.iter_mut().zip(films) {
             own.clone_from(film);
@@ -873,6 +882,8 @@ impl Tracer {
 
     /// Set the stress in plates that name a [`StressMap`]. The picture starts over.
     pub fn set_stresses(&mut self, stresses: &[StressMap]) {
+        // The tables of gratings follow these.
+        self.orders_changed = true;
         self.stresses = stresses.to_vec();
         self.stresses_changed = true;
         self.restart();
@@ -1110,15 +1121,18 @@ impl Tracer {
 
     /// Get the shaders and buffers that the scene needs.
     fn fit(&mut self, gpu: &GpuContext) {
-        let (needs, film_rows) = (self.scene.needs, self.film_rows());
-        let stress_rows = self.stresses.iter().map(StressMap::rows).sum::<usize>();
-        let map_rows = film_rows + stress_rows;
-        if (needs.films || needs.stress) && MAPS + map_rows > self.buffers.table_rows {
+        let needs = self.scene.needs;
+        let order_rows = self.orders.iter().map(|(_, table)| table.rows.len());
+        let map_rows = self.film_rows() + self.stress_rows() + order_rows.sum::<usize>();
+        if (needs.films || needs.stress || needs.gratings)
+            && MAPS + map_rows > self.buffers.table_rows
+        {
             self.buffers.table_rows = MAPS + map_rows;
             self.buffers.tables = Buffers::tables(gpu, MAPS + map_rows);
             self.tables_changed = true;
             self.films_changed = true;
             self.stresses_changed = true;
+            self.orders_changed = true;
             self.kernels.bind(gpu, &self.buffers);
         }
         let needs = self.needs();
@@ -1134,9 +1148,31 @@ impl Tracer {
         self.kernels = Kernels::new(gpu, buffers, self.kernels.grids, needs);
     }
 
+    /// Work out the tables of the gratings in the scene that are new.
+    fn find_orders(&mut self) {
+        let mut before = std::mem::take(&mut self.orders);
+        for thing in &self.scene.things {
+            let Matter::Optic(Optic::Grating(grating)) = thing.source.matter else {
+                continue;
+            };
+            if self.orders.iter().any(|(own, _)| *own == grating) {
+                continue;
+            }
+            let old = before.iter().position(|(_, table)| table.is_for(&grating));
+            let table = old.map_or_else(|| grating.table(), |old| before.swap_remove(old).1);
+            self.orders.push((grating, table));
+        }
+        self.orders_changed = true;
+    }
+
     /// Rows of all maps of films. Those of the stresses follow them.
     fn film_rows(&self) -> usize {
         self.films.iter().map(FilmMap::rows).sum()
+    }
+
+    /// Rows of all maps of stress. Those of the gratings follow them.
+    fn stress_rows(&self) -> usize {
+        self.stresses.iter().map(StressMap::rows).sum()
     }
 
     /// Number of this pass, with those of the pictures before.
@@ -1225,6 +1261,14 @@ impl Tracer {
             }
             self.stresses_changed = false;
         }
+        if self.orders_changed && self.scene.needs.gratings {
+            let mut first = MAPS + self.film_rows() + self.stress_rows();
+            for (_, table) in &self.orders {
+                gpu.record_write_at(encoder, &self.buffers.tables, first, &table.rows);
+                first += table.rows.len();
+            }
+            self.orders_changed = false;
+        }
     }
 
     /// What the optics are made of at the wavelengths of a pass.
@@ -1247,9 +1291,14 @@ impl Tracer {
         let films = self.films.iter().map(|map| place(map.rows(), map.size));
         let films = films.collect();
         let stresses = self.stresses.iter().map(|map| place(map.rows(), map.size));
+        let stresses = stresses.collect();
+        let gratings = (self.orders.iter())
+            .map(|(grating, table)| (*grating, place(table.rows.len(), [0; 2])[0]))
+            .collect();
         let maps = Maps {
             films,
-            stresses: stresses.collect(),
+            stresses,
+            gratings,
             halves: self.stresses.iter().map(|map| map.half).collect(),
         };
         let edges = self.eye.edges(1.0);

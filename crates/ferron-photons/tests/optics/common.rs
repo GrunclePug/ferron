@@ -159,8 +159,12 @@ pub fn over_white(value: impl Fn(f64) -> f64) -> f64 {
 /// X, Y and Z of light that is a part of light with the same strength at all wavelengths and a
 /// brightness of one.
 pub fn xyz_of(value: impl Fn(f64) -> f64) -> [f64; 3] {
+    xyz_of_steps(4000, value)
+}
+
+/// The same in so many steps, for values that take long.
+pub fn xyz_of_steps(steps: u32, value: impl Fn(f64) -> f64) -> [f64; 3] {
     let (mut sum, mut all) = ([0.0; 3], 0.0);
-    let steps = 4000;
     for step in 0..steps {
         let part = (f64::from(step) + 0.5) / f64::from(steps);
         let length = LAMBDA_MIN_NM + (LAMBDA_MAX_NM - LAMBDA_MIN_NM) * part;

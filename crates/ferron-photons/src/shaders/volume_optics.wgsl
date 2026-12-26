@@ -264,6 +264,9 @@ fn cross_optic(walk: ptr<function, Walk>, hit: Hit, eye: bool) -> bool {
     if CRYSTALS && is_crystal(hit.thing) {
         return cross_crystal(walk, hit, eye);
     }
+    if GRATINGS && is_grating(hit.thing) {
+        return cross_grating(walk, hit);
+    }
     let sum_cosine = clamp(abs(dot(hit.normal, along)), 0.0, 1.0);
     if matter == SHEER {
         let normal = select(hit.normal, -hit.normal, dot(hit.normal, along) > 0.0);
