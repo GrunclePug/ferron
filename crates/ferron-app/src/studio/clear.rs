@@ -10,6 +10,7 @@ use anyhow::{Context, Result, anyhow};
 use ferron_denoise::dlss::{Colours, Dlss, Quality, RayReconstruction};
 use ferron_denoise::{Denoiser, Frame};
 use ferron_gpu::{GpuContext, Pace};
+use ferron_photons::volume::clock::{Clock, Moment};
 use ferron_photons::volume::tracer::{Clear, Developer, Look, TraceSettings, Tracer};
 use ferron_photons::volume::{Grids, LiveFilm, Pacer, scene::Eye};
 
@@ -74,6 +75,8 @@ pub struct ClearLater {
     budget: Budget,
     /// What scenes can have on a grid.
     grids: Grids,
+    /// Whether the pictures are of single moments of light on its way.
+    moments: bool,
     /// Whether to do it without DLSS, and whether there is a choice.
     own: bool,
     has_dlss: bool,
@@ -86,11 +89,17 @@ impl ClearLater {
         Self {
             budget,
             grids,
+            moments: false,
             own: false,
             has_dlss: false,
             view: None,
             thread: None,
         }
+    }
+
+    /// Whether pictures show single moments of light on its way, see [`ClearView::set_moment`].
+    pub fn set_moments(&mut self, moments: bool) {
+        self.moments = moments;
     }
 
     /// The view if it is there. The first call starts to make it. If the target is patient, it
@@ -102,15 +111,15 @@ impl ClearLater {
         if self
             .view
             .as_ref()
-            .is_some_and(|view| view.has_dlss() != dlss.is_some())
+            .is_some_and(|view| view.has_dlss() != dlss.is_some() || view.moments != self.moments)
         {
             self.view = None;
         }
         if self.view.is_none() {
             let thread = self.thread.take().unwrap_or_else(|| {
                 let (gpu, dlss) = (target.gpu.clone(), dlss.cloned());
-                let (budget, grids) = (self.budget, self.grids);
-                thread::spawn(move || ClearView::new(&gpu, dlss, budget, grids))
+                let (budget, grids, moments) = (self.budget, self.grids, self.moments);
+                thread::spawn(move || ClearView::new(&gpu, dlss, budget, grids, moments))
             });
             if !target.patient && !thread.is_finished() {
                 self.thread = Some(thread);
@@ -185,6 +194,7 @@ struct Nvidia {
 /// those before.
 pub struct ClearView {
     budget: Budget,
+    moments: bool,
     live: LiveFilm,
     cleaner: Cleaner,
     pace: Pace,
@@ -347,11 +357,22 @@ impl Nvidia {
 }
 
 impl ClearView {
-    pub fn new(gpu: &GpuContext, dlss: Option<Dlss>, budget: Budget, grids: Grids) -> Result<Self> {
+    fn new(
+        gpu: &GpuContext,
+        dlss: Option<Dlss>,
+        budget: Budget,
+        grids: Grids,
+        moments: bool,
+    ) -> Result<Self> {
         let small = [2; 2];
         Ok(Self {
             budget,
-            live: LiveFilm::with_grids(gpu, small, 64, grids)?,
+            moments,
+            live: if moments {
+                LiveFilm::of_moments(gpu, small, 64, grids)?
+            } else {
+                LiveFilm::with_grids(gpu, small, 64, grids)?
+            },
             cleaner: match dlss {
                 Some(dlss) => Cleaner::Dlss(Box::new(Nvidia::new(dlss))),
                 None => Cleaner::Network(Box::new(Network::new(gpu)?)),
@@ -433,6 +454,11 @@ impl ClearView {
         self.shot = shot;
         self.took = 0.0;
         Ok(self.live.tracer())
+    }
+
+    /// What moment the picture shows that has just begun, if it is one of light on its way.
+    pub fn set_moment(&mut self, clock: Clock, moment: Moment) {
+        self.live.set_moment(clock, moment);
     }
 
     /// Go on with the picture for about `limit` milliseconds, and make it clear once it is whole.

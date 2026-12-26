@@ -4,6 +4,7 @@ use std::f32::consts::{FRAC_PI_2, PI};
 
 use glam::{Quat, Vec3};
 
+use super::clock::LIGHT_SPEED;
 use super::scene::{Colours, Eye, Haze, Lamp, Mass, Matter, Rgb, Scene, Sky, Sun, Thing, Toward};
 use super::shape::{Piece, Shape};
 use super::spectrum::{Glass, Metal};
@@ -34,6 +35,10 @@ pub enum PresetId {
     Room,
     /// Metals from polished to dull.
     Metals,
+    /// A short pulse of light goes through a bottle of water with a drop of milk.
+    Bottle,
+    /// White pulses race through air, water, glass and diamond.
+    Race,
 }
 
 /// A scene, and how to look at it.
@@ -57,6 +62,39 @@ pub struct Preset {
     pub radius: f32,
     /// Most straight pieces from a lamp to the eye.
     pub bounces: u32,
+    /// How to look at it in slow motion.
+    pub slow: Slow,
+}
+
+/// What to show of a scene in slow motion.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Slow {
+    /// From when to when light moves, in seconds.
+    pub time: [f64; 2],
+    /// How long the lamps flash, in seconds.
+    pub flash: f64,
+    /// How much brighter than the still picture to show it. There is less light in a moment.
+    pub brighter: f32,
+    /// Part of the still picture that is added, so that the things can be seen in the dark.
+    pub still: f32,
+}
+
+impl Slow {
+    /// The same with the way that light goes in a vacuum in these times, in metres.
+    pub fn over([from, to]: [f64; 2], flash: f64, brighter: f32) -> Self {
+        Self {
+            time: [from / LIGHT_SPEED, to / LIGHT_SPEED],
+            flash: flash / LIGHT_SPEED,
+            brighter,
+            still: 0.0,
+        }
+    }
+}
+
+impl Default for Slow {
+    fn default() -> Self {
+        Self::over([0.0, 12.0], 0.25, 8.0)
+    }
 }
 
 impl Default for Preset {
@@ -71,6 +109,7 @@ impl Default for Preset {
             white: Some(DAYLIGHT),
             radius: 0.01,
             bounces: 16,
+            slow: Slow::default(),
         }
     }
 }
@@ -81,7 +120,7 @@ const WARM: f32 = 3200.0;
 
 impl PresetId {
     /// Every scene.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 13] = [
         Self::Prism,
         Self::Balls,
         Self::Wine,
@@ -93,6 +132,8 @@ impl PresetId {
         Self::Ring,
         Self::Room,
         Self::Metals,
+        Self::Bottle,
+        Self::Race,
     ];
 
     /// Short name, as on the command line.
@@ -109,6 +150,8 @@ impl PresetId {
             Self::Ring => "ring",
             Self::Room => "room",
             Self::Metals => "metals",
+            Self::Bottle => "bottle",
+            Self::Race => "race",
         }
     }
 
@@ -126,6 +169,8 @@ impl PresetId {
             Self::Ring => ring(),
             Self::Room => room(),
             Self::Metals => metals(),
+            Self::Bottle => bottle(),
+            Self::Race => race(),
         }
     }
 }
@@ -843,6 +888,155 @@ fn metals() -> Preset {
         distance: 5.4,
         angles: [-14.0, 32.0],
         height: 32.0,
+        ..Default::default()
+    }
+}
+
+/// The scene of the first film of light on its way, by Velten et al. (2013): a pulse that is shorter
+/// than a millimetre there, and a little longer here.
+fn bottle() -> Preset {
+    let (body, neck) = (0.045_f32, 0.014_f32);
+    let (shoulder, rim, half) = (0.04_f32, 0.115_f32, 0.15_f32);
+    // r² falls evenly from the body to the neck.
+    let slope = (neck * neck - body * body) / (rim - shoulder);
+    let side = |low, high, square| Piece::Side {
+        low,
+        high,
+        square,
+        outer: true,
+    };
+    let end = |at, to, up| Piece::Flat {
+        at,
+        from: 0.0,
+        to,
+        up,
+    };
+    let bottle = Shape::Turned(vec![
+        end(-half, body, false),
+        side(-half, shoulder, [body * body, 0.0, 0.0]),
+        side(shoulder, rim, [body * body - slope * shoulder, slope, 0.0]),
+        side(rim, half, [neck * neck, 0.0, 0.0]),
+        end(half, neck, true),
+    ]);
+    let along_x = Quat::from_rotation_z(-FRAC_PI_2);
+    let axis = Vec3::Y * (body + 0.001);
+    Preset {
+        scene: Scene {
+            things: vec![
+                Thing::new(
+                    bottle,
+                    Matter::Glass {
+                        glass: Glass::Water,
+                        tint: [0.97, 0.99, 1.0],
+                        depth: 1.0,
+                        haze: haze(1.6, 0.6),
+                    },
+                    axis,
+                )
+                .turned(along_x),
+                Thing::new(
+                    Shape::cylinder(0.017, 0.012),
+                    matte([0.75, 0.1, 0.06]),
+                    axis + Vec3::X * (half + 0.0125),
+                )
+                .turned(along_x),
+                Thing::new(
+                    Shape::Ball(0.034),
+                    matte([0.7, 0.09, 0.04]),
+                    Vec3::new(0.21, 0.034, -0.07),
+                ),
+                floor(0.6, matte([0.45, 0.43, 0.42])),
+                Thing::new(
+                    Shape::Sheet([0.6, 0.3]),
+                    matte([0.4, 0.42, 0.46]),
+                    Vec3::new(0.0, 0.3, -0.16),
+                ),
+                beam(
+                    axis - Vec3::X * (half + 0.05),
+                    axis,
+                    0.004,
+                    lamp(Colours::Glow(DAYLIGHT), 2.0e8, 0.2),
+                ),
+            ],
+            ..Default::default()
+        },
+        target: Vec3::new(0.02, 0.045, 0.0),
+        distance: 0.56,
+        angles: [0.0, 14.0],
+        height: 32.0,
+        radius: 0.002,
+        bounces: 24,
+        slow: Slow {
+            still: 0.004,
+            ..Slow::over([0.0, 0.8], 0.025, 8.0)
+        },
+        ..Default::default()
+    }
+}
+
+/// What the lanes of [`PresetId::Race`] are filled with, from the back to the front. The first is
+/// air.
+pub const LANES: [Option<Glass>; 5] = [
+    None,
+    Some(Glass::Water),
+    Some(Glass::Crown),
+    Some(Glass::Flint),
+    Some(Glass::Diamond),
+];
+
+fn race() -> Preset {
+    let half = Vec3::new(1.5, 0.06, 0.06);
+    let dust = haze(0.5, 0.0);
+    let mut things = vec![floor(3.0, matte([0.3, 0.3, 0.32]))];
+    for (lane, glass) in LANES.into_iter().enumerate() {
+        let place = Vec3::new(0.0, 0.16, 0.36 * (lane as f32 - 2.0));
+        let matter = match glass {
+            None => Matter::Cloud(haze(0.2, 0.0)),
+            Some(glass) => Matter::Glass {
+                glass,
+                tint: [1.0; 3],
+                depth: 1.0,
+                haze: dust,
+            },
+        };
+        things.push(Thing::new(Shape::block(half), matter, place));
+        let start = place - Vec3::X * (half.x + 0.05);
+        things.push(beam(
+            start,
+            place,
+            0.03,
+            lamp(Colours::Glow(DAYLIGHT), 8.0e6, 0.3),
+        ));
+        things.push(
+            Thing::new(
+                Shape::cylinder(0.05, 0.06),
+                matte([0.12, 0.12, 0.13]),
+                start - Vec3::X * 0.061,
+            )
+            .turned(Quat::from_rotation_z(FRAC_PI_2)),
+        );
+        // The finish.
+        things.push(Thing::new(
+            Shape::block(Vec3::new(0.01, 0.1, 0.1)),
+            matte([0.8; 3]),
+            place + Vec3::X * (half.x + 0.12),
+        ));
+    }
+    Preset {
+        scene: Scene {
+            things,
+            sky: Sky::Even(0.0),
+            ..Default::default()
+        },
+        target: Vec3::new(0.4, 0.1, 0.0),
+        distance: 5.1,
+        angles: [0.0, 42.0],
+        height: 34.0,
+        radius: 0.02,
+        slow: Slow {
+            still: 0.004,
+            ..Slow::over([0.0, 8.0], 0.12, 15.0)
+        },
         ..Default::default()
     }
 }

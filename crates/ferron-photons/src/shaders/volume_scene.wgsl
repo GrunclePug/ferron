@@ -1092,6 +1092,8 @@ struct Bent {
     place: vec3<f32>,
     along: vec3<f32>,
     travelled: f32,
+    // The same way as light in a vacuum far from the mass goes in that time.
+    slowed: f32,
     swallowed: bool,
 }
 
@@ -1100,12 +1102,13 @@ fn nearest_bent(start: vec3<f32>, direction: vec3<f32>, solids: u32, last_thing:
     var motion = direction * bent_index(start);
     var last = last_thing;
     var travelled = 0.0;
+    var slowed = 0.0;
     for (var i = 0u; i < 600u && work_left > 0; i++) {
         let offset = place - settings.mass.xyz;
         let distance = length(offset);
         // Past the unstable orbit and close to the horizon, light doesn't come back.
         if distance < 0.27 * settings.mass.w {
-            return Bent(Hit(FAR, NOTHING, vec3(0.0)), place, normalize(motion), travelled, true);
+            return Bent(Hit(FAR, NOTHING, vec3(0.0)), place, normalize(motion), travelled, slowed, true);
         }
         let n = length(motion);
         let step = 0.06 * distance / n;
@@ -1120,13 +1123,15 @@ fn nearest_bent(start: vec3<f32>, direction: vec3<f32>, solids: u32, last_thing:
         let along = chord / length;
         let hit = nearest(place, along, length, solids, last);
         if hit.thing != NOTHING {
-            return Bent(hit, place, along, travelled, false);
+            return Bent(hit, place, along, travelled, slowed, false);
         }
         motion += step * (a + 4.0 * b + c) / 6.0;
         // Rounding must not change the energy.
-        motion = normalize(motion) * bent_index(next);
+        let index = bent_index(next);
+        motion = normalize(motion) * index;
         place = next;
         travelled += length;
+        slowed += 0.5 * (n + index) * length;
         if i > 1u {
             last = NOTHING;
         }
@@ -1134,5 +1139,5 @@ fn nearest_bent(start: vec3<f32>, direction: vec3<f32>, solids: u32, last_thing:
             break;
         }
     }
-    return Bent(Hit(FAR, NOTHING, vec3(0.0)), place, normalize(motion), travelled, false);
+    return Bent(Hit(FAR, NOTHING, vec3(0.0)), place, normalize(motion), travelled, slowed, false);
 }

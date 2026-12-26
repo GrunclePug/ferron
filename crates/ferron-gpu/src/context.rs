@@ -164,6 +164,8 @@ impl GpuContext {
 
         // Up to 1 GiB, for the rays of a picture in 4K and the contacts of 50,000 bodies.
         const LARGEST: u64 = 1 << 30;
+        // For light in slices of time, which comes with twelve.
+        const BUFFERS: u32 = 16;
         let adapter_limits = adapter.limits();
         let required_limits = wgpu::Limits {
             max_buffer_size: adapter_limits.max_buffer_size.min(LARGEST),
@@ -171,6 +173,9 @@ impl GpuContext {
                 .max_storage_buffer_binding_size
                 .min(LARGEST),
             max_texture_dimension_2d: adapter_limits.max_texture_dimension_2d.min(8192),
+            max_storage_buffers_per_shader_stage: adapter_limits
+                .max_storage_buffers_per_shader_stage
+                .min(BUFFERS),
             ..Default::default()
         };
 

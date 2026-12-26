@@ -5,10 +5,12 @@ use ferron_gpu::{CountingSort, GpuContext, GpuError, RANDOM, write_out_loops};
 use ferron_view::agx::AgxPresentPass;
 use glam::{DVec3, Vec3};
 
+use super::clock::{self, Clock, Moment, Timed, Timing};
 use super::level::{Level, LevelBuffers, Levels};
 use super::live::LiveFilm;
 use super::scene::{Eye, Gas, Haze, Lamp, Matter, Scene, SceneError, Sky, Toward};
 use super::shape::{Piece, Shape};
+use super::slow::SlowFilm;
 use super::spectrum::{Spectrum, develop};
 use super::waves::{Balance, Waves};
 use super::{drops, rough};
@@ -158,9 +160,10 @@ struct ShowRow {
     passes: f32,
     paths: f32,
     chosen: u32,
-    /// Part of the film in a clear picture.
+    /// Part of the film in a clear picture, or of the light if that is a moment in slow motion.
     share: f32,
-    pad: [u32; 2],
+    slow: u32,
+    pad: u32,
     /// X, Y and Z of white light.
     white: Vec3,
     pad_white: u32,
@@ -381,6 +384,16 @@ struct Kernels {
     sums: [Kernel; 3],
 }
 
+/// What the shaders do about time.
+fn clock_source(timing: Timing) -> String {
+    let clock = include_str!("../shaders/volume_clock.wgsl");
+    match timing {
+        Timing::None => include_str!("../shaders/volume_no_clock.wgsl").to_owned(),
+        Timing::Moment => [clock, include_str!("../shaders/volume_gate.wgsl")].concat(),
+        Timing::Slices(_) => [clock, include_str!("../shaders/volume_slices.wgsl")].concat(),
+    }
+}
+
 impl Kernels {
     fn new(gpu: &GpuContext, buffers: &Buffers, grids: Grids) -> Self {
         let scene = [
@@ -390,7 +403,8 @@ impl Kernels {
         let scene = &*scene.concat();
         let sums = [scene, include_str!("../shaders/volume_sums.wgsl")].concat();
         let matter = include_str!("../shaders/volume_matter.wgsl");
-        let shared = [scene, RANDOM, matter, grids.stain()].concat();
+        let timing = buffers.timed.as_ref().map_or(Timing::None, |t| t.timing);
+        let shared = [scene, RANDOM, matter, grids.stain(), &clock_source(timing)].concat();
         let joined = [&shared, include_str!("../shaders/volume_marks.wgsl")].concat();
         let light = [&joined, include_str!("../shaders/volume_light.wgsl")].concat();
         let thin = [&joined, include_str!("../shaders/volume_thin.wgsl")].concat();
@@ -456,10 +470,11 @@ struct Buffers {
     paths: u32,
     marks: wgpu::Buffer,
     sort: CountingSort,
+    timed: Option<Timed>,
 }
 
 impl Buffers {
-    fn new(gpu: &GpuContext, pixels: u32, paths: u32) -> Self {
+    fn new(gpu: &GpuContext, pixels: u32, paths: u32, timing: Timing) -> Self {
         let words = |label, count: usize| {
             gpu.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
@@ -484,6 +499,7 @@ impl Buffers {
             paths,
             marks,
             sort,
+            timed: Timed::new(gpu, timing, pixels, paths * SLOTS),
         }
     }
 
@@ -506,8 +522,22 @@ impl Buffers {
         )
     }
 
-    fn for_light(&self) -> [(u32, &wgpu::Buffer); 8] {
-        [
+    /// The clock, and the ways to the marks if a shader uses those.
+    fn for_clock(&self, marks: bool) -> Vec<(u32, &wgpu::Buffer)> {
+        let Some(timed) = &self.timed else {
+            return Vec::new();
+        };
+        let ways = marks.then_some((14, &timed.ways));
+        let slices = (15..).zip(timed.slices.iter().flatten());
+        [(13, &timed.row)]
+            .into_iter()
+            .chain(ways)
+            .chain(slices)
+            .collect()
+    }
+
+    fn for_light(&self) -> Vec<(u32, &wgpu::Buffer)> {
+        let bound = [
             (0, &self.settings),
             (1, &self.scene),
             (2, &self.tables),
@@ -516,7 +546,8 @@ impl Buffers {
             (5, &self.splats),
             (7, &self.gas),
             (12, self.levels.numbers()),
-        ]
+        ];
+        [&bound[..], &self.for_clock(true)].concat()
     }
 
     fn for_counting(&self) -> [(u32, &wgpu::Buffer); 3] {
@@ -549,8 +580,8 @@ impl Buffers {
         [(0, &self.settings), (1, &self.scene), (3, &self.gas_sums.0)]
     }
 
-    fn for_eyes(&self) -> [(u32, &wgpu::Buffer); 10] {
-        [
+    fn for_eyes(&self) -> Vec<(u32, &wgpu::Buffer)> {
+        let bound = [
             (0, &self.settings),
             (1, &self.scene),
             (2, &self.tables),
@@ -561,11 +592,12 @@ impl Buffers {
             (7, &self.gas),
             (8, &self.gas_sums.0),
             (12, self.levels.numbers()),
-        ]
+        ];
+        [&bound[..], &self.for_clock(true)].concat()
     }
 
-    fn for_reference(&self) -> [(u32, &wgpu::Buffer); 7] {
-        [
+    fn for_reference(&self) -> Vec<(u32, &wgpu::Buffer)> {
+        let bound = [
             (0, &self.settings),
             (1, &self.scene),
             (2, &self.tables),
@@ -573,7 +605,8 @@ impl Buffers {
             (7, &self.gas),
             (8, &self.gas_sums.0),
             (12, self.levels.numbers()),
-        ]
+        ];
+        [&bound[..], &self.for_clock(false)].concat()
     }
 }
 
@@ -588,6 +621,10 @@ const MARK_WORDS: u32 = 12;
 
 /// Limits that a device needs for a film of this size, with this many paths from lamps in a pass.
 pub fn required_limits(width: u32, height: u32, paths: u32) -> wgpu::Limits {
+    limits_with(width, height, paths, Timing::None)
+}
+
+pub(super) fn limits_with(width: u32, height: u32, paths: u32, timing: Timing) -> wgpu::Limits {
     let defaults = wgpu::Limits::default();
     let marks = u64::from(paths) * u64::from(SLOTS) * u64::from(MARK_WORDS) * 4;
     // The splats are the largest per pixel, with 6 words.
@@ -598,6 +635,11 @@ pub fn required_limits(width: u32, height: u32, paths: u32) -> wgpu::Limits {
         max_buffer_size: defaults.max_buffer_size.max(largest),
         ..defaults
     }
+    .or_better_values_from(&clock::required_limits(
+        timing,
+        u64::from(width) * u64::from(height),
+        u64::from(paths) * u64::from(SLOTS),
+    ))
 }
 
 impl Tracer {
@@ -620,14 +662,24 @@ impl Tracer {
     /// The same as for [`Tracer::new`].
     pub fn with_grids(
         gpu: &GpuContext,
-        [width, height]: [u32; 2],
+        size: [u32; 2],
         paths: u32,
         grids: Grids,
     ) -> Result<Self, GpuError> {
-        gpu.require_limits(&required_limits(width, height, paths))?;
+        Self::with_clock(gpu, size, paths, grids, Timing::None)
+    }
+
+    pub(super) fn with_clock(
+        gpu: &GpuContext,
+        [width, height]: [u32; 2],
+        paths: u32,
+        grids: Grids,
+        timing: Timing,
+    ) -> Result<Self, GpuError> {
+        gpu.require_limits(&limits_with(width, height, paths, timing))?;
         let (width, height) = (width.max(1), height.max(1));
         let paths = paths.max(1);
-        let buffers = Buffers::new(gpu, width * height, paths);
+        let buffers = Buffers::new(gpu, width * height, paths, timing);
         let kernels = Kernels::new(gpu, &buffers, grids);
         let show = Show::new(gpu, &buffers);
         Ok(Self {
@@ -668,18 +720,24 @@ impl Tracer {
         if (width, height, paths) == (self.width, self.height, self.paths) {
             return Ok(());
         }
-        gpu.require_limits(&required_limits(width, height, paths))?;
+        gpu.require_limits(&limits_with(width, height, paths, self.timing()))?;
         let buffers = &mut self.buffers;
         let more_pixels = width * height > buffers.pixels;
         if more_pixels {
             buffers.pixels = width * height;
             [buffers.film, buffers.splats] = Buffers::film(gpu, buffers.pixels);
+            if let Some(timed) = &mut buffers.timed {
+                timed.slices = Timed::slices(gpu, timed.timing, buffers.pixels);
+            }
             self.show.bind(gpu, buffers);
         }
         let more_paths = paths > buffers.paths;
         if more_paths {
             buffers.paths = paths;
             (buffers.marks, buffers.sort) = Buffers::marks(gpu, paths);
+            if let Some(timed) = &mut buffers.timed {
+                timed.ways = Timed::ways(gpu, paths * SLOTS);
+            }
         }
         if more_pixels || more_paths {
             self.kernels.bind(gpu, buffers);
@@ -698,6 +756,9 @@ impl Tracer {
     pub fn set_scene(&mut self, scene: &Scene) -> Result<(), SceneError> {
         scene.check()?;
         let prepared = Prepared::new(scene);
+        if self.buffers.timed.is_some() && prepared.glowing().is_some() {
+            return Err(SceneError::GlowNeverFlashes);
+        }
         if prepared.shapes.len() > MOST_ROWS {
             return Err(SceneError::TooManyRows(prepared.shapes.len()));
         }
@@ -797,6 +858,40 @@ impl Tracer {
             self.settings = settings;
             self.restart();
         }
+    }
+
+    /// What the shaders do about time.
+    fn timing(&self) -> Timing {
+        self.buffers
+            .timed
+            .as_ref()
+            .map_or(Timing::None, |t| t.timing)
+    }
+
+    /// Cut time in another way. The picture starts over if this changes anything. Without a clock,
+    /// nothing happens.
+    pub(super) fn set_clock(&mut self, clock: Clock) {
+        if let Some(timed) = &mut self.buffers.timed
+            && timed.clock != clock
+        {
+            timed.clock = clock;
+            self.restart();
+        }
+    }
+
+    /// The same for the only moment that counts.
+    pub(super) fn set_moment(&mut self, moment: Moment) {
+        if let Some(timed) = &mut self.buffers.timed
+            && timed.moment != moment
+        {
+            timed.moment = moment;
+            self.restart();
+        }
+    }
+
+    /// What it has for its clock.
+    pub(super) fn timed(&self) -> Option<&Timed> {
+        self.buffers.timed.as_ref()
     }
 
     /// Start the picture over.
@@ -1014,6 +1109,19 @@ impl Tracer {
             let pixels = u64::from(self.width) * u64::from(self.height);
             encoder.clear_buffer(&self.buffers.film, 0, Some(16 * pixels));
             encoder.clear_buffer(&self.buffers.splats, 0, Some(24 * pixels));
+            if let Some(timed) = &self.buffers.timed
+                && let (Timing::Slices(slices), Some(buffers)) = (timed.timing, &timed.slices)
+            {
+                for buffer in buffers {
+                    encoder.clear_buffer(buffer, 0, Some(4 * pixels * u64::from(slices)));
+                }
+            }
+        }
+        if let Some(timed) = &self.buffers.timed {
+            let mut row = timed.row();
+            row.far = self.scene.farthest;
+            row.groups = self.scene.groups(waves);
+            gpu.record_write(encoder, &timed.row, &[row]);
         }
         if self.old_marks {
             // The same keys that the shader gives to places that stay empty.
@@ -1125,7 +1233,8 @@ impl Tracer {
             paths: self.paths as f32,
             chosen,
             share: 0.0,
-            pad: [0; 2],
+            slow: 0,
+            pad: 0,
             white: white.as_vec3(),
             pad_white: 0,
         }
@@ -1515,6 +1624,19 @@ impl Prepared {
             .fold(0, |bits, (index, _)| bits | 1 << index)
     }
 
+    /// The group index of each thing at the wavelengths of a pass.
+    fn groups(&self, waves: &Waves) -> [[f32; 4]; super::scene::MOST_THINGS] {
+        std::array::from_fn(|place| {
+            let thing = self.things.get(place);
+            let Some((thing, glass)) = thing.and_then(|thing| Some((thing, thing.glass?))) else {
+                return [1.0; 4];
+            };
+            // Where the colours don't part, they shouldn't come one after the other either.
+            let flat = matches!(thing.source.shape, Shape::Cut(_));
+            waves.bent(|length| glass.group_index(length), flat)
+        })
+    }
+
     /// Everything at the wavelengths of a pass.
     fn rows(&self, waves: &Waves) -> SceneRows {
         let mut rows = SceneRows::zeroed();
@@ -1883,25 +2005,80 @@ impl Developer {
         target: &wgpu::TextureView,
         size: [u32; 2],
     ) {
+        let (film, share) = clear.film.unwrap_or((clear.live.film(), 0.0));
+        let row = ShowRow {
+            share,
+            ..film.show_row(look)
+        };
+        let light = clear.live.light().create_view(&Default::default());
+        self.encode_upscaled(
+            gpu,
+            encoder,
+            [clear.picture, &light],
+            (film, row),
+            look,
+            target,
+            size,
+        );
+    }
+
+    /// Record the last moment of a film in slow motion into `target`, which is `size` pixels large. If a
+    /// denoiser made a `clear` picture of [`SlowFilm::light`], that is shown, and how much of the light
+    /// itself is mixed in goes from 0 to 1.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one more than for the other pictures, and those would hide more in a struct"
+    )]
+    pub fn encode_slow(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        slow: &SlowFilm,
+        clear: Option<(&wgpu::TextureView, f32)>,
+        look: &Look,
+        target: &wgpu::TextureView,
+        size: [u32; 2],
+    ) {
+        let light = slow.light().create_view(&Default::default());
+        let (clear, share) = clear.unwrap_or((&light, 0.0));
+        let row = ShowRow {
+            share,
+            slow: 1,
+            ..slow.film().show_row(look)
+        };
+        let film = (slow.film(), row);
+        self.encode_upscaled(gpu, encoder, [clear, &light], film, look, target, size);
+    }
+
+    /// Record a picture of any size, with the light that it comes from for the outline, and the film
+    /// behind it.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the public functions that share it need them all"
+    )]
+    fn encode_upscaled(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        [clear, light]: [&wgpu::TextureView; 2],
+        (tracer, row): (&Tracer, ShowRow),
+        look: &Look,
+        target: &wgpu::TextureView,
+        size: [u32; 2],
+    ) {
         let (view, group) = self.picture(gpu, size);
         let (pipeline, settings) = self
             .clear
             .get_or_insert_with(|| (show_pipeline(gpu, "clear_picture"), show_settings(gpu)));
-        let (tracer, share) = clear.film.unwrap_or((clear.live.film(), 0.0));
-        let row = ShowRow {
-            share,
-            ..tracer.show_row(look)
-        };
         gpu.record_write(encoder, settings, &[row]);
-        let light = clear.live.light().create_view(&Default::default());
         let [film, splats] = tracer.films().map(wgpu::Buffer::as_entire_binding);
         let entries: Vec<_> = (0..)
             .zip([
                 settings.as_entire_binding(),
                 film,
                 splats,
-                wgpu::BindingResource::TextureView(clear.picture),
-                wgpu::BindingResource::TextureView(&light),
+                wgpu::BindingResource::TextureView(clear),
+                wgpu::BindingResource::TextureView(light),
             ])
             .map(|(binding, resource)| wgpu::BindGroupEntry { binding, resource })
             .collect();

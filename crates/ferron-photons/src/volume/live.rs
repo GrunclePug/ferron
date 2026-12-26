@@ -4,9 +4,10 @@ use bytemuck::{Pod, Zeroable};
 use ferron_gpu::{GpuContext, GpuError};
 use glam::Vec3;
 
+use super::clock::{Clock, Moment, Timing};
 use super::scene::Eye;
 use super::spectrum::Spectrum;
-use super::tracer::{FILM_FORMAT, Grids, Look, TraceSettings, Tracer};
+use super::tracer::{FILM_FORMAT, Grids, Look, TraceSettings, Tracer, limits_with};
 use super::{Guides, Pacer};
 
 /// `struct Settings` in `shaders/volume_live.wgsl`.
@@ -69,8 +70,40 @@ impl LiveFilm {
         paths: u32,
         grids: Grids,
     ) -> Result<Self, GpuError> {
-        gpu.require_limits(&Self::required_limits(size, paths))?;
-        let tracer = Tracer::with_grids(gpu, size, paths, grids)?;
+        Self::with_timing(gpu, size, paths, grids, Timing::None)
+    }
+
+    /// Limits that a device needs for [`LiveFilm::of_moments`].
+    pub fn required_limits_of_moments([width, height]: [u32; 2], paths: u32) -> wgpu::Limits {
+        limits_with(width, height, paths, Timing::Moment)
+            .or_better_values_from(&Guides::required_limits(width, height))
+    }
+
+    /// The same for pictures of light in slow motion. Each shows only the light of the [`Moment`] from
+    /// [`LiveFilm::set_moment`]. Most paths come at another time, so there is more noise than usual. A
+    /// [`super::SlowFilm`] wastes none, but starts over whenever something moves.
+    ///
+    /// # Errors
+    ///
+    /// If the device has lower limits than [`LiveFilm::required_limits_of_moments`].
+    pub fn of_moments(
+        gpu: &GpuContext,
+        size: [u32; 2],
+        paths: u32,
+        grids: Grids,
+    ) -> Result<Self, GpuError> {
+        Self::with_timing(gpu, size, paths, grids, Timing::Moment)
+    }
+
+    fn with_timing(
+        gpu: &GpuContext,
+        size: [u32; 2],
+        paths: u32,
+        grids: Grids,
+        timing: Timing,
+    ) -> Result<Self, GpuError> {
+        gpu.require_limits(&Guides::required_limits(size[0], size[1]))?;
+        let tracer = Tracer::with_clock(gpu, size, paths, grids, timing)?;
         let size = tracer.size();
         Ok(Self {
             tracer,
@@ -97,7 +130,7 @@ impl LiveFilm {
     ///
     /// The same as for [`LiveFilm::new`]. Nothing changes then.
     pub fn resize(&mut self, gpu: &GpuContext, size: [u32; 2], paths: u32) -> Result<(), GpuError> {
-        gpu.require_limits(&Self::required_limits(size, paths))?;
+        gpu.require_limits(&Guides::required_limits(size[0], size[1]))?;
         let before = self.tracer.size();
         self.tracer.resize(gpu, size[0], size[1], paths)?;
         self.begun = false;
@@ -117,6 +150,14 @@ impl LiveFilm {
     pub fn tracer(&mut self) -> &mut Tracer {
         self.begun = false;
         &mut self.tracer
+    }
+
+    /// The moment that the next picture shows, and the clock that says when that is, of which only
+    /// [`Clock::watch`] counts here. This is for [`LiveFilm::of_moments`], and does nothing for others.
+    pub fn set_moment(&mut self, clock: Clock, moment: Moment) {
+        self.begun = false;
+        self.tracer.set_clock(clock);
+        self.tracer.set_moment(moment);
     }
 
     /// Whether the pictures already show what this eye sees with these settings.
@@ -284,7 +325,7 @@ fn mirrored(base: u32, mut number: u32) -> f32 {
     sum
 }
 
-fn light(gpu: &GpuContext, [width, height]: [u32; 2]) -> wgpu::Texture {
+pub(super) fn light(gpu: &GpuContext, [width, height]: [u32; 2]) -> wgpu::Texture {
     gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("volume-light"),
         size: wgpu::Extent3d {

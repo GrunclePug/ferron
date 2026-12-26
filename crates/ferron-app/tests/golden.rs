@@ -424,12 +424,27 @@ fn cases() -> Vec<Case> {
             script: Some("1 key KeyH\n".to_owned()),
         });
     }
+    // Light on its way, so many nanoseconds after a flash.
+    for (scene, moment) in [("bottle", 0.75), ("race", 14.0), ("disco", 14.0)] {
+        cases.push(Case {
+            name: format!("slow-{scene}"),
+            args: format!(
+                "light view --scene {scene} --moment {moment} --width 320 --height 200 \
+                 --frames {PASSES} --raw"
+            ),
+            studio: true,
+            script: Some("1 key KeyH\n".to_owned()),
+        });
+    }
     // The same with ray reconstruction: waves, a camera that turns, something at rest, and smoke,
     // fire, liquids and materials that move. Some of them stop on the way.
     for (name, view, frames, script) in [
         ("pool", "light view --scene pool", 12, "2 key Space\n"),
         ("metals", "light view --scene metals", 12, TURNING),
         ("room", "light view --scene room", 24, ""),
+        // First from a path for each pixel, then from the film of all moments.
+        ("bottle", "light view --scene bottle --moment 0.75", 4, ""),
+        ("race", "light view --scene race --moment 14", 16, ""),
         (
             "firelight",
             "coupling view --scene firelight --detail 32 --speed 6",

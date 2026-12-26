@@ -3,8 +3,11 @@
 use std::f64::consts::PI;
 
 use ferron_core::glam::{DVec3, Vec3};
+use ferron_photons::volume::clock::LIGHT_SPEED;
 use ferron_photons::volume::drops::bow;
-use ferron_photons::volume::presets::{Preset, PresetId, einstein_ring, focal_length, least_turn};
+use ferron_photons::volume::presets::{
+    LANES, Preset, PresetId, einstein_ring, focal_length, least_turn,
+};
 use ferron_photons::volume::ray::follow;
 use ferron_photons::volume::scene::{Eye, Mass, Matter, Scene, Thing};
 use ferron_photons::volume::shape::Shape;
@@ -169,6 +172,17 @@ pub fn of_scene(id: PresetId, world: &Preset, eye: &Eye, pointer: Option<DVec3>)
             .map_or(vec![], |mass| ring(scene, mass, eye, pointer)),
         PresetId::Room => room(scene),
         PresetId::Metals => metals(),
+        PresetId::Bottle => first_glass(scene).map_or(vec![], |(_, glass)| {
+            // Its length, along the flash.
+            vec![
+                (
+                    "Light in water",
+                    format!("{:.4} c", slowness(glass, MIDDLE)),
+                ),
+                ("Through the bottle", times(glass, 0.3)),
+            ]
+        }),
+        PresetId::Race => race(),
     }
 }
 
@@ -454,6 +468,31 @@ fn room(scene: &Scene) -> Vec<Row> {
         ),
         ("After 8 of them", format!("{:.1}%", part(8.0))),
     ]
+}
+
+/// How fast a flash is in glass, over the speed in a vacuum.
+fn slowness(glass: Glass, nanometres: f64) -> f64 {
+    1.0 / glass.group_index(nanometres)
+}
+
+/// How long a flash takes in glass, and how much later blue comes than red.
+fn times(glass: Glass, metres: f64) -> String {
+    let time = |nanometres| metres * glass.group_index(nanometres) / LIGHT_SPEED;
+    let late = time(450.0) - time(650.0);
+    format!(
+        "{}, blue {:.0} ps later",
+        super::slow::written(time(MIDDLE)),
+        late * 1e12
+    )
+}
+
+/// How long the way to the end of each lane takes.
+fn race() -> Vec<Row> {
+    const LONG: f64 = 3.0;
+    let mut rows = vec![("Air", super::slow::written(LONG / LIGHT_SPEED))];
+    let glasses = LANES.into_iter().flatten();
+    rows.extend(glasses.map(|glass| (glass.label(), times(glass, LONG))));
+    rows
 }
 
 fn metals() -> Vec<Row> {

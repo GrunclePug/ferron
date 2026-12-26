@@ -1,0 +1,22 @@
+# Let time go on, stop it, and go on in steps.
+3 dump
+5 key Space
+6 dump
+7 key Period
+8 key Period
+9 key Comma
+10 dump
+11 key Space
+14 dump
+
+# Move the bottle out of the beam while time stands still.
+15 key Space
+16 cursor 170 150
+17 press left
+18 cursor 170 110
+19 release left
+20 dump
+
+# Start over.
+21 key KeyR
+22 dump

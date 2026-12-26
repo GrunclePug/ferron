@@ -264,6 +264,9 @@ pub enum SceneError {
     /// Haze around a mass.
     #[error("a scene with a mass can't have haze in the air")]
     HazeAroundMass,
+    /// Gas that glows, for a film that knows the time.
+    #[error("gas glows all the time, so its light can't be shown as a flash")]
+    GlowNeverFlashes,
 }
 
 /// Most things in a scene.

@@ -10,9 +10,9 @@ struct Show {
     passes: f32,
     paths: f32,
     chosen: u32,
-    // Part of the film in a clear picture.
+    // Part of the film in a clear picture, or of `light` if that is a moment in slow motion.
     share: f32,
-    pad_a: u32,
+    slow: u32,
     pad_b: u32,
     // X, Y and Z of white light.
     white: vec3<f32>,
@@ -101,8 +101,17 @@ fn picture(in: Corner) -> @location(0) vec4<f32> {
     return vec4(colour, 1.0);
 }
 
-fn clear_at(at: vec2<i32>) -> vec3<f32> {
-    return textureLoad(clear, clamp(at, vec2(0), vec2<i32>(textureDimensions(clear)) - 1), 0).rgb;
+// A picture between its pixels.
+fn between_pixels(texture: texture_2d<f32>, place: vec2<f32>) -> vec3<f32> {
+    let size = vec2<i32>(textureDimensions(texture));
+    let at = place * vec2<f32>(size) - 0.5;
+    let base = vec2<i32>(floor(at));
+    let part = at - floor(at);
+    var corners: array<vec3<f32>, 4>;
+    for (var i = 0; i < 4; i++) {
+        corners[i] = textureLoad(texture, clamp(base + vec2(i & 1, i >> 1u), vec2(0), size - 1), 0).rgb;
+    }
+    return mix(mix(corners[0], corners[1], part.x), mix(corners[2], corners[3], part.x), part.y);
 }
 
 // A pixel of the film for a clear picture. A path that comes to the disc of the Sun by chance makes
@@ -119,18 +128,14 @@ fn calm_film_at(at: vec2<i32>, clear: f32) -> vec3<f32> {
     return xyz * min(4.0 * others / max(xyz.y, 1e-20), 1.0);
 }
 
-// A clear picture of any size, mixed with the film.
+// A clear picture of any size, mixed with the film, or in slow motion with the light that it was made
+// from.
 @fragment
 fn clear_picture(in: Corner) -> @location(0) vec4<f32> {
-    let at = in.at * vec2<f32>(textureDimensions(clear)) - 0.5;
-    let base = vec2<i32>(floor(at));
-    let part = at - floor(at);
-    var xyz = show.white * mix(
-        mix(clear_at(base), clear_at(base + vec2(1, 0)), part.x),
-        mix(clear_at(base + vec2(0, 1)), clear_at(base + vec2(1, 1)), part.x),
-        part.y,
-    );
-    if show.share > 0.0 {
+    var xyz = show.white * between_pixels(clear, in.at);
+    if show.slow != 0u {
+        xyz = mix(xyz, show.white * between_pixels(light, in.at), show.share);
+    } else if show.share > 0.0 {
         xyz = mix(xyz, calm_film_at(vec2<i32>(in.at * show.size), xyz.y), show.share);
     }
     var colour = on_screen(xyz);

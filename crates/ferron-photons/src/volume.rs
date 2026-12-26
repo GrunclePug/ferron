@@ -44,6 +44,7 @@
 //! # }
 //! ```
 
+pub mod clock;
 pub mod drops;
 mod guides;
 mod level;
@@ -54,6 +55,7 @@ pub mod ray;
 mod rough;
 pub mod scene;
 pub mod shape;
+mod slow;
 pub mod spectrum;
 pub mod tracer;
 mod waves;
@@ -62,4 +64,5 @@ pub use guides::Guides;
 pub use level::{Level, LevelBuffers, MOST_NODES};
 pub use live::LiveFilm;
 pub use pacer::Pacer;
+pub use slow::SlowFilm;
 pub use tracer::{Grids, Tracer};
