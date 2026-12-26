@@ -187,3 +187,95 @@ pub fn enamel(
         ..Matter::default()
     })
 }
+/// Blue paint with stars of gold leaf, as on the vaults of chapels, 1.2 m wide and high. The paint
+/// reflects 6%.
+pub fn starry(seed: u32, side: u32) -> Surface {
+    Canvas::new(side, Vec2::splat(1.2), |p| {
+        let cloud = layers(p * 6.0, IVec2::splat(6), 6, seed ^ 1);
+        let brush = waves(p * Vec2::new(8.0, 160.0), IVec2::new(8, 160), seed ^ 2);
+        let paint = Dot::new(
+            srgb(28, 52, 132) * (1.0 + 0.30 * cloud + 0.08 * brush),
+            0.62 + 0.08 * cloud,
+            0.00004 * brush + 0.0003 * cloud,
+        );
+        // Four rows of four, each row half a step further.
+        let row = libm::floorf(p.y * 4.0);
+        let x = p.x * 4.0 + 0.5 * (row % 2.0);
+        let c = Vec2::new(x - libm::floorf(x) - 0.5, p.y * 4.0 - row - 0.5) * 0.3;
+        let id = hash(seed, libm::floorf(x) as i32 % 4, row as i32);
+        let turn = libm::atan2f(c.x, -c.y) + 0.12 * (unit(id) - 0.5);
+        let fifth = std::f32::consts::TAU / 6.0;
+        let t = (turn / fifth - libm::roundf(turn / fifth)).abs() * 2.0;
+        let edge = mix(0.062, 0.024, libm::powf(t, 0.7));
+        let far = c.length() - edge;
+        let worn = smooth(0.35, 0.75, layers(p * 40.0, IVec2::splat(40), 4, seed ^ 3));
+        let on = (1.0 - smooth(-0.0012, 0.0008, far)) * (1.0 - 0.7 * worn);
+        let gold = Dot {
+            colour: Vec3::new(0.95, 0.70, 0.31),
+            rough: 0.27 + 0.05 * cloud,
+            metal: 1.0,
+            // Each star has rays that rise to their middle.
+            height: 0.0012 * (1.0 - t) * (1.0 - c.length() / 0.062).max(0.0) + 0.0003,
+        };
+        paint.over(gold, on)
+    })
+    .finish(Matter {
+        metal: 1.0,
+        bend: 1.5,
+        ..Matter::default()
+    })
+}
+
+/// Heavy silk with a pattern of gold threads, 60 cm wide and 80 cm high, for altars and hangings.
+/// `ground` is the colour of the silk in sRGB.
+pub fn brocade(seed: u32, ground: [u8; 3], side: u32) -> Surface {
+    let metres = Vec2::new(0.6, 0.8);
+    let [r, g, b] = ground;
+    Canvas::new(side, metres, |p| {
+        // Pointed ovals, each second row shifted, with a flower in each.
+        let one = |p: Vec2| {
+            let c = Vec2::new(
+                p.x * 2.0 - libm::roundf(p.x * 2.0),
+                p.y * 2.0 - libm::roundf(p.y * 2.0),
+            );
+            let q = Vec2::new(c.x.abs(), c.y.abs());
+            let net = q.x - 0.5 * (0.5 + 0.5 * libm::cosf(q.y * std::f32::consts::TAU));
+            let turn = libm::atan2f(c.x * 0.75, c.y);
+            let far = Vec2::new(c.x * 0.75, c.y).length();
+            let flower = far - 0.13 - 0.055 * libm::cosf(5.0 * turn).abs();
+            let heart = far - 0.045;
+            let leaf = (Vec2::new(q.x - 0.13, c.y + 0.27) * Vec2::new(1.0, 0.55)).length() - 0.055;
+            (net, flower.max(-heart + 0.018).min(leaf))
+        };
+        let (a, _) = one(p);
+        let near = one(p).1.min(one(p + Vec2::splat(0.25)).1);
+        let line = (a.abs() - 0.035).abs() - 0.014;
+        let pattern = near.min(line);
+        let threads = waves(
+            Vec2::new(p.x * 900.0, p.y * 30.0),
+            IVec2::new(900, 30),
+            seed ^ 5,
+        );
+        let weave = libm::sinf(p.y * std::f32::consts::TAU * 800.0) * 0.5
+            + 0.5 * libm::sinf(p.x * std::f32::consts::TAU * 600.0);
+        let on = 1.0 - smooth(-0.006, 0.006, pattern + 0.004 * threads);
+        let silk = Dot::new(
+            srgb(r, g, b) * (1.0 + 0.10 * threads + 0.06 * weave),
+            0.55,
+            0.00005 * weave,
+        );
+        let gold = Dot {
+            colour: Vec3::new(0.80, 0.56, 0.24) * (1.0 + 0.12 * threads),
+            rough: 0.42,
+            metal: 0.85,
+            height: 0.00035 + 0.00008 * weave,
+        };
+        silk.over(gold, on)
+    })
+    .finish(Matter {
+        metal: 1.0,
+        bend: 1.5,
+        grain: 0.4,
+        ..Matter::default()
+    })
+}

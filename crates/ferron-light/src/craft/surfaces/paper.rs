@@ -668,11 +668,7 @@ pub fn stained(seed: u32, colours: &[[u8; 3]; 16], side: u32) -> Surface {
         let deep = 1.0 + 0.45 * thick + 0.25 * streak;
         let colour = colour.max(Vec3::splat(1e-3));
         let through = Vec3::from(colour.to_array().map(|c| libm::powf(c, deep)));
-        Dot::new(
-            through * (1.0 - 0.25 * small),
-            1.0,
-            0.0011 * thick + 0.0005 * streak + 0.0002 * small,
-        )
+        Dot::new(through * (1.0 - 0.25 * small), 0.0, 0.0)
     })
     .finish(Matter {
         thin: true,

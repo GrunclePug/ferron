@@ -194,6 +194,22 @@ pub fn all() -> Vec<(&'static str, Maker)> {
             Box::new(|| painting(50, Scene::Flowers, Vec2::new(0.7, 0.9), 1024)),
         ),
         ("stained", Box::new(|| stained(51, &GLASS, 1024))),
+        (
+            "window-stories",
+            Box::new(|| leaded(53, Window::Stories, Vec2::new(4.8, 6.0), 3072)),
+        ),
+        (
+            "window-pale",
+            Box::new(|| leaded(54, Window::Pale, Vec2::new(4.8, 4.7), 2048)),
+        ),
+        (
+            "window-people",
+            Box::new(|| leaded(55, Window::People, Vec2::new(4.5, 12.0), 3072)),
+        ),
+        (
+            "window-rose",
+            Box::new(|| leaded(56, Window::Rose, Vec2::splat(6.1), 2048)),
+        ),
     ]
 }
 
@@ -210,6 +226,20 @@ fn sky() -> Sky {
         radius: 0.004_65,
     });
     sky
+}
+
+/// The colours of each surface as they are, without any light.
+pub fn flat(folder: &Path, names: &[String]) -> Result<(), Failed> {
+    for (name, surface) in all() {
+        if names.is_empty() || names.iter().any(|n| n == name) {
+            let start = now();
+            let colour = surface().colour;
+            println!("{name}: {:.0} ms", since(start));
+            let bytes: Vec<u8> = colour.pixels.iter().flatten().copied().collect();
+            film::write(&folder.join(format!("{name}.png")), colour.size, &bytes)?;
+        }
+    }
+    Ok(())
 }
 
 /// Eight boards of 1 m on each picture, and close-ups if `close`.

@@ -18,6 +18,7 @@ pub fn write(gpu: &GpuContext, folder: &Path, passes: u32, names: &[String]) -> 
     const SIZE: Size = [1600, 900];
     for name in [
         "car",
+        "figures",
         "fittings",
         "furniture",
         "kitchen",
@@ -118,6 +119,29 @@ pub fn write(gpu: &GpuContext, folder: &Path, passes: u32, names: &[String]) -> 
             ..Eye::towards(Vec3::new(0.0, 1.55, 4.4), Vec3::new(0.0, 0.95, 0.0))
         };
         match name {
+            "figures" => {
+                for (i, (hands, beard)) in [
+                    (Hands::Book, true),
+                    (Hands::Praying, false),
+                    (Hands::Blessing, true),
+                    (Hands::Staff, true),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    let who = Figure {
+                        hands,
+                        beard,
+                        seed: i as u32,
+                    };
+                    for part in figure(who, 0.013) {
+                        kit.set(marble, part, at(i as f32 * 0.85 - 1.7, 0.0, 0.0))?;
+                    }
+                }
+                let foot = Vec3::new(1.75, 1.0, 0.2);
+                kit.set(brass, eagle(0.008), turned(foot.x, foot.y, foot.z, 150.0))?;
+                kit.set(walnut, turned_leg(0.9, 0.08), at(foot.x, 0.0, foot.z))?;
+            }
             "car" => {
                 let plain = |kit: &mut Kit, colour, rough| {
                     kit.plain(Matter::glossy(Bands::of_srgb(colour), rough))

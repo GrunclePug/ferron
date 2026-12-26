@@ -10,8 +10,10 @@
 mod car;
 #[cfg(test)]
 mod check;
+mod figures;
 mod fittings;
 mod furniture;
+mod gothic;
 mod kit;
 mod lamps;
 mod letters;
@@ -24,8 +26,10 @@ mod shapes;
 mod surfaces;
 
 pub use car::{Car, CarSkins, car};
+pub use figures::*;
 pub use fittings::*;
 pub use furniture::*;
+pub use gothic::*;
 pub use kit::{Assembly, Kit, Model, at, turned};
 pub use lamps::*;
 pub use paint::{Skin, Surface};

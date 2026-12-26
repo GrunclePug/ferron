@@ -276,10 +276,14 @@ impl Surface {
     ///
     /// Never for surfaces that this module made. See [`World::add_picture`].
     pub fn add_to(self, world: &mut World) -> Result<Skin, LightError> {
+        // A sheet of clear glass is smooth, and has no use for these.
+        let plain = self.matter.thin && self.matter.clear >= 1.0 && self.matter.rough == 0.0;
+        let mut more = |picture| (!plain).then(|| world.add_picture(picture)).transpose();
+        let (surface, bumps) = (more(self.rough)?, more(self.bumps)?);
         let pictures = crate::Pictures {
             colour: Some(world.add_picture(self.colour)?),
-            surface: Some(world.add_picture(self.rough)?),
-            bumps: Some(world.add_picture(self.bumps)?),
+            surface,
+            bumps,
             glow: None,
         };
         Ok(Skin {

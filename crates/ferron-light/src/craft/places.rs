@@ -1,7 +1,9 @@
-//! Places to walk through: a [`house`] and a [`street`] at night. Each is a function that
-//! returns the world, where to begin, where one can walk, and what one can switch, open or take.
+//! Places to walk through: a [`house`], a [`street`] at night and a [`hall`], the church of an abbey.
+//! Each is a function that returns the world, where to begin, where one can walk, and what one can
+//! switch, open or take.
 
 mod building;
+mod hall;
 mod house;
 mod land;
 mod skies;
@@ -17,6 +19,7 @@ use crate::craft::lamps::Lamp;
 use crate::craft::{Skin, Surface};
 use crate::{Bands, Eye, LightError, Matter, MatterId, Mesh, ThingId, World};
 
+pub use hall::hall;
 pub use house::{Hour, house};
 pub use skies::{clear_sky, moonlit_sky};
 pub use street::street;
@@ -498,42 +501,12 @@ mod tests {
     }
 
     #[test]
-    fn the_street_is_whole() {
-        is_whole(&street(1).unwrap());
+    fn the_hall_is_whole() {
+        is_whole(&hall(Hour::Day, 1).unwrap());
     }
 
     #[test]
-    #[ignore = "only prints"]
-    fn largest() {
-        let place = street(1).unwrap();
-        println!("{:?} {}", place.counts(), place.parts.len());
-        let mut all: Vec<_> = place
-            .world
-            .meshes
-            .iter()
-            .enumerate()
-            .map(|(i, m)| (m.faces.len(), i))
-            .collect();
-        all.sort();
-        for (n, i) in all.iter().rev().take(40) {
-            let copies = place
-                .world
-                .things
-                .iter()
-                .flatten()
-                .filter(|t| t.mesh.0 as usize == *i)
-                .count();
-            let m = &place.world.meshes[*i];
-            let (a, b) = m
-                .points
-                .iter()
-                .fold((Vec3::MAX, Vec3::MIN), |(a, b), p| (a.min(*p), b.max(*p)));
-            println!(
-                "{n:8} x{copies:4} {i:5} size {:.2?} at {:.1?}",
-                b - a,
-                (a + b) / 2.0
-            );
-        }
-        println!("total {}", all.iter().map(|a| a.0).sum::<usize>());
+    fn the_street_is_whole() {
+        is_whole(&street(1).unwrap());
     }
 }

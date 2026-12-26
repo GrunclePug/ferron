@@ -1,6 +1,8 @@
 //! Shapes from a function that says how far a point is from their surface: bodies that flow into each
 //! other, such as those of cars and statues.
 
+use std::collections::BTreeMap;
+
 use glam::{IVec3, Vec2, Vec3};
 
 use crate::Mesh;
@@ -263,7 +265,47 @@ pub fn sculpt(low: Vec3, high: Vec3, cell: f32, f: impl Fn(Vec3) -> f32 + Sync) 
             mesh.faces[k] = [first, first + 1, first + 2];
         }
     }
+    without_crumbs(&mut mesh, cell);
     boxed(mesh)
+}
+
+/// Leave out pieces that are hardly larger than a cell, and holes inside that nobody sees.
+fn without_crumbs(mesh: &mut Mesh, cell: f32) {
+    let mut ids = BTreeMap::<[u32; 3], usize>::new();
+    let ids: Vec<usize> = mesh
+        .points
+        .iter()
+        .map(|p| {
+            let next = ids.len();
+            *ids.entry(p.to_array().map(f32::to_bits)).or_insert(next)
+        })
+        .collect();
+    let mut group: Vec<usize> = (0..mesh.points.len()).collect();
+    fn root(group: &mut [usize], mut i: usize) -> usize {
+        while group[i] != i {
+            group[i] = group[group[i]];
+            i = group[i];
+        }
+        i
+    }
+    for face in &mesh.faces {
+        let [a, b, c] = face.map(|i| root(&mut group, ids[i as usize]));
+        group[a] = b;
+        let b = root(&mut group, b);
+        group[b] = root(&mut group, c);
+    }
+    let mut volumes = BTreeMap::<usize, (f32, Vec3)>::new();
+    for face in &mesh.faces {
+        let piece = root(&mut group, ids[face[0] as usize]);
+        let sum = volumes
+            .entry(piece)
+            .or_insert((0.0, mesh.points[face[0] as usize]));
+        let [a, b, c] = face.map(|i| mesh.points[i as usize] - sum.1);
+        sum.0 += a.dot(b.cross(c)) / 6.0;
+    }
+    let least = 4.0 * cell * cell * cell;
+    mesh.faces
+        .retain(|face| volumes[&root(&mut group, ids[face[0] as usize])].0 > least);
 }
 
 /// Places for pictures from the side that each triangle faces most, in metres.

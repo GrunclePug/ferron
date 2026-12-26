@@ -5,6 +5,10 @@
 //! writes every surface on a board, and prints how much light it reflects and how long it took. With
 //! `CLOSE=1`, one picture for each from a distance of 30 cm.
 //!
+//!     places flat <folder> 0 <names ...>
+//!
+//! writes their colours without any light.
+//!
 //!     places things <folder> <passes> <names ...>
 //!
 //! shows its shapes.
@@ -47,6 +51,9 @@ fn main() -> Result<(), Failed> {
     let passes: u32 = args.next().map_or(Ok(256), |a| a.parse())?;
     let names: Vec<String> = args.collect();
     std::fs::create_dir_all(&folder)?;
+    if what == "flat" {
+        return samples::flat(&folder, &names);
+    }
     let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
     descriptor.backends = wgpu::Backends::VULKAN;
     let (gpu, dlss) = match Opening::new(descriptor).open(None)? {

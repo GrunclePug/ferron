@@ -159,7 +159,7 @@ fn shared(a: &Flat, b: &Flat) -> f32 {
 
 /// Places where surfaces that face the same way lie in one plane, so that a ray can't know which one it
 /// meets: how much area, the things, and where. The largest come first.
-pub(crate) fn fights(world: &World) -> Vec<(f32, [usize; 2], Vec3)> {
+pub(crate) fn fights(world: &World) -> Vec<(f32, [usize; 2], [Vec3; 2])> {
     const STEP: f32 = 4.0e-5;
     let mut planes = BTreeMap::<([i32; 3], i32), Vec<Flat>>::new();
     for (number, thing) in world.things.iter().enumerate() {
@@ -190,7 +190,7 @@ pub(crate) fn fights(world: &World) -> Vec<(f32, [usize; 2], Vec3)> {
             });
         }
     }
-    let mut sums = BTreeMap::<[usize; 2], (f32, Vec3)>::new();
+    let mut sums = BTreeMap::<[usize; 2], (f32, [Vec3; 2])>::new();
     let ends = |flat: &Flat| {
         let low = flat.corners[0].min(flat.corners[1]).min(flat.corners[2]);
         (
@@ -222,9 +222,10 @@ pub(crate) fn fights(world: &World) -> Vec<(f32, [usize; 2], Vec3)> {
                 let area = shared(a, b);
                 if area > 2.0e-5 {
                     let pair = [a.thing.min(b.thing), a.thing.max(b.thing)];
-                    let sum = sums
-                        .entry(pair)
-                        .or_insert((0.0, (a.corners[0] + a.corners[1] + a.corners[2]) / 3.0));
+                    let sum = sums.entry(pair).or_insert((
+                        0.0,
+                        [(a.corners[0] + a.corners[1] + a.corners[2]) / 3.0, a.normal],
+                    ));
                     sum.0 += area;
                 }
             }
@@ -274,9 +275,9 @@ pub(crate) fn world_faults(world: &World) -> Vec<String> {
         }
         format!("{number} from {low:.2} to {high:.2}")
     };
-    for (area, [a, b], at) in fights(world) {
+    for (area, [a, b], [at, normal]) in fights(world) {
         faults.push(format!(
-            "{:.2} cm² of a plane at {at:.3} belong to {} and {}",
+            "{:.2} cm² of a plane at {at:.3} that looks along {normal:.2} belong to {} and {}",
             area * 1e4,
             around(a),
             around(b),
@@ -416,7 +417,57 @@ mod tests {
             at(0.0, 0.0, 0.0),
         );
         posts.add(a, newel(1.05).at(-0.1, 0.0, 0.0));
+        let vault = Vault {
+            spring: 3.0,
+            rise: 2.4,
+            point: 0.27,
+        };
+        let v = Vec2::new;
+        let circles = [
+            (Vec2::ZERO, 0.5),
+            (v(0.5, 0.0), 0.16),
+            (v(-0.5, 0.0), 0.16),
+            (v(0.0, 0.5), 0.16),
+            (v(0.0, -0.5), 0.16),
+        ];
+        let pier = shafts(&circles, 96);
+        let mut leaves = Assembly::new();
+        leaves.copies(a, crocket(0.2), wreath(&pier, 0.2, 0.03, 0.0));
+        let hole = Hole::arched(0.4, 0.0, 1.6, 2.6, Arch::Pointed);
         let all: Vec<(&str, Assembly)> = vec![
+            (
+                "web",
+                one(a, vault.web(Vec2::ZERO, [v(2.0, 1.5), v(2.0, -1.5)], 0.2)),
+            ),
+            (
+                "web of an apse",
+                one(a, vault.web(Vec2::ZERO, [v(2.0, 0.0), v(1.6, -1.2)], 0.2)),
+            ),
+            (
+                "rib",
+                one(
+                    a,
+                    rib(
+                        &vault.arch(v(-2.0, -1.5), v(2.0, 1.5), 16),
+                        &rib_outline(0.2, 0.2),
+                    ),
+                ),
+            ),
+            ("foot", one(a, stack(&circles, 96, &foot_rings(0.6, 0.18)))),
+            (
+                "capital",
+                one(a, stack(&circles, 96, &capital_rings(1.0, 1.6, 0.2))),
+            ),
+            ("leaf", one(a, crocket(0.3))),
+            ("leaves", leaves),
+            ("tracery", one(a, tracery(v(2.4, 6.0), 0.12, 0.24))),
+            ("rose", one(a, rose_tracery(3.0, 0.12, 0.24))),
+            (
+                "hood",
+                one(a, hood(&hole, 0.0, 0.1, &rib_outline(0.1, 0.1))),
+            ),
+            ("finial", one(a, finial(0.5))),
+            ("chain", one(a, chain(1.0, 0.06))),
             ("wing", wing(wide, [2, 4], 0.0, true, &window)),
             (
                 "glass door",
