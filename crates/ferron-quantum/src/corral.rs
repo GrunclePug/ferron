@@ -7,6 +7,7 @@
 //! that atoms that swallow half of what comes, and scatter the rest, explain the measurement.
 
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, TAU};
+use std::sync::LazyLock;
 use std::thread;
 
 use crate::Complex;
@@ -68,7 +69,7 @@ impl Corral {
                 detours[i * count + j] = if i == j {
                     Complex::ONE
                 } else {
-                    -scatter * hankel(far(*a, *b).max(1e-3))
+                    -scatter * wave_at(far(*a, *b).max(1e-3))
                 };
             }
         }
@@ -78,12 +79,14 @@ impl Corral {
             let there: Vec<Complex> = self
                 .atoms
                 .iter()
-                .map(|atom| hankel(far(*atom, *place).max(1e-2)))
+                .map(|atom| wave_at(far(*atom, *place).max(1e-2)))
                 .collect();
             let mut sum = Complex::ZERO;
-            for (row, a) in detours.chunks_exact(count.max(1)).zip(&there) {
-                let arrives: Complex = row.iter().zip(&there).map(|(d, b)| *d * *b).sum();
-                sum += *a * arrives;
+            for (i, row) in detours.chunks_exact(count.max(1)).enumerate() {
+                // A detour is as good the other way around, so half of them are enough.
+                let before = row.iter().zip(&there).take(i);
+                let arrives: Complex = before.map(|(d, b)| *d * *b).sum();
+                sum += there[i] * (arrives * 2.0 + row[i] * there[i]);
             }
             1.0 + (scatter * sum).re
         };
@@ -98,6 +101,39 @@ impl Corral {
                 .collect()
         })
     }
+}
+
+/// Where [`ROUND`] starts and ends, and how many places it has for each radian.
+const FIRST: f64 = 2.0;
+const LAST: f64 = 90.0;
+const EACH: f64 = 64.0;
+
+/// The round wave at places that are close to each other, because a picture needs it millions of
+/// times.
+static ROUND: LazyLock<Vec<Complex>> = LazyLock::new(|| {
+    let count = ((LAST - FIRST) * EACH) as i32 + 4;
+    let place = |i: i32| FIRST + f64::from(i - 1) / EACH;
+    (0..count).map(|i| hankel(place(i))).collect()
+});
+
+/// [`hankel`] from its table, by the curve of third order through the four places around. It is
+/// off by less than `4e-9`, as much as the first terms far away.
+fn wave_at(x: f64) -> Complex {
+    if !(FIRST..LAST).contains(&x) {
+        return hankel(x);
+    }
+    let place = (x - FIRST) * EACH;
+    let low = place as usize;
+    let t = place - low as f64;
+    let [a, b, c] = [t + 1.0, t - 1.0, t - 2.0];
+    let weights = [
+        t * b * c / -6.0,
+        a * b * c / 2.0,
+        a * t * c / -2.0,
+        a * t * b / 6.0,
+    ];
+    let near = ROUND[low..low + 4].iter().zip(weights);
+    near.map(|(value, weight)| *value * weight).sum()
 }
 
 /// The round wave that goes out in a plane, by Hankel.
@@ -149,6 +185,16 @@ fn inverse(mut matrix: Vec<Complex>, n: usize) -> Vec<Complex> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_table_is_as_good_as_the_functions() {
+        let worst = (0..200_000)
+            .map(|i| 0.01 + 0.0005 * f64::from(i))
+            .map(|x| (wave_at(x) - hankel(x)).size())
+            .fold(0.0, f64::max);
+        println!("off by {worst:.1e} at most");
+        assert!(worst < 4e-9);
+    }
 
     #[test]
     fn an_inverse_undoes() {

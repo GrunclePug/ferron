@@ -21,3 +21,7 @@ ferron-gpu = { workspace = true, optional = true }
 libm.workspace = true
 thiserror.workspace = true
 wgpu = { workspace = true, optional = true }
+
+[[example]]
+name = "bench_waves"
+required-features = ["gpu"]

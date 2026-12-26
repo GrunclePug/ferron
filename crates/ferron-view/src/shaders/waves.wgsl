@@ -113,7 +113,11 @@ fn flat_colour(at: vec2<f32>) -> vec3<f32> {
         return waves.background;
     }
     let here = flat_at(at);
-    var colour = mix(waves.background, waves.ground, clamp(here.ground, 0.0, 1.0));
+    // The ground fades out before the grid ends.
+    let to_edge = min(from_corner, wide - from_corner);
+    let edge = 0.06 * min(wide.x, wide.y);
+    let solid = smoothstep(0.0, edge, min(to_edge.x, to_edge.y));
+    var colour = mix(waves.background, waves.ground, solid * clamp(here.ground, 0.0, 1.0));
     if waves.lines > 0.0 && here.ground > 0.0 {
         // Lines where the ground is equally high, a pixel and a half wide.
         let e = waves.pixel;
@@ -124,7 +128,7 @@ fn flat_colour(at: vec2<f32>) -> vec3<f32> {
         let level = here.ground / waves.lines;
         let away = abs(level - round(level)) / max(length(slope), 1e-6);
         let line = clamp(1.25 - away, 0.0, 1.0) * f32(level > 0.5);
-        colour += line * 0.35 * waves.ground;
+        colour += solid * line * 0.35 * waves.ground;
     }
     for (var i = 0u; i < waves.parts; i++) {
         let value = here.values[i];
@@ -231,6 +235,10 @@ fn deep_fill(@builtin(position) pixel: vec4<f32>) -> @location(0) vec4<f32> {
     var far = start + step * jitter(pixel.xy);
     let inside = end > start;
     var before = 0.0;
+    var earlier = 0.0;
+    // How far apart the rays of two pixels are at a distance of 1.
+    let beside = waves.back * vec4(on_screen + vec2(2.0 / waves.picture.x, 0.0), 1.0, 1.0);
+    let apart = length(normalize(beside.xyz / beside.w - waves.eye) - along);
     loop {
         let done = !inside || far > end || clear < 0.01;
         // Sheets up to this place.
@@ -285,6 +293,26 @@ fn deep_fill(@builtin(position) pixel: vec4<f32>) -> @location(0) vec4<f32> {
                     clear *= 1.0 - cover;
                 }
             }
+            // The chance was highest one step ago. If the ray missed a skin by less than a pixel, the
+            // skin's edge covers a part of the pixel.
+            if before > earlier && before >= here.b && before < waves.skin * SKINS[2] {
+                let bend = earlier - 2.0 * before + here.b;
+                let peak = before - 0.125 * (here.b - earlier) * (here.b - earlier) / min(bend, -1e-20);
+                let there = at - along * step / wide;
+                let change = length(slope(there)) / (2.0 * waves.spacing);
+                for (var i = 0; i < 3; i++) {
+                    let level = waves.skin * SKINS[i];
+                    let missed = (level - peak) / max(change * apart * far, 1e-20);
+                    if before < level && missed < 1.0 {
+                        let value = textureSampleLevel(first, smooth_sampler, there, 0.0).rg;
+                        // Seen from the side, and through both sides of the skin.
+                        let cover = 0.98 * min(1.0 - missed, 1.0);
+                        colour += clear * cover * hue(value, place - along * step) * 1.6;
+                        clear *= 1.0 - cover;
+                    }
+                }
+            }
+            earlier = before;
             before = here.b;
         }
         far += step;

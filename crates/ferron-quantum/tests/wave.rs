@@ -64,7 +64,6 @@ fn a_free_packet_spreads_as_it_should() {
     }
 }
 
-/// States on a spring only turn their phase, as fast as their energy says.
 /// The chances for all momenta add up, and their mean is the momentum.
 #[test]
 fn momenta_are_chances_too() {
@@ -87,6 +86,7 @@ fn momenta_are_chances_too() {
     assert!((mean(0) - 1.1).abs() < 1e-4 && (mean(1) + 0.6).abs() < 1e-4);
 }
 
+/// States on a spring only turn their phase, as fast as their energy says.
 #[test]
 fn a_spring_has_its_levels() {
     let mut settings = WaveSettings::new([64, 64, 1], 0.3);

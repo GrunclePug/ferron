@@ -1334,11 +1334,17 @@ impl Stage for Matter {
                 plot.across = self.round().map(|round| [0.0, round as f32]);
                 vec![plot]
             }
-            Form::Bowl => vec![Plot {
-                title: "MEAN PLACE X OVER TIME (NM)".to_owned(),
-                curves: vec![(line(1), MEASURED)],
-                ..Plot::default()
-            }],
+            Form::Bowl => {
+                let places = line(1);
+                // Two halves don't move on average, and what is left of that is rounding.
+                let far = places.iter().map(|[_, x]| x.abs()).fold(1.0, f32::max);
+                vec![Plot {
+                    title: "MEAN PLACE X OVER TIME (NM)".to_owned(),
+                    curves: vec![(places, MEASURED)],
+                    range: Some([-1.05 * far, 1.05 * far]),
+                    ..Plot::default()
+                }]
+            }
             Form::Hydrogen if now.pick == 3 => {
                 vec![both(
                     "CHANCE TO BE LIFTED, AND RABI'S FORMULA",
