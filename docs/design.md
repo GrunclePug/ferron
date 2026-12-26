@@ -708,12 +708,85 @@ In the [benchmark](benchmarks.md#light-in-3d), ours beats the plain method at eq
 
 What it can't do or gets wrong:
 
-* Light is rays. There is no diffraction or interference, so no colours of thin films, and no polarisation: glass reflects the mean of both kinds.
+* Light is rays, unless a scene asks for [more](#light-as-a-wave-ferron-photons): glass reflects the mean of both kinds of polarisation, and films, grooves and crystals have to be named as such.
 * Bright patterns are a little blurred in the first passes, by as much as the distance at which paths meet.
 * A scene has at most 48 things, 32 of them clear, and 16 lamps. All rays try all things, which is fast for these numbers and slow for thousands. That is the place for a tree of boxes, or for ray tracing hardware.
 * Space near a mass must be clear, without haze.
-* Sapphire has no double refraction, and the stars in the background are made up.
+* Sapphire as a glass has no double refraction. As a [crystal](#light-as-a-wave-ferron-photons) it has. The stars in the background are made up.
 * Stained glass is worked out in red, green and blue, not wavelength by wavelength, because nobody knows the spectrum of three numbers in a deep layer.
+
+### Light as a wave (`ferron-photons`)
+
+Paths of light in 3D are rays, but what each thing does to them can come from waves. `volume::optics` does that for polarised light, thin films, plastic under stress, crystals, grooves, small drops and ice, and at the camera for its opening and for the light of a laser. It works with all ways to join paths, with live pictures and with ray reconstruction.
+
+**Why not trace waves.** Steinberg and Pharr [250] follow waves through a whole scene, which takes from 24 minutes to 13 hours for a picture by their own numbers. They also show what a sum over single paths can have without that: dispersion, any polarisation, Fresnel's equations, thin layers, even gratings, rough surfaces and drops, as long as the sensor adds up light over time and things are far apart next to a wave. That is what we do. Each thing gets the exact answer of Maxwell's equations for itself, and paths join the things. What it leaves out stands below.
+
+**Polarisation.** Each path carries a Stokes vector for its four wavelengths. A path from the eye carries the polarisation of light that would leave the eye the same way backwards. All matter here does the same to light in both directions, so both kinds of paths go through the same functions, and where they meet, one product says how much of the light arrives. Others join polarised paths from both ends with a whole matrix for the paths from the eye [251, 252]. A vector is a quarter of the size, and says the same for a camera with one filter. The weights of the ways to join stay as they were. Fresnel's equations keep their phases, for glass and metals. There are polarising sheets, wave plates with the measured indices of their crystal, a filter for the camera that can be turned, and a sky with the polarisation of Rayleigh's law. Matte things and haze take the polarisation away. Rough metal keeps that of its little mirrors, and small drops change it by Mie's theory.
+
+**Thin films.** A film has up to four layers, which can follow each other 64 times, on glass, metal or water, or between air and air. All reflections between all layers count, by the recursion of Airy and Rouard [253]. Belcour and Barla [254] and Kneiphof et al. [255] average that sum over wavelengths beforehand, because a renderer in red, green and blue gets wrong colours from it. Ours has wavelengths, so the exact sum is right as it is. A map can say how thick a film is at each place. A rough metal with a film is asked for its reflection hundreds of times for each path, so a small shader writes a table of it for each pass.
+
+**A soap film that flows.** `optics::Bubble` moves the film of a bubble on its ball, and the studio lets you stir it with the mouse. The film is so thin that it moves as a sheet that keeps its area, in which thick places sink and thin ones rise [256, 257]. We solve that for the spin of the flow, with a Fourier transform around the ball and a direct solution from top to bottom. Water runs down inside the film, evaporates, and is lost at the drop at the bottom, where thin patches rise into the film [258]. No simple law is known for that last part, so the size and rate of the patches are set by hand. Huang et al. [259] also follow the soap in the film, which we leave out.
+
+**Plastic under stress.** Stress splits light into two parts along its two main directions [260]. A ray through a plate goes through its stress in steps and turns the polarisation at each. The stress comes from a formula, for a disc that is pressed from two sides [261] and a bent beam, or from a map. The ruler has such a map: stress that stays when plastic cools unevenly, made by us so that all forces in it balance.
+
+**Crystals.** In a crystal with one axis, light goes on as two waves, and one of them goes another way than its wave fronts. At each face we solve Maxwell's equations for the waves on both sides, which is two equations with two unknowns, and holds for total reflection too. The published formulas [262, 263] are longer and say the same. A path follows one of the waves, by chance and by its strength. The indices of calcite, quartz, magnesium fluoride and sapphire are measured ones [264-266]. A crystal can also swallow one of the waves more than the other, as tourmaline does.
+
+**Grooves.** Where the light goes follows from the spacing of the tracks. How much goes into each order comes from Maxwell's equations for rectangular grooves in a perfect conductor, as a sum of the waves that fit into a groove [267, 268]. It is exact for grooves as narrow as a wave, where the usual formula for a phase grating is wrong. The aluminium's own reflection is a factor. Below a clear cover, light that the cover throws back meets the grooves again. The tracks of a CD are 1.6 micrometres apart, those of a DVD 0.74 [269].
+
+**Small drops.** Mie's theory [270, 271] gives the light around one drop, by Wiscombe's rule for how many terms it needs [272]. Clouds have drops of many sizes, spread as Hansen and Travis have them [273]. A table over angle and wavelength is worked out on the processor when the drops change, and paths draw their direction from it. Large drops by rays, as before, are the check for it.
+
+**Ice.** Crystals of ice are much larger than a wave, so rays make halos [274-276]. Where the light goes depends on how high the Sun is and how the crystals fall. A shader follows rays through many random crystals, and each pass adds more of them to the table, so its noise goes away together with that of the picture. Crystals tumble, fall flat as plates, lie as columns, or lie with two sides level too. The index of ice is measured [277].
+
+**The opening of the camera.** Light spreads at a small opening. Straight blades make spikes, a round one makes rings. The simple way bends each path from the eye by a random angle, and nearly none of those hits the lamp. Ours lets a second shader look at the light of a whole pass: each pixel picks others by how bright they are and by how much of their light comes over, and weighs both ways together [278]. It adds only the difference to its own light, so an even sky stays exactly as it is. The pattern is the exact Fourier transform of the polygon [279].
+
+**A laser's grains.** All light of a scene can be that of one laser. What is rough then shows grains, because light from places close together adds up as a wave [280]. Their size depends only on the wavelength and the opening. Others work out the statistics of that field from what light meets [281, 282]. For one camera and a rough scene the opening alone decides them, so we add up 128 waves from random places of the opening. The pattern is a factor with a mean of one. It goes on when a picture is shown, after the denoiser, which would take it for noise.
+
+**Only what a scene needs.** Each effect is a shader file with an empty twin, and a scene gets only those that it uses. Scenes without any give the same bytes as before and [take the same time](benchmarks.md#light-in-3d).
+
+Results. `make test` checks all of them on lavapipe:
+
+| Test | Result |
+| --- | --- |
+| Two sheets at an angle, by Malus's law | within 0.00001 |
+| Three sheets, each turned by 45 degrees | 0.12500, and by the law 0.125 |
+| What glass reflects at Brewster's angle, across and within the plane | 0.07416 and 0, and by Fresnel's equations 0.07397 and 0 |
+| A Fresnel rhomb, and plates of a half and a quarter wave | 0.9155 of the light turns round behind the rhomb, exactly 0.9170; plates within 0.00035 |
+| A scene that needs no polarisation, with and without it | the same light |
+| Colours of a film in air over its thickness (Newton's scale) at 0, 45 and 75 degrees | within 0.0040, 0.0046 and 0.0075 of the exact sum |
+| The film in the shader against the sum in `f64`, and that against a second exact method | within 0.000031, and 4e-15 |
+| A pane with and without a quarter wave of magnesium fluoride, light that goes through | 0.9739 and 0.9179, exactly 0.9740 and 0.9187 |
+| A soap film that turns, one that swings, and one that thins | within 0.05%, 0.15% and 0.01% of their formulas |
+| How bright a pressed disc is between polarisers, in three cases | 0.4539, 0.0250 and 0.3441, and by the formula 0.4550, 0.0250 and 0.3449 |
+| Double pictures under calcite, how far apart | 0.05509, and by Snell's law for both waves 0.05510 |
+| Crystals between polarisers, five slabs | within 0.0008 of the exact numbers |
+| Light at the face of a crystal, over all directions | none lost or gained but for rounding (1e-13) |
+| Energy in all orders of a grating | 1 within 1e-12 |
+| Wide grooves against the usual formula for them | within 0.0015 |
+| Mie's efficiencies, and light around a drop, against published tables [271, 272, 283] | the same in all printed digits, for sizes up to 10,000 |
+| Bows inside the rainbow, against Airy's theory of them [284] | within 0.07 degrees |
+| Large drops against rays | within 2% where most of the light goes, and 6% from 70 to 125 degrees |
+| The halo's inner edge in blue and red, at 22 and at 46 degrees | 22.25 and 21.50, 47.00 and 45.25; by formula 22.37 and 21.63, 47.26 and 45.16 degrees |
+| Distance of sundogs from the Sun at a height of 10, 25 and 40 degrees | 22.62, 26.38 and 36.38, by formula 22.48, 26.33 and 36.32 degrees |
+| Height of the arcs that plates and columns make, for three heights of the Sun | within 0.2 degrees of their formulas |
+| Light within the first three dark rings of a round opening | 0.8378, 0.9100 and 0.9377, by Airy [285] 0.838, 0.910 and 0.938 |
+| A star in a picture against the exact pattern | 97.6% to 99.9% of its light in rings, and all of it in the picture within 0.12% |
+| Contrast of a laser's grains, one pattern and two | 0.994 and 0.70, by theory 1 and 0.707 |
+| Contrast when a pixel is larger than the grains | within 0.02 of the integral over the pattern |
+| White furnace with polarisation: glass, films, crystals, clouds and ice that absorb nothing | as bright as the sky within 0.2% |
+| All ways to join paths against the plain one, for each effect | total light within 0.55%, where chance explains 0.2% to 0.8% |
+
+What it can't do or gets wrong:
+
+* **Paths don't meet each other as waves.** So there are no double slits and no interferometers in a scene, no light that is split in one place and joined in another, no bending of light at edges and holes in the scene, no scratches that shine in colours, and no fields closer than a few waves. Steinberg and Pharr's method has most of these, and light at edges alone can also be had by drawing directions near them [286]. The opening of the camera and the grains of a laser only work because they come last, after all paths. In 2D and 3D, [`ferron-fields`](#fields-ferron-fields) solves the waves themselves for small things.
+* **Metal inside of glass or water** counts its surroundings only in scenes with polarisation. Tables of rough metal with a film take air for what is around it.
+* **Stress:** the coefficient is the same for all colours, and light goes straight through.
+* **Crystals** can't touch each other or have things inside of them. The colours of tourmaline in the studio are made up. Quartz doesn't turn light along its axis.
+* **Grooves** go on forever. Real discs have pits, which send a little light everywhere. The depth and width of the pits of a DVD are typical values.
+* **Drops** scatter all colours equally much, only not in the same directions. Really, red is scattered 3% more than blue by drops of 4 micrometres, and 22% more by drops of 1. When the drops change, a picture waits up to some seconds for the table.
+* **Ice** makes halos only for the light of a sun. It isn't polarised, and has no spot of light right at the Sun, because that is diffraction.
+* **The opening** spreads only light that is in the picture. Stars are as sharp as a pixel and no sharper, and a little rough while the camera moves. There is no depth of field, no dust and no lashes. Paths from the lamps that aim at the eye aren't spread, so they are off when the spread is wider than a pixel.
+* **A laser** is all the light or none. Its grains also lie on mirrors and the sky, where there would be none, and don't boil when the eye moves a little.
+* **Denoisers** get the colours of films, but don't know the stripes between crossed polarisers or the second picture in a crystal. They keep these from the light alone, so fine stripes take longer to settle.
 
 ### Ray reconstruction (`ferron-denoise`)
 
@@ -836,8 +909,6 @@ This is the plan for stages 11 to 17. Everything in it is a *candidate* until it
 
 **Black holes with gas.** Light is gathered along each ray through gas that glows and absorbs, with its polarisation carried along the ray. The published tests between the codes of the Event Horizon Telescope are the known answers. Two black holes use the metric of Combi and Ressler (2024), which adds two boosted black holes and joins them to the one that is left. The gas itself needs magnetohydrodynamics in the metric of Kerr. That is a crate of its own, `ferron-plasma`, whose cells the renderer reads.
 
-**Waves in 3D light.** Following waves through a whole scene (Steinberg and Pharr 2026) takes minutes to hours for a picture. Formulas for each thing are exact enough where the waves only matter in a small place: the layers of a film, the lines of a grating, a drop, a crystal. Light then carries its polarisation between them.
-
 **Single photons.** A photon in a set of mirrors and glass is a sum of ways with an amplitude each. Which detector clicks is drawn from the exact chances. ferron never draws a path that a photon took, because there is none.
 
 **Strong and fast light.** `ferron-fields` follows the field itself, so it can also follow atoms that give light more energy, glass whose index grows with the light in it, and an index that jumps while a wave is inside.
@@ -955,7 +1026,7 @@ Stages 1 to 10 are done. The next ones take light further. What they build on is
 
 11. **Light in slow motion.** The time that light takes, in `ferron-photons`.
 12. **Black holes with gas.** `ferron-blackhole` gets glowing gas with depth, polarised light, two black holes that merge, and an observer who falls in. Then the magnetised gas itself, in `ferron-plasma`.
-13. **Waves in 3D light.** Polarised light, thin films, crystals, gratings, small drops and ice, in `ferron-photons`.
+13. **Waves in 3D light.** Polarised light, thin films, stress, crystals, gratings, small drops and ice, stars at the camera's opening and laser light, in `ferron-photons`. Done.
 14. **Single photons.** `ferron-quantum`.
 15. **Strong and fast light.** Lasers, light that changes what it goes through, and matter that changes while light is in it, in `ferron-fields`.
 16. **Radiation.** Cherenkov light, X-rays, and what detects them, in `ferron-radiation`.
@@ -1165,3 +1236,40 @@ Stages 1 to 10 are done. The next ones take light further. What they build on is
 189. Keller et al. 2017, [The Iray light transport simulation and rendering system](https://arxiv.org/abs/1705.01263).
 190. Mallett and Yuksel 2019, [Spectral primary decomposition for rendering with sRGB reflectance](https://diglib.eg.org/items/bbffa865-e99c-4c1f-bd33-70102dc8af78/full), Eurographics Symposium on Rendering.
 191. Strang 1968, On the construction and comparison of difference schemes, SIAM Journal on Numerical Analysis 5, 506.
+250. Steinberg and Pharr 2025, [Wave tracing: generalizing the path integral to wave optics](https://arxiv.org/abs/2508.17386).
+251. Mojzík, Skřivan, Wilkie and Křivánek 2016, [Bi-directional polarised light transport](https://cgg.mff.cuni.cz/~jaroslav/papers/2016-polarised-bidir/), Eurographics Symposium on Rendering, Experimental Ideas and Implementations.
+252. Jarabo and Arellano 2018, [Bidirectional rendering of vector light transport](https://graphics.unizar.es/projects/Jarabo2018bidirectional/), Computer Graphics Forum 37(6), 96.
+253. Airy 1833, On the phænomena of Newton's rings when formed between two transparent substances of different refractive powers, Philosophical Magazine 2, 20. Rouard 1937, Études des propriétés optiques des lames métalliques très minces, Annales de Physique 11(7), 291, for many layers.
+254. Belcour and Barla 2017, [A practical extension to microfacet theory for the modeling of varying iridescence](https://hal.science/hal-01518344v2), ACM TOG 36(4), 65.
+255. Kneiphof, Golla and Klein 2019, [Real-time image-based lighting of microfacet BRDFs with varying iridescence](https://doi.org/10.1111/cgf.13772), Computer Graphics Forum 38(4), 77.
+256. Couder, Chomaz and Rabaud 1989, On the hydrodynamics of soap films, Physica D 37, 384.
+257. Chomaz 2001, The dynamics of a viscous soap film with soluble surfactant, Journal of Fluid Mechanics 442, 387.
+258. Mysels, Shinoda and Frankel 1959, Soap films: studies of their thinning, Pergamon.
+259. Huang, Iseringhausen, Kneiphof, Qu, Jiang and Hullin 2020, [Chemomechanical simulation of soap film flow on spherical bubbles](https://doi.org/10.1145/3386569.3392094), ACM TOG 39(4).
+260. Maxwell 1853, On the equilibrium of elastic solids, Transactions of the Royal Society of Edinburgh 20, 87.
+261. Hertz 1883, in Timoshenko and Goodier, Theory of Elasticity, section 41. The stress-optic coefficient of polycarbonate is from [DoITPoMS](https://doitpoms.ac.uk/tlplib/photoelasticity/activities.php), University of Cambridge.
+262. McClain, Hillman and Chipman 1993, Polarization ray tracing in anisotropic optically active media, Journal of the Optical Society of America A 10, 2371.
+263. Weidlich and Wilkie 2008, [Realistic rendering of birefringency in uniaxial crystals](https://cgg.mff.cuni.cz/wp-content/uploads/2021/05/weidlich_2007_rrbuc-paper.pdf), ACM TOG 27(1), 6.
+264. Ghosh 1999, Dispersion-equation coefficients for the refractive index and birefringence of calcite and quartz crystals, Optics Communications 163, 95.
+265. Dodge 1984, Refractive properties of magnesium fluoride, Applied Optics 23, 1980.
+266. Malitson and Dodge 1972, Refractive index and birefringence of synthetic sapphire, Journal of the Optical Society of America 62, 1405.
+267. Botten, Craig, McPhedran, Adams and Andrewartha 1981, The dielectric lamellar diffraction grating, Optica Acta 28, 413.
+268. Li 1993, [A modal analysis of lamellar diffraction gratings in conical mountings](https://ntrs.nasa.gov/api/citations/19930006330/downloads/19930006330.pdf), Journal of Modern Optics 40, 553.
+269. [ECMA-130](https://ecma-international.org/publications-and-standards/standards/ecma-130/) for the CD and [ECMA-267](https://ecma-international.org/publications-and-standards/standards/ecma-267/) for the DVD.
+270. Mie 1908, Beiträge zur Optik trüber Medien, speziell kolloidaler Metallösungen, Annalen der Physik 330, 377.
+271. Bohren and Huffman 1983, Absorption and scattering of light by small particles, Wiley. Its appendix A has the example.
+272. Wiscombe 1980, Improved Mie scattering algorithms, Applied Optics 19, 1505, and the test cases of his program MIEV0.
+273. Hansen and Travis 1974, Light scattering in planetary atmospheres, Space Science Reviews 16, 527.
+274. Wegener 1926, Theorie der Haupthalos, Aus dem Archiv der Deutschen Seewarte 43.
+275. Tricker 1970, Introduction to meteorological optics, and Greenler 1980, Rainbows, halos, and glories, Cambridge.
+276. Wendling, Wendling and Weickmann 1979, Scattering of solar radiation by hexagonal ice crystals, Applied Optics 18, 2663.
+277. Warren and Brandt 2008, [Optical constants of ice from the ultraviolet to the microwave](https://atmos.uw.edu/ice_optical_constants/), Journal of Geophysical Research 113, D14220.
+278. Veach and Guibas 1995, Optimally combining sampling techniques for Monte Carlo rendering, Proceedings of SIGGRAPH, 419.
+279. Born and Wolf, Principles of Optics, sections 8.3 and 8.5.
+280. Goodman 2007, Speckle phenomena in optics, Roberts, section 4.4.
+281. Bar, Alterman, Gkioulekas and Levin 2019, [A Monte Carlo framework for rendering speckle statistics in scattering media](https://arxiv.org/abs/1901.06931), ACM TOG 38(4).
+282. Steinberg and Yan 2022, [Rendering of subjective speckle formed by rough statistical surfaces](https://sites.cs.ucsb.edu/~lingqi/publications/paper_subjective_speckle.pdf), ACM TOG 41(1).
+283. [miepython 3.2](https://github.com/scottprahl/miepython), whose tests list the published numbers.
+284. Airy 1838, On the intensity of light in the neighbourhood of a caustic, Transactions of the Cambridge Philosophical Society 6, 379.
+285. Airy 1835, On the diffraction of an object-glass with circular aperture, Transactions of the Cambridge Philosophical Society 5, 283.
+286. Steinberg, Ramamoorthi, Bitterli, Mollazainali, d'Eon and Pharr 2024, [A free-space diffraction BSDF](https://research.nvidia.com/labs/rtr/publication/steinberg2024diffraction/), ACM TOG 43(4), 113.

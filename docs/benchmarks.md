@@ -933,6 +933,56 @@ On lavapipe (Mesa 26.3.2, Ryzen 9 5950X), a pass of `balls` with everything take
 
 All four are equally bright within 0.1%. Four times as many nodes along each side cost about a quarter more.
 
+**Light as a wave** ([method](design.md#light-as-a-wave-ferron-photons)). Scenes that don't need it take as long as before: over all 11 scenes above, a pass with everything takes from 1% less to 3% more than right before this was added, and on lavapipe the light is the same to the last bit. What it costs to carry the polarisation of light through scenes where nothing needs it, in milliseconds for a pass at 480x270 with everything. `make light-bench ARGS=times`, 25 December 2026, version 0.26.0, on an NVIDIA GeForce RTX 4080, driver 620.85.02:
+
+| Scene | Without | With |
+| --- | --- | --- |
+| `balls` | 0.52 | 0.60 |
+| `wine` | 0.89 | 0.99 |
+| `diamond` | 2.65 | 2.98 |
+| `pool` | 4.69 | 5.34 |
+| `prism` | 1.84 | 2.45 |
+| `disco` | 2.34 | 3.05 |
+| `telescope` | 1.91 | 2.53 |
+| `room` | 1.31 | 1.54 |
+| `metals` | 0.84 | 1.19 |
+| `rainbow` | 1.13 | 1.43 |
+| `ring` | 0.96 | 1.03 |
+
+A pass of the scenes where light is a wave, at 1600x900 with 480,000 paths from the lamps, in milliseconds. *With an opening* also spreads the light at the opening of the camera. `make light-bench ARGS="waves sheets pond"` with the names of the scenes, on the same day and card:
+
+| Scene | What it has | A pass | With an opening | For a denoiser |
+| --- | --- | --- | --- | --- |
+| `sheets` | polarising sheets | 3.8 | 6.4 | 0.16 |
+| `pond` | a filter in front of the camera, waves | 17.8 | 20.5 | 0.69 |
+| `bubble` | a film in air that flows | 6.6 | 10.6 | 0.37 |
+| `oil` | a film on water | 2.7 | 5.2 | 1.15 |
+| `newton` | a film between a lens and a plate | 9.2 | 11.9 | 0.53 |
+| `beetle` | many layers on something rough | 20.8 | 22.9 | 0.58 |
+| `lenses` | a coat on glass | 10.6 | 13.2 | 0.23 |
+| `stress` | plastic under load | 3.1 | 5.6 | 0.28 |
+| `ruler` | stress from a map | 2.8 | 5.3 | 0.36 |
+| `calcite` | a crystal on a page | 21.7 | 24.3 | 0.33 |
+| `cross` | a crystal between polarisers | 2.1 | 4.6 | 0.21 |
+| `discs` | grooves | 9.3 | 12.3 | 0.14 |
+| `fog` | small drops everywhere | 35.3 | 38.0 | 0.39 |
+| `corona` | small drops in front of the Moon | 7.2 | 9.8 | 0.26 |
+| `halo` | crystals of ice | 11.0 | 13.6 | 0.23 |
+| `night` | small lamps, and an opening | 10.6 | 13.1 | 0.45 |
+| `laser` | light of a laser | 5.7 | 8.5 | 0.15 |
+
+The opening costs 2.2 to 4.0 ms at this size, whatever the scene. Showing a picture takes 0.07 ms, and 2.1 ms with the grains of a laser.
+
+The same command prints what the processor does. These are the best of several runs while other programs were busy too, on a Ryzen 9 5950X. A step of 1/60 s for the film of a bubble takes 1.5 ms with 64 rows, 3.1 ms with 128, as in the studio, and 10 ms with 256. The table for a cloud of small drops is made once, when the drops change:
+
+| Radius of the drops (micrometres) | Time (ms) |
+| --- | --- |
+| 2 | 190 |
+| 8 | 480 |
+| 20 | 750 |
+| 100 | 810 |
+| 300 | 2250 |
+
 ## Ray reconstruction
 
 How long `ferron-denoise` takes to make [a noisy picture clear](design.md#ray-reconstruction-ferron-denoise) and to enlarge it. `make denoise-bench`, 24 December 2026, version 0.23.0, on an NVIDIA GeForce RTX 4080, driver 620.85.02:
