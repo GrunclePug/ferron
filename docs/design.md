@@ -1362,6 +1362,21 @@ Newer work agrees with parts of it: haze by the formulas of Mie, computed in adv
 
 **Clouds** are a layer at one height that covers a part of the sky. Its lumps have the sizes of real ones, down to a pixel. Each piece is a flat slab of drops, and how much light a slab lets through and sends back is worked out once for light that is scattered as often as it likes, by adding and doubling [552]. Light that was scattered once keeps the exact glow of the drops, so thin edges shine around the Sun. Clouds take light from the Sun, light the ground, and get light back from it.
 
+**Two ways to look at it.** The map says how much light comes from where, so the world is lit by it, and photons and rays that go anywhere choose their directions from it. A ray that sees less than a pixel of the map (from the eye, through glass, off a smooth mirror) works out the sky in the shader instead, from the tables that the map was made of: 42 heights by 24 directions with eight numbers each (32 KB) for each lamp, and the glow of haze and drops over the angle from the Sun. The exact tracer does so for all of its rays. A mean over the pixels of the map gives the same light:
+
+| Sky | The map against a mean of what one sees | A single pixel, on average |
+| --- | ---: | ---: |
+| Noon, low Sun, dusk, full Moon, from a mountain | -0.21% to -0.03% | 0.12% to 0.18% |
+| A night with stars and no Moon | -0.31% | 2.2% |
+| Clouds by day, as a grey sky, red ones, and at night | -0.04% to +1.2% | 2.4% to 3.2% |
+
+What a ray sees is a mean over its own width, so nothing flickers when the camera moves:
+
+* **Clouds** have nine sizes of lumps, from noise with slopes that turn as the clouds get older [460, 461]. Lumps that are smaller than the ray are left out. In their place, the ray gets the part of the bell curve that would be over the edge, and how deep the clouds are there. So a cover of 40% stays 40% at every distance.
+* **The Sun** is darker and redder towards its rim, by a formula that was fitted to measurements of the real one [462]. The air makes it flat, cuts it off at the horizon, and reddens its lower side. Its mean stays the light of the lamp.
+* **The Moon** shows its phase and its dark plains, with the north where it is at that time. It is lit by the law of Lommel and Seeliger [463], and its dark part by the light of the Earth. The plains are 16 circles with the places and sizes of the real ones [464], so it looks right without a glass, and has no craters.
+* **Stars** are the 1,630 brightest [465] as points with the colours of their heat [466], and spread over little more than a pixel. All others stay in the glow, so together they are as bright as before. `Air::with_stars` takes another list, such as one from `ferron-space`.
+
 | Test | Result |
 | --- | --- |
 | The same air by following single pieces of light backwards, with nothing on a grid | mean error 0.5% to 1.0% with the Sun from 60° to 0°, and 2.5% at -3°, of which 0.3 to 2.1 points are noise |
@@ -1379,7 +1394,7 @@ Newer work agrees with parts of it: haze by the formulas of Mie, computed in adv
 | Clouds lose no light | what goes through and what comes back add up to all of it within 1%, and match van de Hulst's tables [552] in the third digit |
 | Night without the Moon | 0.00098 lux |
 
-**What it can't do.** Light isn't polarised. Water vapour and oxygen take no light, which is little of what one sees, because their bands lie in the red. Rays from the eye aren't bent, only those of the Sun. The disc of the Moon is evenly bright, and doesn't show its phase. There is one lamp in the sky, the Sun or the Moon. Stars are a faint glow, not points. There are no eclipses. Light of the zodiac close to the Sun is a guess. Clouds are flat, with a guess for their sides, one Sun for the whole world, and no shadows of single clouds on the ground. The eye has to be below them.
+**What it can't do.** Light isn't polarised. Water vapour and oxygen take no light, which is little of what one sees, because their bands lie in the red. Rays from the eye aren't bent, only those of the Sun. There is one lamp in the sky, the Sun or the Moon. The other one is there to see, but lights nothing. Photons of the live picture leave the Sun evenly from all of its disc. Stars don't twinkle, and the live picture smooths away the faintest ones. There are no eclipses. Light of the zodiac close to the Sun is a guess. Clouds are flat, with a guess for their sides, one Sun for the whole world, and no shadows of single clouds on the ground. The eye has to be below them.
 
 **How good a map of the sky is.** `Sky` is a square map. Light on the ground is the same within 0.1% with 65, 129 or 257 pixels on a side, so 65 are enough to light a world. They aren't enough to look at. The mean errors against the tables themselves, with the Sun at 5° (a map always has an odd side, because its folds then go through the middles of pixels):
 
@@ -1389,7 +1404,7 @@ Newer work agrees with parts of it: haze by the formulas of Mie, computed in adv
 | 129 | 21% | 12% | 3.9% | 1.3% | 0.3% | 34% |
 | 257 | 14% | 3.3% | 0.3% | 0.3% | 0.1% | 12% |
 
-So the picture and smooth mirrors need something finer than the light. The proposal is to give the shader what `Air::sky` mixes: 42 heights by 24 directions with eight numbers each (32 KB), whose rows are close together at the horizon, and the glow of haze as a table over the angle from the Sun. A ray that sees the sky then reads two tables instead of the map. Clouds need a second map in the same shape, with the square root of the height as one side.
+So the picture and smooth mirrors don't use it. What they do costs 0.04 ms to 0.27 ms for 1920x1080 pixels that all see the sky, on an RTX 4080 (see [the numbers](benchmarks.md#the-sky)).
 
 **Air between things.** The same tables hold how much light the air scatters towards an eye. A mountain 20 km away needs that, too: light that the way takes, and light that it adds. The shader could get it from a grid of 32 by 32 by 32 in front of the camera, made in each frame as Hillaire does [154], but with our orders of scattering in it.
 
@@ -1942,3 +1957,10 @@ Stages 1 to 10 and 14 are done, light in slow motion from stage 11, and black ho
 423. Cranberg, Frye, Nereson and Rosen 1956, [Fission neutron spectrum of U-235](https://doi.org/10.1103/PhysRev.103.662), Physical Review 103(3), 662.
 424. DeJuren and Rosenwasser 1953, [Diffusion length of thermal neutrons in water](https://doi.org/10.6028/jres.051.027), Journal of Research of the National Bureau of Standards 51(4), 203.
 425. Lombard and Blanchard 1960, [Fission-to-indium age in water](https://doi.org/10.13182/nse60-a25743), Nuclear Science and Engineering 7(5), 448. We only read its summary.
+460. Perlin 2002, [Improving noise](https://doi.org/10.1145/566654.566636), ACM Transactions on Graphics 21(3), 681.
+461. Perlin and Neyret 2001, Flow noise, SIGGRAPH Technical Sketches and Applications, 187.
+462. Hestroffer and Magnan 1998, Wavelength dependency of the solar limb darkening, Astronomy & Astrophysics 333, 338.
+463. Tatum and Fairbairn, [Planetary photometry](https://phys.libretexts.org/Bookshelves/Astronomy__Cosmology/Planetary_Photometry_(Tatum_and_Fairbairn)), chapter 1.
+464. International Astronomical Union, [Gazetteer of planetary nomenclature](https://planetarynames.wr.usgs.gov/), kept by the U.S. Geological Survey.
+465. Hoffleit and Warren 1991, The bright star catalogue, fifth revised edition, Yale University Observatory.
+466. Ballesteros 2012, [New insights into black bodies](https://doi.org/10.1209/0295-5075/97/34008), Europhysics Letters 97, 34008.

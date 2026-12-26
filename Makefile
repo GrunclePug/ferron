@@ -1,6 +1,6 @@
 include config.mk
 
-.PHONY: all tools dlss-sdk build run test dlss-test test-app test-fluids test-rest fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench surface-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench materials-transfer-bench materials-accuracy materials-answers light-bench light-look light-sky-report light-assets denoise-bench denoise-compare space-bench coupling-bench render golden golden-ci hole-bench quantum-bench radiation-bench
+.PHONY: all tools dlss-sdk build run test dlss-test test-app test-fluids test-rest fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench surface-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench materials-transfer-bench materials-accuracy materials-answers light-bench light-look light-sky-report light-sky-speed light-assets denoise-bench denoise-compare space-bench coupling-bench render golden golden-ci hole-bench quantum-bench radiation-bench
 
 all: build
 
@@ -186,6 +186,10 @@ light-assets:
 # it. With SKY_MEASURED, it also compares with the folders of Kider and others (2014).
 light-sky-report: sweep
 	$(CARGO) test --release -p ferron-light --lib --locked -- --ignored --nocapture air::tests::report
+
+# How long the graphics card takes for pixels that see the sky.
+light-sky-speed: sweep
+	$(CARGO) test --release -p ferron-light --lib --locked -- --ignored --nocapture air::look_tests::report_speed
 
 # Measure how long it takes to make noisy pictures clear.
 denoise-bench: sweep

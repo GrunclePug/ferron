@@ -1107,6 +1107,21 @@ A frame here stands for a sixtieth of a second, however long it takes. In a wind
 | at night, with the Moon and stars | 0.22 ms | 0.24 ms |
 | by day with clouds | 0.85 ms | 0.97 ms |
 
+**The sky for each pixel.** What an RTX 4080 needs for a picture with 1920x1080 pixels that all see the sky at full detail, by `make light-sky-speed`. Doing nothing takes 0.018 ms of it, and reading the map instead 0.037 ms:
+
+| Sky | Time |
+| --- | ---: |
+| Noon | 0.058 ms |
+| Low Sun | 0.057 ms |
+| Dusk | 0.121 ms |
+| Full Moon | 0.122 ms |
+| Stars without the Moon | 0.092 ms |
+| Noon, between two heights for which there are tables | 0.086 ms |
+| Some clouds | 0.192 ms |
+| Nearly all clouds | 0.290 ms |
+| High red clouds after sunset | 0.250 ms |
+| Clouds with the full Moon | 0.248 ms |
+
 **Light on flat ground**, all of it with the Sun, for clear air with the usual haze of the country:
 
 | Sun | Light | By the formula of the U.S. Naval Observatory | From the sky alone | Colour of the sky alone | Colour of all light |
