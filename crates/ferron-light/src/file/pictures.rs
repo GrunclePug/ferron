@@ -4,6 +4,7 @@
 use std::io::Cursor;
 use std::rc::Rc;
 use std::sync::LazyLock;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use glam::{Affine2, Mat2, Vec2, Vec3};
 use zune_jpeg::JpegDecoder;
@@ -11,7 +12,7 @@ use zune_jpeg::zune_core::colorspace::ColorSpace;
 use zune_jpeg::zune_core::options::DecoderOptions;
 
 use super::data::Data;
-use super::json::{Root, TextureOf};
+use super::json::{Material, Root, TextureOf};
 use super::{FileError, Found, Notes, broken};
 use crate::Picture;
 use crate::bands::{from_srgb, to_srgb};
@@ -121,7 +122,7 @@ pub struct Gallery<'a> {
     pub pictures: Vec<Picture>,
     /// The most pixels on a side that the surfaces get.
     most: u32,
-    pixels_left: u64,
+    pixels_left: AtomicU64,
     baked_left: u64,
 }
 
@@ -134,8 +135,70 @@ impl<'a> Gallery<'a> {
             made: Vec::new(),
             pictures: Vec::new(),
             most: most.clamp(1, 4096),
-            pixels_left: MOST_PIXELS,
+            pixels_left: AtomicU64::new(MOST_PIXELS),
             baked_left: MOST_BAKED,
+        }
+    }
+
+    /// Read the pictures of some materials with many threads, which takes most of the time that a file needs. What
+    /// can't be read is left for [`Gallery::get`], which says why.
+    pub fn read_ahead<'m>(&mut self, materials: impl Iterator<Item = &'m Material>) {
+        let mut images: Vec<usize> = materials
+            .flat_map(|material| {
+                let metallic = &material.pbr_metallic_roughness;
+                let clear = material.extensions.transmission.as_ref();
+                [
+                    metallic.base_color_texture.as_ref(),
+                    metallic.metallic_roughness_texture.as_ref(),
+                    material.normal_texture.as_ref(),
+                    material.emissive_texture.as_ref(),
+                    clear.and_then(|clear| clear.transmission_texture.as_ref()),
+                ]
+            })
+            .flatten()
+            .filter_map(|used| self.root.textures.get(used.index)?.source)
+            .filter(|image| self.read.get(*image).is_some_and(Option::is_none))
+            .collect();
+        images.sort_unstable();
+        images.dedup();
+        let mut fetched = Vec::new();
+        for image in &images {
+            let uri = self.root.images[*image].uri.as_ref();
+            fetched.push(uri.and_then(|uri| self.data.fetch(uri, "").ok()));
+        }
+        let work: Vec<(usize, &[u8])> = images
+            .iter()
+            .zip(&fetched)
+            .filter_map(|(image, fetched)| {
+                let bytes = match (fetched, self.root.images[*image].buffer_view) {
+                    (Some(bytes), _) => bytes,
+                    (None, view) => self.data.view(self.root, view?, "").ok()?,
+                };
+                Some((*image, bytes))
+            })
+            .collect();
+        let (next, left) = (AtomicUsize::new(0), &self.pixels_left);
+        let reader = || {
+            let mut found = Vec::new();
+            while let Some((image, bytes)) = work.get(next.fetch_add(1, Ordering::Relaxed)) {
+                if let Ok(Some(picture)) = decode(bytes, left, "") {
+                    found.push((*image, picture));
+                }
+            }
+            found
+        };
+        let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(8));
+        let found: Vec<(usize, Picture)> = std::thread::scope(|scope| {
+            let readers: Vec<_> = (0..threads.min(work.len()))
+                .map(|_| scope.spawn(reader))
+                .collect();
+            readers
+                .into_iter()
+                .flat_map(|reader| reader.join().expect("nothing in it panics"))
+                .collect()
+        });
+        for (image, picture) in found {
+            self.read[image] = Some(Some(Rc::new(picture)));
         }
     }
 
@@ -210,14 +273,11 @@ impl<'a> Gallery<'a> {
             (None, Some(view)) => self.data.view(self.root, view, &place)?,
             (None, None) => return broken(&place, "it has neither a link nor bytes"),
         };
-        let found = decode(bytes, self.pixels_left, &place)?.map(Rc::new);
-        match &found {
-            Some(picture) => {
-                self.pixels_left = self.pixels_left.saturating_sub(picture.pixels.len() as u64);
-            }
-            None => notes.add(format!(
+        let found = decode(bytes, &self.pixels_left, &place)?.map(Rc::new);
+        if found.is_none() {
+            notes.add(format!(
                 "{place}: it is neither PNG nor JPEG, so it is left out"
-            )),
+            ));
         }
         self.read[image] = Some(found.clone());
         Ok(found)
@@ -261,7 +321,7 @@ impl<'a> Gallery<'a> {
         let fits = source.size.iter().all(|side| *side <= self.most);
         let mut size = match bake {
             None if fits && !matches!(kind, Use::Bumps(_)) => {
-                self.count(source.pixels.len() as u64)?;
+                take(&self.pixels_left, source.pixels.len() as u64)?;
                 self.made.push(key);
                 self.pictures.push((*source).clone());
                 return Ok(Some(self.pictures.len() - 1));
@@ -293,21 +353,20 @@ impl<'a> Gallery<'a> {
         }
         let pixels = u64::from(size[0]) * u64::from(size[1]);
         self.baked_left = self.baked_left.saturating_sub(pixels);
-        self.count(pixels)?;
+        take(&self.pixels_left, pixels)?;
         self.made.push(key);
         self.pictures
             .push(paint(&source, size, kind, bake.as_ref()));
         Ok(Some(self.pictures.len() - 1))
     }
+}
 
-    fn count(&mut self, pixels: u64) -> Found<()> {
-        match self.pixels_left.checked_sub(pixels) {
-            Some(left) => {
-                self.pixels_left = left;
-                Ok(())
-            }
-            None => too_many(),
-        }
+/// Take pixels from those that are left.
+fn take(left: &AtomicU64, pixels: u64) -> Found<()> {
+    let less = |left: u64| left.checked_sub(pixels);
+    match left.try_update(Ordering::Relaxed, Ordering::Relaxed, less) {
+        Ok(_) => Ok(()),
+        Err(_) => too_many(),
     }
 }
 
@@ -475,8 +534,8 @@ fn as_bytes(numbers: [f32; 4], kind: Use, back: Mat2) -> [u8; 4] {
     }
 }
 
-/// Read the bytes of a picture. `None` is a kind that isn't known.
-fn decode(bytes: &[u8], left: u64, place: &str) -> Found<Option<Picture>> {
+/// Read the bytes of a picture, and take its pixels from those that are left. `None` is a kind that isn't known.
+fn decode(bytes: &[u8], left: &AtomicU64, place: &str) -> Found<Option<Picture>> {
     let picture = if bytes.starts_with(b"\x89PNG") {
         decode_png(bytes, left, place)?
     } else if bytes.starts_with(b"\xff\xd8\xff") {
@@ -491,7 +550,7 @@ fn decode(bytes: &[u8], left: u64, place: &str) -> Found<Option<Picture>> {
     Ok(Some(picture))
 }
 
-fn check_size(size: [u32; 2], left: u64, place: &str) -> Found<()> {
+fn check_size(size: [u32; 2], left: &AtomicU64, place: &str) -> Found<()> {
     let [wide, high] = size;
     if wide == 0 || high == 0 {
         return broken(place, "it has no pixels");
@@ -501,13 +560,10 @@ fn check_size(size: [u32; 2], left: u64, place: &str) -> Found<()> {
             "{place} has {wide}x{high} pixels, and {MOST_SIDE} is the most for a side"
         )));
     }
-    if u64::from(wide) * u64::from(high) > left {
-        return too_many();
-    }
-    Ok(())
+    take(left, u64::from(wide) * u64::from(high))
 }
 
-fn decode_png(bytes: &[u8], left: u64, place: &str) -> Found<Picture> {
+fn decode_png(bytes: &[u8], left: &AtomicU64, place: &str) -> Found<Picture> {
     let wrong = |why: png::DecodingError| FileError::Broken {
         place: place.to_owned(),
         what: why.to_string(),
@@ -545,7 +601,7 @@ fn decode_png(bytes: &[u8], left: u64, place: &str) -> Found<Picture> {
     Ok(Picture { size, pixels })
 }
 
-fn decode_jpeg(bytes: &[u8], left: u64, place: &str) -> Found<Picture> {
+fn decode_jpeg(bytes: &[u8], left: &AtomicU64, place: &str) -> Found<Picture> {
     let wrong = |why: zune_jpeg::errors::DecodeErrors| FileError::Broken {
         place: place.to_owned(),
         what: why.to_string(),
@@ -618,9 +674,10 @@ mod tests {
 
     #[test]
     fn broken_pictures_are_refused() {
-        assert!(matches!(decode(b"RIFF....WEBP", 1000, "x"), Ok(None)));
+        let left = AtomicU64::new(1 << 20);
+        assert!(matches!(decode(b"RIFF....WEBP", &left, "x"), Ok(None)));
         for bytes in [&b"\x89PNG\r\n\x1a\nnothing"[..], b"\xff\xd8\xff\xe0nothing"] {
-            assert!(decode(bytes, 1 << 20, "x").is_err());
+            assert!(decode(bytes, &left, "x").is_err());
         }
     }
 }

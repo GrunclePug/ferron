@@ -14,7 +14,7 @@ mod tests;
 
 use std::path::{Path, PathBuf};
 
-use glam::{Affine3A, Mat4, Vec3};
+use glam::{Affine3A, Mat3, Mat4, Quat, Vec3, Vec3A};
 use thiserror::Error;
 
 pub use motion::{Motion, Pose};
@@ -376,7 +376,7 @@ impl Model {
 
     fn place_of(&self, piece: &Piece, places: &[Affine3A], place: Affine3A) -> Affine3A {
         match piece.kind {
-            Kind::Usual => places[piece.node] * piece.copy,
+            Kind::Usual => with_size(places[piece.node] * piece.copy),
             // The joints say where it is.
             Kind::Skinned => place,
             Kind::Lamp => {
@@ -384,7 +384,7 @@ impl Model {
                 let turn = if turn.is_finite() {
                     turn
                 } else {
-                    glam::Quat::IDENTITY
+                    Quat::IDENTITY
                 };
                 Affine3A::from_rotation_translation(turn, at)
             }
@@ -514,6 +514,42 @@ impl Model {
             matters,
             things,
         })
+    }
+}
+
+/// The same with a tiny size where it has none. Files hide things by making them as small as nothing, and rays need
+/// a way back from a thing's place.
+fn with_size(place: Affine3A) -> Affine3A {
+    if place.inverse().is_finite() {
+        return place;
+    }
+    let at = place.translation.into();
+    let sides = [0, 1, 2].map(|i| place.matrix3.col(i));
+    let longest = sides
+        .map(|side| side.length())
+        .into_iter()
+        .fold(0.0, f32::max);
+    let tiny = 1e-5 * longest.max(1.0);
+    // Each side that is missing goes across the others.
+    let side = |side: Vec3A, a: Vec3A, b: Vec3A| {
+        if side.length() > 1e-6 * longest {
+            return side;
+        }
+        let along = (a + b).normalize_or(Vec3A::X);
+        a.normalize_or_zero()
+            .cross(b.normalize_or_zero())
+            .normalize_or(along.any_orthonormal_vector())
+            * tiny
+    };
+    let [x, y, z] = sides;
+    let x = side(x, y, z);
+    let y = side(y, z, x);
+    let z = side(z, x, y);
+    let found = Affine3A::from_mat3_translation(Mat3::from_cols(x.into(), y.into(), z.into()), at);
+    if found.inverse().is_finite() {
+        found
+    } else {
+        Affine3A::from_scale_rotation_translation(Vec3::splat(tiny), Quat::IDENTITY, at)
     }
 }
 
@@ -829,6 +865,8 @@ impl Model {
             seen[material] = true;
         }
         let mut gallery = pictures::Gallery::new(root, data, reading.picture);
+        let materials = root.materials.iter().zip(&seen);
+        gallery.read_ahead(materials.filter_map(|(material, seen)| seen.then_some(material)));
         let usual = json::Material::default();
         let mut looks = Vec::new();
         for (i, uses) in uses.iter().enumerate() {
@@ -1070,12 +1108,12 @@ fn read_copies(
     }
     Ok((0..count)
         .map(|i| {
-            let turn = turn.as_ref().map_or(glam::Quat::IDENTITY, |all| {
+            let turn = turn.as_ref().map_or(Quat::IDENTITY, |all| {
                 let turn = glam::Quat::from_array(all[i]);
                 if turn.length_squared() > 0.0 {
                     turn.normalize()
                 } else {
-                    glam::Quat::IDENTITY
+                    Quat::IDENTITY
                 }
             });
             Affine3A::from_scale_rotation_translation(

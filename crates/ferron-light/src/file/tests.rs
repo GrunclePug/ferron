@@ -906,3 +906,33 @@ fn pictures_tell_glass_from_the_rest() {
         assert_eq!(clear, left);
     }
 }
+
+/// Files hide things by making them as small as nothing.
+#[test]
+fn things_without_a_size_keep_a_way_back() {
+    let turn = glam::Quat::from_euler(glam::EulerRot::XYZ, 0.3, 1.9, -0.7);
+    let at = Vec3::new(3.0, 4.0, 5.0);
+    for scale in [
+        [0.0, 0.0, 0.0],
+        [2.0, 0.0, 0.0],
+        [0.0, 2.0, 0.0],
+        [0.0, 0.0, 2.0],
+        [2.0, 3.0, 0.0],
+        [2.0, 0.0, -3.0],
+        [0.0, 2.0, 3.0],
+        [1e-30, 1e-30, 1e-30],
+    ] {
+        let place = Affine3A::from_scale_rotation_translation(Vec3::from(scale), turn, at);
+        let found = with_size(place);
+        assert!(found.inverse().is_finite(), "{scale:?}: {found}");
+        for corner in [Vec3::ONE, Vec3::X, Vec3::NEG_Y, Vec3::Z] {
+            let (a, b) = (
+                place.transform_point3(corner),
+                found.transform_point3(corner),
+            );
+            assert!(a.abs_diff_eq(b, 1e-4), "{scale:?}: {a} {b}");
+        }
+    }
+    let place = Affine3A::from_scale_rotation_translation(Vec3::splat(1e-3), turn, at);
+    assert_eq!(with_size(place), place);
+}
