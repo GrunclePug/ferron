@@ -2,9 +2,9 @@
 
 use ferron_gpu::{GpuContext, Way, block_on, read_buffer, wgpu};
 use ferron_radiation::{
-    Body, Channel, Eye, Light, LightSettings, Matter, Order, Pool, PoolRenderer, RadiationError,
-    Scanner, ScannerSettings, Source, Space, Spectrum, Tank, View, XraySettings, Xrays,
-    required_limits,
+    Body, Channel, Eye, Light, LightSettings, Matter, Order, Pet, PetPicture, PetPictureSettings,
+    PetSettings, Pool, PoolRenderer, RadiationError, Ring, Scanner, ScannerSettings, Source, Space,
+    Spectrum, Tank, Tracer, Uptake, View, XraySettings, Xrays, required_limits,
 };
 
 /// A device with the given limits and no optional features.
@@ -204,4 +204,43 @@ fn halves(gpu: &GpuContext, texture: &wgpu::Texture) -> Vec<u8> {
         .collect::<Vec<u8>>();
     assert!(rows.iter().any(|v| *v != 0), "the picture is black");
     rows
+}
+
+#[test]
+fn decays_and_their_picture_need_only_the_published_limits() {
+    let space = Space::new(vec![Matter::water()], vec![Body::tube(0, 0.05, 0.05)])
+        .expect("a bottle")
+        .flat();
+    let uptake = Uptake {
+        tracer: Tracer::FLUORINE,
+        amounts: vec![1.0],
+    };
+    let ring = Ring::for_people().flat();
+    let settings = PetSettings {
+        room: 1 << 18,
+        seed: 1,
+    };
+    let own = PetPictureSettings {
+        cells: [32, 32, 1],
+        cell: 4e-3,
+        decays: 1 << 21,
+        ..PetPictureSettings::default()
+    };
+    assert!(settings.required_limits() == wgpu::Limits::default());
+    assert!(own.required_limits() == wgpu::Limits::default());
+    same_everywhere(settings.required_limits(), |gpu, together| {
+        let mut pet = Pet::new(gpu, &ring, &space, &uptake, settings).expect("there is room");
+        let mut picture = PetPicture::new(gpu, &ring, &space, own, 1).expect("there is room");
+        record(gpu, together, 8, |encoder, part| match part {
+            0 => assert!(picture.prepare(gpu, encoder)),
+            1 => picture.restart(gpu, encoder),
+            2 | 3 => pet.encode(gpu, encoder, 200_000, 1.0),
+            _ => picture.step(gpu, encoder, &pet, part, ring.time),
+        });
+        let seen: Vec<u32> = read_buffer(gpu, pet.tally(), 4).expect("the device works");
+        assert!(seen[0] > 10_000);
+        let values: Vec<f32> =
+            read_buffer(gpu, picture.picture(), 32 * 32).expect("the device works");
+        (seen, values)
+    });
 }

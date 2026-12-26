@@ -53,10 +53,13 @@ mod light;
 mod matter;
 mod optics;
 mod panel;
+#[cfg(feature = "gpu")]
+mod pet;
 mod photons;
 mod pool;
 #[cfg(feature = "gpu")]
 mod pool_view;
+mod ring;
 mod space;
 mod sparks;
 mod tube;
@@ -77,6 +80,8 @@ pub use light::{End, Fate, Light, LightSettings, Order, Tally, required_limits};
 pub use matter::{Matter, PHOTON_FATES, Screening};
 pub use optics::{Flash, Optics, Row, WAVELENGTHS, air, clean_water, clear, deep_ice, quartz};
 pub use panel::{Channel, Scatter, View, scatter, water_curve};
+#[cfg(feature = "gpu")]
+pub use pet::{PARTS, Pet, PetPair, PetPicture, PetPictureSettings, PetSettings, PetTally};
 pub use photons::{
     THOMSON, ahead, compton, compton_edge, compton_loss, compton_share, klein_nishina,
     klein_nishina_at,
@@ -84,6 +89,7 @@ pub use photons::{
 pub use pool::{Glow, Pool, Pulse, gammas_a_second};
 #[cfg(feature = "gpu")]
 pub use pool_view::{Eye, PoolRenderer};
+pub use ring::{APART, Hit, Pair, Ring, Tracer, Uptake};
 pub use space::{Body, Shape, Space};
 pub use sparks::{Source, Sparks, cherenkov, cherenkov_cosine};
 pub use tube::{Spectrum, Tube};

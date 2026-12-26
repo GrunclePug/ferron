@@ -4,7 +4,7 @@ use bytemuck::{Pod, Zeroable};
 use ferron_gpu::{GpuContext, RANDOM, wgpu};
 
 use crate::dice::Vec3;
-use crate::{Channel, RadiationError, Scatter, Shape, Space, Spectrum, View};
+use crate::{Body, Channel, RadiationError, Scatter, Shape, Space, Spectrum, View};
 
 /// How pictures are taken.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -86,10 +86,10 @@ struct GpuView {
 
 const _: () = assert!(size_of::<GpuView>() == 64);
 
-/// `Body` in `xray.wgsl`.
+/// `Body` in `xray.wgsl` and `pet_ring.wgsl`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
-struct GpuBody {
+pub(crate) struct GpuBody {
     to_shape: [[f32; 4]; 3],
     center: [f32; 3],
     reach: f32,
@@ -99,6 +99,23 @@ struct GpuBody {
 }
 
 const _: () = assert!(size_of::<GpuBody>() == 80);
+
+impl GpuBody {
+    pub(crate) fn new(body: &Body) -> Self {
+        Self {
+            to_shape: body.to_shape().map(|row| row.map(|v| v as f32)),
+            center: body.center().map(|v| v as f32),
+            reach: body.reach() as f32,
+            shape: match body.shape {
+                Shape::Ball => 0,
+                Shape::Block => 1,
+                Shape::Tube => 2,
+            },
+            matter: body.matter as u32,
+            _pad: [0; 2],
+        }
+    }
+}
 
 /// As many kinds of matter as a picture can have, and as many channels.
 const MOST_MATTERS: usize = 16;
@@ -289,22 +306,7 @@ impl Xrays {
                 "there are more or fewer bodies than before",
             ));
         }
-        let rows: Vec<GpuBody> = space
-            .bodies
-            .iter()
-            .map(|body| GpuBody {
-                to_shape: body.to_shape().map(|row| row.map(|v| v as f32)),
-                center: body.center().map(|v| v as f32),
-                reach: body.reach() as f32,
-                shape: match body.shape {
-                    Shape::Ball => 0,
-                    Shape::Block => 1,
-                    Shape::Tube => 2,
-                },
-                matter: body.matter as u32,
-                _pad: [0; 2],
-            })
-            .collect();
+        let rows: Vec<GpuBody> = space.bodies.iter().map(GpuBody::new).collect();
         gpu.record_write(encoder, &self.bodies, &rows);
         Ok(())
     }
