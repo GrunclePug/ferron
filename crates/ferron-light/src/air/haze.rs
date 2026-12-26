@@ -209,7 +209,7 @@ fn cosine_of(i: usize) -> f64 {
 
 /// How much light goes on in each direction for each steradian, from its cosine with straight on. All of
 /// it together is 1.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Glow {
     table: Box<[f32; ANGLES]>,
 }
@@ -402,7 +402,7 @@ impl Many {
 }
 
 /// What haze or a cloud does with light of every wavelength.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Drops {
     /// How much light of each wavelength it takes out of a beam, over that of 550 nm.
     pub out: Waves,

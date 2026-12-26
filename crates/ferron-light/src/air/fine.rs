@@ -22,7 +22,7 @@ type Four = [f32; 4];
 type Depths = [Four; 2];
 
 /// What the air takes from light in each direction, for an eye at one height.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Veil {
     /// By how much the horizon is below the flat one, in radians.
     pub dip: f32,
@@ -64,7 +64,7 @@ impl Veil {
 }
 
 /// Everything that stays the same from moment to moment.
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub(crate) struct Fixed {
     pub haze: Spread,
     pub drops: Spread,
@@ -184,7 +184,7 @@ pub(crate) struct Fine {
 
 impl PartialEq for Fine {
     fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.fixed, &other.fixed)
+        (Arc::ptr_eq(&self.fixed, &other.fixed) || self.fixed == other.fixed)
             && self.lit == other.lit
             && self.veil == other.veil
             && self.night == other.night

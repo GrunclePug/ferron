@@ -312,6 +312,7 @@ fn threads_change_nothing() {
     };
     let (some, more) = (sky(3), sky(8));
     assert!(some.pixels == more.pixels && some.sun == more.sun);
+    assert!(some == more, "their tables are the same, too");
 }
 
 /// Everything that the docs say about the sky. Run it with `make light-sky-report`.

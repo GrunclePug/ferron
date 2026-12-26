@@ -38,7 +38,7 @@ const DUST: [[f32; 7]; 13] = [
 pub(crate) const POLE: Vec3 = Vec3::new(0.0, -0.397_777, 0.917_482);
 
 /// Light from beyond the air.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Beyond {
     /// Luminance of stars in cd/m² for each cell of [`Points`]: first of those that are too faint to tell apart,
     /// then of all of them.

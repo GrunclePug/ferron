@@ -176,7 +176,7 @@ const SIDES: f32 = 0.1;
 type Matrix = Box<[[f64; N]; N]>;
 
 /// What slabs of drops do with light, by their depth and by the cosines of directions with straight up.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Slab {
     /// Cosines, falling, and their weights.
     ups: [f32; N],
@@ -187,7 +187,7 @@ pub(crate) struct Slab {
 }
 
 /// For one depth: what comes out, by where it goes (first) and where it came from.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 struct Depth {
     /// For each lux of a beam: light scattered at least twice, through the slab.
     through: [[f32; N]; N],

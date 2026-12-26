@@ -57,7 +57,7 @@ impl Star {
 }
 
 /// All stars, sorted by where they are.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Points {
     /// For each cell, where its stars begin and how many there are.
     pub cells: Vec<[u32; 2]>,

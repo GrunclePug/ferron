@@ -116,7 +116,7 @@ const LUMPS_SIDE: u32 = 128;
 const SUN_LAYERS: u32 = 22;
 
 /// What drops do with light, in the numbers that the shaders need.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Bends {
     /// `drops` in `clouds_field.wgsl`.
     table: Vec<f32>,

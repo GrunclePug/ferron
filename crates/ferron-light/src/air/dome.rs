@@ -170,7 +170,7 @@ impl Mixed {
 }
 
 /// Angles from the first to the last at which light goes on from haze, spread over the size of a pixel.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Spread {
     pub table: Vec<f32>,
 }
