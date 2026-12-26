@@ -325,15 +325,36 @@ fn small_share(fine: u32, wide: u32) -> vec2<f32> {
     return vec2(equal / (equal + ENOUGH), few / (few + ENOUGH));
 }
 
+// How much to believe a large cell: not at all where a single photon brought its light, which would be a
+// bright spot that comes and goes, and all of it from a few on (in the spirit of Zirr and others 2018).
+fn trust(c: u32) -> f32 {
+    if c == NONE {
+        return 0.0;
+    }
+    return smoothstep(1.0, TRUSTED, min(all_of(notes[c].light) / max(notes[c].heaviest, 1e-20), notes[c].hits));
+}
+const TRUSTED = 6.0;
+
+// The part of a small cell's light to show. Where it is much brighter than the large one around it, a focus
+// does that, with many photons, or one heavy photon by chance.
+fn sharp(fine: u32, wide: u32) -> f32 {
+    let own = all_of(light_at_rest(fine));
+    let around = 2.0 * all_of(light_at_rest(wide));
+    if wide == NONE || own <= around {
+        return 1.0;
+    }
+    return mix(around / own, 1.0, trust(fine));
+}
+
 // That light in lux.
 fn bent_light_on(fine: u32, wide: u32) -> Light {
     let share = small_share(fine, wide);
     var light = Light(0.0);
     if share.x > 0.0 && fine != NONE {
-        light += share.x * light_at_rest(fine) + share.y * notes[fine].quick;
+        light += share.x * sharp(fine, wide) * light_at_rest(fine) + share.y * notes[fine].quick;
     }
     if share.x < 1.0 {
-        light += (1.0 - share.x) * light_at_rest(wide) + (1.0 - share.y) * notes[wide].quick;
+        light += (1.0 - share.x) * trust(wide) * light_at_rest(wide) + (1.0 - share.y) * notes[wide].quick;
     }
     return light;
 }
@@ -344,11 +365,12 @@ fn bent_light_from(look: Look, fine: u32, wide: u32) -> Light {
     var light = Light(0.0);
     if share.x > 0.0 && fine != NONE {
         let worth = bent_worth(look, fine);
-        light += (share.x * light_at_rest(fine) + share.y * notes[fine].quick) * (worth.matte + worth.shine);
+        light += (share.x * sharp(fine, wide) * light_at_rest(fine) + share.y * notes[fine].quick)
+            * (worth.matte + worth.shine);
     }
     if share.x < 1.0 {
         let worth = bent_worth(look, wide);
-        light += ((1.0 - share.x) * light_at_rest(wide) + (1.0 - share.y) * notes[wide].quick)
+        light += ((1.0 - share.x) * trust(wide) * light_at_rest(wide) + (1.0 - share.y) * notes[wide].quick)
             * (worth.matte + worth.shine);
     }
     return light;

@@ -81,7 +81,7 @@ fn look_along(towards: vec3<f32>, dice: ptr<function, vec4<u32>>, by_chance: boo
                 rolled = vec4(0.5);
                 hue = 32u;
             }
-            let way = scatter_clear(spot, -along, &hue, false, rolled);
+            let way = scatter_clear(spot, -along, &hue, QUICK, rolled);
             seen.left *= way.light;
             if dot(way.along, spot.flat) > 0.0 {
                 spread += 2.0 * turn;

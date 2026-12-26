@@ -2,7 +2,7 @@
 // mean square of what its photons are worth.
 
 const SHINER_BINS = 64u;
-const SUN_BINS = 12288u;
+const SUN_BINS = 16384u;
 const GROUP = 256u;
 
 var<workgroup> parts: array<f32, 256>;
