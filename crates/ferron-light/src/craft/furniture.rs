@@ -7,10 +7,10 @@ use crate::Mesh;
 use crate::craft::Skin;
 use crate::craft::fittings::{Moulding, around};
 use crate::craft::kit::{Assembly, at, turned};
-use crate::craft::noise::Dice;
+use crate::craft::noise::{Dice, smooth};
 use crate::craft::shapes::{
-    Ring, circle, curve, cushion, extrude, lathe, loft, rounded, rounded_between, sheet, shell,
-    soft, sweep, thick_sheet, tube,
+    Ring, circle, curve, cushion, extrude, lathe, loft, rounded, rounded_between, shell, soft,
+    sweep, thick_sheet, tube,
 };
 use crate::craft::surfaces::BOOKS;
 
@@ -203,7 +203,11 @@ pub fn chair(wood: Skin, seat: Skin) -> Assembly {
         ];
         all.add(
             wood,
-            tube(&rung, |t| 0.0085 + 0.004 * libm::sinf(t * 3.14), 10),
+            tube(
+                &rung,
+                |t| 0.0085 + 0.004 * libm::sinf(t * std::f32::consts::PI),
+                10,
+            ),
         );
         let rail = board(Vec3::new(2.0 * d - 0.02, 0.050, 0.020), 0.003, &mut dice).turned_by(90.0);
         all.add(wood, rail.at(side * (w - 0.006), 0.412, 0.0));
@@ -214,7 +218,11 @@ pub fn chair(wood: Skin, seat: Skin) -> Assembly {
     ];
     all.add(
         wood,
-        tube(&rung, |t| 0.0085 + 0.004 * libm::sinf(t * 3.14), 10),
+        tube(
+            &rung,
+            |t| 0.0085 + 0.004 * libm::sinf(t * std::f32::consts::PI),
+            10,
+        ),
     );
     for z in [d - 0.004, -d + 0.004] {
         all.add(
@@ -766,7 +774,7 @@ pub fn knob(radius: f32) -> Mesh {
 
 /// A handle like a shell for drawers, 9 cm wide.
 pub fn cup_handle() -> Mesh {
-    let half = thick_sheet([14, 7], Vec2::new(0.14, 0.05), 0.0015, |p| {
+    thick_sheet([14, 7], Vec2::new(0.14, 0.05), 0.0015, |p| {
         let turn = (p.x.clamp(-0.02, 1.02) * 180.0).to_radians();
         let lift = (p.y * 90.0).to_radians();
         let (sin, cos) = libm::sincosf(turn);
@@ -776,8 +784,7 @@ pub fn cup_handle() -> Mesh {
             0.016 * up - 0.004,
             0.026 * sin * out.max(0.02),
         )
-    });
-    half
+    })
 }
 
 /// Which parts a kitchen counter has, from left to right.
@@ -1824,7 +1831,7 @@ pub fn stool(high: f32, wood: Skin) -> Assembly {
             wood,
             tube(
                 &[from, from.lerp(to, 0.45), to],
-                |t| 0.013 + 0.007 * libm::sinf(t * 3.14),
+                |t| 0.013 + 0.007 * libm::sinf(t * std::f32::consts::PI),
                 14,
             ),
         );
@@ -1842,9 +1849,203 @@ pub fn stool(high: f32, wood: Skin) -> Assembly {
 pub fn page(size: Vec2, seed: u32) -> Mesh {
     let mut dice = Dice::new(seed);
     let lift = dice.within(0.002, 0.012);
-    sheet([8, 10], size, |p| {
+    thick_sheet([8, 10], size, 0.00015, |p| {
         let q = p - 0.5;
-        let up = 0.0006 + lift * (p.x * p.y).powi(4) + 0.0012 * (1.0 - p.x).powi(6);
+        let up = 0.0006 + lift * libm::powf(p.x * p.y, 4.0) + 0.0012 * libm::powf(1.0 - p.x, 6.0);
         Vec3::new(q.x * size.x, up, -q.y * size.y)
     })
+}
+
+/// A strip of metal along `z` whose width and height change on its way. Both get how far along it is,
+/// from 0 to 1, and the height also how far from its middle, from -1 to 1.
+fn strip(
+    long: f32,
+    pieces: u32,
+    wide: impl Fn(f32) -> f32,
+    high: impl Fn(f32, f32) -> f32,
+) -> Mesh {
+    thick_sheet([6, pieces], Vec2::new(0.1, long), 0.0016, |p| {
+        let side = 2.0 * p.x - 1.0;
+        let x = 0.5 * wide(p.y) * side;
+        Vec3::new(x, 0.0016 + high(p.y, side), long * (0.5 - p.y))
+    })
+}
+
+/// How high the handle of cutlery is over the table: it touches it at its end and at its neck.
+fn handle(t: f32) -> f32 {
+    let s = libm::sinf(std::f32::consts::PI * (t / 0.62).min(1.0));
+    0.0045 * s
+}
+
+/// A knife that lies along `z`, with its blade towards `-z` and its edge to the left.
+pub fn knife() -> Mesh {
+    let long = 0.225;
+    thick_sheet([6, 40], Vec2::new(0.1, long), 0.0018, |p| {
+        let t = p.y;
+        // The handle, then the blade with a round tip.
+        let (left, right) = if t < 0.45 {
+            let w = 0.0065 + 0.0025 * libm::sinf(std::f32::consts::PI * (1.0 - t / 0.45) * 0.55);
+            (-w, w)
+        } else {
+            let s = (t - 0.45) / 0.55;
+            let grow = (s / 0.08).min(1.0);
+            let tip = libm::sqrtf((1.0 - libm::powf(((s - 0.72) / 0.28).max(0.0), 2.0)).max(0.0));
+            (-0.0065 - 0.0045 * grow * tip + 0.0075 * (1.0 - tip), 0.0065)
+        };
+        let up = if t < 0.45 { 0.0012 } else { 0.0 };
+        let x = left + (right - left) * p.x;
+        let lens = 1.0 - (2.0 * p.x - 1.0) * (2.0 * p.x - 1.0);
+        Vec3::new(x, 0.0018 + up * lens, long * (0.5 - t))
+    })
+}
+
+/// A fork that lies along `z`, with its four tines towards `-z`.
+pub fn fork() -> Mesh {
+    let long = 0.150;
+    let body = strip(
+        long,
+        36,
+        |t| {
+            let neck = 0.0058 + 0.0085 * libm::powf(((0.35 - t) / 0.35).max(0.0), 1.4);
+            let head = libm::sinf(std::f32::consts::FRAC_PI_2 * ((t - 0.72) / 0.28).max(0.0));
+            neck + 0.0185 * head
+        },
+        |t, _| handle(t) + 0.006 * libm::powf(((t - 0.62) / 0.38).max(0.0), 1.5),
+    );
+    let mut parts = vec![body.at(0.0, 0.0, 0.025)];
+    for i in 0..4 {
+        let x = (i as f32 - 1.5) * 0.0062;
+        let path = curve(
+            &[
+                Vec3::new(x, 0.0066, -0.0480),
+                Vec3::new(x, 0.0060, -0.066),
+                Vec3::new(x, 0.0042, -0.084),
+                Vec3::new(x, 0.0060, -0.102),
+            ],
+            4,
+        );
+        parts.push(tube(&path, |t| 0.0014 - 0.0007 * t * t, 8));
+    }
+    Mesh::joined(parts)
+}
+
+/// A spoon that lies along `z`, with its bowl towards `-z`.
+pub fn spoon() -> Mesh {
+    let long = 0.195;
+    strip(
+        long,
+        48,
+        |t| {
+            let neck = 0.0052 + 0.0090 * libm::powf(((0.35 - t) / 0.35).max(0.0), 1.4);
+            let s = (t - 0.70) / 0.30;
+            let bowl = if s > 0.0 {
+                libm::sqrtf((1.0 - (2.0 * s - 1.0) * (2.0 * s - 1.0)).max(0.0))
+            } else {
+                0.0
+            };
+            (neck * (1.0 - s.max(0.0))).max(0.0408 * bowl).max(0.0080)
+        },
+        |t, side| {
+            let s = ((t - 0.70) / 0.30).clamp(0.0, 1.0);
+            let deep = 4.0 * s * (1.0 - s);
+            handle(t) + 0.0075 * (1.0 - deep * (1.0 - side * side)) * smooth(0.0, 0.25, s)
+        },
+    )
+}
+
+/// A clock in a tall case that stands on the floor, 2.1 m high, at some hour. Its back is at `z = 0`.
+pub fn long_clock(
+    hours: f32,
+    wood: Skin,
+    face: Skin,
+    dark: Skin,
+    brass: Skin,
+    glass: Skin,
+) -> Assembly {
+    let mut all = Assembly::new();
+    let mut part = |low: [f32; 3], high: [f32; 3], edge: f32| {
+        all.add(
+            wood,
+            rounded_between(Vec3::from(low), Vec3::from(high), edge),
+        );
+    };
+    part([-0.27, 0.0, 0.0], [0.27, 0.10, 0.27], 0.006);
+    part([-0.25, 0.0995, 0.001], [0.25, 0.55, 0.25], 0.004);
+    part([-0.265, 0.55, 0.0005], [0.265, 0.58, 0.265], 0.008);
+    // The case of the pendulum is open in front, behind a pane.
+    part([-0.17, 0.5795, 0.001], [0.17, 1.52, 0.02], 0.002);
+    part([-0.17, 0.5798, 0.0195], [-0.13, 1.5195, 0.19], 0.003);
+    part([0.13, 0.5798, 0.0195], [0.17, 1.5195, 0.19], 0.003);
+    part([-0.1295, 0.5799, 0.15], [0.1295, 0.64, 0.188], 0.002);
+    part([-0.1295, 1.45, 0.15], [0.1295, 1.5197, 0.188], 0.002);
+    part([-0.265, 1.52, 0.0005], [0.265, 1.55, 0.265], 0.008);
+    part([-0.25, 1.5495, 0.001], [0.25, 2.00, 0.22], 0.004);
+    part([-0.27, 2.00, 0.0005], [0.27, 2.03, 0.27], 0.008);
+    part([-0.20, 2.0295, 0.001], [0.20, 2.07, 0.21], 0.012);
+    for x in [-0.22, 0.22] {
+        all.add(brass, crate::craft::lamps::globe(0.022).at(x, 2.052, 0.21));
+    }
+    all.include(
+        wall_clock(0.18, hours, brass, face, dark, glass),
+        at(0.0, 1.775, 0.2195),
+    );
+    all.add(
+        glass,
+        Mesh::wall(Vec2::new(0.262, 0.812), 1.0).at(0.0, 1.045, 0.17),
+    );
+    let rod = [Vec3::new(0.0, 1.50, 0.09), Vec3::new(0.02, 0.83, 0.09)];
+    all.add(brass, tube(&rod, |_| 0.0035, 8));
+    let bob = [
+        [0.0, -0.012],
+        [0.05, -0.006],
+        [0.062, 0.0],
+        [0.05, 0.006],
+        [0.0, 0.012],
+    ]
+    .map(Vec2::from);
+    let out = Affine3A::from_rotation_x(std::f32::consts::FRAC_PI_2);
+    all.add(
+        brass,
+        lathe(&bob, 40, 0.7).placed(out).at(0.021, 0.80, 0.09),
+    );
+    for (x, y) in [(-0.075, 1.02), (0.085, 1.16)] {
+        let weight = [
+            [0.0, 0.0],
+            [0.024, 0.0],
+            [0.026, 0.004],
+            [0.026, 0.20],
+            [0.020, 0.21],
+            [0.0, 0.212],
+        ]
+        .map(Vec2::from);
+        all.add(brass, lathe(&weight, 28, 0.6).at(x, y, 0.09));
+        all.add(
+            brass,
+            tube(
+                &[Vec3::new(x, y + 0.21, 0.09), Vec3::new(x, 1.51, 0.09)],
+                |_| 0.0012,
+                6,
+            ),
+        );
+    }
+    all
+}
+
+/// A ladder that leans at a wall, for towels: 1.8 m high, with its foot at `z = 0.4`.
+pub fn ladder(wood: Skin) -> Assembly {
+    let mut all = Assembly::new();
+    let up = |t: f32| Vec3::new(0.0, 1.8 * t, 0.40 - 0.385 * t);
+    for side in [-1.0_f32, 1.0] {
+        let x = Vec3::X * side * 0.23;
+        all.add(
+            wood,
+            tube(&[up(0.0) + x + Vec3::Y * 0.004, up(1.0) + x], |_| 0.017, 14),
+        );
+    }
+    for i in 0..5 {
+        let at = up(0.16 + 0.18 * i as f32);
+        let x = Vec3::X * 0.225;
+        all.add(wood, tube(&[at - x, at + x], |_| 0.0125, 12));
+    }
+    all
 }

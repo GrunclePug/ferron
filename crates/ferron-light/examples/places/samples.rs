@@ -5,13 +5,16 @@ use std::path::Path;
 use ferron_gpu::GpuContext;
 use ferron_light::craft::*;
 use ferron_light::glam::{Affine3A, Quat, Vec2, Vec3};
-use ferron_light::{Bands, Eye, Matter, Mesh, Metal, Sky, Stage, Sun, Way, World};
+use ferron_light::{Bands, Eye, Matter, Mesh, Metal, Sky, Stage, Sun, Way, World, daylight};
 
 use super::film::{self, Size};
 use super::{Failed, now, since};
 
+/// Makes a surface.
+type Maker = Box<dyn Fn() -> Surface>;
+
 /// All of them, with the side of their pictures.
-pub fn all() -> Vec<(&'static str, Box<dyn Fn() -> Surface>)> {
+pub fn all() -> Vec<(&'static str, Maker)> {
     let tile = |size: [f32; 2], colours: Vec<[u8; 3]>, shifted, rough, uneven, reflects| Tiles {
         size: Vec2::from(size),
         colours,
@@ -48,6 +51,10 @@ pub fn all() -> Vec<(&'static str, Box<dyn Fn() -> Surface>)> {
         ("grey-wood", Box::new(|| boards(5, Wood::Grey, 2048))),
         ("white-wood", Box::new(|| boards(6, Wood::White, 1024))),
         ("planks", Box::new(|| planks(7, Wood::OldOak, 2048))),
+        (
+            "varnish",
+            Box::new(|| varnished(52, Wood::Mahogany, 0.6, 2048)),
+        ),
         ("parquet", Box::new(|| parquet(8, Wood::Oak, 2048))),
         (
             "plaster",
@@ -284,7 +291,7 @@ pub fn write(gpu: &GpuContext, folder: &Path, passes: u32, names: &[String]) -> 
         film::write(
             &folder.join(name + ".png"),
             SIZE,
-            &film::shown(&film, 13_000.0),
+            &film::shown(&film, 13_000.0, Bands::of_light(daylight)),
         )?;
     }
     Ok(())

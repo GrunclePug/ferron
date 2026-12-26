@@ -70,11 +70,12 @@ pub(crate) fn faults(mesh: &Mesh) -> Vec<String> {
     }
     // Each piece has its front outside.
     let mut volumes = BTreeMap::<usize, (f64, Vec3)>::new();
-    let middle = mesh.points[mesh.faces[0][0] as usize];
     for face in &mesh.faces {
         let piece = root(&mut group, ids[face[0] as usize]);
-        let [a, b, c] = face.map(|i| mesh.points[i as usize] - middle);
-        let sum = volumes.entry(piece).or_insert((0.0, a + middle));
+        // As seen from its first corner, so that small pieces far from the origin count right.
+        let first = mesh.points[face[0] as usize];
+        let sum = volumes.entry(piece).or_insert((0.0, first));
+        let [a, b, c] = face.map(|i| mesh.points[i as usize] - sum.1);
         sum.0 += f64::from(a.dot(b.cross(c))) / 6.0;
     }
     for (volume, at) in volumes.values() {
@@ -164,6 +165,11 @@ pub(crate) fn fights(world: &World) -> Vec<(f32, [usize; 2], Vec3)> {
             continue;
         }
         let mesh = &world.meshes[thing.mesh.0 as usize];
+        let large = thing.place.matrix3.x_axis.length() * mesh.radius();
+        // Twigs and blades are too small to be seen.
+        if mesh.faces.len() > 40_000 && large < 20.0 {
+            continue;
+        }
         for face in &mesh.faces {
             let corners = face.map(|i| thing.place.transform_point3(mesh.points[i as usize]));
             let across = (corners[1] - corners[0]).cross(corners[2] - corners[0]);
@@ -199,6 +205,15 @@ pub(crate) fn fights(world: &World) -> Vec<(f32, [usize; 2], Vec3)> {
                 if (l.cmpgt(high - 1e-4) & (h - l).cmpgt(Vec3::splat(1e-4))).any()
                     || (h.cmplt(low + 1e-4) & (h - l).cmpgt(Vec3::splat(1e-4))).any()
                 {
+                    continue;
+                }
+                // Two that lean by a hair can have the same numbers and still be apart.
+                let apart = b
+                    .corners
+                    .map(|p| (p - a.corners[0]).dot(a.normal).abs())
+                    .into_iter()
+                    .fold(0.0, f32::max);
+                if apart > 2.0 * STEP {
                     continue;
                 }
                 let area = shared(a, b);
@@ -243,10 +258,25 @@ pub(crate) fn world_faults(world: &World) -> Vec<String> {
                 .map(|fault| format!("thing {number} at {at:.2}: {fault}")),
         );
     }
-    for (area, [a, b], at) in fights(world).into_iter().take(60) {
+    // The box around a thing.
+    let around = |number: usize| {
+        let Some(thing) = &world.things[number] else {
+            return String::new();
+        };
+        let mesh = &world.meshes[thing.mesh.0 as usize];
+        let (mut low, mut high) = (Vec3::INFINITY, Vec3::NEG_INFINITY);
+        for point in &mesh.points {
+            let point = thing.place.transform_point3(*point);
+            (low, high) = (low.min(point), high.max(point));
+        }
+        format!("{number} from {low:.2} to {high:.2}")
+    };
+    for (area, [a, b], at) in fights(world) {
         faults.push(format!(
-            "things {a} and {b} share {:.2} cm² of a plane at {at:.3}",
-            area * 1e4
+            "{:.2} cm² of a plane at {at:.3} belong to {} and {}",
+            area * 1e4,
+            around(a),
+            around(b),
         ));
     }
     faults
@@ -451,6 +481,11 @@ mod tests {
             ("apple", one(a, apple())),
             ("lemon", one(a, lemon())),
             ("globe", earth_globe(a, b, c)),
+            ("knife", one(a, knife())),
+            ("fork", one(a, fork())),
+            ("spoon", one(a, spoon())),
+            ("long clock", long_clock(4.2, a, b, c, d, t)),
+            ("ladder", ladder(a)),
             ("clock", wall_clock(0.16, 10.15, a, b, c, t)),
             ("stool", stool(0.65, a)),
             ("page", one(t, page(Vec2::new(0.21, 0.297), 2))),

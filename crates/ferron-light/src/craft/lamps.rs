@@ -139,7 +139,7 @@ pub fn candle(high: f32, radius: f32, wax: Skin, wick: Skin, seed: u32) -> Lamp 
     body.add(wax, lathe(&line, 20, 0.7));
     // Wax that ran down.
     for _ in 0..2 + dice.below(3) {
-        let (sin, cos) = libm::sincosf(dice.unit() * 6.28);
+        let (sin, cos) = libm::sincosf(dice.unit() * std::f32::consts::TAU);
         let out = Vec3::new(sin, 0.0, cos) * radius;
         let long = high * dice.within(0.12, 0.5);
         let path = [
@@ -268,7 +268,7 @@ pub fn desk_lamp(paint: Skin, inside: Skin, steel: Skin) -> Lamp {
         let start = from + along * 0.03;
         let coil: Vec<Vec3> = (0..=130)
             .map(|i| {
-                let (sin, cos) = libm::sincosf(i as f32 * 0.7854);
+                let (sin, cos) = libm::sincosf(i as f32 * std::f32::consts::FRAC_PI_4);
                 start
                     + along * (i as f32 * 0.00075)
                     + across * (0.0042 * cos)
@@ -677,7 +677,8 @@ pub fn spot(down: f32, paint: Skin) -> Lamp {
 
 /// A flat round thing that faces up, for the light of a [`spot`] or a street lamp. It is a sheet.
 pub fn disc(radius: f32, around: u32) -> Mesh {
-    lathe(&[Vec2::new(radius, 0.0), Vec2::new(0.0, 0.0)], around, 0.1)
+    let line = [[0.0, -0.001], [radius, -0.001], [radius, 0.0], [0.0, 0.0]];
+    lathe(&line.map(Vec2::from), around, 0.1)
 }
 
 /// A tube of glass that shines, bent into words: `high` metres high and 1.2 cm thick. The words begin

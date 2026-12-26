@@ -1,7 +1,7 @@
 //! What buildings share: rooms with openings, floors that are laid piece by piece, and windows with
 //! everything that belongs to them.
 
-use glam::{Affine3A, Vec2, Vec2Swizzles, Vec3};
+use glam::{Affine3A, Vec2, Vec3};
 
 use super::{Kind, Site};
 use crate::craft::Skin;
@@ -245,7 +245,7 @@ impl Room {
             let mut start = from;
             let mut piece = |a: f32, b: f32| {
                 if b - a > 0.03 {
-                    let (p, q) = (self.at(side, a, 0.0), self.at(side, b, 0.0));
+                    let (p, q) = (self.at(side, a, -0.002), self.at(side, b, -0.002));
                     let (p, q) = (Vec3::from(p.translation), Vec3::from(q.translation));
                     // The room is to the right of the path.
                     let path = if matches!(side, Side::North | Side::East) {
@@ -271,8 +271,6 @@ impl Room {
 pub(super) enum Laid {
     /// Boards along `x` of this width, with different lengths.
     Boards(f32),
-    /// The same along `z`.
-    BoardsAcross(f32),
     /// Squares of this size. Two skins take turns.
     Squares(f32),
     /// Slabs of different sizes, on a grid of this size.
@@ -291,42 +289,25 @@ pub(super) fn laid(
 ) -> [Vec<Mesh>; 2] {
     let mut dice = Dice::new(seed);
     let mut all = [vec![], vec![]];
-    let mut piece =
-        |a: Vec2, b: Vec2, gap: f32, edge: f32, which: usize, shift: Vec2, across: bool| {
-            let (a, b) = (a.max(low), b.min(high));
-            if (b - a).min_element() < 2.0 * gap + 0.004 {
-                return;
-            }
-            let (size, middle) = (b - a - gap, (a + b) / 2.0);
-            let one = if across {
-                rounded(Vec3::new(size.y, thick, size.x), edge)
-                    .shifted(shift)
-                    .turned_by(90.0)
-            } else {
-                rounded(Vec3::new(size.x, thick, size.y), edge).shifted(shift)
-            };
-            all[which].push(one.at(middle.x, y - thick / 2.0, middle.y));
-        };
+    let mut piece = |a: Vec2, b: Vec2, gap: f32, edge: f32, which: usize, shift: Vec2| {
+        let (a, b) = (a.max(low), b.min(high));
+        if (b - a).min_element() < 2.0 * gap + 0.004 {
+            return;
+        }
+        let (size, middle) = (b - a - gap, (a + b) / 2.0);
+        let one = rounded(Vec3::new(size.x, thick, size.y), edge).shifted(shift);
+        all[which].push(one.at(middle.x, y - thick / 2.0, middle.y));
+    };
     match kind {
-        Laid::Boards(wide) | Laid::BoardsAcross(wide) => {
-            let across = matches!(kind, Laid::BoardsAcross(_));
-            let (from, to) = if across {
-                (low.yx(), high.yx())
-            } else {
-                (low, high)
-            };
-            let mut z = from.y;
-            while z < to.y {
-                let mut x = from.x - dice.within(0.0, 1.8);
-                while x < to.x {
+        Laid::Boards(wide) => {
+            let mut z = low.y;
+            while z < high.y {
+                let mut x = low.x - dice.within(0.0, 1.8);
+                while x < high.x {
                     let long = dice.within(1.1, 2.3);
                     let shift = Vec2::new(dice.unit() * 2.4, 0.075 + 0.15 * dice.below(8) as f32);
                     let (a, b) = (Vec2::new(x, z), Vec2::new(x + long, z + wide));
-                    if across {
-                        piece(a.yx(), b.yx(), 0.0008, 0.0012, 0, shift, true);
-                    } else {
-                        piece(a, b, 0.0008, 0.0012, 0, shift, false);
-                    }
+                    piece(a, b, 0.0008, 0.0012, 0, shift);
                     x += long;
                 }
                 z += wide;
@@ -338,15 +319,7 @@ pub(super) fn laid(
                 for i in 0..count.x {
                     let a = low + Vec2::new(i as f32, j as f32) * side;
                     let shift = Vec2::new(dice.unit() * 2.0, dice.unit() * 2.0);
-                    piece(
-                        a,
-                        a + side,
-                        0.0012,
-                        0.0010,
-                        ((i + j) % 2) as usize,
-                        shift,
-                        false,
-                    );
+                    piece(a, a + side, 0.0012, 0.0010, ((i + j) % 2) as usize, shift);
                 }
             }
         }
@@ -379,7 +352,6 @@ pub(super) fn laid(
                         0.004,
                         0,
                         shift,
-                        dice.chance(0.5),
                     );
                 }
             }
@@ -421,11 +393,13 @@ pub(super) fn window(
     skins: &OpeningSkins,
     extras: &Extras,
 ) -> Result<(), LightError> {
-    let french = size.y > 1.95;
+    let french = size.y > 2.2;
     let back = 0.17;
     let mut fixed = window_frame(size, back, true, skins.window.wood);
-    let casing = around(size, &Moulding::Casing.outline(0.085, 0.022), false);
-    fixed.add(skins.trim, casing.at(0.0, 0.0, -0.001));
+    // A hair wider than the opening, so that no two surfaces are in one plane.
+    let wider = size + 0.0006;
+    let casing = around(wider, &Moulding::Casing.outline(0.085, 0.022), false);
+    fixed.add(skins.trim, casing.at(0.0, -0.001, -0.001));
     // The lining of the opening inside.
     let lining = [
         Vec2::new(0.0, 0.0),
@@ -435,12 +409,12 @@ pub(super) fn window(
     ];
     fixed.add(
         skins.trim,
-        around(size - Vec2::new(0.022, 0.011), &lining, false).at(0.0, 0.0, -back + 0.033),
+        around(size - Vec2::new(0.022, 0.011), &lining, false).at(0.0, -0.0015, -back + 0.033),
     );
     if french {
         let step = rounded_between(
-            Vec3::new(-size.x / 2.0, -0.012, -back - 0.034),
-            Vec3::new(size.x / 2.0, 0.016, 0.004),
+            Vec3::new(-size.x / 2.0 + 0.001, -0.012, -back - 0.034),
+            Vec3::new(size.x / 2.0 - 0.001, 0.016, 0.004),
             0.003,
         );
         fixed.add(skins.trim, step);
@@ -481,7 +455,7 @@ pub(super) fn window(
     ];
     fixed.add(
         skins.stone,
-        around(size, &flat, false).placed(turned(0.0, 0.0, -deep + 0.001, 180.0)),
+        around(wider, &flat, false).placed(turned(0.0, -0.001, -deep + 0.001, 180.0)),
     );
     site.kit.build(fixed, place)?;
     // Two wings that open inwards.
@@ -598,7 +572,7 @@ pub(super) fn window(
         let half = Vec2::new(long / 2.0 - 0.10, high - 0.022);
         let name = format!("{name}: curtains");
         for side in [-1.0_f32, 1.0] {
-            let cloth = curtain(half, 8.0, name.len() as u32 + side as i32 as u32).at(
+            let cloth = curtain(half, 6.5, 2 * name.len() as u32 + u32::from(side > 0.0)).at(
                 half.x / 2.0,
                 0.0,
                 0.0,
@@ -617,14 +591,13 @@ pub(super) fn window(
 
 /// A door between two rooms, with its frame. `place` is that of the opening on one side of the wall,
 /// where the door opens to, and the wall is `deep` metres thick. The hinges are at the left, or at the
-/// right with `right`.
+/// right with `right`. It opens by so many degrees.
 pub(super) fn inner_door(
     site: &mut Site,
     name: &str,
     place: Affine3A,
-    size: Vec2,
-    deep: f32,
-    right: bool,
+    (size, deep): (Vec2, f32),
+    (right, open): (bool, f32),
     (trim, wood, metal): (Skin, Skin, Skin),
 ) -> Result<(), LightError> {
     let thick = 0.022;
@@ -645,18 +618,18 @@ pub(super) fn inner_door(
             &stop,
             false,
         )
-        .at(0.0, 0.0, -0.077),
+        .at(0.0, -0.0005, -0.077),
     );
     site.kit.build(fixed, place)?;
     let mut hinge = place * at(-hinge_x, 0.007, -0.0225);
     let mut own = Affine3A::IDENTITY;
-    let mut open = -100.0;
+    let mut open = -open;
     if right {
         hinge =
             place * at(hinge_x, 0.007, -0.0225) * Affine3A::from_rotation_y(std::f32::consts::PI);
         own = Affine3A::from_rotation_y(std::f32::consts::PI)
             * Affine3A::from_scale(Vec3::new(-1.0, 1.0, 1.0));
-        open = 100.0;
+        open = -open;
     }
     let body = door(leaf, &[0.72, 1.0], wood, metal).moved_by(own);
     site.hinged(
@@ -688,8 +661,11 @@ pub(super) fn opening(size: Vec2, deep: f32, trim: Skin) -> Assembly {
         &Moulding::Casing.outline(0.09, 0.022),
         false,
     );
-    all.add(trim, casing.clone().at(0.0, 0.0, -0.0012));
-    all.add(trim, casing.placed(turned(0.0, 0.0, -deep + 0.0012, 180.0)));
+    all.add(trim, casing.clone().at(0.0, -0.001, -0.0012));
+    all.add(
+        trim,
+        casing.placed(turned(0.0, -0.001, -deep + 0.0012, 180.0)),
+    );
     all
 }
 

@@ -3,6 +3,7 @@
 
 mod building;
 mod house;
+mod land;
 mod skies;
 mod walk;
 mod water;
@@ -129,6 +130,9 @@ pub struct Place {
     pub eye: Eye,
     /// The luminance in cd/m² that looks white at first.
     pub white: f32,
+    /// The colour of light that looks white to an eye that has got used to the place. Cameras call it
+    /// white balance.
+    pub tint: Bands,
     /// Where one can walk.
     pub walk: Walk,
     /// What one can change.
@@ -415,6 +419,7 @@ impl Site {
             world: self.kit.world,
             eye,
             white,
+            tint: Bands::of_light(crate::daylight),
             walk: self.walk,
             parts: self.parts,
             water: None,
@@ -467,4 +472,59 @@ fn leaning(at: Vec3, turn: f32, lean: f32) -> Affine3A {
         Quat::from_rotation_y(turn.to_radians()) * Quat::from_rotation_x(lean.to_radians()),
         at,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::craft::check::world_faults;
+
+    fn is_whole(place: &Place) {
+        let faults = world_faults(&place.world);
+        assert!(
+            faults.is_empty(),
+            "{} faults:\n{}",
+            faults.len(),
+            faults[..faults.len().min(60)].join("\n")
+        );
+    }
+
+    #[test]
+    fn the_house_is_whole() {
+        is_whole(&house(Hour::Day, 1).unwrap());
+    }
+
+    #[test]
+    #[ignore = "only prints"]
+    fn largest() {
+        let place = house(Hour::Day, 1).unwrap();
+        let mut all: Vec<_> = place
+            .world
+            .meshes
+            .iter()
+            .enumerate()
+            .map(|(i, m)| (m.faces.len(), i))
+            .collect();
+        all.sort();
+        for (n, i) in all.iter().rev().take(40) {
+            let copies = place
+                .world
+                .things
+                .iter()
+                .flatten()
+                .filter(|t| t.mesh.0 as usize == *i)
+                .count();
+            let m = &place.world.meshes[*i];
+            let (a, b) = m
+                .points
+                .iter()
+                .fold((Vec3::MAX, Vec3::MIN), |(a, b), p| (a.min(*p), b.max(*p)));
+            println!(
+                "{n:8} x{copies:4} {i:5} size {:.2?} at {:.1?}",
+                b - a,
+                (a + b) / 2.0
+            );
+        }
+        println!("total {}", all.iter().map(|a| a.0).sum::<usize>());
+    }
 }

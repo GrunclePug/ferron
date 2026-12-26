@@ -1,5 +1,7 @@
 //! Things with several materials, and how they get into a world.
 
+use std::collections::BTreeMap;
+
 use glam::{Affine3A, Quat, Vec2, Vec3};
 
 use crate::craft::{Skin, Surface};
@@ -79,14 +81,42 @@ impl Model {
     }
 }
 
-/// Puts things into a world.
+/// Puts things into a world. A shape that comes a second time takes no more room.
 #[derive(Clone, Debug, Default)]
 pub struct Kit {
     /// The world so far.
     pub world: World,
+    /// The shapes by a number that follows from their corners.
+    known: BTreeMap<u64, Vec<MeshId>>,
+}
+
+/// A number that two shapes only share if they are most probably the same (FNV-1a, by words).
+fn number_of(mesh: &Mesh) -> u64 {
+    let mut number = 0xcbf2_9ce4_8422_2325_u64 ^ mesh.faces.len() as u64;
+    for point in &mesh.points {
+        for side in point.to_array() {
+            number = (number ^ u64::from(side.to_bits())).wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+    number
 }
 
 impl Kit {
+    fn shape(&mut self, mesh: Mesh) -> Result<MeshId, LightError> {
+        let mesh = mesh.complete()?;
+        let number = number_of(&mesh);
+        let known = self.known.entry(number).or_default();
+        if let Some(same) = known
+            .iter()
+            .find(|id| self.world.meshes[id.0 as usize] == mesh)
+        {
+            return Ok(*same);
+        }
+        let id = self.world.add_mesh(mesh)?;
+        known.push(id);
+        Ok(id)
+    }
+
     /// Take the pictures of a surface.
     ///
     /// # Errors
@@ -126,11 +156,11 @@ impl Kit {
     pub fn model(&mut self, assembly: Assembly) -> Result<Model, LightError> {
         let mut model = vec![];
         for (skin, meshes) in assembly.parts {
-            let mesh = self.world.add_mesh(Mesh::joined(meshes).for_skin(&skin))?;
+            let mesh = self.shape(Mesh::joined(meshes).for_skin(&skin))?;
             model.push((mesh, skin.matter, Affine3A::IDENTITY));
         }
         for (skin, mesh, places) in assembly.copies {
-            let mesh = self.world.add_mesh(mesh.for_skin(&skin))?;
+            let mesh = self.shape(mesh.for_skin(&skin))?;
             model.extend(places.into_iter().map(|place| (mesh, skin.matter, place)));
         }
         Ok(Model(model))
@@ -181,7 +211,7 @@ impl Kit {
     ///
     /// See [`World::add_mesh`].
     pub fn set(&mut self, skin: Skin, mesh: Mesh, place: Affine3A) -> Result<ThingId, LightError> {
-        let mesh = self.world.add_mesh(mesh.for_skin(&skin))?;
+        let mesh = self.shape(mesh.for_skin(&skin))?;
         Ok(self.world.add_thing(Thing {
             mesh,
             matter: skin.matter,

@@ -3,7 +3,7 @@
 use glam::{IVec2, Vec2, Vec3};
 
 use crate::craft::letters::{to_lines, words};
-use crate::craft::noise::{Dice, cells, hash, layers, mix, smooth, unit, waves};
+use crate::craft::noise::{Dice, cells, hash, layers, smooth, unit, waves};
 use crate::craft::paint::{Canvas, Dot, Surface, bright, srgb};
 use crate::craft::surfaces::sub;
 use crate::{Bands, Matter};
@@ -638,7 +638,320 @@ pub fn stained(seed: u32, colours: &[[u8; 3]; 16], side: u32) -> Surface {
     surface
 }
 
-/// How much one mixes into two, for those who paint by hand.
-pub(crate) fn between(a: [u8; 3], b: [u8; 3], t: f32) -> [u8; 3] {
-    std::array::from_fn(|i| mix(f32::from(a[i]), f32::from(b[i]), t) as u8)
+/// Coasts of the Earth as longitudes and latitudes in degrees, drawn by hand and coarse.
+const COASTS: [&[[i16; 2]]; 16] = [
+    // North America, South America, Africa.
+    &[
+        [-168, 66],
+        [-156, 71],
+        [-128, 70],
+        [-110, 68],
+        [-95, 72],
+        [-82, 70],
+        [-80, 64],
+        [-94, 59],
+        [-92, 57],
+        [-82, 53],
+        [-79, 52],
+        [-77, 58],
+        [-72, 61],
+        [-64, 58],
+        [-56, 52],
+        [-65, 47],
+        [-60, 46],
+        [-70, 43],
+        [-75, 38],
+        [-81, 31],
+        [-80, 26],
+        [-83, 30],
+        [-90, 29],
+        [-97, 27],
+        [-97, 20],
+        [-90, 19],
+        [-87, 21],
+        [-88, 16],
+        [-83, 14],
+        [-82, 9],
+        [-78, 8],
+        [-85, 11],
+        [-92, 14],
+        [-105, 20],
+        [-112, 28],
+        [-115, 30],
+        [-110, 23],
+        [-117, 33],
+        [-124, 40],
+        [-124, 48],
+        [-135, 58],
+        [-150, 60],
+        [-158, 56],
+        [-165, 61],
+    ],
+    &[
+        [-78, 8],
+        [-72, 12],
+        [-60, 8],
+        [-50, 1],
+        [-35, -6],
+        [-39, -14],
+        [-41, -22],
+        [-48, -26],
+        [-54, -34],
+        [-62, -39],
+        [-66, -45],
+        [-69, -53],
+        [-74, -50],
+        [-73, -38],
+        [-70, -20],
+        [-77, -12],
+        [-81, -5],
+        [-79, 2],
+    ],
+    &[
+        [-6, 35],
+        [10, 37],
+        [11, 33],
+        [20, 31],
+        [32, 31],
+        [36, 22],
+        [43, 12],
+        [51, 12],
+        [46, 3],
+        [40, -5],
+        [40, -15],
+        [35, -22],
+        [31, -30],
+        [20, -35],
+        [17, -29],
+        [12, -17],
+        [13, -8],
+        [9, 0],
+        [9, 4],
+        [-2, 5],
+        [-8, 4],
+        [-15, 11],
+        [-17, 15],
+        [-16, 24],
+        [-10, 31],
+    ],
+    // Europe and Asia.
+    &[
+        [-9, 37],
+        [-9, 43],
+        [-2, 43],
+        [-1, 46],
+        [-5, 48],
+        [2, 51],
+        [8, 54],
+        [10, 57],
+        [12, 54],
+        [20, 55],
+        [24, 59],
+        [30, 60],
+        [22, 61],
+        [25, 65],
+        [18, 60],
+        [16, 56],
+        [12, 56],
+        [11, 59],
+        [5, 60],
+        [12, 66],
+        [20, 70],
+        [30, 70],
+        [41, 67],
+        [34, 65],
+        [44, 66],
+        [54, 68],
+        [68, 68],
+        [72, 72],
+        [82, 73],
+        [100, 77],
+        [112, 74],
+        [130, 71],
+        [150, 71],
+        [170, 69],
+        [180, 68],
+        [178, 64],
+        [170, 60],
+        [163, 60],
+        [161, 55],
+        [157, 51],
+        [155, 58],
+        [143, 59],
+        [136, 54],
+        [141, 50],
+        [134, 43],
+        [128, 40],
+        [129, 36],
+        [126, 35],
+        [125, 39],
+        [121, 40],
+        [118, 38],
+        [122, 36],
+        [120, 32],
+        [122, 29],
+        [115, 22],
+        [108, 21],
+        [109, 12],
+        [105, 9],
+        [102, 13],
+        [100, 13],
+        [103, 2],
+        [101, 4],
+        [98, 9],
+        [98, 16],
+        [92, 22],
+        [87, 21],
+        [80, 15],
+        [80, 10],
+        [77, 8],
+        [73, 16],
+        [72, 21],
+        [67, 25],
+        [57, 26],
+        [51, 29],
+        [48, 30],
+        [51, 25],
+        [56, 26],
+        [60, 22],
+        [55, 17],
+        [44, 12],
+        [39, 21],
+        [35, 28],
+        [34, 31],
+        [36, 36],
+        [28, 37],
+        [27, 40],
+        [33, 42],
+        [41, 41],
+        [38, 46],
+        [31, 46],
+        [28, 42],
+        [23, 40],
+        [23, 37],
+        [20, 40],
+        [13, 45],
+        [18, 40],
+        [16, 38],
+        [10, 44],
+        [3, 43],
+        [0, 39],
+        [-5, 36],
+    ],
+    // Australia, Greenland, Madagascar, Britain, Japan, Borneo, Sumatra, New Guinea, Java, New
+    // Zealand, Iceland and the Philippines.
+    &[
+        [114, -22],
+        [122, -18],
+        [130, -12],
+        [136, -12],
+        [140, -17],
+        [142, -11],
+        [146, -19],
+        [153, -26],
+        [150, -37],
+        [144, -38],
+        [138, -34],
+        [131, -31],
+        [124, -33],
+        [115, -34],
+    ],
+    &[
+        [-55, 60],
+        [-44, 60],
+        [-22, 70],
+        [-20, 80],
+        [-35, 83],
+        [-60, 82],
+        [-70, 77],
+        [-54, 70],
+    ],
+    &[[44, -25], [47, -25], [50, -15], [48, -13], [44, -18]],
+    &[
+        [-5, 50],
+        [1, 51],
+        [0, 53],
+        [-3, 56],
+        [-2, 58],
+        [-6, 58],
+        [-3, 54],
+    ],
+    &[
+        [131, 32],
+        [136, 34],
+        [141, 36],
+        [142, 40],
+        [145, 44],
+        [141, 45],
+        [140, 40],
+        [136, 36],
+    ],
+    &[[109, 1], [117, 7], [119, 1], [115, -4], [110, -3]],
+    &[[95, 6], [104, -2], [106, -6], [101, -3]],
+    &[[131, -1], [141, -3], [151, -10], [141, -9], [134, -4]],
+    &[[105, -6], [114, -7], [114, -9], [106, -7]],
+    &[[173, -35], [178, -38], [172, -44], [167, -46], [174, -40]],
+    &[[-24, 65], [-14, 65], [-18, 63]],
+    &[[120, 18], [125, 12], [126, 6], [121, 14]],
+];
+
+/// A map of the Earth for a globe with this radius, as they were printed a hundred years ago.
+pub fn globe_map(seed: u32, radius: f32, side: u32) -> Surface {
+    let size = Vec2::new(2.0, 1.0) * std::f32::consts::PI * radius;
+    let is_land = |p: Vec2| {
+        COASTS.iter().any(|coast| {
+            let points = || {
+                coast
+                    .iter()
+                    .map(|[x, y]| Vec2::new(f32::from(*x), f32::from(*y)))
+            };
+            // A ray to the east crosses the coast an odd number of times.
+            let next = points().skip(1).chain(points().take(1));
+            points().zip(next).fold(false, |inside, (a, b)| {
+                let crosses = (a.y > p.y) != (b.y > p.y)
+                    && p.x < a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x);
+                inside != crosses
+            })
+        })
+    };
+    Canvas::new(side, size, |p| {
+        let far = Vec2::new(
+            layers(p * Vec2::new(24.0, 12.0), IVec2::new(24, 12), 5, seed ^ 1),
+            layers(p * Vec2::new(24.0, 12.0), IVec2::new(24, 12), 5, seed ^ 2),
+        );
+        let place = Vec2::new(p.x * 360.0 - 180.0, 90.0 - p.y * 180.0);
+        let place = place + far * 2.6;
+        let ice = place.y < -69.0 - 6.0 * far.x || (place.y > 80.0 && far.y > 0.1);
+        let land = is_land(place);
+        let near = [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y]
+            .iter()
+            .any(|d| is_land(place + *d * 0.45) != land);
+        let kind = layers(p * Vec2::new(10.0, 5.0), IVec2::new(10, 5), 4, seed ^ 3);
+        let ground = srgb(206, 178, 116).lerp(srgb(140, 142, 88), smooth(-0.3, 0.35, kind));
+        let sea = srgb(112, 146, 146).lerp(srgb(134, 162, 154), smooth(-0.4, 0.4, kind));
+        let mut colour = if ice {
+            srgb(222, 214, 194)
+        } else if land {
+            ground
+        } else {
+            sea
+        };
+        if near && !ice {
+            colour = srgb(72, 58, 42);
+        }
+        // Every 15 degrees a fine line, and the equator.
+        let line = |degrees: f32| {
+            let to = (degrees / 15.0 - libm::roundf(degrees / 15.0)).abs() * 15.0;
+            1.0 - smooth(0.10, 0.28, to)
+        };
+        let straight = Vec2::new(p.x * 360.0, 90.0 - p.y * 180.0);
+        let grid = line(straight.x).max(line(straight.y));
+        let old = layers(p * Vec2::new(6.0, 3.0), IVec2::new(6, 3), 5, seed ^ 4);
+        let colour = colour.lerp(srgb(66, 58, 46), 0.45 * grid) * (0.95 + 0.2 * old);
+        Dot::new(colour, 0.3 + 0.08 * old, 0.0)
+    })
+    .finish(Matter {
+        bend: 1.5,
+        ..Matter::default()
+    })
 }

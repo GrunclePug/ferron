@@ -5,7 +5,7 @@ use std::path::Path;
 use ferron_gpu::GpuContext;
 use ferron_light::craft::*;
 use ferron_light::glam::{Affine3A, Vec2, Vec3};
-use ferron_light::{Bands, Eye, Matter, Mesh, Metal, Sky, Stage, Sun, Way};
+use ferron_light::{Bands, Eye, Matter, Mesh, Metal, Sky, Stage, Sun, Way, daylight};
 
 use super::film::{self, Size};
 use super::{Failed, now, since};
@@ -397,10 +397,10 @@ pub fn write(gpu: &GpuContext, folder: &Path, passes: u32, names: &[String]) -> 
                     leaves: 5000,
                     leaf: 0.06,
                 };
-                let mut plant = |kit: &mut Kit,
-                                 wood,
-                                 (stem, leaf): (Mesh, Mesh),
-                                 place|
+                let plant = |kit: &mut Kit,
+                             wood,
+                             (stem, leaf): (Mesh, Mesh),
+                             place|
                  -> Result<(), Failed> {
                     if !stem.faces.is_empty() {
                         kit.set(wood, stem, place)?;
@@ -455,7 +455,7 @@ pub fn write(gpu: &GpuContext, folder: &Path, passes: u32, names: &[String]) -> 
         film::write(
             &folder.join(format!("things-{name}.png")),
             SIZE,
-            &film::shown(&film, white),
+            &film::shown(&film, white, Bands::of_light(daylight)),
         )?;
         println!(
             "{name:<10} {triangles:7} triangles, made in {made:.0} ms, staged in {staged:.0} ms, all in {:.0} ms",

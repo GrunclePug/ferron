@@ -109,7 +109,7 @@ pub fn earth(seed: u32, side: u32) -> Surface {
         let grit = layers(p * 300.0, IVec2::splat(300), 2, seed ^ 3);
         let stone = cells(p * 48.0, IVec2::splat(48), 0.0, seed ^ 4);
         let size = 0.14 + 0.26 * unit(hash(stone.id, 1, 1));
-        let on = if stone.id % 6 == 0 {
+        let on = if stone.id.is_multiple_of(6) {
             1.0 - smooth(size * 0.85, size, stone.near)
         } else {
             0.0

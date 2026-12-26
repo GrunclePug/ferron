@@ -167,7 +167,7 @@ impl Canvas {
             let wiped =
                 layers(p * Vec2::new(3.0, 11.0), IVec2::new(3, 11), 4, seed ^ 7) * 0.5 + 0.5;
             let speck = cells(p * 90.0, IVec2::splat(90), 0.0, seed ^ 13);
-            let grain = if speck.id % 5 == 0 {
+            let grain = if speck.id.is_multiple_of(5) {
                 1.0 - smooth(0.05, 0.16, speck.near)
             } else {
                 0.0

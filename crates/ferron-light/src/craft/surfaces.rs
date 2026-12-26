@@ -14,13 +14,13 @@ pub(crate) mod wood;
 pub use cloth::{Rug, cloth, leather, rug};
 pub use ground::{Asphalt, asphalt, bark, earth, foliage, gravel, lawn, petals};
 pub use metal::{brushed, enamel, hammered, polished, rust};
-pub(crate) use paper::{BOOKS, PANES};
-pub use paper::{GLASS, Scene, books, painting, paper, stained, writing};
+pub(crate) use paper::BOOKS;
+pub use paper::{GLASS, Scene, books, globe_map, painting, paper, stained, writing};
 pub use stone::{
     Marble, Stone, Tiles, ashlar, bricks, concrete, marble, plaster, roof, star_pattern, stone,
     terrazzo, tiles,
 };
-pub use wood::{Wood, boards, parquet, planks};
+pub use wood::{Wood, boards, parquet, planks, varnished};
 
 /// The number for one pattern among several that come from the same seed.
 pub(crate) fn sub(seed: u32, number: u32) -> u32 {

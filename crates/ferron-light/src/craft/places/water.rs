@@ -5,7 +5,7 @@ use std::f32::consts::TAU;
 use glam::{Vec2, Vec3};
 
 use crate::craft::noise::Dice;
-use crate::{Mesh, MeshId, ThingId};
+use crate::{LightError, Mesh, MeshId, ThingId, World};
 
 /// A body of water with waves on it. It has the same triangles at every time, so that only its points
 /// have to be sent to the graphics card.
@@ -75,6 +75,16 @@ impl Water {
                     libm::sincosf(wave.way.dot(at) - wave.speed * seconds + wave.phase);
                 (sum + wave.high * sin, slope + wave.way * (wave.high * cos))
             })
+    }
+
+    /// Bring the water in a world to where it is after so many seconds.
+    ///
+    /// # Errors
+    ///
+    /// If the world has another shape in its place.
+    pub fn flow(&self, world: &mut World, seconds: f32) -> Result<(), LightError> {
+        let shape = self.shape(seconds);
+        world.bend(self.mesh, &shape.points, &shape.normals, &[])
     }
 
     /// The whole body of water after so many seconds. It is closed.

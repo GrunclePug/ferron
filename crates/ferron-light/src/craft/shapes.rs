@@ -257,6 +257,29 @@ pub fn rounded_between(low: Vec3, high: Vec3, edge: f32) -> Mesh {
     rounded(high - low, edge).at(middle.x, middle.y, middle.z)
 }
 
+/// A way for a pipe: straight from corner to corner, with bends of this radius that have `steps` pieces.
+pub fn bent(corners: &[Vec3], radius: f32, steps: u32) -> Vec<Vec3> {
+    let mut path = vec![corners[0]];
+    for w in corners.windows(3) {
+        let back = (w[0] - w[1]).normalize_or_zero();
+        let on = (w[2] - w[1]).normalize_or_zero();
+        let along = -back;
+        let turn = libm::acosf(along.dot(on).clamp(-1.0, 1.0));
+        let inside = (on - along * on.dot(along)).normalize_or_zero();
+        if turn < 1e-3 || inside == Vec3::ZERO {
+            path.push(w[1]);
+            continue;
+        }
+        let start = w[1] + back * (radius * libm::tanf(turn / 2.0));
+        for i in 0..=steps.max(1) {
+            let (sin, cos) = libm::sincosf(turn * i as f32 / steps.max(1) as f32);
+            path.push(start + along * (radius * sin) + inside * (radius * (1.0 - cos)));
+        }
+    }
+    path.extend(corners.last());
+    path
+}
+
 /// A line that goes smoothly through all points, with `steps` pieces between two of them (Catmull and
 /// Rom 1974).
 pub fn curve<V>(points: &[V], steps: u32) -> Vec<V>

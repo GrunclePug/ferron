@@ -3,7 +3,7 @@
 use glam::{IVec2, Vec2, Vec3};
 
 use crate::Matter;
-use crate::craft::noise::{Cell, cells, hash, layers, mix, smooth, unit, veins, waves};
+use crate::craft::noise::{Cell, cells, hash, layers, mix, smooth, unit, waves};
 use crate::craft::paint::{Canvas, Dot, Surface, srgb};
 use crate::craft::surfaces::sub;
 
@@ -71,7 +71,7 @@ pub fn bricks(seed: u32, colour: [u8; 3], reflects: f32, side: u32) -> Surface {
         let sand = layers(p * 260.0, IVec2::splat(260), 3, seed ^ 42);
         let fired = layers(p * 14.0, IVec2::splat(14), 4, seed ^ 43);
         let pit = cells(p * 190.0, IVec2::splat(190), 0.0, seed ^ 44);
-        let hole = if pit.id % 7 == 0 {
+        let hole = if pit.id.is_multiple_of(7) {
             1.0 - smooth(0.1, 0.4, pit.near)
         } else {
             0.0
@@ -113,7 +113,7 @@ pub fn concrete(seed: u32, side: u32) -> Surface {
         // Bubbles of air.
         let bubble = cells(p * 60.0, IVec2::splat(60), 0.0, seed ^ 3);
         let size = 0.05 + 0.16 * unit(hash(bubble.id, 1, 1));
-        let hole = if bubble.id % 6 == 0 {
+        let hole = if bubble.id.is_multiple_of(6) {
             1.0 - smooth(size * 0.7, size, bubble.near)
         } else {
             0.0
@@ -141,7 +141,7 @@ pub fn concrete(seed: u32, side: u32) -> Surface {
 }
 
 /// Tiles of fired clay with a glaze.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct Tiles {
     /// Width and height of one tile with its joint, in metres.
     pub size: Vec2,
@@ -352,7 +352,7 @@ pub fn marble(seed: u32, kind: Marble, side: u32) -> Surface {
             Marble::Red => {
                 let base = srgb(132, 66, 54).lerp(srgb(88, 40, 35), smooth(-0.5, 0.5, mist));
                 let piece = cells(q * 9.0, IVec2::splat(9), 0.0, seed ^ 76);
-                let white = if piece.id % 4 == 0 {
+                let white = if piece.id.is_multiple_of(4) {
                     1.0 - smooth(0.2, 0.42, piece.near + 0.2 * mist)
                 } else {
                     0.0
@@ -383,7 +383,7 @@ pub fn marble(seed: u32, kind: Marble, side: u32) -> Surface {
 pub enum Stone {
     /// Pale limestone, of which most cathedrals are. Reflects 45%.
     Lime,
-    /// Sandstone. Reflects 35%.
+    /// Sandstone. Reflects 38%.
     Sand,
     /// Grey granite. Reflects 22%.
     Granite,
@@ -395,7 +395,7 @@ impl Stone {
     fn look(self) -> (Vec3, Vec3, f32, f32) {
         match self {
             Self::Lime => (srgb(204, 192, 168), srgb(168, 154, 128), 0.45, 0.85),
-            Self::Sand => (srgb(192, 168, 134), srgb(156, 128, 96), 0.35, 0.9),
+            Self::Sand => (srgb(194, 178, 150), srgb(172, 153, 124), 0.38, 0.9),
             Self::Granite => (srgb(140, 138, 134), srgb(92, 90, 90), 0.22, 0.6),
             Self::Slate => (srgb(76, 80, 86), srgb(52, 54, 58), 0.09, 0.55),
         }
@@ -438,7 +438,7 @@ impl Stone {
             Self::Lime | Self::Sand => {
                 let n = count(0.03);
                 let pit = cells(p * n as f32, IVec2::splat(n), 0.0, seed ^ 84);
-                let hole = if pit.id % 9 == 0 {
+                let hole = if pit.id.is_multiple_of(9) {
                     1.0 - smooth(0.05, 0.22, pit.near)
                 } else {
                     0.0

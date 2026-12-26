@@ -139,7 +139,7 @@ pub fn tree(growth: &Growth, seed: u32) -> (Mesh, Mesh) {
     // The crown is an egg. Limbs go to points on it.
     let middle = Vec3::new(lean.x * 0.6, bare + (high - bare) * 0.48, lean.z * 0.6);
     let half = Vec3::new(growth.wide / 2.0, (high - bare) * 0.56, growth.wide / 2.0);
-    let limbs = 15;
+    let limbs = 19;
     let mut turn = dice.unit() * TAU;
     for i in 0..limbs {
         let t = (i as f32 + dice.unit() * 0.8) / limbs as f32;
@@ -162,7 +162,7 @@ pub fn tree(growth: &Growth, seed: u32) -> (Mesh, Mesh) {
         );
         let base = (growth.trunk * 0.46 * (1.0 - 0.6 * t)).max(0.012);
         wood.push(tube(&limb, |t| base * (1.0 - 0.85 * t), 8));
-        let count = 6 + dice.below(3);
+        let count = 9 + dice.below(4);
         for k in 0..count {
             let part = 0.28 + 0.72 * (k as f32 + dice.unit()) / count as f32;
             let i = ((part * (limb.len() - 1) as f32) as usize).min(limb.len() - 2);
@@ -171,7 +171,7 @@ pub fn tree(growth: &Growth, seed: u32) -> (Mesh, Mesh) {
             let side =
                 Quat::from_axis_angle(along, dice.unit() * TAU) * along.any_orthonormal_vector();
             let way = (along * 0.7 + side * dice.within(0.5, 1.1) + Vec3::Y * 0.25).normalize();
-            let far = long * dice.within(0.22, 0.42) * (1.15 - 0.5 * part);
+            let far = long * dice.within(0.26, 0.46) * (1.15 - 0.45 * part);
             let end = start + way * far;
             let bough = curve(
                 &[
@@ -186,16 +186,12 @@ pub fn tree(growth: &Growth, seed: u32) -> (Mesh, Mesh) {
                 |t| (base * 0.34 * (1.0 - 0.8 * t)).max(0.0025),
                 5,
             ));
-            for _ in 0..4 + dice.below(3) {
+            for _ in 0..8 + dice.below(4) {
                 let j = dice.below(bough.len() - 1);
                 let s = bough[j].lerp(bough[j + 1], dice.unit());
                 let out = (way + jitter(&mut dice, 1.0) + Vec3::Y * 0.15).normalize_or(way);
-                let e = s + out * far * dice.within(0.25, 0.55);
-                wood.push(tube(
-                    &[s, s.lerp(e, 0.5) + jitter(&mut dice, far * 0.03), e],
-                    |t| 0.0035 * (1.0 - 0.6 * t),
-                    4,
-                ));
+                let e = s + out * far * dice.within(0.3, 0.7);
+                wood.push(tube(&[s, e], |t| 0.0035 * (1.0 - 0.6 * t), 4));
                 twigs.push((s, e));
             }
         }
@@ -215,10 +211,10 @@ pub fn tree(growth: &Growth, seed: u32) -> (Mesh, Mesh) {
                 along: way,
                 up: Vec3::Y + jitter(&mut dice, 0.5),
                 long: size,
-                wide: size * 0.62,
+                wide: size * 0.66,
                 hang: dice.within(0.05, 0.45),
                 field: dice.below(16),
-                steps: 3,
+                steps: 2,
                 belly: 0.42,
             }
             .grow(&mut leaves);
@@ -332,7 +328,14 @@ pub fn hedge(size: Vec3, round: bool, leaves: u32, leaf: f32, seed: u32) -> (Mes
             (half - leaf * 0.9 - 0.05).max(half * 0.6),
         ))
     } else {
-        crate::craft::shapes::rounded((size - 2.0 * leaf - 0.10).max(size * 0.5), 0.02)
+        crate::craft::shapes::rounded(
+            Vec3::new(
+                size.x - 0.02,
+                size.y - 2.0 * leaf - 0.12,
+                size.z - 2.0 * leaf - 0.12,
+            ),
+            0.02,
+        )
     };
     let up = Affine3A::from_translation(Vec3::Y * half.y);
     (mesh.placed(up), dark.placed(up))
@@ -353,18 +356,19 @@ pub fn ivy(size: Vec2, stems: u32, leaves: u32, seed: u32) -> (Mesh, Mesh) {
         let long = size.y * dice.within(0.45, 1.0);
         let mut path = vec![Vec3::new(p.x, -0.02, 0.006)];
         while p.y < long && path.len() < 200 {
-            way = (way + dice.about(0.45)) * 0.93;
+            // Away from the edges.
+            let edge = p.x / (size.x / 2.0);
+            way = (way + dice.about(0.40)) * 0.93 - 0.3 * edge * edge * edge;
             let (sin, cos) = libm::sincosf(way);
             p += Vec2::new(sin, cos) * 0.07;
-            p.x = p.x.clamp(-size.x / 2.0, size.x / 2.0);
             path.push(Vec3::new(p.x, p.y, 0.006 + 0.004 * dice.unit()));
         }
         wood.push(tube(&path, |t| 0.005 * (1.0 - 0.75 * t), 5));
         for _ in 0..each {
             let j = dice.below(path.len() - 1);
             let from = path[j].lerp(path[j + 1], dice.unit());
-            let spread = Vec3::new(dice.about(0.12), dice.about(0.08), dice.within(0.010, 0.05));
-            let size = dice.within(0.035, 0.075);
+            let spread = Vec3::new(dice.about(0.20), dice.about(0.12), dice.within(0.010, 0.07));
+            let size = dice.within(0.045, 0.09);
             Leaf {
                 from: from + spread,
                 along: Vec3::new(dice.about(0.9), -0.7 + dice.about(0.5), 0.25),
@@ -624,10 +628,10 @@ pub fn flowers(count: u32, high: f32, spread: f32, blossom: f32, seed: u32) -> [
         let path = curve(&[foot, foot.lerp(top, 0.5) + Vec3::Y * 0.05 * high, top], 6);
         stems.push(tube(&path, |t| 0.0022 - 0.0006 * t, 6));
         for k in 0..3 {
-            let t = 0.35 + 0.18 * k as f32 + dice.about(0.05);
+            let t = 0.62 + 0.09 * k as f32 + dice.about(0.04);
             let j = ((t * 12.0) as usize).min(11);
             let (sin, cos) = libm::sincosf(k as f32 * 2.4 + i as f32);
-            let long = high * dice.within(0.16, 0.26);
+            let long = high * dice.within(0.13, 0.2);
             Leaf {
                 from: path[j],
                 along: Vec3::new(sin, 0.9, cos),

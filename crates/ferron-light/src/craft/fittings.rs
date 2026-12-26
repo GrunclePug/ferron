@@ -592,7 +592,7 @@ pub fn curtain(size: Vec2, folds: f32, seed: u32) -> Mesh {
         let deep =
             0.030 + 0.026 * down.min(0.3) / 0.3 + 0.012 * down * libm::sinf(p.x * 7.0 + shifts[2]);
         let z = deep * fold(phase, 0.25);
-        let x = (p.x - 0.5) * size.x + 0.006 * libm::sinf(2.0 * std::f32::consts::TAU * phase);
+        let x = (p.x - 0.5) * size.x + 0.004 * libm::sinf(2.0 * std::f32::consts::TAU * phase);
         let sway = 0.010 * down * libm::sinf(p.x * 3.0 + shifts[3]);
         Vec3::new(
             x,

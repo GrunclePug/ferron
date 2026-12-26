@@ -1,10 +1,10 @@
-//! Skies with a Sun or a Moon, clouds and hills.
+//! Skies with a Sun or a Moon, and clouds.
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
 use glam::{IVec2, Vec2, Vec3};
 
-use crate::craft::noise::{layers, mix, smooth, unit, waves};
+use crate::craft::noise::{layers, mix, smooth, waves};
 use crate::{Bands, Sky, Sun};
 
 /// `n` colours of heat between two temperatures, because each takes a while to work out. They are even
@@ -66,21 +66,7 @@ fn made(side: u32, light: impl Fn(Vec3) -> Bands + Sync) -> Sky {
     sky
 }
 
-/// How high the hills are in this direction, as the sine of their height, for a row of hills.
-fn hills(d: Vec3, row: u32, seed: u32) -> f32 {
-    let turn = libm::atan2f(d.z, d.x) / std::f32::consts::TAU + 0.5;
-    let n = 5 + 4 * row as i32;
-    let far = layers(
-        Vec2::new(turn * n as f32, 0.5),
-        IVec2::new(n, 64),
-        6,
-        seed + row,
-    );
-    0.052 - 0.014 * row as f32 + 0.05 * far
-}
-
 /// A day without mist. `towards` is where the Sun is. `clouds` goes from 0 for none to 1 for many.
-/// There are hills all around.
 ///
 /// The Sun gives `127,500 exp(-0.21 m)` lux through `m` times the air above, and the sky
 /// `800 + 15,500 √sin h` lux on the ground (Gillette and Treado 1985). The sky's colour follows its
@@ -130,9 +116,6 @@ pub fn clear_sky(towards: Vec3, clouds: f32, side: u32, seed: u32) -> Sky {
     };
     let over = Vec2::new(sun.x, sun.z) / (sun.y + 0.12);
     let ground = (direct * sun.y.max(0.0) + diffuse) * 0.11 / PI;
-    let haze = air_light(Vec3::new(sun.x, 0.04, sun.z).normalize())
-        .luminance()
-        .min(3.0 * diffuse / PI);
     let mut sky = made(side, |d| {
         let mut light = air_light(d);
         if d.y > 0.0 && clouds > 0.0 {
@@ -151,17 +134,6 @@ pub fn clear_sky(towards: Vec3, clouds: f32, side: u32, seed: u32) -> Sky {
                     heat.at(warm) * (lit * silver) + heat.at(9_000.0) * (diffuse / PI * 0.75);
                 let part = smooth(0.0, 0.45, here) * smooth(0.02, 0.16, d.y);
                 light = light * (1.0 - part) + body * part;
-            }
-        }
-        for row in 0..3 {
-            if d.y < hills(d, row, seed ^ 90) {
-                let near = [0.18, 0.42, 0.7][row as usize];
-                let leaf = Bands::of_srgb([78, 92, 52]) * (0.8 + 0.5 * unit(row * 7919 + seed));
-                let own = Bands(std::array::from_fn(|i| {
-                    leaf.0[i] * 9.0 * heat.at(5_500.0).0[i]
-                })) * (ground * 0.9);
-                light =
-                    heat.at(mix(9_000.0, 5_000.0, low)) * (haze * 0.7 * (1.0 - near)) + own * near;
             }
         }
         if d.y < 0.0 {
@@ -193,7 +165,7 @@ pub fn moonlit_sky(towards: Vec3, town: f32, side: u32, seed: u32) -> Sky {
         let lit = heat.at(4_500.0) * (0.022 * cloud * (0.35 + libm::expf(-angle * 2.0)));
         let glow = heat.at(2_900.0) * (town * (libm::expf(-up * 9.0) + 0.10 + 0.25 * cloud));
         let mut light = air + lit + glow;
-        if d.y < hills(d, 0, seed ^ 90) {
+        if d.y < 0.0 {
             light = heat.at(6_000.0) * 0.0015 + glow * 0.08;
         }
         light
@@ -215,7 +187,7 @@ mod tests {
         let high = 40.0_f32.to_radians();
         let (sin, cos) = libm::sincosf(high);
         let sky = clear_sky(Vec3::new(0.0, sin, cos), 0.0, 128, 1);
-        // Light on the ground from everything above it, without the hills.
+        // Light on the ground from everything above it.
         let side = 128;
         let mut sum = 0.0;
         for y in 0..side {

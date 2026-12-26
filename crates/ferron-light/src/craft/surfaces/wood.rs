@@ -63,8 +63,8 @@ impl Wood {
                 0.27,
             ),
             Self::OldOak => plain(
-                srgb(118, 92, 66),
-                srgb(78, 57, 39),
+                srgb(116, 94, 71),
+                srgb(77, 59, 43),
                 srgb(38, 24, 14),
                 1.0,
                 0.36,
@@ -292,6 +292,30 @@ pub fn boards(seed: u32, wood: Wood, side: u32) -> Surface {
         let board = (at as usize).min(COUNT - 1);
         cuts[board].at(p.x, (at - board as f32 - 0.5) * 0.15, metres.x, &look)
     })
+    .reflecting(look.reflects)
+    .finish(varnish())
+}
+
+/// The top of an old table: boards under polished varnish, with the scratches of many years and dust
+/// where nobody wiped. `much` is how bad it is, from 0 to 1.
+pub fn varnished(seed: u32, wood: Wood, much: f32, side: u32) -> Surface {
+    const COUNT: usize = 8;
+    let metres = Vec2::splat(1.2);
+    let look = Look {
+        rough: 0.12,
+        ..wood.look()
+    };
+    let cuts: [Cut; COUNT] = std::array::from_fn(|i| Cut::new(sub(seed, i as u32), 0.15, 0.05));
+    Canvas::new(side, metres, |p| {
+        let at = p.y * COUNT as f32;
+        let board = (at as usize).min(COUNT - 1);
+        let mut dot = cuts[board].at(p.x, (at - board as f32 - 0.5) * 0.15, metres.x, &look);
+        // Varnish fills the pores.
+        dot.height *= 0.15;
+        dot
+    })
+    .scratched(0.25 + 0.6 * much, sub(seed, 1))
+    .dusty(much, sub(seed, 2))
     .reflecting(look.reflects)
     .finish(varnish())
 }

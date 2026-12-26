@@ -8,13 +8,21 @@
 //!     places things <folder> <passes> <names ...>
 //!
 //! shows its shapes.
+//!
+//!     places walks <folder> <passes> <day, evening or night> <views ...>
+//!
+//! shows whole places from many points, with the exact tracer or, with `LIVE=1`, as a game does. With
+//! `EYE=x,y,z,x,y,z,fov`, from another point.
 
 mod film;
 mod samples;
 mod things;
+mod walks;
 
 use std::path::PathBuf;
 
+use ferron_denoise::dlss::Opening;
+use ferron_denoise::wgpu;
 use ferron_gpu::GpuContext;
 use ferron_light::Way;
 
@@ -39,11 +47,17 @@ fn main() -> Result<(), Failed> {
     let passes: u32 = args.next().map_or(Ok(256), |a| a.parse())?;
     let names: Vec<String> = args.collect();
     std::fs::create_dir_all(&folder)?;
-    let gpu = GpuContext::new_headless_with_rays().or_else(|_| GpuContext::new_headless(false))?;
+    let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
+    descriptor.backends = wgpu::Backends::VULKAN;
+    let (gpu, dlss) = match Opening::new(descriptor).open(None)? {
+        (gpu, Some(dlss)) => (gpu, Some(dlss)),
+        (gpu, None) => (GpuContext::new_headless_with_rays().unwrap_or(gpu), None),
+    };
     println!("{} with {:?}", gpu.adapter_info.name, Way::best(&gpu));
     match what.as_str() {
         "surfaces" => samples::write(&gpu, &folder, passes, &names)?,
         "things" => things::write(&gpu, &folder, passes, &names)?,
+        "walks" => walks::write(&gpu, dlss.as_ref(), &folder, passes, &names)?,
         other => return Err(format!("there is no {other}").into()),
     }
     Ok(())

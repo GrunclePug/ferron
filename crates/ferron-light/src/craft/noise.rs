@@ -89,23 +89,24 @@ pub(crate) fn waves(p: Vec2, period: IVec2, seed: u32) -> f32 {
     let (low, f) = split(p);
     let slope = |dx: i32, dy: i32| {
         let hash = corner(seed, low + IVec2::new(dx, dy), period);
+        const D: f32 = std::f32::consts::FRAC_1_SQRT_2;
         // One of 16 directions, from a table that has no equal ones next to each other.
         const TURNS: [[f32; 2]; 16] = [
             [1.0, 0.0],
             [0.92388, 0.382_683],
-            [0.707_107, 0.707_107],
+            [D, D],
             [0.382_683, 0.92388],
             [0.0, 1.0],
             [-0.382_683, 0.92388],
-            [-0.707_107, 0.707_107],
+            [-D, D],
             [-0.92388, 0.382_683],
             [-1.0, 0.0],
             [-0.92388, -0.382_683],
-            [-0.707_107, -0.707_107],
+            [-D, -D],
             [-0.382_683, -0.92388],
             [0.0, -1.0],
             [0.382_683, -0.92388],
-            [0.707_107, -0.707_107],
+            [D, -D],
             [0.92388, -0.382_683],
         ];
         let [x, y] = TURNS[(hash >> 13 & 15) as usize];
