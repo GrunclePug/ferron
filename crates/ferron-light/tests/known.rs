@@ -142,7 +142,7 @@ fn a_lamp_lights_a_floor_as_the_formula_says() {
                 let to = Vec3::new(part(i % steps) - x, 2.0, part(i / steps));
                 let cosine = to.normalize().y;
                 let luminance = 1000.0 * (beam + 2.0) / (2.0 * PI * 4.0 * half * half);
-                let glow = luminance * cosine.powf(beam);
+                let glow = luminance * libm::powf(cosine, beam);
                 sum += f64::from(glow * cosine * cosine / to.length_squared());
             }
             let area = f64::from(4.0 * half * half) / f64::from(steps * steps);
@@ -281,11 +281,12 @@ fn coloured_glass_takes_light() {
     let seen = look(&mut world, [16, 16], eye, 400);
     let back = 0.04_f32;
     for (found, deep) in seen.mean.0.iter().zip(deep.0) {
-        let inside = (-deep * 0.5_f32).exp();
+        let inside = libm::expf(-deep * 0.5);
         // Back and forth between the two sides, as often as it happens.
-        let through = (1.0 - back).powi(2) * inside / (1.0 - (back * inside).powi(2));
-        let mirrored =
-            back + (1.0 - back).powi(2) * back * inside * inside / (1.0 - (back * inside).powi(2));
+        let through = (1.0 - back) * (1.0 - back) * inside / (1.0 - back * inside * back * inside);
+        let mirrored = back
+            + (1.0 - back) * (1.0 - back) * back * inside * inside
+                / (1.0 - back * inside * back * inside);
         let want = through + mirrored;
         println!("{found} instead of {want}");
         assert!((found - want).abs() < 0.01);

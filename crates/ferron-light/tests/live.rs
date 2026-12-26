@@ -3,7 +3,7 @@
 use ferron_gpu::{GpuContext, read_float_texture};
 use ferron_light::glam::{Affine3A, Quat, Vec3};
 use ferron_light::{
-    Bands, Effort, Eye, Live, Matter, Mesh, Metal, Reference, Sky, Stage, Sun, Thing, Way, World,
+    Bands, Effort, Eye, Live, Matter, Mesh, Reference, Sky, Stage, Thing, Way, World,
 };
 
 fn gpu() -> GpuContext {
