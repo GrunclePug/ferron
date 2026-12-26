@@ -288,11 +288,63 @@ fn arches_stay() {
     assert!(moved[1] < 0.004 && moved[1] < 0.5 * moved[0]);
 }
 
-/// The vortices of Orszag and Tang (1979): nothing gets lost, both halves stay the same, and a finer
-/// grid comes closer to a very fine one.
+/// Run a flow until a time on grids of 32², 64² and 256² cells with three methods: nothing gets
+/// lost, both halves stay the same, and a finer grid comes closer to a very fine one.
+fn closer(name: &str, ratio: f64, time: f64, begin: &Start<'_>) {
+    let gpu = gpu();
+    let run = |n: u32, method: Method| {
+        let mut settings = Settings::slow([n, n, 1], 1.0 / f64::from(n));
+        settings.heat_ratio = ratio;
+        settings.method = method;
+        let mut plasma = start(&gpu, settings, begin);
+        let first = plasma.read_totals(&gpu).expect("the device works");
+        until(&gpu, &mut plasma, time);
+        let last = plasma.read_totals(&gpu).expect("the device works");
+        let mass = last.mass / first.mass - 1.0;
+        let energy = last.energy / first.energy - 1.0;
+        assert_eq!(last.divergence, 0.0);
+        let found = gas(&gpu, &plasma);
+        let turned = found.iter().zip(found.iter().rev());
+        let uneven = turned.fold(0.0, |most, (a, b)| {
+            f64::max(most, libm::fabs(a.density - b.density))
+        });
+        println!(
+            "{name} {n}: mass off by {mass:.1e}, energy by {energy:.1e}, halves by {uneven:.1e}"
+        );
+        assert!(libm::fabs(mass) < 1e-5 && libm::fabs(energy) < 1e-6);
+        // Sharper methods let rounding grow at shocks, on fine grids.
+        assert!(n > 64 || uneven < 1e-4);
+        (found, last.mass)
+    };
+    let (fine, mass) = run(256, FINE);
+    for method in [
+        Method {
+            solver: Solver::Simple,
+            ..Method::default()
+        },
+        Method::default(),
+        FINE,
+    ] {
+        let off = [32, 64].map(|n: u32| {
+            let (found, _) = run(n, method);
+            let some = 256 / n;
+            let mut sum = 0.0;
+            for j in 0..256 {
+                for i in 0..256 {
+                    let near = found[(j / some * n + i / some) as usize].density;
+                    sum += libm::fabs(fine[(j * 256 + i) as usize].density - near);
+                }
+            }
+            sum / 65536.0 / mass
+        });
+        println!("{name} {method:?}: density off by {off:.4?}");
+        assert!(off[1] < 0.75 * off[0]);
+    }
+}
+
+/// The vortices of Orszag and Tang (1979).
 #[test]
 fn vortices_of_orszag_and_tang() {
-    let gpu = gpu();
     let still = |[x, y, _]: [f64; 3]| State {
         density: 25.0 / (36.0 * PI),
         pressure: 5.0 / (12.0 * PI),
@@ -307,51 +359,27 @@ fn vortices_of_orszag_and_tang() {
             strong * (libm::cos(2.0 * TAU * x) / (2.0 * TAU) + libm::cos(TAU * y) / TAU),
         ]
     };
-    let run = |n: u32, method: Method| {
-        let mut settings = Settings::slow([n, n, 1], 1.0 / f64::from(n));
-        settings.method = method;
-        let mut plasma = start(&gpu, settings, &Start::new(&still).potential(&twist));
-        let first = plasma.read_totals(&gpu).expect("the device works");
-        until(&gpu, &mut plasma, 0.5);
-        let last = plasma.read_totals(&gpu).expect("the device works");
-        let mass = last.mass / first.mass - 1.0;
-        let energy = last.energy / first.energy - 1.0;
-        assert_eq!(last.divergence, 0.0);
-        let found = gas(&gpu, &plasma);
-        let turned = found.iter().zip(found.iter().rev());
-        let uneven = turned.fold(0.0, |most, (a, b)| {
-            f64::max(most, libm::fabs(a.density - b.density))
-        });
-        println!("{n}: mass off by {mass:.1e}, energy by {energy:.1e}, halves by {uneven:.1e}");
-        assert!(libm::fabs(mass) < 1e-5 && libm::fabs(energy) < 1e-6);
-        // Sharper methods let rounding grow at shocks, on fine grids.
-        assert!(n > 64 || uneven < 1e-4);
-        found
+    let begin = Start::new(&still).potential(&twist);
+    closer("vortices", 5.0 / 3.0, 0.5, &begin);
+}
+
+/// A heavy disk that turns in a field and gets slowed down by it (Balsara and Spicer 1999).
+#[test]
+fn a_disk_winds_up_a_field() {
+    let disk = |[x, y, _]: [f64; 3]| {
+        let [x, y] = [x - 0.5, y - 0.5];
+        // It fades out between two radii.
+        let r = libm::hypot(x, y);
+        let part = ((0.115 - r) / 0.015).clamp(0.0, 1.0);
+        let turn = part * 2.0 / r.max(0.1);
+        State {
+            density: 1.0 + 9.0 * part,
+            pressure: 1.0,
+            speed: [-turn * y, turn * x, 0.0],
+            field: [5.0 / libm::sqrt(4.0 * PI), 0.0, 0.0],
+        }
     };
-    let fine = run(256, FINE);
-    for method in [
-        Method {
-            solver: Solver::Simple,
-            ..Method::default()
-        },
-        Method::default(),
-        FINE,
-    ] {
-        let off = [32, 64].map(|n: u32| {
-            let found = run(n, method);
-            let some = 256 / n;
-            let mut sum = 0.0;
-            for j in 0..256 {
-                for i in 0..256 {
-                    let near = found[(j / some * n + i / some) as usize].density;
-                    sum += libm::fabs(fine[(j * 256 + i) as usize].density - near);
-                }
-            }
-            sum / 65536.0 / (25.0 / (36.0 * PI))
-        });
-        println!("{method:?}: density off by {off:.4?}");
-        assert!(off[1] < 0.75 * off[0]);
-    }
+    closer("rotor", 1.4, 0.15, &Start::new(&disk));
 }
 
 /// The hard one of them: a wave that turns around the field, along no axis of a grid in 3D.
