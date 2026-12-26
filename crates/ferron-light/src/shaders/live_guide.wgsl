@@ -33,11 +33,21 @@ struct Guide {
 
 // The guide for a place, if there is one.
 fn guide_of(number: u32, at: vec3<f32>, flat: vec3<f32>, front: bool) -> u32 {
-    let h = hash_of(where_is(number, at, flat, face_of(front), GUIDE_LARGER));
-    let first = (h.x / SLOTS) % (arrayLength(&guides) / GUIDE_SLOTS) * GUIDE_SLOTS;
-    for (var i = 0u; i < GUIDE_SLOTS; i++) {
-        if atomicLoad(&guides[first + i].key) == h.y {
-            return first + i;
+    return seek_guide(hash_of(where_is(number, at, flat, face_of(front), GUIDE_LARGER)));
+}
+
+// Where a guide can be: 8 places in each of two buckets.
+fn guide_place(h: vec2<u32>, i: u32) -> u32 {
+    let buckets = arrayLength(&guides) / GUIDE_SLOTS;
+    let bucket = select(h.y >> 7u, h.x / SLOTS, i < GUIDE_SLOTS);
+    return bucket % buckets * GUIDE_SLOTS + i % GUIDE_SLOTS;
+}
+
+fn seek_guide(h: vec2<u32>) -> u32 {
+    for (var i = 0u; i < 2u * GUIDE_SLOTS; i++) {
+        let g = guide_place(h, i);
+        if atomicLoad(&guides[g].key) == h.y {
+            return g;
         }
     }
     return NONE;
@@ -46,9 +56,13 @@ fn guide_of(number: u32, at: vec3<f32>, flat: vec3<f32>, front: bool) -> u32 {
 // The same, but it gets made if there is none.
 fn guide_at(number: u32, at: vec3<f32>, flat: vec3<f32>, front: bool) -> u32 {
     let h = hash_of(where_is(number, at, flat, face_of(front), GUIDE_LARGER));
-    let first = (h.x / SLOTS) % (arrayLength(&guides) / GUIDE_SLOTS) * GUIDE_SLOTS;
-    for (var i = 0u; i < GUIDE_SLOTS; i++) {
-        let g = first + i;
+    let old = seek_guide(h);
+    if old != NONE {
+        atomicStore(&guides[old].last, live.frame);
+        return old;
+    }
+    for (var i = 0u; i < 2u * GUIDE_SLOTS; i++) {
+        let g = guide_place(h, i);
         var key = atomicLoad(&guides[g].key);
         for (var again = 0u; key == 0u && again < 8u; again++) {
             let tried = atomicCompareExchangeWeak(&guides[g].key, 0u, h.y);

@@ -17,6 +17,7 @@ ray-device = ["dep:khal"]
 [dependencies]
 bytemuck.workspace = true
 ferron-core.workspace = true
+libm.workspace = true
 khal = { workspace = true, optional = true }
 log.workspace = true
 thiserror.workspace = true

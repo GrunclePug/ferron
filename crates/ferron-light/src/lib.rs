@@ -5,29 +5,35 @@
 //! [`Stage`] brings it to the graphics card, and [`Reference`] follows light through it until the
 //! picture is exactly right.
 
+mod air;
 mod bands;
 #[cfg(feature = "craft")]
 pub mod craft;
 mod crowd;
 mod eye;
+mod file;
 mod layout;
 mod live;
 mod matter;
 mod mesh;
 mod picture;
 mod reference;
+mod sight;
 mod stage;
 mod world;
 
+pub use air::{Air, AirKind, Clouds, HazeKind, Moment, Moon, Place};
 pub use bands::{Bands, daylight};
 pub use eye::Eye;
 pub use ferron_gpu::Way;
+pub use file::{FileError, Model, Motion, NodeId, Placed, Pose, Reading};
 pub use glam;
 pub use live::{Effort, Live};
 pub use matter::{Matter, Metal, Pictures};
 pub use mesh::Mesh;
 pub use picture::Picture;
 pub use reference::Reference;
+pub use sight::{Sight, SightKind};
 pub use stage::Stage;
 pub use world::{MatterId, MeshId, PictureId, Sky, Sun, Thing, ThingId, World};
 

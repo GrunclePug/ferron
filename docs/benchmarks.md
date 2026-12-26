@@ -451,6 +451,40 @@ Water that sways in a bowl, after two turns. The error is how much of the water 
 | sharp | 128 × 128 | 1,393 | 1.68% | 23.8 |
 | sharp | 256 × 256 | 2,786 | 0.63% | 68.7 |
 
+### Strong and fast light
+
+One step of light in matter that fills the whole grid, with closed edges and wide slopes, and one step ahead of a beam. What each kind of matter does is in the [design](design.md#strong-and-fast-light-ferron-fields).
+
+`make fields-bench`, 25 December 2026, version 0.26.0, on an RTX 4080 with driver 620.85.02. The machine was busy that day. These are from the only run in which nothing else used the card from start to end, so they are less sure than the others:
+
+| Field | Cells | Step (ms) | Billion cells a second |
+| --- | --- | --- | --- |
+| Light, glass | 2048 × 2048 | 0.203 | 20.7 |
+| Light, glass with a pole | 2048 × 2048 | 0.444 | 9.4 |
+| Light, an index that grows | 2048 × 2048 | 0.207 | 20.3 |
+| Light, an index that grows late | 2048 × 2048 | 0.424 | 9.9 |
+| Light, an index that changes | 2048 × 2048 | 0.214 | 19.6 |
+| Light, atoms | 2048 × 2048 | 0.601 | 7.0 |
+| Light, atoms that glow | 2048 × 2048 | 0.603 | 7.0 |
+| Light, slanted crystal | 2048 × 2048 | 0.525 | 8.0 |
+| Light, slanted in both fields | 2048 × 2048 | 0.883 | 4.8 |
+| Light, nothing, with a box that measures forces | 2048 × 2048 | 0.234 | 17.9 |
+| Light, glass | 256 × 256 × 256 | 2.086 | 8.0 |
+| Light, glass with a pole | 256 × 256 × 256 | 3.414 | 4.9 |
+| Light, an index that grows | 256 × 256 × 256 | 4.314 | 3.9 |
+| Light, an index that grows late | 256 × 256 × 256 | 5.723 | 2.9 |
+| Light, an index that changes | 256 × 256 × 256 | 2.111 | 7.9 |
+| Light, atoms | 256 × 256 × 256 | 5.742 | 2.9 |
+| Light, atoms that glow | 256 × 256 × 256 | 5.384 | 3.1 |
+| Light, slanted crystal | 256 × 256 × 256 | 4.334 | 3.9 |
+| Light, slanted in both fields | 256 × 256 × 256 | 6.605 | 2.5 |
+| Light, nothing, with a box that measures forces | 256 × 256 × 256 | 2.844 | 5.9 |
+| Beam | 512 × 512 | 0.136 | 1.9 |
+| Beam | 1024 × 1024 | 0.402 | 2.6 |
+| Beam | 2048 × 2048 | 1.388 | 3.0 |
+
+Matter that isn't on the map costs nothing. In the same run a step of light with simple slopes took 0.117 ms with 2048 × 2048 cells and 2.06 ms with 256 × 256 × 256. Before this matter was built, the same card took 0.122 ms and 2.19 ms. Four runs of the old and the new program in turn, on the busy card, were equal within the noise as well. 36 results of light and one of sound are the same to the last bit, on the card and on lavapipe.
+
 ## Airflow
 
 Steps of `ferron-fluids::air`, and how close its results are to exact or published ones. The [design](design.md#fluids-ferron-fluids) says what the kinds of collisions are, and has the sources with their numbers. Lengths are in cells.
@@ -1058,6 +1092,81 @@ How far pictures of simulations in the studio are from the right one while every
 
 A frame here stands for a sixtieth of a second, however long it takes. In a window, time slows down when the frames get too long. Nearly all of the quick way is the simulation. Some frames of smoke and fire need a step more than others. In version 0.24.0 `smoke-3d` took 42 ms and `campfire` 67, or 34 and 60 the quick way. Followed light adds 7 to 18 ms to it: finding the surfaces, the light, and making it clear.
 
+## The sky
+
+`make light-sky-report` prints all of this in 12 seconds. With `SKY_MEASURED`, it also compares with the measured skies of Kider and others, whose folders one has to download. How the sky works, and what it was compared with, is in [the design](design.md#the-sky-ferron-light). These numbers are from a desktop with an RTX 4080 and 32 threads that did other work at the same time, so the times are rather too long than too short.
+
+**Speed.** On the thread that draws, for a map with 65 pixels on each side:
+
+| Work | Time | 1 in 100 takes longer than |
+| --- | ---: | ---: |
+| `Air::new`: other air, on 32 threads | 341 ms | |
+| The same on 4 threads | 985 ms | |
+| `Air::sky` by day | 0.10 ms | 0.11 ms |
+| at dusk | 0.22 ms | 0.23 ms |
+| at night, with the Moon and stars | 0.22 ms | 0.24 ms |
+| by day with clouds | 0.85 ms | 0.97 ms |
+
+**Light on flat ground**, all of it with the Sun, for clear air with the usual haze of the country:
+
+| Sun | Light | By the formula of the U.S. Naval Observatory | From the sky alone | Colour of the sky alone | Colour of all light |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 90° | 124,400 lux | 123,800 lux | 21,700 lux | 9,750 K | 5,840 K |
+| 60° | 105,800 lux | 102,900 lux | 20,500 lux | 9,650 K | 5,810 K |
+| 30° | 55,400 lux | 51,300 lux | 16,200 lux | 9,320 K | 5,690 K |
+| 10° | 13,400 lux | 11,100 lux | 8,150 lux | 8,230 K | 5,700 K |
+| 5° | 5,290 lux | 4,090 lux | 4,510 lux | 7,730 K | 6,390 K |
+| 0° | 924 lux | 757 lux | 924 lux | 9,060 K | 9,060 K |
+| -4° | 43.8 lux | 24.4 lux | 43.8 lux | 12,900 K | 12,900 K |
+| -6° | 4.62 lux | 2.99 lux | 4.62 lux | 14,400 K | 14,400 K |
+| -12° | 0.0093 lux | 0.0044 lux | 0.0093 lux | 37,400 K | 37,400 K |
+| -18° | 0.0010 lux | | 0.0010 lux | 4,060 K | 4,060 K |
+
+**Ways to scatter light more than once.** The mean error over the sky, against following single pieces of light backwards. What is left at -3° is mostly the noise of that:
+
+| Sun | Only once | More often, evenly from all sides | Six times, with its direction (ours) | Noise |
+| ---: | ---: | ---: | ---: | ---: |
+| 60° | 44.9% | 7.8% | 0.5% | 0.3% |
+| 20° | 48.4% | 7.1% | 0.7% | 0.4% |
+| 5° | 50.8% | 8.3% | 0.9% | 0.5% |
+| 0° | 53.1% | 9.1% | 1.0% | 0.8% |
+| -3° | 58.9% | 13.1% | 2.5% | 2.1% |
+
+**Against the model of Wilkie and others.** Their air has rays that don't bend, and no acid high up. The first column has the same air, the others show what the difference does:
+
+| Sun | Their air | With rays that bend | And with haze high up |
+| ---: | ---: | ---: | ---: |
+| 60° | 1.3% | 1.3% | 1.8% |
+| 30° | 1.4% | 1.3% | 1.8% |
+| 10° | 2.2% | 2.1% | 2.0% |
+| 0° | 6.3% | 7.5% | 8.0% |
+| -2° | 7.8% | 14.2% | 18.0% |
+| -4° | 8.4% | 23.6% | 39.7% |
+
+**Wavelengths.** 16 are within 0.63% of 64 in brightness and 0.0011 in x and y, at its worst with the Sun at -5°. Light of the Sun alone when it only has our four bands from the start:
+
+| Sun | 16 wavelengths | Four bands |
+| ---: | ---: | ---: |
+| 30° | 78,100 lux, 4,835 K | 78,200 lux, 4,834 K |
+| 5° | 8,510 lux, 2,663 K | 8,950 lux, 2,743 K |
+| 1° | 124 lux, 851 K | 283 lux, 1,146 K |
+
+## Worlds from files
+
+`examples/look` says how long reading a file took: `cargo run --release -p ferron-light --example look -- file <file> <folder> passes=0`. The files are those of `make light-assets`. The times are the fastest of at least seven tries on a desktop with 32 threads that did other work at the same time. Nearly all of the time goes into the pictures, which up to 8 threads decode.
+
+| File | Size | Things | `Model::open` | `Model::put` |
+| --- | ---: | ---: | ---: | ---: |
+| Power plant | 43.7 MB | 285 | 194 ms | 42 ms |
+| A Beautiful Game | 43.0 MB | 49 | 547 ms | 73 ms |
+| Flight Helmet | 48.4 MB | 6 | 177 ms | 44 ms |
+| Commercial Refrigerator | 10.1 MB | 8 | 244 ms | 18 ms |
+| Pirate fort | 8.2 MB | 9 | 61 ms | 7 ms |
+| Space Ship Hallway | 2.9 MB | 8 | 42 ms | 1 ms |
+| Fox | 0.2 MB | 1 | 8 ms | 1 ms |
+
+Working out where the corners of a thing with a skin or morph targets are takes 0.05 ms for the 1,728 corners of the fox, and 0.01 ms for the 1,528 corners of the morph test. `World::bend` and the next `Stage::update` come on top of that.
+
 ## Space in 3D
 
 Pictures of the solar system by `ferron-space` at 1920x1080. A sample is one ray for each pixel. A picture at rest gathers many, and looks finished after about 16. The longest piece is the longest time that one submission kept the card busy.
@@ -1078,6 +1187,218 @@ Pictures of the solar system by `ferron-space` at 1920x1080. A sample is one ray
 | `saturn` | 0.08 | 0.08 | 6.8 | 0.223 |
 
 Dates are times on one thread of a Ryzen 9 5950X. Going to a date means to follow the planets from the closest date for which NASA's places are built in, at most two years away. Finding the next eclipse of the Sun takes 27 ms.
+
+## Black holes
+
+Pictures of black holes by `ferron-blackhole`, live and without anything from the picture before. A picture at 60 a second has 16.7 ms.
+
+`make hole-bench`, 25 December 2026, version 0.26.0, on the RTX 4080. The numbers are the median of five runs during which no other program used the card, apart from the desktop. They differed by up to 3%, by up to 13% for a few with a blob, a jet or one hole that is left, and by up to 17% on the clock. Next to a program that keeps the card busy, what takes longer than a few milliseconds took twice as long.
+
+What an eye would see, at 1920x1080. Rays are one for each pixel with all of their gas. Edges are the pixels that get 16 or 64 more:
+
+| Scene | All (ms) | Rays | Edges | Stars and Milky Way |
+| --- | --- | --- | --- | --- |
+| Stars behind one hole | 0.77 | 0.41 | 0.00 | 0.36 |
+| Smooth disk, seen from 36 `M` | 2.51 | 1.29 | 1.01 | 0.20 |
+| Disk with clouds, from 36 `M` | 6.53 | 3.33 | 3.00 | 0.20 |
+| Disk with clouds, from 12 `M` | 10.69 | 6.86 | 3.71 | 0.13 |
+| Falling, at 6 `M` | 0.75 | 0.39 | 0.00 | 0.36 |
+| Falling, at the horizon | 0.63 | 0.44 | 0.00 | 0.19 |
+| The same with a disk | 7.89 | 5.01 | 2.74 | 0.14 |
+| Two holes 13 `M` apart | 6.79 | 4.40 | 2.06 | 0.34 |
+| The same with a disk around each | 10.67 | 5.00 | 5.34 | 0.34 |
+| Two holes as they merge | 7.79 | 4.63 | 2.81 | 0.35 |
+| The hole that is left | 7.12 | 5.26 | 1.48 | 0.36 |
+
+Radio waves at 1920x1080 with one ray for each pixel, in ms. Coarse steps are twice as long as those of the studio:
+
+| Gas | Steps | Only light | With polarisation | And its turning in the gas |
+| --- | --- | --- | --- | --- |
+| Hot flow | coarse | 1.13 | 1.67 | 2.18 |
+| Hot flow | as in the studio | 2.24 | 3.30 | 4.33 |
+| Hot flow with a blob | coarse | 2.21 | 2.79 | 3.32 |
+| Hot flow with a blob | as in the studio | 4.00 | 5.49 | 6.73 |
+| Jet | coarse | 1.48 | 2.09 | 2.37 |
+| Jet | as in the studio | 2.87 | 4.17 | 4.69 |
+
+A picture as in the scene for M87\*, with 1080x1080 pixels, takes 1.32 ms for its rays and 0.36 ms for its thin rings. Blurring it and drawing the streaks takes 2.3 ms on the clock. The curves of a flare are 72 small pictures, which take 28 ms on the clock. They are made again only when something about the flare changes.
+
+`make blackhole-bench ARGS="--spin 0.9"` has the oldest renderer, with its flat disk. Pixels on its thin ring now get 64 rays, which is most of the second pass:
+
+| Pixels | Rays (ms) | Light and edges (ms) |
+| --- | --- | --- |
+| 1280x720 | 1.67 | 2.33 |
+| 2560x1440 | 6.58 | 4.30 |
+| 3840x2160 | 14.78 | 6.58 |
+
+## Single photons and matter waves
+
+What the methods of `ferron-quantum` cost, and how they do against simpler ones at the same error. What they are and how exact the results are stands in the [design](design.md#single-photons-and-matter-waves-ferron-quantum).
+
+`make quantum-bench`, 25 December 2026, version 0.26.0, on a Ryzen 9 5950X and an NVIDIA GeForce RTX 4080, driver 620.85.02. Other programs kept both busy, so the times should be measured again on a quiet computer. Errors don't depend on that.
+
+**Permanents**, which are the amplitudes for several photons at once:
+
+| Photons | Glynn's formula with Gray's code (ms) | Sum over all orders (ms) | Relative difference |
+| --- | --- | --- | --- |
+| 4 | 0.00007 | 0.0004 | 5.7e-17 |
+| 7 | 0.0006 | 0.073 | 2.7e-16 |
+| 10 | 0.007 | 101 | 1.8e-15 |
+| 16 | 0.72 |  |  |
+| 20 | 15 |  |  |
+
+**Tables.** All chances of a table from scratch, as after each part that a user moves, and then drawing pulses from them:
+
+| Table | Parts | All chances (ms) | Pulses drawn in a second (millions) |
+| --- | --- | --- | --- |
+| One photon | 8 | 0.002 | 222 |
+| Delayed choice | 8 | 0.004 | 180 |
+| Eraser | 15 | 0.014 | 118 |
+| Two photons meet | 7 | 0.002 | 226 |
+| Bell's test | 9 | 0.020 | 120 |
+| Bomb | 8 | 0.004 | 149 |
+| Six bombs in a row | 24 | 0.024 | 80 |
+| Three photons | 19 | 2.1 | 80 |
+| Teleportation | 16 | 0.083 | 99 |
+| Boson sampler | 43 | 0.088 | 78 |
+
+**Steps of a matter wave.** A packet swings in a bowl that isn't round. The error for equal work, which is the number of times that the wave goes to its momenta and back:
+
+| Step | 96 | 192 | 384 | 768 | 1,536 |
+| --- | --- | --- | --- | --- | --- |
+| Strang | 6.0e-3 | 1.5e-3 | 3.7e-4 | 9.3e-5 | 2.3e-5 |
+| Yoshida | 4.5e-3 | 2.8e-4 | 1.7e-5 | 1.1e-6 | 6.8e-8 |
+| Blanes and Moan | 1.9e-5 | 1.1e-6 | 6.9e-8 | 4.3e-9 | 2.7e-10 |
+| Chin and Chen | 5.3e-6 | 3.3e-7 | 2.0e-8 | 1.3e-9 | 8.0e-11 |
+
+**Split steps against differences between neighbours.** A free packet flies 15 wavelengths along a line, on one thread:
+
+| Method | Cells for each wavelength | Error | Time (ms) |
+| --- | --- | --- | --- |
+| Differences between neighbours, a leap at a time | 32 | 0.16 | 21 |
+| Differences between neighbours, a leap at a time | 64 | 0.041 | 172 |
+| Differences between neighbours, a leap at a time | 128 | 0.010 | 1,300 |
+| Split steps, 100 of them | 4 | 1.6e-14 | 1.0 |
+
+In 2D and 3D the number of cells grows with a higher power, so the difference gets even larger.
+
+**The pull of a nucleus.** The lowest level of hydrogen in 3D, which is −0.5 hartrees, on 32 × 32 × 32 cells. The spacing is in Bohr radii:
+
+| How the potential is sampled | 0.6 | 0.5 | 0.4 |
+| --- | --- | --- | --- |
+| In the middle of each cell | −0.4484 | −0.4605 | −0.4723 |
+| Mean over each cell | −0.4569 | −0.4678 | −0.4781 |
+| Mean over the sharpest packet of the grid (Feng, Chan and Tew) | −0.3745 | −0.3903 | −0.4079 |
+| From the lowest state, as we do | −0.5000 | −0.5000 | −0.5001 |
+
+**An atom in light of 16 photons that leaks out**, for a time of 5 couplings, with room for 48 photons. The error is that of the atom's excitation or of the number of photons, whichever is larger:
+
+| Steps | Exact parts in turn |  | Runge and Kutta, fourth order |  |
+| --- | --- | --- | --- | --- |
+| 25 | 5.8e-6 | 3.1 ms | 1.3e-4 | 4.7 ms |
+| 50 | 1.3e-6 | 5.9 ms | 3.1e-6 | 9.3 ms |
+| 100 | 3.3e-7 | 11 ms | 1.2e-7 | 19 ms |
+| 200 | 8.1e-8 | 22 ms | 6.2e-9 | 37 ms |
+| 400 | 2.0e-8 | 42 ms | 3.4e-10 | 75 ms |
+
+Ours is faster down to errors of about 3e-7, and Runge and Kutta's method below that.
+
+| Room for photons | A step of all runs at once (µs) | A step of a single run (µs) |
+| --- | --- | --- |
+| 16 | 10 | 0.23 |
+| 32 | 50 | 0.41 |
+| 64 | 270 | 0.80 |
+| 128 | 1,700 | 1.8 |
+
+A picture of Wigner's function with 256 × 256 cells takes 1.9 ms with room for 32 photons and 3.3 ms for 64.
+
+**How entangled two particles are.** A count of the states that each one is in takes 0.9 ms with 128 places for each, 7.5 ms with 256 and 59 ms with 512. The studio looks at 256 places, about 13 times in a second.
+
+**On the graphics card.** Milliseconds for one step of a matter wave, and for the wave of a photon at another time. Each number is the fastest of 25, because other programs only ever add time:
+
+| Cells | Strang | Strang, with a magnet | Chin and Chen | Yoshida | Blanes and Moan | A photon |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1,024 × 1,024 | 0.16 | 0.26 | 0.33 | 0.47 | 0.95 | 0.28 |
+| 2,048 × 2,048 | 0.50 | 0.89 | 1.09 | 1.49 | 3.0 | 0.88 |
+| 128 × 128 × 128 | 0.40 | 0.91 | 0.83 | 1.21 | 2.4 | 0.96 |
+| 256 × 256 × 256 | 3.2 | 7.5 | 6.7 | 9.6 | 19 | 7.2 |
+
+On lavapipe (Mesa 26.3.2), a step after Strang takes 0.9 ms with 256 × 256 cells and 3.2 ms with 64 × 64 × 64.
+
+**Frames of the studio** at 1600x900 in a release build on the same card, with `ferron quantum view --scene <scene> --headless out --frames 90 --times`: at most 3 ms for the tables, the flat waves and two atoms (4 ms for frames that count their states), 1 to 7 ms for hydrogen, bowls and light between mirrors, 9 ms for the corral while it goes through its energies, and 10 to 12 ms for a photon in space.
+
+## Radiation
+
+How fast `ferron-radiation` follows particles and light, and takes X-ray and PET pictures. `make radiation-bench`, 25 December 2026, version 0.26.0, on an NVIDIA GeForce RTX 4080, driver 620.85.02, and a Ryzen 9 5950X. Each number is the best of three runs, and nothing else was using the graphics card when they began.
+
+**Photons of visible light**, in millions a second, by how a ray finds [what it meets](design.md#radiation-ferron-radiation) (`ARGS=rays`):
+
+* **The tank** has 11,129 sensors on its walls, and is 34 m wide and 36 m high. The light is that of 40 muons with 1 GeV, 7.5 million photons with wavelengths of 300 to 700 nm. A photon meets a few things before it ends.
+* **The ice** has 5,160 sensors in a cubic kilometre. The light is that of one shower, 4 million photons. One is turned dozens of times before it ends.
+
+| Scene | Trying everything | Tree of boxes | Ray tracing hardware |
+| --- | --- | --- | --- |
+| Tank | 0.46 | 489 | 763 |
+| Ice | 0.05 | 39 | 50 |
+
+All of them give every photon the same end. Trying everything was measured with fewer photons, because it takes so long.
+
+The same by the order of the work (`ARGS=orders`). Rounds follow all photons for so many events, and then pack those that still go on together:
+
+| Scene | Way | Each to its end | Rounds of 1 | of 4 | of 16 | of 64 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Tank | Tree | 531 | 38 | 133 | 296 | 457 |
+| Tank | Hardware | 764 | 39 | 152 | 356 | 542 |
+| Ice | Tree | 39 | 13 | 45 | 63 | 56 |
+| Ice | Hardware | 49 | 10 | 63 | 113 | 92 |
+
+The studio uses the tree, and rounds of 16 in ice. From run to run the numbers differ by up to 10%, and far more when something else uses the card: then rounds of 1 took up to twice as long.
+
+**Particles** on all 32 threads of the processor (`ARGS=particles`), until each electron has less than 50 keV and each photon less than 10 keV:
+
+| What | A second | Million steps a second |
+| --- | --- | --- |
+| Electrons of 10 GeV in lead tungstate, with their whole shower | 7 | 38 |
+| Gamma rays of 662 keV in sodium iodide | 40,000 | 30 |
+| Electrons of 10 MeV in water | 39,000 | 31 |
+
+**X-ray pictures** (`ARGS=pictures`). A ray goes from the tube to a pixel, through 2 kinds of matter and with 40 energies:
+
+| What | Result |
+| --- | --- |
+| Pictures of 1024x1024 with 1, 64, 512 and 1,728 balls | 860 to 880 million rays a second |
+| A scan: 360 pictures of 512x512, and all of them spread over 256³ cells | 212 ms, or 28 billion cells a second |
+| The glow of a reactor at 1600x900 | 142 million rays a second |
+
+**PET** (`ARGS=pet`): decays in a bottle of water with six balls that hold more, and the picture that the pairs of photons make. The bottle has 0.8 MBq in 2D and 39.6 MBq in 3D. The best of three runs, during which nothing else used the graphics card:
+
+| What | 2D | 3D |
+| --- | --- | --- |
+| Decays | 474 million a second | 742 million a second |
+| Cells of a picture, 2 mm wide | 200 x 200 | 200 x 200 x 131 |
+| Until a picture can begin: how well each cell is seen | 0.30 s | 0.26 s |
+| A step of a picture, with the times of the photons | 2.9 ms, 362 million pairs a second | 3.8 ms, 273 million pairs a second |
+| The same without times | 7.3 ms, 143 million pairs a second | 10.2 ms, 103 million pairs a second |
+
+How good these pictures are with 8.4 million pairs, which is 17 s of a scan in 3D. Contrast says how much of the difference between a ball and the water around it is left:
+
+| Picture | Water with 5 kBq/ml | Noise from cell to cell | Contrast of balls of 10 | 13 | 17 | 22 | 28 | 37 mm |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2D, with times | 4.93 | 6% | 68% | 72% | 76% | 81% | 85% | 87% |
+| 2D, without | 4.97 | 7% | 55% | 61% | 70% | 75% | 81% | 86% |
+| 3D, with times | 4.97 | 23% | 51% | 71% | 69% | 75% | 82% | 84% |
+| 3D, without | 5.05 | 22% | 29% | 59% | 62% | 67% | 73% | 81% |
+
+**Neutrons** in water (`ARGS=neutrons`), a million at a time on all 32 threads, until each is caught. This was measured while other work kept the processor busy, so an idle one is faster:
+
+| Neutrons | A second | Million hits a second |
+| --- | --- | --- |
+| From the fission of uranium, in 3D | 470,000 | 84 |
+| The same in 2D | 530,000 | 95 |
+| Of 2.45 MeV, from fusion | 440,000 | 80 |
+| As warm as the water | 420,000 | 68 |
+
+**In the studio**, a frame of 1600x900 takes 1 to 5 ms in most scenes, 7 to 13 ms for `neutrons`, `neutrons-2d`, `pet` and `pet-2d`, 10 ms for `pool` and up to 16 ms for `scanner-2d`. `ferron radiation view --scene pool --frames 150 --width 1600 --height 900 --headless DIR --times`, with a debug build while other work kept the processor busy.
 
 ## Counting sort against radix sort
 

@@ -378,6 +378,13 @@ mod tests {
     }
 
     #[test]
+    fn directions_fit_into_32_bits() {
+        assert_eq!(pack_direction(Vec3::Z), 0);
+        assert_eq!(pack_direction(Vec3::X), 32767);
+        assert_eq!(pack_direction(-Vec3::Y), 0x8001 << 16);
+    }
+
+    #[test]
     fn things_come_and_go() {
         let mut world = World::new();
         let ball = world

@@ -1,0 +1,140 @@
+# Worlds and models that `make light-assets` downloads, to look at them and to measure. None of them is a part of
+# ferron. Each has the names of those who made it, its licence, and the page on which that licence was checked
+# in December 2026. Lines without a # have the SHA-256 of a file, its name, and where it is.
+
+# Power plant, by the Babylon.js project, which names nobody else. CC BY 4.0. https://github.com/BabylonJS/Assets/tree/45ed004fdd76b7291b6ce89c511554ecd1ca1eb5
+4d40766d82853780869d7072b233a011cae1e03847a446ce82c6276785c9e347 powerplant.glb https://raw.githubusercontent.com/BabylonJS/Assets/45ed004fdd76b7291b6ce89c511554ecd1ca1eb5/meshes/PowerPlant/powerplant.glb
+
+# Pirate fort, by the Babylon.js project, which names nobody else. CC BY 4.0. https://github.com/BabylonJS/Assets/tree/45ed004fdd76b7291b6ce89c511554ecd1ca1eb5
+0713efddb556f107f9c6391e4d8b81e2af6cf3134903d9e64f633c3e1bb69d80 pirateFort.glb https://raw.githubusercontent.com/BabylonJS/Assets/45ed004fdd76b7291b6ce89c511554ecd1ca1eb5/meshes/pirateFort/pirateFort.glb
+
+# Space Ship Hallway, by yeeyeeman. CC BY 4.0. https://sketchfab.com/3d-models/space-ship-hallway-e97dce00ae5549a8a3795e06bc2cfc96
+051c58dea01930b04d9d23d15f6a9a6a0628358d17954feb47dfa06e075f3bfe space-ship-hallway.glb https://raw.githubusercontent.com/mrdoob/three.js/0fe7e6bb91025073059da5e532e569a2e0f377a0/examples/models/gltf/space_ship_hallway.glb
+
+# A Beautiful Game, by MaterialX Project, Ed Mackey. CC BY 4.0. https://github.com/KhronosGroup/glTF-Sample-Assets/tree/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/ABeautifulGame
+bd7133b4b322aae97c589b8839dae8155ad2546acb35ae32a127e722a959d007 ABeautifulGame.glb https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/ABeautifulGame/glTF-Binary/ABeautifulGame.glb
+
+# Flight Helmet, by Gary Hsu. CC0 1.0. https://github.com/KhronosGroup/glTF-Sample-Assets/tree/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/FlightHelmet
+9e623a27f837e1cc995d1380da5fd3becf4d29586fefba882fc0ba76b49f94bf FlightHelmet/FlightHelmet.bin https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/FlightHelmet/glTF/FlightHelmet.bin
+c9c16c8b85749f62f38ec6069700e5388c6894d8e566f51a35cc270255402cd3 FlightHelmet/FlightHelmet.gltf https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/FlightHelmet/glTF/FlightHelmet.gltf
+0914544aabe161046f417274051e34ecc85163cfce6698581b3e1e18c96fe4f1 FlightHelmet/FlightHelmet_Materials_GlassPlasticMat_BaseColor.png https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/FlightHelmet/glTF/FlightHelmet_Materials_GlassPlasticMat_BaseColor.png
+c297f18f3b4259fc8b411cdc843a4a44b8cef3e3a53b21cec7b53574e5ef6872 FlightHelmet/FlightHelmet_Materials_GlassPlasticMat_Normal.png https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/FlightHelmet/glTF/FlightHelmet_Materials_GlassPlasticMat_Normal.png
+d4519704f15395c7138421a5814b478df549a2411bc6fa97dd6d02ba62dc6c54 FlightHelmet/FlightHelmet_Materials_GlassPlasticMat_OcclusionRoughMetal.png https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/FlightHelmet/glTF/FlightHelmet_Materials_GlassPlasticMat_OcclusionRoughMetal.png
+c9346ac6daa3ad34d0b36c1e7cf311ccbcc298710ea453cdf3b6ad40dc60013f FlightHelmet/FlightHelmet_Materials_LeatherPartsMat_BaseColor.png https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/FlightHelmet/glTF/FlightHelmet_Materials_LeatherPartsMat_BaseColor.png
+7fb69b26f80c67df41e87d7344bde9d24dda0be77546b0a6acabc4040694872a FlightHelmet/FlightHelmet_Materials_LeatherPartsMat_Normal.png https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/FlightHelmet/glTF/FlightHelmet_Materials_LeatherPartsMat_Normal.png
+b77e60f175e4632cd3d892bc9f0e748f522c9288a469585d5cb90270cd68910e FlightHelmet/FlightHelmet_Materials_LeatherPartsMat_OcclusionRoughMetal.png https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/FlightHelmet/glTF/FlightHelmet_Materials_LeatherPartsMat_OcclusionRoughMetal.png
+b55f6561f8adabc907360443aab010f3effaf05074fdccea46d8c2d66247cf16 FlightHelmet/FlightHelmet_Materials_LensesMat_BaseColor.png https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/FlightHelmet/glTF/FlightHelmet_Materials_LensesMat_BaseColor.png
+430775894001933044c89070b1bfd4f9b8489f74780b1ab7079efb0afca95d8d FlightHelmet/FlightHelmet_Materials_LensesMat_Normal.png https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/FlightHelmet/glTF/FlightHelmet_Materials_LensesMat_Normal.png
+35d81a71ab184f9b50f63ff8f3e0f90cfb6c99f9b2d9ed9d9887a902c16a458d FlightHelmet/FlightHelmet_Materials_LensesMat_OcclusionRoughMetal.png https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/FlightHelmet/glTF/FlightHelmet_Materials_LensesMat_OcclusionRoughMetal.png
+8e26add3ad1b2398d58638580bb1fe56f2fbae3572b4a682b6595a5a26fb1b40 FlightHelmet/FlightHelmet_Materials_MetalPartsMat_BaseColor.png https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/FlightHelmet/glTF/FlightHelmet_Materials_MetalPartsMat_BaseColor.png
+a833fcc12718c02bcba97cbc9760d06c4a711ce7f36c23076e7cf6d4393a80e7 FlightHelmet/FlightHelmet_Materials_MetalPartsMat_Normal.png https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/FlightHelmet/glTF/FlightHelmet_Materials_MetalPartsMat_Normal.png
+17f3e27b51011b8f98751dae25958e2b850fcf1467f1019bec812553e0e5eb1d FlightHelmet/FlightHelmet_Materials_MetalPartsMat_OcclusionRoughMetal.png https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/FlightHelmet/glTF/FlightHelmet_Materials_MetalPartsMat_OcclusionRoughMetal.png
+f751d643d1f220b300705d9ad57ed284a883eb7d3788469199b752f4381dcc37 FlightHelmet/FlightHelmet_Materials_RubberWoodMat_BaseColor.png https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/FlightHelmet/glTF/FlightHelmet_Materials_RubberWoodMat_BaseColor.png
+bb70753c836c59db7e245e5fe2c9db8eee833d29d67e03da348f6adb1e95142a FlightHelmet/FlightHelmet_Materials_RubberWoodMat_Normal.png https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/FlightHelmet/glTF/FlightHelmet_Materials_RubberWoodMat_Normal.png
+2727d4638514f75fcbd29777bf03db6bd2f0f1ad926e2976cf2346aa22c0bd19 FlightHelmet/FlightHelmet_Materials_RubberWoodMat_OcclusionRoughMetal.png https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/FlightHelmet/glTF/FlightHelmet_Materials_RubberWoodMat_OcclusionRoughMetal.png
+
+# Lantern, by sbtron, Frank Galligan. CC0 1.0. https://github.com/KhronosGroup/glTF-Sample-Assets/tree/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/Lantern
+a79458c4b02d695187a952f23a63b8bf278e7bc3d316a3c2a314f2d6974181f1 Lantern.glb https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/Lantern/glTF-Binary/Lantern.glb
+
+# Water Bottle, by Microsoft. CC0 1.0. https://github.com/KhronosGroup/glTF-Sample-Assets/tree/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/WaterBottle
+b337e526fd6a162013c2984aeec163f5fbb4f717252724dfc3f3458bd51df94b WaterBottle.glb https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/WaterBottle/glTF-Binary/WaterBottle.glb
+
+# Fox, by PixelMannen, tomkranis, @AsoboStudio and @scurest. CC0 1.0 and CC BY 4.0. https://github.com/KhronosGroup/glTF-Sample-Assets/tree/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/Fox
+d97044e701822bac5a62696459b27d7b375aada5de8574ed4362edbba94771f7 Fox.glb https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/Fox/glTF-Binary/Fox.glb
+
+# Toy Car, by Guido Odendahl, Eric Chadwick. CC0 1.0. https://github.com/KhronosGroup/glTF-Sample-Assets/tree/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/ToyCar
+01a60862de55cd4b9f3acfab0b0def86451800f9c42467fcd61052c16cb9838c ToyCar.glb https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/ToyCar/glTF-Binary/ToyCar.glb
+
+# Glass Vase with Flowers, by Eric Chadwick, Rico Cilliers. CC0 1.0. https://github.com/KhronosGroup/glTF-Sample-Assets/tree/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/GlassVaseFlowers
+faa2e19329961652b585cc62132ef50b1d95dca8a6a2fd63409158e680563761 GlassVaseFlowers.glb https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/GlassVaseFlowers/glTF-Binary/GlassVaseFlowers.glb
+
+# Stained Glass Lamp, by Eric Chadwick. CC BY 4.0. https://github.com/KhronosGroup/glTF-Sample-Assets/tree/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/StainedGlassLamp
+7873a6f30835589b3b6fc3b0d749b8fe80f1ea29f4f170fba6d8ac11083d9397 StainedGlassLamp/StainedGlassLamp.bin https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/StainedGlassLamp/glTF-JPG-PNG/StainedGlassLamp.bin
+7d76c97bcc258d02be0a778570e2127766291d941067a3e534f342e749022b3f StainedGlassLamp/StainedGlassLamp.gltf https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/StainedGlassLamp/glTF-JPG-PNG/StainedGlassLamp.gltf
+b9fb2d4ea6e7961ec460468f6157cb0e48fe6830d47315eb234b0b1af8cf4856 StainedGlassLamp/StainedGlassLamp_base_basecolor.jpg https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/StainedGlassLamp/glTF-JPG-PNG/StainedGlassLamp_base_basecolor.jpg
+7249ab8777b806d408ad0d4e86c8e36db57ce4dd84abf6ccc00bc542474d1946 StainedGlassLamp/StainedGlassLamp_base_emissive.jpg https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/StainedGlassLamp/glTF-JPG-PNG/StainedGlassLamp_base_emissive.jpg
+d9d14f0b09b908990f179b7c5155a0594eaf1dad75141c2ae79bc8d6bbdf6a12 StainedGlassLamp/StainedGlassLamp_base_normal.jpg https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/StainedGlassLamp/glTF-JPG-PNG/StainedGlassLamp_base_normal.jpg
+bad4de777c0bd21162059b93453976a619bb3d7c2876b6f3270750d52d76b43f StainedGlassLamp/StainedGlassLamp_base_occlusion-rough-metal.jpg https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/StainedGlassLamp/glTF-JPG-PNG/StainedGlassLamp_base_occlusion-rough-metal.jpg
+2f534e4ed36ffd0295bd3852d0f845c1b267a1036d06b9f0d68e55e5328a09d3 StainedGlassLamp/StainedGlassLamp_bulbs_occlusion.jpg https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/StainedGlassLamp/glTF-JPG-PNG/StainedGlassLamp_bulbs_occlusion.jpg
+8b2ce87d7a7eda447f29595e2ccac3e27e097f845d8f8263ef09cd2574abc2a1 StainedGlassLamp/StainedGlassLamp_glass_basecolor-alpha.png https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/StainedGlassLamp/glTF-JPG-PNG/StainedGlassLamp_glass_basecolor-alpha.png
+bf68e9750c7c673595c85a1dec6e614474acad0b56d77a71147e64aad0a06f94 StainedGlassLamp/StainedGlassLamp_glass_emissive.jpg https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/StainedGlassLamp/glTF-JPG-PNG/StainedGlassLamp_glass_emissive.jpg
+cc8757f8879565dd1e69629c690a76dfe7698e375c3e983e317446b12fb12c35 StainedGlassLamp/StainedGlassLamp_glass_normal.jpg https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/StainedGlassLamp/glTF-JPG-PNG/StainedGlassLamp_glass_normal.jpg
+ce7ef3a350efe8047c4a5936ac84df4793552fee73c69dc5c41bfa5f81aac50a StainedGlassLamp/StainedGlassLamp_glass_occlusion-rough-metal.jpg https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/StainedGlassLamp/glTF-JPG-PNG/StainedGlassLamp_glass_occlusion-rough-metal.jpg
+bff975cf6a7aa2eb1477609694bf0df89f75b0dd634a546d3ee4e9efe2f64c2d StainedGlassLamp/StainedGlassLamp_grill_basecolor-alpha.png https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/StainedGlassLamp/glTF-JPG-PNG/StainedGlassLamp_grill_basecolor-alpha.png
+297bc910d5a66ba1f2ed004ddf73a1d63a331d5c2fe7804cb56da69ae2078a89 StainedGlassLamp/StainedGlassLamp_grill_emissive.jpg https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/StainedGlassLamp/glTF-JPG-PNG/StainedGlassLamp_grill_emissive.jpg
+029b49b0b9b25570b7c53cdd3053aa8a2d584aa7a12df635790a7bc5d24b5e92 StainedGlassLamp/StainedGlassLamp_grill_normal.jpg https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/StainedGlassLamp/glTF-JPG-PNG/StainedGlassLamp_grill_normal.jpg
+7b33e21967e7cebca807cef7fa245cf4eeb08a3b0f35e6b5975be9092942f54f StainedGlassLamp/StainedGlassLamp_grill_occlusion-rough-metal.jpg https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/StainedGlassLamp/glTF-JPG-PNG/StainedGlassLamp_grill_occlusion-rough-metal.jpg
+0c8b0a6d45f03a93a197c84ca671d3f7b936250ed95798898c24196bcaa28086 StainedGlassLamp/StainedGlassLamp_hardware_basecolor.jpg https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/StainedGlassLamp/glTF-JPG-PNG/StainedGlassLamp_hardware_basecolor.jpg
+1c618122d869972614ad82a20d5df1f6f1bd205c67f6ee51169b220b69148206 StainedGlassLamp/StainedGlassLamp_hardware_emissive.jpg https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/StainedGlassLamp/glTF-JPG-PNG/StainedGlassLamp_hardware_emissive.jpg
+9f6dc2ca42d403977dda58f23aef56ad8601c08215eece7c9a0acbce2e662584 StainedGlassLamp/StainedGlassLamp_hardware_normal.jpg https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/StainedGlassLamp/glTF-JPG-PNG/StainedGlassLamp_hardware_normal.jpg
+8429d658b83ddd390384f885ac0eaea26ed1e243db10f770963cf428fbc238cc StainedGlassLamp/StainedGlassLamp_hardware_occlusion-rough-metal.jpg https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/StainedGlassLamp/glTF-JPG-PNG/StainedGlassLamp_hardware_occlusion-rough-metal.jpg
+9601f3fa1e381ab67fca247e59426e0e4d0f72c29e4cda48e3c31b51f2d1ff9c StainedGlassLamp/StainedGlassLamp_steel_occlusion.jpg https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/StainedGlassLamp/glTF-JPG-PNG/StainedGlassLamp_steel_occlusion.jpg
+
+# Mosquito In Amber, by Loic Norgeot, Sketchfab. CC BY 4.0. https://github.com/KhronosGroup/glTF-Sample-Assets/tree/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/MosquitoInAmber
+1c0b49000650e8a8c00d69bc8d64e46d33527871a47d74e4f2278887325cc35f MosquitoInAmber.glb https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/MosquitoInAmber/glTF-Binary/MosquitoInAmber.glb
+
+# Diffuse Transmission Plant, by Eric Chadwick, Rico Cilliers. CC BY 4.0 and CC0 1.0. https://github.com/KhronosGroup/glTF-Sample-Assets/tree/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/DiffuseTransmissionPlant
+1748be8847e24bdd5cb6c5ac2bfd0afe8f11efc4f85091148550555e47c7ee83 DiffuseTransmissionPlant.glb https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/DiffuseTransmissionPlant/glTF-Binary/DiffuseTransmissionPlant.glb
+
+# Lamp with Punctual Lights, by DGG. CC BY 4.0. https://github.com/KhronosGroup/glTF-Sample-Assets/tree/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/LightsPunctualLamp
+b9a95cd0e17dea5284117e54807b49b746960038457a31a0011b9344acc11104 LightsPunctualLamp.glb https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/LightsPunctualLamp/glTF-Binary/LightsPunctualLamp.glb
+
+# Rigged Figure, by Cesium. CC BY 4.0. https://github.com/KhronosGroup/glTF-Sample-Assets/tree/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/RiggedFigure
+d6be85417d3e256861ee733eea6916093a7af7c79c16366181fd8abcaeb38cf5 RiggedFigure.glb https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/RiggedFigure/glTF-Binary/RiggedFigure.glb
+
+# Morph Stress Test, by Ed Mackey. CC BY 4.0. https://github.com/KhronosGroup/glTF-Sample-Assets/tree/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/MorphStressTest
+005f1d9dd938c553a506d6bf3d21830fc3f2ec3a199d9332e9a625baf7342bef MorphStressTest.glb https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/MorphStressTest/glTF-Binary/MorphStressTest.glb
+
+# Normal-Tangent Test, by Ed Mackey. CC0 1.0. https://github.com/KhronosGroup/glTF-Sample-Assets/tree/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/NormalTangentTest
+5ac0932355ae1ea05a7485eeddcc3f1fbe56c678e00b519075feced80e9e9d6a NormalTangentTest.glb https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/NormalTangentTest/glTF-Binary/NormalTangentTest.glb
+
+# Normal-Tangent Mirror Test, by Ed Mackey. CC BY 4.0. https://github.com/KhronosGroup/glTF-Sample-Assets/tree/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/NormalTangentMirrorTest
+31ce5f3c873fc55531a17ccacf001e3d1d482a508695aa826fa79cc196e0ce78 NormalTangentMirrorTest.glb https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/NormalTangentMirrorTest/glTF-Binary/NormalTangentMirrorTest.glb
+
+# Texture Transform Test, by Microsoft. CC0 1.0. https://github.com/KhronosGroup/glTF-Sample-Assets/tree/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/TextureTransformTest
+5df5b251fed0ac306cf859a30b59a4953d152483a4bed2b84e5bba1c667a1e64 TextureTransformTest/Arrow.png https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/TextureTransformTest/glTF/Arrow.png
+3a14b12635ebbcee3ea427fbdb4d20da73e4740ec7a51683d700a2d6b4b7861a TextureTransformTest/Correct.png https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/TextureTransformTest/glTF/Correct.png
+8d1032ef535a5c379bf78f9f565d3180ee3fc2d1cfef6892dee6e567728b619c TextureTransformTest/Error.png https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/TextureTransformTest/glTF/Error.png
+1fbdeca7e5c105d677a39578e4bab82b89c8aa9f406ee681ede05635ea0f8c74 TextureTransformTest/NotSupported.png https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/TextureTransformTest/glTF/NotSupported.png
+d0cdd23f2fa0996a0db99d4932fb9912a51a34e27c8bf832d072dc856ee9a7af TextureTransformTest/TextureTransformTest.bin https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/TextureTransformTest/glTF/TextureTransformTest.bin
+c22c8c6c96c0ea4bcbb9b47ea245a093c5ef59acc5fd425effa4c00da4cdf164 TextureTransformTest/TextureTransformTest.gltf https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/TextureTransformTest/glTF/TextureTransformTest.gltf
+ac37ff52fe06a4c8c35ad4e1e7e8da039dfa8afc9b629d40a44ca8b8cfe9d03d TextureTransformTest/UV.png https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/TextureTransformTest/glTF/UV.png
+
+# Texture Transform Multi Test, by Ed Mackey. CC BY 4.0. https://github.com/KhronosGroup/glTF-Sample-Assets/tree/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/TextureTransformMultiTest
+569aedb53822d5721e7e06af5983348683d4b2ffb1d469338ad4f02bf6a74911 TextureTransformMultiTest.glb https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/TextureTransformMultiTest/glTF-Binary/TextureTransformMultiTest.glb
+
+# Texture Settings Test, by Ed Mackey. CC BY 4.0. https://github.com/KhronosGroup/glTF-Sample-Assets/tree/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/TextureSettingsTest
+44013a0602cbbdcaf703905ed47cc6b6fb49f067d7de0e1a0a568a5bbfa9d769 TextureSettingsTest.glb https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/TextureSettingsTest/glTF-Binary/TextureSettingsTest.glb
+
+# Alpha Blend Mode Test, by Ed Mackey. CC BY 4.0. https://github.com/KhronosGroup/glTF-Sample-Assets/tree/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/AlphaBlendModeTest
+37c3577d143071b42dd46e9d942b157837eb25c6340112171d7faecaa987b14e AlphaBlendModeTest.glb https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/AlphaBlendModeTest/glTF-Binary/AlphaBlendModeTest.glb
+
+# Dispersion Test, by Ed Mackey. CC BY 4.0. https://github.com/KhronosGroup/glTF-Sample-Assets/tree/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/DispersionTest
+bbac38386632b5a7a27289737963314c2f92095074dfdf0e8c0c1c25270b3e37 DispersionTest.glb https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/DispersionTest/glTF-Binary/DispersionTest.glb
+
+# Attenuation Test, by Ed Mackey. CC BY 4.0. https://github.com/KhronosGroup/glTF-Sample-Assets/tree/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/AttenuationTest
+7ca161b7f8a9e4b2ac1f7f75816b5848bb31f3b4c226c4cb731b487c8809b756 AttenuationTest.glb https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/AttenuationTest/glTF-Binary/AttenuationTest.glb
+
+# Negative Scale Test, by Ed Mackey. CC BY 4.0. https://github.com/KhronosGroup/glTF-Sample-Assets/tree/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/NegativeScaleTest
+ea8c41fd0630f03adcf7a5c06bf86d7b850fa510b6f07cc51eb1fccc205a50f2 NegativeScaleTest.glb https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/NegativeScaleTest/glTF-Binary/NegativeScaleTest.glb
+
+# Simple Instancing, by Marco Hutter (https://github.com/javagl/). CC0 1.0. https://github.com/KhronosGroup/glTF-Sample-Assets/tree/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/SimpleInstancing
+1c9425627481346a8c226118f7000db7cd7f80198e9f54331f8b664d16726f3f SimpleInstancing.glb https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/SimpleInstancing/glTF-Binary/SimpleInstancing.glb
+
+# Point Light Intensity Test, by Ed Mackey. CC0 1.0. https://github.com/KhronosGroup/glTF-Sample-Assets/tree/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/PointLightIntensityTest
+025ea8e44840a88ded75fe0665f693a14558d345c2955b054aec4edbaa23a341 PointLightIntensityTest.glb https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/PointLightIntensityTest/glTF-Binary/PointLightIntensityTest.glb
+
+# Commercial Refrigerator, by Eric Chadwick, Sean Thomas. CC BY 4.0. https://github.com/KhronosGroup/glTF-Sample-Assets/tree/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/CommercialRefrigerator
+ef8da8b144e650c277ac953e6d9e50ac1689ff1ee88c2c5bd9551ae8bccb6065 CommercialRefrigerator.glb https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/CommercialRefrigerator/glTF-Binary/CommercialRefrigerator.glb
+
+# Interpolation Test, by Khronos. CC0 1.0. https://github.com/KhronosGroup/glTF-Sample-Assets/tree/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/InterpolationTest
+a86eb331b4a083715e75fe19a1f747eac5692d5b9ff120f1eaa457c23ba72bca InterpolationTest.glb https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/InterpolationTest/glTF-Binary/InterpolationTest.glb
+
+# Emissive Strength Test, by Ed Mackey. CC BY 4.0. https://github.com/KhronosGroup/glTF-Sample-Assets/tree/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/EmissiveStrengthTest
+074898ec4c3636230faffe0cacac7403c3f6135db61f943da28ffaa88ca2a39f EmissiveStrengthTest.glb https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/EmissiveStrengthTest/glTF-Binary/EmissiveStrengthTest.glb
+
+# Vertex Color Test, by Ed Mackey. CC BY 4.0. https://github.com/KhronosGroup/glTF-Sample-Assets/tree/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/VertexColorTest
+58006bdcff8084339da0f6e24400160890638c16dbcb83c362ccaf150e8c6e10 VertexColorTest.glb https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/VertexColorTest/glTF-Binary/VertexColorTest.glb
+
+# Orientation Test, by Khronos. CC BY 4.0. https://github.com/KhronosGroup/glTF-Sample-Assets/tree/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/OrientationTest
+a91cf448f37de06ab61bc615e123692dd29ac185e6c69e1fdbf1cf53e41045b2 OrientationTest.glb https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/OrientationTest/glTF-Binary/OrientationTest.glb

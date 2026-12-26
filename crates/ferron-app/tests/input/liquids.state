@@ -12,7 +12,7 @@ taps: []
 camera: Flat { centre: Vec2(0.92800003, 0.45), height: 1.2800001 }
 steps: 19
 paused: false
-egui: shapes=98 textures_set=1
+egui: shapes=80 textures_set=1
 frames: 6
 size: 640x400
 mode: A Dam Breaks [dam-2d]
@@ -27,7 +27,7 @@ taps: []
 camera: Flat { centre: Vec2(0.92800003, 0.45), height: 1.2800001 }
 steps: 28
 paused: false
-egui: shapes=98 textures_set=1
+egui: shapes=80 textures_set=1
 frames: 12
 size: 640x400
 mode: A Dam Breaks [dam-2d]
@@ -42,7 +42,7 @@ taps: []
 camera: Flat { centre: Vec2(0.92800003, 0.45), height: 1.2800001 }
 steps: 57
 paused: false
-egui: shapes=98 textures_set=1
+egui: shapes=80 textures_set=1
 frames: 14
 size: 640x400
 mode: A Dam Breaks [dam-2d]
@@ -57,7 +57,7 @@ taps: []
 camera: Flat { centre: Vec2(0.92800003, 0.45), height: 1.2800001 }
 steps: 67
 paused: false
-egui: shapes=97 textures_set=1
+egui: shapes=79 textures_set=1
 frames: 24
 size: 640x400
 mode: A Dam Breaks [dam-2d]
@@ -72,7 +72,7 @@ taps: []
 camera: Flat { centre: Vec2(0.8045932, 0.42104518), height: 1.158192 }
 steps: 67
 paused: true
-egui: shapes=97 textures_set=2
+egui: shapes=79 textures_set=2
 frames: 26
 size: 640x400
 mode: A Dam Breaks [dam-2d]
@@ -87,7 +87,7 @@ taps: []
 camera: Flat { centre: Vec2(0.8045932, 0.42104518), height: 1.158192 }
 steps: 0
 paused: true
-egui: shapes=97 textures_set=2
+egui: shapes=79 textures_set=2
 frames: 32
 size: 640x400
 mode: A Dam Breaks [dam-2d]
@@ -102,7 +102,7 @@ taps: []
 camera: Flat { centre: Vec2(0.8045932, 0.42104518), height: 1.158192 }
 steps: 28
 paused: false
-egui: shapes=97 textures_set=2
+egui: shapes=79 textures_set=2
 frames: 34
 size: 640x400
 mode: A Dam Breaks [dam-2d]
@@ -117,7 +117,7 @@ taps: []
 camera: Flat { centre: Vec2(0.8045932, 0.42104518), height: 1.158192 }
 steps: 9
 paused: false
-egui: shapes=97 textures_set=2
+egui: shapes=79 textures_set=2
 frames: 40
 size: 640x400
 mode: A Dam Breaks [dam-2d]
@@ -132,4 +132,4 @@ taps: []
 camera: Flat { centre: Vec2(0.92800003, 0.45), height: 1.2800001 }
 steps: 28
 paused: false
-egui: shapes=97 textures_set=2
+egui: shapes=79 textures_set=2

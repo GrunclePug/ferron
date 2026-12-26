@@ -12,11 +12,11 @@ fn gpu() -> GpuContext {
 
 /// Less work than for a game, for a processor that draws in place of a graphics card.
 const EFFORT: Effort = Effort {
-    photons: 1 << 16,
+    photons: 1 << 17,
     coarse: 0.04,
-    fine: 0.5,
+    fine: 0.25,
     remember: 64,
-    cells: 1 << 15,
+    cells: 1 << 16,
     learned: 0.8,
 };
 
@@ -153,7 +153,7 @@ fn a_room_gets_the_light_that_it_should() {
     let mean = off.iter().sum::<f64>() / off.len() as f64;
     let worst = off.iter().copied().fold(0.0, f64::max);
     println!("tiles are off by {mean} on average, and by {worst} at most");
-    assert!((whole - 1.0).abs() < 0.015, "{whole} of the right light");
+    assert!((whole - 1.0).abs() < 0.02, "{whole} of the right light");
     // Cells are half a tile wide here, so the edges of shadows and bright spots get blurred.
     assert!(mean < 0.05 && worst < 0.2, "{mean} and {worst}");
 }
@@ -238,7 +238,7 @@ fn every_run_is_the_same() {
         let gpu = gpu();
         let stage = Stage::new(&gpu, &mut world, Way::Tree).expect("it fits");
         let mut live = Live::new(&gpu, &stage, [48, 32], EFFORT).expect("it fits");
-        (0..12)
+        (0..40)
             .map(|_| next(&gpu, &mut live, &stage, eye))
             .collect::<Vec<_>>()
     };

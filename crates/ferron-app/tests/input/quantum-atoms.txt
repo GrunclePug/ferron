@@ -1,0 +1,58 @@
+# Look at the atom, and push the light.
+20 dump
+21 cursor 450 300
+22 scroll -30
+24 cursor 468 223
+25 press left
+26 release left
+28 cursor 200 300
+29 press right
+30 release right
+31 dump
+33 cursor 380 246
+34 press left
+35 release left
+37 cursor 200 250
+38 press right
+40 cursor 215 255
+42 cursor 230 260
+43 release right
+50 dump
+
+# Out of a corral with 48 atoms, move one, and take another one away.
+51 cursor 450 300
+52 scroll 60
+53 cursor 530 124
+54 press left
+55 release left
+56 cursor 364 238
+57 press left
+58 release left
+60 dump
+61 cursor 229 308
+62 press right
+64 cursor 229 280
+66 cursor 229 260
+67 release right
+70 dump
+71 cursor 450 300
+72 scroll -30
+74 cursor 470 223
+75 press left
+76 release left
+78 cursor 140 300
+79 press right
+80 release right
+84 dump
+
+# Photons that keep their distance, with other luck.
+85 cursor 450 300
+86 scroll 60
+87 cursor 386 147
+88 press left
+89 release left
+90 cursor 375 215
+91 press left
+92 release left
+100 dump
+101 key KeyN

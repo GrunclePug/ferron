@@ -12,7 +12,7 @@ held: None
 camera: Orbit { target: Vec3(0.33013424, 0.55, -0.225857), distance: 4.0, azimuth: 0.6, elevation: 0.22, fov: 0.6 }
 steps: 2
 paused: false
-egui: shapes=89 textures_set=4
+egui: shapes=71 textures_set=4
 frames: 11
 size: 640x400
 mode: A Fire Lights Up a Camp [firelight]
@@ -27,7 +27,7 @@ held: None
 camera: Orbit { target: Vec3(0.33013424, 0.55, -0.225857), distance: 4.0, azimuth: 0.6, elevation: 0.22, fov: 0.6 }
 steps: 7
 paused: false
-egui: shapes=90 textures_set=8
+egui: shapes=72 textures_set=8
 frames: 14
 size: 640x400
 mode: A Fire Lights Up a Camp [firelight]
@@ -42,4 +42,4 @@ held: None
 camera: Orbit { target: Vec3(0.33013424, 0.55, -0.225857), distance: 4.0, azimuth: 0.6, elevation: 0.22, fov: 0.6 }
 steps: 9
 paused: false
-egui: shapes=90 textures_set=8
+egui: shapes=72 textures_set=8

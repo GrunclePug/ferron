@@ -14,7 +14,7 @@ const SHINER_BINS: u32 = 64;
 const SUN_BINS: u32 = 3 * 64 * 64;
 /// Most things that shine whose photons can go where they are useful. The rest only lights what one can
 /// see from it.
-const MOST_SHINERS: u32 = 1024;
+const MOST_SHINERS: u32 = 1 << 14;
 /// Cells that share one place in the table, and bytes in `Cell`, `Note` and `Pixel` in `live.wgsl`.
 const SLOTS: u32 = 8;
 const CELL: u32 = 80;
@@ -35,7 +35,8 @@ pub struct Effort {
     pub fine: f32,
     /// Most pictures that cells remember while nothing changes.
     pub remember: u32,
-    /// Most cells, rounded up to a power of two. Each takes 196 bytes.
+    /// Most cells, rounded up to a power of two. Each takes 228 bytes. If more than a quarter of them are
+    /// in use, those that no picture wants any more are forgotten sooner than after 120 pictures.
     pub cells: u32,
     /// Part of the photons that go where others were useful, instead of everywhere.
     pub learned: f32,
@@ -335,7 +336,7 @@ impl Buffers {
             pixels: storage("light-pixels", pixels * u64::from(PIXEL), none),
             cells: storage("light-cells", u64::from(cells) * u64::from(CELL), none),
             notes: storage("light-notes", u64::from(cells) * u64::from(NOTE), none),
-            wanted: storage("light-wanted", (u64::from(cells) + 1) * 4, none),
+            wanted: storage("light-wanted", (u64::from(cells) + 3) * 4, none),
             plan: storage("light-plan", (bins + 1) * 4, none),
             scores: storage("light-scores", bins * 4, none),
             known: storage("light-known", (bins + 1 + bins.div_ceil(256)) * 4, none),
@@ -609,7 +610,7 @@ impl Live {
         });
         pass(encoder, &self.groups.plain, &mut |pass| {
             pass.set_pipeline(&made.sweep);
-            pass.dispatch_workgroups((self.effort.cells / 16).div_ceil(64), 1, 1);
+            pass.dispatch_workgroups(self.effort.cells.div_ceil(64), 1, 1);
             pass.set_bind_group(0, &self.groups.guided, &[]);
             pass.set_pipeline(&made.teach);
             pass.dispatch_workgroups(GUIDES, 1, 1);
