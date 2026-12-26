@@ -1265,7 +1265,7 @@ Pictures of one of the 67 surfaces take between 11 ms and 1.1 s with all threads
 | Church in the evening | 3 | +1.0% (nave) | 3.2% | 10.4% | 17.0 ms | 21.0 ms |
 | Church at night | 4 | -9.3% (nave) | 5.4% | 18.0% | 18.8 ms | 25.8 ms |
 
-Of the 72 views, 45 are within 2% of the exact light on the whole, and 57 within 5%. These are the furthest off:
+Of the 72 views, 45 are within 2% of the exact light on the whole, and 57 within 5%. The live light of a dark or hard view can differ by 2.5 points from one run to the next. These are the furthest off:
 
 * **The pool at night** (+11.3%). Its water, with lamps below the surface, is 8 to 19% too bright. Most of the house behind it is right within 10%.
 * **The church at night** (-9.3%), where 0.3 cd/m² are left, and the tomb in it (+7.2%).
