@@ -82,3 +82,9 @@
 71 press left
 72 release left
 73 dump
+
+# Let light spread at the camera's opening.
+74 cursor 350 261
+75 press left
+76 release left
+77 dump

@@ -8,6 +8,7 @@ mod optics {
     mod grating;
     mod ice;
     mod live;
+    mod opening;
     mod polar;
     mod stress;
 }

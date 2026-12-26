@@ -13,6 +13,7 @@ pub mod grating;
 pub mod ice;
 pub mod mie;
 pub(super) mod mirror;
+pub mod opening;
 pub mod polar;
 pub mod soap;
 pub mod stress;
@@ -25,6 +26,8 @@ pub use grating::{Grating, Grooves};
 pub use ice::{Crystals, Ice};
 pub use mie::Mist;
 pub(super) use mirror::{Mirror, MirrorFill};
+pub use opening::Opening;
+pub(super) use opening::{Pass as OpeningPass, Spread};
 pub use soap::{Bubble, Soap};
 pub use stress::{Load, StressMap, Stressed};
 
@@ -160,6 +163,8 @@ pub(super) struct Needs {
     pub(super) gratings: bool,
     pub(super) clouds: bool,
     pub(super) ice: bool,
+    /// The camera has an [`Opening`]. Nothing else needs to know that.
+    pub(super) opening: bool,
 }
 
 impl Needs {
@@ -173,6 +178,7 @@ impl Needs {
             gratings: self.gratings || other.gratings,
             clouds: self.clouds || other.clouds,
             ice: self.ice || other.ice,
+            opening: self.opening || other.opening,
         }
     }
 
@@ -186,6 +192,7 @@ impl Needs {
             ("GRATINGS", self.gratings),
             ("CLOUDS", self.clouds),
             ("ICE", self.ice),
+            ("OPENING", self.opening),
         ];
         let flags = flags.map(|(name, needed)| format!("const {name} = {needed};\n"));
         format!("{}const OPTIC_ROWS: u32 = {rows}u;\n", flags.concat())
@@ -255,6 +262,15 @@ impl Needs {
              return Light(1.0);\n}\n\
              fn polar_join(v: Vertex, there: Vertex, index: u32, along: vec3<f32>, light: Light, \
              light_there: Light) -> Light {\n    return Light(1.0);\n}\n"
+        }
+    }
+
+    /// Where the light of a path from the eye goes besides the film.
+    pub(super) fn keep_shader(self) -> &'static str {
+        if self.opening {
+            include_str!("../shaders/volume_opening_keep.wgsl")
+        } else {
+            "fn keep_light(pixel: u32, light: Light) {\n}\n"
         }
     }
 }
@@ -361,6 +377,7 @@ impl Optic {
             gratings: matches!(self, Self::Grating(_)),
             clouds: false,
             ice: false,
+            opening: false,
         }
     }
 

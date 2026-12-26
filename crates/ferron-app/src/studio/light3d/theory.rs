@@ -6,7 +6,7 @@ use ferron_core::glam::{DVec3, Vec3};
 use ferron_photons::volume::drops::bow;
 use ferron_photons::volume::optics::crystal::{Wave, delay};
 use ferron_photons::volume::optics::polar::{Surface, brewster};
-use ferron_photons::volume::optics::{Base, Film, Load, Optic, Polariser, StressMap, ice};
+use ferron_photons::volume::optics::{Base, Film, Load, Opening, Optic, Polariser, StressMap, ice};
 use ferron_photons::volume::presets::{Preset, PresetId};
 use ferron_photons::volume::ray::follow_as;
 use ferron_photons::volume::scene::{Eye, Matter, Scene, Sun, Thing, Toward};
@@ -45,6 +45,7 @@ pub fn of_scene(
         PresetId::Halo => scene.sun.map_or(vec![], halo),
         _ => vec![],
     };
+    rows.extend(world.opening.iter().flat_map(star));
     let Some(pointer) = pointer else {
         return rows;
     };
@@ -93,6 +94,26 @@ fn film_at(world: &Preset, eye: &Eye, along: DVec3) -> Option<f32> {
 
 fn percent(part: f64) -> String {
     format!("{:.1}%", 100.0 * part)
+}
+
+/// What the opening of the camera makes of a small lamp.
+fn star(opening: &Opening) -> Vec<Row> {
+    const GREEN: f64 = 560.0;
+    let first = if opening.blades == 0 {
+        // Airy's first dark ring.
+        let angle = 1.2197 * GREEN * 1e-9 / f64::from(opening.width);
+        (
+            "First dark ring",
+            format!("{:.2}'", 60.0 * angle.to_degrees()),
+        )
+    } else {
+        ("Spikes of a star", opening.spikes().to_string())
+    };
+    let far = opening.beyond(GREEN, 1_f64.to_radians());
+    vec![
+        first,
+        ("Light beyond 1 degree", format!("{:.2}%", 100.0 * far)),
+    ]
 }
 
 fn sheets(scene: &Scene) -> Vec<Row> {
@@ -597,6 +618,11 @@ mod tests {
 
         let own = rows(PresetId::Corona);
         assert!((number(&own, "Dark ring around the light") - 2.52).abs() < 0.02);
+
+        let own = rows(PresetId::Night);
+        assert_eq!(number(&own, "Spikes of a star"), 6.0);
+        // Length of the edge over pi, the area, and the phase at this angle.
+        assert!((number(&own, "Light beyond 1 degree") - 0.50).abs() < 0.01);
 
         for id in PresetId::ALL {
             let is_new = PresetId::ALL

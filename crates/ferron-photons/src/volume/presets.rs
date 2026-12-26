@@ -6,7 +6,7 @@ use std::f32::consts::{FRAC_PI_2, PI};
 
 use glam::{Quat, Vec3};
 
-use super::optics::{FilmMap, Filter, StressMap};
+use super::optics::{FilmMap, Filter, Opening, StressMap};
 use super::scene::{
     Colours, Eye, Haze, Lamp, Mass, Matter, Rgb, Scene, SceneError, Sky, Sun, Thing, Toward,
 };
@@ -70,6 +70,8 @@ pub enum PresetId {
     Corona,
     /// Halos, sundogs and arcs in ice crystals around the Sun.
     Halo,
+    /// Lamps at night that the opening of the camera turns into stars.
+    Night,
 }
 
 /// A scene, and how to look at it.
@@ -99,6 +101,8 @@ pub struct Preset {
     pub stresses: Vec<StressMap>,
     /// A filter in front of the camera.
     pub filter: Option<Filter>,
+    /// The opening of the camera, if light spreads at it.
+    pub opening: Option<Opening>,
 }
 
 impl Default for Preset {
@@ -116,6 +120,7 @@ impl Default for Preset {
             films: Vec::new(),
             stresses: Vec::new(),
             filter: None,
+            opening: None,
         }
     }
 }
@@ -126,7 +131,7 @@ const WARM: f32 = 3200.0;
 
 impl PresetId {
     /// Every scene.
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 27] = [
         Self::Prism,
         Self::Balls,
         Self::Wine,
@@ -153,6 +158,7 @@ impl PresetId {
         Self::Fog,
         Self::Corona,
         Self::Halo,
+        Self::Night,
     ];
 
     /// Short name, as on the command line.
@@ -184,6 +190,7 @@ impl PresetId {
             Self::Fog => "fog",
             Self::Corona => "corona",
             Self::Halo => "halo",
+            Self::Night => "night",
         }
     }
 
@@ -216,13 +223,14 @@ impl PresetId {
             Self::Fog => waves::fog(),
             Self::Corona => waves::corona(),
             Self::Halo => waves::halo(),
+            Self::Night => waves::night(),
         }
     }
 }
 
 impl Preset {
-    /// Give a tracer the scene, the maps that its things name, the filter, the camera at its start and the
-    /// settings.
+    /// Give a tracer the scene, the maps that its things name, the filter, the opening, the camera at its
+    /// start and the settings.
     ///
     /// # Errors
     ///
@@ -232,6 +240,7 @@ impl Preset {
         tracer.set_films(&self.films);
         tracer.set_stresses(&self.stresses);
         tracer.set_filter(self.filter);
+        tracer.set_opening(self.opening);
         tracer.set_eye(self.eye());
         tracer.set_settings(TraceSettings {
             bounces: self.bounces,

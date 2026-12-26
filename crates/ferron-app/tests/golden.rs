@@ -439,7 +439,7 @@ fn cases() -> Vec<Case> {
     // Light as a wave. The last one is a film that a pointer stirs, with ray reconstruction.
     for scene in [
         "sheets", "pond", "bubble", "oil", "newton", "beetle", "lenses", "stress", "ruler",
-        "calcite", "cross", "discs", "fog", "corona", "halo",
+        "calcite", "cross", "discs", "fog", "corona", "halo", "night",
     ] {
         cases.push(Case {
             name: format!("wave-{scene}"),

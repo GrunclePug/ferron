@@ -11,7 +11,8 @@ use super::optics::grating::{Grating, Table as OrderTable};
 use super::optics::ice::{Ice, IceTable, TABLE_ROWS as ICE_ROWS};
 use super::optics::mie::{self, Table as MistTable};
 use super::optics::{
-    self, FilmMap, Filter, Maps, Mirror, MirrorFill, Mist, Needs, Optic, SkyPolar, StressMap,
+    self, FilmMap, Filter, Maps, Mirror, MirrorFill, Mist, Needs, Opening, OpeningPass, Optic,
+    SkyPolar, Spread, StressMap,
 };
 use super::scene::{Eye, Gas, Haze, Lamp, MOST_THINGS, Matter, Scene, SceneError, Sky, Toward};
 use super::shape::{Piece, Shape};
@@ -334,6 +335,9 @@ pub struct Tracer {
     eye: Eye,
     scene: Prepared,
     filter: Option<Filter>,
+    /// The opening of the camera, and what lets light go through it.
+    opening: Option<Opening>,
+    spread: Option<Spread>,
     /// Whether paths carry their polarisation even if nothing needs it.
     polar: bool,
     films: Vec<FilmMap>,
@@ -434,10 +438,16 @@ impl Kernels {
         let eyes = [
             &joined,
             needs.eye_shader(),
+            needs.keep_shader(),
             include_str!("../shaders/volume_eye.wgsl"),
         ]
         .concat();
-        let reference = [&shared, include_str!("../shaders/volume_reference.wgsl")].concat();
+        let reference = [
+            &shared,
+            needs.keep_shader(),
+            include_str!("../shaders/volume_reference.wgsl"),
+        ]
+        .concat();
         let kernel = |source: &str, entry: &str, bound: &[(u32, &wgpu::Buffer)]| {
             let pipeline = gpu.compute_pipeline(&write_out_loops(source), entry);
             let group = gpu.bind_group(&pipeline, bound);
@@ -495,6 +505,8 @@ struct Buffers {
     levels: Levels,
     /// Pixels that fit in the next two.
     pixels: u32,
+    /// Whether there is room for the light of a pass behind the film.
+    keeps: bool,
     film: wgpu::Buffer,
     splats: wgpu::Buffer,
     /// Paths from lamps that fit in the next two.
@@ -515,7 +527,7 @@ impl Buffers {
                 mapped_at_creation: false,
             })
         };
-        let [film, splats] = Self::film(gpu, pixels);
+        let [film, splats] = Self::film(gpu, pixels, false);
         let (marks, sort) = Self::marks(gpu, paths, false);
         Self {
             settings: words("volume-settings", size_of::<SettingsRow>()),
@@ -527,6 +539,7 @@ impl Buffers {
             gas_sums: Self::gas_sums(gpu, 1),
             levels: Levels::new(gpu),
             pixels,
+            keeps: false,
             film,
             splats,
             paths,
@@ -544,9 +557,11 @@ impl Buffers {
         (gpu.storage_buffer("volume-gas-sums", 2 * pairs), pairs)
     }
 
-    fn film(gpu: &GpuContext, pixels: u32) -> [wgpu::Buffer; 2] {
+    fn film(gpu: &GpuContext, pixels: u32, keeps: bool) -> [wgpu::Buffer; 2] {
+        // The light of two pixels takes the room of one.
+        let kept = if keeps { pixels.div_ceil(2) } else { 0 };
         [
-            gpu.storage_buffer("volume-film", 4 * pixels),
+            gpu.storage_buffer("volume-film", 4 * (pixels + kept)),
             gpu.storage_buffer("volume-splats", 6 * pixels),
         ]
     }
@@ -706,6 +721,8 @@ impl Tracer {
             eye: Eye::looking(Vec3::Z, Vec3::ZERO, 1.0),
             scene: Prepared::new(&Scene::default()),
             filter: None,
+            opening: None,
+            spread: None,
             polar: false,
             films: Vec::new(),
             films_changed: false,
@@ -748,7 +765,7 @@ impl Tracer {
         let more_pixels = width * height > buffers.pixels;
         if more_pixels {
             buffers.pixels = width * height;
-            [buffers.film, buffers.splats] = Buffers::film(gpu, buffers.pixels);
+            [buffers.film, buffers.splats] = Buffers::film(gpu, buffers.pixels, buffers.keeps);
             self.show.bind(gpu, buffers);
         }
         let more_paths = paths > buffers.paths;
@@ -872,6 +889,21 @@ impl Tracer {
     pub fn set_filter(&mut self, filter: Option<Filter>) {
         if self.filter != filter {
             self.filter = filter;
+            self.restart();
+        }
+    }
+
+    /// Let light spread at the opening of the camera, so that small bright lights become stars, or don't.
+    /// The picture starts over if this changes anything. The first pass with an opening has to compile
+    /// other shaders, as with a filter.
+    ///
+    /// Light of paths from the lamps that aim at the eye doesn't spread. It comes from things that aren't
+    /// smooth, and those are hardly ever bright enough for a star. If the opening is so small that it blurs
+    /// the whole picture by more than a pixel, such paths don't aim at the eye. The other ways to join paths
+    /// find the same light then, with more noise.
+    pub fn set_opening(&mut self, opening: Option<Opening>) {
+        if self.opening != opening {
+            self.opening = opening;
             self.restart();
         }
     }
@@ -1129,6 +1161,9 @@ impl Tracer {
                 64 * groups
             }
         };
+        if self.next == Step::Start {
+            self.spread_light(gpu, encoder, &settings, &waves);
+        }
         Slice {
             from_eye: matches!(step, Step::Eye(_)),
             paths: followed,
@@ -1140,6 +1175,7 @@ impl Tracer {
     fn needs(&self) -> Needs {
         let own = Needs {
             polar: self.polar || self.filter.is_some(),
+            opening: self.opening.is_some(),
             ..Needs::default()
         };
         self.scene.needs.and(own)
@@ -1174,6 +1210,11 @@ impl Tracer {
             buffers.polar = needs.polar;
             (buffers.marks, buffers.sort) = Buffers::marks(gpu, buffers.paths, needs.polar);
             self.old_marks = self.paths < buffers.paths;
+        }
+        if needs.opening && !buffers.keeps {
+            buffers.keeps = true;
+            [buffers.film, buffers.splats] = Buffers::film(gpu, buffers.pixels, true);
+            self.show.bind(gpu, buffers);
         }
         self.kernels = Kernels::new(gpu, buffers, self.kernels.grids, needs);
     }
@@ -1287,6 +1328,29 @@ impl Tracer {
         let fill = (self.mirror_fill).get_or_insert_with(|| MirrorFill::new(gpu, OPTICS));
         let buffers = [&self.buffers.scene, &self.buffers.tables];
         fill.encode(gpu, encoder, &self.mirrors, buffers);
+    }
+
+    /// Let the light of a pass that is done go through the opening of the camera.
+    fn spread_light(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        settings: &SettingsRow,
+        waves: &Waves,
+    ) {
+        let Some(opening) = &self.opening else {
+            return;
+        };
+        let pass = OpeningPass {
+            size: [settings.width, settings.height],
+            edges: [settings.right, settings.up],
+            lengths: waves.lengths,
+            to_xyz: [settings.to_x, settings.to_y, settings.to_z],
+            seed: settings.seed,
+            number: settings.pass_number,
+        };
+        let spread = self.spread.get_or_insert_with(|| Spread::new(gpu));
+        spread.encode(gpu, encoder, opening, &pass, &self.buffers.film);
     }
 
     /// Follow light through more crystals of ice.
@@ -1552,11 +1616,13 @@ impl Tracer {
         // without lamps.
         let joints = |on: bool| on && !bent && lamps > 0;
         let on = |on: bool, value: f32| if on { value } else { 0.0 };
+        let pixel = 2.0 * up.length() / self.height as f32;
+        let blurred = (self.opening).is_some_and(|opening| opening.blur() > pixel);
         let (aim_lamp, aim_eye, connect, merge) = match self.settings.method {
             Method::Plain { aim } => (on(joints(aim), 1.0), 0.0, 0.0, 0.0),
             Method::Joined(ways) => (
                 on(joints(true), 1.0),
-                on(joints(ways.aim_eye), paths),
+                on(joints(ways.aim_eye) && !blurred, paths),
                 on(joints(ways.connect), 1.0),
                 on((ways.merge || bent) && lamps > 0, paths),
             ),

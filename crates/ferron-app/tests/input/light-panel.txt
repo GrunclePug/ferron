@@ -1,7 +1,7 @@
 # Look at the noisy film without ray reconstruction, and go back. The panel takes a while to scroll.
 2 cursor 480 280
 3 scroll -8.3
-22 cursor 350 285
+22 cursor 350 312
 23 press left
 24 release left
 25 dump

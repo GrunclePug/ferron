@@ -363,6 +363,9 @@ fn eye_paths(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_
     let light = follow(at, &first);
     let seen = vec3(dot(light, settings.to_x), dot(light, settings.to_y), dot(light, settings.to_z));
     film[pixel] += vec4(seen, 0.0);
+    if OPENING {
+        keep_light(pixel, light);
+    }
     // A path that stops in fog doesn't get to it, so keep what an earlier one found.
     if first != NOTHING {
         film[pixel].w = f32(first + 1u);

@@ -84,7 +84,7 @@ const SCRIPTS: [(&str, &str, u32); 31] = [
         64,
     ),
     ("space3d", "space view --scene shadow", 266),
-    ("wave", "light view --scene bubble", 75),
+    ("wave", "light view --scene bubble", 79),
     ("wave-ice", "light view --scene halo", 66),
 ];
 

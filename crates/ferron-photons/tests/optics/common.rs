@@ -1,7 +1,7 @@
 //! What the tests share.
 
 use ferron_gpu::GpuContext;
-use ferron_photons::volume::optics::{FilmMap, Filter, FilterKind, Optic, StressMap};
+use ferron_photons::volume::optics::{FilmMap, Filter, FilterKind, Opening, Optic, StressMap};
 use ferron_photons::volume::presets::facing;
 use ferron_photons::volume::scene::{Colours, Eye, Lamp, Matter, Scene, Thing};
 use ferron_photons::volume::shape::Shape;
@@ -23,6 +23,7 @@ pub struct View {
     pub settings: TraceSettings,
     pub passes: u32,
     pub filter: Option<Filter>,
+    pub opening: Option<Opening>,
     pub polarised: bool,
     /// Edge of the square parts in which `compare_ways` looks at the picture.
     pub part: usize,
@@ -40,6 +41,7 @@ impl View {
             settings: plain(),
             passes: 32,
             filter: None,
+            opening: None,
             polarised: false,
             part: 16,
         }
@@ -86,6 +88,7 @@ fn tracer(gpu: &GpuContext, scene: &Scene, view: &View, films: &[FilmMap]) -> Tr
     tracer.set_eye(view.eye);
     tracer.set_settings(view.settings);
     tracer.set_filter(view.filter);
+    tracer.set_opening(view.opening);
     tracer.set_polarised(view.polarised);
     tracer.set_films(films);
     tracer
@@ -163,7 +166,7 @@ pub fn xyz_of(value: impl Fn(f64) -> f64) -> [f64; 3] {
 }
 
 /// The same in so many steps, for values that take long.
-pub fn xyz_of_steps(steps: u32, value: impl Fn(f64) -> f64) -> [f64; 3] {
+pub fn xyz_of_steps(steps: u32, mut value: impl FnMut(f64) -> f64) -> [f64; 3] {
     let (mut sum, mut all) = ([0.0; 3], 0.0);
     for step in 0..steps {
         let part = (f64::from(step) + 0.5) / f64::from(steps);

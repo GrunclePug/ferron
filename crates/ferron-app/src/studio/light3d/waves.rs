@@ -1,11 +1,11 @@
 //! What can be changed in scenes that need light to be a wave, apart from the things in them: the film
-//! of a bubble, the gap below a lens, drops and ice in the air, and a filter in front of the camera.
+//! of a bubble, the gap below a lens, drops and ice in the air, a filter in front of the camera, and its opening.
 
 use std::fmt::Write as _;
 
 use ferron_core::glam::Vec3;
 use ferron_photons::volume::optics::ice::Fall;
-use ferron_photons::volume::optics::{Bubble, Filter, FilterKind, Ice, Mist};
+use ferron_photons::volume::optics::{Bubble, Filter, FilterKind, Ice, Mist, Opening};
 use ferron_photons::volume::presets::{Preset, PresetId, waves};
 use ferron_photons::volume::scene::{Haze, Matter, Toward};
 use ferron_photons::volume::shape::Shape;
@@ -257,6 +257,9 @@ impl Waves {
         if let Some(filter) = world.filter {
             let _ = writeln!(out, "filter: {filter:?}");
         }
+        if let Some(opening) = world.opening {
+            let _ = writeln!(out, "opening: {opening:?}");
+        }
     }
 }
 
@@ -323,6 +326,37 @@ pub fn filter(ui: &mut egui::Ui, filter: &mut Option<Filter>) {
         let mut degrees = filter.angle.to_degrees();
         if exact_slider(ui, "Its angle", &mut degrees, 0.0..=180.0, false, short) {
             filter.angle = degrees.to_radians();
+        }
+    }
+}
+
+/// The opening of the camera, at which light spreads.
+pub fn opening(ui: &mut egui::Ui, opening: &mut Option<Opening>) {
+    let mut on = opening.is_some();
+    if checkbox(ui, &mut on, "Light spreads at the camera's opening").changed() {
+        *opening = on.then(Opening::default);
+    }
+    let Some(opening) = opening else {
+        return;
+    };
+    let mut wide = 1000.0 * opening.width;
+    if exact_slider(ui, "Its width, mm", &mut wide, 0.05..=10.0, true, short) {
+        opening.width = 0.001 * wide;
+    }
+    small_chips(ui, |ui| {
+        if chip(ui, "Round", opening.blades == 0) {
+            opening.blades = 0;
+        }
+        for blades in [4, 5, 6, 7, 8] {
+            if chip(ui, &format!("{blades} blades"), opening.blades == blades) {
+                opening.blades = blades;
+            }
+        }
+    });
+    if opening.blades > 0 {
+        let mut degrees = opening.turn.to_degrees();
+        if exact_slider(ui, "Turned by", &mut degrees, 0.0..=90.0, false, short) {
+            opening.turn = degrees.to_radians();
         }
     }
 }

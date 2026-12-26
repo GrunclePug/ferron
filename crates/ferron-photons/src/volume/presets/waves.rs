@@ -7,7 +7,7 @@ use glam::{Quat, Vec3, Vec4, vec3};
 use super::super::optics::grating::Grating;
 use super::super::optics::{
     Base, Block, Bubble, Crystal, Crystals, Film, FilmMap, Filter, FilterKind, Ice, Index, Layer,
-    Load, Mist, Optic, Plate, Polariser, Soap, StressMap, Stressed,
+    Load, Mist, Opening, Optic, Plate, Polariser, Soap, StressMap, Stressed,
 };
 use super::super::scene::{Colours, Haze, Matter, Scene, Sky, Sun, Thing, Toward};
 use super::super::shape::{Piece, Shape};
@@ -1132,6 +1132,101 @@ pub(super) fn halo() -> Preset {
         exposure: 1.1,
         white: Some(5600.0),
         radius: 0.3,
+        ..Default::default()
+    }
+}
+
+pub(super) fn night() -> Preset {
+    let mut things = vec![
+        // A canal between a quay on each side, and a wall far away.
+        Thing::new(
+            Shape::Water {
+                half: vec3(3.0, 0.5, 30.0),
+                waves: Shape::waves(0.9, 0.006, 1.0, 0.0),
+            },
+            Matter::Glass {
+                glass: Glass::Water,
+                tint: [0.5, 0.75, 0.7],
+                depth: 1.0,
+                haze: Haze::NONE,
+            },
+            vec3(0.0, -0.8, -24.0),
+        ),
+        floor_at(40.0, matte([0.05, 0.05, 0.045]), vec3(0.0, -1.29, -20.0)),
+        Thing::new(
+            Shape::block(vec3(40.0, 5.0, 0.5)),
+            matte([0.16, 0.12, 0.1]),
+            vec3(0.0, 1.5, -56.0),
+        ),
+    ];
+    for side in [-1.0_f32, 1.0] {
+        things.push(Thing::new(
+            Shape::block(vec3(4.0, 0.7, 30.0)),
+            matte([0.2, 0.19, 0.18]),
+            vec3(7.0 * side, -0.7, -24.0),
+        ));
+    }
+    // Lamps on posts.
+    for (at, (x, z, kelvin)) in [
+        (-3.6, -3.0, 2600.0),
+        (3.6, -8.0, 2600.0),
+        (-3.6, -15.0, 2600.0),
+        (3.6, -24.0, 2600.0),
+        (-3.6, -36.0, 2600.0),
+        (3.6, -48.0, 6500.0),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let tall = if at == 0 { 2.3 } else { 2.6 };
+        things.push(Thing::new(
+            Shape::Ball(0.045),
+            lamp(Colours::Glow(kelvin), 2500.0, 90.0),
+            vec3(x, tall + 0.05, z),
+        ));
+        things.push(Thing::new(
+            Shape::block(vec3(0.03, 0.5 * tall, 0.03)),
+            matte([0.05; 3]),
+            vec3(x, 0.5 * tall, z),
+        ));
+    }
+    // Lights for ships, which have one colour each, and a ball of steel on the quay.
+    for (x, colour) in [(-1.6, 632.0), (1.6, 530.0)] {
+        things.push(Thing::new(
+            Shape::Ball(0.05),
+            lamp(Colours::Line(colour), 1500.0, 90.0),
+            vec3(x, 0.6, -30.0),
+        ));
+    }
+    things.push(Thing::new(
+        Shape::Ball(0.35),
+        Matter::Metal {
+            metal: Metal::Aluminium,
+            roughness: 0.0,
+        },
+        vec3(-3.7, 0.35, -5.2),
+    ));
+    Preset {
+        scene: Scene {
+            things,
+            sky: Sky::Day {
+                low: [0.012, 0.014, 0.022],
+                high: [0.003, 0.005, 0.012],
+            },
+            ..Default::default()
+        },
+        target: vec3(0.0, 1.2, -8.0),
+        distance: 11.0,
+        angles: [6.0, 3.0],
+        height: 34.0,
+        exposure: 1.6,
+        white: Some(3400.0),
+        radius: 0.05,
+        opening: Some(Opening {
+            width: 0.0015,
+            blades: 6,
+            turn: 0.2,
+        }),
         ..Default::default()
     }
 }

@@ -105,6 +105,11 @@ static SCENES: [Scene; PresetId::ALL.len()] = [
     scene("light-fog", "Fog Bow", "A White Bow in Fog"),
     scene("light-corona", "Corona", "Rings around the Moon"),
     scene("light-halo", "Ice Halos", "Halos of Ice around the Sun"),
+    scene(
+        "light-night",
+        "Night Lamps",
+        "Lamps at Night, and the Stars that a Camera Makes of Them",
+    ),
 ];
 
 /// How to start one of the scenes, with its defaults for what is `None`.
@@ -517,6 +522,7 @@ impl Light3d {
         tracer.set_films(&world.films);
         tracer.set_stresses(&world.stresses);
         tracer.set_filter(world.filter);
+        tracer.set_opening(world.opening);
     }
 
     /// Follow a few paths and make a clear picture of them.
@@ -941,6 +947,9 @@ impl Simulation for Light3d {
         let before = self.world.filter;
         waves::filter(ui, &mut self.world.filter);
         changed |= self.world.filter != before;
+        let before = self.world.opening;
+        waves::opening(ui, &mut self.world.opening);
+        changed |= self.world.opening != before;
         self.method(ui);
         if let Some(problem) = &self.problem {
             ui.label(RichText::new(problem).size(10.5));
