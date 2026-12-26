@@ -1011,14 +1011,14 @@ Results, printed by `cargo test -p ferron-plasma -- --nocapture`, on lavapipe. T
 
 **Against other codes.** Porth et al. [349] ran the same ring with nine codes and compared what falls into the hole. `make plasma-accretion` is that run. The numbers are means over the time given, next to the ranges in their table:
 
-| What goes into the hole | 64 × 64 × 64 cells, from 5,000 to 10,000 `M` | 96 × 96 × 96 cells, from 2,997 to 4,619 `M` | The paper, 96 cells between the poles, from 5,000 to 10,000 `M` | The paper, 128 cells |
+| What goes into the hole, from 5,000 to 10,000 `M` | 64 × 64 × 64 cells | 96 × 96 × 96 cells | The paper, 96 cells between the poles | The paper, 128 cells |
 | --- | --- | --- | --- | --- |
-| Mass | 0.051 ± 0.028 | 0.133 ± 0.039 | 0.040 to 0.157 | 0.023 to 0.199 |
-| Field, over the root of the mass | 2.38 ± 0.48 | 1.74 ± 0.20 | 0.239 to 4.164 | 0.245 to 2.995 |
-| Spin for each mass | 1.75 ± 0.11 | 1.91 ± 0.04 | 1.211 to 2.207 | 1.743 to 2.093 |
-| Energy that comes back out for each mass | 0.056 ± 0.012 | 0.064 ± 0.006 | 0.025 to 0.18 | 0.026 to 0.123 |
+| Mass | 0.051 ± 0.028 | 0.056 ± 0.025 | 0.040 to 0.157 | 0.023 to 0.199 |
+| Field, over the root of the mass | 2.38 ± 0.48 | 2.55 ± 0.53 | 0.239 to 4.164 | 0.245 to 2.995 |
+| Spin for each mass | 1.75 ± 0.11 | 1.75 ± 0.18 | 1.211 to 2.207 | 1.743 to 2.093 |
+| Energy that comes back out for each mass | 0.056 ± 0.012 | 0.064 ± 0.011 | 0.025 to 0.18 | 0.026 to 0.123 |
 
-All of ours are in the ranges of the paper, but those are wide, and 64 cells are fewer than any code there had. With so few, turbulence dies down: 0.13 falls in at about 5,000 `M`, and 0.03 at 8,500 `M`. The number after ± is how much it goes up and down in that time. The run with 96 cells isn't as long as theirs, so its column is for an earlier time.
+The number after ± is how much it goes up and down in that time. All of ours are in the ranges of the paper, but those are wide, and our mass is near their lower end. It changes a lot: with 96 cells it goes down to 0.03 at about 7,300 `M`, and up to 0.12 at the end. With 192 cells the codes agree better, on 0.134 to 0.238 for the mass. We haven't run that.
 
 What it can't do or gets wrong:
 
