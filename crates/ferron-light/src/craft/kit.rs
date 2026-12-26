@@ -3,7 +3,7 @@
 use glam::{Affine3A, Quat, Vec2, Vec3};
 
 use crate::craft::{Skin, Surface};
-use crate::{LightError, Matter, MatterId, Mesh, MeshId, Thing, ThingId, World};
+use crate::{Bands, LightError, Matter, MatterId, Mesh, MeshId, Thing, ThingId, World};
 
 /// A place without a turn.
 pub fn at(x: f32, y: f32, z: f32) -> Affine3A {
@@ -12,7 +12,10 @@ pub fn at(x: f32, y: f32, z: f32) -> Affine3A {
 
 /// A place, turned around the vertical axis by so many degrees to the left.
 pub fn turned(x: f32, y: f32, z: f32, degrees: f32) -> Affine3A {
-    Affine3A::from_rotation_translation(Quat::from_rotation_y(degrees.to_radians()), Vec3::new(x, y, z))
+    Affine3A::from_rotation_translation(
+        Quat::from_rotation_y(degrees.to_radians()),
+        Vec3::new(x, y, z),
+    )
 }
 
 /// Shapes with the surfaces that they are made of, such as a chair with its legs and its cushion.
@@ -41,6 +44,13 @@ impl Assembly {
     pub fn copies(&mut self, skin: Skin, mesh: Mesh, places: Vec<Affine3A>) -> &mut Self {
         self.copies.push((skin, mesh, places));
         self
+    }
+
+    /// The same somewhere else.
+    pub fn moved_by(self, place: Affine3A) -> Self {
+        let mut all = Self::new();
+        all.include(self, place);
+        all
     }
 
     /// Add another one at a place in this.
@@ -94,6 +104,11 @@ impl Kit {
         }
     }
 
+    /// A material for a lamp of this shape that sends out so many lumens. See [`Matter::lamp`].
+    pub fn lamp(&mut self, light: Bands, lumens: f32, shape: &Mesh) -> Skin {
+        self.plain(Matter::lamp(light, lumens, shape.area()))
+    }
+
     /// The same pictures with other numbers, such as another roughness.
     pub fn like(&mut self, skin: Skin, change: impl Fn(Matter) -> Matter) -> Skin {
         let matter = change(*self.world.matter(skin.matter));
@@ -121,6 +136,16 @@ impl Kit {
         Ok(Model(model))
     }
 
+    /// How many triangles there are in the world, where copies count as often as they are there.
+    pub fn triangles(&self) -> usize {
+        self.world
+            .things
+            .iter()
+            .flatten()
+            .map(|thing| self.world.meshes[thing.mesh.0 as usize].faces.len())
+            .sum()
+    }
+
     /// Put it somewhere.
     pub fn put(&mut self, model: &Model, place: Affine3A) -> Vec<ThingId> {
         model
@@ -141,7 +166,11 @@ impl Kit {
     /// # Errors
     ///
     /// See [`World::add_mesh`].
-    pub fn build(&mut self, assembly: Assembly, place: Affine3A) -> Result<Vec<ThingId>, LightError> {
+    pub fn build(
+        &mut self,
+        assembly: Assembly,
+        place: Affine3A,
+    ) -> Result<Vec<ThingId>, LightError> {
         let model = self.model(assembly)?;
         Ok(self.put(&model, place))
     }

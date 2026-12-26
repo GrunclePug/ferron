@@ -7,16 +7,25 @@
 //! * **Shapes**, such as [`rounded`] boxes, [`lathe`], [`sweep`] and [`pierced`] walls, are closed and
 //!   have places in metres, so that any surface fits.
 
+#[cfg(test)]
+mod check;
 mod fittings;
+mod furniture;
 mod kit;
+mod lamps;
 mod letters;
 mod noise;
 mod paint;
+pub mod places;
+mod plants;
 mod shapes;
 mod surfaces;
 
 pub use fittings::*;
+pub use furniture::*;
 pub use kit::{Assembly, Kit, Model, at, turned};
+pub use lamps::*;
 pub use paint::{Skin, Surface};
+pub use plants::*;
 pub use shapes::*;
 pub use surfaces::*;

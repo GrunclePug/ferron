@@ -23,8 +23,22 @@ pub fn all() -> Vec<(&'static str, Box<dyn Fn() -> Surface>)> {
         reflects,
     };
     let metro = tile([0.15, 0.075], vec![[236, 234, 226]], true, 0.08, 0.5, 0.72);
-    let green = tile([0.1, 0.1], vec![[46, 96, 78], [38, 84, 70], [58, 108, 84]], false, 0.1, 1.0, 0.12);
-    let mut star = tile([0.2, 0.2], vec![[226, 220, 204], [44, 62, 88], [168, 96, 62]], false, 0.45, 0.4, 0.4);
+    let green = tile(
+        [0.1, 0.1],
+        vec![[46, 96, 78], [38, 84, 70], [58, 108, 84]],
+        false,
+        0.1,
+        1.0,
+        0.12,
+    );
+    let mut star = tile(
+        [0.2, 0.2],
+        vec![[226, 220, 204], [44, 62, 88], [168, 96, 62]],
+        false,
+        0.45,
+        0.4,
+        0.4,
+    );
     star.pattern = Some(star_pattern);
     vec![
         ("oak", Box::new(|| boards(1, Wood::Oak, 2048))),
@@ -35,41 +49,105 @@ pub fn all() -> Vec<(&'static str, Box<dyn Fn() -> Surface>)> {
         ("white-wood", Box::new(|| boards(6, Wood::White, 1024))),
         ("planks", Box::new(|| planks(7, Wood::OldOak, 2048))),
         ("parquet", Box::new(|| parquet(8, Wood::Oak, 2048))),
-        ("plaster", Box::new(|| plaster(9, [240, 238, 232], 0.8, 1024))),
-        ("red-plaster", Box::new(|| plaster(10, [146, 78, 64], 0.14, 1024))),
+        (
+            "plaster",
+            Box::new(|| plaster(9, [240, 238, 232], 0.8, 1024)),
+        ),
+        (
+            "red-plaster",
+            Box::new(|| plaster(10, [146, 78, 64], 0.14, 1024)),
+        ),
         ("bricks", Box::new(|| bricks(11, [150, 92, 74], 0.17, 2048))),
         ("concrete", Box::new(|| concrete(12, 2048))),
         ("metro-tiles", Box::new(move || tiles(13, &metro, 1024))),
         ("green-tiles", Box::new(move || tiles(14, &green, 1024))),
         ("star-tiles", Box::new(move || tiles(15, &star, 1024))),
-        ("terrazzo", Box::new(|| {
-            terrazzo(16, &[[206, 200, 190], [236, 232, 224], [120, 112, 104], [170, 96, 70], [60, 62, 66], [196, 160, 110]], 0.45, 2048)
-        })),
+        (
+            "terrazzo",
+            Box::new(|| {
+                terrazzo(
+                    16,
+                    &[
+                        [206, 200, 190],
+                        [236, 232, 224],
+                        [120, 112, 104],
+                        [170, 96, 70],
+                        [60, 62, 66],
+                        [196, 160, 110],
+                    ],
+                    0.45,
+                    2048,
+                )
+            }),
+        ),
         ("white-marble", Box::new(|| marble(17, Marble::White, 2048))),
         ("black-marble", Box::new(|| marble(18, Marble::Black, 2048))),
         ("green-marble", Box::new(|| marble(19, Marble::Green, 1024))),
         ("red-marble", Box::new(|| marble(20, Marble::Red, 1024))),
-        ("yellow-marble", Box::new(|| marble(21, Marble::Yellow, 1024))),
+        (
+            "yellow-marble",
+            Box::new(|| marble(21, Marble::Yellow, 1024)),
+        ),
         ("limestone", Box::new(|| stone(22, Stone::Lime, 1024))),
         ("granite", Box::new(|| stone(23, Stone::Granite, 1024))),
         ("slate", Box::new(|| stone(24, Stone::Slate, 1024))),
         ("ashlar", Box::new(|| ashlar(25, Stone::Lime, 2048))),
         ("roof", Box::new(|| roof(26, [160, 98, 74], 1024))),
-        ("linen", Box::new(|| cloth(27, [[206, 196, 176], [222, 214, 198]], 0.0009, 0.5, 0.2, 1024))),
-        ("wool", Box::new(|| cloth(28, [[52, 70, 92], [70, 88, 108]], 0.0022, 0.09, 0.0, 1024))),
-        ("leather", Box::new(|| leather(29, [94, 62, 44], 0.08, 1024))),
-        ("rug", Box::new(|| {
-            rug(30, &Rug {
-                size: Vec2::new(2.0, 2.0),
-                colours: [[128, 28, 30], [24, 34, 66], [222, 204, 168], [190, 104, 52], [92, 124, 130]],
-                reflects: 0.1,
-            }, 2048)
-        })),
-        ("steel", Box::new(|| brushed(31, Metal::Aluminium, 0.28, 1024))),
+        (
+            "linen",
+            Box::new(|| {
+                cloth(
+                    27,
+                    [[206, 196, 176], [222, 214, 198]],
+                    0.0009,
+                    0.5,
+                    0.2,
+                    1024,
+                )
+            }),
+        ),
+        (
+            "wool",
+            Box::new(|| cloth(28, [[52, 70, 92], [70, 88, 108]], 0.0022, 0.09, 0.0, 1024)),
+        ),
+        (
+            "leather",
+            Box::new(|| leather(29, [94, 62, 44], 0.08, 1024)),
+        ),
+        (
+            "rug",
+            Box::new(|| {
+                rug(
+                    30,
+                    &Rug {
+                        size: Vec2::new(2.0, 2.0),
+                        colours: [
+                            [128, 28, 30],
+                            [24, 34, 66],
+                            [222, 204, 168],
+                            [190, 104, 52],
+                            [92, 124, 130],
+                        ],
+                        reflects: 0.1,
+                    },
+                    2048,
+                )
+            }),
+        ),
+        (
+            "steel",
+            Box::new(|| brushed(31, Metal::Aluminium, 0.28, 1024)),
+        ),
         ("brass", Box::new(|| polished(32, Metal::Gold, 0.12, 1024))),
-        ("copper", Box::new(|| hammered(33, Metal::Copper, 0.16, 1024))),
+        (
+            "copper",
+            Box::new(|| hammered(33, Metal::Copper, 0.16, 1024)),
+        ),
         ("rust", Box::new(|| rust(34, 1024))),
-        ("enamel", Box::new(|| enamel(35, [36, 84, 92], 0.08, 0.15, 0.55, 1024))),
+        (
+            "enamel",
+            Box::new(|| enamel(35, [36, 84, 92], 0.08, 0.15, 0.55, 1024)),
+        ),
         ("asphalt", Box::new(|| asphalt(36, Asphalt::Dry, 2048))),
         ("wet-asphalt", Box::new(|| asphalt(36, Asphalt::Wet, 2048))),
         ("puddles", Box::new(|| asphalt(36, Asphalt::Puddles, 2048))),
@@ -77,16 +155,37 @@ pub fn all() -> Vec<(&'static str, Box<dyn Fn() -> Surface>)> {
         ("gravel", Box::new(|| gravel(38, 1024))),
         ("lawn", Box::new(|| lawn(39, 1024))),
         ("bark", Box::new(|| bark(40, 1024))),
-        ("leaves", Box::new(|| foliage(41, [[112, 142, 52], [62, 96, 40], [168, 140, 60]], 1024))),
-        ("paper", Box::new(|| paper(42, [244, 232, 206], 0.6, 0.3, 512))),
+        (
+            "leaves",
+            Box::new(|| foliage(41, [[112, 142, 52], [62, 96, 40], [168, 140, 60]], 1024)),
+        ),
+        (
+            "paper",
+            Box::new(|| paper(42, [244, 232, 206], 0.6, 0.3, 512)),
+        ),
         ("books", Box::new(|| books(43, 2048))),
         ("letter", Box::new(|| writing(44, false, 1024))),
         ("page", Box::new(|| writing(45, true, 1024))),
-        ("sea", Box::new(|| painting(46, Scene::Sea, Vec2::new(1.0, 0.7), 1024))),
-        ("hills", Box::new(|| painting(47, Scene::Hills, Vec2::new(1.0, 0.7), 1024))),
-        ("shapes", Box::new(|| painting(48, Scene::Shapes, Vec2::new(0.9, 0.9), 1024))),
-        ("lake", Box::new(|| painting(49, Scene::Lake, Vec2::new(1.0, 0.7), 1024))),
-        ("flowers", Box::new(|| painting(50, Scene::Flowers, Vec2::new(0.7, 0.9), 1024))),
+        (
+            "sea",
+            Box::new(|| painting(46, Scene::Sea, Vec2::new(1.0, 0.7), 1024)),
+        ),
+        (
+            "hills",
+            Box::new(|| painting(47, Scene::Hills, Vec2::new(1.0, 0.7), 1024)),
+        ),
+        (
+            "shapes",
+            Box::new(|| painting(48, Scene::Shapes, Vec2::new(0.9, 0.9), 1024)),
+        ),
+        (
+            "lake",
+            Box::new(|| painting(49, Scene::Lake, Vec2::new(1.0, 0.7), 1024)),
+        ),
+        (
+            "flowers",
+            Box::new(|| painting(50, Scene::Flowers, Vec2::new(0.7, 0.9), 1024)),
+        ),
         ("stained", Box::new(|| stained(51, &GLASS, 1024))),
     ]
 }
@@ -94,7 +193,9 @@ pub fn all() -> Vec<(&'static str, Box<dyn Fn() -> Surface>)> {
 fn sky() -> Sky {
     let mut sky = Sky::from_fn(32, |d| {
         let up = d.y.max(0.0);
-        Bands::of_heat(9_000.0) * (2500.0 + 3000.0 * (1.0 - up)) * if d.y > 0.0 { 1.0 } else { 0.15 }
+        Bands::of_heat(9_000.0)
+            * (2500.0 + 3000.0 * (1.0 - up))
+            * if d.y > 0.0 { 1.0 } else { 0.15 }
     });
     sky.sun = Some(Sun {
         towards: Vec3::new(-0.75, 0.42, 0.5),
@@ -134,7 +235,11 @@ pub fn write(gpu: &GpuContext, folder: &Path, passes: u32, names: &[String]) -> 
             );
             let skin = surface.add_to(&mut world)?;
             let (x, y) = ((i % 4) as f32 - 1.5, 1.0 - (i / 4) as f32);
-            let middle = if close { Vec3::new(0.0, 0.55, 0.0) } else { Vec3::new(1.1 * x, 0.55 + 1.1 * y, 0.0) };
+            let middle = if close {
+                Vec3::new(0.0, 0.55, 0.0)
+            } else {
+                Vec3::new(1.1 * x, 0.55 + 1.1 * y, 0.0)
+            };
             let mut wall = Mesh::wall(Vec2::ONE, 1.0);
             for place in &mut wall.places {
                 *place /= skin.metres;
@@ -171,8 +276,16 @@ pub fn write(gpu: &GpuContext, folder: &Path, passes: u32, names: &[String]) -> 
             }
         };
         let film = film::exact(gpu, &stage, SIZE, eye, passes)?;
-        let name = if close { format!("close-{}", group[0].0) } else { format!("surfaces-{number}") };
-        film::write(&folder.join(name + ".png"), SIZE, &film::shown(&film, 13_000.0))?;
+        let name = if close {
+            format!("close-{}", group[0].0)
+        } else {
+            format!("surfaces-{number}")
+        };
+        film::write(
+            &folder.join(name + ".png"),
+            SIZE,
+            &film::shown(&film, 13_000.0),
+        )?;
     }
     Ok(())
 }

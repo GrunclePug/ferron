@@ -124,7 +124,12 @@ pub(crate) fn waves(p: Vec2, period: IVec2, seed: u32) -> f32 {
 pub(crate) fn layers(p: Vec2, period: IVec2, count: u32, seed: u32) -> f32 {
     let (mut sum, mut high, mut scale) = (0.0, 1.0, 1);
     for i in 0..count {
-        sum += high * waves(p * scale as f32, period * scale, seed.wrapping_add(i * 1013));
+        sum += high
+            * waves(
+                p * scale as f32,
+                period * scale,
+                seed.wrapping_add(i * 1013),
+            );
         high *= 0.5;
         scale *= 2;
     }
@@ -135,7 +140,11 @@ pub(crate) fn layers(p: Vec2, period: IVec2, count: u32, seed: u32) -> f32 {
 pub(crate) fn veins(p: Vec2, period: IVec2, count: u32, seed: u32) -> f32 {
     let (mut sum, mut high, mut all, mut scale) = (0.0, 1.0, 0.0, 1);
     for i in 0..count {
-        let v = waves(p * scale as f32, period * scale, seed.wrapping_add(i * 1013));
+        let v = waves(
+            p * scale as f32,
+            period * scale,
+            seed.wrapping_add(i * 1013),
+        );
         sum += high * (1.0 - v.abs());
         all += high;
         high *= 0.5;
@@ -208,7 +217,10 @@ mod tests {
                 let near = |a: f32, b: f32| assert!((a - b).abs() < 2e-4, "{a} and {b} at {p}");
                 near(waves(p, period, 3), waves(p + by, period, 3));
                 near(layers(p, period, 5, 3), layers(p + by, period, 5, 3));
-                near(cells(p, period, 0.1, 3).near, cells(p + by, period, 0.1, 3).near);
+                near(
+                    cells(p, period, 0.1, 3).near,
+                    cells(p + by, period, 0.1, 3).near,
+                );
             }
         }
     }

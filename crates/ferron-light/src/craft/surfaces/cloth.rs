@@ -29,9 +29,19 @@ pub fn cloth(
         let over = (square.x + square.y).rem_euclid(2) == 0;
         // The thread on top runs up where `over`, and is highest in the middle of its square.
         let (along, side_of, name, colour) = if over {
-            (inside.y, inside.x, hash(sub(seed, 1), square.x.rem_euclid(count), 0), up)
+            (
+                inside.y,
+                inside.x,
+                hash(sub(seed, 1), square.x.rem_euclid(count), 0),
+                up,
+            )
         } else {
-            (inside.x, inside.y, hash(sub(seed, 2), square.y.rem_euclid(count), 0), across)
+            (
+                inside.x,
+                inside.y,
+                hash(sub(seed, 2), square.y.rem_euclid(count), 0),
+                across,
+            )
         };
         let round = libm::sqrtf((1.0 - 3.4 * side_of * side_of).max(0.0));
         let bow = libm::cosf(along * std::f32::consts::PI);
@@ -42,7 +52,9 @@ pub fn cloth(
             seed ^ 3,
         );
         let thick = 0.8 + 0.4 * unit(name);
-        let tone = mix(0.86, 1.14, unit(hash(name, 1, 0))) * (0.62 + 0.38 * round * (0.5 + 0.5 * bow)) * (1.0 + 0.10 * fibre);
+        let tone = mix(0.86, 1.14, unit(hash(name, 1, 0)))
+            * (0.62 + 0.38 * round * (0.5 + 0.5 * bow))
+            * (1.0 + 0.10 * fibre);
         Dot::new(
             colour * tone,
             0.9,
@@ -133,7 +145,13 @@ pub fn rug(seed: u32, kind: &Rug, side: u32) -> Surface {
         let mut colour = if edge < 0.30 {
             // Three bands. The long way around, each has its own flowers.
             let along = if far.x < far.y { place.y } else { place.x };
-            let bands = [(0.018, 0.0), (0.075, 0.018), (0.235, 0.075), (0.29, 0.235), (0.30, 0.29)];
+            let bands = [
+                (0.018, 0.0),
+                (0.075, 0.018),
+                (0.235, 0.075),
+                (0.29, 0.235),
+                (0.30, 0.29),
+            ];
             let band = bands.iter().position(|(to, _)| edge < *to).unwrap_or(4);
             let (to, from) = bands[band];
             let across = (edge - (to + from) / 2.0) / (to - from) * 2.0;
@@ -172,7 +190,11 @@ pub fn rug(seed: u32, kind: &Rug, side: u32) -> Surface {
                         let (l, m) = repeat(along + 0.02, 0.0525);
                         let leaf = Vec2::new(l / 0.018, (across.abs() - 0.62) * 2.4);
                         if leaf.length() < 0.8 {
-                            if m.rem_euclid(3) == 0 { second } else { first * 0.8 }
+                            if m.rem_euclid(3) == 0 {
+                                second
+                            } else {
+                                first * 0.8
+                            }
                         } else {
                             border
                         }
@@ -189,7 +211,11 @@ pub fn rug(seed: u32, kind: &Rug, side: u32) -> Surface {
             let star = flower(r, 16.0, 0.12);
             let (step, tile) = (0.115, 0.115);
             let (dx, nx) = repeat(place.x + step / 2.0, step);
-            let shift = if nx.rem_euclid(2) == 0 { 0.0 } else { tile / 2.0 };
+            let shift = if nx.rem_euclid(2) == 0 {
+                0.0
+            } else {
+                tile / 2.0
+            };
             let (dy, ny) = repeat(place.y + tile / 2.0 + shift, tile);
             let small = Vec2::new(dx, dy) / 0.030;
             let blossom = flower(small, 6.0, 0.4);
@@ -197,7 +223,11 @@ pub fn rug(seed: u32, kind: &Rug, side: u32) -> Surface {
                 if blossom < -0.7 {
                     line
                 } else if blossom < -0.1 {
-                    if (nx + 2 * ny).rem_euclid(3) == 0 { one } else { two }
+                    if (nx + 2 * ny).rem_euclid(3) == 0 {
+                        one
+                    } else {
+                        two
+                    }
                 } else if blossom < 0.06 {
                     dark
                 } else if (small.x.abs() < 0.12 || small.y.abs() < 0.12) && blossom < 1.3 {

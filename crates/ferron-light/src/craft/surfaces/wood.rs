@@ -144,7 +144,11 @@ impl Cut {
             knot: Vec3::new(
                 dice.unit(),
                 dice.about(0.35) * wide,
-                if dice.chance(knots) { dice.within(0.004, 0.011) } else { 0.0 },
+                if dice.chance(knots) {
+                    dice.within(0.004, 0.011)
+                } else {
+                    0.0
+                },
             ),
         }
     }
@@ -155,7 +159,10 @@ impl Cut {
         let count = |metres: f32| ((long / metres) as i32).max(1);
         let slow = count(0.9);
         let line = |per_metre: i32, seed: u32| {
-            Vec2::new(along * per_metre as f32, across * 6.0 + unit(hash(seed, 1, 2)) * 60.0)
+            Vec2::new(
+                along * per_metre as f32,
+                across * 6.0 + unit(hash(seed, 1, 2)) * 60.0,
+            )
         };
         let wander = waves(line(slow, self.seed), IVec2::new(slow, 1 << 12), self.seed);
         let mid = count(0.25);
@@ -165,7 +172,13 @@ impl Cut {
             self.seed ^ 2,
         );
         // The trunk isn't straight, so a board cuts through its rings in long arches.
-        let depth = self.below + 0.028 * waves(Vec2::new(along * slow as f32, 0.5), IVec2::new(slow, 8), self.seed ^ 3);
+        let depth = self.below
+            + 0.028
+                * waves(
+                    Vec2::new(along * slow as f32, 0.5),
+                    IVec2::new(slow, 8),
+                    self.seed ^ 3,
+                );
         let mut side = across - self.aside + 0.02 * wander + 0.0022 * bend;
         let mut dark = 0.0;
         if self.knot.z > 0.0 {
@@ -174,16 +187,26 @@ impl Cut {
             d -= libm::roundf(d);
             let to = Vec2::new(d * long * 0.55, across - self.knot.y);
             let far = to.length() / self.knot.z;
-            side += to.y.signum() * self.knot.z * 1.4 * libm::expf(-far * far * 0.22) * (1.0 - libm::expf(-far * 3.0));
+            side += to.y.signum()
+                * self.knot.z
+                * 1.4
+                * libm::expf(-far * far * 0.22)
+                * (1.0 - libm::expf(-far * 3.0));
             dark = 1.0 - smooth(0.7, 1.15, far);
         }
         let radius = libm::sqrtf(side * side + depth * depth);
         let ring = radius * self.rings
-            + 0.55 * waves(Vec2::new(along * slow as f32 * 2.0, radius * 40.0), IVec2::new(slow * 2, 1 << 12), self.seed ^ 5);
+            + 0.55
+                * waves(
+                    Vec2::new(along * slow as f32 * 2.0, radius * 40.0),
+                    IVec2::new(slow * 2, 1 << 12),
+                    self.seed ^ 5,
+                );
         let part = ring - libm::floorf(ring);
         let which = unit(hash(self.seed, libm::floorf(ring) as i32, 8));
         // Wood of the spring gets darker until the summer, and then the next ring begins.
-        let late = smooth(0.25, 0.92, part) * (1.0 - smooth(0.94, 1.0, part)) * (0.45 + 0.75 * which);
+        let late =
+            smooth(0.25, 0.92, part) * (1.0 - smooth(0.94, 1.0, part)) * (0.45 + 0.75 * which);
         let fine = count(0.05);
         let fibre = waves(
             Vec2::new(along * fine as f32, across * 1900.0),
@@ -206,11 +229,18 @@ impl Cut {
         let open = unit(pore.id);
         let chance = look.pores * mix(0.62, 0.12, smooth(0.15, 0.6, part));
         let hole = if open < chance {
-            1.0 - smooth(0.12, 0.34, libm::sqrtf(pore.from.x * pore.from.x * 0.55 + pore.from.y * pore.from.y * 2.4))
+            1.0 - smooth(
+                0.12,
+                0.34,
+                libm::sqrtf(pore.from.x * pore.from.x * 0.55 + pore.from.y * pore.from.y * 2.4),
+            )
         } else {
             0.0
         };
-        let mut colour = look.early.lerp(look.late, (late * look.rings + 0.10 * streak + 0.07 * fibre).clamp(0.0, 1.0));
+        let mut colour = look.early.lerp(
+            look.late,
+            (late * look.rings + 0.10 * streak + 0.07 * fibre).clamp(0.0, 1.0),
+        );
         colour *= self.tint * (1.0 + 0.10 * wander + 0.06 * streak);
         colour *= Vec3::new(1.0 + self.warm, 1.0, 1.0 - 1.4 * self.warm);
         colour = colour.lerp(look.pore, 0.72 * hole);
@@ -251,7 +281,11 @@ pub fn boards(seed: u32, wood: Wood, side: u32) -> Surface {
     const COUNT: usize = 8;
     let metres = Vec2::new(2.4, 1.2);
     let look = wood.look();
-    let knots = if matches!(wood, Wood::Pine | Wood::Oak | Wood::Grey) { 0.4 } else { 0.1 };
+    let knots = if matches!(wood, Wood::Pine | Wood::Oak | Wood::Grey) {
+        0.4
+    } else {
+        0.1
+    };
     let cuts: [Cut; COUNT] = std::array::from_fn(|i| Cut::new(sub(seed, i as u32), 0.15, knots));
     Canvas::new(side, metres, |p| {
         let at = p.y * COUNT as f32;
@@ -326,13 +360,23 @@ pub fn parquet(seed: u32, wood: Wood, side: u32) -> Surface {
         let (lies, along, across, name) = if step < LONG {
             let start = square.x - step;
             let along = (at.x - start as f32) / LONG as f32;
-            (true, along, at.y - square.y as f32 - 0.5, IVec2::new(start, square.y))
+            (
+                true,
+                along,
+                at.y - square.y as f32 - 0.5,
+                IVec2::new(start, square.y),
+            )
         } else {
             // A standing board begins at the top where the lying one of that row has ended.
             let below = 2 * LONG - 1 - step;
             let start = square.y - below;
             let along = (at.y - start as f32) / LONG as f32;
-            (false, along, at.x - square.x as f32 - 0.5, IVec2::new(square.x, start))
+            (
+                false,
+                along,
+                at.x - square.x as f32 - 0.5,
+                IVec2::new(square.x, start),
+            )
         };
         let id = hash(
             sub(seed, u32::from(lies)),

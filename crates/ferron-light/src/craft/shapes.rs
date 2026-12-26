@@ -69,6 +69,14 @@ impl Mesh {
         self
     }
 
+    /// The same with places that go to 1, as in a picture, stretched to so many metres.
+    pub fn for_metres(mut self, metres: f32) -> Self {
+        for place in &mut self.places {
+            *place *= metres;
+        }
+        self
+    }
+
     /// Places in metres as parts of the pictures of a surface.
     pub fn for_skin(mut self, skin: &Skin) -> Self {
         for place in &mut self.places {
@@ -115,7 +123,12 @@ impl Mesh {
         self.normals = self
             .points
             .iter()
-            .map(|p| all.get(&key(*p)).copied().unwrap_or_default().normalize_or(Vec3::Y))
+            .map(|p| {
+                all.get(&key(*p))
+                    .copied()
+                    .unwrap_or_default()
+                    .normalize_or(Vec3::Y)
+            })
             .collect();
         self
     }
@@ -175,7 +188,12 @@ fn rounded_lines(size: Vec3, edge: f32, steps: u32, parts: u32) -> Mesh {
         }
         let between = (1..parts).map(|i| (half - edge) * (2.0 * i as f32 / parts as f32 - 1.0));
         let between: Vec<f32> = between.collect();
-        up.iter().rev().map(|v| -v).chain(between).chain(up.iter().copied()).collect()
+        up.iter()
+            .rev()
+            .map(|v| -v)
+            .chain(between)
+            .chain(up.iter().copied())
+            .collect()
     };
     let lines = [lines(half.x), lines(half.y), lines(half.z)];
     let longest = if size.x >= size.y && size.x >= size.z {
@@ -203,7 +221,11 @@ fn rounded_lines(size: Vec3, edge: f32, steps: u32, parts: u32) -> Mesh {
                     let inner = q.clamp(edge - half, half - edge);
                     let normal = (q - inner).normalize_or(Vec3::Y);
                     let shift = axis as f32 * 0.37 + sign * 0.11;
-                    mesh.corner(inner + normal * edge, normal, Vec2::new(*x + shift, -*y + shift * 1.7));
+                    mesh.corner(
+                        inner + normal * edge,
+                        normal,
+                        Vec2::new(*x + shift, -*y + shift * 1.7),
+                    );
                 }
             }
             // Which way around depends on the axes.
@@ -239,7 +261,10 @@ pub fn rounded_between(low: Vec3, high: Vec3, edge: f32) -> Mesh {
 /// Rom 1974).
 pub fn curve<V>(points: &[V], steps: u32) -> Vec<V>
 where
-    V: Copy + std::ops::Add<Output = V> + std::ops::Sub<Output = V> + std::ops::Mul<f32, Output = V>,
+    V: Copy
+        + std::ops::Add<Output = V>
+        + std::ops::Sub<Output = V>
+        + std::ops::Mul<f32, Output = V>,
 {
     let count = points.len();
     let mut line = vec![];
@@ -247,7 +272,11 @@ where
         let b = points[i];
         let c = points[i + 1];
         let a = if i > 0 { points[i - 1] } else { b + b - c };
-        let d = if i + 2 < count { points[i + 2] } else { c + c - b };
+        let d = if i + 2 < count {
+            points[i + 2]
+        } else {
+            c + c - b
+        };
         for step in 0..steps {
             let t = step as f32 / steps as f32;
             let (t2, t3) = (t * t, t * t * t);
@@ -261,6 +290,31 @@ where
     }
     line.extend(points.last());
     line
+}
+
+/// Something hollow from a lathe, `thick` metres thick: a glass, a bowl or a lamp shade. `line` is its
+/// outside, from below to its rim. If it begins at the axis, the shape has a floor.
+pub fn shell(line: &[Vec2], thick: f32, around: u32, crease: f32) -> Mesh {
+    let last = line.len() - 1;
+    let out = |i: usize| {
+        let along = (line[i + 1] - line[i]).normalize_or(Vec2::Y);
+        Vec2::new(along.y, -along.x)
+    };
+    let mut all = line.to_vec();
+    for i in (0..=last).rev() {
+        let (a, b) = (out(i.saturating_sub(1)), out(i.min(last - 1)));
+        let normal = (a + b).normalize_or(a);
+        let mut p = line[i] - normal * (thick / normal.dot(a).max(0.5));
+        p.x = p.x.max(0.0);
+        if line[i].x == 0.0 {
+            p = Vec2::new(0.0, line[i].y - normal.y.signum() * thick);
+        }
+        all.push(p);
+    }
+    if line[0].x > 0.0 {
+        all.push(line[0]);
+    }
+    lathe(&all, around, crease)
 }
 
 /// What a line makes when it turns around the axis `y`, as on a lathe. `line` has the distance from the
@@ -289,11 +343,22 @@ pub fn lathe(line: &[Vec2], around: u32, crease: f32) -> Mesh {
             Some(other) if normal.dot(other) > libm::cosf(crease) => (normal + other).normalize(),
             _ => normal,
         };
-        let before = if i > 0 { Some(i - 1) } else { ring.then(|| last - 1) };
-        let after = if i + 1 < last { Some(i + 1) } else { ring.then_some(0) };
+        let before = if i > 0 {
+            Some(i - 1)
+        } else {
+            ring.then(|| last - 1)
+        };
+        let after = if i + 1 < last {
+            Some(i + 1)
+        } else {
+            ring.then_some(0)
+        };
         let first = mesh.points.len() as u32;
         let length = line[i].distance(line[i + 1]);
-        for (p, n, y) in [(line[i], shared(before), far), (line[i + 1], shared(after), far + length)] {
+        for (p, n, y) in [
+            (line[i], shared(before), far),
+            (line[i + 1], shared(after), far + length),
+        ] {
             for (j, turn) in turns.iter().enumerate() {
                 let at = Vec3::new(turn.x * p.x, p.y, turn.y * p.x);
                 let normal = Vec3::new(turn.x * n.x, n.y, turn.y * n.x);
@@ -320,14 +385,23 @@ fn triangles(outline: &[Vec2]) -> Vec<[u32; 3]> {
     while left.len() > 3 {
         let count = left.len();
         let ear = (0..count).find(|i| {
-            let [a, b, c] = [left[(i + count - 1) % count], left[*i], left[(i + 1) % count]];
+            let [a, b, c] = [
+                left[(i + count - 1) % count],
+                left[*i],
+                left[(i + 1) % count],
+            ];
             let [p, q, r] = [a, b, c].map(|i| outline[i]);
             if (q - p).perp_dot(r - q) <= 1e-12 {
                 return false;
             }
             left.iter().all(|&j| {
                 let v = outline[j];
-                j == a || j == b || j == c || v == p || v == q || v == r
+                j == a
+                    || j == b
+                    || j == c
+                    || v == p
+                    || v == q
+                    || v == r
                     || (q - p).perp_dot(v - p) < 0.0
                     || (r - q).perp_dot(v - q) < 0.0
                     || (p - r).perp_dot(v - r) < 0.0
@@ -335,11 +409,107 @@ fn triangles(outline: &[Vec2]) -> Vec<[u32; 3]> {
         });
         // A polygon that crosses itself has no ear left. Then any corner will do.
         let i = ear.unwrap_or(0);
-        all.push([left[(i + count - 1) % count] as u32, left[i] as u32, left[(i + 1) % count] as u32]);
+        all.push([
+            left[(i + count - 1) % count] as u32,
+            left[i] as u32,
+            left[(i + 1) % count] as u32,
+        ]);
         left.remove(i);
     }
     all.push([left[0] as u32, left[1] as u32, left[2] as u32]);
     all
+}
+
+/// A rectangle with round corners, as one of the rings of a [`loft`]. It lies flat.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ring {
+    /// Its middle.
+    pub middle: Vec3,
+    /// How far it goes along `x` and `z`. At 0 in both, it is a point.
+    pub size: Vec2,
+    /// Radius of its corners.
+    pub radius: f32,
+}
+
+impl Ring {
+    /// One above the origin.
+    pub fn new(y: f32, x: f32, z: f32, radius: f32) -> Self {
+        Self {
+            middle: Vec3::Y * y,
+            size: Vec2::new(x, z),
+            radius,
+        }
+    }
+
+    /// A point above the origin, to begin and to end with.
+    pub fn point(y: f32) -> Self {
+        Self::new(y, 0.0, 0.0, 0.0)
+    }
+
+    /// The same ring somewhere else.
+    pub fn moved(mut self, x: f32, z: f32) -> Self {
+        self.middle += Vec3::new(x, 0.0, z);
+        self
+    }
+}
+
+/// A skin over rings, one after the other: tubs, sinks, soap and hulls. For a closed shape it begins
+/// and ends with a point. Bends of less than `crease` radians from ring to ring look smooth.
+pub fn loft(rings: &[Ring], steps: u32, crease: f32) -> Mesh {
+    let around = 4 * (steps + 1);
+    let outline: Vec<(Vec2, Vec2)> = (0..=around)
+        .map(|i| {
+            let i = i % around;
+            let corner = i / (steps + 1);
+            let to = [
+                Vec2::new(1.0, 1.0),
+                Vec2::new(-1.0, 1.0),
+                Vec2::new(-1.0, -1.0),
+                Vec2::new(1.0, -1.0),
+            ];
+            (to[corner as usize], quarter(corner, i % (steps + 1), steps))
+        })
+        .collect();
+    let at = |ring: &Ring, i: usize| {
+        let radius = ring.radius.min(ring.size.min_element() / 2.0);
+        let p = outline[i].0 * (ring.size / 2.0 - radius) + outline[i].1 * radius;
+        ring.middle + Vec3::new(p.x, 0.0, p.y)
+    };
+    let across = |band: usize, i: usize| {
+        let along = at(&rings[band + 1], i) - at(&rings[band], i);
+        let out = outline[i].1;
+        Vec3::new(-out.y, 0.0, out.x)
+            .cross(along)
+            .normalize_or(Vec3::Y)
+    };
+    let bands = rings.len() - 1;
+    let widest = rings
+        .iter()
+        .fold(0.0_f32, |a, ring| a.max(ring.size.x + ring.size.y))
+        * 2.0;
+    let mut mesh = Mesh::default();
+    let mut far = 0.0;
+    for band in 0..bands {
+        let first = mesh.points.len() as u32;
+        let long = (at(&rings[band + 1], 0) - at(&rings[band], 0)).length();
+        for (ring, next, y) in [
+            (band, band.checked_sub(1), far),
+            (band + 1, (band + 1 < bands).then_some(band + 1), far + long),
+        ] {
+            for i in 0..=around as usize {
+                let own = across(band, i);
+                let normal = match next.map(|other| across(other, i)) {
+                    Some(other) if own.dot(other) > libm::cosf(crease) => (own + other).normalize(),
+                    _ => own,
+                };
+                let x = i as f32 / around as f32 * widest;
+                mesh.corner(at(&rings[ring], i), normal, Vec2::new(x, -y));
+            }
+        }
+        mesh.between(first, around, 1);
+        far += long;
+    }
+    mesh.outwards()
 }
 
 /// Move an outline along a path: mouldings, rails, frames and ribs. `section` is a closed outline
@@ -356,7 +526,10 @@ pub fn sweep(path: &[Vec3], section: &[Vec2], up: Vec3, crease: f32) -> Mesh {
     }
     let count = path.len() - 1;
     let ring = path[0].distance(path[count]) < 1e-5;
-    let along: Vec<Vec3> = path.windows(2).map(|w| (w[1] - w[0]).normalize_or(Vec3::Y)).collect();
+    let along: Vec<Vec3> = path
+        .windows(2)
+        .map(|w| (w[1] - w[0]).normalize_or(Vec3::Y))
+        .collect();
     // The frame of each stretch: that of the one before, turned as little as possible.
     let mut frames = vec![];
     let mut right = along[0]
@@ -370,8 +543,20 @@ pub fn sweep(path: &[Vec3], section: &[Vec2], up: Vec3, crease: f32) -> Mesh {
         frames.push((right, right.cross(*d)));
         last = *d;
     }
-    let before = |i: usize| if ring { Some((i + count - 1) % count) } else { i.checked_sub(1) };
-    let after = |i: usize| if ring { Some((i + 1) % count) } else { Some(i + 1).filter(|i| *i < count) };
+    let before = |i: usize| {
+        if ring {
+            Some((i + count - 1) % count)
+        } else {
+            i.checked_sub(1)
+        }
+    };
+    let after = |i: usize| {
+        if ring {
+            Some((i + 1) % count)
+        } else {
+            Some(i + 1).filter(|i| *i < count)
+        }
+    };
     let sides = section.len();
     // Corners of the outline at each joint, on the plane between both stretches.
     let joint = |i: usize| -> Vec<Vec3> {
@@ -384,7 +569,8 @@ pub fn sweep(path: &[Vec3], section: &[Vec2], up: Vec3, crease: f32) -> Mesh {
             .iter()
             .map(|p| {
                 let off = right * p.x + up * p.y;
-                path[if ring { i % count } else { i }] + off - d * (off.dot(across) / d.dot(across).max(1e-3))
+                path[if ring { i % count } else { i }] + off
+                    - d * (off.dot(across) / d.dot(across).max(1e-3))
             })
             .collect()
     };
@@ -408,7 +594,11 @@ pub fn sweep(path: &[Vec3], section: &[Vec2], up: Vec3, crease: f32) -> Mesh {
             let flat = out(j);
             let bend = |other: usize| {
                 let n = out(other);
-                if n.dot(flat) > sharp { (n + flat).normalize() } else { flat }
+                if n.dot(flat) > sharp {
+                    (n + flat).normalize()
+                } else {
+                    flat
+                }
             };
             let corners = [bend((j + sides - 1) % sides), bend(next)];
             let normal = |n: Vec2, end: Option<usize>| {
@@ -416,7 +606,12 @@ pub fn sweep(path: &[Vec3], section: &[Vec2], up: Vec3, crease: f32) -> Mesh {
                 end.map_or_else(|| of(i), |other| (of(i) + of(other)).normalize_or(of(i)))
             };
             mesh.quad(
-                [joints[i][j], joints[i + 1][j], joints[i + 1][next], joints[i][next]],
+                [
+                    joints[i][j],
+                    joints[i + 1][j],
+                    joints[i + 1][next],
+                    joints[i][next],
+                ],
                 [
                     normal(corners[0], ends[0]),
                     normal(corners[0], ends[1]),
@@ -455,25 +650,44 @@ pub fn sweep(path: &[Vec3], section: &[Vec2], up: Vec3, crease: f32) -> Mesh {
 /// A board or a plate of any outline, `thick` along `z` and in the middle of it.
 pub fn extrude(outline: &[Vec2], thick: f32, crease: f32) -> Mesh {
     sweep(
-        &[Vec3::new(0.0, 0.0, thick / 2.0), Vec3::new(0.0, 0.0, -thick / 2.0)],
+        &[
+            Vec3::new(0.0, 0.0, thick / 2.0),
+            Vec3::new(0.0, 0.0, -thick / 2.0),
+        ],
         outline,
         Vec3::Y,
         crease,
     )
 }
 
+/// A direction in one of the four quarters of a circle, exact at their ends.
+fn quarter(corner: u32, step: u32, steps: u32) -> Vec2 {
+    let p = if step == 0 {
+        Vec2::X
+    } else if step == steps {
+        Vec2::Y
+    } else {
+        let (sin, cos) = libm::sincosf(step as f32 / steps as f32 * FRAC_PI_2);
+        Vec2::new(cos, sin)
+    };
+    (0..corner).fold(p, |p, _| p.perp())
+}
+
 /// An outline with round corners: a rectangle of `size` around the origin.
 pub fn round_rectangle(size: Vec2, radius: f32, steps: u32) -> Vec<Vec2> {
     let half = size / 2.0 - radius;
     let mut line = vec![];
-    for (i, corner) in [Vec2::new(1.0, 1.0), Vec2::new(-1.0, 1.0), Vec2::new(-1.0, -1.0), Vec2::new(1.0, -1.0)]
-        .into_iter()
-        .enumerate()
+    for (i, corner) in [
+        Vec2::new(1.0, 1.0),
+        Vec2::new(-1.0, 1.0),
+        Vec2::new(-1.0, -1.0),
+        Vec2::new(1.0, -1.0),
+    ]
+    .into_iter()
+    .enumerate()
     {
         for step in 0..=steps {
-            let turn = (i as f32 + step as f32 / steps as f32) * FRAC_PI_2;
-            let (sin, cos) = libm::sincosf(turn);
-            line.push(corner * half + Vec2::new(cos, sin) * radius);
+            line.push(corner * half + quarter(i as u32, step, steps) * radius);
         }
     }
     line
@@ -511,7 +725,14 @@ pub fn tube(path: &[Vec3], radius: impl Fn(f32) -> f32, around: u32) -> Mesh {
     let mut right = last.any_orthonormal_vector();
     let mut mesh = Mesh::default();
     let mut rows = 0;
-    let mut row = |mesh: &mut Mesh, middle: Vec3, right: Vec3, up: Vec3, along: Vec3, r: f32, lift: f32, y: f32| {
+    let mut row = |mesh: &mut Mesh,
+                   middle: Vec3,
+                   right: Vec3,
+                   up: Vec3,
+                   along: Vec3,
+                   r: f32,
+                   lift: f32,
+                   y: f32| {
         for (j, turn) in turns.iter().enumerate() {
             let out = right * turn.x + up * turn.y;
             let normal = (out + along * lift).normalize_or(along);
@@ -534,14 +755,32 @@ pub fn tube(path: &[Vec3], radius: impl Fn(f32) -> f32, around: u32) -> Mesh {
         if i == 0 {
             for (wide, long) in CAP {
                 let lift = if wide > 0.0 { -long / wide } else { -1e6 };
-                row(&mut mesh, path[i] - d * r * long, right, up, d, r * wide, lift, -r * long);
+                row(
+                    &mut mesh,
+                    path[i] - d * r * long,
+                    right,
+                    up,
+                    d,
+                    r * wide,
+                    lift,
+                    -r * long,
+                );
             }
         }
         row(&mut mesh, path[i], right, up, d, r, 0.0, lengths[i]);
         if i == count - 1 {
             for (wide, long) in CAP.into_iter().rev() {
                 let lift = if wide > 0.0 { long / wide } else { 1e6 };
-                row(&mut mesh, path[i] + d * r * long, right, up, d, r * wide, lift, lengths[i] + r * long);
+                row(
+                    &mut mesh,
+                    path[i] + d * r * long,
+                    right,
+                    up,
+                    d,
+                    r * wide,
+                    lift,
+                    lengths[i] + r * long,
+                );
             }
         }
     }
@@ -628,7 +867,12 @@ pub fn cushion(size: Vec3, soft: f32, seed: u32) -> Mesh {
         let pull = |along: f32| 1.0 - 0.07 * soft * (1.0 - along * along);
         let full = libm::powf(((1.0 - x * x * x) * (1.0 - y * y * y)).max(0.0), 0.36);
         let wrinkle = 0.035 * soft * waves(p * 3.0 + 9.0, glam::IVec2::splat(64), seed) * full
-            + 0.02 * soft * waves(p * 8.0 + 3.0, glam::IVec2::splat(64), seed ^ 3) * (1.0 - full) * full * 4.0;
+            + 0.02
+                * soft
+                * waves(p * 8.0 + 3.0, glam::IVec2::splat(64), seed ^ 3)
+                * (1.0 - full)
+                * full
+                * 4.0;
         Vec3::new(
             q.x * size.x / 2.0 * pull(q.y),
             sign * size.y / 2.0 * (full + wrinkle * if full > 0.0 { 1.0 } else { 0.0 }),
@@ -636,8 +880,13 @@ pub fn cushion(size: Vec3, soft: f32, seed: u32) -> Mesh {
         )
     };
     let flat = Vec2::new(size.x, size.z);
-    let top = sheet([steps, steps], flat, |p| half(p.clamp(Vec2::ZERO, Vec2::ONE), 1.0));
-    let below = sheet([steps, steps], flat, |p| half(p.clamp(Vec2::ZERO, Vec2::ONE), -1.0)).inside_out();
+    let top = sheet([steps, steps], flat, |p| {
+        half(p.clamp(Vec2::ZERO, Vec2::ONE), 1.0)
+    });
+    let below = sheet([steps, steps], flat, |p| {
+        half(p.clamp(Vec2::ZERO, Vec2::ONE), -1.0)
+    })
+    .inside_out();
     Mesh::joined([top, below])
 }
 
@@ -649,11 +898,23 @@ pub fn soft(size: Vec3, edge: f32, puff: f32, seed: u32) -> Mesh {
         let q = *point / half;
         let flat = |v: f32| (1.0 - v * v).max(0.0);
         // Nothing moves at the edges, so that all sides still fit together.
-        let much = Vec3::new(flat(q.y) * flat(q.z), flat(q.x) * flat(q.z), flat(q.x) * flat(q.y));
+        let much = Vec3::new(
+            flat(q.y) * flat(q.z),
+            flat(q.x) * flat(q.z),
+            flat(q.x) * flat(q.y),
+        );
         let wave = |a: f32, b: f32, s: u32| {
-            waves(Vec2::new(a * 5.0 + 50.0, b * 5.0 + 50.0), glam::IVec2::splat(1 << 12), seed ^ s)
+            waves(
+                Vec2::new(a * 5.0 + 50.0, b * 5.0 + 50.0),
+                glam::IVec2::splat(1 << 12),
+                seed ^ s,
+            )
         };
-        let fold = Vec3::new(wave(point.y, point.z, 1), wave(point.x, point.z, 2), wave(point.x, point.y, 3));
+        let fold = Vec3::new(
+            wave(point.y, point.z, 1),
+            wave(point.x, point.z, 2),
+            wave(point.x, point.y, 3),
+        );
         let out = Vec3::new(edge_of(q.x), edge_of(q.y), edge_of(q.z));
         *point += out * much * puff * (Vec3::ONE + 0.5 * fold);
     }
@@ -741,7 +1002,11 @@ impl Hole {
                         let left = t <= 0.5;
                         let turn = if left { t } else { 1.0 - t } * 2.0 * PI / 3.0;
                         let (sin, cos) = libm::sincosf(turn);
-                        let x = if left { self.high.x - wide * cos } else { self.low.x + wide * cos };
+                        let x = if left {
+                            self.high.x - wide * cos
+                        } else {
+                            self.low.x + wide * cos
+                        };
                         Vec2::new(if i * 2 == steps { middle } else { x }, spring + wide * sin)
                     }
                 }
@@ -800,9 +1065,18 @@ pub fn pierced(size: Vec2, thick: f32, holes: &[Hole]) -> Mesh {
     };
     // The side of an opening or of the wall, from one point to another. The front is to the right.
     let side = |mesh: &mut Mesh, a: Vec2, b: Vec2, ends: [Vec2; 2]| {
-        let points = [a.extend(half), a.extend(-half), b.extend(-half), b.extend(half)];
+        let points = [
+            a.extend(half),
+            a.extend(-half),
+            b.extend(-half),
+            b.extend(half),
+        ];
         let normals = [ends[0], ends[0], ends[1], ends[1]].map(|n| n.extend(0.0));
-        let long = if (b - a).x.abs() > (b - a).y.abs() { [a.x, b.x] } else { [a.y, b.y] };
+        let long = if (b - a).x.abs() > (b - a).y.abs() {
+            [a.x, b.x]
+        } else {
+            [a.y, b.y]
+        };
         let places = [
             Vec2::new(long[0], half),
             Vec2::new(long[0], -half),
@@ -834,7 +1108,12 @@ pub fn pierced(size: Vec2, thick: f32, holes: &[Hole]) -> Mesh {
         let (l, r) = (across[i], across[i + 1]);
         for j in 0..rows {
             let (b, t) = (up[j], up[j + 1]);
-            let corners = [Vec2::new(l, b), Vec2::new(r, b), Vec2::new(r, t), Vec2::new(l, t)];
+            let corners = [
+                Vec2::new(l, b),
+                Vec2::new(r, b),
+                Vec2::new(r, t),
+                Vec2::new(l, t),
+            ];
             let top = j + 1 == rows;
             match part(i, j) {
                 Part::Open => {}
@@ -843,7 +1122,12 @@ pub fn pierced(size: Vec2, thick: f32, holes: &[Hole]) -> Mesh {
                     flat(&mut mesh, corners);
                     for (free, from, to, n) in [
                         (i == 0 || part(i - 1, j) == Part::Open, lt, lb, Vec2::NEG_X),
-                        (i + 1 == columns || part(i + 1, j) == Part::Open, rb, rt, Vec2::X),
+                        (
+                            i + 1 == columns || part(i + 1, j) == Part::Open,
+                            rb,
+                            rt,
+                            Vec2::X,
+                        ),
                         (j == 0 || part(i, j - 1) == Part::Open, lb, rb, Vec2::NEG_Y),
                         (top || part(i, j + 1) == Part::Open, rt, lt, Vec2::Y),
                     ] {
@@ -863,7 +1147,13 @@ pub fn pierced(size: Vec2, thick: f32, holes: &[Hole]) -> Mesh {
                         let y = bow
                             .windows(2)
                             .find(|w| x <= w[1].x + 1e-5)
-                            .map_or(spring, |w| mix(w[0].y, w[1].y, ((x - w[0].x) / (w[1].x - w[0].x)).clamp(0.0, 1.0)));
+                            .map_or(spring, |w| {
+                                mix(
+                                    w[0].y,
+                                    w[1].y,
+                                    ((x - w[0].x) / (w[1].x - w[0].x)).clamp(0.0, 1.0),
+                                )
+                            });
                         let known = near(&up, y);
                         if (known - y).abs() < 1e-5 { known } else { y }
                     };
@@ -918,13 +1208,19 @@ mod tests {
     fn check(name: &str, mesh: &Mesh, volume: f32) {
         assert!(mesh.is_closed(), "{name} has a hole");
         let found = mesh.volume();
-        assert!((found / volume - 1.0).abs() < 0.03, "{name}: {found} for {volume} m³");
+        assert!(
+            (found / volume - 1.0).abs() < 0.03,
+            "{name}: {found} for {volume} m³"
+        );
         for face in &mesh.faces {
             let [a, b, c] = face.map(|i| mesh.points[i as usize]);
             let across = (b - a).cross(c - a);
             for i in face {
                 let cosine = across.normalize_or_zero().dot(mesh.normals[*i as usize]);
-                assert!(across.length() < 1e-9 || cosine > 0.2, "{name}: {cosine} at {a}");
+                assert!(
+                    across.length() < 1e-9 || cosine > 0.2,
+                    "{name}: {cosine} at {a}"
+                );
             }
         }
     }
@@ -938,13 +1234,39 @@ mod tests {
             .map(|p| if p.x < 1e-4 { Vec2::new(0.0, p.y) } else { p })
             .collect();
         check("ball", &lathe(&ball, 64, 0.5), 4.0 / 3.0 * PI);
-        let ring = [Vec2::new(1.0, 0.0), Vec2::new(1.2, 0.0), Vec2::new(1.2, 0.1), Vec2::new(1.0, 0.1), Vec2::new(1.0, 0.0)];
+        let ring = [
+            Vec2::new(1.0, 0.0),
+            Vec2::new(1.2, 0.0),
+            Vec2::new(1.2, 0.1),
+            Vec2::new(1.0, 0.1),
+            Vec2::new(1.0, 0.0),
+        ];
         check("ring", &lathe(&ring, 96, 0.5), PI * (1.44 - 1.0) * 0.1);
-        let square = [Vec2::new(-0.1, -0.1), Vec2::new(0.1, -0.1), Vec2::new(0.1, 0.1), Vec2::new(-0.1, 0.1)];
+        let square = [
+            Vec2::new(-0.1, -0.1),
+            Vec2::new(0.1, -0.1),
+            Vec2::new(0.1, 0.1),
+            Vec2::new(-0.1, 0.1),
+        ];
         let back: Vec<Vec2> = square.iter().rev().copied().collect();
         for outline in [&square[..], &back[..]] {
-            check("bar", &sweep(&[Vec3::ZERO, Vec3::new(1.0, 2.0, 2.0)], outline, Vec3::Y, 0.5), 0.12);
-            let frame = [Vec3::ZERO, Vec3::X, Vec3::new(1.0, 1.0, 0.0), Vec3::Y, Vec3::ZERO];
+            check(
+                "bar",
+                &sweep(
+                    &[Vec3::ZERO, Vec3::new(1.0, 2.0, 2.0)],
+                    outline,
+                    Vec3::Y,
+                    0.5,
+                ),
+                0.12,
+            );
+            let frame = [
+                Vec3::ZERO,
+                Vec3::X,
+                Vec3::new(1.0, 1.0, 0.0),
+                Vec3::Y,
+                Vec3::ZERO,
+            ];
             check("frame", &sweep(&frame, outline, Vec3::Z, 0.5), 0.16);
             let corner = [Vec3::ZERO, Vec3::X, Vec3::new(1.0, 0.0, 1.0)];
             check("corner", &sweep(&corner, outline, Vec3::Y, 0.5), 0.08);
@@ -955,16 +1277,34 @@ mod tests {
             .map(|(i, p)| if i % 2 == 0 { *p } else { *p * 0.5 })
             .collect();
         check("star", &extrude(&star, 0.1, 0.2), 0.1469);
-        let path = curve(&[Vec3::ZERO, Vec3::Y, Vec3::new(1.0, 1.0, 0.0), Vec3::new(1.0, 2.0, 1.0)], 12);
+        let path = curve(
+            &[
+                Vec3::ZERO,
+                Vec3::Y,
+                Vec3::new(1.0, 1.0, 0.0),
+                Vec3::new(1.0, 2.0, 1.0),
+            ],
+            12,
+        );
         let long: f32 = path.windows(2).map(|w| w[0].distance(w[1])).sum();
         check("pipe", &tube(&path, |_| 0.05, 24), PI * 0.0025 * long);
-        let rug = thick_sheet([20, 20], Vec2::ONE, 0.01, |p| Vec3::new(p.x, p.y, 0.02 * libm::sinf(p.x * 9.0)));
+        let rug = thick_sheet([20, 20], Vec2::ONE, 0.01, |p| {
+            Vec3::new(p.x, p.y, 0.02 * libm::sinf(p.x * 9.0))
+        });
         assert!(rug.is_closed() && rug.volume() > 0.0);
-        check("soft", &soft(Vec3::new(0.8, 0.2, 0.7), 0.04, 0.0, 1), 0.1105);
+        check(
+            "soft",
+            &soft(Vec3::new(0.8, 0.2, 0.7), 0.04, 0.0, 1),
+            0.1105,
+        );
         let puffed = soft(Vec3::new(0.8, 0.2, 0.7), 0.04, 0.05, 1);
         assert!(puffed.is_closed() && puffed.volume() > 0.12);
         let pillow = cushion(Vec3::new(0.5, 0.16, 0.5), 1.0, 4);
-        assert!(pillow.is_closed() && pillow.volume() > 0.015, "{}", pillow.volume());
+        assert!(
+            pillow.is_closed() && pillow.volume() > 0.015,
+            "{}",
+            pillow.volume()
+        );
     }
 
     #[test]
@@ -973,14 +1313,26 @@ mod tests {
         check("wall", &pierced(size, 0.2, &[]), 3.6);
         let door = Hole::flat(1.0, 0.0, 1.0, 2.0);
         let window = Hole::flat(3.0, 0.9, 1.0, 1.3);
-        check("with a door", &pierced(size, 0.2, &[door, window]), 3.6 - 0.4 - 0.26);
+        check(
+            "with a door",
+            &pierced(size, 0.2, &[door, window]),
+            3.6 - 0.4 - 0.26,
+        );
         let round = Hole::arched(4.4, 0.0, 1.0, 2.5, Arch::Round);
         let whole = 0.2 * (2.0 + PI / 8.0);
-        check("with an arch", &pierced(size, 0.2, &[door, window, round]), 3.6 - 0.66 - whole);
+        check(
+            "with an arch",
+            &pierced(size, 0.2, &[door, window, round]),
+            3.6 - 0.66 - whole,
+        );
         // A pointed arch is two bows of 60 degrees.
         let pointed = Hole::arched(4.4, 0.3, 1.0, 2.0, Arch::Pointed);
         let area = 2.0 - 0.866 + PI / 3.0 - libm::sqrtf(3.0) / 4.0;
-        check("with a point", &pierced(size, 0.2, &[door, window, pointed]), 3.6 - 0.66 - 0.2 * area);
+        check(
+            "with a point",
+            &pierced(size, 0.2, &[door, window, pointed]),
+            3.6 - 0.66 - 0.2 * area,
+        );
     }
 
     #[test]

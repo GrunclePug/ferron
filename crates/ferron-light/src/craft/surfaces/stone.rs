@@ -71,10 +71,18 @@ pub fn bricks(seed: u32, colour: [u8; 3], reflects: f32, side: u32) -> Surface {
         let sand = layers(p * 260.0, IVec2::splat(260), 3, seed ^ 42);
         let fired = layers(p * 14.0, IVec2::splat(14), 4, seed ^ 43);
         let pit = cells(p * 190.0, IVec2::splat(190), 0.0, seed ^ 44);
-        let hole = if pit.id % 7 == 0 { 1.0 - smooth(0.1, 0.4, pit.near) } else { 0.0 };
+        let hole = if pit.id % 7 == 0 {
+            1.0 - smooth(0.1, 0.4, pit.near)
+        } else {
+            0.0
+        };
         let burnt = if part(4) < 0.12 { 0.5 } else { 1.0 };
         let tint = burnt * mix(0.72, 1.3, part(5)) * (1.0 + 0.16 * fired + 0.12 * sand);
-        let hue = Vec3::new(1.0 + 0.10 * (part(6) - 0.5), 1.0, 1.0 + 0.25 * (part(7) - 0.5));
+        let hue = Vec3::new(
+            1.0 + 0.10 * (part(6) - 0.5),
+            1.0,
+            1.0 + 0.25 * (part(7) - 0.5),
+        );
         let clay = clay * hue * tint * (1.0 - 0.45 * hole);
         // Edges of old bricks are round.
         let round = 0.0022 * smooth(-0.008, 0.0, out);
@@ -105,7 +113,11 @@ pub fn concrete(seed: u32, side: u32) -> Surface {
         // Bubbles of air.
         let bubble = cells(p * 60.0, IVec2::splat(60), 0.0, seed ^ 3);
         let size = 0.05 + 0.16 * unit(hash(bubble.id, 1, 1));
-        let hole = if bubble.id % 6 == 0 { 1.0 - smooth(size * 0.7, size, bubble.near) } else { 0.0 };
+        let hole = if bubble.id % 6 == 0 {
+            1.0 - smooth(size * 0.7, size, bubble.near)
+        } else {
+            0.0
+        };
         let board = libm::floorf(p.y * 16.0);
         let line = (p.y * 16.0 - board - 0.5).abs();
         let seam = smooth(0.485, 0.5, line);
@@ -115,11 +127,13 @@ pub fn concrete(seed: u32, side: u32) -> Surface {
             IVec2::new(12, 600),
             seed ^ 5,
         );
-        let tone = 1.0 + 0.13 * cloud + 0.07 * stain + 0.05 * grit + 0.07 * (lift - 0.5) - 0.5 * hole;
+        let tone =
+            1.0 + 0.13 * cloud + 0.07 * stain + 0.05 * grit + 0.07 * (lift - 0.5) - 0.5 * hole;
         Dot::new(
             srgb(152, 149, 142) * tone * (1.0 - 0.12 * seam),
             0.78 + 0.08 * cloud,
-            0.0014 * lift + 0.00012 * fibre + 0.0001 * grit + 0.0012 * seam - 0.0035 * hole + 0.0008 * cloud,
+            0.0014 * lift + 0.00012 * fibre + 0.0001 * grit + 0.0012 * seam - 0.0035 * hole
+                + 0.0008 * cloud,
         )
     })
     .reflecting(0.32)
@@ -160,7 +174,11 @@ pub fn tiles(seed: u32, kind: &Tiles, side: u32) -> Surface {
     high += high % 2;
     let count = IVec2::new(wide, high);
     let metres = kind.size * count.as_vec2();
-    let colours: Vec<Vec3> = kind.colours.iter().map(|[r, g, b]| srgb(*r, *g, *b)).collect();
+    let colours: Vec<Vec3> = kind
+        .colours
+        .iter()
+        .map(|[r, g, b]| srgb(*r, *g, *b))
+        .collect();
     let [r, g, b] = kind.grout;
     let grout = srgb(r, g, b);
     Canvas::new(side, metres, |p| {
@@ -188,7 +206,8 @@ pub fn tiles(seed: u32, kind: &Tiles, side: u32) -> Surface {
         let tone = 1.0 + kind.uneven * (0.35 * (part(2) - 0.5) + 0.10 * glaze) + 0.02 * fine;
         // Glaze is thinner at the edges, where the tile falls off.
         let edge = smooth(-0.004, 0.0, out);
-        let tilt = inside * kind.size * (Vec2::new(part(3), part(4)) - 0.5) * 0.02 * (0.2 + kind.uneven);
+        let tilt =
+            inside * kind.size * (Vec2::new(part(3), part(4)) - 0.5) * 0.02 * (0.2 + kind.uneven);
         let tile = Dot::new(
             colour * tone * (1.0 - 0.15 * edge * kind.uneven),
             kind.rough + 0.03 * fine.max(0.0),
@@ -215,10 +234,11 @@ pub fn terrazzo(seed: u32, colours: &[[u8; 3]], reflects: f32, side: u32) -> Sur
         for (i, (count, chance)) in [(150, 0.4), (64, 0.5), (30, 0.42)].into_iter().enumerate() {
             let seed = sub(seed, i as u32);
             let bent = p * count as f32
-                + 0.12 * Vec2::new(
-                    waves(p * 2.0 * count as f32, IVec2::splat(2 * count), seed ^ 1),
-                    waves(p * 2.0 * count as f32, IVec2::splat(2 * count), seed ^ 2),
-                );
+                + 0.12
+                    * Vec2::new(
+                        waves(p * 2.0 * count as f32, IVec2::splat(2 * count), seed ^ 1),
+                        waves(p * 2.0 * count as f32, IVec2::splat(2 * count), seed ^ 2),
+                    );
             let cell = cells(bent, IVec2::splat(count), 0.25, seed);
             if unit(cell.id) < chance {
                 let id = hash(cell.id, 1, 1);
@@ -226,12 +246,18 @@ pub fn terrazzo(seed: u32, colours: &[[u8; 3]], reflects: f32, side: u32) -> Sur
                 let mut far = cell.border() - 0.05;
                 for cut in 0..3 {
                     let (sin, cos) = libm::sincosf(unit(hash(id, cut, 2)) * std::f32::consts::TAU);
-                    far = far.min(0.26 + 0.2 * unit(hash(id, cut, 3)) - cell.from.dot(Vec2::new(cos, sin)));
+                    far = far.min(
+                        0.26 + 0.2 * unit(hash(id, cut, 3)) - cell.from.dot(Vec2::new(cos, sin)),
+                    );
                 }
                 let on = smooth(0.0, 0.03 * count as f32 / 64.0, far);
                 let colour = colours[1 + id as usize % (colours.len() - 1)];
                 let vein = 0.1 * layers(p * 90.0, IVec2::splat(90), 3, id);
-                let chip = Dot::new(colour * (0.85 + 0.3 * unit(hash(id, 4, 4)) + vein), 0.09, 4.0e-6);
+                let chip = Dot::new(
+                    colour * (0.85 + 0.3 * unit(hash(id, 4, 4)) + vein),
+                    0.09,
+                    4.0e-6,
+                );
                 dot = dot.over(chip, on);
             }
         }
@@ -286,9 +312,13 @@ pub fn marble(seed: u32, kind: Marble, side: u32) -> Surface {
             };
             let here = land(place);
             let step = 0.02;
-            let slope = Vec2::new(land(place + Vec2::X * step) - here, land(place + Vec2::Y * step) - here) / step;
+            let slope = Vec2::new(
+                land(place + Vec2::X * step) - here,
+                land(place + Vec2::Y * step) - here,
+            ) / step;
             // Metres from the line, as far as the slope tells.
-            let far = here.abs() / slope.length().max(0.25) / count as f32 * std::f32::consts::SQRT_2;
+            let far =
+                here.abs() / slope.length().max(0.25) / count as f32 * std::f32::consts::SQRT_2;
             let much = layers(p * 6.0, IVec2::splat(6), 3, seed ^ 3);
             let wide = wide * libm::exp2f(2.2 * much);
             let soft = 0.75 * libm::expf(-far / (wide * 3.5)) * smooth(-0.6, 0.6, much);
@@ -300,8 +330,12 @@ pub fn marble(seed: u32, kind: Marble, side: u32) -> Surface {
         let fine = layers(p * 200.0, IVec2::splat(200), 3, seed ^ 75);
         let colour = match kind {
             Marble::White => {
-                let base = srgb(236, 234, 229).lerp(srgb(196, 198, 200), smooth(-0.1, 0.9, mist) * 0.7);
-                base.lerp(srgb(112, 116, 122), (0.8 * large + 0.5 * small + 0.3 * hair).min(0.9))
+                let base =
+                    srgb(236, 234, 229).lerp(srgb(196, 198, 200), smooth(-0.1, 0.9, mist) * 0.7);
+                base.lerp(
+                    srgb(112, 116, 122),
+                    (0.8 * large + 0.5 * small + 0.3 * hair).min(0.9),
+                )
             }
             Marble::Black => {
                 let base = srgb(24, 23, 24) * (1.0 + 0.3 * mist);
@@ -310,13 +344,23 @@ pub fn marble(seed: u32, kind: Marble, side: u32) -> Surface {
             }
             Marble::Green => {
                 let base = srgb(34, 62, 46).lerp(srgb(18, 36, 30), smooth(-0.4, 0.5, mist));
-                base.lerp(srgb(142, 172, 148), (0.6 * large + 0.45 * small + 0.3 * hair).min(0.8))
+                base.lerp(
+                    srgb(142, 172, 148),
+                    (0.6 * large + 0.45 * small + 0.3 * hair).min(0.8),
+                )
             }
             Marble::Red => {
                 let base = srgb(132, 66, 54).lerp(srgb(88, 40, 35), smooth(-0.5, 0.5, mist));
                 let piece = cells(q * 9.0, IVec2::splat(9), 0.0, seed ^ 76);
-                let white = if piece.id % 4 == 0 { 1.0 - smooth(0.2, 0.42, piece.near + 0.2 * mist) } else { 0.0 };
-                base.lerp(srgb(214, 190, 174), (0.8 * white + 0.5 * small + 0.3 * hair).min(0.9))
+                let white = if piece.id % 4 == 0 {
+                    1.0 - smooth(0.2, 0.42, piece.near + 0.2 * mist)
+                } else {
+                    0.0
+                };
+                base.lerp(
+                    srgb(214, 190, 174),
+                    (0.8 * white + 0.5 * small + 0.3 * hair).min(0.9),
+                )
             }
             Marble::Yellow => {
                 let base = srgb(212, 184, 140).lerp(srgb(186, 146, 100), smooth(-0.3, 0.6, mist));
@@ -324,7 +368,11 @@ pub fn marble(seed: u32, kind: Marble, side: u32) -> Surface {
                     .lerp(srgb(238, 222, 190), 0.4 * hair)
             }
         };
-        Dot::new(colour * (1.0 + 0.03 * fine), 0.07 + 0.02 * fine.abs(), 1.2e-6 * fine)
+        Dot::new(
+            colour * (1.0 + 0.03 * fine),
+            0.07 + 0.02 * fine.abs(),
+            1.2e-6 * fine,
+        )
     })
     .reflecting(reflects)
     .finish(mineral(1.53, 0.0))
@@ -390,7 +438,11 @@ impl Stone {
             Self::Lime | Self::Sand => {
                 let n = count(0.03);
                 let pit = cells(p * n as f32, IVec2::splat(n), 0.0, seed ^ 84);
-                let hole = if pit.id % 9 == 0 { 1.0 - smooth(0.05, 0.22, pit.near) } else { 0.0 };
+                let hole = if pit.id % 9 == 0 {
+                    1.0 - smooth(0.05, 0.22, pit.near)
+                } else {
+                    0.0
+                };
                 let wide = count(0.9);
                 let bed = waves(
                     Vec2::new(p.x * wide as f32, p.y * wide as f32 * 14.0 + cloud),
@@ -436,7 +488,10 @@ pub fn ashlar(seed: u32, kind: Stone, side: u32) -> Surface {
         let at = p.y * ROWS as f32;
         let row = (at as usize).min(ROWS - 1);
         let starts = &rows[row];
-        let next = starts.iter().position(|start| *start > p.x).unwrap_or(starts.len());
+        let next = starts
+            .iter()
+            .position(|start| *start > p.x)
+            .unwrap_or(starts.len());
         let (from, to) = match next {
             0 => (starts[starts.len() - 1] - 1.0, starts[0]),
             n if n == starts.len() => (starts[n - 1], starts[0] + 1.0),
@@ -463,7 +518,11 @@ pub fn ashlar(seed: u32, kind: Stone, side: u32) -> Surface {
             seed ^ 91,
         );
         dot.colour *= mix(0.82, 1.16, part(2));
-        dot.colour *= Vec3::new(1.0 + 0.08 * (part(3) - 0.5), 1.0, 1.0 - 0.16 * (part(3) - 0.5));
+        dot.colour *= Vec3::new(
+            1.0 + 0.08 * (part(3) - 0.5),
+            1.0,
+            1.0 - 0.16 * (part(3) - 0.5),
+        );
         let tilt = (inside / half).dot(Vec2::new(part(4), part(5)) - 0.5);
         dot.height += 0.006 + 0.0016 * tilt + 0.0002 * mark - 0.002 * smooth(-0.012, 0.0, out);
         let mortar = Dot::new(
@@ -515,7 +574,10 @@ pub(crate) fn cobble(p: Vec2, period: IVec2, seed: u32) -> (Cell, f32) {
 pub fn star_pattern(place: Vec2, tile: IVec2) -> usize {
     // Turned so that the middle of the star is where four tiles meet.
     let turn = |i: i32| if i.rem_euclid(2) == 0 { 1.0 } else { -1.0 };
-    let q = Vec2::new((1.0 - place.x * turn(tile.x)) / 2.0, (1.0 - place.y * turn(tile.y)) / 2.0);
+    let q = Vec2::new(
+        (1.0 - place.x * turn(tile.x)) / 2.0,
+        (1.0 - place.y * turn(tile.y)) / 2.0,
+    );
     let far = q.length();
     let ray = (q.x - q.y).abs();
     let petal = ((q - 0.5).x + (q - 0.5).y).abs() * 0.9 + ray * 2.2;

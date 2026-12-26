@@ -12,11 +12,13 @@ pub(crate) mod stone;
 pub(crate) mod wood;
 
 pub use cloth::{Rug, cloth, leather, rug};
-pub use ground::{Asphalt, asphalt, bark, earth, foliage, gravel, lawn};
+pub use ground::{Asphalt, asphalt, bark, earth, foliage, gravel, lawn, petals};
 pub use metal::{brushed, enamel, hammered, polished, rust};
+pub(crate) use paper::{BOOKS, PANES};
 pub use paper::{GLASS, Scene, books, painting, paper, stained, writing};
 pub use stone::{
-    Marble, Stone, Tiles, ashlar, bricks, concrete, marble, plaster, roof, star_pattern, stone, terrazzo, tiles,
+    Marble, Stone, Tiles, ashlar, bricks, concrete, marble, plaster, roof, star_pattern, stone,
+    terrazzo, tiles,
 };
 pub use wood::{Wood, boards, parquet, planks};
 

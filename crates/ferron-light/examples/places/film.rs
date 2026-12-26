@@ -64,7 +64,8 @@ pub fn shown(film: &[Bands], white: f32) -> Vec<u8> {
             let v = each(v, |v| {
                 let x = ((libm::log2f(v) + 12.47393) / 16.5).clamp(0.0, 1.0);
                 let (x2, x4) = (x * x, x * x * x * x);
-                15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2
+                15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x
+                    + 0.4298 * x2
                     + 0.1191 * x
                     - 0.00232
             });
@@ -87,5 +88,7 @@ pub fn shown(film: &[Bands], white: f32) -> Vec<u8> {
 }
 
 pub fn write(path: &Path, size: Size, bytes: &[u8]) -> Result<(), Failed> {
-    Ok(ferron_view::image::write_rgba8_png(path, size[0], size[1], bytes)?)
+    Ok(ferron_view::image::write_rgba8_png(
+        path, size[0], size[1], bytes,
+    )?)
 }

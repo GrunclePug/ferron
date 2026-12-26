@@ -49,7 +49,8 @@ pub fn polished(seed: u32, metal: Metal, rough: f32, side: u32) -> Surface {
         let cloud = layers(p * 5.0, IVec2::splat(5), 5, seed ^ 1);
         let tarnish = smooth(-0.5, 1.2, layers(p * 5.0, IVec2::splat(5), 7, seed ^ 2));
         Dot {
-            colour: Vec3::new(1.0, 1.0 - 0.06 * tarnish, 1.0 - 0.14 * tarnish) * (0.98 - 0.12 * tarnish),
+            colour: Vec3::new(1.0, 1.0 - 0.06 * tarnish, 1.0 - 0.14 * tarnish)
+                * (0.98 - 0.12 * tarnish),
             rough: rough + 0.06 * (cloud * 0.5 + 0.5) + 0.12 * tarnish,
             metal: 1.0,
             height: 2.0e-5 * cloud,
@@ -68,7 +69,8 @@ pub fn hammered(seed: u32, metal: Metal, rough: f32, side: u32) -> Surface {
         let bowl = dent.near * dent.near * deep;
         let tarnish = smooth(-0.7, 1.0, layers(p * 4.0, IVec2::splat(4), 6, seed ^ 2));
         Dot {
-            colour: Vec3::new(1.0, 1.0 - 0.10 * tarnish, 1.0 - 0.18 * tarnish) * (0.97 - 0.25 * tarnish),
+            colour: Vec3::new(1.0, 1.0 - 0.10 * tarnish, 1.0 - 0.18 * tarnish)
+                * (0.97 - 0.25 * tarnish),
             rough: rough + 0.14 * tarnish,
             metal: 1.0,
             height: 0.0005 * bowl,
@@ -105,7 +107,14 @@ pub fn rust(seed: u32, side: u32) -> Surface {
 
 /// Enamel or varnish on metal, with chips where rust or bare metal shows, 1 m wide and high. `worn` is
 /// 0 for a new car and 1 for an old door.
-pub fn enamel(seed: u32, colour: [u8; 3], reflects: f32, rough: f32, worn: f32, side: u32) -> Surface {
+pub fn enamel(
+    seed: u32,
+    colour: [u8; 3],
+    reflects: f32,
+    rough: f32,
+    worn: f32,
+    side: u32,
+) -> Surface {
     let [r, g, b] = colour;
     let paint = srgb(r, g, b);
     let mut canvas = Canvas::new(side, Vec2::ONE, |p| {
@@ -120,19 +129,25 @@ pub fn enamel(seed: u32, colour: [u8; 3], reflects: f32, rough: f32, worn: f32, 
     })
     .reflecting(reflects);
     if worn > 0.0 {
-        canvas = canvas.with(|p, dot| {
-            let place = layers(p * 7.0, IVec2::splat(7), 6, seed ^ 4) + 0.35 * layers(p * 60.0, IVec2::splat(60), 3, seed ^ 5);
-            let edge = 1.02 - 0.5 * worn;
-            let chip = smooth(edge, edge + 0.03, place);
-            let stain = smooth(edge - 0.25, edge, place) * (1.0 - chip);
-            let grit = layers(p * 190.0, IVec2::splat(190), 3, seed ^ 6);
-            let rusty = Dot::new(srgb(104, 64, 44) * (1.0 + 0.3 * grit), 0.9, dot.height - 0.0003 + 0.0001 * grit);
-            let mut dot = dot;
-            dot.colour = dot.colour.lerp(srgb(120, 70, 40), 0.35 * stain);
-            dot.rough = mix(dot.rough, 0.7, 0.5 * stain);
-            dot.over(rusty, chip)
-        })
-        .scratched(0.3 * worn, seed ^ 7);
+        canvas = canvas
+            .with(|p, dot| {
+                let place = layers(p * 7.0, IVec2::splat(7), 6, seed ^ 4)
+                    + 0.35 * layers(p * 60.0, IVec2::splat(60), 3, seed ^ 5);
+                let edge = 1.02 - 0.5 * worn;
+                let chip = smooth(edge, edge + 0.03, place);
+                let stain = smooth(edge - 0.25, edge, place) * (1.0 - chip);
+                let grit = layers(p * 190.0, IVec2::splat(190), 3, seed ^ 6);
+                let rusty = Dot::new(
+                    srgb(104, 64, 44) * (1.0 + 0.3 * grit),
+                    0.9,
+                    dot.height - 0.0003 + 0.0001 * grit,
+                );
+                let mut dot = dot;
+                dot.colour = dot.colour.lerp(srgb(120, 70, 40), 0.35 * stain);
+                dot.rough = mix(dot.rough, 0.7, 0.5 * stain);
+                dot.over(rusty, chip)
+            })
+            .scratched(0.3 * worn, seed ^ 7);
     }
     canvas.finish(Matter {
         bend: 1.5,

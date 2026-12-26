@@ -210,6 +210,50 @@ impl Layers {
         place
     }
 
+    /// Work out all layers in all sizes, on several threads, and hand them out one after the other: the
+    /// recipe, the place, the level, its side and its pixels.
+    fn each_level(
+        &self,
+        pictures: &[Picture],
+        mut each: impl FnMut(Recipe, u32, u32, u32, &[[u8; 4]]),
+    ) {
+        let threads = std::thread::available_parallelism()
+            .map_or(1, usize::from)
+            .min(16)
+            .min(self.recipes.len());
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        // Only a few layers wait at a time.
+        let (sender, receiver) = std::sync::mpsc::sync_channel(2);
+        std::thread::scope(|scope| {
+            for _ in 0..threads {
+                let (sender, next) = (sender.clone(), &next);
+                scope.spawn(move || {
+                    while let Some((recipe, place)) = self
+                        .recipes
+                        .get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+                    {
+                        let mut square = square(*recipe, SIZES[(place >> 16) as usize], pictures);
+                        let mut levels = vec![(square.side, bytes(*recipe, &square))];
+                        while square.side > 1 {
+                            square = square.half();
+                            levels.push((square.side, bytes(*recipe, &square)));
+                        }
+                        // Nobody listens any more if the other thread panicked.
+                        if sender.send((*recipe, *place, levels)).is_err() {
+                            return;
+                        }
+                    }
+                });
+            }
+            drop(sender);
+            for (recipe, place, levels) in receiver {
+                for (level, (side, bytes)) in levels.iter().enumerate() {
+                    each(recipe, place, level as u32, *side, bytes);
+                }
+            }
+        });
+    }
+
     /// Make the textures. The first five are for colours, the others for numbers.
     pub fn textures(
         &self,
@@ -246,41 +290,38 @@ impl Layers {
                 view_formats: &[],
             })
         });
-        for (recipe, place) in &self.recipes {
+        self.each_level(pictures, |recipe, place, level, side, bytes| {
             let (stack, layer) = ((place >> 16) as usize, place & 0xffff);
             let kind = usize::from(!recipe.is_colour());
             let texture = &made[kind * SIZES.len() + stack];
-            let mut square = square(*recipe, SIZES[stack], pictures);
-            for level in 0..texture.mip_level_count() {
-                let bytes = bytes(*recipe, &square);
-                gpu.queue.write_texture(
-                    wgpu::TexelCopyTextureInfo {
-                        texture,
-                        mip_level: level,
-                        origin: wgpu::Origin3d {
-                            x: 0,
-                            y: 0,
-                            z: layer,
-                        },
-                        aspect: wgpu::TextureAspect::All,
+            gpu.queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture,
+                    mip_level: level,
+                    origin: wgpu::Origin3d {
+                        x: 0,
+                        y: 0,
+                        z: layer,
                     },
-                    bytemuck::cast_slice(&bytes),
-                    wgpu::TexelCopyBufferLayout {
-                        offset: 0,
-                        bytes_per_row: Some(4 * square.side),
-                        rows_per_image: Some(square.side),
-                    },
-                    wgpu::Extent3d {
-                        width: square.side,
-                        height: square.side,
-                        depth_or_array_layers: 1,
-                    },
-                );
-                if square.side > 1 {
-                    square = square.half();
-                }
+                    aspect: wgpu::TextureAspect::All,
+                },
+                bytemuck::cast_slice(bytes),
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(4 * side),
+                    rows_per_image: Some(side),
+                },
+                wgpu::Extent3d {
+                    width: side,
+                    height: side,
+                    depth_or_array_layers: 1,
+                },
+            );
+            // What waits to be copied takes memory until it is sent.
+            if level == 0 {
+                gpu.queue.submit([]);
             }
-        }
+        });
         Ok(made.map(|texture| {
             texture.create_view(&wgpu::TextureViewDescriptor {
                 dimension: Some(wgpu::TextureViewDimension::D2Array),

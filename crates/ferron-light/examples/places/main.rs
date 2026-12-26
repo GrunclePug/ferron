@@ -4,9 +4,14 @@
 //!
 //! writes every surface on a board, and prints how much light it reflects and how long it took. With
 //! `CLOSE=1`, one picture for each from a distance of 30 cm.
+//!
+//!     places things <folder> <passes> <names ...>
+//!
+//! shows its shapes.
 
 mod film;
 mod samples;
+mod things;
 
 use std::path::PathBuf;
 
@@ -38,6 +43,7 @@ fn main() -> Result<(), Failed> {
     println!("{} with {:?}", gpu.adapter_info.name, Way::best(&gpu));
     match what.as_str() {
         "surfaces" => samples::write(&gpu, &folder, passes, &names)?,
+        "things" => things::write(&gpu, &folder, passes, &names)?,
         other => return Err(format!("there is no {other}").into()),
     }
     Ok(())

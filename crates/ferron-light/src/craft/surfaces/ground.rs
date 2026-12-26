@@ -34,10 +34,18 @@ pub fn asphalt(seed: u32, kind: Asphalt, side: u32) -> Surface {
         };
         let (one, large) = stones(330, seed ^ 1);
         let (two, small) = stones(620, seed ^ 2);
-        let (id, stone, size) = if large * 1.2 > small { (one, large, 1.0) } else { (two, small, 0.55) };
+        let (id, stone, size) = if large * 1.2 > small {
+            (one, large, 1.0)
+        } else {
+            (two, small, 0.55)
+        };
         let kind_of = unit(hash(id, 2, 2));
         let colour = srgb(120, 116, 110).lerp(srgb(172, 162, 148), kind_of)
-            * if unit(hash(id, 3, 3)) < 0.2 { 0.45 } else { 1.0 };
+            * if unit(hash(id, 3, 3)) < 0.2 {
+                0.45
+            } else {
+                1.0
+            };
         let tar = srgb(58, 57, 56);
         let worn = layers(p * 5.0, IVec2::splat(5), 5, seed ^ 3);
         let bare = (0.55 + 0.4 * worn).clamp(0.1, 1.0) * smooth(0.1, 0.6, stone);
@@ -101,7 +109,11 @@ pub fn earth(seed: u32, side: u32) -> Surface {
         let grit = layers(p * 300.0, IVec2::splat(300), 2, seed ^ 3);
         let stone = cells(p * 48.0, IVec2::splat(48), 0.0, seed ^ 4);
         let size = 0.14 + 0.26 * unit(hash(stone.id, 1, 1));
-        let on = if stone.id % 6 == 0 { 1.0 - smooth(size * 0.85, size, stone.near) } else { 0.0 };
+        let on = if stone.id % 6 == 0 {
+            1.0 - smooth(size * 0.85, size, stone.near)
+        } else {
+            0.0
+        };
         let soil = Dot::new(
             srgb(100, 84, 66) * (1.0 + 0.35 * clod - 0.4 * crumb.near * crumb.near + 0.15 * grit),
             1.0,
@@ -130,16 +142,18 @@ pub fn gravel(seed: u32, side: u32) -> Surface {
         for (i, count) in [95, 74, 58].into_iter().enumerate() {
             let seed = sub(seed, i as u32);
             let bent = p * count as f32
-                + 0.2 * Vec2::new(
-                    waves(p * 2.0 * count as f32, IVec2::splat(2 * count), seed ^ 1),
-                    waves(p * 2.0 * count as f32, IVec2::splat(2 * count), seed ^ 2),
-                );
+                + 0.2
+                    * Vec2::new(
+                        waves(p * 2.0 * count as f32, IVec2::splat(2 * count), seed ^ 1),
+                        waves(p * 2.0 * count as f32, IVec2::splat(2 * count), seed ^ 2),
+                    );
             let (cell, border) = cobble(bent, IVec2::splat(count), seed);
             if i > 0 && unit(hash(cell.id, 9, 9)) > 0.62 {
                 continue;
             }
             let round = libm::sqrtf(smooth(0.0, 0.36, border));
-            let height = (0.35 + 0.4 * i as f32 * unit(hash(cell.id, 1, 1)) + 0.5 * round) * 0.7 / count as f32;
+            let height = (0.35 + 0.4 * i as f32 * unit(hash(cell.id, 1, 1)) + 0.5 * round) * 0.7
+                / count as f32;
             if round > 0.02 && height > best.height {
                 let kind = unit(hash(cell.id, 2, 2));
                 let base = if kind < 0.45 {
@@ -152,7 +166,9 @@ pub fn gravel(seed: u32, side: u32) -> Surface {
                     srgb(150, 126, 104)
                 };
                 let vein = layers(p * 130.0, IVec2::splat(130), 3, cell.id);
-                let shade = (0.72 + 0.4 * unit(hash(cell.id, 3, 3))) * (1.0 + 0.14 * vein) * mix(0.35, 1.0, round);
+                let shade = (0.72 + 0.4 * unit(hash(cell.id, 3, 3)))
+                    * (1.0 + 0.14 * vein)
+                    * mix(0.35, 1.0, round);
                 best = Dot::new(base * shade, 0.8, height);
             }
         }
@@ -184,7 +200,11 @@ pub fn lawn(seed: u32, side: u32) -> Surface {
                 if height > best.height {
                     let kind = unit(hash(cell.id, 3, 0));
                     let green = srgb(84, 118, 42).lerp(srgb(136, 154, 66), kind);
-                    let blade = if kind > 0.93 { srgb(176, 160, 100) } else { green };
+                    let blade = if kind > 0.93 {
+                        srgb(176, 160, 100)
+                    } else {
+                        green
+                    };
                     best = Dot::new(blade * (0.65 + 0.35 * across / wide.max(1e-4)), 0.7, height);
                 }
             }
@@ -208,12 +228,29 @@ pub fn bark(seed: u32, side: u32) -> Surface {
             layers(p * Vec2::new(4.0, 7.0), IVec2::new(4, 7), 4, seed ^ 1),
             layers(p * Vec2::new(4.0, 7.0), IVec2::new(4, 7), 4, seed ^ 2),
         );
-        let plate = cells(p * Vec2::new(13.0, 9.0) + bend * Vec2::new(0.9, 0.5), IVec2::new(13, 9), 0.1, seed ^ 3);
-        let small = cells(p * Vec2::new(46.0, 22.0) + bend * 2.0, IVec2::new(46, 22), 0.0, seed ^ 4);
-        let grit = layers(p * Vec2::new(160.0, 220.0), IVec2::new(160, 220), 3, seed ^ 5);
-        let ridge = smooth(0.0, 0.32, plate.border()) * (0.7 + 0.3 * smooth(0.0, 0.25, small.border()));
+        let plate = cells(
+            p * Vec2::new(13.0, 9.0) + bend * Vec2::new(0.9, 0.5),
+            IVec2::new(13, 9),
+            0.1,
+            seed ^ 3,
+        );
+        let small = cells(
+            p * Vec2::new(46.0, 22.0) + bend * 2.0,
+            IVec2::new(46, 22),
+            0.0,
+            seed ^ 4,
+        );
+        let grit = layers(
+            p * Vec2::new(160.0, 220.0),
+            IVec2::new(160, 220),
+            3,
+            seed ^ 5,
+        );
+        let ridge =
+            smooth(0.0, 0.32, plate.border()) * (0.7 + 0.3 * smooth(0.0, 0.25, small.border()));
         let moss = smooth(0.2, 0.7, layers(p * 5.0, IVec2::splat(5), 5, seed ^ 6));
-        let colour = srgb(54, 42, 32).lerp(srgb(132, 114, 94), ridge) * (0.85 + 0.3 * unit(plate.id) + 0.14 * grit);
+        let colour = srgb(54, 42, 32).lerp(srgb(132, 114, 94), ridge)
+            * (0.85 + 0.3 * unit(plate.id) + 0.14 * grit);
         Dot::new(
             colour.lerp(srgb(96, 108, 58), 0.4 * moss * ridge),
             0.95,
@@ -224,6 +261,40 @@ pub fn bark(seed: u32, side: u32) -> Surface {
     .finish(Matter {
         bend: 1.4,
         grain: 0.8,
+        ..Matter::default()
+    })
+}
+
+/// Petals of flowers, in 4 x 4 fields as in [`foliage`]. `colours` are those of the edge and of the
+/// heart.
+pub fn petals(seed: u32, colours: [[u8; 3]; 2], reflects: f32, side: u32) -> Surface {
+    let [edge, heart] = colours.map(|[r, g, b]| srgb(r, g, b));
+    let through = Bands::of_colour((edge * (0.9 * reflects / bright(edge))).to_array());
+    Canvas::new(side, Vec2::ONE, |p| {
+        let at = p * 4.0;
+        let field = Vec2::new(libm::floorf(at.x), libm::floorf(at.y));
+        let id = hash(sub(seed, 1), field.x as i32, field.y as i32);
+        let across = (at.x - field.x) * 2.0 - 1.0;
+        let up = 1.0 - (at.y - field.y);
+        let rib = waves(
+            Vec2::new(p.x * 240.0, p.y * 12.0),
+            IVec2::new(240, 12),
+            seed ^ 2,
+        );
+        let cloud = layers(p * 20.0, IVec2::splat(20), 4, seed ^ 3);
+        let deep = smooth(0.75, 0.0, up) + 0.2 * across.abs();
+        let colour = edge.lerp(heart, (deep + 0.15 * cloud).clamp(0.0, 1.0));
+        Dot::new(
+            colour * (0.85 + 0.3 * unit(hash(id, 1, 0)) + 0.10 * rib),
+            0.6,
+            0.0002 * rib + 0.0005 * cloud,
+        )
+    })
+    .reflecting(reflects)
+    .finish(Matter {
+        bend: 1.35,
+        thin: true,
+        through,
         ..Matter::default()
     })
 }
@@ -260,7 +331,9 @@ pub fn foliage(seed: u32, greens: [[u8; 3]; 3], side: u32) -> Surface {
         Dot::new(
             colour,
             0.42 + 0.1 * blotch,
-            -0.0006 * vein - 0.0012 * middle + 0.0001 * smooth(0.0, 0.2, net.border()) + 0.0004 * blotch,
+            -0.0006 * vein - 0.0012 * middle
+                + 0.0001 * smooth(0.0, 0.2, net.border())
+                + 0.0004 * blotch,
         )
     })
     .reflecting(0.085)

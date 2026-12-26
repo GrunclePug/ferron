@@ -103,7 +103,8 @@ impl Canvas {
     pub fn reflecting(mut self, part: f32) -> Self {
         // Nothing reflects more than fresh snow, so bright dots stay behind.
         for _ in 0..4 {
-            let mean = self.dots.iter().map(|d| bright(d.colour)).sum::<f32>() / self.dots.len() as f32;
+            let mean =
+                self.dots.iter().map(|d| bright(d.colour)).sum::<f32>() / self.dots.len() as f32;
             let by = part / mean.max(1e-4);
             for dot in &mut self.dots {
                 dot.colour = (dot.colour * by).clamp(Vec3::splat(0.002), Vec3::splat(0.93));
@@ -127,17 +128,23 @@ impl Canvas {
                 // One in each square, which may reach into the next ones.
                 for at in 0..9 {
                     let square = low.as_ivec2() + IVec2::new(at % 3 - 1, at / 3 - 1);
-                    let id = hash(seed, square.x.rem_euclid(grid.x), square.y.rem_euclid(grid.y));
+                    let id = hash(
+                        seed,
+                        square.x.rem_euclid(grid.x),
+                        square.y.rem_euclid(grid.y),
+                    );
                     if unit(hash(id, 5, 0)) > much {
                         continue;
                     }
-                    let middle = square.as_vec2() + Vec2::new(unit(hash(id, 1, 0)), unit(hash(id, 2, 0)));
+                    let middle =
+                        square.as_vec2() + Vec2::new(unit(hash(id, 1, 0)), unit(hash(id, 2, 0)));
                     let turn = unit(hash(id, 3, 0)) * std::f32::consts::TAU;
                     let (sin, cos) = libm::sincosf(turn);
                     let from = place - middle;
                     let along = from.x * cos + from.y * sin;
                     // A little bent.
-                    let across = from.y * cos - from.x * sin + 0.12 * along * along * (unit(hash(id, 6, 0)) - 0.5);
+                    let across = from.y * cos - from.x * sin
+                        + 0.12 * along * along * (unit(hash(id, 6, 0)) - 0.5);
                     let half = 0.15 + 0.6 * unit(hash(id, 4, 0));
                     if along.abs() < half {
                         let wide = thin * (1.0 + unit(hash(id, 7, 0)));
@@ -157,9 +164,14 @@ impl Canvas {
         let dust = srgb(168, 158, 142);
         self.with(|p, mut dot| {
             let film = layers(p * 5.0, IVec2::splat(5), 6, seed) * 0.5 + 0.5;
-            let wiped = layers(p * Vec2::new(3.0, 11.0), IVec2::new(3, 11), 4, seed ^ 7) * 0.5 + 0.5;
+            let wiped =
+                layers(p * Vec2::new(3.0, 11.0), IVec2::new(3, 11), 4, seed ^ 7) * 0.5 + 0.5;
             let speck = cells(p * 90.0, IVec2::splat(90), 0.0, seed ^ 13);
-            let grain = if speck.id % 5 == 0 { 1.0 - smooth(0.05, 0.16, speck.near) } else { 0.0 };
+            let grain = if speck.id % 5 == 0 {
+                1.0 - smooth(0.05, 0.16, speck.near)
+            } else {
+                0.0
+            };
             let part = much * (0.35 * film * film + 0.3 * smooth(0.45, 0.8, wiped) + 0.35 * grain);
             dot.colour = dot.colour.lerp(dust, part * 0.35);
             dot.rough = mix(dot.rough, 0.75, part * 0.6);
@@ -207,9 +219,18 @@ impl Canvas {
             }
         });
         Surface {
-            colour: Picture { size, pixels: colour },
-            rough: Picture { size, pixels: surface },
-            bumps: Picture { size, pixels: bumps },
+            colour: Picture {
+                size,
+                pixels: colour,
+            },
+            rough: Picture {
+                size,
+                pixels: surface,
+            },
+            bumps: Picture {
+                size,
+                pixels: bumps,
+            },
             metres: self.metres,
             matter: Matter {
                 colour: crate::Bands::ALL,
@@ -265,7 +286,13 @@ impl Surface {
             .colour
             .pixels
             .iter()
-            .map(|p| f64::from(bright(Vec3::new(light[p[0] as usize], light[p[1] as usize], light[p[2] as usize]))))
+            .map(|p| {
+                f64::from(bright(Vec3::new(
+                    light[p[0] as usize],
+                    light[p[1] as usize],
+                    light[p[2] as usize],
+                )))
+            })
             .sum();
         (sum / self.colour.pixels.len() as f64) as f32
     }

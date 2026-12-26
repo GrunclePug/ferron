@@ -146,7 +146,8 @@ pub fn around(size: Vec2, outline: &[Vec2], sill: bool) -> Mesh {
 pub fn bar(from: Vec3, to: Vec3, wide: f32, deep: f32, edge: f32) -> Mesh {
     let long = from.distance(to);
     let turn = Quat::from_rotation_arc(Vec3::X, (to - from) / long);
-    rounded(Vec3::new(long, wide, deep), edge).placed(Affine3A::from_rotation_translation(turn, (from + to) / 2.0))
+    rounded(Vec3::new(long, wide, deep), edge)
+        .placed(Affine3A::from_rotation_translation(turn, (from + to) / 2.0))
 }
 
 /// What a window is made of.
@@ -182,19 +183,31 @@ pub fn wing(size: Vec2, panes: [u32; 2], foot: f32, handle: bool, skins: &Window
         Vec2::new(wide * 0.30, -deep * 0.5),
         Vec2::new(wide * 0.12, -deep * 0.34),
     ];
-    all.add(skins.wood, around(inner, &outline, true).placed(at(middle.x, wide + foot, 0.0)));
+    all.add(
+        skins.wood,
+        around(inner, &outline, true).placed(at(middle.x, wide + foot, 0.0)),
+    );
     if foot > 0.0 {
-        let panel = Vec3::new(size.x, foot + 0.02, deep * 0.98);
-        all.add(skins.wood, rounded(panel, 0.002).at(middle.x, foot / 2.0 + 0.01, 0.0));
+        let panel = Vec3::new(size.x - 0.0008, foot + 0.02, deep * 0.98);
+        all.add(
+            skins.wood,
+            rounded(panel, 0.002).at(middle.x, foot / 2.0 + 0.01, 0.0),
+        );
         let field = Vec3::new(size.x - 0.16, foot - 0.10, deep + 0.012);
-        all.add(skins.wood, rounded(field, 0.006).at(middle.x, foot / 2.0, 0.0));
+        all.add(
+            skins.wood,
+            rounded(field, 0.006).at(middle.x, foot / 2.0, 0.0),
+        );
     }
     let [columns, rows] = panes;
     let (low, thin) = (wide + foot, 0.022);
     for i in 1..columns {
         let x = wide + inner.x * i as f32 / columns as f32;
         let post = Vec3::new(thin, inner.y + 0.004, deep * 0.62);
-        all.add(skins.wood, rounded(post, 0.004).at(x, low + inner.y / 2.0, 0.0));
+        all.add(
+            skins.wood,
+            rounded(post, 0.004).at(x, low + inner.y / 2.0, 0.0),
+        );
     }
     for i in 1..rows {
         let y = low + inner.y * i as f32 / rows as f32;
@@ -206,7 +219,10 @@ pub fn wing(size: Vec2, panes: [u32; 2], foot: f32, handle: bool, skins: &Window
     if handle {
         let y = if size.y > 1.8 { 1.02 } else { size.y * 0.45 };
         let x = size.x - wide * 0.45;
-        all.add(skins.metal, rounded(Vec3::new(0.022, 0.11, 0.008), 0.003).at(x, y, deep / 2.0 + 0.003));
+        all.add(
+            skins.metal,
+            rounded(Vec3::new(0.022, 0.11, 0.008), 0.003).at(x, y, deep / 2.0 + 0.003),
+        );
         let path = curve(
             &[
                 Vec3::new(x, y + 0.02, deep / 2.0),
@@ -231,10 +247,19 @@ pub fn window_frame(size: Vec2, back: f32, sill: bool, wood: Skin) -> Assembly {
     let mut all = Assembly::new();
     let wide = 0.05;
     let outline = round_rectangle(Vec2::new(wide, 0.07), 0.003, 1);
-    let outline: Vec<Vec2> = outline.iter().map(|p| *p + Vec2::new(wide / 2.0, 0.0)).collect();
-    let inner = Vec2::new(size.x - 2.0 * wide, size.y - if sill { 2.0 } else { 1.0 } * wide);
+    let outline: Vec<Vec2> = outline
+        .iter()
+        .map(|p| *p + Vec2::new(wide / 2.0, 0.0))
+        .collect();
+    let inner = Vec2::new(
+        size.x - 2.0 * wide,
+        size.y - if sill { 2.0 } else { 1.0 } * wide,
+    );
     let up = if sill { wide } else { 0.0 };
-    all.add(wood, around(inner, &outline, sill).placed(at(0.0, up, -back)));
+    all.add(
+        wood,
+        around(inner, &outline, sill).placed(at(0.0, up, -back)),
+    );
     all
 }
 
@@ -244,14 +269,26 @@ pub fn shutter(size: Vec2, wood: Skin, metal: Skin) -> Assembly {
     let mut all = Assembly::new();
     let (wide, deep) = (0.06, 0.034);
     let outline = round_rectangle(Vec2::new(wide, deep), 0.004, 2);
-    let outline: Vec<Vec2> = outline.iter().map(|p| *p + Vec2::new(wide / 2.0, 0.0)).collect();
+    let outline: Vec<Vec2> = outline
+        .iter()
+        .map(|p| *p + Vec2::new(wide / 2.0, 0.0))
+        .collect();
     let inner = size - 2.0 * wide;
-    all.add(wood, around(inner, &outline, true).placed(at(size.x / 2.0, wide, 0.0)));
+    all.add(
+        wood,
+        around(inner, &outline, true).placed(at(size.x / 2.0, wide, 0.0)),
+    );
     let rail = Vec3::new(inner.x + 0.004, 0.07, deep * 0.94);
-    all.add(wood, rounded(rail, 0.004).at(size.x / 2.0, size.y / 2.0, 0.0));
+    all.add(
+        wood,
+        rounded(rail, 0.004).at(size.x / 2.0, size.y / 2.0, 0.0),
+    );
     for y in [0.2, size.y - 0.2] {
         let strap = Vec3::new(size.x * 0.55, 0.03, 0.005);
-        all.add(metal, rounded(strap, 0.001).at(size.x * 0.275 - 0.01, y, -deep / 2.0 - 0.0015));
+        all.add(
+            metal,
+            rounded(strap, 0.001).at(size.x * 0.275 - 0.01, y, -deep / 2.0 - 0.0015),
+        );
     }
     all
 }
@@ -263,7 +300,10 @@ pub fn slat(long: f32, wide: f32, thick: f32) -> Mesh {
         .map(|p| Vec2::new(p.x * wide / 2.0, p.y * thick / 2.0))
         .collect();
     sweep(
-        &[Vec3::new(-long / 2.0, 0.0, 0.0), Vec3::new(long / 2.0, 0.0, 0.0)],
+        &[
+            Vec3::new(-long / 2.0, 0.0, 0.0),
+            Vec3::new(long / 2.0, 0.0, 0.0),
+        ],
         &outline,
         Vec3::Y,
         0.7,
@@ -275,7 +315,10 @@ pub fn slat(long: f32, wide: f32, thick: f32) -> Mesh {
 pub fn slat_places(size: Vec2, degrees: f32) -> Vec<Affine3A> {
     let step = 0.038;
     let mut places = vec![];
-    for (low, high) in [(0.06, size.y / 2.0 - 0.035), (size.y / 2.0 + 0.035, size.y - 0.06)] {
+    for (low, high) in [
+        (0.06, size.y / 2.0 - 0.035),
+        (size.y / 2.0 + 0.035, size.y - 0.06),
+    ] {
         let count = ((high - low) / step) as i32;
         let gap = (high - low) / count as f32;
         for i in 0..count {
@@ -349,9 +392,11 @@ pub fn door(size: Vec2, panels: &[f32], wood: Skin, metal: Skin) -> Assembly {
                 Vec2::new(-0.003, -0.0165),
                 Vec2::new(-0.010, -0.0130),
             ];
-            boards.push(
-                around(high - low, &trim, true).placed(at((low.x + high.x) / 2.0, low.y, 0.0)),
-            );
+            boards.push(around(high - low, &trim, true).placed(at(
+                (low.x + high.x) / 2.0,
+                low.y,
+                0.0,
+            )));
             y += field;
         }
     }
@@ -361,16 +406,20 @@ pub fn door(size: Vec2, panels: &[f32], wood: Skin, metal: Skin) -> Assembly {
     for side in [1.0, -1.0] {
         let mut handle = Assembly::new();
         let plate = Vec3::new(0.042, 0.19, 0.004);
-        handle.add(metal, rounded(plate, 0.0015).at(0.0, -0.03, thick / 2.0 + 0.0015));
+        handle.add(
+            metal,
+            rounded(plate, 0.0015).at(0.0, -0.03, thick / 2.0 + 0.0015),
+        );
         let path = curve(
             &[
                 Vec3::new(0.0, 0.02, thick / 2.0),
-                Vec3::new(0.0, 0.02, thick / 2.0 + 0.042),
-                Vec3::new(-0.018, 0.021, thick / 2.0 + 0.054),
-                Vec3::new(-0.105, 0.014, thick / 2.0 + 0.052),
-                Vec3::new(-0.118, 0.010, thick / 2.0 + 0.044),
+                Vec3::new(0.0, 0.02, thick / 2.0 + 0.030),
+                Vec3::new(-0.007, 0.0205, thick / 2.0 + 0.047),
+                Vec3::new(-0.026, 0.021, thick / 2.0 + 0.055),
+                Vec3::new(-0.070, 0.018, thick / 2.0 + 0.055),
+                Vec3::new(-0.115, 0.012, thick / 2.0 + 0.050),
             ],
-            6,
+            4,
         );
         handle.add(metal, tube(&path, |t| 0.0095 - 0.002 * t, 14));
         let turn = if side > 0.0 {
@@ -435,7 +484,7 @@ pub fn newel(high: f32) -> Mesh {
         Vec2::new(0.0, 0.096),
     ];
     Mesh::joined([
-        rounded(Vec3::new(0.09, high, 0.09), 0.003).at(0.0, high / 2.0, 0.0),
+        rounded(Vec3::new(0.09, high - 0.002, 0.09), 0.003).at(0.0, high / 2.0 + 0.001, 0.0),
         rounded(Vec3::new(0.118, 0.022, 0.118), 0.006).at(0.0, high + 0.010, 0.0),
         rounded(Vec3::new(0.106, 0.16, 0.106), 0.003).at(0.0, 0.08, 0.0),
         lathe(&curve(&cap, 3), 24, 0.7).at(0.0, high + 0.018, 0.0),
@@ -444,7 +493,14 @@ pub fn newel(high: f32) -> Mesh {
 
 /// A railing along a path of points on the floor or on steps, `high` metres high. Every `gap` metres,
 /// measured flat, stands a post.
-pub fn railing(path: &[Vec3], high: f32, gap: f32, post: &Mesh, posts: Skin, rail: Skin) -> Assembly {
+pub fn railing(
+    path: &[Vec3],
+    high: f32,
+    gap: f32,
+    post: &Mesh,
+    posts: Skin,
+    rail: Skin,
+) -> Assembly {
     let mut all = Assembly::new();
     let mut places = vec![];
     for w in path.windows(2) {
@@ -457,7 +513,10 @@ pub fn railing(path: &[Vec3], high: f32, gap: f32, post: &Mesh, posts: Skin, rai
     }
     all.copies(posts, post.clone(), places);
     let up: Vec<Vec3> = path.iter().map(|p| *p + Vec3::Y * (high + 0.022)).collect();
-    all.add(rail, sweep(&up, &Moulding::Rail.outline(0.062, 0.058), Vec3::Y, 0.6));
+    all.add(
+        rail,
+        sweep(&up, &Moulding::Rail.outline(0.062, 0.058), Vec3::Y, 0.6),
+    );
     all
 }
 
@@ -474,10 +533,18 @@ pub fn stairs(count: u32, rise: f32, run: f32, wide: f32, tread: Skin, riser: Sk
                 .shifted(Vec2::new(dice.unit(), 0.15 * dice.below(8) as f32));
             all.add(tread, board.at(0.0, y - 0.017, z - run / 2.0 + 0.012));
         }
-        let board = Vec3::new(wide - 0.006, rise - if i + 1 < count { 0.030 } else { 0.0 }, 0.018);
+        let board = Vec3::new(
+            wide - 0.006,
+            rise - if i + 1 < count { 0.030 } else { 0.0 },
+            0.018,
+        );
         all.add(
             riser,
-            rounded(board, 0.001).at(0.0, y - rise + board.y / 2.0 + if i == 0 { 0.0 } else { -0.002 }, z - 0.012),
+            rounded(board, 0.001).at(
+                0.0,
+                y - rise + board.y / 2.0 + if i == 0 { 0.001 } else { -0.002 },
+                z - 0.012,
+            ),
         );
     }
     // Boards on both sides that follow the slope, and the slope below.
@@ -490,7 +557,8 @@ pub fn stairs(count: u32, rise: f32, run: f32, wide: f32, tread: Skin, riser: Sk
         Vec2::new(long - 0.02, high + rise - 0.004),
         Vec2::new(-0.03, rise + 0.03),
     ];
-    let side = extrude(&outline, 0.032, 0.3).placed(Affine3A::from_rotation_y(std::f32::consts::FRAC_PI_2));
+    let side = extrude(&outline, 0.032, 0.3)
+        .placed(Affine3A::from_rotation_y(std::f32::consts::FRAC_PI_2));
     for x in [-1.0, 1.0] {
         all.add(riser, side.clone().at(x * (wide / 2.0 + 0.012), 0.0, 0.0));
     }
@@ -503,7 +571,8 @@ pub fn stairs(count: u32, rise: f32, run: f32, wide: f32, tread: Skin, riser: Sk
     ];
     all.add(
         riser,
-        extrude(&slab, wide, 0.1).placed(Affine3A::from_rotation_y(std::f32::consts::FRAC_PI_2)),
+        extrude(&slab, wide - 0.02, 0.1)
+            .placed(Affine3A::from_rotation_y(std::f32::consts::FRAC_PI_2)),
     );
     all
 }
@@ -513,18 +582,23 @@ pub fn stairs(count: u32, rise: f32, run: f32, wide: f32, tread: Skin, riser: Sk
 pub fn curtain(size: Vec2, folds: f32, seed: u32) -> Mesh {
     let mut dice = Dice::new(seed);
     let shifts: [f32; 4] = std::array::from_fn(|_| dice.unit() * 6.0);
-    let steps = (folds * 14.0) as u32;
+    let steps = (folds * 18.0) as u32;
     sheet([steps, 26], Vec2::new(size.x * 2.1, size.y), |p| {
         let down = 1.0 - p.y;
         let phase = p.x * folds
             + 0.16 * libm::sinf(p.x * 9.0 + shifts[0])
             + 0.10 * down * libm::sinf(p.x * 5.0 + shifts[1] + 1.6 * down);
         // Pinched at the top, and wider below.
-        let deep = 0.030 + 0.026 * down.min(0.3) / 0.3 + 0.012 * down * libm::sinf(p.x * 7.0 + shifts[2]);
+        let deep =
+            0.030 + 0.026 * down.min(0.3) / 0.3 + 0.012 * down * libm::sinf(p.x * 7.0 + shifts[2]);
         let z = deep * fold(phase, 0.25);
-        let x = (p.x - 0.5) * size.x + 0.012 * libm::sinf(2.0 * std::f32::consts::TAU * phase);
+        let x = (p.x - 0.5) * size.x + 0.006 * libm::sinf(2.0 * std::f32::consts::TAU * phase);
         let sway = 0.010 * down * libm::sinf(p.x * 3.0 + shifts[3]);
-        Vec3::new(x, -down * size.y + 0.002 * libm::sinf(phase * std::f32::consts::TAU), z + sway)
+        Vec3::new(
+            x,
+            -down * size.y + 0.002 * libm::sinf(phase * std::f32::consts::TAU),
+            z + sway,
+        )
     })
 }
 
@@ -532,7 +606,10 @@ pub fn curtain(size: Vec2, folds: f32, seed: u32) -> Mesh {
 pub fn rod(long: f32, metal: Skin) -> Assembly {
     let mut all = Assembly::new();
     let half = long / 2.0;
-    all.add(metal, tube(&[Vec3::X * -half, Vec3::X * half], |_| 0.012, 16));
+    all.add(
+        metal,
+        tube(&[Vec3::X * -half, Vec3::X * half], |_| 0.012, 16),
+    );
     let knob = curve(
         &[
             Vec2::new(0.0, -0.002),
@@ -554,7 +631,10 @@ pub fn rod(long: f32, metal: Skin) -> Assembly {
             Vec3::new(side * (half - 0.08), -0.004, -0.09),
         ];
         all.add(metal, tube(&arm, |_| 0.007, 10));
-        all.add(metal, rounded(Vec3::new(0.03, 0.07, 0.006), 0.002).at(side * (half - 0.08), -0.004, -0.092));
+        all.add(
+            metal,
+            rounded(Vec3::new(0.03, 0.07, 0.006), 0.002).at(side * (half - 0.08), -0.004, -0.092),
+        );
     }
     all
 }
@@ -566,17 +646,44 @@ pub fn mantel(skin: Skin, hearth: Skin) -> Assembly {
     let (wide, high) = (0.96, 0.78);
     for side in [-1.0, 1.0] {
         let x = side * (wide / 2.0 + 0.13);
-        all.add(skin, rounded(Vec3::new(0.26, 0.15, 0.17), 0.004).at(x, 0.075, 0.085));
-        all.add(skin, rounded(Vec3::new(0.22, high + 0.02, 0.13), 0.003).at(x, 0.15 + (high - 0.13) / 2.0, 0.065));
+        // Their backs, which nobody sees, are not quite in one plane.
+        all.add(
+            skin,
+            rounded(Vec3::new(0.26, 0.15, 0.17), 0.004).at(x, 0.076, 0.085),
+        );
+        all.add(
+            skin,
+            rounded(Vec3::new(0.22, high + 0.02, 0.13), 0.003).at(
+                x,
+                0.15 + (high - 0.13) / 2.0,
+                0.0651,
+            ),
+        );
         // Grooves, as in a column.
         for i in -2..=2 {
             let rib = rounded(Vec3::new(0.018, high - 0.22, 0.012), 0.0055);
-            all.add(skin, rib.at(x + i as f32 * 0.034, 0.17 + (high - 0.22) / 2.0 + 0.01, 0.131));
+            all.add(
+                skin,
+                rib.at(
+                    x + i as f32 * 0.034,
+                    0.17 + (high - 0.22) / 2.0 + 0.01,
+                    0.131,
+                ),
+            );
         }
-        all.add(skin, rounded(Vec3::new(0.25, 0.05, 0.16), 0.008).at(x, high + 0.03, 0.08));
+        all.add(
+            skin,
+            rounded(Vec3::new(0.25, 0.05, 0.16), 0.008).at(x, high + 0.03, 0.0802),
+        );
     }
-    all.add(skin, rounded(Vec3::new(wide + 0.52, 0.20, 0.14), 0.003).at(0.0, high + 0.15, 0.07));
-    all.add(skin, rounded(Vec3::new(0.34, 0.12, 0.018), 0.006).at(0.0, high + 0.15, 0.146));
+    all.add(
+        skin,
+        rounded(Vec3::new(wide + 0.52, 0.20, 0.14), 0.003).at(0.0, high + 0.15, 0.0703),
+    );
+    all.add(
+        skin,
+        rounded(Vec3::new(0.34, 0.12, 0.018), 0.006).at(0.0, high + 0.15, 0.146),
+    );
     let shelf = [
         Vec2::new(0.0, 0.0),
         Vec2::new(0.145, 0.0),
@@ -594,14 +701,26 @@ pub fn mantel(skin: Skin, hearth: Skin) -> Assembly {
     // Around three sides.
     let half = (wide + 0.52) / 2.0;
     let path = [Vec2::new(-half, 0.0), Vec2::new(half, 0.0)];
-    let front: Vec<Vec3> = path.iter().map(|p| Vec3::new(p.x, high + 0.25, 0.0)).collect();
+    let front: Vec<Vec3> = path
+        .iter()
+        .map(|p| Vec3::new(p.x, high + 0.25, 0.0004))
+        .collect();
     all.add(skin, sweep(&front, &shelf, Vec3::Y, 0.5));
     let end: Vec<Vec2> = shelf.iter().map(|p| Vec2::new(p.x * 0.36, p.y)).collect();
     for side in [-1.0_f32, 1.0] {
-        let line = [Vec3::new(side * (half - 0.002), high + 0.2502, 0.0), Vec3::new(side * (half - 0.002), high + 0.2502, 0.2295)];
-        let out: Vec<Vec2> = end.iter().map(|p| Vec2::new(-side * p.x, p.y * 0.998)).collect();
+        let line = [
+            Vec3::new(side * (half - 0.002), high + 0.2502, 0.0005),
+            Vec3::new(side * (half - 0.002), high + 0.2502, 0.2295),
+        ];
+        let out: Vec<Vec2> = end
+            .iter()
+            .map(|p| Vec2::new(-side * p.x, p.y * 0.992))
+            .collect();
         all.add(skin, sweep(&line, &out, Vec3::Y, 0.5));
     }
-    all.add(hearth, rounded(Vec3::new(1.62, 0.03, 0.52), 0.004).at(0.0, 0.015, 0.26));
+    all.add(
+        hearth,
+        rounded(Vec3::new(1.62, 0.03, 0.52), 0.004).at(0.0, 0.015, 0.2606),
+    );
     all
 }
