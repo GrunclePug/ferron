@@ -1,6 +1,6 @@
 # ferron
 
-Modular physics engine in pure safe Rust, with an interactive studio. So far it simulates airflow, smoke and fire, liquids, sand, snow and mud, rigid and soft bodies, orbits, particle life, flocks, jelly and cloth, heat, sound, water waves and electromagnetic fields in 2D and 3D, and light: glass, metal, water and haze in 3D, the solar system in 3D on real dates, a flat Solar System at exact `1:1` NASA scale or as an exaggerated Orrery, a verified rotating Kerr black hole, an optical sandbox, and continuous graded-index (GRIN) optics. They also meet: bodies float, fly and drive through sand, flags wave in the wind, and a fire lights up what is around it.
+Modular physics engine in pure safe Rust, with an interactive studio. So far it simulates airflow, smoke and fire, liquids, sand, snow and mud, rigid and soft bodies, orbits, particle life, flocks, jelly and cloth, heat, sound, water waves and electromagnetic fields in 2D and 3D, fast particles with the light they make and what detects them, X-rays and CT scans, and light: glass, metal, water and haze in 3D, the solar system in 3D on real dates, a flat Solar System at exact `1:1` NASA scale or as an exaggerated Orrery, a verified rotating Kerr black hole, an optical sandbox, and continuous graded-index (GRIN) optics. They also meet: bodies float, fly and drive through sand, flags wave in the wind, and a fire lights up what is around it.
 
 ![Exaggerated Orrery Solar System with 5778K Sun, all 8 planets, moons, Rayleigh skies, and Saturn rings](docs/solar-system.png)
 
@@ -19,6 +19,10 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 ![The shadow of the Moon on Romania on 11 August 1999 at 11:03 UT, in the solar system in 3D](docs/eclipse-1999.png)
 
 ![Saturn in 3D with the shadow that it throws on its rings](docs/saturn-3d.png)
+
+![A core of 90 fuel rods that glows blue in a deep pool of water](docs/reactor.png)
+
+![A muon in a tank with 11,129 sensors, and the ring of blue light that it makes on them](docs/cherenkov-tank.png)
 
 ![A wrecking ball on a chain that breaks through a brick wall in 3D](docs/wrecking-ball.png)
 
@@ -102,6 +106,7 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * **ferron-fields**: Heat, sound, water waves, and light and radio waves on grids, in 2D and 3D on the GPU.
 * **ferron-blackhole**: Backward-traced 3D rotating Kerr black hole renderer verified against an independent Boyer-Lindquist CPU `f64` oracle.
 * **ferron-photons**: Real-time forward-in-time spectral (`380..780 nm`) photon engine for optical sandboxes with many light sources, continuous GRIN eikonal fields, and curved equatorial Ingoing Kerr-Schild spacetime. In 3D, a camera sees glass, gems, metals, water, haze, smoke, drops, surfaces on a grid and a mass that bends light, with paths of light from both ends.
+* **ferron-radiation**: Electrons, muons, protons, pions, X-rays and gamma rays in any matter, the light that they make in water and crystals, every photon of it until a sensor sees it, X-ray pictures, CT scans, and the glow of a reactor. In 2D and 3D.
 * **ferron-denoise**: Ray reconstruction: clear pictures in real time from one path of light for each pixel, up to three times as large on each side, with Intel's open network and shaders that run on any graphics card. On RTX cards, NVIDIA's DLSS can do it instead.
 * **ferron-space**: The solar system at its true scale, moved by `ferron-gravity`, with planet pictures, and drawn by `ferron-photons`. In 3D, where everything is on a date from 1900 to 2099, its eclipses, and pictures from anywhere.
 * **ferron-coupling**: Bodies that liquids, air and sand push around and that push back, cloth in the wind, and hot smoke that gives off light. A program can take any one of these pairings alone.
@@ -140,6 +145,8 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * **Light, radio waves and sound as waves**: Lenses, slits, photonic crystals, antennas, radar, and rooms with echoes, in 2D and 3D. The numbers on screen stand next to [their formulas](docs/design.md#fields-ferron-fields), and a step for light with 17 million cells in 3D takes 2.4 ms on an RTX 4080 ([benchmarks](docs/benchmarks.md#fields)).
 * **Things that push each other, in 2D and 3D**: A barge with a load, a buggy that drives over dunes, cards that flutter through the air and a flag in the wind, all of which you can pull at. However light a thing is for what is around it, both sides move together, and [no momentum gets lost](docs/design.md#coupling-ferron-coupling) between them.
 * **Firelight**: A campfire whose flames are the only lamp. The light that they send is the heat that they lose.
+* **Fast particles and what sees them, in 2D and 3D**: Shoot muons and electrons into a tank of water or a cubic kilometre of ice with thousands of sensors, flash a crystal with gamma rays, watch a shower grow, and look into a reactor's pool. The numbers match [published tables and measurements](docs/design.md#radiation-ferron-radiation), and an RTX 4080 follows [about 500 million photons a second](docs/benchmarks.md#radiation) in the tank, one by one.
+* **X-rays and CT**: Take pictures of a hand or a shell, look into suitcases on a belt with colours by the kind of matter, and turn a scanner around things until the slices appear. All of it comes from the light of a tube and measured tables, with noise and scattered light.
 * **Heat and water**: Coolers for chips, floods, tsunamis that run up an island, rain on a pond, and the wake of a boat that you steer. You can make waves, warm things, build walls and dig while it runs.
 * **Fast neighbour search**: Sorts a million particles into a 2D or 3D grid in 0.07 ms on an RTX 4080 ([benchmarks](docs/benchmarks.md)), in boxes with walls or wrap-around, and is checked against brute force.
 * **Same input, same result**: `clippy.toml` bans hash maps, wall-clock reads and platform float functions in every crate, which use `libm` instead.
@@ -182,7 +189,7 @@ make build
 
 ### Unified Interactive Studio
 
-Launch the unified studio — it opens in the **Space** tab on the exaggerated **Orrery** Solar System view, with a minimal top bar of tabs (**Space**, **Sandbox**, defaulting to **Prism**, **Particles**, **Bodies**, **Air**, **Liquids**, **Materials**, **Gravity**, **Fields** and **Coupling**) and presets inside each tab's controls panel:
+Launch the unified studio — it opens in the **Space** tab on the exaggerated **Orrery** Solar System view, with a minimal top bar of tabs (**Space**, **Sandbox**, defaulting to **Prism**, **Particles**, **Bodies**, **Air**, **Liquids**, **Materials**, **Gravity**, **Fields**, **Coupling** and **Radiation**) and presets inside each tab's controls panel:
 
 ```sh
 ferron
@@ -225,6 +232,9 @@ ferron fields view --scene lens-2d --cells 1280 --ahead 10
 ferron coupling view
 ferron coupling view --scene buggy-3d
 ferron coupling view --scene firelight --detail 160
+ferron radiation view
+ferron radiation view --scene ice --particle electron --energy 1e8
+ferron radiation view --scene luggage
 ```
 
 Tabs & built-in presets:
@@ -239,6 +249,7 @@ Tabs & built-in presets:
 * **Gravity**: `Three Bodies` (default), `Pythagorean`, `Relativity`, `Planets`, `Passing Star`, `Tilted Triple`, `Trojans`, `Galaxy`, `Collision`, `Cartwheel`, `Cosmic Web`, `Star Cluster`, `Flat Collapse`
 * **Fields**: `Slits` (default), `Lens`, `Metal Film`, `Crystal`, `Disc`, `Antenna Array`, `Radar`, `Antenna`, `Horn`, `Flat`, `Whispering`, `Room`, `Cooler`, `Cooler 3D`, `Flood`, `Beach`, `Wave Group`, `Tsunami`, `Pond`, `Boat`
 * **Coupling**: `What Floats`, `Barge`, `Flag`, `Cards` and `Buggy`, each in 2D and 3D (`What Floats 2D` is the default), and `Firelight`
+* **Radiation**: `Water Tank` (default), `Deep Ice`, `Crystal`, `Shower`, `Reactor Pool`, `X-Ray`, `Luggage`, `CT Scanner`, `Bubble Chamber`, `Flat Tank`, `Slice`
 
 ### Headless Rendering, Benchmarks & Verification
 
@@ -553,6 +564,34 @@ Scenes with many stars run on the GPU. The panel has their number, how exact the
 | `buggy` | A buggy with driven wheels that crosses dunes of sand and turns around at the end | grains | `9000` | `60000` | `1` |
 | `firelight` | A campfire that lights up a camp at night | cells up |  | `96` | `1` |
 
+### Configuration (Radiation)
+
+`ferron radiation view` also takes `--headless`, `--frames`, `--input` and `--times` from the first table. The other flags are for the scene it opens with, and each scene has its own defaults. A line at the bottom says what is real, and what is only drawn for the eye.
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--scene` | `tank` | One of the names below |
+| `--seed` | `1` | Chooses all that is random |
+| `--particle` | see below | `gamma`, `electron`, `positron`, `muon`, `antimuon`, `pion`, `antipion` or `proton`, where that can be chosen |
+| `--energy` | see below | Energy of the particle in MeV, or the voltage of the X-ray tube in kV |
+| `--speed` | see below | Nanoseconds that a scene shows in a second |
+| `--turn` | `10` | Seconds that a scanner takes to go around |
+| `--cells` | `320` | Cells of a scan from top to bottom, `32` to `640` |
+
+| Scene | What it shows | Particle | Energy | Speed |
+| --- | --- | --- | --- | --- |
+| `tank` | 32,000 tonnes of water with 11,129 sensors on the walls. Click to shoot | `muon` | `700` | `18` |
+| `ice` | A cubic kilometre of ice with 5,160 sensors | `muon` | `5e7` | `600` |
+| `crystal` | A crystal that flashes when a gamma ray hits it, and how much energy each one left | `gamma` | `0.66166` | `30` |
+| `shower` | One electron that becomes thousands in a block of crystals or metal | `electron` | `20000` | `0.25` |
+| `pool` | The blue glow of a reactor, steady or in a pulse | | | |
+| `x-ray` | A hand or a nautilus shell. Point at it to see what is in the way | | `55` | |
+| `luggage` | Suitcases on a belt, seen from below and from the side | | `160` | |
+| `scanner` | A CT scan in 3D that appears while the machine turns | | `100` | |
+| `chamber-2d` | Tracks in a bubble chamber with a magnet. Drag to shoot | `pion` | `70` | `2` |
+| `tank-2d` | A flat tank whose photons you can follow | `muon` | `1000` | `14` |
+| `scanner-2d` | A slice from rows of shadows. Drag the discs | | `120` | |
+
 ## Using the Crates
 
 A program that already has a `wgpu` device can run the simulations on it. Each GPU crate publishes the limits it needs, and draws into your command encoder and texture:
@@ -748,6 +787,29 @@ liquid.encode(&gpu, &mut encoder, 10);
 // Draw from `liquid.positions()`, and read `liquid.loads()` for the force on each solid.
 ```
 
+Particles need no GPU. With the feature `gpu`, the light that they make is followed until a sensor sees it. Lengths are in metres, energies in MeV and times in ns:
+
+```rust
+use ferron_radiation::{Cuts, Flight, Kind, Light, LightSettings, Matter, Particle, Sparks, Tank};
+
+let tank = Tank::large().detector(Matter::water(), false);
+let space = tank.space()?;
+let muon = Particle {
+    kind: Kind::Muon,
+    at: [0.0; 3],
+    along: [1.0, 0.0, 0.0],
+    energy: 1000.0,
+    time: 0.0,
+};
+let mut sparks = Sparks::new(&space, [300.0, 700.0], 1.0, 1);
+Flight::run(&space, Cuts::default(), &[muon], [1, 0], &mut sparks)?;
+
+let settings = LightSettings::default();
+let mut light = Light::new(&gpu, ferron_gpu::Way::best(&gpu), &tank.scenery, settings)?;
+let tally = light.follow(&gpu, &sparks.sources)?;
+println!("{} sensors saw light", tally.seen.iter().filter(|seen| **seen > 0).count());
+```
+
 Two simulations that affect each other are joined by `ferron-coupling`. A block that is half as dense as water, and floats:
 
 ```rust
@@ -795,7 +857,7 @@ make fmt
 make fmt-check
 make ci
 make build
-make bench      # every benchmark: blackhole-bench, photons-bench, grid-bench, surface-bench, particles-bench, bodies-bench, gravity-bench, fields-bench, air-bench, smoke-bench, liquids-bench, materials-bench, light-bench, denoise-bench, space-bench and coupling-bench
+make bench      # every benchmark: blackhole-bench, photons-bench, grid-bench, surface-bench, particles-bench, bodies-bench, gravity-bench, fields-bench, air-bench, smoke-bench, liquids-bench, materials-bench, light-bench, denoise-bench, space-bench, coupling-bench and radiation-bench
 make denoise-compare # how close clear pictures come to the right ones, which takes a quarter of an hour the first time, or only with DLSS with ARGS=--dlss
 make render
 make golden     # rewrite the reference images and studio states after an intended change, or some with ONLY=gravity
@@ -809,6 +871,8 @@ To add a simulation to the studio, write a module that implements the `Simulatio
 * **Sun, Mercury, Venus, Earth (+ Clouds), Moon, Mars, Jupiter, Saturn (+ Rings), Uranus, Neptune**: [Solar System Scope Textures](https://www.solarsystemscope.com/textures/) (NASA elevation and spacecraft imagery, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
 * **Io & Europa**: NASA / JPL / USGS Galileo and Voyager global mosaics (Public Domain / CC0 via Wikimedia Commons). See [crates/ferron-space/assets/planets/CREDITS.md](crates/ferron-space/assets/planets/CREDITS.md).
 * **Data for the solar system in 3D**: places from [JPL Horizons](https://ssd.jpl.nasa.gov/horizons/), the stars of the [Bright Star Catalogue](https://heasarc.gsfc.nasa.gov/w3browse/star-catalog/bsc5p.html), and Saturn's rings as Cassini's ultraviolet spectrograph measured them (Colwell et al. 2010, [NASA PDS Ring-Moon Systems Node](https://pds-rings.seti.org/)). The tests compare with eclipse predictions by Fred Espenak, NASA's Goddard Space Flight Center.
+
+* **Data for radiation**: what photons do at each element from [XrayDB](https://github.com/xraypy/XrayDB) (CC0), which has copies of EPDL97 and of the tables of Elam, Ravel and Sieber, and the light of electrons from EEDL in [ENDF/B-VIII.0](https://www.nndc.bnl.gov/endf-b8.0/). The design has [all sources](docs/design.md#sources).
 
 The network in `ferron-denoise` is that of [Intel Open Image Denoise 3](https://github.com/RenderKit/oidn), under the Apache License 2.0. See [crates/ferron-denoise/assets/CREDITS.md](crates/ferron-denoise/assets/CREDITS.md).
 

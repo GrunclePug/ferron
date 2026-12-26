@@ -1079,6 +1079,51 @@ Pictures of the solar system by `ferron-space` at 1920x1080. A sample is one ray
 
 Dates are times on one thread of a Ryzen 9 5950X. Going to a date means to follow the planets from the closest date for which NASA's places are built in, at most two years away. Finding the next eclipse of the Sun takes 27 ms.
 
+## Radiation
+
+How fast `ferron-radiation` follows particles and light, and takes X-ray pictures. `make radiation-bench`, 25 December 2026, version 0.26.0, on an NVIDIA GeForce RTX 4080, driver 620.85.02, and a Ryzen 9 5950X. Each number is the best of three runs, and nothing else was using the graphics card when they began.
+
+**Photons of visible light**, in millions a second, by how a ray finds [what it meets](design.md#radiation-ferron-radiation) (`ARGS=rays`):
+
+* **The tank** has 11,129 sensors on its walls, and is 34 m wide and 36 m high. The light is that of 40 muons with 1 GeV, 7.5 million photons with wavelengths of 300 to 700 nm. A photon meets a few things before it ends.
+* **The ice** has 5,160 sensors in a cubic kilometre. The light is that of one shower, 4 million photons. One is turned dozens of times before it ends.
+
+| Scene | Trying everything | Tree of boxes | Ray tracing hardware |
+| --- | --- | --- | --- |
+| Tank | 0.46 | 489 | 763 |
+| Ice | 0.05 | 39 | 50 |
+
+All of them give every photon the same end. Trying everything was measured with fewer photons, because it takes so long.
+
+The same by the order of the work (`ARGS=orders`). Rounds follow all photons for so many events, and then pack those that still go on together:
+
+| Scene | Way | Each to its end | Rounds of 1 | of 4 | of 16 | of 64 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Tank | Tree | 531 | 38 | 133 | 296 | 457 |
+| Tank | Hardware | 764 | 39 | 152 | 356 | 542 |
+| Ice | Tree | 39 | 13 | 45 | 63 | 56 |
+| Ice | Hardware | 49 | 10 | 63 | 113 | 92 |
+
+The studio uses the tree, and rounds of 16 in ice. From run to run the numbers differ by up to 10%, and far more when something else uses the card: then rounds of 1 took up to twice as long.
+
+**Particles** on all 32 threads of the processor (`ARGS=particles`), until each electron has less than 50 keV and each photon less than 10 keV:
+
+| What | A second | Million steps a second |
+| --- | --- | --- |
+| Electrons of 10 GeV in lead tungstate, with their whole shower | 7 | 38 |
+| Gamma rays of 662 keV in sodium iodide | 40,000 | 30 |
+| Electrons of 10 MeV in water | 39,000 | 31 |
+
+**X-ray pictures** (`ARGS=pictures`). A ray goes from the tube to a pixel, through 2 kinds of matter and with 40 energies:
+
+| What | Result |
+| --- | --- |
+| Pictures of 1024x1024 with 1, 64, 512 and 1,728 balls | 860 to 880 million rays a second |
+| A scan: 360 pictures of 512x512, and all of them spread over 256³ cells | 212 ms, or 28 billion cells a second |
+| The glow of a reactor at 1600x900 | 142 million rays a second |
+
+**In the studio**, a frame of 1600x900 takes 1 to 5 ms in most scenes, 10 ms for `pool` and up to 16 ms for `scanner-2d`. `ferron radiation view --scene pool --frames 150 --width 1600 --height 900 --headless DIR --times`, with a debug build while other work kept the processor busy.
+
 ## Counting sort against radix sort
 
 Why `ferron-grid` uses a counting sort. Both sorts were stable and gave the same buffers. The radix sort took 8 bits at a time, which was as fast as 4 bits or faster in most cases. The last column compares building and searching together: below zero, the counting sort is faster. Its time includes finding the cell of each particle, which the radix sort was given for free.
