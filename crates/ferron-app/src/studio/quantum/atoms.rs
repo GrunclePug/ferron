@@ -23,8 +23,9 @@ pub const HALF: f64 = 5.5;
 const TALL: f64 = 2.6;
 /// Places of the picture between two of Wigner's function.
 pub const FINE: usize = 3;
-/// Points of a curve over time.
+/// Points of a curve over time, and the least time between two of them.
 const HISTORY: usize = 1400;
+const APART: f64 = 0.039;
 /// How often a detector's phase goes around in a time of 1.
 const SWEEP: f64 = 0.12;
 
@@ -120,6 +121,8 @@ pub struct Mirrors {
     held: Option<[f64; 2]>,
     /// Time, what was measured, and what it should be.
     history: Vec<[f64; 3]>,
+    /// When the swings were back for the first time.
+    returned: Option<f64>,
     /// The same for what a detector with this phase saw: the phase and the amplitude.
     seen: Vec<[f64; 2]>,
     next: usize,
@@ -213,6 +216,7 @@ impl Mirrors {
             found: None,
             held: None,
             history: vec![],
+            returned: None,
             seen: vec![],
             next: 0,
             owed: 0.0,
@@ -372,6 +376,13 @@ impl Mirrors {
     }
 
     fn remember(&mut self) {
+        if self
+            .history
+            .last()
+            .is_some_and(|last| self.time < last[0] + APART)
+        {
+            return;
+        }
         let measured = match self.form {
             Form::Swing | Form::Revival => self.what.facts().excited,
             Form::Cat => {
@@ -382,7 +393,10 @@ impl Mirrors {
             }
             Form::Squeezed => return,
         };
-        if self.history.len() >= HISTORY {
+        if self.history.len() >= HISTORY && self.form != Form::Cat {
+            // Swings that are drawn too coarsely look like others, so the oldest go.
+            self.history.remove(0);
+        } else if self.history.len() >= HISTORY {
             // Half as fine, twice as long.
             let mut keep = false;
             self.history.retain(|_| {
@@ -392,6 +406,9 @@ impl Mirrors {
         }
         let formula = self.formula().unwrap_or(f64::NAN);
         self.history.push([self.time, measured, formula]);
+        if self.form == Form::Revival && self.returned.is_none() {
+            self.returned = self.back();
+        }
     }
 
     /// When the swings were strongest again, after they were gone.
@@ -455,6 +472,7 @@ impl Stage for Mirrors {
             (self.time, self.left, self.lost) = (0.0, 1.0, [0; 2]);
             (self.clean, self.whole, self.found) = (true, true, None);
             self.history.clear();
+            self.returned = None;
             self.seen.clear();
         } else {
             self.what.set(Self::settings(self.form, now))?;
@@ -605,7 +623,7 @@ impl Stage for Mirrors {
                 facts.push(Fact::new("Atom's arrow, length", format!("{long:.3}")));
                 if self.form == Form::Revival {
                     let [_, again] = known::collapse_and_revival(f64::from(now.knobs[0]), 1.0);
-                    let back = self.back().filter(|_| self.clean);
+                    let back = self.returned.filter(|_| self.clean);
                     facts.push(Fact::known(
                         "Swings are back (µs)",
                         back.map_or("wait".to_owned(), |back| {
@@ -697,8 +715,10 @@ impl Stage for Mirrors {
             Form::Swing => over_time("ATOM EXCITED, OVER TIME", [-0.05, 1.05], None),
             Form::Revival => {
                 let [_, again] = known::collapse_and_revival(f64::from(self.now.knobs[0]), 1.0);
-                let end = self.time.max(1.4 * again) as f32;
-                over_time("ATOM EXCITED, OVER TIME", [-0.05, 1.05], Some([0.0, end]))
+                let from = self.history.first().map_or(0.0, |first| first[0]);
+                let end = self.time.max(from + 1.4 * again);
+                let across = Some([from, end].map(|time| time as f32));
+                over_time("ATOM EXCITED, OVER TIME", [-0.05, 1.05], across)
             }
             Form::Cat => over_time("HEIGHT IN THE MIDDLE, OVER TIME", [-1.1, 1.1], None),
             Form::Squeezed => {

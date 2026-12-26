@@ -1,6 +1,6 @@
 # ferron
 
-Modular physics engine in pure safe Rust, with an interactive studio. So far it simulates airflow, smoke and fire, liquids, sand, snow and mud, rigid and soft bodies, orbits, particle life, flocks, jelly and cloth, heat, sound, water waves and electromagnetic fields in 2D and 3D, and light: glass, metal, water and haze in 3D, the solar system in 3D on real dates, a flat Solar System at exact `1:1` NASA scale or as an exaggerated Orrery, a verified rotating Kerr black hole, an optical sandbox, and continuous graded-index (GRIN) optics. They also meet: bodies float, fly and drive through sand, flags wave in the wind, and a fire lights up what is around it.
+Modular physics engine in pure safe Rust, with an interactive studio. So far it simulates airflow, smoke and fire, liquids, sand, snow and mud, rigid and soft bodies, orbits, particle life, flocks, jelly and cloth, heat, sound, water waves and electromagnetic fields in 2D and 3D, and light: glass, metal, water and haze in 3D, the solar system in 3D on real dates, a flat Solar System at exact `1:1` NASA scale or as an exaggerated Orrery, a verified rotating Kerr black hole, an optical sandbox, and continuous graded-index (GRIN) optics. Single photons, electrons and atoms follow quantum physics, on an optical table that you can build on, and as waves in 2D and 3D. They also meet: bodies float, fly and drive through sand, flags wave in the wind, and a fire lights up what is around it.
 
 ![Exaggerated Orrery Solar System with 5778K Sun, all 8 planets, moons, Rayleigh skies, and Saturn rings](docs/solar-system.png)
 
@@ -86,6 +86,10 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 
 ![Rotating Kerr black hole rendered by ferron](docs/kerr-blackhole.png)
 
+![Single photons that went through two slits in 3D. Behind the plate is the wave, cut open, and on the screen are the dots where photons arrived](docs/single-photons.png)
+
+![48 iron atoms in a circle on copper, and the waves of the electrons that they keep in](docs/quantum-corral.png)
+
 ## Overview
 
 `ferron` is a modular physics engine with no `unsafe` code. Most of it runs on the GPU, with `wgpu` (Vulkan) and WGSL compute shaders. Bodies run on the CPU with [Rapier](https://rapier.rs), or on the GPU with [Nexus](https://github.com/dimforge/nexus). Each simulation is a library crate of its own, so a program can take only what it needs. The `ferron` binary puts them all in one studio with a headless command line. More kinds of physics are planned in 2D and 3D: see the [design](docs/design.md).
@@ -103,6 +107,7 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * **ferron-blackhole**: Backward-traced 3D rotating Kerr black hole renderer verified against an independent Boyer-Lindquist CPU `f64` oracle.
 * **ferron-photons**: Real-time forward-in-time spectral (`380..780 nm`) photon engine for optical sandboxes with many light sources, continuous GRIN eikonal fields, and curved equatorial Ingoing Kerr-Schild spacetime. In 3D, a camera sees glass, gems, metals, water, haze, smoke, drops, surfaces on a grid and a mass that bends light, with paths of light from both ends.
 * **ferron-denoise**: Ray reconstruction: clear pictures in real time from one path of light for each pixel, up to three times as large on each side, with Intel's open network and shaders that run on any graphics card. On RTX cards, NVIDIA's DLSS can do it instead.
+* **ferron-quantum**: Single photons on an optical table and behind slits and lenses, waves of matter in 2D and 3D, electrons between atoms on copper, and atoms with light. Most of it needs no GPU.
 * **ferron-space**: The solar system at its true scale, moved by `ferron-gravity`, with planet pictures, and drawn by `ferron-photons`. In 3D, where everything is on a date from 1900 to 2099, its eclipses, and pictures from anywhere.
 * **ferron-coupling**: Bodies that liquids, air and sand push around and that push back, cloth in the wind, and hot smoke that gives off light. A program can take any one of these pairings alone.
 * **ferron-app**: The `egui` studio and headless command line for rendering, benchmarking, and physics verification.
@@ -141,6 +146,8 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * **Things that push each other, in 2D and 3D**: A barge with a load, a buggy that drives over dunes, cards that flutter through the air and a flag in the wind, all of which you can pull at. However light a thing is for what is around it, both sides move together, and [no momentum gets lost](docs/design.md#coupling-ferron-coupling) between them.
 * **Firelight**: A campfire whose flames are the only lamp. The light that they send is the heat that they lose.
 * **Heat and water**: Coolers for chips, floods, tsunamis that run up an island, rain on a pond, and the wake of a boat that you steer. You can make waves, warm things, build walls and dig while it runs.
+* **An optical table for single photons**: Place, turn and remove splitters, crystals and detectors, and count click by click. Ready tables show Bell's test, the quantum eraser, a bomb that is found without touching it, teleportation and more, and [their chances are exact](docs/design.md#single-photons-and-matter-waves-ferron-quantum).
+* **Waves of matter and light, piece by piece, in 2D and 3D**: Photons behind slits and lenses, electrons that tunnel or feel a magnet that they never touch, hydrogen, a corral of atoms, and the light of a single atom. Everything stands next to its formula, and a step with 17 million cells takes 3.2 ms on an RTX 4080 ([benchmarks](docs/benchmarks.md#single-photons-and-matter-waves)).
 * **Fast neighbour search**: Sorts a million particles into a 2D or 3D grid in 0.07 ms on an RTX 4080 ([benchmarks](docs/benchmarks.md)), in boxes with walls or wrap-around, and is checked against brute force.
 * **Same input, same result**: `clippy.toml` bans hash maps, wall-clock reads and platform float functions in every crate, which use `libm` instead.
 * **Safe Rust**: Compiles with `unsafe_code = "forbid"` and embedded shaders. Only the shader compiler for bodies on the GPU, which `make tools` installs, needs C++.
@@ -182,7 +189,7 @@ make build
 
 ### Unified Interactive Studio
 
-Launch the unified studio — it opens in the **Space** tab on the exaggerated **Orrery** Solar System view, with a minimal top bar of tabs (**Space**, **Sandbox**, defaulting to **Prism**, **Particles**, **Bodies**, **Air**, **Liquids**, **Materials**, **Gravity**, **Fields** and **Coupling**) and presets inside each tab's controls panel:
+Launch the unified studio — it opens in the **Space** tab on the exaggerated **Orrery** Solar System view, with a minimal top bar of tabs (**Space**, **Sandbox**, defaulting to **Prism**, **Particles**, **Bodies**, **Air**, **Liquids**, **Materials**, **Gravity**, **Fields**, **Coupling** and **Quantum**) and presets inside each tab's controls panel:
 
 ```sh
 ferron
@@ -225,6 +232,10 @@ ferron fields view --scene lens-2d --cells 1280 --ahead 10
 ferron coupling view
 ferron coupling view --scene buggy-3d
 ferron coupling view --scene firelight --detail 160
+ferron quantum view
+ferron quantum view --scene bell --seed 7
+ferron quantum view --scene photon-slits-3d --ahead 60
+ferron quantum view --scene hydrogen-3d
 ```
 
 Tabs & built-in presets:
@@ -239,6 +250,7 @@ Tabs & built-in presets:
 * **Gravity**: `Three Bodies` (default), `Pythagorean`, `Relativity`, `Planets`, `Passing Star`, `Tilted Triple`, `Trojans`, `Galaxy`, `Collision`, `Cartwheel`, `Cosmic Web`, `Star Cluster`, `Flat Collapse`
 * **Fields**: `Slits` (default), `Lens`, `Metal Film`, `Crystal`, `Disc`, `Antenna Array`, `Radar`, `Antenna`, `Horn`, `Flat`, `Whispering`, `Room`, `Cooler`, `Cooler 3D`, `Flood`, `Beach`, `Wave Group`, `Tsunami`, `Pond`, `Boat`
 * **Coupling**: `What Floats`, `Barge`, `Flag`, `Cards` and `Buggy`, each in 2D and 3D (`What Floats 2D` is the default), and `Firelight`
+* **Quantum**: `One photon` (default), `Delayed choice`, `Eraser`, `Two photons meet`, `Bell's test`, `Untouched bomb`, `Three photons`, `Teleportation`, `Boson sampler`, `Your own table`, `Slits`, `Slits 3D`, `Grating`, `Lens`, `Bright spot 3D`, `Tunnel`, `Quantum dot`, `Bowl 3D`, `Hydrogen`, `Electrons`, `Atoms in rows`, `Hidden magnet`, `Corral`, `Atom and light`, `Revival`, `Cat`, `Squeezed`, `One by one`
 
 ### Headless Rendering, Benchmarks & Verification
 
@@ -269,7 +281,7 @@ ferron --software view --width 640 --height 400 --headless out/ --frames 4
 | `P` | Pause / resume the orbital clock (Solar System) or the simulation |
 | Left click / drag | Focus clicked body or pan (Solar System), orbit (3D Black Hole), drag emitter / optical element, pan / orbit the other simulations, or follow the clicked planet or star |
 | `Shift` + Left drag | Rotate selected optical element |
-| Right drag | Aim active photon emitter beam angle, grab jelly, cloth and bodies, also where they float, fly or drive, blow at the air, draw walls and move things in it, stir, pull, push and pour liquids, grab, push and cut sand, snow and mud, or use the tool that is chosen on the fields: make waves, warm things, draw walls, dig |
+| Right drag | Aim active photon emitter beam angle, grab jelly, cloth and bodies, also where they float, fly or drive, blow at the air, draw walls and move things in it, stir, pull, push and pour liquids, grab, push and cut sand, snow and mud, or use the tool that is chosen on the fields: make waves, warm things, draw walls, dig, and in Quantum: move, turn, add and take away parts, cover slits, push particles and light, look at an atom |
 | Scroll wheel | Seamless zoom across 6+ orders of magnitude (Solar System), adjust camera field of view, or zoom in on the other simulations |
 | `M` | Toggle Steady accumulation vs Wavefront pulse mode |
 | `Space` | Fire synchronized photon wavefront pulse (Wavefront mode), or pause / resume the simulation |
@@ -553,6 +565,47 @@ Scenes with many stars run on the GPU. The panel has their number, how exact the
 | `buggy` | A buggy with driven wheels that crosses dunes of sand and turns around at the end | grains | `9000` | `60000` | `1` |
 | `firelight` | A campfire that lights up a camp at night | cells up |  | `96` | `1` |
 
+### Configuration (Quantum)
+
+`ferron quantum view` also takes `--headless`, `--frames`, `--input` and `--times` from the first table. The other flags are for the scene it opens with. What else a scene can change is in the controls panel, and for an optical table also in the part that you click.
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--scene` | `one-photon` | One of the scenes below |
+| `--seed` | `1` | Chooses all clicks, dots and jumps |
+| `--cells` | see below | Cells along the longest side of a wave: a power of two, from a half or a quarter of the default to two or four times as many |
+| `--speed` | `1` | How many times as fast as normal |
+| `--ahead` | `0` | Start as if it had already run for this many seconds, up to `3600` |
+
+| Scene | What it shows | Cells |
+| --- | --- | --- |
+| `one-photon` | Two ways for one photon at a time, which clicks once and still depends on both (Mach and Zehnder) |  |
+| `delayed-choice` | The same, but a coin decides about the last splitter when the photon is already inside |  |
+| `eraser` | A partner photon that knows the way, and stripes that come back if nobody can ask it any more |  |
+| `photons-meet` | Two photons that always leave a splitter together (Hong, Ou and Mandel) |  |
+| `bell` | Bell's inequality with entangled photons: S over 2, up to 2.828 |  |
+| `bomb` | A bomb that is found by a photon that never touched it (Elitzur and Vaidman) |  |
+| `three-photons` | Three entangled photons, for which a single set of clicks says what Bell's test needs many for |  |
+| `teleport` | A polarisation that goes to another photon, with news that travel the normal way |  |
+| `sampler` | Four photons in a net of 16 splitters |  |
+| `your-table` | An empty table to build on |  |
+| `photon-slits-2d`, `photon-slits-3d` | The wave of one photon behind slits, dots on a screen, and marks that tell the slit | `1024`, `256` |
+| `photon-grating-2d` | Images of a grating that light makes without a lens (Talbot) | `1024` |
+| `photon-lens-2d` | A lens or a zone plate that gathers a photon | `1024` |
+| `photon-spot-3d` | A bright spot in the middle of a disc's shadow | `256` |
+| `tunnel-2d` | An electron that gets through a hill that it can't get over | `512` |
+| `bowl-2d`, `bowl-3d` | An electron that swings in a bowl | `128`, `64` |
+| `hydrogen-3d` | Hydrogen in two states at once, whose cloud swings, or that light lifts to the next state | `128` |
+| `electrons-2d` | Electrons at two slits, one dot after the other | `512` |
+| `bragg-2d` | An electron that a crystal sends back at certain angles | `512` |
+| `coil-2d` | A magnetic field that no electron ever touches, and that still moves their stripes (Aharonov and Bohm) | `512` |
+| `corral-3d` | Electrons on copper in a circle of iron atoms, which you can move | `128` |
+| `swing` | An atom between two mirrors that gives its photon away and takes it back | `128` |
+| `revival` | Swings that stop and come back, because photons come in whole pieces | `256` |
+| `cat` | Light in two states at once, and how it loses that | `256` |
+| `squeezed` | Light that is quieter than a laser's | `128` |
+| `fluorescence-3d` | An atom in a laser whose photons never come in pairs | `128` |
+
 ## Using the Crates
 
 A program that already has a `wgpu` device can run the simulations on it. Each GPU crate publishes the limits it needs, and draws into your command encoder and texture:
@@ -782,6 +835,48 @@ println!("floats at {height} m, and the water carries {push} N");
 
 `Flights` does the same for air, `Treads` for sand and other matter, and `Sails` for cloth in the wind. With `default-features = false`, features such as `dim3` and `liquids` choose which of them get built.
 
+Single photons need no GPU. A table finds the exact chances for all clicks, and draws some from them:
+
+```rust
+use ferron_core::Rng;
+use ferron_quantum::{Counts, Kind, Part, Table};
+
+let half = Kind::Splitter { reflects: 0.5 };
+let detector = Kind::Detector { efficiency: 0.9, dark: 0.0 };
+let mut table = Table::new([12, 8]);
+table.put(Part::new([1, 2], Kind::Photon { angle: 0.0 }));
+table.put(Part::new([3, 2], half).turned(2));
+table.put(Part::new([8, 2], Kind::Mirror).turned(2));
+table.put(Part::new([3, 5], Kind::Mirror).turned(2));
+table.put(Part::new([5, 5], Kind::Phase { angle: 60.0 }));
+table.put(Part::new([8, 5], half).turned(2));
+let right = table.put(Part::new([10, 5], detector));
+table.put(Part::new([8, 7], detector));
+
+let chances = table.chances()?;
+println!("the right one clicks with {:.3}", chances.of(0, chances.bits(&[right]))); // 0.675
+let mut counts = Counts::default();
+counts.draw(&chances, 10_000, &mut Rng::new(1, 0));
+```
+
+With the feature `gpu`, it moves waves of matter. An electron that meets a hill which is higher than its energy, in atomic units:
+
+```rust
+use ferron_quantum::{Wave, WaveSettings};
+
+let mut settings = WaveSettings::new([512, 256, 1], 0.25);
+settings.margins = [[8.0; 2], [0.0; 2], [0.0; 2]]; // Open on the left and right.
+let hill = settings.sample(|[x, _, _]| if x.abs() < 0.5 { 2.5 } else { 0.0 });
+let packet = settings.sample(|[x, y, _]| {
+    let size = (-((x + 25.0).powi(2) + y * y) / 60.0).exp();
+    [size * (2.0 * x).cos(), size * (2.0 * x).sin()].map(|part| part as f32)
+});
+let mut wave = Wave::new(&gpu, settings, &packet, &hill)?;
+wave.encode(&gpu, &mut encoder, 800);
+// After submitting: where it is, how fast, and that it is somewhere for sure.
+println!("{:?}", wave.read_totals(&gpu)?);
+```
+
 ## Development
 
 ```sh
@@ -795,7 +890,7 @@ make fmt
 make fmt-check
 make ci
 make build
-make bench      # every benchmark: blackhole-bench, photons-bench, grid-bench, surface-bench, particles-bench, bodies-bench, gravity-bench, fields-bench, air-bench, smoke-bench, liquids-bench, materials-bench, light-bench, denoise-bench, space-bench and coupling-bench
+make bench      # every benchmark: blackhole-bench, photons-bench, grid-bench, surface-bench, particles-bench, bodies-bench, gravity-bench, fields-bench, air-bench, smoke-bench, liquids-bench, materials-bench, light-bench, denoise-bench, space-bench, coupling-bench and quantum-bench
 make denoise-compare # how close clear pictures come to the right ones, which takes a quarter of an hour the first time, or only with DLSS with ARGS=--dlss
 make render
 make golden     # rewrite the reference images and studio states after an intended change, or some with ONLY=gravity

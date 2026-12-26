@@ -240,23 +240,70 @@ fn differences() {
     }
 }
 
+/// The pull as Feng, Chan and Tew (2026) sample it: its mean over the sharpest packet that the
+/// waves of the grid can make in each cell.
+fn over_waves(settings: &WaveSettings) -> Vec<f64> {
+    let highest = TAU / settings.spacing;
+    let half = settings.size[0] as usize / 2;
+    let mut sums = vec![0.0; settings.cells()];
+    // 1 / r is a sum of bell curves of all widths, and the mean of each is a product over the axes.
+    for step in -60..=32 {
+        let narrow = libm::exp(0.2 * f64::from(step));
+        // The packet's chance has waves up to twice those of the grid, fewer and fewer.
+        let end = highest.min(12.0 * narrow);
+        let means: Vec<f64> = (0..half)
+            .map(|cell| {
+                let x = (cell as f64 + 0.5) * settings.spacing;
+                let waves = (0..400).map(|i| (f64::from(i) + 0.5) / 400.0 * end);
+                let parts = waves.map(|k| {
+                    let bell = libm::exp(-k * k / (4.0 * narrow * narrow));
+                    (1.0 - k / highest) * bell * libm::cos(k * x)
+                });
+                parts.sum::<f64>() * end / 400.0 / libm::sqrt(0.5 * TAU) / narrow
+            })
+            .collect();
+        for (cell, sum) in sums.iter_mut().enumerate() {
+            let place = settings.place(cell);
+            let along = |axis: usize| means[(place[axis].abs() / settings.spacing) as usize];
+            let mean = along(0) * along(1) * along(2);
+            *sum -= 0.2 * narrow * mean * 2.0 / libm::sqrt(0.5 * TAU);
+        }
+    }
+    sums
+}
+
+/// A potential in each cell of a grid.
+type Sampled<'a> = &'a dyn Fn(&WaveSettings) -> Vec<f64>;
+
 fn pull() {
-    println!("\nThe lowest energy of hydrogen in 3D, which is -0.5, by how the pull is sampled:\n");
-    let spacings = [0.6, 0.4, 0.3];
+    println!("\nThe lowest level of hydrogen in 3D, which is -0.5, by how the pull is sampled:\n");
+    let spacings = [0.6, 0.5, 0.4];
     print!("| Potential |");
     spacings.iter().for_each(|h| print!(" spacing {h} |"));
     println!("\n|---|{}", "--:|".repeat(spacings.len()));
-    let cells = |spacing: f64| if spacing < 0.35 { 64 } else { 32 };
-    // Letting the state settle in imaginary time would be another program. The state is known, so
-    // its mean energy tells how much the grid gets wrong.
-    let energy = |spacing: f64, potential: &dyn Fn(&WaveSettings) -> Vec<f64>| {
-        let settings = WaveSettings::new([cells(spacing); 3], spacing);
+    let energy = |spacing: f64, potential: Sampled| {
+        let mut settings = WaveSettings::new([32; 3], spacing);
+        settings.time_step = 0.05;
         let state = |[x, y, z]: [f64; 3]| libm::exp(-libm::sqrt(x * x + y * y + z * z));
-        let field = settings.sample(|at| state(at).into());
         let potential = potential(&settings);
-        let wave = PlainWave::new(settings, field, potential).expect("it makes sense");
-        let totals = wave.totals();
-        totals.kinetic + totals.potential
+        let start = |field| {
+            PlainWave::new(settings.clone(), field, potential.clone()).expect("it makes sense")
+        };
+        let mean = |wave: &PlainWave| wave.totals().kinetic + wave.totals().potential;
+        // The grid's own lowest state isn't quite this one. Each level turns at its own speed, so
+        // adding up the state over some time, turned back, leaves only the one that was asked for.
+        let mut wave = start(settings.sample(|at| state(at).into()));
+        let level = mean(&wave);
+        let mut sum = vec![Complex::ZERO; settings.cells()];
+        for step in 0..800 {
+            let window = 1.0 - libm::cos(TAU * (f64::from(step) + 0.5) / 800.0);
+            let back = Complex::turned(window, level * wave.time());
+            for (sum, value) in sum.iter_mut().zip(wave.field()) {
+                *sum += *value * back;
+            }
+            wave.step(1);
+        }
+        mean(&start(sum))
     };
     let far = |[x, y, z]: [f64; 3]| libm::sqrt(x * x + y * y + z * z);
     let point = |settings: &WaveSettings| settings.sample(|at| -1.0 / far(at));
@@ -277,9 +324,10 @@ fn pull() {
         })
     };
     let known = |settings: &WaveSettings| nuclei(settings, &[(1.0, [0; 3])]);
-    let ways: [(&str, &dyn Fn(&WaveSettings) -> Vec<f64>); 3] = [
+    let ways: [(&str, Sampled); 4] = [
         ("In the middle of each cell", &point),
         ("Mean over each cell", &mean),
+        ("Mean over the grid's waves", &over_waves),
         ("From the lowest state", &known),
     ];
     for (name, way) in ways {
@@ -353,7 +401,7 @@ impl Equation {
     }
 
     /// Steps after Runge and Kutta, of fourth order.
-    fn go(&self, rho: &mut Vec<Complex>, time_step: f64, steps: usize) {
+    fn go(&self, rho: &mut [Complex], time_step: f64, steps: usize) {
         let empty = || vec![Complex::ZERO; rho.len()];
         let mut slopes = [empty(), empty(), empty(), empty()];
         let mut there = empty();
