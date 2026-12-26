@@ -834,9 +834,9 @@ impl<D: Dim> Maxwell<D> {
         self.lattice.waves()
     }
 
-    /// What matter remembers: one `f32` for each cell and number, number after number. First how far
-    /// the current through each pole has got and how fast it goes on, and for atoms see
-    /// [`Maxwell::levels_at`].
+    /// What matter remembers: one `f32` for each cell and number, number after number. For each
+    /// electric pole, and for each part of the electric field in it, first how far its current has got
+    /// and then how fast it goes on. For atoms see [`Maxwell::levels_at`].
     pub fn memory(&self) -> &wgpu::Buffer {
         self.lattice.poles()
     }

@@ -2,6 +2,7 @@
 //!
 //! [`Fields`] does what they all need, and there is a [`Stage`] for each kind.
 
+mod bends;
 mod canals;
 mod grid;
 mod guides;
@@ -13,6 +14,7 @@ mod scenes;
 mod seas;
 mod slit;
 mod sound;
+mod strong;
 mod water;
 
 use std::fmt::Write as _;

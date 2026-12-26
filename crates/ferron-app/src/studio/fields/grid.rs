@@ -11,6 +11,7 @@ use ferron_gpu::{GpuContext, Later};
 use ferron_view::camera::{Camera, Picture};
 use ferron_view::fields::{FieldBuffers, FieldRenderer, FieldStyle, Look, Scale};
 use ferron_view::ramps::{self, Ramp};
+use ferron_view::tones::{Tone, ToneBuffers, ToneRenderer, ToneStyle};
 use ferron_view::volumes::{VolumeBuffers, VolumeRenderer, VolumeStyle};
 
 use super::{Choices, Fact, Mark, Plot, Stage, Tool, Touch};
@@ -140,6 +141,20 @@ pub struct Style {
     pub brush: f32,
     /// The material that it draws.
     pub draws: u8,
+    /// Colours of light to show instead of the field, in the plane.
+    pub colours: Vec<Colour>,
+    /// How much their crests show.
+    pub crests: f32,
+}
+
+/// A frequency that shows with a colour of its own.
+#[derive(Debug, Clone, Copy)]
+pub struct Colour {
+    pub frequency: f32,
+    /// Linear sRGB.
+    pub colour: [f32; 3],
+    /// An amplitude that looks strong.
+    pub strong: f32,
 }
 
 impl Default for Style {
@@ -157,6 +172,8 @@ impl Default for Style {
             push: 1.0,
             brush: 1.0,
             draws: 1,
+            colours: vec![],
+            crests: 1.0,
         }
     }
 }
@@ -190,6 +207,10 @@ pub struct Reads {
     pub cells: Range<usize>,
     /// Whether to add everything up.
     pub totals: bool,
+    /// How many of the numbers of [`Maxwell::tones`].
+    pub tones: usize,
+    /// How many steps are kept of the forces on boxes, and how many of those there are.
+    pub cages: [u32; 2],
 }
 
 /// The last steps of what some microphones, antennas or gates got.
@@ -227,7 +248,11 @@ impl Record {
 pub struct Seen {
     pub heard: Record,
     pub flows: Record,
+    pub forces: Record,
     pub cells: Vec<f32>,
+    /// The time for which they are.
+    pub cells_at: f64,
+    pub tones: Vec<f32>,
     pub totals: Option<[f32; 4]>,
     /// The time and the energy of all totals so far, or for heat the highest temperature.
     pub history: Vec<[f64; 2]>,
@@ -242,9 +267,26 @@ pub trait Plan<D: Dim> {
         Ok(())
     }
 
+    /// Before each picture: use what came back, and move things if they have to. Returns whether the
+    /// map is another one now.
+    fn before(
+        &mut self,
+        _gpu: &GpuContext,
+        _field: &mut Field<D>,
+        _seen: &Seen,
+        _now: &Choices,
+    ) -> Result<bool> {
+        Ok(false)
+    }
+
+    /// What the pointer does, if that isn't what it does elsewhere. Returns whether that was all.
+    fn touch(&mut self, _at: D::Vec, _tool: Tool) -> bool {
+        false
+    }
+
     fn facts(&self, field: &Field<D>, seen: &Seen, now: &Choices) -> Vec<Fact>;
 
-    fn marks(&self, _seen: &Seen, _now: &Choices) -> Vec<Mark> {
+    fn marks(&self, _field: &Field<D>, _seen: &Seen, _now: &Choices) -> Vec<Mark> {
         vec![]
     }
 
@@ -292,6 +334,10 @@ pub struct Grid<D: Space> {
     seen: Seen,
     /// Of ears, gates, cells and totals.
     readings: [Reading; 4],
+    /// Of tones and forces.
+    more: [Reading; 2],
+    /// The choices of the last [`Stage::tune`].
+    now: Option<Choices>,
     frames: u64,
     /// The map for the picture.
     cells: wgpu::Buffer,
@@ -314,6 +360,8 @@ impl<D: Space> Grid<D> {
             start,
             seen: Seen::default(),
             readings: Default::default(),
+            more: Default::default(),
+            now: None,
             frames: 0,
             cells: gpu.storage_buffer("map", count),
             stale: true,
@@ -337,6 +385,7 @@ impl<D: Space> Stage for Grid<D> {
     }
 
     fn tune(&mut self, gpu: &GpuContext, now: &Choices) -> Result<()> {
+        self.now = Some(*now);
         self.start.plan.tune(gpu, &mut self.start.field, now)
     }
 
@@ -348,6 +397,9 @@ impl<D: Space> Stage for Grid<D> {
         let (Some(from), Some(to)) = (on_grid(touch.from), on_grid(touch.to)) else {
             return Ok(());
         };
+        if self.start.plan.touch(to, tool) {
+            return Ok(());
+        }
         let (radius, push) = (style.brush, style.push);
         match (tool, &mut self.start.field) {
             (Tool::Push | Tool::Pull, Field::Heat(heat)) => {
@@ -379,6 +431,10 @@ impl<D: Space> Stage for Grid<D> {
         encoder: &mut wgpu::CommandEncoder,
         steps: u32,
     ) -> Result<()> {
+        if let Some(now) = &self.now {
+            let Start { field, plan, .. } = &mut self.start;
+            self.stale |= plan.before(gpu, field, &self.seen, now)?;
+        }
         self.start.field.encode(gpu, encoder, steps);
         Ok(())
     }
@@ -386,9 +442,12 @@ impl<D: Space> Stage for Grid<D> {
     fn listen(&mut self, gpu: &GpuContext, patient: bool) -> Result<()> {
         let step_time = self.start.field.step_time();
         let [ears, gates, cells, totals] = &mut self.readings;
+        let [tones, cages] = &mut self.more;
+        let reads = &self.start.reads;
         for (reading, wide, record) in [
-            (ears, self.start.reads.ears[1], &mut self.seen.heard),
-            (gates, self.start.reads.gates[1], &mut self.seen.flows),
+            (ears, reads.ears[1], &mut self.seen.heard),
+            (gates, reads.gates[1], &mut self.seen.flows),
+            (cages, 4 * reads.cages[1], &mut self.seen.forces),
         ] {
             if let Some(rows) = reading.later.take(gpu, patient)? {
                 *record = Record {
@@ -401,6 +460,10 @@ impl<D: Space> Stage for Grid<D> {
         }
         if let Some(values) = cells.later.take(gpu, patient)? {
             self.seen.cells = values;
+            self.seen.cells_at = cells.steps as f64 * step_time;
+        }
+        if let Some(values) = tones.later.take(gpu, patient)? {
+            self.seen.tones = values;
         }
         if let Some(values) = totals.later.take(gpu, patient)? {
             let raw = std::array::from_fn(|i| values[i]);
@@ -437,6 +500,14 @@ impl<D: Space> Stage for Grid<D> {
         }
         if self.frames.is_multiple_of(RARELY) {
             cells.watch(gpu, encoder, field.average(), reads.cells.clone(), steps);
+        }
+        let [tones, cages] = &mut self.more;
+        if let Field::Light(light) = field {
+            if self.frames.is_multiple_of(RARELY) {
+                tones.watch(gpu, encoder, light.tones(), 0..reads.tones, steps);
+            }
+            let [kept, wide] = reads.cages;
+            cages.watch(gpu, encoder, light.forces(), all([kept, 4 * wide]), steps);
         }
         if reads.totals {
             let buffer = field.encode_totals(encoder);
@@ -476,6 +547,13 @@ impl<D: Space> Stage for Grid<D> {
             cells: &self.cells,
             size: map.size(),
             spacing: map.spacing(),
+            tones: match &self.start.field {
+                Field::Light(light) if !style.colours.is_empty() && !now.mean => {
+                    Some((light.tones(), light.electric_parts(), light.time()))
+                }
+                _ => None,
+            },
+            bright: now.bright,
         };
         D::draw(
             renderer, target, canvas, camera, field, style, scale, ramp, sheet,
@@ -495,7 +573,7 @@ impl<D: Space> Stage for Grid<D> {
 
     fn marks(&self, now: &Choices) -> Vec<Mark> {
         let mut marks = D::outline(self.start.field.map().upper());
-        marks.extend(self.start.plan.marks(&self.seen, now));
+        marks.extend(self.start.plan.marks(&self.start.field, &self.seen, now));
         marks
     }
 
@@ -511,6 +589,18 @@ pub struct Drawn<'a, D: Dim> {
     cells: &'a wgpu::Buffer,
     size: D::PerAxis<u32>,
     spacing: f32,
+    /// Colours of light, how many parts each has, and the time.
+    tones: Option<(&'a wgpu::Buffer, u32, f64)>,
+    /// How bright they are.
+    bright: f32,
+}
+
+/// Both ways to draw something flat.
+pub struct Flat {
+    field: FieldRenderer,
+    /// Created when a scene has colours.
+    tones: Option<ToneRenderer>,
+    format: wgpu::TextureFormat,
 }
 
 /// The plane or space, with a way to draw it.
@@ -546,14 +636,18 @@ pub trait Space: Dim {
 const BACKGROUND: [f32; 3] = [0.002, 0.0025, 0.004];
 
 impl Space for D2 {
-    type Renderer = FieldRenderer;
+    type Renderer = Flat;
 
-    fn renderer(gpu: &GpuContext, format: wgpu::TextureFormat) -> FieldRenderer {
-        FieldRenderer::new(gpu, format)
+    fn renderer(gpu: &GpuContext, format: wgpu::TextureFormat) -> Flat {
+        Flat {
+            field: FieldRenderer::new(gpu, format),
+            tones: None,
+            format,
+        }
     }
 
     fn draw(
-        renderer: &mut FieldRenderer,
+        renderer: &mut Flat,
         target: Target<'_>,
         canvas: &Canvas,
         camera: &Camera,
@@ -563,14 +657,49 @@ impl Space for D2 {
         ramp: &Ramp,
         _sheet: f32,
     ) {
-        renderer.encode(
+        let picture = Picture {
+            view: target.view,
+            width: canvas.width,
+            height: canvas.height,
+        };
+        if let Some((values, parts, time)) = field.tones {
+            let tones: Vec<Tone> = style
+                .colours
+                .iter()
+                .map(|own| Tone {
+                    colour: own.colour,
+                    strong: own.strong / field.bright,
+                    turns: f64::from(own.frequency) * time,
+                })
+                .collect();
+            renderer
+                .tones
+                .get_or_insert_with(|| ToneRenderer::new(target.gpu, renderer.format))
+                .encode(
+                    target.gpu,
+                    target.encoder,
+                    picture,
+                    camera,
+                    &ToneStyle {
+                        tones: &tones,
+                        crests: style.crests,
+                        looks: &style.looks,
+                        background: BACKGROUND,
+                    },
+                    ToneBuffers {
+                        values,
+                        parts,
+                        cells: field.cells,
+                        size: field.size,
+                        spacing: field.spacing,
+                    },
+                );
+            return;
+        }
+        renderer.field.encode(
             target.gpu,
             target.encoder,
-            Picture {
-                view: target.view,
-                width: canvas.width,
-                height: canvas.height,
-            },
+            picture,
             camera,
             &FieldStyle {
                 scale,

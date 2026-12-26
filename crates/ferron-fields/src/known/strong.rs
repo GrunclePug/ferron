@@ -274,6 +274,46 @@ impl Doubling {
     pub fn after_all(&self, length: f64) -> f64 {
         self.amplitude * libm::tanh(self.slope() * length / self.amplitude)
     }
+
+    /// The amplitudes of both after each of `parts` equal parts of a length, while the first light gets
+    /// weaker. The matter is turned around wherever it has gone through another `layer`: with infinity,
+    /// never.
+    pub fn along(&self, length: f64, layer: f64, parts: u32) -> Vec<[f64; 2]> {
+        // Both as complex numbers. New light comes from the square of the first one, and takes from it.
+        let slope = |at: f64, [a, b]: [[f64; 2]; 2]| {
+            let turned = libm::floor(at / layer) % 2.0 != 0.0;
+            let own = self.wave * self.square / 2.0 * if turned { -1.0 } else { 1.0 };
+            let [from_new, from_old] = [-own / self.index[0], own / self.index[1]];
+            let (sin, cos) = libm::sincos(self.mismatch() * at);
+            // -i b conj(a) exp(i m z), and i a^2 exp(-i m z), with the signs that keep the energy.
+            let times =
+                |a: [f64; 2], b: [f64; 2]| [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]];
+            let first = times(times(b, [a[0], -a[1]]), [cos, sin]);
+            let second = times(times(a, a), [cos, -sin]);
+            [
+                [from_new * first[0], from_new * first[1]],
+                [from_old * second[0], from_old * second[1]],
+            ]
+        };
+        const FINE: u32 = 24;
+        let step = length / f64::from(parts * FINE);
+        let moved = |now: [[f64; 2]; 2], by: [[f64; 2]; 2], much: f64| {
+            [0, 1].map(|i| [0, 1].map(|j| now[i][j] + much * by[i][j]))
+        };
+        let mut now = [[self.amplitude, 0.0], [0.0, 0.0]];
+        let mut all = vec![];
+        for part in 1..=parts * FINE {
+            // Runge's midpoint rule. In the middle of a step nobody turns the matter around, if the parts
+            // are fine enough.
+            let at = f64::from(part - 1) * step;
+            let half = moved(now, slope(at + 0.25 * step, now), step / 2.0);
+            now = moved(now, slope(at + 0.5 * step, half), step);
+            if part % FINE == 0 {
+                all.push(now.map(|[x, y]| libm::hypot(x, y)));
+            }
+        }
+        all
+    }
 }
 
 /// A beam between two flat plates, or a sheet of light, that keeps its shape in matter with a
@@ -404,6 +444,41 @@ pub fn ball_push(index: f64, radius: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn light_doubles_along_the_way_as_the_short_formulas_say() {
+        let weak = Doubling {
+            amplitude: 0.01,
+            wave: 7.0,
+            square: 0.05,
+            index: [1.5, 1.6],
+        };
+        let last = |all: Vec<[f64; 2]>| all.last().copied().unwrap_or_default();
+        // One piece, and pieces that are turned around, while the first light stays as strong.
+        let half = 0.5 * weak.flip();
+        let [_, one] = last(weak.along(half, f64::INFINITY, 10));
+        assert!((one / weak.after(half) - 1.0).abs() < 1e-3, "{one}");
+        let long = 12.0 * weak.flip();
+        let [_, many] = last(weak.along(long, weak.flip(), 60));
+        assert!(
+            (many / weak.after_flipping(long) - 1.0).abs() < 1e-2,
+            "{many}"
+        );
+        // In step, until hardly any of the first light is left. The energy stays.
+        let strong = Doubling {
+            amplitude: 1.0,
+            index: [1.5, 1.5],
+            ..weak
+        };
+        for (i, [a, b]) in strong.along(20.0, f64::INFINITY, 10).iter().enumerate() {
+            let far = 2.0 * (i as f64 + 1.0);
+            assert!(
+                (b / strong.after_all(far) - 1.0).abs() < 2e-3,
+                "{b} at {far}"
+            );
+            assert!((a * a + b * b - 1.0).abs() < 1e-3);
+        }
+    }
 
     #[test]
     fn lasers_end_where_they_are_steady() {
