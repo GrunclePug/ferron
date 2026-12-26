@@ -11,7 +11,7 @@ use crate::{LightError, Mesh, MeshId, ThingId, World};
 /// have to be sent to the graphics card.
 ///
 /// The waves are a sum of sines that run in all directions, each as fast as gravity makes waves of its
-/// length in deep water: the square of the frequency is `g k` (Lamb 1932, §229). Short ones also feel
+/// length in deep water: the square of the frequency is `g k` (Lamb 1932, chapter 9). Short ones also feel
 /// the skin of the water, which adds `σ k³ / ρ`.
 #[derive(Clone, Debug)]
 pub struct Water {

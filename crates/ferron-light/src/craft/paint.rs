@@ -99,6 +99,44 @@ impl Canvas {
         self
     }
 
+    /// Give the whole the average colour of what one sees, if something else covers parts of it. A ray
+    /// that is wider than a dot gets an average, and it may not find light there that nobody sees.
+    /// `covered` says how far a place is from the edge of what covers it, and is less than nothing where
+    /// one sees it. Places that are more than `deep` below it can't be seen from the side either, and get
+    /// a new colour.
+    pub fn hiding(self, deep: f32, covered: impl Fn(Vec2) -> f32 + Sync) -> Self {
+        let side = self.side as usize;
+        let step = 1.0 / self.side as f32;
+        // The sums and the counts of what one sees, and of what stays but is seen from the side only.
+        // Each row has its own, so that small numbers aren't lost in a large sum.
+        let mut rows = vec![[(Vec3::ZERO, 0.0_f32); 2]; side];
+        in_rows(&mut rows, 1, |y, sums| {
+            for x in 0..side {
+                let far = covered((Vec2::new(x as f32, y as f32) + 0.5) * step);
+                if far <= deep {
+                    let sum = &mut sums[0][usize::from(far > 0.0)];
+                    sum.0 += self.dots[y * side + x].colour * step;
+                    sum.1 += step;
+                }
+            }
+        });
+        let of = |i: usize| {
+            let all = rows.iter().map(|row| row[i]);
+            all.fold((Vec3::ZERO, 0.0), |a, b| (a.0 + b.0, a.1 + b.1))
+        };
+        let (seen, edge) = (of(0), of(1));
+        let rest = side as f32 - seen.1 - edge.1;
+        if seen.1 < 0.5 || rest < 0.5 {
+            return self;
+        }
+        let mean = seen.0 / seen.1;
+        let new = ((mean * (side as f32 - seen.1) - edge.0) / rest).max(Vec3::splat(0.002));
+        self.with(|p, dot| Dot {
+            colour: if covered(p) > deep { new } else { dot.colour },
+            ..dot
+        })
+    }
+
     /// Make the whole reflect this part of daylight.
     pub fn reflecting(mut self, part: f32) -> Self {
         // Nothing reflects more than fresh snow, so bright dots stay behind.

@@ -87,8 +87,10 @@ pub(super) fn day(towards: Vec3, cover: f32, side: u32, seed: u32) -> Sky {
 /// A day without mist, made in a few milliseconds. `towards` is where the Sun is. `clouds` goes from 0 for none to 1 for many.
 ///
 /// The Sun gives `127,500 exp(-0.21 m)` lux through `m` times the air above, and the sky
-/// `800 + 15,500 √sin h` lux on the ground (Gillette and Treado 1985). The sky's colour follows its
-/// luminance (Chain, Dumortier and Fontoynont 1999).
+/// `800 + 15,500 √sin h` lux on the ground, a common rule for clear days in lighting. The sky's colour
+/// follows its luminance, like Chain, Dumortier and Fontoynont found it in 1999. With the Sun 15° to 60°
+/// high, the ground gets within 4% of the light that [`Air`] gives it, with 27% less from the sky and up
+/// to 19% more from the Sun.
 pub fn clear_sky(towards: Vec3, clouds: f32, side: u32, seed: u32) -> Sky {
     let sun = towards.normalize();
     let high = libm::asinf(sun.y.max(0.02));
@@ -200,27 +202,38 @@ pub fn moonlit_sky(towards: Vec3, town: f32, side: u32, seed: u32) -> Sky {
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_clear_sky_gives_as_much_light_as_it_should() {
-        let high = 40.0_f32.to_radians();
-        let (sin, cos) = libm::sincosf(high);
-        let sky = clear_sky(Vec3::new(0.0, sin, cos), 0.0, 128, 1);
-        // Light on the ground from everything above it.
-        let side = 128;
+    /// Light on the ground in lux: from the Sun, and from the sky.
+    fn on_the_ground(sky: &Sky, up: f32) -> [f32; 2] {
         let mut sum = 0.0;
-        for y in 0..side {
-            for x in 0..side {
-                let d = Sky::direction(
-                    (x as f32 + 0.5) / side as f32,
-                    (y as f32 + 0.5) / side as f32,
-                );
-                sum += sky.pixels[(y * side + x) as usize].luminance() * d.y.max(0.0);
+        for y in 0..sky.side {
+            for x in 0..sky.side {
+                let [u, v] = [x, y].map(|i| (i as f32 + 0.5) / sky.side as f32);
+                let above = Sky::direction(u, v).y.max(0.0);
+                sum += sky.pixels[(y * sky.side + x) as usize].luminance() * above;
             }
         }
-        let lux = sum * 4.0 * PI / (side * side) as f32;
-        let right = 800.0 + 15_500.0 * libm::sqrtf(sin);
-        assert!((lux / right - 1.0).abs() < 0.12, "{lux} instead of {right}");
-        let sun = sky.sun.map_or(0.0, |sun| sun.light.luminance());
-        assert!((85_000.0..95_000.0).contains(&sun), "{sun}");
+        [
+            sky.sun.map_or(0.0, |sun| sun.light.luminance() * up),
+            sum * 4.0 * PI / (sky.side * sky.side) as f32,
+        ]
+    }
+
+    #[test]
+    fn the_quick_sky_gives_about_as_much_light_as_the_air() {
+        let air = Air::new(AirKind::default());
+        for high in [15.0_f32, 30.0, 45.0, 60.0] {
+            let moment = Moment::sun_at(high.to_radians(), 0.0);
+            let up = libm::sinf(high.to_radians());
+            let [sun, blue] = on_the_ground(&clear_sky(moment.sun, 0.0, 128, 1), up);
+            let [right_sun, right_blue] = on_the_ground(&air.sky(&moment, 0.0), up);
+            let all = (sun + blue) / (right_sun + right_blue);
+            let [sun, blue] = [sun / right_sun, blue / right_blue];
+            assert!(
+                (0.9..1.1).contains(&all)
+                    && (0.9..1.3).contains(&sun)
+                    && (0.6..1.1).contains(&blue),
+                "{high}°: {all:.2} of the light, {sun:.2} of the Sun's, {blue:.2} of the sky's"
+            );
+        }
     }
 }

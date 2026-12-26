@@ -612,7 +612,6 @@ pub fn house(hour: Hour, seed: u32) -> Result<Place, LightError> {
             ("terrace window 3: shutters", 0.55),
             ("terrace window 1: curtains", 0.8),
             ("terrace window 2: curtains", 0.96),
-            ("terrace window 2: shutters", 1.0),
             ("terrace window 3: curtains", 0.35),
             ("kitchen window: shutters", 1.0),
             ("kitchen garden door: shutters", 1.0),

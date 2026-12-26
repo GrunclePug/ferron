@@ -1167,6 +1167,37 @@ A frame here stands for a sixtieth of a second, however long it takes. In a wind
 
 Working out where the corners of a thing with a skin or morph targets are takes 0.05 ms for the 1,728 corners of the fox, and 0.01 ms for the 1,528 corners of the morph test. `World::bend` and the next `Stage::update` come on top of that.
 
+## Places made in code
+
+The places of the feature `craft`, whose parts are described in [the design](design.md#places-made-in-code-ferron-light). `make light-places-compare` prints a row for each view of a place, `ARGS` names it, and `make light-places` says how long it took to make. 26 December 2026, version 0.29.0, on a desktop with an RTX 4080 and 32 threads that others kept very busy at the same time, so these times are too long. The two numbers are the fastest and the slowest of many runs.
+
+| Place | Triangles one can see | In memory | Things | Shining triangles | Parts to change | Made in | On the card in |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| House | 45,534,874 | 2,124,280 | 3,700 | 5,076 by day, 5,580 later | 107 | 5.3 to 28 s | 4 to 14 s |
+| Street | 5,829,108 | 1,517,978 | 5,438 | 51,120 | 134 | 9 to 26 s | 6 to 14 s |
+| Church | 6,159,286 | 1,942,200 | 4,004 | 8,568 | 51 | 4.4 to 15 s | 4 to 10 s |
+
+Pictures of one of the 67 surfaces took between 26 ms and 1.6 s with all threads, on the same busy machine.
+
+**The light of a game against the exact one**, at 960x540 with an eye that rests. "On the whole" compares the mean light of the picture. Then the picture is cut into blocks of 60x60 pixels, and the table has the difference of the middle one, and of the one that is worse than 9 of 10, as the median over all views. The exact picture has 192 paths for each pixel. Its own noise is in these numbers, too: below 1% by day, and 1 to 7% at night. The time is for the light of a picture, without making it clear, and slow pictures are the slowest 5%:
+
+| Place | Views | Furthest off on the whole | Middle block | Block worse than 9 of 10 | `Live` | Slow pictures |
+| --- | ---: | --- | ---: | ---: | ---: | ---: |
+| House by day | 18 | -10.3% (spectrum) | 2.8% | 9.6% | 15.2 ms | 25.6 ms |
+| House at sunset | 4 | -2.1% (kitchen) | 1.4% | 3.5% | 15.9 ms | 21.9 ms |
+| House at night | 7 | +7.8% (pool) | 4.2% | 11.4% | 16.1 ms | 27.2 ms |
+| Street | 19 | +7.5% (alley) | 4.3% | 12.9% | 20.6 ms | 34.2 ms |
+| Church by day | 17 | +8.9% (tomb) | 7.2% | 21.5% | 17.0 ms | 27.3 ms |
+| Church in the evening | 3 | +0.7% (nave) | 3.4% | 10.4% | 18.4 ms | 23.4 ms |
+| Church at night | 4 | -9.9% (nave) | 5.8% | 17.5% | 19.4 ms | 30.4 ms |
+
+Of the 72 views, 45 are within 2% of the exact light on the whole, and 57 within 5%. These are the furthest off:
+
+* **The study's ceiling** (-10.3%), where a prism throws a rainbow. Other runs gave between -3.3% and -5.5%, so this one varies.
+* **The wall behind the stove** (+10.0 to +12.0%), which gets its light from the other end of the kitchen, after it has bounced off several things. Smaller cells, eight times as many photons and lights that aren't learned change that by less than 2%.
+* **The church by day** (up to +8.9%), in the light of the sky that comes through its coloured windows. Rays that are wider than a window see all its colours at once. With rays of no width, the view to the south is 4.5% too bright, and with plain glass 1%. Until the parts of the pictures that stone covers got the right colour, this was up to +17.2%.
+* **The church at night** (-9.7% and -9.9% in two runs), where 0.3 cd/m² are left. We don't know why yet.
+
 ## Space in 3D
 
 Pictures of the solar system by `ferron-space` at 1920x1080. A sample is one ray for each pixel. A picture at rest gathers many, and looks finished after about 16. The longest piece is the longest time that one submission kept the card busy.

@@ -47,7 +47,7 @@ pub fn paper(seed: u32, colour: [u8; 3], reflects: f32, through: f32, side: u32)
 pub(crate) const BOOKS: [u32; 2] = [32, 4];
 
 /// The backs of 128 books, each 4.5 cm wide and 25 cm high, with titles in gold. Shapes from
-/// [`crate::craft::shelf`] use one of them for each book.
+/// [`crate::craft::books_row`] use one of them for each book.
 pub fn books(seed: u32, side: u32) -> Surface {
     const TITLES: [&str; 48] = [
         "OPTICS",
@@ -239,6 +239,7 @@ pub fn books(seed: u32, side: u32) -> Surface {
             Dot::new(colour, rough, height).over(print, gold)
         },
     )
+    .reflecting(0.12)
     .finish(Matter {
         bend: 1.5,
         ..Matter::default()
@@ -492,15 +493,20 @@ pub fn painting(seed: u32, scene: Scene, metres: Vec2, side: u32) -> Surface {
                 let cloud = smooth(0.1, 0.6, noise(Vec2::new(x, t), 3, 9, 5, 8));
                 colour = colour.lerp(srgb(236, 168, 140), 0.55 * cloud);
                 let far = ridge(0.42, 0.3, 3, 9);
-                let snow = smooth(
-                    0.0,
-                    0.2,
-                    noise(Vec2::new(x, t), 24, 24, 4, 10) + (0.25 - t) * 5.0,
-                );
-                colour = colour.lerp(
-                    srgb(62, 68, 96).lerp(srgb(232, 206, 200), snow),
-                    smooth(far, far + 0.004, t),
-                );
+                // Snow lies below the ridge, and goes down in gullies that lean with the slopes.
+                let below = t - far;
+                let lean = Vec2::new(x + 0.35 * t * noise(Vec2::new(x, 0.5), 5, 1, 2, 10), t);
+                let gully = noise(lean, 34, 7, 3, 15);
+                let snow = smooth(0.0, 0.30, 0.75 - below / 0.075 + 1.5 * gully);
+                // The Sun is low on the right, so each crest has a warm side and a blue one.
+                let lit = smooth(-0.15, 0.2, noise(lean, 13, 4, 3, 16));
+                let rock = srgb(58, 64, 94).lerp(srgb(92, 82, 104), lit);
+                let white = srgb(142, 146, 184).lerp(srgb(244, 212, 196), lit);
+                let mist = smooth(0.02, 0.22, below);
+                let hill = rock
+                    .lerp(white, snow)
+                    .lerp(srgb(104, 104, 138), 0.55 * mist);
+                colour = colour.lerp(hill, smooth(far, far + 0.004, t));
                 let near = ridge(0.56, 0.12, 5, 11);
                 let wood = srgb(28, 40, 42) * (1.0 + 0.5 * noise(Vec2::new(x, t), 70, 50, 3, 12));
                 colour = colour.lerp(wood, smooth(near, near + 0.004, t));

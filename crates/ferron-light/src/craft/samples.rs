@@ -397,7 +397,7 @@ pub fn one_of_each(seed: u32, finest: u32) -> Vec<Sample> {
         ),
         (
             "lake",
-            0.10,
+            0.11,
             Box::new(move || painting(seed ^ 49, Scene::Lake, Vec2::new(1.0, 0.7), fine(1024))),
         ),
         (

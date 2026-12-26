@@ -971,8 +971,78 @@ fn rose(piece: &mut Piece, p: Vec2, radius: f32, seed: u32) {
 /// of its petals, and the middles and the radius of the twelve circles outside.
 pub const ROSE: [f32; 4] = [0.24, 0.70, 0.843, 0.150];
 
+/// How deep below the edge of the stone this place of a window is, in metres: less than nothing where
+/// there is glass to see. The bars are those of [`crate::craft::tracery`] and
+/// [`crate::craft::rose_tracery`], 13 cm wide.
+fn covered(kind: Window, p: Vec2, metres: Vec2) -> f32 {
+    const HALF: f32 = 0.065;
+    // As far as the rounds of the wall reach into the opening.
+    const EDGE: f32 = 0.05;
+    let along = |count: f32| {
+        let wide = metres.x / count;
+        let i = libm::floorf(p.x / wide).clamp(0.0, count - 1.0);
+        (wide, Vec2::new(p.x - (i + 0.5) * wide, p.y))
+    };
+    match kind {
+        Window::Stories | Window::Pale => {
+            let (wide, p) = along(2.0);
+            let spring = metres.y - wide * 0.866_025_4;
+            let light = p - Vec2::new(wide / 4.0 * p.x.signum(), 0.0);
+            let round = p - Vec2::new(0.0, spring + wide * 0.559_017);
+            [
+                pointed(p, wide, spring) + EDGE,
+                HALF - pointed(light, wide / 2.0, spring).abs(),
+                0.9 * HALF - (round.length() - wide / 4.0).abs(),
+            ]
+            .into_iter()
+            .fold(f32::MIN, f32::max)
+        }
+        Window::People => {
+            let (wide, p) = along(3.0);
+            pointed(p, wide, metres.y - wide * 0.866_025_4)
+        }
+        Window::Rose => {
+            use std::f32::consts::FRAC_PI_6;
+            let p = p - metres / 2.0;
+            let radius = metres.x / 2.0;
+            let far = p.length();
+            let turn = libm::atan2f(p.x, p.y) / FRAC_PI_6;
+            let sector = |shift: f32| {
+                let (sin, cos) = libm::sincosf((libm::roundf(turn + shift) - shift) * FRAC_PI_6);
+                Vec2::new(p.x * cos - p.y * sin, p.x * sin + p.y * cos)
+            };
+            let (petal, between) = (sector(0.0), sector(0.5));
+            let circle = between - Vec2::new(0.0, radius * ROSE[2]);
+            let (sin, cos) = libm::sincosf(FRAC_PI_6 / 2.0);
+            let low = 0.545 * radius * cos;
+            let bow = Vec2::new(0.545 * radius * sin, radius * ROSE[1] - low);
+            let post = far > radius * ROSE[0] && far < radius * 0.545;
+            [
+                far - radius + 1.7 * HALF,
+                1.3 * HALF - (far - radius * ROSE[0]).abs(),
+                0.96 * HALF - (circle.length() - radius * ROSE[3]).abs(),
+                if post {
+                    0.056 - between.x.abs()
+                } else {
+                    f32::MIN
+                },
+                if petal.y > low {
+                    0.93 * HALF - oval(petal, Vec2::new(0.0, low), bow).abs()
+                } else {
+                    f32::MIN
+                },
+            ]
+            .into_iter()
+            .fold(f32::MIN, f32::max)
+        }
+    }
+}
+
 /// Windows of coloured glass in lead. The picture shows `metres`, and says how much light goes through:
-/// about 5% through blue and red, and 70% through what they called white.
+/// about 5% through blue and red, and 70% through what they called white. These two are our guess for
+/// glass of 3 mm, as we found no table of measured ones. Rays that are wider than a window see it all at
+/// once, so what the wall and the bars of stone cover has a colour that gives the whole picture the
+/// average of what one sees.
 pub fn leaded(seed: u32, kind: Window, metres: Vec2, side: u32) -> Surface {
     let step = metres / side as f32;
     // As wide as a pixel, so that the lines have no stairs.
@@ -1021,6 +1091,9 @@ pub fn leaded(seed: u32, kind: Window, metres: Vec2, side: u32) -> Surface {
             0.0,
         )
     })
+    .hiding(0.03, |place| {
+        covered(kind, Vec2::new(place.x, 1.0 - place.y) * metres, metres)
+    })
     .finish(Matter {
         thin: true,
         clear: 1.0,
@@ -1034,7 +1107,9 @@ pub fn leaded(seed: u32, kind: Window, metres: Vec2, side: u32) -> Surface {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Mesh;
     use crate::craft::paint::bright;
+    use crate::craft::{rose_tracery, tracery};
 
     #[test]
     fn coloured_windows_let_through_some_of_the_light() {
@@ -1048,5 +1123,96 @@ mod tests {
             assert!((low..high).contains(&through), "{kind:?}: {through}");
         }
         assert!(bright(Glass::White.through()) > 0.65);
+    }
+
+    /// A ray that is wider than a window gets the average of the whole picture. It has to be that of the
+    /// glass one sees between the bars.
+    #[test]
+    fn covered_glass_is_as_bright_as_the_rest() {
+        const SIDE: usize = 512;
+        for (kind, metres, windows) in [
+            (Window::Stories, Vec2::new(4.8, 6.0), 2),
+            (Window::Pale, Vec2::new(4.8, 4.7), 2),
+            (Window::People, Vec2::new(4.5, 12.0), 3),
+            (Window::Rose, Vec2::splat(6.1), 1),
+        ] {
+            let size = Vec2::new(metres.x / windows as f32, metres.y);
+            let radius = metres.x / 2.0;
+            let bars = match kind {
+                Window::Stories | Window::Pale => tracery(size, 0.13, 0.26),
+                Window::People => Mesh::default(),
+                Window::Rose => rose_tracery(radius, 0.13, 0.30),
+            };
+            let spring = size.y - size.x * 0.866_025_4;
+            // The wall around the opening, and then the bars.
+            let mut open: Vec<bool> = (0..SIDE * SIDE)
+                .map(|i| {
+                    let p = place(i % SIDE, i / SIDE, metres);
+                    if kind == Window::Rose {
+                        return (p - metres / 2.0).length() < radius;
+                    }
+                    let x = p.x.rem_euclid(size.x) - size.x / 2.0;
+                    let edge = if kind == Window::People { 0.0 } else { 0.05 };
+                    pointed(Vec2::new(x, p.y), size.x, spring) < -edge
+                })
+                .collect();
+            for n in 0..windows {
+                let middle = if kind == Window::Rose {
+                    metres / 2.0
+                } else {
+                    Vec2::new((n as f32 + 0.5) * size.x, 0.0)
+                };
+                for face in &bars.faces {
+                    let corners = face.map(|i| bars.points[i as usize].truncate() + middle);
+                    shade(&mut open, corners, metres);
+                }
+            }
+            let picture = leaded(3, kind, metres, SIDE as u32).colour.pixels;
+            let light = |of: &dyn Fn(usize) -> bool| {
+                let some: Vec<f32> = (0..picture.len())
+                    .filter(|&i| of(i))
+                    .map(|i| {
+                        let [r, g, b, _] = picture[i];
+                        bright(crate::craft::paint::srgb(r, g, b))
+                    })
+                    .collect();
+                some.iter().sum::<f32>() / some.len() as f32
+            };
+            let (seen, all) = (light(&|i| open[i]), light(&|_| true));
+            let part = open.iter().filter(|o| **o).count() as f32 / open.len() as f32;
+            println!("{kind:?}: {seen:.4} seen in {part:.2}, {all:.4} in all");
+            assert!((all / seen - 1.0).abs() < 0.03, "{kind:?}: {all} {seen}");
+            // Nothing that one sees is blank.
+            let blank = (0..open.len())
+                .filter(|&i| {
+                    open[i] && covered(kind, place(i % SIDE, i / SIDE, metres), metres) > 0.03
+                })
+                .count();
+            println!("{blank} blank");
+            assert!(blank < open.len() / 1000, "{kind:?}: {blank}");
+        }
+
+        /// Where a dot of the picture is, from the lower left corner.
+        fn place(x: usize, y: usize, metres: Vec2) -> Vec2 {
+            let p = (Vec2::new(x as f32, y as f32) + 0.5) / SIDE as f32;
+            Vec2::new(p.x, 1.0 - p.y) * metres
+        }
+
+        /// Mark what a triangle covers.
+        fn shade(open: &mut [bool], corners: [Vec2; 3], metres: Vec2) {
+            let [a, b, c] = corners
+                .map(|p| Vec2::new(p.x / metres.x, 1.0 - p.y / metres.y) * SIDE as f32 - 0.5);
+            let (low, high) = (a.min(b).min(c).ceil(), a.max(b).max(c).floor());
+            let last = SIDE as f32 - 1.0;
+            for y in low.y.max(0.0) as usize..=high.y.clamp(-1.0, last) as usize {
+                for x in low.x.max(0.0) as usize..=high.x.clamp(-1.0, last) as usize {
+                    let p = Vec2::new(x as f32, y as f32);
+                    let sides = [(a, b), (b, c), (c, a)].map(|(a, b)| (b - a).perp_dot(p - a));
+                    if sides.iter().all(|s| *s >= 0.0) || sides.iter().all(|s| *s <= 0.0) {
+                        open[y * SIDE + x] = false;
+                    }
+                }
+            }
+        }
     }
 }
