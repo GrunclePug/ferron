@@ -1,11 +1,18 @@
-// Fog, dust and smoke in the air. Up to some height they are the same everywhere, and above it they get
-// thinner. Smoke is more of the same, or all of it, and has a shape. Depths here are metres of the thickest haze
-// that take away as much light, where smoke counts as many times as it has cells say.
+// Fog and dust in the air, and smoke. Up to some height, fog is the same everywhere, and above it there is less.
+// Smoke has a shape. How much of both is somewhere is a pair of numbers: a part of the thickest fog, and what the
+// cells of the smoke say. Depths are the same times metres.
 
 @group(1) @binding(27) var smoke: texture_3d<f32>;
 
 // Cells of smoke for each step of a ray through it, 1 or 2. Rays from the eye take every cell.
 var<private> smoke_pace: f32 = 2.0;
+
+// 1 if smoke turns light exactly as it does, and 0 if what it turns by a degree or two counts as straight light, also for
+// the eye.
+var<private> smoke_full: u32 = 0u;
+
+// How much of the light that is turned at the last place where a ray met something was turned by smoke.
+var<private> smoky: f32 = 0.0;
 
 fn has_haze() -> bool {
     return HAS_HAZE && world.hazy != 0u;
@@ -85,13 +92,12 @@ fn through_smoke(start: vec3<f32>, along: vec3<f32>, far: f32) -> Through {
         smoke_pace / length(way), at, way);
 }
 
-// How much smoke is at a place, as a multiple of the thickest haze.
 fn smoke_in(way: Through, far: f32) -> f32 {
     return textureSampleLevel(smoke, smooth_table, (way.at + far * way.along) / world.smoke_cells, smoke_pace - 1.0).x;
 }
 
-fn haze_depth(start: vec3<f32>, along: vec3<f32>, far: f32) -> f32 {
-    var sum = layer_depth(start, along, far);
+fn haze_depth(start: vec3<f32>, along: vec3<f32>, far: f32) -> vec2<f32> {
+    var sum = 0.0;
     if has_smoke() {
         let way = through_smoke(start, along, far);
         // The middle of each step stands for all of it. The same steps come out for each `far`.
@@ -99,42 +105,57 @@ fn haze_depth(start: vec3<f32>, along: vec3<f32>, far: f32) -> f32 {
             sum += smoke_in(way, at + 0.5 * way.step) * min(way.step, way.to - at);
         }
     }
-    return sum;
+    return vec2(layer_depth(start, along, far), sum);
 }
 
-fn haze_far(start: vec3<f32>, along: vec3<f32>, depth: f32) -> f32 {
-    if !has_smoke() {
-        return layer_far(start, along, depth);
-    }
-    let way = through_smoke(start, along, FAR);
-    if way.to <= way.from_there {
-        return layer_far(start, along, depth);
-    }
-    var sum = layer_depth(start, along, way.from_there);
-    if sum >= depth {
-        return layer_far(start, along, depth);
-    }
-    for (var at = way.from_there; at < way.to; at += way.step) {
-        let long = min(way.step, way.to - at);
-        let more = smoke_in(way, at + 0.5 * way.step) * long + layer_depth(start + at * along, along, long);
-        if sum + more >= depth {
-            return at + long * (depth - sum) / more;
+// Where a ray has gone so deep.
+struct Reach {
+    far: f32,           // more than FAR if it never does
+    depth: vec2<f32>,
+    much: vec2<f32>,    // how much is there
+}
+
+// `worth` is how much a depth of 1 of both counts.
+fn haze_far(start: vec3<f32>, along: vec3<f32>, depth: f32, worth: vec2<f32>) -> Reach {
+    var sum = vec2(0.0);
+    var from_here = 0.0;
+    if has_smoke() && worth.y > 0.0 {
+        let way = through_smoke(start, along, FAR);
+        if way.to > way.from_there {
+            sum.x = layer_depth(start, along, way.from_there);
+            if sum.x * worth.x < depth {
+                for (var at = way.from_there; at < way.to; at += way.step) {
+                    let long = min(way.step, way.to - at);
+                    let much = vec2(layer_depth(start + at * along, along, long) / long, smoke_in(way, at + 0.5 * way.step));
+                    let rest = depth - dot(sum, worth);
+                    if rest <= dot(much, worth) * long {
+                        let part = rest / dot(much, worth);
+                        return Reach(at + part, sum + part * much, much);
+                    }
+                    sum += much * long;
+                }
+                from_here = way.to;
+            } else {
+                sum.x = 0.0;
+            }
         }
-        sum += more;
     }
-    return way.to + layer_far(start + way.to * along, along, depth - sum);
+    let more = layer_far(start + from_here * along, along, (depth - dot(sum, worth)) / max(worth.x, 1e-20));
+    let far = from_here + more;
+    return Reach(far, vec2(max(depth - sum.y * worth.y, 0.0) / max(worth.x, 1e-20), sum.y), vec2(layer_at(start + far * along), 0.0));
 }
 
-// How much haze there is at a place, as a part of where the layer is thickest.
-fn haze_at(at: vec3<f32>) -> f32 {
-    var much = 0.0;
-    if world.everywhere != 0u {
-        much = exp(-max(at.y - world.haze_top, 0.0) / world.haze_fade);
-    }
+fn layer_at(at: vec3<f32>) -> f32 {
+    return select(0.0, exp(-max(at.y - world.haze_top, 0.0) / world.haze_fade), world.everywhere != 0u);
+}
+
+// How much there is at a place.
+fn haze_at(at: vec3<f32>) -> vec2<f32> {
+    var much = vec2(layer_at(at), 0.0);
     if has_smoke() {
         let place = into_smoke(at);
         if all(place >= vec3(0.0)) && all(place <= world.smoke_cells) {
-            much += textureSampleLevel(smoke, smooth_table, place / world.smoke_cells, smoke_pace - 1.0).x;
+            much.y = textureSampleLevel(smoke, smooth_table, place / world.smoke_cells, smoke_pace - 1.0).x;
         }
     }
     return much;
@@ -152,11 +173,13 @@ fn way_of_haze(start: vec3<f32>, along: vec3<f32>, far: f32) -> vec2<f32> {
     return vec2(way.from_there, max(way.to, way.from_there));
 }
 
-// Haze counts in two ways. FULL is what an eye sees. SOFT is for its light on other things: what large drops
-// turn by a degree or two counts as if it went straight on.
+// Fog counts in two ways. FULL is what an eye sees. SOFT is for its light on other things: what large drops
+// turn by a degree or two counts as if it went straight on. For smoke, `smoke_full` says that.
 const FULL = 0u;
 const SOFT = 1u;
 
+// What fog or smoke does to light: the parts that it takes away on a metre, those of that which go on elsewhere, and
+// how.
 struct Hazy {
     out: Light,
     keeps: Light,
@@ -170,12 +193,38 @@ fn haze_as(how: u32) -> Hazy {
     return Hazy(world.haze_soft, world.haze_soft_keeps, world.haze_soft_lobes);
 }
 
+fn smoke_as() -> Hazy {
+    return Hazy(world.smoke_out[smoke_full], world.smoke_keeps[smoke_full], world.smoke_lobes[smoke_full]);
+}
+
+// What is left of light behind so much of both.
+fn left_behind(depth: vec2<f32>, how: u32) -> Light {
+    var sum = haze_as(how).out * depth.x;
+    if HAS_SMOKE {
+        sum += smoke_as().out * depth.y;
+    }
+    return exp(-sum);
+}
+
 // What is left of light after some way.
 fn haze_lets(start: vec3<f32>, along: vec3<f32>, far: f32, how: u32) -> Light {
     if !has_haze() || far <= 0.0 {
         return Light(1.0);
     }
-    return exp(-haze_as(how).out * haze_depth(start, along, far));
+    return left_behind(haze_depth(start, along, far), how);
+}
+
+// How much light is turned on a metre where there is so much of both. From here on, haze turns light as it does there.
+fn turns_at(much: vec2<f32>, how: u32) -> Light {
+    let fog = haze_as(how);
+    let first = much.x * fog.out * fog.keeps;
+    if !HAS_SMOKE {
+        return first;
+    }
+    let second = much.y * smoke_as().out * smoke_as().keeps;
+    let all = dot(first + second, vec4(1.0));
+    smoky = select(0.0, dot(second, vec4(1.0)) / all, all > 0.0);
+    return first + second;
 }
 
 // How far a ray went through haze until it met something, or `most`: nothing inside of glass and water. A ray
@@ -197,10 +246,21 @@ fn haze_lobe(cosine: f32, g: f32, alpha: f32) -> f32 {
         * (1.0 + alpha * cosine * cosine) / (1.0 + alpha * (1.0 + 2.0 * g * g) / 3.0);
 }
 
-// Small balls of water: two such lobes (Jendersie and d'Eon 2023). It is also the chance of `haze_turn`.
-fn haze_sends(cosine: f32, how: u32) -> f32 {
-    let lobes = haze_as(how).lobes;
+// Small balls of water: two such lobes (Jendersie and d'Eon 2023).
+fn both_lobes(cosine: f32, lobes: vec4<f32>) -> f32 {
     return mix(haze_lobe(cosine, lobes.x, 0.0), haze_lobe(cosine, lobes.y, lobes.z), lobes.w);
+}
+
+// The same for what is at the last place: also the chance of `haze_turn`.
+fn haze_sends(cosine: f32, how: u32) -> f32 {
+    var sum = 0.0;
+    if !HAS_SMOKE || smoky < 1.0 {
+        sum = both_lobes(cosine, haze_as(how).lobes);
+    }
+    if HAS_SMOKE && smoky > 0.0 {
+        sum = mix(sum, both_lobes(cosine, smoke_as().lobes), smoky);
+    }
+    return sum;
 }
 
 // The mean of the second polynomial of Legendre over cosine² times a lobe of Henyey and Greenstein.
@@ -213,7 +273,17 @@ fn second_of(g: f32) -> f32 {
 // cosine `narrow`. Each order of the harmonics of the result is the product of both. For one more such lobe, that is
 // one again, with both numbers multiplied. For that of Draine, this finds the one with the right first two orders.
 fn haze_sends_all(cosine: f32, narrow: f32, how: u32) -> f32 {
-    let lobes = haze_as(how).lobes;
+    var sum = 0.0;
+    if !HAS_SMOKE || smoky < 1.0 {
+        sum = lobes_send_all(cosine, narrow, haze_as(how).lobes);
+    }
+    if HAS_SMOKE && smoky > 0.0 {
+        sum = mix(sum, lobes_send_all(cosine, narrow, smoke_as().lobes), smoky);
+    }
+    return sum;
+}
+
+fn lobes_send_all(cosine: f32, narrow: f32, lobes: vec4<f32>) -> f32 {
     let whole = 1.0 + lobes.z * (1.0 + 2.0 * lobes.y * lobes.y) / 3.0;
     let first = narrow * lobes.y * (1.0 + lobes.z * (3.0 + 2.0 * lobes.y * lobes.y) / 5.0) / whole;
     let second = narrow * narrow * (lobes.y * lobes.y + lobes.z * second_of(lobes.y)) / whole;
@@ -229,8 +299,9 @@ fn haze_sends_all(cosine: f32, narrow: f32, how: u32) -> f32 {
 
 // The direction in which light goes on.
 fn haze_turn(along: vec3<f32>, how: u32, dice: ptr<function, vec4<u32>>) -> vec3<f32> {
-    let lobes = haze_as(how).lobes;
-    let second = roll(dice).x < lobes.w;
+    let first = roll(dice);
+    let lobes = select(haze_as(how).lobes, smoke_as().lobes, HAS_SMOKE && first.y < smoky);
+    let second = first.x < lobes.w;
     let g = select(lobes.x, lobes.y, second);
     let alpha = select(0.0, lobes.z, second);
     var cosine = 0.0;
@@ -261,15 +332,20 @@ fn meet_haze(start: vec3<f32>, along: vec3<f32>, far: f32, how: u32, left: ptr<f
     }
     let whole = haze_depth(start, along, far);
     let hazy = haze_as(how);
-    let sends = hazy.out * hazy.keeps;
+    let fog = hazy.out * hazy.keeps;
+    let smoke_too = smoke_as().out * smoke_as().keeps;
     // The bands with the most light decide.
     let share = *left / max(dot(*left, Light(1.0)), 1e-30);
     let band = 3u - u32(dice.x < share.x + share.y + share.z) - u32(dice.x < share.x + share.y) - u32(dice.x < share.x);
-    let depth = -log(1.0 - dice.y) / max(sends[band], 1e-20);
-    if depth >= whole {
-        *left *= exp(-hazy.out * whole) / max(dot(share, exp(-sends * whole)), 1e-30);
+    let worth = vec2(fog[band], smoke_too[band]);
+    let depth = -log(1.0 - dice.y);
+    if depth >= dot(whole, worth) {
+        *left *= left_behind(whole, how) / max(dot(share, exp(-fog * whole.x - smoke_too * whole.y)), 1e-30);
         return -1.0;
     }
-    *left *= sends * exp(-hazy.out * depth) / max(dot(share, sends * exp(-sends * depth)), 1e-30);
-    return min(haze_far(start, along, depth), far);
+    let there = haze_far(start, along, depth, worth);
+    let sends = turns_at(there.much, how);
+    *left *= sends * left_behind(there.depth, how)
+        / max(dot(share, sends * exp(-fog * there.depth.x - smoke_too * there.depth.y)), 1e-30);
+    return min(there.far, far);
 }

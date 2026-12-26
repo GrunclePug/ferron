@@ -37,7 +37,7 @@ struct WorldRow {
     fire: [Bands; COLOURS],
 }
 
-const _: () = assert!(size_of::<WorldRow>() == 2048);
+const _: () = assert!(size_of::<WorldRow>() == 2160);
 
 /// How shaders find the world.
 #[derive(Clone)]
@@ -359,7 +359,7 @@ impl Stage {
                 .iter()
                 .all(|number| world.matters[*number as usize].glow != Bands::NONE);
         let mut anew = self.bring_pictures(gpu, encoder, world, &changes.matters)?;
-        if world.haze.is_some() && !self.special.haze {
+        if (world.haze.is_some() || world.smoke.is_some()) && !self.special.haze {
             self.special.haze = true;
             self.layouts.haze = true;
             anew = true;
@@ -426,11 +426,14 @@ impl Stage {
             // It changes how much light there is everywhere.
             self.changed |= SKY_CHANGED | LAMP_GONE;
         }
-        let haze = world.haze.as_ref().map(Haze::row);
+        let mut haze = world.haze.as_ref().map(Haze::row).unwrap_or_default();
+        let smoke = world.smoke.as_ref().map(Smoke::row).unwrap_or_default();
+        haze.everywhere = haze.on;
+        haze.on |= u32::from(smoke.most > 0.0);
         let sun = world.sky.sun;
         let row = WorldRow {
-            haze: haze.unwrap_or_default(),
-            smoke: world.smoke.as_ref().map(Smoke::row).unwrap_or_default(),
+            haze,
+            smoke,
             sun: sun.map_or(Bands::NONE, |sun| sun.light),
             sun_towards: sun.map_or(Vec3::Y, |sun| sun.towards.normalize_or(Vec3::Y)),
             sun_radius: sun.map_or(0.0, |sun| sun.radius.clamp(1e-3, 1.0)),
@@ -491,7 +494,7 @@ impl Stage {
         let Some(haze) = world
             .haze
             .as_ref()
-            .filter(|haze| haze.everywhere && haze.row().on != 0)
+            .filter(|haze| haze.row().on != 0)
         else {
             self.mist = None;
             return false;
@@ -893,7 +896,7 @@ impl Stage {
         self.crowd.bends
     }
 
-    /// Whether there is haze.
+    /// Whether there is fog or smoke.
     pub(crate) fn hazy(&self) -> bool {
         self.row.haze.on != 0
     }

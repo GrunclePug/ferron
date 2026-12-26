@@ -20,31 +20,31 @@ fn shine_of_smoke(cell: vec4<f32>) -> Light {
     let at = clamp((cell.y / max(cell.z, 1e-20) - 0.1) / 0.05, 0.0, 30.999);
     let low = u32(at);
     let colour = mix(world.fire[low], world.fire[low + 1u], at - f32(low));
-    return cell.y * BRIGHT * world.haze * (1.0 - world.haze_keeps) * colour;
+    return cell.y * BRIGHT * smoke_as().out * (1.0 - smoke_as().keeps) * colour;
 }
 
 // The light that comes from the hot smoke on a part of a ray to its start. `left` is that of what comes from further
 // away, and this takes off what haze takes on the part.
 fn fire_along(start: vec3<f32>, along: vec3<f32>, far: f32, how: u32, left: ptr<function, Light>) -> Light {
-    let out = haze_as(how).out;
+    let fog = haze_as(how).out;
     let way = through_smoke(start, along, far);
     if way.to <= way.from_there {
-        *left *= exp(-out * layer_depth(start, along, far));
+        *left *= exp(-fog * layer_depth(start, along, far));
         return Light(0.0);
     }
-    *left *= exp(-out * layer_depth(start, along, way.from_there));
+    *left *= exp(-fog * layer_depth(start, along, way.from_there));
     var light = Light(0.0);
     for (var at = way.from_there; at < way.to; at += way.step) {
         let long = min(way.step, way.to - at);
         let cell = textureSampleLevel(smoke, smooth_table, (way.at + (at + 0.5 * long) * way.along) / world.smoke_cells,
             smoke_pace - 1.0);
-        let depth = out * (cell.x * long + layer_depth(start + at * along, along, long));
+        let depth = smoke_as().out * cell.x * long + fog * layer_depth(start + at * along, along, long);
         // The mean of what is left on this step.
         let mean = select((1.0 - exp(-depth)) / max(depth, vec4(1e-6)), 1.0 - 0.5 * depth, depth < vec4(1e-3));
         light += *left * mean * long * shine_of_smoke(cell);
         *left *= exp(-depth);
     }
-    *left *= exp(-out * layer_depth(start + way.to * along, along, far - way.to));
+    *left *= exp(-fog * layer_depth(start + way.to * along, along, far - way.to));
     return light;
 }
 

@@ -58,7 +58,7 @@ fn look_along(towards: vec3<f32>, dice: ptr<function, vec4<u32>>, by_chance: boo
     var hue = NONE;
     var veils_all = 0.0;
     var veil_here = 0.0;    // how much of all is in the chosen one
-    var hazy = 0.0;         // metres of the thickest haze
+    var hazy = 0.0;         // metres of the thickest fog
     for (var i = 0u; i < 12u; i++) {
         let spot = find(start, along, seen.cone, abs(spread));
         seen.along = along;
@@ -70,20 +70,25 @@ fn look_along(towards: vec3<f32>, dice: ptr<function, vec4<u32>>, by_chance: boo
             seen.light += fire_along(start, along, far, FULL, &rest);
         }
         if hazy_way.y > hazy_way.x {
-            let lets = haze_lets(start, along, far, FULL);
-            let from_haze = seen.left * world.haze_keeps * (1.0 - lets);
+            let depth = haze_depth(start, along, far);
+            let lets = left_behind(depth, FULL);
+            // The colour of all of it together.
+            let fog = world.haze * depth.x;
+            let smoke_too = smoke_as().out * depth.y;
+            let keeps = (fog * world.haze_keeps + smoke_too * smoke_as().keeps) / max(fog + smoke_too, vec4(1e-20));
+            let from_haze = seen.left * keeps * (1.0 - lets);
             seen.hidden += from_haze;
             if by_chance {
                 let much = all_of(from_haze);
                 veils_all += much;
                 if roll(dice).x * veils_all < much {
                     veil_here = much;
-                    seen.veil = Veil(start + hazy_way.x * along, hazy_way.y - hazy_way.x, along, NONE, seen.left, NONE, NONE, 0u, 0u, Light(0.0), Light(0.0), Light(0.0));
+                    seen.veil = Veil(start + hazy_way.x * along, hazy_way.y - hazy_way.x, along, NONE, seen.left, NONE, NONE, 0.0, 0u, Light(0.0), Light(0.0), Light(0.0));
                 }
                 seen.veil_chance = veil_here / max(veils_all, 1e-30);
             }
             seen.left *= lets;
-            hazy += haze_depth(start, along, far);
+            hazy += depth.x;
             seen.ahead = exp(min((world.haze - world.haze_soft) * hazy, Light(60.0))) - 1.0;
         }
         if spot.distance < 0.0 {

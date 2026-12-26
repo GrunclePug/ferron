@@ -24,8 +24,6 @@ pub struct Haze {
     pub top: f32,
     /// How fast it does, in metres.
     pub fade: f32,
-    /// Whether it is everywhere like this, or only where [`Smoke`](crate::Smoke) puts some.
-    pub everywhere: bool,
 }
 
 impl Default for Haze {
@@ -48,7 +46,6 @@ impl Haze {
             drops: 15.0,
             top: 20.0,
             fade: 20.0,
-            everywhere: true,
         }
     }
 
@@ -63,7 +60,6 @@ impl Haze {
             drops,
             top: 100.0,
             fade: 1000.0 * kind.height() as f32,
-            everywhere: true,
         }
     }
 
@@ -72,11 +68,18 @@ impl Haze {
         Self { top, fade, ..self }
     }
 
-    /// The same, but only where [`Smoke`](crate::Smoke) puts some.
-    pub fn only_as_smoke(self) -> Self {
+    /// One gram of fresh soot in each cubic metre, as flames make it. It takes most of the light that it meets, and
+    /// more of blue light than of red, so a flame with little soot is whiter than what glows in it.
+    pub fn soot() -> Self {
+        // Square metres for a gram at 633 nm (Mulholland and Croarkin 2000), and one over the wavelength.
+        let out = Bands::of_surface(|nanometres| 8.7 * 633.0 / nanometres);
+        // The part of it that goes on elsewhere (Bond and Bergstrom 2006 have 0.15 to 0.3).
+        const WHITE: f32 = 0.25;
         Self {
-            everywhere: false,
-            ..self
+            sends: out * WHITE,
+            takes: out * (1.0 - WHITE),
+            drops: 0.2,
+            ..Self::fog(1.0)
         }
     }
 
@@ -93,7 +96,6 @@ impl Haze {
             top: if self.top.is_finite() { self.top } else { 0.0 },
             fade: self.fade.clamp(0.01, 1e5),
             on: (out != [0.0; 4]).into(),
-            everywhere: self.everywhere.into(),
             ..HazeRow::default()
         }
         .for_light(&self.split())
@@ -173,9 +175,9 @@ pub(crate) struct HazeRow {
     pub lobes: [f32; 4],
     pub top: f32,
     pub fade: f32,
-    /// Whether there is any.
+    /// Whether there is any fog, or smoke.
     pub on: u32,
-    /// Whether it is there without smoke.
+    /// Whether there is fog.
     pub everywhere: u32,
     /// The same for [`Split`].
     pub soft: Bands,

@@ -197,6 +197,7 @@ fn reference(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
     smoke_pace = 1.0;
+    smoke_full = 1u;
     var dice = vec4(pixel, settings.pass_number, settings.seed << 16u);
     let jitter = roll(&dice).xy;
     let at = (vec2<f32>(pixel) + jitter) / vec2(f32(settings.width), f32(settings.height)) * 2.0 - 1.0;

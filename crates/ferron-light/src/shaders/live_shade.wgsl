@@ -40,6 +40,7 @@ fn shade(@builtin(global_invocation_id) id: vec3<u32>) {
         veils[number].turned = light * veil.ahead;
         light += veil.known;
         if veil.far > 0.0 {
+            smoky = veil.smoky;
             light += veil.left * (light_in_air(veil.cell, veil.along)
                 + bent_light_in_air(veil.fine, veil.wide, veil.along));
         }

@@ -69,7 +69,7 @@ fn lumps(at: Vec3) -> f32 {
     3.0 * wave(at.x, 0.0) * wave(at.y, 1.0) * wave(at.z, 2.0)
 }
 
-fn lumpy(cells: [u32; 3], place: Affine3A) -> Smoke {
+fn lumpy(kind: Haze, cells: [u32; 3], place: Affine3A) -> Smoke {
     let much: Vec<f32> = (0..cells[2])
         .flat_map(|z| (0..cells[1]).flat_map(move |y| (0..cells[0]).map(move |x| [x, y, z])))
         .map(|at| {
@@ -79,7 +79,7 @@ fn lumpy(cells: [u32; 3], place: Affine3A) -> Smoke {
         .collect();
     Smoke {
         place,
-        ..Smoke::new(Vec3::ZERO, 1.0, cells, much)
+        ..Smoke::new(kind, Vec3::ZERO, 1.0, cells, much)
     }
 }
 
@@ -89,20 +89,17 @@ fn smoke_takes_light_away_as_its_cells_say() {
     let gpu = gpu();
     let mut world = nearly_empty();
     world.set_sky(Sky::even(Bands::ALL));
-    world.set_haze(Some(
-        Haze {
-            sends: Bands::NONE,
-            takes: Bands([0.8; 4]),
-            ..Haze::fog(10.0)
-        }
-        .only_as_smoke(),
-    ));
+    let kind = Haze {
+        sends: Bands::NONE,
+        takes: Bands([0.8; 4]),
+        ..Haze::fog(10.0)
+    };
     let place = Affine3A::from_scale_rotation_translation(
         Vec3::new(2.0, 1.5, 1.0),
         Quat::from_rotation_y(0.5) * Quat::from_rotation_x(0.3),
         Vec3::new(2.0, -0.7, -0.6),
     );
-    world.set_smoke(Some(lumpy([48, 40, 32], place)));
+    world.set_smoke(Some(lumpy(kind, [48, 40, 32], place)));
     let stage = Stage::new(&gpu, &mut world, Way::Tree).expect("the world is fine");
     let middle = place.transform_point3(Vec3::splat(0.5));
     let white = f64::from(Bands::ALL.luminance());
@@ -144,20 +141,17 @@ fn white_smoke_vanishes_under_a_white_sky() {
     let gpu = gpu();
     let mut world = nearly_empty();
     world.set_sky(Sky::even(Bands::ALL));
-    world.set_haze(Some(
-        Haze {
-            sends: Bands([1.5; 4]),
-            drops: 2.0,
-            ..Haze::fog(10.0)
-        }
-        .only_as_smoke(),
-    ));
+    let kind = Haze {
+        sends: Bands([1.5; 4]),
+        drops: 2.0,
+        ..Haze::fog(10.0)
+    };
     let place = Affine3A::from_scale_rotation_translation(
         Vec3::splat(2.0),
         Quat::from_rotation_y(0.4),
         Vec3::new(2.0, -1.0, -1.0),
     );
-    world.set_smoke(Some(lumpy([24; 3], place)));
+    world.set_smoke(Some(lumpy(kind, [24; 3], place)));
     let stage = Stage::new(&gpu, &mut world, Way::Tree).expect("the world is fine");
     let eye = Eye {
         fov: 0.6,
@@ -192,21 +186,59 @@ fn photons_light_smoke_as_the_exact_tracer_does() {
             Affine3A::from_translation(Vec3::new(0.9, 1.8, 0.4)),
         )
         .expect("a ball is fine");
-    world.set_haze(Some(
-        Haze {
-            sends: Bands([1.2; 4]),
-            takes: Bands([0.1; 4]),
-            drops: 0.5,
-            ..Haze::fog(10.0)
-        }
-        .only_as_smoke(),
-    ));
+    let kind = Haze {
+        sends: Bands([1.2; 4]),
+        takes: Bands([0.1; 4]),
+        drops: 0.5,
+        ..Haze::fog(10.0)
+    };
     let place = Affine3A::from_scale_rotation_translation(
         Vec3::new(1.5, 1.8, 1.5),
         Quat::IDENTITY,
         Vec3::new(-1.0, 0.1, -0.8),
     );
-    world.set_smoke(Some(lumpy([24; 3], place)));
+    world.set_smoke(Some(lumpy(kind, [24; 3], place)));
+    let stage = Stage::new(&gpu, &mut world, Way::Tree).expect("the world is fine");
+    let eye = Eye {
+        fov: 0.9,
+        ..Eye::towards(Vec3::new(1.6, 1.4, 1.7), Vec3::new(-0.3, 1.0, 0.0))
+    };
+    let want = exact(&gpu, &stage, eye, 48, 128);
+    let seen = live(&gpu, &stage, eye, 48, 64);
+    println!("{seen} for {want}, {}", seen / want);
+    assert!((seen / want - 1.0).abs() < 0.05, "{seen} for {want}");
+}
+
+/// The same in fog, which is made of something else.
+#[test]
+fn smoke_and_fog_can_be_at_the_same_place() {
+    let gpu = gpu();
+    let mut world = World::new();
+    world
+        .add(
+            Mesh::block(Vec3::new(4.0, 2.5, 4.0), 1.0).inside_out(),
+            Matter::matte(Bands([0.6; 4])),
+            Affine3A::from_translation(Vec3::Y * 1.25),
+        )
+        .expect("a room is fine");
+    let mesh = Mesh::ball(0.12, 24);
+    let lamp = Matter::lamp(Bands::of_heat(2700.0), 800.0, mesh.area());
+    let at = Affine3A::from_translation(Vec3::new(0.9, 1.8, 0.4));
+    world.add(mesh, lamp, at).expect("a ball is fine");
+    world.set_haze(Some(Haze::fog(8.0)));
+    let place = Affine3A::from_scale_rotation_translation(
+        Vec3::new(1.5, 1.8, 1.5),
+        Quat::from_rotation_y(0.2),
+        Vec3::new(-1.0, 0.1, -0.8),
+    );
+    // Dark and a little brown.
+    let kind = Haze {
+        sends: Bands([0.2, 0.3, 0.5, 0.5]),
+        takes: Bands([1.2, 1.1, 0.9, 0.9]),
+        drops: 0.3,
+        ..Haze::fog(10.0)
+    };
+    world.set_smoke(Some(lumpy(kind, [24; 3], place)));
     let stage = Stage::new(&gpu, &mut world, Way::Tree).expect("the world is fine");
     let eye = Eye {
         fov: 0.9,
@@ -224,16 +256,13 @@ fn smoke_can_come_from_a_buffer() {
     let gpu = gpu();
     let mut world = nearly_empty();
     world.set_sky(Sky::even(Bands::ALL));
-    world.set_haze(Some(
-        Haze {
-            sends: Bands::NONE,
-            takes: Bands([1.0; 4]),
-            ..Haze::fog(10.0)
-        }
-        .only_as_smoke(),
-    ));
+    let kind = Haze {
+        sends: Bands::NONE,
+        takes: Bands([1.0; 4]),
+        ..Haze::fog(10.0)
+    };
     let place = Affine3A::from_translation(Vec3::new(2.0, -0.5, -0.5));
-    let smoke = lumpy([12, 10, 8], place);
+    let smoke = lumpy(kind, [12, 10, 8], place);
     let eye = Eye {
         fov: 0.3,
         ..Eye::towards(Vec3::ZERO, Vec3::X)
@@ -268,7 +297,9 @@ fn smoke_can_come_from_a_buffer() {
 
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
     assert!(
-        stage.pour_smoke(&gpu, &mut encoder, &buffer, Cells::cold(5)).is_err(),
+        stage
+            .pour_smoke(&gpu, &mut encoder, &buffer, Cells::cold(5))
+            .is_err(),
         "the buffer is too small for that"
     );
 }

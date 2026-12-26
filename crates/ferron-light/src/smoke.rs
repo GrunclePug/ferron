@@ -6,21 +6,22 @@ use ferron_view::spectrum::integrate_blackbody_xyz;
 use glam::{Affine3A, Mat3A, Vec3, Vec4};
 
 use crate::layout::module;
-use crate::{Bands, LightError};
+use crate::{Bands, Haze, LightError};
 
-/// Haze with a shape: smoke that rises, a cloud of dust, or steam. It is made of what [`World::haze`] says, and
-/// a grid says how much of it is where. If there should be none anywhere else, see [`Haze::everywhere`].
+/// Haze with a shape: smoke that rises, a cloud of dust, or steam. A grid says how much of it is where. There can be
+/// fog everywhere at the same time, which is something else: [`World::set_haze`].
 ///
-/// [`World::haze`]: crate::World::haze
-/// [`Haze::everywhere`]: crate::Haze::everywhere
+/// [`World::set_haze`]: crate::World::set_haze
 #[derive(Clone, Debug, PartialEq)]
 pub struct Smoke {
+    /// What it is made of. [`Haze::soot`] is for fire. Its height doesn't matter.
+    pub kind: Haze,
     /// Where its box is: this brings the cube from 0 to 1 there.
     pub place: Affine3A,
     /// How many cells it has along each side.
     pub cells: [u32; 3],
-    /// How much haze is in each cell, as a multiple of where the haze is thickest: first along X, then Y, and
-    /// then Z. If this is empty, a buffer on the graphics card has it: [`Stage::pour_smoke`].
+    /// How much is in each cell, as a multiple of what `kind` says: first along X, then Y, and then Z. If this is
+    /// empty, a buffer on the graphics card has it: [`Stage::pour_smoke`].
     ///
     /// [`Stage::pour_smoke`]: crate::Stage::pour_smoke
     pub much: Vec<f32>,
@@ -35,9 +36,10 @@ pub struct Smoke {
 impl Smoke {
     /// Smoke in a box that isn't turned, from its lowest corner, whose cells are cubes with sides of `size`
     /// metres.
-    pub fn new(corner: Vec3, size: f32, cells: [u32; 3], much: Vec<f32>) -> Self {
+    pub fn new(kind: Haze, corner: Vec3, size: f32, cells: [u32; 3], much: Vec<f32>) -> Self {
         let sides = size * Vec3::from(cells.map(|n| n as f32));
         Self {
+            kind,
             place: Affine3A::from_scale_rotation_translation(sides, glam::Quat::IDENTITY, corner),
             cells,
             most: much.iter().fold(0.0, |most: f32, v| most.max(*v)),
@@ -73,15 +75,20 @@ impl Smoke {
             into.matrix3.row(1),
             into.matrix3.row(2),
         ];
+        let kind = self.kind.row();
         SmokeRow {
+            out: [kind.soft, kind.out],
+            keeps: [kind.soft_keeps, kind.keeps],
+            lobes: [kind.soft_lobes, kind.lobes],
+            means: kind.soft_means,
             x: Vec3::from(x).extend(into.translation.x),
             y: Vec3::from(y).extend(into.translation.y),
             z: Vec3::from(z).extend(into.translation.z),
             cells,
-            most: if self.most.is_finite() {
-                self.most.max(1e-6)
-            } else {
-                1.0
+            most: match self.most {
+                _ if kind.on == 0 => 0.0,
+                most if most.is_finite() => most.max(1e-6),
+                _ => 1.0,
             },
             half,
             volume,
@@ -120,6 +127,13 @@ impl Smoke {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
 pub(crate) struct SmokeRow {
+    /// The parts of light that it takes away on a metre, those of that which go on elsewhere, and where to: if light
+    /// that nearly goes straight on counts as if it did, and exactly.
+    pub out: [Bands; 2],
+    pub keeps: [Bands; 2],
+    pub lobes: [[f32; 4]; 2],
+    /// The means of the first four polynomials of Legendre for the first ones.
+    pub means: [f32; 4],
     /// From the world to cells, as rows.
     pub x: Vec4,
     pub y: Vec4,

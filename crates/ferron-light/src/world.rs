@@ -350,8 +350,7 @@ impl World {
         }
     }
 
-    /// Give haze a shape. What it is made of, and how much of it there is where the smoke has 1, says
-    /// [`World::set_haze`], and without that there is none.
+    /// Put smoke somewhere, or take it away. For the shaders it counts as haze.
     pub fn set_smoke(&mut self, smoke: Option<Smoke>) {
         if self.smoke != smoke {
             self.smoke = smoke;

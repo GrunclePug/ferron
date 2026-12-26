@@ -13,22 +13,27 @@ struct World {
     sky_side: u32,      // pixels on each side of the sky
     sheets: u32,        // whether there are sheets that light can go through on its way to a lamp
     shiners: u32,       // things that shine
-    // The parts of light that haze takes away on a metre, and that it sends elsewhere.
+    // The parts of light that fog takes away on a metre, and that it sends elsewhere.
     haze: vec4<f32>,
     haze_keeps: vec4<f32>,
     // Where it sends light: the mean cosines of both lobes, `alpha` of the second one, and its part.
     haze_lobes: vec4<f32>,
     haze_top: f32,      // up to there, it is the same everywhere
     haze_fade: f32,     // above, there is less by a factor of e for each time so many metres
-    hazy: u32,          // whether there is haze
-    everywhere: u32,    // whether it is also where there is no smoke
+    hazy: u32,          // whether there is fog or smoke
+    everywhere: u32,    // whether there is fog
     // The same if light that nearly goes straight on counts as if it did.
     haze_soft: vec4<f32>,
     haze_soft_keeps: vec4<f32>,
     haze_soft_lobes: vec4<f32>,
     haze_soft_means: vec4<f32>,     // of the first four polynomials of Legendre of the cosine
-    // Smoke: haze on a grid. Rows of the matrix from the world to its cells, how many there are along each side,
-    // and about how much is in the thickest ones, or 0 if there is no smoke.
+    // The same for smoke whose cells have 1. It is on a grid: rows of the matrix from the world to its cells, how many
+    // there are along each side, and about how much is in the thickest ones, or 0 if there is no smoke.
+    // First if light that nearly goes straight on counts as if it did, and then exactly.
+    smoke_out: array<vec4<f32>, 2>,
+    smoke_keeps: array<vec4<f32>, 2>,
+    smoke_lobes: array<vec4<f32>, 2>,
+    smoke_means: vec4<f32>,
     smoke_x: vec4<f32>,
     smoke_y: vec4<f32>,
     smoke_z: vec4<f32>,

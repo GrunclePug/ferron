@@ -78,15 +78,14 @@ fn soot(takes: f32) -> Haze {
         takes: Bands([takes; 4]),
         ..Haze::fog(10.0)
     }
-    .only_as_smoke()
 }
 
 /// Smoke that is the same everywhere in a box.
-fn even(place: Affine3A, kelvins: f32) -> Smoke {
+fn even(kind: Haze, place: Affine3A, kelvins: f32) -> Smoke {
     Smoke {
         place,
         heat: vec![kelvins; 8 * 8 * 8],
-        ..Smoke::new(Vec3::ZERO, 1.0, [8; 3], vec![1.0; 8 * 8 * 8])
+        ..Smoke::new(kind, Vec3::ZERO, 1.0, [8; 3], vec![1.0; 8 * 8 * 8])
     }
 }
 
@@ -109,9 +108,8 @@ fn hot_smoke_shines_by_its_heat_and_depth() {
     let gpu = gpu();
     for (kelvins, takes) in [(1200.0, 0.02), (1900.0, 1.0), (1900.0, 40.0), (3500.0, 1.0)] {
         let mut world = nearly_empty();
-        world.set_haze(Some(soot(takes)));
         let place = Affine3A::from_translation(Vec3::new(1.0, -0.5, -0.5));
-        world.set_smoke(Some(even(place, kelvins)));
+        world.set_smoke(Some(even(soot(takes), place, kelvins)));
         let stage = Stage::new(&gpu, &mut world, Way::Tree).expect("the world is fine");
         let eye = Eye {
             fov: 0.05,
@@ -144,16 +142,12 @@ fn fire_lights_what_is_around_it() {
     world
         .add(Mesh::floor(Vec2::splat(0.1), 1.0), grey, Affine3A::IDENTITY)
         .expect("a sheet is fine");
-    world.set_haze(Some(soot(0.1)));
     // Beside the sheet, half a metre up, and turned.
     let middle = Vec3::new(0.2, 0.5, 0.1);
     let (turn, sides) = (Quat::from_rotation_z(0.4), Vec3::new(0.3, 0.4, 0.2));
-    let place = Affine3A::from_scale_rotation_translation(
-        sides,
-        turn,
-        middle - turn * (0.5 * sides),
-    );
-    world.set_smoke(Some(even(place, 1800.0)));
+    let place =
+        Affine3A::from_scale_rotation_translation(sides, turn, middle - turn * (0.5 * sides));
+    world.set_smoke(Some(even(soot(0.1), place, 1800.0)));
     let stage = Stage::new(&gpu, &mut world, Way::Tree).expect("the world is fine");
     // The sum over the fire, without the 1% that it takes back.
     let mut lux = 0.0;
@@ -190,10 +184,14 @@ fn lumps(at: Vec3, turn: f32) -> f32 {
     wave(at.x, turn) * wave(at.y, 1.0 + 2.0 * turn) * wave(at.z, 2.0 - turn)
 }
 
-fn flames(cells: [u32; 3], place: Affine3A) -> Smoke {
+fn flames(kind: Haze, cells: [u32; 3], place: Affine3A) -> Smoke {
     let places: Vec<Vec3> = (0..cells[2])
         .flat_map(|z| (0..cells[1]).flat_map(move |y| (0..cells[0]).map(move |x| [x, y, z])))
-        .map(|at| Vec3::from_array(std::array::from_fn(|i| (at[i] as f32 + 0.5) / cells[i] as f32)))
+        .map(|at| {
+            Vec3::from_array(std::array::from_fn(|i| {
+                (at[i] as f32 + 0.5) / cells[i] as f32
+            }))
+        })
         .collect();
     let much = places.iter().map(|at| 3.0 * lumps(*at, 0.0)).collect();
     Smoke {
@@ -202,7 +200,7 @@ fn flames(cells: [u32; 3], place: Affine3A) -> Smoke {
             .iter()
             .map(|at| 900.0 + 1200.0 * lumps(*at, 1.0) * (1.0 - at.y))
             .collect(),
-        ..Smoke::new(Vec3::ZERO, 1.0, cells, much)
+        ..Smoke::new(kind, Vec3::ZERO, 1.0, cells, much)
     }
 }
 
@@ -225,26 +223,48 @@ fn photons_bring_the_light_of_a_fire_around() {
     let white = paint([0.7; 3]);
     let red = paint([0.7, 0.2, 0.1]);
     wall(&mut world, white, Quat::IDENTITY, Vec3::ZERO);
-    wall(&mut world, white, Quat::from_rotation_x(2.0 * quarter), Vec3::Y * 2.5);
-    wall(&mut world, red, Quat::from_rotation_z(-quarter), Vec3::X * -2.0);
-    wall(&mut world, white, Quat::from_rotation_z(quarter), Vec3::X * 2.0);
-    wall(&mut world, white, Quat::from_rotation_x(quarter), Vec3::Z * -2.0);
-    wall(&mut world, white, Quat::from_rotation_x(-quarter), Vec3::Z * 2.0);
-    world.set_haze(Some(
-        Haze {
-            sends: Bands([0.8; 4]),
-            takes: Bands([0.8; 4]),
-            drops: 0.5,
-            ..Haze::fog(10.0)
-        }
-        .only_as_smoke(),
-    ));
+    wall(
+        &mut world,
+        white,
+        Quat::from_rotation_x(2.0 * quarter),
+        Vec3::Y * 2.5,
+    );
+    wall(
+        &mut world,
+        red,
+        Quat::from_rotation_z(-quarter),
+        Vec3::X * -2.0,
+    );
+    wall(
+        &mut world,
+        white,
+        Quat::from_rotation_z(quarter),
+        Vec3::X * 2.0,
+    );
+    wall(
+        &mut world,
+        white,
+        Quat::from_rotation_x(quarter),
+        Vec3::Z * -2.0,
+    );
+    wall(
+        &mut world,
+        white,
+        Quat::from_rotation_x(-quarter),
+        Vec3::Z * 2.0,
+    );
+    let kind = Haze {
+        sends: Bands([0.8; 4]),
+        takes: Bands([0.8; 4]),
+        drops: 0.5,
+        ..Haze::fog(10.0)
+    };
     let place = Affine3A::from_scale_rotation_translation(
         Vec3::new(1.0, 1.6, 1.0),
         Quat::from_rotation_y(0.3),
         Vec3::new(-1.2, 0.05, -0.8),
     );
-    world.set_smoke(Some(flames([24; 3], place)));
+    world.set_smoke(Some(flames(kind, [24; 3], place)));
     let stage = Stage::new(&gpu, &mut world, Way::Tree).expect("the world is fine");
     let fire = Eye {
         fov: 0.9,
@@ -272,9 +292,8 @@ fn fire_can_come_from_a_buffer() {
     let gpu = gpu();
     let mut world = nearly_empty();
     world.set_sky(Sky::even(Bands::NONE));
-    world.set_haze(Some(soot(1.0)));
     let place = Affine3A::from_translation(Vec3::new(1.0, -0.5, -0.5));
-    let smoke = flames([12, 10, 8], place);
+    let smoke = flames(soot(1.0), [12, 10, 8], place);
     let eye = Eye {
         fov: 0.5,
         ..Eye::towards(Vec3::ZERO, Vec3::X)
