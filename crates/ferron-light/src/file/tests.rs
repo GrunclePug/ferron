@@ -277,10 +277,10 @@ fn nothing_in_a_file_is_trusted() {
     let try_it = |bytes: &[u8]| {
         if let Ok(model) = Model::from_bytes(bytes, None, &Reading::default()) {
             let mut world = World::new();
-            if let Ok(placed) = model.put(&mut world, Affine3A::IDENTITY) {
+            if let Ok(mut placed) = model.put(&mut world, Affine3A::IDENTITY) {
                 for i in 0..model.motions().len() {
                     let pose = model.pose(i, 0.7);
-                    placed.set(&mut world, &model, &pose);
+                    let _ = placed.set(&mut world, &model, &pose);
                     placed.shapes(&model, &pose);
                 }
             }
@@ -610,7 +610,7 @@ fn doors_are_found_and_opened() {
     let model = maker.model();
     let mut world = World::new();
     let place = Affine3A::from_translation(Vec3::new(0.0, 0.0, 5.0));
-    let placed = model.put(&mut world, place).expect("it fits");
+    let mut placed = model.put(&mut world, place).expect("it fits");
     let door = model.node("door").expect("there is a door");
     let things = placed.things_of(&model, door);
     assert_eq!(things.len(), 2);
@@ -621,7 +621,7 @@ fn doors_are_found_and_opened() {
     let mut pose = model.rest();
     let open = pose.place(door) * Affine3A::from_rotation_y(FRAC_PI_2);
     pose.set_place(door, open);
-    placed.set(&mut world, &model, &pose);
+    placed.set(&mut world, &model, &pose).expect("it is finite");
     // The door turns, and the handle goes around with it.
     assert!(at(&world, 0).abs_diff_eq(Vec3::new(2.0, 0.0, 5.0), 1e-5));
     assert!(at(&world, 1).abs_diff_eq(Vec3::new(2.0, 0.0, 3.0), 1e-5));
@@ -681,7 +681,7 @@ fn skins_follow_their_joints() {
     let model = maker.model();
     let mut world = World::new();
     let place = Affine3A::from_translation(Vec3::X * 3.0);
-    let placed = model.put(&mut world, place).expect("it fits");
+    let mut placed = model.put(&mut world, place).expect("it fits");
     let thing = world.thing(placed.things().next().unwrap()).unwrap();
     assert_eq!(thing.place, place);
     let elbow = model.node("elbow").unwrap();
@@ -690,8 +690,11 @@ fn skins_follow_their_joints() {
         elbow,
         pose.place(elbow) * Affine3A::from_rotation_x(FRAC_PI_2),
     );
-    let shapes = placed.shapes(&model, &pose);
-    let (_, mesh) = &shapes[0];
+    let (id, shape) = placed.shapes(&model, &pose).remove(0);
+    placed.set(&mut world, &model, &pose).expect("it is finite");
+    let mesh = world.mesh(id);
+    assert_eq!(mesh.points, shape.points);
+    assert_eq!(mesh.normals, shape.normals);
     // What was up is towards z.
     for (before, (after, normal)) in
         (model.parts[0].mesh.points.iter()).zip(mesh.points.iter().zip(&mesh.normals))

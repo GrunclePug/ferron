@@ -86,7 +86,8 @@ pub struct Reading {
     /// The luminance in cd/m² of a surface that shines with 1. The format says 1 cd/m², but hardly any file means
     /// that: it would be invisible in a lit room. 300 is a bright screen.
     pub glow: f32,
-    /// The radius in metres of lamps. In a file they are points, and no real light comes from a point.
+    /// The radius in metres of lamps. In a file they are points, and no real light comes from a point. In small
+    /// models they are smaller: at most 1/500 of the size of everything together.
     pub lamp: f32,
     /// The most pixels on a side of a picture. Larger ones get smaller. 4096 is the most there can be.
     pub picture: u32,
@@ -318,12 +319,13 @@ impl Model {
     /// nothing.
     pub fn bounds(&self, pose: &Pose, place: Affine3A) -> Option<(Vec3, Vec3)> {
         let places = self.places(pose, place);
+        let inside = self.places(pose, Affine3A::IDENTITY);
         let mut found: Option<(Vec3, Vec3)> = None;
         for piece in self.pieces() {
             let moved;
             let part = &self.parts[piece.part];
             let mesh = if piece.moves {
-                moved = self.shape(&piece, pose);
+                moved = self.shape(&piece, &self.bent(&piece, pose, &inside));
                 &moved
             } else {
                 &part.mesh
@@ -389,21 +391,22 @@ impl Model {
         }
     }
 
-    /// The shape of something that moves by itself.
-    fn shape(&self, piece: &Piece, pose: &Pose) -> Mesh {
-        let joints: Vec<Affine3A> = match (piece.kind, self.nodes[piece.node].skin) {
+    /// What bends something that moves by itself. `places` are those of the nodes inside of the model.
+    fn bent(&self, piece: &Piece, pose: &Pose, places: &[Affine3A]) -> Bent {
+        let joints = match (piece.kind, self.nodes[piece.node].skin) {
             (Kind::Skinned, Some(skin)) => {
-                let places = self.places(pose, Affine3A::IDENTITY);
                 let skin = &self.skins[skin];
-                skin.joints
-                    .iter()
-                    .zip(&skin.binds)
-                    .map(|(joint, bind)| places[*joint] * *bind)
-                    .collect()
+                let pairs = skin.joints.iter().zip(&skin.binds);
+                pairs.map(|(joint, bind)| places[*joint] * *bind).collect()
             }
             _ => Vec::new(),
         };
-        self.parts[piece.part].moved(pose.weights_of(piece.node), &joints)
+        let weights = pose.weights_of(piece.node).to_vec();
+        Bent { weights, joints }
+    }
+
+    fn shape(&self, piece: &Piece, bent: &Bent) -> Mesh {
+        self.parts[piece.part].moved(&bent.weights, &bent.joints)
     }
 
     /// Put everything into a world. `place` says where it is, and how large: this can turn centimetres into metres.
@@ -482,18 +485,28 @@ impl Model {
         matters: Vec<MatterId>,
     ) -> Result<Placed, LightError> {
         let places = self.places(pose, place);
+        let inside = self.places(pose, Affine3A::IDENTITY);
         let mut things = Vec::new();
         for piece in self.pieces() {
+            let mut bent = Bent::default();
             let mesh = match meshes[piece.part] {
                 Some(mesh) => mesh,
-                None => world.add_mesh(self.shape(&piece, pose))?,
+                None => {
+                    bent = self.bent(&piece, pose, &inside);
+                    world.add_mesh(self.shape(&piece, &bent))?
+                }
             };
             let thing = world.add_thing(Thing {
                 mesh,
                 matter: matters[self.parts[piece.part].matter],
                 place: self.place_of(&piece, &places, place),
             });
-            things.push((piece, thing, mesh));
+            things.push(Put {
+                piece,
+                thing,
+                mesh,
+                bent,
+            });
         }
         Ok(Placed {
             place,
@@ -522,6 +535,22 @@ struct Piece {
     kind: Kind,
 }
 
+/// What a shape that moves by itself depends on.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Bent {
+    weights: Vec<f32>,
+    joints: Vec<Affine3A>,
+}
+
+/// A piece in a world.
+#[derive(Clone, Debug)]
+struct Put {
+    piece: Piece,
+    thing: ThingId,
+    mesh: MeshId,
+    bent: Bent,
+}
+
 /// A [`Model`] in a [`World`].
 #[derive(Clone, Debug)]
 pub struct Placed {
@@ -529,13 +558,13 @@ pub struct Placed {
     pub place: Affine3A,
     meshes: Vec<Option<MeshId>>,
     matters: Vec<MatterId>,
-    things: Vec<(Piece, ThingId, MeshId)>,
+    things: Vec<Put>,
 }
 
 impl Placed {
     /// Every thing that it has in the world.
     pub fn things(&self) -> impl Iterator<Item = ThingId> {
-        self.things.iter().map(|(_, thing, _)| *thing)
+        self.things.iter().map(|put| put.thing)
     }
 
     /// The things of a node and of all below it.
@@ -545,11 +574,8 @@ impl Placed {
             let parent = model.nodes[*i].parent.is_some_and(|parent| inside[parent]);
             inside[*i] = parent || *i == node.0 as usize;
         }
-        let things = self
-            .things
-            .iter()
-            .filter(|(piece, _, _)| inside[piece.node]);
-        things.map(|(_, thing, _)| *thing).collect()
+        let things = self.things.iter().filter(|put| inside[put.piece.node]);
+        things.map(|put| put.thing).collect()
     }
 
     /// The materials of the model in the order of the file, for example to switch a lamp on.
@@ -557,29 +583,47 @@ impl Placed {
         &self.matters
     }
 
-    /// Move everything in the world to where a pose has it. Shapes that change by themselves stay as they are: see
-    /// [`Placed::shapes`].
-    pub fn set(&self, world: &mut World, model: &Model, pose: &Pose) {
+    /// Move everything in the world to where a pose has it, and bend what has a skin or targets.
+    ///
+    /// # Errors
+    ///
+    /// The same as for [`World::bend`]. That happens when a pose has places that no number can say.
+    pub fn set(&mut self, world: &mut World, model: &Model, pose: &Pose) -> Result<(), LightError> {
         let places = model.places(pose, self.place);
-        for (piece, thing, _) in &self.things {
-            world.move_thing(*thing, model.place_of(piece, &places, self.place));
+        let inside = model.places(pose, Affine3A::IDENTITY);
+        for put in &mut self.things {
+            let piece = &put.piece;
+            world.move_thing(put.thing, model.place_of(piece, &places, self.place));
+            if !piece.moves {
+                continue;
+            }
+            let bent = model.bent(piece, pose, &inside);
+            if bent != put.bent {
+                let mesh = model.shape(piece, &bent);
+                world.bend(put.mesh, &mesh.points, &mesh.normals, &mesh.tangents)?;
+                put.bent = bent;
+            }
         }
+        Ok(())
     }
 
-    /// New shapes for all things with skins or targets, as a pose has them. Their corners and triangles are the same
-    /// ones, only their places, normals and tangents change.
+    /// The shapes of all things with skins or targets as a pose has them, for example for the physics. Their corners
+    /// and triangles are the same ones, only their places, normals and tangents change.
     pub fn shapes(&self, model: &Model, pose: &Pose) -> Vec<(MeshId, Mesh)> {
-        self.things
-            .iter()
-            .filter(|(piece, _, _)| piece.moves)
-            .map(|(piece, _, mesh)| (*mesh, model.shape(piece, pose)))
+        let inside = model.places(pose, Affine3A::IDENTITY);
+        let moving = self.things.iter().filter(|put| put.piece.moves);
+        moving
+            .map(|put| {
+                let bent = model.bent(&put.piece, pose, &inside);
+                (put.mesh, model.shape(&put.piece, &bent))
+            })
             .collect()
     }
 
     /// Take everything out of the world. Its shapes and pictures stay for others.
     pub fn remove(self, world: &mut World) {
-        for (_, thing, _) in self.things {
-            world.remove_thing(thing);
+        for put in self.things {
+            world.remove_thing(put.thing);
         }
     }
 }
@@ -605,7 +649,7 @@ fn check_version(root: &Root, notes: &mut Notes) -> Found<()> {
     }
     for name in &root.extensions_used {
         if !KNOWN.contains(&name.as_str()) {
-            notes.add(format!("{} isn't known, so it is left out", shown(name)));
+            notes.add(format!("{} is left out", shown(name)));
         }
     }
     Ok(())
@@ -885,7 +929,12 @@ impl Model {
 
     /// Turn points of light into small balls and discs.
     fn read_lamps(&mut self, root: &Root, reading: &Reading, notes: &mut Notes) -> Found<()> {
-        let radius = reading.lamp.clamp(1e-4, 10.0);
+        // In a model of a firefly, they have to be smaller than in a hall.
+        let size = match self.bounds(&self.rest, Affine3A::IDENTITY) {
+            Some((low, high)) => 0.002 * (high - low).length(),
+            None => f32::INFINITY,
+        };
+        let radius = reading.lamp.min(size).clamp(1e-4, 10.0);
         let empty = json::Lights::default();
         let lights = &root.extensions.lights.as_ref().unwrap_or(&empty).lights;
         let mut made: Vec<Option<usize>> = vec![None; lights.len()];
@@ -937,7 +986,8 @@ impl Model {
             };
             self.nodes[i].lamps.push(part);
             notes.add(format!(
-                "lamps are points in the file, and balls or discs with a radius of {radius} m here"
+                "lamps are points in the file, and balls or discs with a radius of {:.1} mm here",
+                1000.0 * radius
             ));
         }
         Ok(())

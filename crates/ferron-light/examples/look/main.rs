@@ -45,11 +45,19 @@ fn to_xyz(film: Vec<Bands>) -> Film {
         .collect()
 }
 
-/// The luminance that looks white when a camera chooses by itself: `bright` times the usual brightness of the
-/// picture.
+/// The luminance that looks white when a camera chooses by itself: `bright` times the usual brightness of what
+/// isn't black in the picture.
 fn white_of(film: &Film, bright: f32) -> f32 {
-    let sum: f32 = film.iter().map(|p| libm::logf(p[1].max(1e-6))).sum();
-    bright * libm::expf(sum / film.len() as f32)
+    let mean = film.iter().map(|p| p[1]).sum::<f32>() / film.len() as f32;
+    let lit = film.iter().map(|p| p[1]).filter(|y| *y > 1e-3 * mean);
+    let (sum, count) = lit.fold((0.0, 0.0), |(sum, count), y| {
+        (sum + libm::logf(y), count + 1.0)
+    });
+    if count > 0.0 {
+        bright * libm::expf(sum / count)
+    } else {
+        1.0
+    }
 }
 
 /// What a screen shows, with a simple curve for bright light.
