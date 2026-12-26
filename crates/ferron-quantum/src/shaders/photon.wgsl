@@ -91,6 +91,14 @@ fn flat_wave(at: vec3<u32>, along: i32) -> vec2<f32> {
     return times(strength, turned(turns)) * share * kept(gone.y);
 }
 
+// Whether light can be at `x` behind the plate already, and what is there can't be the front that left
+// the grid and came back in at its other end.
+fn on_time(x: f32) -> bool {
+    let blur = 5.0 * settings.length;
+    let room = f32(SIZE.x) * settings.spacing;
+    return STEADY || x < settings.time + blur && x > settings.time + blur - room;
+}
+
 fn cell_of(group: vec3<u32>, i: u32) -> u32 {
     let line = group.x * LINES + i / LONG;
     return line * BESIDE + group.y * BEYOND + i % LONG * APART;
@@ -118,13 +126,17 @@ fn add_up(
     let scale = select(1.0 / f32(LONG), 1.0, AXIS == 0u);
     for (var i = k; i < LONG * LINES; i += CREW) {
         let cell = cell_of(group, i);
-        let value = lines[i] * scale;
+        var value = lines[i] * scale;
         if !LAST {
             work[cell] = value;
             continue;
         }
         // What comes is on one side of the plate, and the rest on the other.
-        let behind = (f32(place_of(cell).x) + 0.5) * settings.spacing >= settings.before;
+        let x = (f32(place_of(cell).x) + 0.5) * settings.spacing - settings.before;
+        let behind = x >= 0.0;
+        if behind && LAYER > 0u && !on_time(x) {
+            value = vec2(0.0);
+        }
         if LAYER == 2u {
             light[SIZE.x * SIZE.y * SIZE.z + cell] = select(vec2(0.0), value, behind);
         } else if behind == (LAYER == 1u) {

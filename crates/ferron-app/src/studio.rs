@@ -42,6 +42,7 @@ mod liquids;
 mod lit;
 mod materials;
 mod particles;
+mod quantum;
 mod sandbox;
 mod script;
 mod simulation;
@@ -62,6 +63,7 @@ pub use light3d::LightSetup;
 pub use liquids::{FEWEST_PARTICLES, LiquidSetup, MOST_PARTICLES};
 pub use materials::{GRAINS, MaterialSetup};
 pub use particles::{MAX_PARTICLES, PARTICLE_RADIUS, ParticleSetup};
+pub use quantum::QuantumSetup;
 pub use sandbox::build_elements;
 pub use space3d::SkySetup;
 pub use stars::{MAX_STARS, StarSetup, is_many};
@@ -72,6 +74,7 @@ use coupling::Joins;
 use fields::Fields;
 use gravity::Gravity;
 use light3d::Light3d;
+use quantum::Quantum;
 use sandbox::Sandbox;
 use simulation::{Canvas, Input, Scene, Simulation, Target};
 use space::Space;
@@ -99,6 +102,7 @@ fn simulations(setup: Setup, aspect: f64) -> Vec<Box<dyn Simulation>> {
     simulations.extend(stars::worlds(setup.stars));
     simulations.push(Box::new(Fields::new(setup.fields)));
     simulations.push(Box::new(Joins::new(setup.coupling)));
+    simulations.push(Box::new(Quantum::new(setup.quantum)));
     simulations
 }
 
@@ -120,6 +124,7 @@ pub struct Setup {
     pub stars: StarSetup,
     pub fields: FieldSetup,
     pub coupling: CouplingSetup,
+    pub quantum: QuantumSetup,
 }
 
 impl Default for Setup {
@@ -140,6 +145,7 @@ impl Default for Setup {
             stars: StarSetup::default(),
             fields: FieldSetup::default(),
             coupling: CouplingSetup::default(),
+            quantum: QuantumSetup::default(),
         }
     }
 }

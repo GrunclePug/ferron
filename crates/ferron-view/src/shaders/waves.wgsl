@@ -29,6 +29,10 @@ struct Waves {
     // the first.
     sheets: vec4<f32>,
     sheet_cells: vec4<u32>,
+    // Turns for each unit of length that are taken away from all phases.
+    carrier: vec3<f32>,
+    // The cloud ends at this z.
+    cut: f32,
 }
 
 @group(0) @binding(0) var<uniform> waves: Waves;
@@ -39,9 +43,9 @@ fn corner(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
     return vec4(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.0, 1.0);
 }
 
-// The colour of a phase.
-fn hue(value: vec2<f32>) -> vec3<f32> {
-    let turns = atan2(value.y, value.x) / 6.2831853 + waves.turn;
+// The colour of the phase at a place.
+fn hue(value: vec2<f32>, at: vec3<f32>) -> vec3<f32> {
+    let turns = atan2(value.y, value.x) / 6.2831853 + waves.turn - dot(waves.carrier, at);
     let place = fract(turns) * 256.0;
     let low = u32(place) & 255u;
     return mix(wheel[low].rgb, wheel[(low + 1u) & 255u].rgb, fract(place));
@@ -115,7 +119,7 @@ fn flat_colour(at: vec2<f32>) -> vec3<f32> {
     }
     for (var i = 0u; i < waves.parts; i++) {
         let value = here.values[i];
-        colour += shine(hue(value), dot(value, value) * waves.bright);
+        colour += shine(hue(value, vec3(at, 0.0)), dot(value, value) * waves.bright);
     }
     return colour;
 }
@@ -183,7 +187,8 @@ fn deep_fill(@builtin(position) pixel: vec4<f32>) -> @location(0) vec4<f32> {
     let from_corner = waves.eye - waves.corner;
     let inverse = 1.0 / select(along, vec3(1e-9), abs(along) < vec3(1e-9));
     let a = -from_corner * inverse;
-    let b = (wide - from_corner) * inverse;
+    let room = vec3(wide.xy, min(wide.z, waves.cut - waves.corner.z));
+    let b = (room - from_corner) * inverse;
     let lowest = min(a, b);
     let highest = max(a, b);
     let start = max(max(lowest.x, max(lowest.y, lowest.z)), 0.0);
@@ -225,10 +230,11 @@ fn deep_fill(@builtin(position) pixel: vec4<f32>) -> @location(0) vec4<f32> {
         let at = (from_corner + along * far) / wide;
         let here = textureSampleLevel(first, smooth_sampler, at, 0.0);
         var strong = here.b * waves.bright;
-        var light = shine(hue(here.rg), strong);
+        let place = waves.eye + along * far;
+        var light = shine(hue(here.rg, place), strong);
         if waves.parts > 1u {
             let other = textureSampleLevel(second, smooth_sampler, at, 0.0);
-            light += shine(hue(other.rg), other.b * waves.bright);
+            light += shine(hue(other.rg, place), other.b * waves.bright);
             strong += other.b * waves.bright;
         }
         if strong > 1e-3 {

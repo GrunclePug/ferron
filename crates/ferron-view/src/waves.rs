@@ -21,6 +21,11 @@ pub struct WaveStyle {
     pub density: f32,
     /// Added to all phases, in turns.
     pub turn: f32,
+    /// A flat wave, in turns for each unit of length, whose phase is taken away. Only what differs from
+    /// it then has other colours, which keeps short waves in space from looking grey.
+    pub carrier: Vec3,
+    /// A cloud in space ends at this z, so that one can look into it. Infinite for all of it.
+    pub cut: f32,
     /// Linear sRGB of full ground.
     pub ground: [f32; 3],
     /// How far apart lines of equal ground are, or 0 for none. Flat worlds only.
@@ -78,9 +83,11 @@ struct Uniform {
     turn: f32,
     sheets: [f32; 4],
     sheet_cells: [u32; 4],
+    carrier: [f32; 3],
+    cut: f32,
 }
 
-const _: () = assert!(size_of::<Uniform>() == 192);
+const _: () = assert!(size_of::<Uniform>() == 208);
 const _: () = assert!(std::mem::offset_of!(Uniform, sheets) == 160);
 
 /// `Load` in `waves_load.wgsl`.
@@ -197,6 +204,8 @@ impl WaveRenderer {
             turn: style.turn,
             sheets: [place(0), place(1), 0.0, 0.0],
             sheet_cells: [a, b, c, d],
+            carrier: style.carrier.to_array(),
+            cut: style.cut.clamp(-1e9, 1e9),
         };
         gpu.record_write(encoder, &self.uniform, &[uniform]);
         if flat.is_some() {
@@ -373,6 +382,8 @@ mod tests {
         bright: 1.0,
         density: 0.0,
         turn: 0.0,
+        carrier: Vec3::ZERO,
+        cut: f32::INFINITY,
         ground: [0.5; 3],
         lines: 0.0,
         background: [0.0; 3],

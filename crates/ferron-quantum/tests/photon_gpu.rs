@@ -142,6 +142,32 @@ fn a_free_photon_goes_as_fast_as_light() {
     }
 }
 
+/// The grid goes around, but light must not: neither before it comes, nor after it has left.
+#[test]
+fn a_photon_doesnt_come_back() {
+    let gpu = device();
+    let mut settings = PhotonSettings::new([512, 256, 1], 0.125);
+    settings.length = Some(4.0);
+    settings.before = 12.0;
+    let plate = slits(&settings);
+    let mut photon = Photon::new(&gpu, &plate).expect("it fits");
+    let mut behind = |time: f64, first: f64, last: f64| -> f64 {
+        let [found, _] = light(&gpu, &mut photon, time);
+        let cells = found.iter().enumerate();
+        let there = cells.filter(|(cell, _)| {
+            let x = settings.along(0, cell % 512);
+            (first..last).contains(&x)
+        });
+        there.map(|(_, value)| value.power()).fold(0.0, f64::max)
+    };
+    let before = behind(-19.0, 0.0, 52.0);
+    let after = behind(58.0, 0.0, 12.0);
+    println!(
+        "chance where no light can be: {before:.1e} before it comes, {after:.1e} after it left"
+    );
+    assert!(before < 1e-4 && after < 1e-4);
+}
+
 #[test]
 fn another_plate_gives_other_light() {
     let gpu = device();
