@@ -1,7 +1,6 @@
 // What guides learn from a picture.
 
 var<workgroup> parts: array<f32, WAYS>;
-var<workgroup> lamp_parts: array<f32, LAMPS>;
 var<workgroup> here: bool;
 
 @compute @workgroup_size(256)
@@ -10,12 +9,15 @@ fn teach(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_inde
     if own == 0u {
         here = atomicLoad(&guides[g].key) != 0u;
         if here && live.frame - atomicLoad(&guides[g].last) > 60u {
+            // The next one at this place has to begin with nothing.
             atomicStore(&guides[g].key, 0u);
             guides[g].trust = 0.0;
             guides[g].knows = 0u;
+            here = false;
         }
     }
     if !workgroupUniformLoad(&here) {
+        atomicStore(&guides[g].found[own], 0u);
         return;
     }
     let found = f32(atomicExchange(&guides[g].found[own], 0u)) / 4096.0;
@@ -44,7 +46,14 @@ fn teach(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_inde
     }
 }
 
-// The same for the list of lamps.
+// The same for the list of lamps. New ones came to it in any order. They get places by their numbers, so
+// that every run is the same.
+var<workgroup> names: array<u32, LAMPS>;
+var<workgroup> means: array<f32, LAMPS>;
+var<workgroup> sorted_names: array<u32, LAMPS>;
+var<workgroup> sorted_means: array<f32, LAMPS>;
+var<workgroup> lamp_sum: f32;
+
 @compute @workgroup_size(32)
 fn teach_lamps(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index) own: u32) {
     let g = group.x;
@@ -63,27 +72,55 @@ fn teach_lamps(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocatio
     let found = f32(atomicExchange(&guides[g].hits[own], 0u)) * live.unit;
     let knows = guides[g].knows;
     let speed = max(1.0 / (1.0 + f32(knows)), select(0.04, 0.3, live.cut != 0u));
-    let mean = mix(guides[g].lamp_mean[own], found, speed);
-    lamp_parts[own] = mean;
-    for (var step = 1u; step < LAMPS; step *= 2u) {
-        workgroupBarrier();
-        let more = select(0.0, lamp_parts[own - step], own >= step);
-        workgroupBarrier();
-        lamp_parts[own] += more;
+    let name = atomicLoad(&guides[g].lamps[own]);
+    names[own] = name;
+    means[own] = mix(guides[g].lamp_mean[own], found, speed);
+    sorted_names[own] = 0u;
+    workgroupBarrier();
+    if name != 0u {
+        var smaller = 0u;
+        for (var i = 0u; i < LAMPS; i++) {
+            smaller += select(0u, 1u, names[i] != 0u && names[i] < name);
+        }
+        sorted_names[smaller] = name;
+        sorted_means[smaller] = means[own];
     }
     workgroupBarrier();
-    let sum = lamp_parts[LAMPS - 1u];
+    if own == 0u {
+        var sum = 0.0;
+        for (var i = 0u; i < LAMPS; i++) {
+            names[i] = 0u;
+            means[i] = 0.0;
+            sum += select(0.0, sorted_means[i], sorted_names[i] != 0u);
+        }
+        for (var i = 0u; i < LAMPS && sorted_names[i] != 0u; i++) {
+            // Lamps whose light doesn't come any more make place for others.
+            if sorted_means[i] <= 1e-4 * sum {
+                continue;
+            }
+            for (var j = 0u; j < LAMP_TRIES; j++) {
+                let slot = lamp_slot(sorted_names[i] - 1u, j);
+                if names[slot] == 0u {
+                    names[slot] = sorted_names[i];
+                    means[slot] = sorted_means[i];
+                    break;
+                }
+            }
+        }
+        // Sums of all before.
+        sum = 0.0;
+        for (var i = 0u; i < LAMPS; i++) {
+            sum += means[i];
+            sorted_means[i] = sum;
+        }
+        lamp_sum = sum;
+    }
+    let sum = workgroupUniformLoad(&lamp_sum);
+    atomicStore(&guides[g].lamps[own], names[own]);
+    guides[g].lamp_mean[own] = means[own];
     if sum > 0.0 {
-        guides[g].lamp_up_to[own] = select(lamp_parts[own] / sum, 1.0, own == LAMPS - 1u);
+        guides[g].lamp_up_to[own] = select(sorted_means[own] / sum, 1.0, own == LAMPS - 1u);
     }
-    // Lamps whose light doesn't come any more make place for others.
-    let stays = mean > 1e-4 * sum;
-    guides[g].lamp_mean[own] = select(0.0, mean, stays);
-    if !stays {
-        atomicStore(&guides[g].lamps[own], 0u);
-    }
-    storageBarrier();
-    workgroupBarrier();
     if own == 0u {
         guides[g].knows = select(0u, min(knows + 1u, 1000u), sum > 0.0);
     }

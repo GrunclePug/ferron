@@ -249,16 +249,25 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     notes[c] = note;
 }
 
-// Look at some of the cells in each picture, and free those that were not wanted for long.
+// Free the places of cells that nothing has wanted for long.
 @compute @workgroup_size(64)
 fn sweep(@builtin(global_invocation_id) id: vec3<u32>) {
-    let c = id.x * 16u + live.frame % 16u;
-    if c >= (live.buckets + 1u) * SLOTS || atomicLoad(&cells[c].key) == 0u {
+    let c = id.x;
+    let count = (live.buckets + 1u) * SLOTS;
+    if c >= count || atomicLoad(&cells[c].key) == 0u {
         return;
     }
-    if live.frame - notes[c].last > 120u {
-        atomicStore(&cells[c].key, 0u);
+    if live.frame - notes[c].last <= atomicLoad(&wanted[count + 2u]) {
+        atomicAdd(&wanted[count + 1u], 1u);
+        return;
     }
+    atomicStore(&cells[c].key, 0u);
+    let home = hash_of(Where(notes[c].at, notes[c].code, notes[c].thing)).x;
+    if home != c / SLOTS * SLOTS {
+        atomicSub(&cells[home].away, 1u);
+    }
+    // While the next one at this place gets made, others may look at it already.
+    notes[c] = Note();
 }
 
 // Let others see the light from the sky, after all have looked.
@@ -274,9 +283,12 @@ fn publish(@builtin(global_invocation_id) id: vec3<u32>) {
 
 @group(0) @binding(12) var<storage, read_write> groups: array<u32>;
 
-// Work for `settle`.
+// Work for `settle`. If the table gets full, cells that nothing wants leave it sooner.
 @compute @workgroup_size(1)
 fn count_wanted() {
+    let count = (live.buckets + 1u) * SLOTS;
+    let load = f32(atomicExchange(&wanted[count + 1u], 0u)) / f32(count);
+    atomicStore(&wanted[count + 2u], u32(clamp((0.5 - load) * 480.0, 4.0, 120.0)));
     groups[0] = (atomicLoad(&wanted[0]) + 63u) / 64u;
     groups[1] = 1u;
     groups[2] = 1u;
