@@ -1138,6 +1138,21 @@ enum LightScene {
     Ring,
     Room,
     Metals,
+    Sheets,
+    Pond,
+    Bubble,
+    Oil,
+    Newton,
+    Beetle,
+    Lenses,
+    Stress,
+    Ruler,
+    Calcite,
+    Cross,
+    Discs,
+    Fog,
+    Corona,
+    Halo,
 }
 
 impl LightScene {
@@ -1154,6 +1169,21 @@ impl LightScene {
             Self::Ring => "light-ring",
             Self::Room => "light-room",
             Self::Metals => "light-metals",
+            Self::Sheets => "light-sheets",
+            Self::Pond => "light-pond",
+            Self::Bubble => "light-bubble",
+            Self::Oil => "light-oil",
+            Self::Newton => "light-newton",
+            Self::Beetle => "light-beetle",
+            Self::Lenses => "light-lenses",
+            Self::Stress => "light-stress",
+            Self::Ruler => "light-ruler",
+            Self::Calcite => "light-calcite",
+            Self::Cross => "light-cross",
+            Self::Discs => "light-discs",
+            Self::Fog => "light-fog",
+            Self::Corona => "light-corona",
+            Self::Halo => "light-halo",
         }
     }
 }

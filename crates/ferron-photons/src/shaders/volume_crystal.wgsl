@@ -229,14 +229,15 @@ fn crowding(index: vec2<f32>, axis: vec3<f32>, wave: u32, along: vec3<f32>) -> f
     return e2 * e2 * o2 / (square * square);
 }
 
-// Part of polarised light that a pair of factors for the two parts of its field lets through.
-fn strength_of(factors: array<vec2<f32>, 2>, state: vec3<f32>) -> f32 {
+// Part of polarised light that a pair of factors for the two parts of its field lets through, for each
+// wavelength.
+fn strength_of(factors: array<vec2<f32>, 2>, state: Polar) -> Light {
     let a = dot(factors[0], factors[0]);
     let b = dot(factors[1], factors[1]);
     // `a* b (u + i v)`, the real part.
     let re = dot(factors[0], factors[1]);
     let im = factors[0].x * factors[1].y - factors[0].y * factors[1].x;
-    return 0.5 * (a * (1.0 + state.x) + b * (1.0 - state.x)) + re * state.y - im * state.z;
+    return 0.5 * (a * (1.0 + state.q) + b * (1.0 - state.q)) + re * state.u - im * state.v;
 }
 
 fn is_crystal(thing: u32) -> bool {
@@ -252,22 +253,26 @@ fn cross_crystal(walk: ptr<function, Walk>, hit: Hit, eye: bool) -> bool {
     if whole <= 0.0 {
         return false;
     }
-    // The light of each wavelength takes ways of its own.
-    let one = choose_one(light);
-    if one == 4u {
-        return false;
-    }
-    (*walk).light = select(Light(0.0), Light(whole), vec4(0u, 1u, 2u, 3u) == vec4(one));
     let row = optic_of(hit.thing);
-    let axis = turned(scene.things[hit.thing].turn, tables[row + 1u].xyz);
-    let index = vec2(tables[row + 2u][one], tables[row + 3u][one]);
     let inside = (((*walk).solids >> hit.thing) & 1u) == 1u;
     let after = (*walk).solids ^ (1u << hit.thing);
+    let around = medium_in(select((*walk).solids, after, inside)).index;
+    // The light of each wavelength takes ways of its own, unless the crystal is told to bend all alike.
+    var one = 0u;
+    if any(tables[row + 2u] != tables[row + 2u].xxxx) || any(around != around.xxxx) {
+        one = choose_one(light);
+        if one == 4u {
+            return false;
+        }
+        (*walk).light = select(Light(0.0), Light(whole), vec4(0u, 1u, 2u, 3u) == vec4(one));
+    }
+    let outside = around[one];
+    let axis = turned(scene.things[hit.thing].turn, tables[row + 1u].xyz);
+    let index = vec2(tables[row + 2u][one], tables[row + 3u][one]);
     let sum = arrive(*walk, clamp(-dot(normal, along), 0.0, 1.0), true);
     let pick = random().x;
     var scale = 1.0;
     if inside {
-        let outside = medium_in(after).index[one];
         let left = leave_crystal(outside, index, axis, -normal, crystal_wave, along);
         let through = dot(left.across, left.across) + dot(left.within, left.within);
         let all = through + left.reflected.x + left.reflected.y;
@@ -294,33 +299,41 @@ fn cross_crystal(walk: ptr<function, Walk>, hit: Hit, eye: bool) -> bool {
             scale /= crowding(index, axis, crystal_wave, (*walk).along);
         }
     } else {
-        let outside = medium_in((*walk).solids).index[one];
         let entered = enter_crystal(outside, index, axis, normal, along);
-        let there = seen_from(polar, along, entered.side);
-        let state = vec3(there.q[one], there.u[one], there.v[one]);
+        let state = seen_from(polar, along, entered.side);
         let across = strength_of(entered.across, state);
         let within = strength_of(entered.within, state);
-        let ordinary = max(strength_of(entered.ordinary, state), 0.0);
-        let other = max(strength_of(entered.other, state), 0.0);
-        let reflected = max(across + within, 0.0);
-        let at = pick * (reflected + ordinary + other);
-        if at < reflected {
+        let ordinary = max(strength_of(entered.ordinary, state), Light(0.0));
+        let other = max(strength_of(entered.other, state), Light(0.0));
+        let reflected = max(across + within, Light(0.0));
+        let all = reflected + ordinary + other;
+        // Chances for all wavelengths together.
+        let now = (*walk).light;
+        let chances = vec3(dot(now, reflected), dot(now, ordinary), dot(now, other));
+        let sum_of_chances = chances.x + chances.y + chances.z;
+        let at = pick * sum_of_chances;
+        if at < chances.x {
             (*walk).along = reflect(along, normal);
+            (*walk).light *= reflected / all * (sum_of_chances / chances.x);
             // `across* within` over the mean of all fields that are in this light.
             let a = entered.across;
             let b = entered.within;
-            let xx = 0.5 * (1.0 + state.x);
-            let yy = 0.5 * (1.0 - state.x);
-            let xy = 0.5 * state.yz;
-            let both = c_mul(vec2(a[0].x, -a[0].y), b[0]) * xx + c_mul(vec2(a[1].x, -a[1].y), b[1]) * yy
-                + c_mul(c_mul(vec2(a[0].x, -a[0].y), b[1]), xy)
-                + c_mul(c_mul(vec2(a[1].x, -a[1].y), b[0]), vec2(xy.x, -xy.y));
-            polar = Polar(
-                entered.side, Light((across - within) / reflected), Light(2.0 * both.x / reflected),
-                Light(2.0 * both.y / reflected),
-            );
+            let first = c_mul(vec2(a[0].x, -a[0].y), b[0]);
+            let second = c_mul(vec2(a[1].x, -a[1].y), b[1]);
+            let there = c_mul(vec2(a[0].x, -a[0].y), b[1]);
+            let back = c_mul(vec2(a[1].x, -a[1].y), b[0]);
+            let xx = 0.5 * (1.0 + state.q);
+            let yy = 0.5 * (1.0 - state.q);
+            let x = 0.5 * state.u;
+            let y = 0.5 * state.v;
+            let re = first.x * xx + second.x * yy + there.x * x - there.y * y + back.x * x + back.y * y;
+            let im = first.y * xx + second.y * yy + there.x * y + there.y * x + back.y * x - back.x * y;
+            let least = max(reflected, Light(1e-20));
+            polar = Polar(entered.side, (across - within) / least, 2.0 * re / least, 2.0 * im / least);
         } else {
-            let first = at < reflected + ordinary;
+            let first = at < chances.x + chances.y;
+            let own = select(other, ordinary, first);
+            (*walk).light *= own / all * (sum_of_chances / select(chances.z, chances.y, first));
             crystal_wave = select(OTHER, ORDINARY, first);
             (*walk).along = select(entered.other_way, entered.ordinary_way, first);
             (*walk).solids = after;

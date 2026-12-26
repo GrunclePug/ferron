@@ -1,5 +1,11 @@
 //! Thin films, whose colours come from light that meets itself again.
 
+use std::f32::consts::{PI, TAU};
+
+use glam::{IVec2, UVec2, Vec2, Vec3, Vec3Swizzles, ivec2, vec2};
+
+use super::super::scene::Thing;
+use super::super::shape::Shape;
 use super::super::spectrum::Glass;
 use super::complex::{Complex, complex};
 use super::polar::Change;
@@ -135,6 +141,45 @@ pub struct FilmMap {
 }
 
 impl FilmMap {
+    /// The factor at a place on a thing, as the shaders find it.
+    pub fn at(&self, thing: &Thing, place: Vec3) -> f32 {
+        let local = thing.turn.inverse() * (place - thing.place);
+        let round = matches!(thing.shape, Shape::Ball(_));
+        // From 0 to 1 along a row and over the rows.
+        let at = match thing.shape {
+            Shape::Ball(_) => {
+                let toward = local.normalize_or(Vec3::Y);
+                vec2(
+                    libm::atan2f(toward.z, toward.x) / TAU + 0.5,
+                    libm::acosf(toward.y.clamp(-1.0, 1.0)) / PI,
+                )
+            }
+            Shape::Sheet([width, height]) => 0.5 * local.xy() / vec2(width, height) + 0.5,
+            Shape::Disc(radius, _) => 0.5 * local.xy() / radius + 0.5,
+            Shape::Water { half, .. } => 0.5 * local.xz() / half.xz() + 0.5,
+            _ => 0.5 * local.xz() / thing.shape.reach() + 0.5,
+        };
+        let size = UVec2::from(self.size).as_ivec2();
+        if size.min_element() < 1 {
+            return 0.0;
+        }
+        let cell = at * size.as_vec2() - 0.5;
+        let (low, part) = (cell.floor().as_ivec2(), cell - cell.floor());
+        let corners = [ivec2(0, 0), ivec2(1, 0), ivec2(0, 1), ivec2(1, 1)];
+        (corners.into_iter())
+            .map(|corner| {
+                let mut node = low + corner;
+                if round {
+                    node.x = node.x.rem_euclid(size.x);
+                }
+                let node = node.clamp(IVec2::ZERO, size - 1);
+                let share = Vec2::select(corner.cmpeq(IVec2::ONE), part, 1.0 - part);
+                let factor = self.factors.get((node.y * size.x + node.x) as usize);
+                share.x * share.y * factor.copied().unwrap_or(0.0)
+            })
+            .sum()
+    }
+
     /// Rows of four numbers that it takes.
     pub(in super::super) fn rows(&self) -> usize {
         (self.size[0] as usize * self.size[1] as usize).div_ceil(4)
@@ -226,7 +271,6 @@ fn coat(
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::shape::Shape;
     use super::super::polar::Surface;
     use super::super::{Maps, Needs, check};
     use super::*;
@@ -421,5 +465,40 @@ mod tests {
             }
         }
         println!("largest difference {most:.1e}");
+    }
+
+    #[test]
+    fn a_map_is_read_where_it_lies() {
+        use super::super::super::presets::{matte, waves};
+        use super::super::super::scene::Thing;
+        use super::super::Bubble;
+        use glam::{Quat, vec3};
+
+        let turn = Quat::from_rotation_y(0.7) * Quat::from_rotation_x(0.4);
+        let place = vec3(0.3, -0.2, 0.5);
+        // The gap below a lens is known at each place.
+        let map = waves::newton_gap(waves::NEWTON_RADIUS, 40.0);
+        let disc = Thing::new(Shape::Disc(0.024, 0.0), matte([0.5; 3]), place).turned(turn);
+        for (x, y) in [(0.0, 0.0), (0.011, 0.004), (-0.017, 0.013)] {
+            let found = map.at(&disc, place + turn * vec3(x, y, 0.0));
+            let right = 40.0 + (x * x + y * y) / (2.0 * waves::NEWTON_RADIUS) * 1e9;
+            println!("gap at {x}, {y}: {found:.2} nm, should be {right:.2}");
+            assert!((found - right).abs() < 0.3);
+        }
+        // A bubble knows its thickness by itself, by a smoother way to look it up.
+        let bubble: Bubble = waves::fresh_bubble(1);
+        let map = bubble.map();
+        let ball = Thing::new(Shape::Ball(0.03), matte([0.5; 3]), place).turned(turn);
+        for toward in [
+            vec3(0.2, 0.9, 0.4),
+            vec3(-1.0, 0.1, 0.01),
+            vec3(-1.0, -0.4, -0.01),
+        ] {
+            let toward = toward.normalize();
+            let found = map.at(&ball, place + turn * toward * 0.03);
+            let right = bubble.thickness(toward) as f32;
+            println!("film at {toward}: {found:.2} nm, should be {right:.2}");
+            assert!((found / right - 1.0).abs() < 0.01);
+        }
     }
 }

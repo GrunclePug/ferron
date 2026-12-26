@@ -203,7 +203,7 @@ impl PresetId {
             Self::Metals => metals(),
             Self::Sheets => waves::sheets(),
             Self::Pond => waves::pond(),
-            Self::Bubble => waves::bubble(),
+            Self::Bubble => waves::bubble(&waves::fresh_bubble(3)),
             Self::Oil => waves::oil(),
             Self::Newton => waves::newton(),
             Self::Beetle => waves::beetle(),

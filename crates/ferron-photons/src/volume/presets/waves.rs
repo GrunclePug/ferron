@@ -184,21 +184,23 @@ pub(super) fn pond() -> Preset {
     }
 }
 
-/// The film of the bubble in [`super::PresetId::Bubble`] when it was just blown.
-pub fn fresh_bubble() -> Bubble {
+/// A bubble that was just blown, for [`super::PresetId::Bubble`]. Each seed makes another one.
+pub fn fresh_bubble(seed: u32) -> Bubble {
     let soap = Soap {
         thinning: 1.0,
         ..Soap::default()
     };
-    Bubble::new(soap, 128, 700.0, 3)
-}
-
-pub(super) fn bubble() -> Preset {
-    let mut film = fresh_bubble();
+    let mut film = Bubble::new(soap, 128, 700.0, seed);
     // Let it flow for a moment, so that it has whirls.
     for _ in 0..240 {
         film.step(1.0 / 120.0);
     }
+    film
+}
+
+/// The scene [`super::PresetId::Bubble`] with a film that goes on to flow elsewhere. The bubble is its first
+/// thing, and the film is its first map.
+pub fn bubble(film: &Bubble) -> Preset {
     let radius = film.soap().radius as f32;
     let things = vec![
         Thing::new(
@@ -336,17 +338,27 @@ pub fn dark_ring(number: u32, radius: f32, nanometres: f32) -> f32 {
     libm::sqrtf(number as f32 * nanometres * 1e-9 * radius)
 }
 
-pub(super) fn newton() -> Preset {
+/// Radius of the gap below that lens, in metres.
+const GAP: f32 = 0.024;
+
+/// The gap in [`super::PresetId::Newton`] for another curve of the lens, and if the lens is lifted by some
+/// nanometres.
+pub fn newton_gap(radius: f32, lift: f32) -> FilmMap {
     const SIZE: u32 = 512;
-    let reach = 0.024;
     let factors = (0..SIZE * SIZE)
         .map(|cell| {
             let [x, y] = [cell % SIZE, cell / SIZE]
-                .map(|side| ((side as f32 + 0.5) / SIZE as f32 * 2.0 - 1.0) * reach);
-            // The gap below a lens in nanometres.
-            (x * x + y * y) / (2.0 * NEWTON_RADIUS) * 1e9
+                .map(|side| ((side as f32 + 0.5) / SIZE as f32 * 2.0 - 1.0) * GAP);
+            lift + (x * x + y * y) / (2.0 * radius) * 1e9
         })
         .collect();
+    FilmMap {
+        size: [SIZE; 2],
+        factors,
+    }
+}
+
+pub(super) fn newton() -> Preset {
     let gap = Film {
         map: Some(0),
         ..Film::one(Index::Even(1.0, 0.0), 1.0)
@@ -363,7 +375,7 @@ pub(super) fn newton() -> Preset {
             Vec3::ZERO,
         ),
         Thing::new(
-            Shape::Disc(reach, 0.0),
+            Shape::Disc(GAP, 0.0),
             Matter::Optic(Optic::Skin(gap)),
             Vec3::ZERO,
         )
@@ -382,10 +394,7 @@ pub(super) fn newton() -> Preset {
             sky: Sky::Even(0.05),
             ..Default::default()
         },
-        films: vec![FilmMap {
-            size: [SIZE; 2],
-            factors,
-        }],
+        films: vec![newton_gap(NEWTON_RADIUS, 0.0)],
         distance: 0.16,
         angles: [0.0, 59.0],
         height: 26.0,
@@ -733,7 +742,11 @@ pub(super) fn calcite() -> Preset {
     let mut things = vec![
         Thing::new(
             shape,
-            Matter::Optic(Optic::Crystal(Block::clear(Crystal::Calcite, axis))),
+            // Between parallel faces, colours part by less than can be seen here.
+            Matter::Optic(Optic::Crystal(Block {
+                even: true,
+                ..Block::clear(Crystal::Calcite, axis)
+            })),
             vec3(0.0, 0.0113, 0.0),
         )
         .turned(Quat::from_rotation_y(0.5)),

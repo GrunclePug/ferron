@@ -1,0 +1,126 @@
+frames: 33
+size: 640x400
+mode: Halos of Ice around the Sun [light-halo]
+show_ui: true
+show_inspector: true
+light: Choices { seed: 0, plain: false, raw: false, ways: Joints { aim_eye: true, connect: true, merge: true }, bounces: 16, exposure: 1.1, moving: false, rays: false }
+thing: Ball, cloud at [0, 0, 0] turned [0, 0, 0, 1] size 120.0000
+thing: Sheet, matte at [0, 0, 0] turned [-0.70710677, 0, 0, 0.70710677] size 339.4113
+thing: Turned piece, matte at [-90, -1, -190] turned [0, 0, 0, 1] size 100.5000
+thing: Turned piece, matte at [100, -1, -210] turned [0, 0, 0, 1] size 120.6000
+thing: Turned piece, matte at [-1.2, 0, -26] turned [0, 0, 0, 1] size 13.6680
+thing: Turned piece, matte at [-14, 0, -30] turned [0, 0, 0, 1] size 9.0450
+thing: Turned piece, matte at [-19, 0, -36] turned [0, 0, 0, 1] size 12.0600
+thing: Turned piece, matte at [-24, 0, -31] turned [0, 0, 0, 1] size 8.0400
+thing: Turned piece, matte at [17, 0, -33] turned [0, 0, 0, 1] size 10.0500
+thing: Turned piece, matte at [23, 0, -38] turned [0, 0, 0, 1] size 13.0650
+thing: Turned piece, matte at [30, 0, -36] turned [0, 0, 0, 1] size 9.0450
+thing: Turned piece, matte at [9, 0, -60] turned [0, 0, 0, 1] size 9.0450
+thing: Turned piece, matte at [-9, 0, -64] turned [0, 0, 0, 1] size 10.0500
+chosen: None
+time: 0
+air: Haze { scatter: 0.0, toward: Ahead(0.0) }
+cloud: Ice(Ice { kinds: [Crystals { share: 0.45, fall: Upright, length: 0.3, swing: 1.0 }, Crystals { share: 0.35, fall: LevelSides, length: 2.0, swing: 0.5 }, Crystals { share: 0.6, fall: Tumbling, length: 1.0, swing: 0.0 }] })
+Halo, red and blue: 21.69° 22.28°
+The large one: 45.31° 47.00°
+Sundogs from the Sun: 23.40°
+Arc overhead, from the Sun: 45.88°
+passes: 0
+camera: Orbit { target: Vec3(0.0, 10.0, -20.0), distance: 22.0, azimuth: 0.0, elevation: -0.40142572, fov: 1.3089969 }
+egui: shapes=95 textures_set=2
+frames: 60
+size: 640x400
+mode: Halos of Ice around the Sun [light-halo]
+show_ui: true
+show_inspector: true
+light: Choices { seed: 0, plain: false, raw: false, ways: Joints { aim_eye: true, connect: true, merge: true }, bounces: 16, exposure: 1.1, moving: false, rays: false }
+thing: Ball, cloud at [0, 0, 0] turned [0, 0, 0, 1] size 120.0000
+thing: Sheet, matte at [0, 0, 0] turned [-0.70710677, 0, 0, 0.70710677] size 339.4113
+thing: Turned piece, matte at [-90, -1, -190] turned [0, 0, 0, 1] size 100.5000
+thing: Turned piece, matte at [100, -1, -210] turned [0, 0, 0, 1] size 120.6000
+thing: Turned piece, matte at [-1.2, 0, -26] turned [0, 0, 0, 1] size 13.6680
+thing: Turned piece, matte at [-14, 0, -30] turned [0, 0, 0, 1] size 9.0450
+thing: Turned piece, matte at [-19, 0, -36] turned [0, 0, 0, 1] size 12.0600
+thing: Turned piece, matte at [-24, 0, -31] turned [0, 0, 0, 1] size 8.0400
+thing: Turned piece, matte at [17, 0, -33] turned [0, 0, 0, 1] size 10.0500
+thing: Turned piece, matte at [23, 0, -38] turned [0, 0, 0, 1] size 13.0650
+thing: Turned piece, matte at [30, 0, -36] turned [0, 0, 0, 1] size 9.0450
+thing: Turned piece, matte at [9, 0, -60] turned [0, 0, 0, 1] size 9.0450
+thing: Turned piece, matte at [-9, 0, -64] turned [0, 0, 0, 1] size 10.0500
+thing: Block, calcite at [0, 10, -20] turned [0, 0.19866933, 0, 0.9800666] size 1.8672
+chosen: Some(13)
+time: 0
+air: Haze { scatter: 0.0, toward: Ahead(0.0) }
+cloud: Ice(Ice { kinds: [Crystals { share: 0.45, fall: Upright, length: 0.3, swing: 1.0 }, Crystals { share: 0.35, fall: LevelSides, length: 2.0, swing: 0.5 }, Crystals { share: 0.6, fall: Tumbling, length: 1.0, swing: 0.0 }] })
+optic: Crystal(Block { crystal: Calcite, axis: Vec3(0.5970223, 0.696526, 0.39801487), tints: [[1.0, 1.0, 1.0], [1.0, 1.0, 1.0]], depth: 1.0, even: true })
+Halo, red and blue: 21.69° 22.28°
+The large one: 45.31° 47.00°
+Sundogs from the Sun: 23.40°
+Arc overhead, from the Sun: 45.88°
+passes: 0
+camera: Orbit { target: Vec3(0.0, 10.0, -20.0), distance: 22.0, azimuth: 0.0, elevation: -0.40142572, fov: 1.3089969 }
+egui: shapes=100 textures_set=3
+frames: 64
+size: 640x400
+mode: Halos of Ice around the Sun [light-halo]
+show_ui: true
+show_inspector: true
+light: Choices { seed: 0, plain: false, raw: false, ways: Joints { aim_eye: true, connect: true, merge: true }, bounces: 16, exposure: 1.1, moving: false, rays: false }
+thing: Ball, cloud at [0, 0, 0] turned [0, 0, 0, 1] size 120.0000
+thing: Sheet, matte at [0, 0, 0] turned [-0.70710677, 0, 0, 0.70710677] size 339.4113
+thing: Turned piece, matte at [-90, -1, -190] turned [0, 0, 0, 1] size 100.5000
+thing: Turned piece, matte at [100, -1, -210] turned [0, 0, 0, 1] size 120.6000
+thing: Turned piece, matte at [-1.2, 0, -26] turned [0, 0, 0, 1] size 13.6680
+thing: Turned piece, matte at [-14, 0, -30] turned [0, 0, 0, 1] size 9.0450
+thing: Turned piece, matte at [-19, 0, -36] turned [0, 0, 0, 1] size 12.0600
+thing: Turned piece, matte at [-24, 0, -31] turned [0, 0, 0, 1] size 8.0400
+thing: Turned piece, matte at [17, 0, -33] turned [0, 0, 0, 1] size 10.0500
+thing: Turned piece, matte at [23, 0, -38] turned [0, 0, 0, 1] size 13.0650
+thing: Turned piece, matte at [30, 0, -36] turned [0, 0, 0, 1] size 9.0450
+thing: Turned piece, matte at [9, 0, -60] turned [0, 0, 0, 1] size 9.0450
+thing: Turned piece, matte at [-9, 0, -64] turned [0, 0, 0, 1] size 10.0500
+thing: Block, tourmaline at [0, 10, -20] turned [0, 0.19866933, 0, 0.9800666] size 1.8672
+chosen: Some(13)
+time: 0
+air: Haze { scatter: 0.0, toward: Ahead(0.0) }
+cloud: Ice(Ice { kinds: [Crystals { share: 0.45, fall: Upright, length: 0.3, swing: 1.0 }, Crystals { share: 0.35, fall: LevelSides, length: 2.0, swing: 0.5 }, Crystals { share: 0.6, fall: Tumbling, length: 1.0, swing: 0.0 }] })
+optic: Crystal(Block { crystal: Tourmaline, axis: Vec3(0.5970223, 0.696526, 0.39801487), tints: [[0.03, 0.12, 0.06], [0.5, 0.85, 0.6]], depth: 0.01, even: true })
+Halo, red and blue: 21.69° 22.28°
+The large one: 45.31° 47.00°
+Sundogs from the Sun: 23.40°
+Arc overhead, from the Sun: 45.88°
+passes: 0
+camera: Orbit { target: Vec3(0.0, 10.0, -20.0), distance: 22.0, azimuth: 0.0, elevation: -0.40142572, fov: 1.3089969 }
+egui: shapes=100 textures_set=6
+frames: 66
+size: 640x400
+mode: Halos of Ice around the Sun [light-halo]
+show_ui: true
+show_inspector: true
+light: Choices { seed: 0, plain: false, raw: false, ways: Joints { aim_eye: true, connect: true, merge: true }, bounces: 16, exposure: 1.1, moving: false, rays: false }
+thing: Ball, cloud at [0, 0, 0] turned [0, 0, 0, 1] size 120.0000
+thing: Sheet, matte at [0, 0, 0] turned [-0.70710677, 0, 0, 0.70710677] size 339.4113
+thing: Turned piece, matte at [-90, -1, -190] turned [0, 0, 0, 1] size 100.5000
+thing: Turned piece, matte at [100, -1, -210] turned [0, 0, 0, 1] size 120.6000
+thing: Turned piece, matte at [-1.2, 0, -26] turned [0, 0, 0, 1] size 13.6680
+thing: Turned piece, matte at [-14, 0, -30] turned [0, 0, 0, 1] size 9.0450
+thing: Turned piece, matte at [-19, 0, -36] turned [0, 0, 0, 1] size 12.0600
+thing: Turned piece, matte at [-24, 0, -31] turned [0, 0, 0, 1] size 8.0400
+thing: Turned piece, matte at [17, 0, -33] turned [0, 0, 0, 1] size 10.0500
+thing: Turned piece, matte at [23, 0, -38] turned [0, 0, 0, 1] size 13.0650
+thing: Turned piece, matte at [30, 0, -36] turned [0, 0, 0, 1] size 9.0450
+thing: Turned piece, matte at [9, 0, -60] turned [0, 0, 0, 1] size 9.0450
+thing: Turned piece, matte at [-9, 0, -64] turned [0, 0, 0, 1] size 10.0500
+thing: Block, tourmaline at [0, 10, -20] turned [0, 0.19866933, 0, 0.9800666] size 1.8672
+chosen: Some(13)
+time: 0
+air: Haze { scatter: 0.0, toward: Ahead(0.0) }
+cloud: Ice(Ice { kinds: [Crystals { share: 0.45, fall: Upright, length: 0.3, swing: 1.0 }, Crystals { share: 0.35, fall: LevelSides, length: 2.0, swing: 0.5 }, Crystals { share: 0.6, fall: Tumbling, length: 1.0, swing: 0.0 }] })
+optic: Crystal(Block { crystal: Tourmaline, axis: Vec3(0.5970223, 0.696526, 0.39801487), tints: [[0.03, 0.12, 0.06], [0.5, 0.85, 0.6]], depth: 0.01, even: true })
+Halo, red and blue: 21.69° 22.28°
+The large one: 45.31° 47.00°
+Sundogs from the Sun: 23.40°
+Arc overhead, from the Sun: 45.88°
+passes: 0
+camera: Orbit { target: Vec3(0.0, 10.0, -20.0), distance: 22.0, azimuth: 0.0, elevation: -0.40142572, fov: 1.3089969 }
+egui: shapes=100 textures_set=6

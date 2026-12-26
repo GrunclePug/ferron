@@ -30,6 +30,9 @@ pub struct Block {
     pub tints: [[f32; 3]; 2],
     /// Metres for the tints.
     pub depth: f32,
+    /// Bend light of all colours as green light at 560 nm. Their ways stay together then, which makes much
+    /// calmer pictures, but edges have no colours. The two rays still part.
+    pub even: bool,
 }
 
 impl Block {
@@ -40,12 +43,14 @@ impl Block {
             axis,
             tints: [[1.0; 3]; 2],
             depth: 1.0,
+            even: false,
         }
     }
 
     /// What `volume_crystal.wgsl` reads.
     pub(super) fn rows(&self, lengths: [f64; 4]) -> [Row; 6] {
-        let index = lengths.map(|length| self.crystal.index(length));
+        let index =
+            lengths.map(|length| self.crystal.index(if self.even { 560.0 } else { length }));
         let absorbed = self.tints.map(|tint| {
             let left = Spectrum::colour(tint);
             lengths.map(|length| {

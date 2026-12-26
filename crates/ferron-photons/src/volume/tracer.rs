@@ -553,9 +553,11 @@ impl Buffers {
 
     fn marks(gpu: &GpuContext, paths: u32, polar: bool) -> (wgpu::Buffer, CountingSort) {
         let slots = paths * SLOTS;
-        let times = if polar { 2 } else { 1 };
         (
-            gpu.storage_buffer("volume-marks", times * slots * MARK_WORDS),
+            gpu.storage_buffer(
+                "volume-marks",
+                (slots + polar_marks(slots, polar)) * MARK_WORDS,
+            ),
             CountingSort::new(gpu, slots, CELLS + 2 * slots.div_ceil(64)),
         )
     }
@@ -640,11 +642,17 @@ struct Show {
 /// Bytes of a `Mark` in `shaders/volume_marks.wgsl`.
 const MARK_WORDS: u32 = 12;
 
+/// The room of so many marks holds the polarisation at all marks, if there is one.
+fn polar_marks(slots: u32, polar: bool) -> u32 {
+    if polar { slots.div_ceil(2) } else { 0 }
+}
+
 /// Limits that a device needs for a film of this size, with this many paths from lamps in a pass.
 pub fn required_limits(width: u32, height: u32, paths: u32) -> wgpu::Limits {
     let defaults = wgpu::Limits::default();
-    // Twice, for scenes that need the polarisation of light too.
-    let marks = 2 * u64::from(paths) * u64::from(SLOTS) * u64::from(MARK_WORDS) * 4;
+    let slots = u64::from(paths) * u64::from(SLOTS);
+    // Scenes that need the polarisation of light have half as much again.
+    let marks = (slots + slots.div_ceil(2)) * u64::from(MARK_WORDS) * 4;
     // The splats are the largest per pixel, with 6 words.
     let film = u64::from(width) * u64::from(height) * 24;
     let largest = marks.max(film);

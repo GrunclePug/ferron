@@ -1,0 +1,84 @@
+# Stir the film of a bubble, which then flows by itself, and stop it.
+2 cursor 230 250
+3 press left
+4 skip
+4 cursor 245 235
+5 skip
+5 cursor 260 220
+6 skip
+6 cursor 275 205
+7 skip
+7 cursor 290 190
+8 release left
+9 dump
+10 skip
+11 skip
+12 skip
+13 skip
+14 skip
+15 key Space
+15 dump
+
+# Blow a new one, and take its weight away. The panel takes a while to scroll.
+16 cursor 523 300
+17 scroll -4
+17 skip
+18 skip
+19 skip
+20 skip
+21 skip
+22 skip
+23 skip
+24 skip
+25 skip
+26 skip
+27 skip
+28 skip
+29 skip
+30 skip
+31 skip
+32 skip
+33 skip
+34 skip
+35 skip
+36 cursor 389 330
+37 press left
+38 release left
+39 dump
+40 cursor 554 247
+41 press left
+42 cursor 503 247
+43 cursor 480 247
+44 release left
+45 dump
+
+# Look at it through a filter for circular light.
+46 cursor 523 300
+47 scroll -7
+47 skip
+48 skip
+49 skip
+50 skip
+51 skip
+52 skip
+53 skip
+54 skip
+55 skip
+56 skip
+57 skip
+58 skip
+59 skip
+60 skip
+61 skip
+62 skip
+63 skip
+64 skip
+65 skip
+66 cursor 350 207
+67 press left
+68 release left
+69 dump
+70 cursor 427 233
+71 press left
+72 release left
+73 dump

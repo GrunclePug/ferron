@@ -95,13 +95,17 @@ fn calcite_shows_two_pictures() {
 #[test]
 fn a_block_lets_the_right_light_through() {
     let gpu = gpu();
-    let index = Crystal::Calcite.index(550.0);
-    for (axis, degrees) in [
-        (vec3(0.0, 0.0, 1.0), 0.0_f32),
-        (natural(), 50.0),
-        (vec3(0.3, 0.8, 0.5).normalize(), 70.0),
+    for (axis, degrees, even) in [
+        (vec3(0.0, 0.0, 1.0), 0.0_f32, false),
+        (natural(), 50.0, false),
+        (vec3(0.3, 0.8, 0.5).normalize(), 70.0, false),
+        (vec3(0.3, 0.8, 0.5).normalize(), 70.0, true),
     ] {
-        let block = Block::clear(Crystal::Calcite, axis);
+        let index = Crystal::Calcite.index(if even { 560.0 } else { 550.0 });
+        let block = Block {
+            even,
+            ..Block::clear(Crystal::Calcite, axis)
+        };
         let angle = degrees.to_radians();
         let toward = vec3(libm::sinf(angle), 0.0, libm::cosf(angle));
         // What the block reflects is black, and all light from below arrives.
@@ -179,6 +183,7 @@ fn tourmaline_lets_one_field_through() {
         axis: Vec3::Y,
         tints: [[0.05; 3], [0.8; 3]],
         depth: 0.2,
+        even: false,
     };
     let lamp = sheet(5.0, Vec3::NEG_Z, Vec3::Z, lamp(Colours::Even, 1.0));
     let slab = crystal(Shape::block(vec3(2.0, 2.0, 0.1)), block, Vec3::ZERO);
@@ -242,6 +247,15 @@ fn crystals_lose_and_make_no_light() {
             view.through(0.4),
         ),
         (
+            "ball of calcite that bends all colours alike",
+            Shape::Ball(0.8),
+            Block {
+                even: true,
+                ..Block::clear(Crystal::Calcite, natural())
+            },
+            view.through(1.1),
+        ),
+        (
             "prism of quartz",
             Shape::bar(6, 0.5, 0.8),
             Block::clear(Crystal::Quartz, Vec3::Y),
@@ -268,6 +282,7 @@ fn every_way_to_join_paths_finds_the_light_of_crystals() {
         axis: Vec3::Y,
         tints: [[0.1, 0.3, 0.1], [0.7, 0.8, 0.5]],
         depth: 0.2,
+        even: false,
     };
     let sheet_of_film = Thing::new(
         Shape::Sheet([0.3, 0.3]),
