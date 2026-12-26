@@ -2,7 +2,10 @@
 
 mod edit;
 mod facts;
+mod optics;
 mod slow;
+mod theory;
+mod waves;
 
 pub use edit::rows;
 
@@ -30,10 +33,13 @@ use super::view::View;
 use super::widgets::{
     card_frame, checkbox, chip, exact_slider, labeled_slider, section_label, short,
 };
+use waves::Waves;
 
 const HINT_SLOW: &str =
     "Space Stop or let time go on · , . Step · Drag Move or Orbit · Scroll Zoom · H Hide UI";
 
+const STIR_HINT: &str =
+    "Drag over the bubble Stir it · Space Flow · Drag Orbit · Scroll Zoom · H Hide UI";
 const HINT: &str = "Drag Move or Orbit · Shift+Drag Turn · Shift+Scroll Raise · [ ] Size · Del Delete · Scroll Zoom · H Hide UI";
 
 /// A piece of work for the graphics card may take this many milliseconds, so that the desktop
@@ -52,12 +58,12 @@ const COARSE: std::ops::RangeInclusive<u32> = 2..=8;
 
 /// After this many passes nothing changes that could be seen, so the graphics card rests.
 const ENOUGH: u32 = 20_000;
-
+/// A scene in the tab for light in 3D.
 /// A scene in the Sandbox tab.
 const fn scene(slug: &'static str, label: &'static str, title: &'static str) -> Scene {
     Scene {
         slug,
-        tab: "Sandbox",
+        tab: "Light 3D",
         label,
         title,
         badge: "LIGHT IN 3D",
@@ -86,6 +92,43 @@ static SCENES: [Scene; PresetId::ALL.len()] = [
         badge: "SLOW MOTION",
         ..scene("light-race", "Race", "Flashes Race through Glass")
     },
+    scene("light-sheets", "Polarisers", "Three Sheets and a Lamp"),
+    scene("light-pond", "Pond", "A Filter against the Shine"),
+    scene("light-bubble", "Soap Bubble", "A Soap Bubble that Flows"),
+    scene("light-oil", "Oil", "Oil on a Wet Road"),
+    scene(
+        "light-newton",
+        "Newton's Rings",
+        "Newton's Rings below a Lens",
+    ),
+    scene("light-beetle", "Beetle", "The Layers of a Beetle"),
+    scene(
+        "light-lenses",
+        "Coated Lens",
+        "A Lens with a Coat and One Without",
+    ),
+    scene("light-stress", "Stress", "Plastic under Load"),
+    scene("light-ruler", "Ruler", "Stress that Stayed in Plastic"),
+    scene("light-calcite", "Calcite", "Everything Twice in Calcite"),
+    scene(
+        "light-cross",
+        "Crystal Rings",
+        "Rings and a Cross in a Crystal",
+    ),
+    scene("light-discs", "CD and DVD", "The Colours of a CD and a DVD"),
+    scene("light-fog", "Fog Bow", "A White Bow in Fog"),
+    scene("light-corona", "Corona", "Rings around the Moon"),
+    scene("light-halo", "Ice Halos", "Halos of Ice around the Sun"),
+    scene(
+        "light-night",
+        "Night Lamps",
+        "Lamps at Night, and the Stars that a Camera Makes of Them",
+    ),
+    scene(
+        "light-laser",
+        "Laser Light",
+        "Things in the Light of a Laser, and Its Grains",
+    ),
 ];
 
 /// How to start one of the scenes, with its defaults for what is `None`.
@@ -143,6 +186,11 @@ enum Hold {
     Turn {
         thing: usize,
     },
+    /// The film of a bubble. The pointer was in this direction, seen from its middle.
+    Stir {
+        thing: usize,
+        toward: Vec3,
+    },
 }
 
 /// What lives on the graphics card.
@@ -185,6 +233,8 @@ pub struct Light3d {
     scene: usize,
     /// The scene as it is now.
     world: Preset,
+    /// What scenes have that need light to be a wave.
+    waves: Waves,
     now: Choices,
     slow: slow::Choices,
     view: View,
@@ -210,7 +260,7 @@ impl Light3d {
     pub fn new(setup: LightSetup) -> Self {
         let own = SCENES.iter().position(|s| Some(s.slug) == setup.scene);
         let scene = own.unwrap_or(0);
-        let world = PresetId::ALL[scene].build();
+        let (world, waves) = waves::build(PresetId::ALL[scene]);
         Self {
             setup,
             scene,
@@ -218,6 +268,7 @@ impl Light3d {
             slow: Self::slow_choices(setup, scene, &world),
             view: view_of(&world),
             world,
+            waves,
             chosen: None,
             hold: None,
             click: None,
@@ -312,6 +363,13 @@ impl Light3d {
         if edit::is_ground(thing) {
             return false;
         }
+        if self.waves.is_stirred(&self.world, met.thing) {
+            self.hold = Some(Hold::Stir {
+                thing: met.thing,
+                toward: (point - thing.place).normalize_or(Vec3::Y),
+            });
+            return true;
+        }
         self.chosen = Some(met.thing);
         self.hold = Some(if canvas.shift {
             Hold::Turn { thing: met.thing }
@@ -359,6 +417,23 @@ impl Light3d {
                     * Quat::from_axis_angle(right, (y - from_y) as f32 * 0.01);
                 self.turn(thing, turn);
             }
+            Hold::Stir { thing, toward } => {
+                let ball = &self.world.scene.things[thing];
+                let from = self.eye().place;
+                let along = self.toward(canvas, (x, y)).as_vec3();
+                // Where the pointer meets the ball, or passes closest to it.
+                let (away, reach) = (from - ball.place, ball.shape.reach());
+                let middle = -away.dot(along);
+                let square = (away + along * middle).length_squared();
+                let into = libm::sqrtf((reach * reach - square).max(0.0));
+                let next = (away + along * (middle - into)).normalize_or(Vec3::Y);
+                self.waves.stir(&self.world, toward, next);
+                self.hold = Some(Hold::Stir {
+                    thing,
+                    toward: next,
+                });
+                self.now.moving = true;
+            }
         }
     }
 
@@ -396,6 +471,13 @@ impl Light3d {
 
     /// Let waves and mirrors move.
     fn animate(&mut self, dt: f32) {
+        if self.waves.film().is_some() {
+            if self.waves.flow(&mut self.world, dt) {
+                self.time += dt;
+                self.change();
+            }
+            return;
+        }
         let water = (self.id() == PresetId::Pool).then(|| {
             presets::pool(self.time + dt)
                 .scene
@@ -425,6 +507,9 @@ impl Light3d {
 
     /// Whether something in the scene can move by itself.
     fn can_move(&self) -> Option<&'static str> {
+        if self.waves.film().is_some() {
+            return Some("Flow");
+        }
         self.world
             .scene
             .things
@@ -538,6 +623,11 @@ impl Light3d {
     /// Show a tracer the world as it is now.
     fn set(world: &Preset, tracer: &mut Tracer, problem: &mut Option<String>) {
         *problem = tracer.set_scene(&world.scene).err().map(|e| e.to_string());
+        tracer.set_films(&world.films);
+        tracer.set_stresses(&world.stresses);
+        tracer.set_filter(world.filter);
+        tracer.set_opening(world.opening);
+        tracer.set_laser(world.laser);
     }
 
     /// Follow a few paths and make a clear picture of them.
@@ -751,7 +841,8 @@ impl Light3d {
         card_frame().show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 2.5;
             let pointer = canvas.cursor.map(|at| self.toward(canvas, at));
-            let mut rows = facts::of_scene(self.id(), &self.world, &self.eye(), pointer);
+            let mut rows =
+                facts::of_scene(self.id(), &self.world, &self.waves, &self.eye(), pointer);
             if self.slow.on {
                 rows.extend(self.slow.facts());
             }
@@ -815,7 +906,7 @@ impl Simulation for Light3d {
     }
 
     fn reset(&mut self, _canvas: &Canvas) {
-        self.world = self.id().build();
+        (self.world, self.waves) = waves::build(self.id());
         self.now = Self::choices(self.setup, self.scene, &self.world);
         self.slow = Self::slow_choices(self.setup, self.scene, &self.world);
         self.view = view_of(&self.world);
@@ -951,6 +1042,7 @@ impl Simulation for Light3d {
             }
         }
 
+        changed |= self.waves.controls(ui, self.id(), &mut self.world);
         section_label(ui, "TIME");
         self.slow.show(ui);
 
@@ -996,6 +1088,16 @@ impl Simulation for Light3d {
                 checkbox(ui, &mut self.now.moving, name);
             }
         });
+        let before = self.world.filter;
+        waves::filter(ui, &mut self.world.filter);
+        changed |= self.world.filter != before;
+        let before = (self.world.opening, self.world.laser);
+        waves::opening(ui, &mut self.world.opening);
+        // Without an opening, its light has no grains.
+        if self.world.opening.is_some() || self.world.laser.is_some() {
+            waves::laser(ui, &mut self.world.laser);
+        }
+        changed |= (self.world.opening, self.world.laser) != before;
         self.method(ui);
         if let Some(problem) = &self.problem {
             ui.label(RichText::new(problem).size(10.5));
@@ -1007,7 +1109,13 @@ impl Simulation for Light3d {
     }
 
     fn hint(&self) -> &'static str {
-        if self.slow.on { HINT_SLOW } else { HINT }
+        if self.slow.on {
+            return HINT_SLOW;
+        }
+        if self.waves.film().is_some() {
+            return STIR_HINT;
+        }
+        HINT
     }
 
     fn draw(&mut self, mut target: Target<'_>, canvas: &Canvas) -> Result<()> {
@@ -1038,7 +1146,9 @@ impl Simulation for Light3d {
         let _ = writeln!(out, "chosen: {:?}", self.chosen);
         let _ = writeln!(out, "time: {}", self.time);
         let _ = writeln!(out, "air: {:?}", self.world.scene.air);
-        for (name, value) in facts::of_scene(self.id(), &self.world, &self.eye(), None) {
+        self.waves.dump(&self.world, out);
+        for (name, value) in facts::of_scene(self.id(), &self.world, &self.waves, &self.eye(), None)
+        {
             let _ = writeln!(out, "{name}: {value}");
         }
         let passes = self.bench.as_ref().map_or(0, |b| b.film().passes());

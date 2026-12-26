@@ -1,17 +1,55 @@
 # Clicks in the panel change the scene and never reach the canvas behind it.
+# The panel takes a while to scroll.
+2 skip
+2 cursor 580 300
+3 skip
+3 scroll -2.3
+4 skip
+5 skip
+6 skip
+7 skip
+8 skip
+9 skip
+10 skip
+11 skip
+12 skip
+13 skip
+14 skip
+15 skip
+16 skip
+17 skip
+18 skip
+
 # Add a beam, then delete the first emitter.
-2 cursor 369 303
-3 press left
-4 release left
-5 dump
-6 cursor 580 338
-7 press left
-8 release left
-9 dump
+19 cursor 369 165
+20 press left
+21 release left
+22 dump
+23 cursor 578 201
+24 press left
+25 release left
+26 dump
+27 skip
+27 scroll 2.3
+28 skip
+29 skip
+30 skip
+31 skip
+32 skip
+33 skip
+34 skip
+35 skip
+36 skip
+37 skip
+38 skip
+39 skip
+40 skip
+41 skip
+42 skip
 
 # Open a preset, then scroll the panel, which must not zoom the canvas.
-10 cursor 550 124
-11 press left
-12 release left
-13 dump
-14 scroll -3
+43 cursor 550 124
+44 press left
+45 release left
+46 dump
+47 scroll -3

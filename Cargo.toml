@@ -23,7 +23,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.29.0"
+version = "0.30.0"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT"
@@ -114,6 +114,10 @@ opt-level = 2
 
 # The sky is light at 16 wavelengths on many paths.
 [profile.dev.package.ferron-light]
+opt-level = 2
+
+# Soap films that flow, and tables for drops and gratings, are worked out on the processor.
+[profile.dev.package.ferron-photons]
 opt-level = 2
 
 # So is the plain version that matter on the GPU is checked against.

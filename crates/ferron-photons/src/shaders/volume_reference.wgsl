@@ -13,6 +13,9 @@ fn follow(pixel: vec2<u32>, first: ptr<function, u32>) -> Light {
         settings.eye, along, Light(1.0), solids_at(settings.eye, settings.solids), NOTHING, 0.0, 1.0,
         0.0, 0.0, 1.0, 1.0, 0.0, false, false, false, 0u,
     );
+    if OPTICS {
+        walk.light *= start_polar(along, true);
+    }
     var total = Light(0.0);
     for (var step = 0u; step < MOST_STEPS && work_left > 0; step++) {
         if walk.bounces >= settings.bounces || largest(walk.light) <= 0.0 || is_too_late() {
@@ -22,6 +25,9 @@ fn follow(pixel: vec2<u32>, first: ptr<function, u32>) -> Light {
         var hit: Hit;
         if settings.mass.w > 0.0 {
             let bent = nearest_bent(walk.place, walk.along, walk.solids, walk.last);
+            if OPTICS {
+                carry_polar(walk.along, bent.along);
+            }
             hit = bent.hit;
             walk.place = bent.place;
             walk.along = bent.along;
@@ -51,13 +57,20 @@ fn follow(pixel: vec2<u32>, first: ptr<function, u32>) -> Light {
         if in_fog || hit.thing != NOTHING {
             tick(walk, way.at);
         }
+        if OPTICS {
+            walk.light *= optic_way(walk.solids, walk.place, walk.along, way.at);
+        }
         walk.place += reach * walk.along;
         walk.travelled += reach;
         if !in_fog {
             // Light that this path could have aimed at counts by the balance of both ways.
             if hit.thing == NOTHING {
+                var above = sky(walk.along);
+                if OPTICS {
+                    above *= polar_sky(walk.along);
+                }
                 let start = walk.place - reach * walk.along;
-                total += keep(walk.light * sky(walk.along), Light(1.0), way_to_sky(walk, start));
+                total += keep(walk.light * above, Light(1.0), way_to_sky(walk, start));
                 for (var i = 0u; i < settings.lamps; i++) {
                     let lamp = scene.lamps[i];
                     if lamp.disc > 0.0 && dot(walk.along, lamp.facing) >= lamp.cone {
@@ -106,7 +119,10 @@ fn follow(pixel: vec2<u32>, first: ptr<function, u32>) -> Light {
             let at = aim_at_lamp(v.place, lamp);
             let turn = lobe(v, at.along);
             let cosine = select(abs(dot(v.normal, at.along)), 1.0, in_fog);
-            let arriving = turn.light * at.glow * cosine;
+            var arriving = turn.light * at.glow * cosine;
+            if OPTICS {
+                arriving *= polar_aim(v, at.along, turn.light);
+            }
             if largest(arriving) > 0.0 {
                 let gap = between(v.place, at.along, at.distance, v.solids, v.thing);
                 let found = walk.light * arriving * gap.light / (at.density + turn.ahead);
@@ -142,6 +158,9 @@ fn reference(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_
     stop_way();
     let seen = vec3(dot(light, settings.to_x), dot(light, settings.to_y), dot(light, settings.to_z));
     film[pixel] += vec4(seen, 0.0);
+    if OPENING {
+        keep_light(pixel, light);
+    }
     // A path that stops in fog doesn't get to it, so keep what an earlier one found.
     if first != NOTHING {
         film[pixel].w = f32(first + 1u);

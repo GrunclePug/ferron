@@ -126,7 +126,7 @@ fn surface(hit: Hit, place: vec3<f32>, along: vec3<f32>, way: f32) -> Found {
             found.roughness = 1.0;
         }
     }
-    return found;
+    return dressed(found, thing, place, cosine);
 }
 
 // Depth of what a clear thing absorbs over a way.
@@ -210,6 +210,7 @@ fn find(start: vec3<f32>, direction: vec3<f32>) -> Found {
     var image = mat3x3(vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0));
     var veil = Veil(1.0, vec3(0.0), FAR);
     var crossed = 0u;
+    start_sheen();
     // If nothing else is found, the first surface has to do.
     var first = Found(vec3(0.0), vec3(0.0), vec3(0.0), 0.0, FAR, vec3(0.0));
     for (var step = 0u; step < 4u * MOST_SMOOTH && work_left > 0; step++) {
@@ -226,7 +227,7 @@ fn find(start: vec3<f32>, direction: vec3<f32>) -> Found {
         veil = veiled(veil, medium_in(solids), place, along, way, hit.at, left);
         if hit.thing == NOTHING {
             let nothing = Found(vec3(0.0), vec3(0.0), vec3(0.0), 0.0, FAR, vec3(0.0));
-            return behind(veil, nothing, direction);
+            return behind(veil, with_sheen(nothing), direction);
         }
         if solids != 0u {
             left *= exp(-taken(countTrailingZeros(solids), place, along, hit.at));
@@ -239,12 +240,15 @@ fn find(start: vec3<f32>, direction: vec3<f32>) -> Found {
             solids ^= 1u << hit.thing;
             continue;
         }
-        if !is_smooth(hit.thing) || matter == LAMP {
+        if goes_through(hit, place, along, way, &solids, &left) {
+            continue;
+        }
+        if !is_smooth(hit.thing) || matter == LAMP || ends_ray(hit.thing) {
             var found = surface(hit, place, along, way);
             found.diffuse *= left;
             found.specular *= left;
             found.moved = image * found.moved;
-            return behind(veil, found, direction);
+            return behind(veil, with_sheen(found), direction);
         }
         if crossed == 0u {
             first = surface(hit, place, along, way);
@@ -258,17 +262,23 @@ fn find(start: vec3<f32>, direction: vec3<f32>) -> Found {
         let normal = turning_normal(hit, place, along, ratio.x);
         let cosine = clamp(-dot(normal, along), 0.0, 1.0);
         if matter == GLASS {
-            let reflected = fresnel(cosine, ratio).x;
+            var reflected = fresnel(cosine, ratio).x;
+            var lost = vec3(reflected);
+            let coat = coat_colour(hit, place, along, way, solids, left);
+            if coat.x >= 0.0 {
+                lost = coat;
+                reflected = coat.y;
+            }
             // Follow the stronger part.
             if reflected <= 0.5 {
-                left *= 1.0 - reflected;
+                left *= 1.0 - lost;
                 let bend = ratio.x;
                 let deeper = sqrt(max(1.0 - bend * bend * (1.0 - cosine * cosine), 0.0));
                 along = normalize(bend * along + (bend * cosine - deeper) * normal);
                 solids = after;
                 continue;
             }
-            left *= reflected;
+            left *= lost;
         } else {
             left *= surface(hit, place, along, way).specular;
         }
@@ -279,7 +289,7 @@ fn find(start: vec3<f32>, direction: vec3<f32>) -> Found {
             vec3(0.0, 0.0, 1.0) - 2.0 * normal.z * normal,
         );
     }
-    return behind(veil, first, direction);
+    return behind(veil, with_sheen(first), direction);
 }
 
 // Where a direction from the camera before was on its picture, in pixels from the upper left.

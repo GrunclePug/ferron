@@ -596,7 +596,7 @@ impl Disc {
         let (n, [with, against]) =
             all.max_by(|(_, a), (_, b)| (a[0] + a[1]).total_cmp(&(b[0] + b[1])))?;
         // The phase of a wave falls on its way.
-        (with + against > 0.0).then(|| (n, with / (with + against)))
+        (with + against > 0.0).then_some((n, with / (with + against)))
     }
 }
 
