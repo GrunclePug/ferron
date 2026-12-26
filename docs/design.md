@@ -1416,9 +1416,9 @@ A game hands over its world, and gets back the light that comes into an eye, in 
 
 1. **Plan.** Every lamp has 64 bins of directions, and the Sun has 16,384 bins of places: four grids around the eye with squares of 1/8, 1, 8 and 64 m. Each bin gets as many photons as the root of the mean square of what its photons were worth. That is the best share, and it is importance as in Jensen's work [198], but from the eye to the lamps.
 2. **See.** One ray for each pixel finds what the eye sees, through glass and mirrors if there are any.
-3. **Gather.** There, a shadow ray goes to one of six places on lamps, chosen by how much light it would bring [197], and one to the Sun. The places come from tables that take the same time for one lamp or thousands [199]. Another ray goes on to where the rest of the light comes from. Where it ends, or in the pixel itself, it asks a **cell** how much light falls there.
+3. **Gather.** There, a shadow ray goes to one of six places on lamps, chosen by how much light it would bring [197], and one to the Sun. The places come from tables that take the same time for one lamp or thousands [199]. Another ray goes on to where the rest of the light comes from. If it meets something shiny or very near on its way, one more ray looks for a lamp or the Sun from there, also chosen by the light it would bring. Where it ends, it asks a **cell** how much light falls there.
 4. **Photons.** 131,072 start in each picture, and each goes on until it is gone or leaves the world. Wherever one lands in a cell that somebody asked for, it leaves its lumens.
-5. **Settle.** Cells take in what landed in this picture, measure how much surface they hold at places that fill them evenly [204], and look for light from the sky with one more ray.
+5. **Settle.** Cells take in what landed in this picture, and look for light from the sky with one more ray. To know how much surface it holds, a cell tries 8 to 16 places when it is new, and then more in each picture, up to 128 that fill it evenly [204].
 6. **Shade.** Each pixel adds up what its rays and cells found.
 7. **Learn.** Guides take in where light came from.
 

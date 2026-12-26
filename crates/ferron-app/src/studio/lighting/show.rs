@@ -65,7 +65,13 @@ impl Show {
     /// Bring a visit to the graphics card.
     pub fn new(gpu: &GpuContext, dlss: Option<Dlss>, visit: &mut Visit) -> Result<Self> {
         let stage = Stage::new(gpu, &mut visit.place.world, Way::best(gpu))?;
-        let mut live = Live::new(gpu, &stage, [2; 2], Effort::default())?;
+        let mut effort = Effort::default();
+        if stage.way() == Way::Hardware {
+            // The house has so many leaves that the usual number of cells would mean to forget and find
+            // them again all the time.
+            effort.cells = 1 << 21;
+        }
+        let mut live = Live::new(gpu, &stage, [2; 2], effort)?;
         live.measure(gpu);
         Ok(Self {
             stage,

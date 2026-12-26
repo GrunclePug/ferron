@@ -107,6 +107,9 @@ fn sky_from(spot: Spot, first: vec3<f32>, dice: ptr<function, vec4<u32>>) -> Lig
     return Light(0.0);
 }
 
+// After this many probes, the area of a cell is known well.
+const ENOUGH_PROBES = 128.0;
+
 fn shorten(note: ptr<function, Note>, most: f32) {
     if (*note).frames > most {
         let share = most / (*note).frames;
@@ -190,15 +193,28 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
 
     var spot: Spot;
     spot.distance = -1.0;
-    // Places that fill the cell evenly, going on from picture to picture (Roberts 2018).
-    let probes = select(2u, 64u, is_new);
+    // Places that fill the cell evenly, going on from picture to picture (Roberts 2018). A new cell needs
+    // as many as it takes to find some surface a few times: then, light by area is right on average.
     let shift = vec4<f32>(hash(vec4(name, 5u, 0u, live.seed)) >> vec4(8u)) * 0x1p-24;
     var area = 0.0;
-    for (var i = 0u; i < probes; i++) {
-        let turn = f32((live.frame * 2u + i) % 65536u);
-        area += measure(note, fract(shift.xy + turn * vec2(0.7548776662, 0.5698402910)), &spot);
+    var probes = 0u;
+    var found = 0u;
+    let fewest = select(select(1u, 2u, note.probes < ENOUGH_PROBES), 8u, is_new);
+    let most = select(fewest, 16u, is_new);
+    while probes < fewest || found < 8u && probes < most {
+        let turn = f32((u32(note.probes) + probes + name) % 65536u);
+        let more = measure(note, fract(shift.xy + turn * vec2(0.7548776662, 0.5698402910)), &spot);
+        area += more;
+        found += u32(more > 0.0);
+        probes++;
     }
-    area /= f32(probes);
+    if moves(things[note.thing]) {
+        // It may bend.
+        note.probes = min(note.probes, 16.0);
+    }
+    let known = note.area / max(note.frames, 1.0);
+    note.probes += f32(probes);
+    area = mix(known, area / f32(probes), f32(probes) / note.probes);
 
     // Did the light change? Compare the last few pictures with all of them.
     let before = bright(note.light) / max(note.area, 1e-20);
@@ -206,7 +222,6 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
         let now = bright(light) * note.frames / note.area;
         note.noise = mix(note.noise, square(now - before), 0.1);
         note.quick_light = mix(note.quick_light, bright(light), 1.0 / 6.0);
-        note.quick_area = mix(note.quick_area, area, 1.0 / 6.0);
         let quick = note.quick_light * note.frames / note.area;
         // Where few photons fall, or a single one brings most of the light, none for a while means nothing.
         let equal = min(all_of(note.light) / max(note.heaviest, 1e-20), note.hits) / note.frames;
@@ -222,12 +237,11 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
         }
     } else {
         note.quick_light = bright(light);
-        note.quick_area = area;
         note.noise = square(bright(light) / max(area, 1e-20));
     }
     note.light += light;
-    note.area += area;
     note.frames += 1.0;
+    note.area = area * note.frames;
     let hits = f32(raw_hits & ~FROM_MOVING);
     note.hits += hits;
     note.quiet = select(note.quiet + 1.0, 0.0, hits > 0.0);

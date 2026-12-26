@@ -114,7 +114,7 @@ struct Note {
     frames: f32,
     rays: f32,
     quick_light: f32,       // the same for the last few pictures, as luminous flux
-    quick_area: f32,
+    probes: f32,            // rays that measured the area
     noise: f32,
     hits: f32,              // photons, over `frames`
     heaviest: f32,          // the most that one of them brought, faded like `light`

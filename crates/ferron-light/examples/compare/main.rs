@@ -100,8 +100,8 @@ fn effort() -> Effort {
         coarse: number("COARSE", usual.coarse),
         fine: number("FINE", usual.fine),
         remember: number("REMEMBER", usual.remember as f32) as u32,
+        cells: number("CELLS", 2_097_152.0) as u32,
         learned: number("LEARNED", usual.learned),
-        ..usual
     }
 }
 
