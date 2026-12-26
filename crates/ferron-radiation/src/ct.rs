@@ -6,7 +6,7 @@ use bytemuck::{Pod, Zeroable};
 use ferron_gpu::{GpuContext, wgpu};
 
 use crate::xray::limits_for;
-use crate::{Channel, Matter, RadiationError, Space, Spectrum, View, XraySettings, Xrays};
+use crate::{Channel, RadiationError, Space, Spectrum, View, XraySettings, Xrays, water_curve};
 
 /// How the rows of a picture are sharpened before they are spread back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,45 +116,6 @@ const _: () = assert!(size_of::<GpuSettings>() == 96);
 
 const CURVE: usize = 256;
 const MOST_COLUMNS: u32 = 2048;
-
-/// What thick water makes of light, turned around: from -ln of the share of the signal that arrives to
-/// what water would do with light of its mean energy only. The answer is how large the first is for
-/// each step, and the second at each.
-pub fn water_curve(spectrum: &Spectrum, channel: &Channel, count: usize) -> (f64, Vec<f64>) {
-    let water = Matter::water();
-    let parts: Vec<(f64, f64)> = spectrum
-        .bins()
-        .filter(|(e, _)| *e > 1e-3)
-        .map(|(e, n)| (water.photon_rates(e).iter().sum(), n * channel.signal(e)))
-        .collect();
-    let open: f64 = parts.iter().map(|(_, s)| s).sum();
-    let mean = parts.iter().map(|(rate, s)| rate * s).sum::<f64>() / open;
-    let line = |thick: f64| {
-        let left: f64 = parts
-            .iter()
-            .map(|(rate, s)| s * libm::exp(-rate * thick))
-            .sum();
-        -libm::log(left / open)
-    };
-    // Up to a share of e^-12.
-    let step = 12.0 / (count - 1) as f64;
-    let values = (0..count)
-        .map(|i| {
-            let wanted = step * i as f64;
-            let (mut low, mut high) = (0.0, 4.0 * wanted / mean + 1e-3);
-            for _ in 0..50 {
-                let middle = 0.5 * (low + high);
-                if line(middle) < wanted {
-                    low = middle;
-                } else {
-                    high = middle;
-                }
-            }
-            mean * 0.5 * (low + high)
-        })
-        .collect();
-    (step, values)
-}
 
 /// A machine whose source and panel turn around a thing, and that shows what is inside.
 pub struct Scanner {

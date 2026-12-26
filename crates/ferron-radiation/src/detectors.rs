@@ -1,9 +1,129 @@
-//! Large detectors that see the light of fast particles.
+//! What light meets, and large detectors that see the light of fast particles.
 
 use std::f64::consts::TAU;
 
 use crate::dice::Vec3;
-use crate::{Body, Finish, Matter, RadiationError, Scenery, Sensor, Shape, Space, Thing};
+use crate::{Body, Matter, RadiationError, Shape, Space};
+
+/// What a surface does with light.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Finish {
+    /// Let it through and throw it back, as the two sides say (Fresnel).
+    Clear,
+    /// Throw a share back to all sides like paper, and swallow the rest.
+    Matte(f32),
+    /// Throw a share back like a mirror, and swallow the rest.
+    Mirror(f32),
+    Sensor(Sensor),
+}
+
+/// A surface that sees photons.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sensor {
+    /// The share that it sees, by wavelength \[nm\], with straight lines between the points and
+    /// nothing outside.
+    pub sees: Vec<[f64; 2]>,
+    /// Of the others, the share that is thrown back like by a mirror.
+    pub shine: f32,
+    /// How exact its clock is: a standard deviation \[ns\].
+    pub blur: f32,
+}
+
+impl Sensor {
+    /// A large tube behind glass, like the ones of Super-Kamiokande: 22% at 390 nm, where it sees
+    /// most, and 70% of what its cathode sets free arrives (Abe et al. 2011, Fukuda et al. 2003). The
+    /// rest of the curve is drawn by hand after what such cathodes do.
+    pub fn large_tube() -> Self {
+        let curve = [
+            [280.0, 0.0],
+            [300.0, 0.02],
+            [320.0, 0.09],
+            [340.0, 0.165],
+            [360.0, 0.205],
+            [390.0, 0.22],
+            [420.0, 0.21],
+            [450.0, 0.185],
+            [480.0, 0.155],
+            [510.0, 0.115],
+            [540.0, 0.07],
+            [580.0, 0.035],
+            [620.0, 0.015],
+            [660.0, 0.003],
+            [700.0, 0.0],
+        ];
+        Self {
+            sees: curve.map(|[nm, share]| [nm, 0.7 * share]).to_vec(),
+            shine: 0.2,
+            blur: 2.1,
+        }
+    }
+
+    /// A sensor of IceCube. It sees 10% of the light that meets it from its front at 400 nm (Aartsen et
+    /// al. 2013). It looks only down, so half of that is taken here for light from any side. The rest
+    /// of the curve is drawn by hand. [`ice_array`](crate::ice_array) says what `larger` is.
+    pub fn ice_ball(larger: f64) -> Self {
+        let curve = [
+            [300.0, 0.0],
+            [315.0, 0.01],
+            [335.0, 0.06],
+            [360.0, 0.11],
+            [400.0, 0.1315],
+            [440.0, 0.12],
+            [480.0, 0.098],
+            [520.0, 0.065],
+            [560.0, 0.032],
+            [600.0, 0.014],
+            [650.0, 0.004],
+            [690.0, 0.0],
+        ];
+        Self {
+            sees: curve
+                .map(|[nm, share]| [nm, 0.5 * 0.9 * 0.85 * share / (larger * larger)])
+                .to_vec(),
+            shine: 0.0,
+            blur: 2.0,
+        }
+    }
+
+    /// Sees every photon.
+    pub fn perfect() -> Self {
+        Self {
+            sees: vec![[1.0, 1.0], [1e4, 1.0]],
+            shine: 0.0,
+            blur: 0.0,
+        }
+    }
+
+    pub fn at(&self, nm: f64) -> f64 {
+        let above = self.sees.partition_point(|p| p[0] <= nm);
+        if above == 0 || above == self.sees.len() {
+            return 0.0;
+        }
+        let ([x0, y0], [x1, y1]) = (self.sees[above - 1], self.sees[above]);
+        y0 + (y1 - y0) * (nm - x0) / (x1 - x0)
+    }
+}
+
+/// Something with a surface. The matter of its body is inside.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Thing {
+    pub body: Body,
+    /// The matter around it, or nothing.
+    pub outside: Option<usize>,
+    /// Which of [`Scenery::finishes`].
+    pub finish: usize,
+}
+
+/// Everything that light can meet.
+#[derive(Clone, Debug)]
+pub struct Scenery {
+    pub matters: Vec<Matter>,
+    /// They may lie inside each other or touch, but their surfaces mustn't cross.
+    pub things: Vec<Thing>,
+    pub finishes: Vec<Finish>,
+    /// Whether everything stays in the plane z = 0.
+    pub flat: bool,
+}
 
 /// Something that shines when particles come through, with sensors in it.
 #[derive(Clone, Debug)]

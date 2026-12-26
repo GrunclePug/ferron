@@ -71,6 +71,7 @@ lint: sweep
 		$(CARGO) clippy -p ferron-bodies --no-default-features --features $$dim --all-targets --locked -- -D warnings || exit 1; \
 	done
 	$(CARGO) clippy -p ferron-gravity --all-targets --locked -- -D warnings
+	$(CARGO) clippy -p ferron-radiation --all-targets --locked -- -D warnings
 	for pair in "dim2 air" "dim3 air" "dim2 liquids" "dim3 liquids" "dim2 materials" "dim3 materials" cloth light; do \
 		$(CARGO) clippy -p ferron-coupling --no-default-features --features "$$pair" --all-targets --locked -- -D warnings || exit 1; \
 	done
@@ -180,7 +181,7 @@ coupling-bench: sweep
 # How fast particles and photons are followed, and X-ray pictures are taken. Its parts: particles
 # pictures rays orders.
 radiation-bench: sweep
-	$(CARGO) run --release -p ferron-radiation --example bench -- $(ARGS)
+	$(CARGO) run --release -p ferron-radiation --features gpu --example bench -- $(ARGS)
 
 # Render a headless Kerr black hole PNG.
 render: sweep

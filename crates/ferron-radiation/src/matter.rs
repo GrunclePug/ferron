@@ -298,7 +298,7 @@ impl Matter {
     }
 
     /// What an electron or positron loses to light on a metre \[MeV\], and the shape of its spectrum
-    /// at [`SHARES`]: energy times number, with an integral of 1.
+    /// at fixed shares of the energy: energy times number, with an integral of 1.
     pub fn braking(&self, energy: f64) -> (f64, [f64; 9]) {
         let at = libm::log10(energy / FIRST_NODE) * NODES_A_DECADE;
         let at = at.clamp(0.0, (NODES - 1) as f64);

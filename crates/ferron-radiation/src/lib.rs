@@ -1,42 +1,94 @@
-//! Fast particles, the light they make, X-rays and gamma rays, and what detects them.
+//! Fast particles, the light they make, X-rays and gamma rays, and what detects them, in 2D and 3D.
+//!
+//! [`Flight`] follows particles one by one through a [`Space`] of bodies, each of some [`Matter`], and
+//! [`histories`] does so with many of them on all threads. A [`Watcher`] sees every step:
+//!
+//! ```
+//! use ferron_radiation::{Body, Cuts, Flight, Kind, Matter, Particle, Space, Step, Watcher};
+//!
+//! /// Adds up how far charged particles go.
+//! struct Far(f64);
+//!
+//! impl Watcher for Far {
+//!     fn step(&mut self, step: &Step) {
+//!         let way: f64 = (0..3).map(|i| (step.to[i] - step.from[i]) * (step.to[i] - step.from[i])).sum();
+//!         if step.kind != Kind::Photon {
+//!             self.0 += way.sqrt();
+//!         }
+//!     }
+//! }
+//!
+//! // A muon of 1 GeV in a ball of water with a radius of 10 m. It goes about 4.7 m.
+//! let water = Space::new(vec![Matter::water()], vec![Body::ball(0, 10.0)])?;
+//! let muon = Particle {
+//!     kind: Kind::Muon,
+//!     at: [0.0; 3],
+//!     along: [1.0, 0.0, 0.0],
+//!     energy: 1000.0,
+//!     time: 0.0,
+//! };
+//! let mut far = Far(0.0);
+//! let ledger = Flight::run(&water, Cuts::default(), &[muon], [1, 0], &mut far)?;
+//! assert!(far.0 > 4.0);
+//! // All of its energy is somewhere.
+//! assert!(ledger.off().abs() < 1e-9);
+//! # Ok::<(), ferron_radiation::RadiationError>(())
+//! ```
+//!
+//! With the feature `gpu`, `Light` follows each photon that [`Sparks`] made on the graphics card until a
+//! sensor of a [`Detector`] sees it, `Xrays` takes pictures of a space, `Scanner` makes slices of them,
+//! and `PoolRenderer` shows the glow of a reactor.
+//!
+//! Lengths are in metres, energies in MeV, times in ns, wavelengths in nm, and densities in g/cm³.
 
 mod charged;
+#[cfg(feature = "gpu")]
 mod ct;
 mod detectors;
 mod dice;
 mod elements;
 mod flight;
+#[cfg(feature = "gpu")]
 mod light;
 mod matter;
 mod optics;
+mod panel;
 mod photons;
 mod pool;
+#[cfg(feature = "gpu")]
+mod pool_view;
 mod space;
+mod sparks;
 mod tube;
+#[cfg(feature = "gpu")]
 mod xray;
 
 pub use charged::{
     Motion, annihilations, collisions, hard_hits, hard_light, highland, loss, muon_light, range,
     soft_collisions, soft_light,
 };
-pub use ct::{Kernel, Scanner, ScannerSettings, water_curve};
-pub use detectors::{Detector, Tank, ice_array};
+#[cfg(feature = "gpu")]
+pub use ct::{Kernel, Scanner, ScannerSettings};
+pub use detectors::{Detector, Finish, Scenery, Sensor, Tank, Thing, ice_array};
 pub use dice::{Dice, Vec3};
 pub use flight::{Cuts, Flight, Ledger, Particle, Shower, Step, Watcher, histories};
-pub use light::{
-    End, Fate, Finish, Light, LightSettings, Order, Scenery, Sensor, Source, Sparks, Tally, Thing,
-    cherenkov, cherenkov_cosine, required_limits,
-};
+#[cfg(feature = "gpu")]
+pub use light::{End, Fate, Light, LightSettings, Order, Tally, required_limits};
 pub use matter::{Matter, PHOTON_FATES, Screening};
 pub use optics::{Flash, Optics, Row, WAVELENGTHS, air, clean_water, clear, deep_ice, quartz};
+pub use panel::{Channel, Scatter, View, scatter, water_curve};
 pub use photons::{
     THOMSON, ahead, compton, compton_edge, compton_loss, compton_share, klein_nishina,
     klein_nishina_at,
 };
-pub use pool::{Eye, Glow, Pool, PoolRenderer, Pulse, gammas_a_second};
+pub use pool::{Glow, Pool, Pulse, gammas_a_second};
+#[cfg(feature = "gpu")]
+pub use pool_view::{Eye, PoolRenderer};
 pub use space::{Body, Shape, Space};
+pub use sparks::{Source, Sparks, cherenkov, cherenkov_cosine};
 pub use tube::{Spectrum, Tube};
-pub use xray::{Channel, Scatter, View, XraySettings, Xrays, scatter};
+#[cfg(feature = "gpu")]
+pub use xray::{XraySettings, Xrays};
 
 /// Rest energy of an electron \[MeV\].
 pub const ELECTRON: f64 = 0.510_998_95;
@@ -103,6 +155,7 @@ pub enum RadiationError {
     Space(&'static str),
     #[error("{0}")]
     Settings(&'static str),
+    #[cfg(feature = "gpu")]
     #[error(transparent)]
     Gpu(#[from] ferron_gpu::GpuError),
 }
