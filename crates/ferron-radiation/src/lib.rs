@@ -1,6 +1,7 @@
 //! Fast particles, the light they make, X-rays and gamma rays, and what detects them.
 
 mod charged;
+mod ct;
 mod detectors;
 mod dice;
 mod elements;
@@ -10,11 +11,14 @@ mod matter;
 mod optics;
 mod photons;
 mod space;
+mod tube;
+mod xray;
 
 pub use charged::{
     annihilations, collisions, hard_hits, hard_light, highland, loss, muon_light, range,
     soft_collisions, soft_light,
 };
+pub use ct::{Kernel, Scanner, ScannerSettings, water_curve};
 pub use detectors::{Detector, Tank, ice_array};
 pub use dice::{Dice, Vec3};
 pub use flight::{Cuts, Flight, Ledger, Particle, Shower, Step, Watcher, histories};
@@ -25,9 +29,12 @@ pub use light::{
 pub use matter::{Matter, PHOTON_FATES, Screening};
 pub use optics::{Flash, Optics, Row, WAVELENGTHS, air, clean_water, clear, deep_ice, quartz};
 pub use photons::{
-    THOMSON, ahead, compton, compton_edge, compton_share, klein_nishina, klein_nishina_at,
+    THOMSON, ahead, compton, compton_edge, compton_loss, compton_share, klein_nishina,
+    klein_nishina_at,
 };
 pub use space::{Body, Shape, Space};
+pub use tube::{Spectrum, Tube};
+pub use xray::{Channel, Scatter, View, XraySettings, Xrays, scatter};
 
 /// Rest energy of an electron \[MeV\].
 pub const ELECTRON: f64 = 0.510_998_95;

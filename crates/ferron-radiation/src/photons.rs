@@ -36,6 +36,19 @@ pub fn compton_share(energy: f64, cos: f64) -> f64 {
     1.0 / (1.0 + energy / ELECTRON * (1.0 - cos))
 }
 
+/// The share of its energy that a photon loses on average when an electron turns it.
+pub fn compton_loss(energy: f64) -> f64 {
+    const STEPS: usize = 40;
+    let (mut lost, mut whole) = (0.0, 0.0);
+    for i in 0..STEPS {
+        let cos = 2.0 * (i as f64 + 0.5) / STEPS as f64 - 1.0;
+        let chance = klein_nishina_at(energy, cos);
+        whole += chance;
+        lost += chance * (1.0 - compton_share(energy, cos));
+    }
+    lost / whole
+}
+
 /// The most that a free electron can take from a photon \[MeV\]: the Compton edge.
 pub fn compton_edge(energy: f64) -> f64 {
     energy * (1.0 - compton_share(energy, -1.0))

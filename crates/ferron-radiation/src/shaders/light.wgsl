@@ -217,9 +217,7 @@ fn meet(placed: u32, part: u32, start: vec3<f32>, along: vec3<f32>, nearest: f32
         } else {
             span = round_part(vec3(ray.start.xy, 0.0), vec3(ray.along.xy, 0.0));
         }
-        if !FLAT {
-            span = vec2(max(span.x, sides[0].z), min(span.y, sides[1].z));
-        }
+        span = vec2(max(span.x, sides[0].z), min(span.y, sides[1].z));
     }
     if span.x > span.y {
         return -1.0;
@@ -236,18 +234,19 @@ fn normal_at(thing: Thing, at: vec3<f32>) -> vec3<f32> {
     let q = vec3(dot(thing.x, place), dot(thing.y, place), dot(thing.z, place));
     var n = q;
     if thing.shape == BLOCK {
-        let size = select(abs(q), vec3(abs(q.xy), 0.0), FLAT);
+        let size = abs(q);
         let largest = max(size.x, max(size.y, size.z));
         n = sign(q) * select(vec3(0.0), vec3(1.0), size == vec3(largest));
         // An edge belongs to one side only.
         if n.x != 0.0 { n = vec3(n.x, 0.0, 0.0); } else if n.y != 0.0 { n = vec3(0.0, n.y, 0.0); }
     } else if thing.shape != BALL {
         n = vec3(q.xy, 0.0);
-        if !FLAT && abs(q.z) > length(q.xy) {
+        if abs(q.z) > length(q.xy) {
             n = vec3(0.0, 0.0, sign(q.z));
         }
     }
-    return normalize(thing.x.xyz * n.x + thing.y.xyz * n.y + thing.z.xyz * n.z);
+    let normal = thing.x.xyz * n.x + thing.y.xyz * n.y + thing.z.xyz * n.z;
+    return normalize(select(normal, vec3(normal.xy, 0.0), FLAT));
 }
 
 // ---- Matter ----

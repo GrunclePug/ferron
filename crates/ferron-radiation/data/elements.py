@@ -161,6 +161,14 @@ def braking(path):
     return total, spectra
 
 
+def freeing(path):
+    """How likely an electron frees one from the K shell [barn]."""
+    section = Section(path, 23, 534)
+    section.head()
+    _, chance = section.table()
+    return [(e * 1e-6, c) for e, c in chance if c > 0]
+
+
 def short(value):
     text = f"{value:.4g}"
     return re.sub(r"e([+-])0*", lambda m: "e" + m[1].replace("+", ""), text)
@@ -175,7 +183,8 @@ def main():
     print("# p photoelectric, n pairs at the nucleus, t pairs at electrons. By momentum, sin(half the angle)")
     print("# over the wavelength [1/cm]: f form factor, s incoherent scattering function. b: what an")
     print("# electron loses to light, energy [MeV] and MeV barn. x: energy [MeV], and the shape of the")
-    print(f"# spectrum (energy times number, whole 1) at shares {', '.join(map(str, SHARES))} and 1.")
+    print(f"# spectrum (energy times number, whole 1) at shares {', '.join(map(str, SHARES))} and 1. i: energy")
+    print("# [MeV] and barn for an electron that frees one from the K shell.")
     for z, (weight, tables) in sorted(library.items()):
         print(f"e {z} {weight:.6g}")
         if z in shells:
@@ -194,10 +203,13 @@ def main():
         for kind in "fs":
             table = [p for p in tables[kind] if 1e5 <= p[0] <= 1e10 and p[1] > 0]
             print(kind, *(f"{short(x)}:{short(y)}" for x, y in thin(table)))
-        total, spectra = braking(glob.glob(f"{sys.argv[2]}/e-{z:03}_*")[0])
+        path = glob.glob(f"{sys.argv[2]}/e-{z:03}_*")[0]
+        total, spectra = braking(path)
         print("b", *(f"{short(x)}:{short(y)}" for x, y in thin(from_lowest(total))))
         for energy, shape in spectra:
             print("x", short(energy), *(f"{v:.3g}" for v in shape))
+        table = [p for p in freeing(path) if p[1] > 1e-6]
+        print("i", *(f"{short(x)}:{short(y)}" for x, y in thin(table)))
 
 
 main()

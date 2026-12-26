@@ -301,6 +301,21 @@ impl Matter {
         (a.loss * libm::exp(libm::log(b.loss / a.loss) * t), shape)
     }
 
+    /// Atoms of each element that an electron frees an electron of the innermost shell from, on a metre.
+    pub fn freed(&self, energy: f64) -> impl Iterator<Item = (u32, f64)> {
+        self.parts.iter().map(move |&part| {
+            let rate = self.a_metre(part) * elements::element(part.0).freeing.at(energy);
+            (part.0, rate)
+        })
+    }
+
+    /// What photons that go through leave behind on a metre \[MeV/m\], if electrons stay where they are
+    /// set free and X-rays of atoms get away nowhere. It is what a dose meter in thin matter sees.
+    pub fn left_behind(&self, energy: f64) -> f64 {
+        let [_, compton, swallowed, ..] = self.photon_rates(energy);
+        energy * (swallowed + compton * crate::compton_loss(energy))
+    }
+
     fn fill_scattering(&mut self) {
         // Moliere's angle, below which the electrons of an atom hide its nucleus, for each element.
         // The mean of its logarithm counts for a mixture.
@@ -603,6 +618,21 @@ impl Matter {
             share: 1.0,
             uneven: 0.04,
         })
+    }
+
+    /// The needles in the panels of X-ray machines.
+    pub fn caesium_iodide() -> Self {
+        Self::molecule("caesium iodide", 4.51, &[(55, 1.0), (53, 1.0)], 553.1)
+            .expect("the numbers are fine")
+    }
+
+    pub fn gold() -> Self {
+        Self::new("gold", 19.32, &[(79, 1.0)], 790.0).expect("the numbers are fine")
+    }
+
+    /// Polyethylene.
+    pub fn plastic() -> Self {
+        Self::molecule("plastic", 0.94, &[(6, 1.0), (1, 2.0)], 57.4).expect("the numbers are fine")
     }
 
     /// Clear plastic that flashes.

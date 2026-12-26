@@ -70,6 +70,13 @@ impl Body {
         self
     }
 
+    /// Point its own x and y axes somewhere. They have to be square to each other.
+    pub fn facing(mut self, x: Vec3, y: Vec3) -> Self {
+        let (x, y) = (unit(x), unit(y));
+        self.axes = [x, y, cross(x, y)];
+        self
+    }
+
     /// Turn it around the z axis of space \[rad\].
     pub fn spun(mut self, angle: f64) -> Self {
         let (sin, cos) = libm::sincos(angle);

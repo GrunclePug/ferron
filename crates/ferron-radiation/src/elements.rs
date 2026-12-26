@@ -81,6 +81,8 @@ pub struct Element {
     pub scattering: Curve,
     /// What an electron loses to light on its way \[MeV barn\].
     pub braking: Curve,
+    /// Electrons that free one from the innermost shell.
+    pub freeing: Curve,
     /// Shapes of the spectrum of that light at some energies: energy times number, at [`SHARES`].
     pub spectra: Vec<(f64, [f64; 9])>,
     /// Squares of momenta, and how much of the square of the form factor is below them. The first
@@ -134,6 +136,7 @@ static ELEMENTS: LazyLock<Vec<Element>> = LazyLock::new(|| {
             "f" => element.form_factor = Curve::read(words),
             "s" => element.scattering = Curve::read(words),
             "b" => element.braking = Curve::read(words),
+            "i" => element.freeing = Curve::read(words),
             "x" => {
                 let energy = number(words.next());
                 let shape = std::array::from_fn(|_| number(words.next()));

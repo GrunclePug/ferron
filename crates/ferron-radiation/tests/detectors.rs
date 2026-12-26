@@ -165,7 +165,7 @@ fn electrons_are_as_bright_as_the_real_ones() {
         "{:.0} photons for each MeV, and {seen:.2} of them are seen",
         made / energy
     );
-    // About 7 by an estimate for 40% covered walls (Autiero et al. 2007, section 2), and about 6
+    // About 7 by an estimate for 40% covered walls (Rubbia 2009, section 2), and about 6
     // sensors that are hit for each MeV (Nakahata et al. 1999), which is a little less than photons.
     assert!(seen > 6.0 && seen < 7.5);
 }
