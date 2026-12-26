@@ -35,6 +35,13 @@ struct State {
     field: vec3f,
 }
 
+/// Gas that was found from what there is in a volume, and if its heat came from the entropy, because
+/// there is too little of it to know it from the energy.
+struct Recovered {
+    gas: State,
+    by_entropy: bool,
+}
+
 /// Mass and momentum, then energy, entropy and the field along the second and third axis, or how
 /// much of these flows.
 struct Eight {

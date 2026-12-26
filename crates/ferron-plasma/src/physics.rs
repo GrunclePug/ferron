@@ -207,20 +207,21 @@ impl<R: Real> Law<R> {
         if solver == Solver::Full && !self.fast {
             return crate::fan::slow(self, left, right, [low, high]);
         }
+        let (ul, ur) = (self.amounts(left), self.amounts(right));
         // Where most of what the gas weighs is field, the waves in between are too close together to
         // tell them apart, and only add noise.
-        let empty = |q: &State<R>| {
-            let f = self.fast(q);
-            f.square > q.density + f.heat
-        };
         if solver == Solver::Full
-            && !(empty(left) || empty(right))
+            && !(self.is_empty(left) || self.is_empty(right))
             && let Some(flow) = crate::fan::fast(self, left, right, [low, high], way)
         {
-            return flow;
+            // No more goes through than what is on both sides could bring. If it does, something was
+            // divided by almost nothing.
+            let most = R::of(10.0) * (ul[0] + ul[4] + ur[0] + ur[4]);
+            if flow[..5].iter().all(|part| part.abs() <= most) {
+                return flow;
+            }
         }
         let (low, high) = ((low - way).min(zero), (high - way).max(zero));
-        let (ul, ur) = (self.amounts(left), self.amounts(right));
         let (fl, fr) = (self.flow(left), self.flow(right));
         std::array::from_fn(|k| {
             let (l, r) = (fl[k] - way * ul[k], fr[k] - way * ur[k]);
@@ -229,7 +230,7 @@ impl<R: Real> Law<R> {
     }
 
     /// Gas from what there is in a volume.
-    pub fn recover(&self, amounts: &[R; 6], field: [R; 3]) -> State<R> {
+    pub fn recover(&self, amounts: &[R; 6], field: [R; 3]) -> (State<R>, bool) {
         let (zero, one, half) = (R::of(0.0), Self::one(), Self::half());
         let [mass, x, y, z, energy, entropy] = *amounts;
         let less = self.heat_ratio - one;
@@ -240,15 +241,17 @@ impl<R: Real> Law<R> {
             let heat = energy - half * (density * dot(speed, speed) + dot(field, field));
             let mut pressure = less * heat;
             // Heat that is a tiny part of the energy is nothing but rounding.
-            if heat < self.trust * energy {
+            let cold = heat < self.trust * energy;
+            if cold {
                 pressure = entropy.max(zero) / density * density.pow(self.heat_ratio);
             }
-            return State {
+            let found = State {
                 density,
                 pressure: pressure.max(least[1]),
                 speed,
                 field,
             };
+            return (found, cold);
         }
         let mass = mass.max(least[0]);
         let r = [x, y, z].map(|part| part / mass);
@@ -274,11 +277,78 @@ impl<R: Real> Law<R> {
         };
         let mut found = solve.gas(solve.root(false), false);
         let heat = found.pressure / less;
-        if heat < self.trust * energy.max(half * dot(field, field)) {
+        let cold = heat < self.trust * energy.max(half * dot(field, field));
+        if cold {
             found = solve.gas(solve.root(true), true);
         }
         found.field = field;
-        self.bounded(found)
+        if found.density < least[0] {
+            found.pressure = found.pressure.max(least[1]);
+            found = self.loaded(found, least[0], [x, y, z]);
+        }
+        (self.bounded(found), cold)
+    }
+
+    /// Fast gas that got heavier without getting more momentum, so that it is slower. If it kept its
+    /// speed, almost empty places would push their surroundings harder and harder.
+    pub fn loaded(&self, q: State<R>, density: R, momentum: [R; 3]) -> State<R> {
+        let (zero, half) = (R::of(0.0), R::of(0.5));
+        let heavy = density + self.heat_ratio / (self.heat_ratio - R::of(1.0)) * q.pressure;
+        let strong = dot(q.field, q.field);
+        let part = if strong > zero {
+            dot(momentum, q.field) / strong
+        } else {
+            zero
+        };
+        let along = q.field.map(|b| part * b);
+        let across: [R; 3] = std::array::from_fn(|k| momentum[k] - along[k]);
+        let (a, b) = (dot(along, along), dot(across, across));
+        // `γ²` times what it weighs.
+        let (mut low, mut high) = (heavy, heavy + dot(momentum, momentum).sqrt());
+        for _ in 0..50 {
+            let all = half * (low + high);
+            let more = all + strong;
+            if all - heavy - a / all - b * all / (more * more) > zero {
+                high = all;
+            } else {
+                low = all;
+            }
+        }
+        let gamma = (high / heavy).sqrt();
+        State {
+            density,
+            speed: std::array::from_fn(|k| gamma * (along[k] / high + across[k] / (high + strong))),
+            ..q
+        }
+    }
+
+    /// If most of what fast gas weighs is field.
+    pub fn is_empty(&self, q: &State<R>) -> bool {
+        let f = self.fast(q);
+        f.square > q.density + f.heat
+    }
+
+    /// As much gas with the same pressure that is only as fast as its energy allows.
+    pub fn slowed(&self, q: State<R>, energy: R) -> State<R> {
+        let mass = self.amounts(&q)[0];
+        let with = |share: R| {
+            let speed = q.speed.map(|part| share * part);
+            State {
+                density: mass / (R::of(1.0) + dot(speed, speed)).sqrt(),
+                speed,
+                ..q
+            }
+        };
+        let (mut low, mut high) = (R::of(0.0), R::of(1.0));
+        for _ in 0..50 {
+            let share = R::of(0.5) * (low + high);
+            if self.amounts(&with(share))[4] > energy {
+                high = share;
+            } else {
+                low = share;
+            }
+        }
+        with(low)
     }
 
     /// Gas within the limits.
@@ -366,6 +436,10 @@ impl<R: Real> Recover<R> {
         };
         let mut high = one / (one + kept).sqrt();
         let mut above = self.guess(high, by_entropy).off;
+        if above <= R::of(0.0) {
+            // No gas has so little energy. What comes of this is left to the entropy.
+            return high;
+        }
         let mut low = R::of(0.0);
         let mut below = self.guess(low, by_entropy).off;
         let mut side = 0;
@@ -409,6 +483,94 @@ impl<R: Real> Recover<R> {
                 gamma * mu * x * (self.r[k] + mu * self.along * self.b[k])
             }),
             field: self.b,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LAW: Law<f64> = Law {
+        heat_ratio: 4.0 / 3.0,
+        fast: true,
+        least: [1e-5, 1e-8],
+        trust: 1e-3,
+        fastest: 50.0,
+    };
+
+    /// Gas of all kinds, from slow and dense to fast and thin, with weak and strong fields.
+    fn all() -> impl Iterator<Item = State<f64>> {
+        let kinds = [1e-6, 1e-3, 1.0, 100.0];
+        kinds.into_iter().flat_map(move |pressure| {
+            kinds.into_iter().flat_map(move |strong| {
+                [0.0, 0.1, 3.0, 40.0].map(|fast| State {
+                    density: 1.0,
+                    pressure,
+                    speed: [0.8 * fast, -0.6 * fast, 0.0],
+                    field: [strong, 0.3 * strong, -0.5 * strong],
+                })
+            })
+        })
+    }
+
+    #[test]
+    fn gas_comes_back_from_what_there_is() {
+        let mut worst = [0.0_f64; 2];
+        for q in all() {
+            let (found, _) = LAW.recover(&LAW.amounts(&q)[..6].try_into().unwrap(), q.field);
+            worst[0] = worst[0].max(libm::fabs(found.density / q.density - 1.0));
+            for (a, b) in found.speed.iter().zip(q.speed) {
+                worst[1] = worst[1].max(libm::fabs(a - b) / (1.0 + libm::fabs(b)));
+            }
+        }
+        println!("density off by {:.1e}, speed by {:.1e}", worst[0], worst[1]);
+        assert!(worst[0] < 1e-6 && worst[1] < 1e-6);
+    }
+
+    #[test]
+    fn more_mass_brings_no_momentum() {
+        for q in all() {
+            let u = LAW.amounts(&q);
+            let more = LAW.loaded(q, 7.0, [u[1], u[2], u[3]]);
+            let v = LAW.amounts(&more);
+            assert_eq!(more.density, 7.0);
+            for k in 1..4 {
+                assert!(libm::fabs(v[k] - u[k]) < 1e-9 * (1.0 + u[4]), "{q:?}");
+            }
+            assert!(dot(more.speed, more.speed) <= dot(q.speed, q.speed) * (1.0 + 1e-9));
+        }
+    }
+
+    #[test]
+    fn slower_gas_has_the_energy_it_may_have() {
+        for q in all().filter(|q| dot(q.speed, q.speed) > 0.0) {
+            let rest = State {
+                speed: [0.0; 3],
+                ..q
+            };
+            let u = LAW.amounts(&q);
+            let low = LAW.amounts(&rest)[4];
+            let may = low + 0.3 * (u[4] - low);
+            let v = LAW.amounts(&LAW.slowed(q, may));
+            assert!(libm::fabs(v[4] / may - 1.0) < 1e-9, "{q:?}");
+            assert!(libm::fabs(v[0] / u[0] - 1.0) < 1e-12);
+        }
+    }
+
+    /// Whatever comes out of a step, the gas that is made of it is within the limits.
+    #[test]
+    fn impossible_gas_becomes_possible() {
+        for mass in [-1.0, 0.0, 1e-9, 1.0] {
+            for momentum in [0.0, 1e-3, 5.0, 1e4] {
+                for energy in [-3.0, 0.0, 1e-6, 2.0] {
+                    let u = [mass, momentum, -momentum, 0.0, energy, 1e-3];
+                    let (q, _) = LAW.recover(&u, [0.0, 0.2, 0.0]);
+                    let fast = dot(q.speed, q.speed).sqrt();
+                    assert!(q.density >= 1e-5 && q.pressure >= 1e-8, "{u:?}: {q:?}");
+                    assert!(fast <= 50.0 * (1.0 + 1e-9), "{u:?}: {q:?}");
+                }
+            }
         }
     }
 }

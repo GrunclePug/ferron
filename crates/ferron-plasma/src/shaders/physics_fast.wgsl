@@ -56,10 +56,45 @@ fn waves(q: State) -> vec2f {
     return vec2f(v * (1.0 - square) - root, v * (1.0 - square) + root) / below;
 }
 
+/// If most of what the gas weighs is field.
+fn is_empty(q: State) -> bool {
+    let time = dot(q.speed, q.field);
+    let square = (dot(q.field, q.field) + time * time) / (1.0 + dot(q.speed, q.speed));
+    return square > q.density + HEAT / (HEAT - 1.0) * q.pressure;
+}
+
 fn bounded(q: State, least: vec2f) -> State {
     let speed = length(q.speed);
     let share = select(1.0, rules.fastest / speed, speed > rules.fastest);
     return State(max(q.density, least.x), max(q.pressure, least.y), q.speed * share, q.field);
+}
+
+/// Gas that got heavier without getting more momentum, so that it is slower. If it kept its speed,
+/// almost empty places would push their surroundings harder and harder.
+fn loaded(q: State, density: f32, m: vec3f) -> State {
+    let heavy = density + HEAT / LESS * q.pressure;
+    let strong = dot(q.field, q.field);
+    var along = vec3f(0.0);
+    if strong > 0.0 {
+        along = dot(m, q.field) / strong * q.field;
+    }
+    let across = m - along;
+    let a = dot(along, along);
+    let b = dot(across, across);
+    // `γ²` times what it weighs.
+    var low = heavy;
+    var high = heavy + sqrt(dot(m, m));
+    for (var n = 0; n < 26; n += 1) {
+        let all = 0.5 * (low + high);
+        let more = all + strong;
+        if all - heavy - a / all - b * all / (more * more) > 0.0 {
+            high = all;
+        } else {
+            low = all;
+        }
+    }
+    let speed = along / high + across / (high + strong);
+    return State(density, q.pressure, sqrt(high / heavy) * speed, q.field);
 }
 
 /// Everything about a volume but the guess, for each unit of its mass (Kastaun et al. 2021).
@@ -117,6 +152,10 @@ fn root_of(kept: Kept) -> f32 {
     }
     var high = 1.0 / sqrt(1.0 + stays);
     var above = guess_at(kept, high).off;
+    if !(above > 0.0) {
+        // No gas has so little energy. What comes of this is left to the entropy.
+        return high;
+    }
     var low = 0.0;
     var below = guess_at(kept, low).off;
     var side = 0;
@@ -157,7 +196,7 @@ fn gas_from(kept: Kept) -> State {
     );
 }
 
-fn recover(all: f32, m: vec3f, energy: f32, entropy: f32, field: vec3f, least: vec2f) -> State {
+fn recover(all: f32, m: vec3f, energy: f32, entropy: f32, field: vec3f, least: vec2f) -> Recovered {
     let mass = max(all, least.x);
     let r = m / mass;
     let b = field / sqrt(mass);
@@ -180,5 +219,9 @@ fn recover(all: f32, m: vec3f, energy: f32, entropy: f32, field: vec3f, least: v
         found = gas_from(kept);
     }
     found.field = field;
-    return bounded(found, least);
+    if found.density < least.x {
+        found.pressure = max(found.pressure, least.y);
+        found = loaded(found, least.x, m);
+    }
+    return Recovered(bounded(found, least), kept.by_entropy);
 }

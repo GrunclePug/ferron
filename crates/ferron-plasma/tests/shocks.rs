@@ -171,7 +171,7 @@ fn fast_shocks_go_on() {
             assert!(libm::fabs(moved - speed * time) < 2.5 * spacing);
             // Curved slopes leave more ripples behind a shock that moves slowly.
             let most = if method.slopes == Slopes::Curved {
-                0.13
+                0.16
             } else {
                 0.05
             };

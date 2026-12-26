@@ -171,24 +171,34 @@ impl<R: Real> Plain<R> {
     /// The other way. Also says what there is now, where the gas had to be changed.
     fn gas_of(&self, space: &Space<R>, u: &Stock<R>, field: [R; 3]) -> (State<R>, Stock<R>) {
         let mut law = self.law;
-        let mut heaviest = None;
         if self.plan.curved() {
             let r = space.radius;
             let root = r.sqrt();
             law.least = [law.least[0] / (r * root), law.least[1] / (r * r * root)];
-            heaviest = Some(R::of(self.plan.settings.magnetic));
         }
         let m = space.raise([u[1], u[2], u[3]]);
         let energy = (u[4] - space.lag * u[0] + space.shift * u[1]) / space.lapse;
         let local = space.local(0, field);
-        let mut stood = law.recover(&[u[0], m[0], m[1], m[2], energy, u[5]], local);
-        let before = stood;
-        stood = law.bounded(stood);
-        if let Some(most) = heaviest {
+        let (mut stood, by_entropy) = law.recover(&[u[0], m[0], m[1], m[2], energy, u[5]], local);
+        let slid = dot(stood.speed, stood.speed);
+        let quick = slid >= R::of(0.9999) * law.fastest * law.fastest;
+        let mut limited =
+            u[0] < law.least[0] || law.fast && (stood.density <= law.least[0] || quick);
+        if self.plan.curved() {
             let time = dot(stood.speed, local);
-            let square =
-                (dot(local, local) + time * time) / (R::of(1.0) + dot(stood.speed, stood.speed));
-            stood.density = stood.density.max(square / most);
+            let square = (dot(local, local) + time * time) / (R::of(1.0) + slid);
+            let enough = square / R::of(self.plan.settings.magnetic);
+            if stood.density < enough {
+                stood = law.bounded(law.loaded(stood, enough, m));
+                limited = true;
+            }
+        }
+        // Near an axis the momentum can come out larger than the energy allows. If there were more
+        // energy instead, it would grow without an end.
+        let sum = law.amounts(&stood)[4];
+        let slow = law.fast && sum - energy > R::of(2e-6) * sum;
+        if slow {
+            stood = law.slowed(stood, energy);
         }
         let q = State {
             density: stood.density,
@@ -198,19 +208,16 @@ impl<R: Real> Plain<R> {
         };
         let mut now = *u;
         let mended = self.stock_of(space, &q);
-        now[5] = mended[5];
-        let limited = stood.density > before.density.max(u[0] * R::of(1e-30))
-            && stood.density != before.density
-            || u[0] < law.least[0]
-            || stood.speed != before.speed;
+        if !by_entropy || stood.pressure <= law.least[1] {
+            now[5] = mended[5];
+        }
         if limited {
             now = mended;
-        } else {
+        } else if slow {
+            now[1..4].copy_from_slice(&mended[1..4]);
+        } else if (sum - energy).abs() > R::of(1e-4) * sum.abs() {
             // Heat that didn't come from the energy.
-            let sum = law.amounts(&stood)[4];
-            if (sum - energy).abs() > R::of(1e-4) * sum.abs() {
-                now[4] = mended[4];
-            }
+            now[4] = mended[4];
         }
         (q, now)
     }

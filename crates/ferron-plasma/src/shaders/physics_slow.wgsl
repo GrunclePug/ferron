@@ -37,17 +37,28 @@ fn waves(q: State) -> vec2f {
     return vec2f(q.speed.x - speed, q.speed.x + speed);
 }
 
+/// The waves of slow gas can always be told apart.
+fn is_empty(q: State) -> bool {
+    return false;
+}
+
 fn bounded(q: State, least: vec2f) -> State {
     return State(max(q.density, least.x), max(q.pressure, least.y), q.speed, q.field);
 }
 
-fn recover(mass: f32, m: vec3f, energy: f32, entropy: f32, field: vec3f, least: vec2f) -> State {
+/// Gas that got heavier without getting more momentum.
+fn loaded(q: State, density: f32, m: vec3f) -> State {
+    return State(density, q.pressure, m / density, q.field);
+}
+
+fn recover(mass: f32, m: vec3f, energy: f32, entropy: f32, field: vec3f, least: vec2f) -> Recovered {
     let density = max(mass, least.x);
     let speed = m / density;
     let heat = energy - 0.5 * (density * dot(speed, speed) + dot(field, field));
     var pressure = LESS * heat;
-    if heat < rules.trust * energy {
+    let cold = heat < rules.trust * energy;
+    if cold {
         pressure = max(entropy, 0.0) / density * pow(density, HEAT);
     }
-    return State(density, max(pressure, least.y), speed, field);
+    return Recovered(State(density, max(pressure, least.y), speed, field), cold);
 }

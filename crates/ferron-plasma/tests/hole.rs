@@ -158,7 +158,11 @@ fn a_hole_pays_with_its_spin() {
         let kerr = 1.0 + libm::sqrt(1.0 - spin * spin);
         let turn = spin / (2.0 * kerr);
         let mut settings = around([64, 48, 1], spin, 0.9 * kerr, 100.0);
-        settings.least = [1e-4, 1e-6];
+        settings.least = [1e-5, 1e-7];
+        // The gas that has to be put in takes its share. With at most 30, 100, 300, 1000 and 3000
+        // times as much field as gas the hole gives 1.54, 1.16, 1.05, 1.015 and 1.004 of what is
+        // expected at a spin of 0.5.
+        settings.magnetic = 1000.0;
         settings.method.solver = solver;
         let still = |_: [f64; 3]| State::default();
         let away = |[_, theta, _]: [f64; 3]| [0.0, 0.0, -libm::cos(theta)];
@@ -172,7 +176,7 @@ fn a_hole_pays_with_its_spin() {
         let exact = simple * (1.0 + 1.38 * square - 9.2 * square * square);
         let share = -mean.energy / exact;
         println!("spin {spin} {solver:?}: {mean:.4?}, energy {share:.3} of what is expected");
-        assert!(libm::fabs(share - 1.0) < 0.12);
+        assert!(libm::fabs(share - 1.0) < 0.025);
         assert!(libm::fabs(mean.field - 2.0 * PI) < 1e-4);
         assert!(mean.efficiency() > 1.0);
     }

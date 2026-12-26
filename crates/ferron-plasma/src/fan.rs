@@ -237,7 +237,7 @@ pub fn fast<R: Real>(
                 mean[4] - mean[0],
                 mean[5],
             ];
-            let q = law.recover(&whole, [mean[6], mean[7], mean[8]]);
+            let (q, _) = law.recover(&whole, [mean[6], mean[7], mean[8]]);
             let gamma2 = one + dot(q.speed, q.speed);
             let time = dot(q.speed, q.field);
             p = q.pressure + half * (dot(q.field, q.field) + time * time) / gamma2;

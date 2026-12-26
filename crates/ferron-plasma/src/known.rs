@@ -2,7 +2,10 @@
 
 use std::f64::consts::PI;
 
-use crate::physics::State;
+use ferron_core::random_at;
+
+use crate::hole::Space;
+use crate::physics::{State, dot};
 
 /// A ring of gas that turns around a black hole and is held up by its pressure, as in Fishbone and
 /// Moncrief (1976). It stays as it is as long as it has no field.
@@ -102,6 +105,90 @@ impl Torus {
             field: [0.0; 3],
         })
     }
+}
+
+/// How a field begins in a ring.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Spread {
+    /// Loops along lines of the same density, `ρ - 0.2`, as in Porth et al. (2019). The hole gets
+    /// little field.
+    Weak,
+    /// Much further out, `ρ (r/r_in)³ sin³θ exp(-r/400) - 0.2`, for rings that begin at about 20.
+    /// The hole gets so much field that it holds the gas back (Tchekhovskoy et al. 2011).
+    Strong,
+}
+
+/// Loops of field in a [`Torus`], as a potential for [`Start::potential`](crate::Start::potential).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Loops {
+    ring: Torus,
+    spread: Spread,
+    scale: f64,
+}
+
+impl Loops {
+    /// So strong that the largest pressure of the gas is `beta` times the largest one of the field.
+    #[must_use]
+    pub fn new(ring: Torus, spread: Spread, beta: f64) -> Self {
+        let mut own = Self {
+            ring,
+            spread,
+            scale: 1.0,
+        };
+        let mut most = [0.0_f64; 2];
+        for i in 0..400 {
+            let r = ring.inner * libm::pow(20.0, f64::from(i) / 400.0);
+            for j in 0..=80 {
+                let theta = 0.5 * PI + f64::from(j - 40) / 40.0;
+                let Some(gas) = ring.at(r, theta) else {
+                    continue;
+                };
+                most[0] = most[0].max(gas.pressure);
+                most[1] = most[1].max(0.5 * own.square(r, theta, &gas));
+            }
+        }
+        own.scale = libm::sqrt(most[0] / (beta * most[1].max(1e-300)));
+        own
+    }
+
+    fn around(&self, r: f64, theta: f64) -> f64 {
+        let density = self.ring.at(r, theta).map_or(0.0, |gas| gas.density);
+        let more = match self.spread {
+            Spread::Weak => 1.0,
+            Spread::Strong => {
+                libm::pow(r / self.ring.inner * libm::sin(theta), 3.0) * libm::exp(-r / 400.0)
+            }
+        };
+        self.scale * (density * more - 0.2).max(0.0)
+    }
+
+    /// `b²` there.
+    fn square(&self, r: f64, theta: f64, gas: &State) -> f64 {
+        let (dr, dt) = (1e-4 * r, 1e-4);
+        let grow_r = (self.around(r + dr, theta) - self.around(r - dr, theta)) / (2.0 * dr);
+        let grow_t = (self.around(r, theta + dt) - self.around(r, theta - dt)) / (2.0 * dt);
+        let (sin, cos) = (libm::sin(theta), libm::cos(theta));
+        let space = Space::<f64>::new(self.ring.spin, r, sin, cos);
+        let volume = space.volume * sin;
+        let field = space.local(0, [grow_t / volume, -r * grow_r / volume, 0.0]);
+        let speed = space.local(0, gas.speed);
+        let time = dot(speed, field);
+        (dot(field, field) + time * time) / (1.0 + dot(speed, speed))
+    }
+
+    /// The potential at a radius, an angle from the axis and one around it.
+    #[must_use]
+    pub fn at(&self, [r, theta, _]: [f64; 3]) -> [f64; 3] {
+        [0.0, 0.0, self.around(r, theta)]
+    }
+}
+
+/// A number from -0.5 to 0.5 that looks random and is always the same for a place and a seed.
+#[must_use]
+pub fn noise(at: [f64; 3], seed: u32) -> f64 {
+    let [x, y, z] = at.map(|part| (part as f32).to_bits());
+    let [number, _] = random_at([seed, x], [y, z]);
+    f64::from(number) / f64::from(u32::MAX) - 0.5
 }
 
 /// Gas that falls into a black hole that doesn't turn, evenly from all sides (Michel 1972). A field
@@ -390,6 +477,60 @@ mod tests {
         assert!((disk_growth(1.0, 1.5, 1.0, best) - 0.75).abs() < 1e-14);
         assert!(disk_growth(1.0, 1.5, 1.0, libm::sqrt(3.0) * 0.99) > 0.0);
         assert!(disk_growth(1.0, 1.5, 1.0, libm::sqrt(3.0) * 1.01) == 0.0);
+    }
+
+    /// The field in the middle of the ring, where it points along the axis, by hand, and the
+    /// largest pressures anywhere.
+    #[test]
+    fn loops_are_as_strong_as_asked() {
+        let strong = Torus {
+            inner: 20.0,
+            densest: 41.0,
+            heat_ratio: 13.0 / 9.0,
+            ..Torus::COMPARED
+        };
+        for (ring, spread) in [(Torus::COMPARED, Spread::Weak), (strong, Spread::Strong)] {
+            let loops = Loops::new(ring, spread, 100.0);
+            let mut most = [0.0_f64; 2];
+            for i in 0..300 {
+                let r = ring.inner * (1.0 + 0.02 * f64::from(i));
+                for j in -30..=30 {
+                    let theta = 0.5 * PI + 0.03 * f64::from(j);
+                    let Some(gas) = ring.at(r, theta) else {
+                        continue;
+                    };
+                    let square = loops.square(r, theta, &gas);
+                    most[0] = most[0].max(gas.pressure);
+                    most[1] = most[1].max(0.5 * square);
+                    if j == 0 {
+                        let there = |r: f64| loops.at([r, theta, 0.0])[2];
+                        let grow = (there(r + 1e-3) - there(r - 1e-3)) / 2e-3;
+                        // The volume of space is larger by this much than r² in flat space.
+                        let field = grow / r / libm::sqrt(1.0 + 2.0 / r);
+                        let space = Space::<f64>::new(ring.spin, r, 1.0, 0.0);
+                        let turn = space.local(0, gas.speed);
+                        let wanted = field * field / (1.0 + dot(turn, turn));
+                        assert!((square - wanted).abs() < 1e-3 * wanted + 1e-12);
+                    }
+                }
+            }
+            let beta = most[0] / most[1];
+            println!("{spread:?}: {beta}");
+            assert!((97.0..106.0).contains(&beta), "{beta}");
+        }
+    }
+
+    #[test]
+    fn noise_is_even() {
+        let (mut sum, mut square) = (0.0, 0.0);
+        for n in 0..10_000 {
+            let value = noise([1.0 + 0.1 * f64::from(n), 0.5, 0.0], 1);
+            sum += value / 1e4;
+            square += value * value / 1e4;
+        }
+        println!("{sum} {square}");
+        assert!(sum.abs() < 0.01 && (12.0 * square - 1.0).abs() < 0.03);
+        assert_ne!(noise([1.0; 3], 1), noise([1.0; 3], 2));
     }
 
     /// Mass, momentum and energy have to go through the shock and the middle.

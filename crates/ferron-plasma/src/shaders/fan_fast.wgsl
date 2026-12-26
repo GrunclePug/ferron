@@ -118,7 +118,7 @@ fn fan(left: State, right: State, ends: vec2f, way: f32) -> Eight {
     if !flat {
         if bx * bx > 0.1 * plain {
             let least = rules.least;
-            let q = recover(mean.mass, mean.m, mean.energy - mean.mass, mean.entropy, mean.field, least);
+            let q = recover(mean.mass, mean.m, mean.energy - mean.mass, mean.entropy, mean.field, least).gas;
             let gamma2 = 1.0 + dot(q.speed, q.speed);
             let time = dot(q.speed, q.field);
             p = q.pressure + 0.5 * (dot(q.field, q.field) + time * time) / gamma2;
