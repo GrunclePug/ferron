@@ -1,6 +1,7 @@
 //! A crystal that flashes when a gamma ray leaves energy in it.
 
 use std::fmt::Write as _;
+use std::sync::Arc;
 
 use anyhow::Result;
 use egui::{Align2, Color32, FontId, Painter};
@@ -13,6 +14,7 @@ use ferron_radiation::{
 use ferron_view::camera::Picture;
 use ferron_view::flights::{Disc, FlightRenderer, FlightStyle, Part, Sensors, Track, Ways};
 
+use super::coming::Coming;
 use super::plot::Plot;
 use super::{Choices, Facts, Show, colour, energy, many, slowed, small, stored};
 use crate::studio::simulation::{Canvas, Target};
@@ -41,7 +43,7 @@ const KNOWN: [(&str, f64); 4] = [
 ];
 
 const BINS: usize = 180;
-/// Gamma rays for the diagram in each picture.
+/// Gamma rays for the diagram that are followed together. In a window, ten times as many.
 const TOGETHER: u64 = 400;
 /// Enough of them.
 const ENOUGH: u64 = 3_000_000;
@@ -53,7 +55,7 @@ const HOLD: f64 = 1.0;
 const TIMES: usize = 200;
 
 struct Site {
-    space: Space,
+    space: Arc<Space>,
     scenery: Scenery,
     sensors: Vec<[f64; 3]>,
     settings: LightSettings,
@@ -110,7 +112,7 @@ impl Site {
                 ],
                 flat: false,
             },
-            space,
+            space: Arc::new(space),
             sensors,
             settings: LightSettings {
                 bins: TIMES as u32,
@@ -279,6 +281,8 @@ pub struct Crystal {
     event: Option<Event>,
     tally: Option<Tally>,
     spectrum: Option<Spectrum>,
+    /// The next gamma rays for it, by energy and how many there were before.
+    coming: Coming<(u64, u64), Vec<f64>>,
     /// The share of all light that the sensors saw in the last flash.
     share: f64,
     time: f64,
@@ -293,6 +297,7 @@ impl Crystal {
             event: None,
             tally: None,
             spectrum: None,
+            coming: Coming::new(),
             share: 0.3,
             time: 0.0,
             held: 0.0,
@@ -323,34 +328,37 @@ impl Spectrum {
         1.2 * self.energy
     }
 
-    fn follow(&mut self, site: &Site, seed: u64, share: f64) -> Result<()> {
-        let energy = self.energy;
-        let first = self.done;
-        let found = histories(
-            &site.space,
-            Site::cuts(),
-            |_, dice| vec![Site::gamma(energy, dice)],
-            |_| Kept(0.0),
-            TOGETHER,
-            1,
-            seed ^ (first + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15),
-        )?;
-        let mut dice = Dice::new(seed, 7 + first);
-        for (Kept(kept), _) in found {
+    /// Add what gamma rays left. Each time has to come after the ones before.
+    fn add(&mut self, found: &[f64], seed: u64, share: f64) {
+        let mut dice = Dice::new(seed, 7 + self.done);
+        for &kept in found {
             if kept <= 1e-6 {
                 continue;
             }
             self.seen += 1;
-            self.full += u64::from(kept > energy - 1e-3);
+            self.full += u64::from(kept > self.energy - 1e-3);
             let light = kept * (1.0 + blur(kept, share) * dice.normal());
             let bin = light / self.last() * BINS as f64;
             if bin >= 0.0 && bin < BINS as f64 {
                 self.counts[bin as usize] += 1;
             }
         }
-        self.done += TOGETHER;
-        Ok(())
+        self.done += found.len() as u64;
     }
+}
+
+/// What each of some gamma rays leaves in the crystal \[MeV\]. `first` is the number of the first.
+fn leave(space: &Space, energy: f64, first: u64, count: u64, seed: u64) -> Result<Vec<f64>> {
+    let found = histories(
+        space,
+        Site::cuts(),
+        |_, dice| vec![Site::gamma(energy, dice)],
+        |_| Kept(0.0),
+        count,
+        1,
+        seed ^ (first + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15),
+    )?;
+    Ok(found.into_iter().map(|(kept, _)| kept.0).collect())
 }
 
 impl Show for Crystal {
@@ -609,8 +617,15 @@ impl Show for Crystal {
             let spectrum = self
                 .spectrum
                 .get_or_insert_with(|| Spectrum::new(now.energy));
-            if spectrum.done < ENOUGH {
-                spectrum.follow(site, u64::from(now.seed), self.share)?;
+            let (seed, first, energy) = (u64::from(now.seed), spectrum.done, spectrum.energy);
+            let count = if patient { TOGETHER } else { 10 * TOGETHER };
+            if first < ENOUGH {
+                let space = Arc::clone(&site.space);
+                let work = move || leave(&space, energy, first, count, seed);
+                let key = (energy.to_bits(), first);
+                if let Some(found) = self.coming.take(key, patient, work)? {
+                    spectrum.add(&found, seed, self.share);
+                }
             }
         }
 
