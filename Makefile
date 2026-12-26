@@ -1,6 +1,6 @@
 include config.mk
 
-.PHONY: all tools dlss-sdk build run test dlss-test test-app test-fluids test-rest fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench surface-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench materials-transfer-bench materials-accuracy materials-answers light-bench denoise-bench denoise-compare space-bench coupling-bench render golden golden-ci
+.PHONY: all tools dlss-sdk build run test dlss-test test-app test-fluids test-rest fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench surface-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench materials-transfer-bench materials-accuracy materials-answers light-bench light-look light-sky-report light-assets denoise-bench denoise-compare space-bench coupling-bench render golden golden-ci
 
 all: build
 
@@ -159,6 +159,29 @@ materials-answers: sweep
 # Measure how fast light in 3D settles, for each way to join paths.
 light-bench: sweep
 	$(CARGO) run --release -p ferron-photons --example bench -- $(ARGS)
+
+# Pictures of a place outdoors under the sky from noon to full moon. For those of a file, see
+# crates/ferron-light/examples/look.
+light-look: sweep
+	$(CARGO) run --release -p ferron-light --example look --locked -- sky target/look 256
+
+# Worlds and models to look at. crates/ferron-light/data/worlds.txt says who made them, and their licences.
+light-assets:
+	@set -e; grep -v '^#' crates/ferron-light/data/worlds.txt | while read -r sum name from; do \
+		test -n "$$sum" || continue; \
+		file="$(LIGHT_WORLDS)/$$name"; \
+		if echo "$$sum  $$file" | sha256sum --check --status 2>/dev/null; then continue; fi; \
+		echo "$$name"; mkdir -p "$$(dirname "$$file")"; \
+		curl --fail --silent --show-error --location --retry 3 --output "$$file.part" "$$from"; \
+		echo "$$sum  $$file.part" | sha256sum --check --quiet; \
+		mv "$$file.part" "$$file"; \
+	done
+	@echo "They are in $(LIGHT_WORLDS)."
+
+# Everything that the docs say about the sky: speed, light on the ground, and others that computed or measured
+# it. With SKY_MEASURED, it also compares with the folders of Kider and others (2014).
+light-sky-report: sweep
+	$(CARGO) test --release -p ferron-light --lib --locked -- --ignored --nocapture air::tests::report
 
 # Measure how long it takes to make noisy pictures clear.
 denoise-bench: sweep

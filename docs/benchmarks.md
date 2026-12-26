@@ -1058,6 +1058,81 @@ How far pictures of simulations in the studio are from the right one while every
 
 A frame here stands for a sixtieth of a second, however long it takes. In a window, time slows down when the frames get too long. Nearly all of the quick way is the simulation. Some frames of smoke and fire need a step more than others. In version 0.24.0 `smoke-3d` took 42 ms and `campfire` 67, or 34 and 60 the quick way. Followed light adds 7 to 18 ms to it: finding the surfaces, the light, and making it clear.
 
+## The sky
+
+`make light-sky-report` prints all of this in 12 seconds. With `SKY_MEASURED`, it also compares with the measured skies of Kider and others, whose folders one has to download. How the sky works, and what it was compared with, is in [the design](design.md#the-sky-ferron-light). These numbers are from a desktop with an RTX 4080 and 32 threads that did other work at the same time, so the times are rather too long than too short.
+
+**Speed.** On the thread that draws, for a map with 65 pixels on each side:
+
+| Work | Time | 1 in 100 takes longer than |
+| --- | ---: | ---: |
+| `Air::new`: other air, on 32 threads | 341 ms | |
+| The same on 4 threads | 985 ms | |
+| `Air::sky` by day | 0.10 ms | 0.11 ms |
+| at dusk | 0.22 ms | 0.23 ms |
+| at night, with the Moon and stars | 0.22 ms | 0.24 ms |
+| by day with clouds | 0.85 ms | 0.97 ms |
+
+**Light on flat ground**, all of it with the Sun, for clear air with the usual haze of the country:
+
+| Sun | Light | By the formula of the U.S. Naval Observatory | From the sky alone | Colour of the sky alone | Colour of all light |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 90° | 124,400 lux | 123,800 lux | 21,700 lux | 9,750 K | 5,840 K |
+| 60° | 105,800 lux | 102,900 lux | 20,500 lux | 9,650 K | 5,810 K |
+| 30° | 55,400 lux | 51,300 lux | 16,200 lux | 9,320 K | 5,690 K |
+| 10° | 13,400 lux | 11,100 lux | 8,150 lux | 8,230 K | 5,700 K |
+| 5° | 5,290 lux | 4,090 lux | 4,510 lux | 7,730 K | 6,390 K |
+| 0° | 924 lux | 757 lux | 924 lux | 9,060 K | 9,060 K |
+| -4° | 43.8 lux | 24.4 lux | 43.8 lux | 12,900 K | 12,900 K |
+| -6° | 4.62 lux | 2.99 lux | 4.62 lux | 14,400 K | 14,400 K |
+| -12° | 0.0093 lux | 0.0044 lux | 0.0093 lux | 37,400 K | 37,400 K |
+| -18° | 0.0010 lux | | 0.0010 lux | 4,060 K | 4,060 K |
+
+**Ways to scatter light more than once.** The mean error over the sky, against following single pieces of light backwards. What is left at -3° is mostly the noise of that:
+
+| Sun | Only once | More often, evenly from all sides | Six times, with its direction (ours) | Noise |
+| ---: | ---: | ---: | ---: | ---: |
+| 60° | 44.9% | 7.8% | 0.5% | 0.3% |
+| 20° | 48.4% | 7.1% | 0.7% | 0.4% |
+| 5° | 50.8% | 8.3% | 0.9% | 0.5% |
+| 0° | 53.1% | 9.1% | 1.0% | 0.8% |
+| -3° | 58.9% | 13.1% | 2.5% | 2.1% |
+
+**Against the model of Wilkie and others.** Their air has rays that don't bend, and no acid high up. The first column has the same air, the others show what the difference does:
+
+| Sun | Their air | With rays that bend | And with haze high up |
+| ---: | ---: | ---: | ---: |
+| 60° | 1.3% | 1.3% | 1.8% |
+| 30° | 1.4% | 1.3% | 1.8% |
+| 10° | 2.2% | 2.1% | 2.0% |
+| 0° | 6.3% | 7.5% | 8.0% |
+| -2° | 7.8% | 14.2% | 18.0% |
+| -4° | 8.4% | 23.6% | 39.7% |
+
+**Wavelengths.** 16 are within 0.63% of 64 in brightness and 0.0011 in x and y, at its worst with the Sun at -5°. Light of the Sun alone when it only has our four bands from the start:
+
+| Sun | 16 wavelengths | Four bands |
+| ---: | ---: | ---: |
+| 30° | 78,100 lux, 4,835 K | 78,200 lux, 4,834 K |
+| 5° | 8,510 lux, 2,663 K | 8,950 lux, 2,743 K |
+| 1° | 124 lux, 851 K | 283 lux, 1,146 K |
+
+## Worlds from files
+
+`examples/look` says how long reading a file took: `cargo run --release -p ferron-light --example look -- file <file> <folder> passes=0`. The files are those of `make light-assets`. The times are the fastest of at least seven tries on a desktop with 32 threads that did other work at the same time. Nearly all of the time goes into the pictures, which up to 8 threads decode.
+
+| File | Size | Things | `Model::open` | `Model::put` |
+| --- | ---: | ---: | ---: | ---: |
+| Power plant | 43.7 MB | 285 | 194 ms | 42 ms |
+| A Beautiful Game | 43.0 MB | 49 | 547 ms | 73 ms |
+| Flight Helmet | 48.4 MB | 6 | 177 ms | 44 ms |
+| Commercial Refrigerator | 10.1 MB | 8 | 244 ms | 18 ms |
+| Pirate fort | 8.2 MB | 9 | 61 ms | 7 ms |
+| Space Ship Hallway | 2.9 MB | 8 | 42 ms | 1 ms |
+| Fox | 0.2 MB | 1 | 8 ms | 1 ms |
+
+Working out where the corners of a thing with a skin or morph targets are takes 0.05 ms for the 1,728 corners of the fox, and 0.01 ms for the 1,528 corners of the morph test. `World::bend` and the next `Stage::update` come on top of that.
+
 ## Space in 3D
 
 Pictures of the solar system by `ferron-space` at 1920x1080. A sample is one ray for each pixel. A picture at rest gathers many, and looks finished after about 16. The longest piece is the longest time that one submission kept the card busy.

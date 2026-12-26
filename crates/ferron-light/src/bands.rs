@@ -51,7 +51,7 @@ pub fn daylight(nanometres: f64) -> f64 {
 }
 
 /// How much a wavelength counts in each band.
-fn shares(nanometres: f64) -> [f64; 4] {
+pub(crate) fn shares(nanometres: f64) -> [f64; 4] {
     let eye: f64 = cie_1931_xyz(nanometres).iter().sum::<f64>() + 0.02;
     // From 0 to 1 on the way from one knot to the next.
     let rise = |i: usize| {
@@ -144,39 +144,7 @@ impl Bands {
     /// Bands that look exactly like X, Y and Z, and are as close to `bands` as they can be.
     fn exactly(bands: [f64; 4], seen: DVec3) -> Self {
         let rows = TO_XYZ;
-        let squares = DMat3::from_cols_array_2d(&std::array::from_fn(|a| {
-            std::array::from_fn(|b| (0..4).map(|i| rows[a][i] * rows[b][i]).sum())
-        }));
-        let now = DVec3::from_array(rows.map(|row| (0..4).map(|i| row[i] * bands[i]).sum()));
-        let turn = squares.inverse() * (seen - now);
-        let mut exact: [f64; 4] =
-            std::array::from_fn(|i| bands[i] + (0..3).map(|a| rows[a][i] * turn[a]).sum::<f64>());
-        // A pure colour can end up below nothing. There is one direction in which the bands can change
-        // without the eye seeing it.
-        let unseen: [f64; 4] = std::array::from_fn(|i| {
-            let rest: Vec<usize> = (0..4).filter(|j| *j != i).collect();
-            let minor = DMat3::from_cols_array_2d(&std::array::from_fn(|a| {
-                std::array::from_fn(|b| rows[b][rest[a]])
-            }));
-            minor.determinant() * if i % 2 == 0 { 1.0 } else { -1.0 }
-        });
-        let (mut least, mut most) = (f64::NEG_INFINITY, f64::INFINITY);
-        for i in 0..4 {
-            let bound = -exact[i] / unseen[i];
-            if unseen[i] > 0.0 {
-                least = least.max(bound);
-            } else {
-                most = most.min(bound);
-            }
-        }
-        let shift = if least <= most {
-            0.0_f64.clamp(least, most)
-        } else {
-            0.0
-        };
-        for i in 0..4 {
-            exact[i] = (exact[i] + shift * unseen[i]).max(0.0);
-        }
+        let exact = above_nothing(looks_like(bands, seen.to_array()));
         let bright: f64 = (0..4).map(|i| rows[1][i] * exact[i]).sum();
         Self(exact.map(|band| (band / bright) as f32))
     }
@@ -190,6 +158,50 @@ impl Bands {
     pub fn luminance(self) -> f32 {
         self.to_xyz()[1]
     }
+}
+
+/// The bands nearest to some others that look exactly like X, Y and Z. Those of a pure colour can be below
+/// nothing.
+pub(crate) fn looks_like(bands: [f64; 4], seen: [f64; 3]) -> [f64; 4] {
+    let rows = TO_XYZ;
+    let squares = DMat3::from_cols_array_2d(&std::array::from_fn(|a| {
+        std::array::from_fn(|b| (0..4).map(|i| rows[a][i] * rows[b][i]).sum())
+    }));
+    let now = DVec3::from_array(rows.map(|row| (0..4).map(|i| row[i] * bands[i]).sum()));
+    let turn = squares.inverse() * (DVec3::from_array(seen) - now);
+    std::array::from_fn(|i| bands[i] + (0..3).map(|a| rows[a][i] * turn[a]).sum::<f64>())
+}
+
+/// The same light with bands that aren't below nothing. It looks the same if there is such light.
+pub(crate) fn above_nothing(mut exact: [f64; 4]) -> [f64; 4] {
+    let rows = TO_XYZ;
+    // A pure colour can end up below nothing. There is one direction in which the bands can change
+    // without the eye seeing it.
+    let unseen: [f64; 4] = std::array::from_fn(|i| {
+        let rest: Vec<usize> = (0..4).filter(|j| *j != i).collect();
+        let minor = DMat3::from_cols_array_2d(&std::array::from_fn(|a| {
+            std::array::from_fn(|b| rows[b][rest[a]])
+        }));
+        minor.determinant() * if i % 2 == 0 { 1.0 } else { -1.0 }
+    });
+    let (mut least, mut most) = (f64::NEG_INFINITY, f64::INFINITY);
+    for i in 0..4 {
+        let bound = -exact[i] / unseen[i];
+        if unseen[i] > 0.0 {
+            least = least.max(bound);
+        } else {
+            most = most.min(bound);
+        }
+    }
+    let shift = if least <= most {
+        0.0_f64.clamp(least, most)
+    } else {
+        0.0
+    };
+    for i in 0..4 {
+        exact[i] = (exact[i] + shift * unseen[i]).max(0.0);
+    }
+    exact
 }
 
 impl Mul<f32> for Bands {
