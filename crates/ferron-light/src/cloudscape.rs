@@ -1,8 +1,8 @@
 //! Clouds with a depth, on the graphics card.
 //!
 //! How dense a cloud is comes from the same noise as that of the flat layer, so seen from straight below both have the
-//! same shape and the same depth. Smaller lumps in space are added to it. A grid of cells holds light that was scattered
-//! often, and gets one more order of it in each frame. Light that was only bent by small angles, but for one time,
+//! same shape and the same depth. Smaller lumps in space are added to it. Grids of cells hold light that was scattered
+//! often, and get one more order of it for each picture. Light that was only bent by small angles, but for one time,
 //! comes from a table. A picture of half the sky is made in parts, while two finished ones are shown: rays look the
 //! clouds up there, so mirrors and glass show them, too. Far away, everything repeats.
 

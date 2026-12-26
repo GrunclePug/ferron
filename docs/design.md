@@ -1492,7 +1492,7 @@ Newer work agrees with parts of it: haze by the formulas of Mie, computed in adv
 
 **Time and place.** `Moment::at` gives the Sun and the Moon for a place on Earth and a time, by the short formulas of the Astronomical Almanac and Meeus [546]. The Moon is a lamp with the brightness of its phase [547], including how much brighter it gets close to full [548]. Far from it, there is the glow of the air itself, brighter near the horizon [549], light of the zodiac [550], and the Milky Way as two bands and a bulge whose brightness was measured by Gaia and Hipparcos [551].
 
-**Clouds** are a layer at one height that covers a part of the sky. Its lumps have the sizes of real ones, down to a pixel. Each piece is a flat slab of drops, and how much light a slab lets through and sends back is worked out once for light that is scattered as often as it likes, by adding and doubling [552]. Light that was scattered once keeps the exact glow of the drops, so thin edges shine around the Sun. Clouds take light from the Sun, light the ground, and get light back from it.
+**Clouds** are a flat layer at one height that covers a part of the sky, or [heaps with a depth](#clouds-with-a-depth-ferron-light). Its lumps have the sizes of real ones, down to a pixel. Each piece is a flat slab of drops, and how much light a slab lets through and sends back is worked out once for light that is scattered as often as it likes, by adding and doubling [552]. Light that was scattered once keeps the exact glow of the drops, so thin edges shine around the Sun. Clouds take light from the Sun, light the ground, and get light back from it.
 
 **Two ways to look at it.** The map says how much light comes from where, so the world is lit by it, and photons and rays that go anywhere choose their directions from it. A ray that sees less than a pixel of the map (from the eye, through glass, off a smooth mirror) works out the sky in the shader instead, from the tables that the map was made of: 42 heights by 24 directions with eight numbers each (32 KB) for each lamp, and the glow of haze and drops over the angle from the Sun. The exact tracer does so for all of its rays. A mean over the pixels of the map gives the same light:
 
@@ -1526,7 +1526,7 @@ What a ray sees is a mean over its own width, so nothing flickers when the camer
 | Clouds lose no light | what goes through and what comes back add up to all of it within 1%, and match van de Hulst's tables [552] in the third digit |
 | Night without the Moon | 0.00098 lux |
 
-**What it can't do.** Light isn't polarised. Water vapour and oxygen take no light, which is little of what one sees, because their bands lie in the red. Rays from the eye aren't bent, only those of the Sun. There is one lamp in the sky, the Sun or the Moon. The other one is there to see, but lights nothing. Photons of the live picture leave the Sun evenly from all of its disc. Stars don't twinkle, and the live picture smooths away the faintest ones. There are no eclipses. Light of the zodiac close to the Sun is a guess. Clouds are flat, with a guess for their sides, one Sun for the whole world, and no shadows of single clouds on the ground. The eye has to be below them.
+**What it can't do.** Light isn't polarised. Water vapour and oxygen take no light, which is little of what one sees, because their bands lie in the red. Rays from the eye aren't bent, only those of the Sun. There is one lamp in the sky, the Sun or the Moon. The other one is there to see, but lights nothing. Photons of the live picture leave the Sun evenly from all of its disc. Stars don't twinkle, and the live picture smooths away the faintest ones. There are no eclipses. Light of the zodiac close to the Sun is a guess. The flat layer of clouds has a guess for its sides, one Sun for the whole world, and no shadows of single clouds on the ground. The eye has to be below the clouds. At medium angles from the Sun, random walks find up to 29% less light in thin clouds than its tables have.
 
 **How good a map of the sky is.** `Sky` is a square map. Light on the ground is the same within 0.1% with 65, 129 or 257 pixels on a side, so 65 are enough to light a world. They aren't enough to look at. The mean errors against the tables themselves, with the Sun at 5° (a map always has an odd side, because its folds then go through the middles of pixels):
 
@@ -1540,7 +1540,50 @@ So the picture and smooth mirrors don't use it. What they do costs 0.04 ms to 0.
 
 **Air between things.** The same tables hold how much light the air scatters towards an eye. A mountain 20 km away needs that, too: light that the way takes, and light that it adds. The shader could get it from a grid of 32 by 32 by 32 in front of the camera, made in each frame as Hillaire does [154], but with our orders of scattering in it.
 
-**Clouds in space**, if they are wanted one day. A grid of 100 m over 20 km holds how dense clouds are, and noise adds what is smaller. Rays of the camera and photons go through them by random steps that are right for the densest place nearby (null collisions [557]). Light that was scattered many times is too slow to follow in a frame, but it changes slowly: the same spherical harmonics as here, on the grid, one more order in each frame, on the graphics card. A map from above says how much sunlight gets through to each place on the ground. The slabs here are the known answer for it. This is weeks of work, and the layer looks right as long as nobody flies through it.
+### Clouds with a depth (`ferron-light`)
+
+With `Clouds::tall` above 0, clouds have a flat bottom and heaps on it, up to that many metres. They hide what is behind them, one lights the other, and their shadows go over the land with the wind. The same clouds from straight below have the same places and nearly the same depths as the flat layer.
+
+**What they are made of.** Real heaps have more and larger drops the higher one gets over their bottom, so how much light they take in a metre grows with the height to the power of 2/3 [490], and how deep they are grows with their height to the power of 5/3. The shapes are made up from noise [451], as they are in games, with lumps in space on their sides. The drops, and what they do with light, are the same as those of the flat layer: Mie's theory for all sizes together.
+
+**How it was done before.** Games take steps along each ray and guess the light that was scattered often. Unreal adds a few weaker copies of the light that was scattered once [486, 487]. Nubis Cubed, for clouds one can fly through, derives it from how deep a place is in its cloud, and takes steps for 2.2 to 4 ms in each frame [485]. A network [488] gets within 1.6% to 3.5% of white of an exact picture with 1024x1024 pixels, in 5 ms on an RTX 2080, after it was trained for it. A grid of spherical harmonics that are kept from frame to frame [489] is closest to what we do, and was made for fog and clouds.
+
+**What we do.** Light that was scattered many times changes slowly from place to place, so grids can hold it. All of it is worked out on the graphics card, a little in each frame:
+
+1. A **plan** from above holds where clouds are and how tall, and a **table of sunlight** how deep the clouds are from each place towards the Sun.
+2. **Two grids** hold the light, a fine one around the middle of the world and a coarse one for the rest, each with 128 by 128 by 20 cells. With the usual size of clouds, their cells are 100 m and 400 m wide. Each cell gathers light from 48 directions (24 that are right for even smoother light than this [492], and the same ones turned). It keeps it as spherical harmonics up to the second order, with one part for the light of the Sun and one for even light from above, so colours can change without gathering again.
+3. Drops send most light nearly straight on. The grids count two thirds of all scattered light as not scattered for that [544]. Light that was only bent a little is added when the clouds are looked at, from a table by the theory of Goudsmit and Saunderson [491]. This is what makes thin edges shine around the Sun. For light that bends once by a larger angle and otherwise a little, there is a curve that was **fitted**: with it, even layers that are 1, 4 and 16 deep are as bright as they are for random walks. Heaps were not used for the fit.
+4. A **picture of half the sky** with 1536x1536 pixels is made from the grids. Two finished ones are shown, and one turns into the other while the next is made. Rays of the eye, of mirrors and through glass look the clouds up there, and a small map that is made from it lights the world. The picture knows how far away each cloud is, so clouds are at the right place for an eye that isn't in the middle of the world, and go on with the wind between two pictures.
+5. **Shadows** come from a map of how much sunlight gets below the clouds. All light of the Sun asks it: rays to the Sun, photons, and the exact tracer.
+
+After 20 times the size of the largest clouds, everything repeats, so the clouds have no end at the horizon.
+
+**How right it is.** Random walks through the same clouds with null collisions [493, 557] take no shortcuts. For heaps they are an independent check. Sunlight and even light from above by themselves, for 48x48 directions over the sky:
+
+| Clouds | Sun, on average | Sun, within 20° of it | Light from above |
+| --- | ---: | ---: | ---: |
+| Heaps, high Sun | -5.8% | +2.5% | +0.7% |
+| Heaps, Sun at 14° | -13.6% | -6.7% | +0.7% |
+| Heaps, Sun at 6° | -29.6% | -22.1% | +0.7% |
+| Thin heaps, high Sun | -2.5% | -1.7% | +0.9% |
+| Nearly all of the sky, high Sun | +0.8% | -0.5% | +1.1% |
+| Heaps, Sun behind the eye | -7.9% | | +0.7% |
+| Nearly all of the sky, Sun behind the eye | -2.5% | | +1.0% |
+
+For a single direction, half of the errors of sunlight are below 6% to 21%, of which the noise of the walks alone makes 6% to 19%. With the Sun at 6° it is 35% to 41%, against 24% to 25%. For light from above, it is 2% to 4%. Even layers that are 1, 4 and 16 deep are within 9% of the walks from everywhere, but for two views of the thinnest one, which are 16% and 28% too bright. The exact tracer of the crate sees the same clouds as the live picture, from the same pictures of the sky. So those two agree within 0.1% on average by day, and within 0.7% with the land and its shadows from a height of 500 m, but that says nothing about the light in the clouds.
+
+**What it can't do.**
+
+* The eye has to be below the clouds, and there is one layer of them. There are no beams of light below them.
+* A low Sun lights clouds too little, as the table says. For the clouds, it is never lower than 6°.
+* Storm clouds let too much light through: 26% to 28% more for layers that are 64 deep with a high Sun, and 66% more with a low one.
+* The pictures are made for an eye in the middle of the world. From 1 km away, clouds are at the right places, but one sees the same sides of them.
+* New light needs time. At 60 pictures per second, heaps have 74% of theirs after 5 seconds and 99% after 40, and towers of 2 km have 90% by then. When clouds appear or jump, all of it is worked out at once, which takes about 0.4 s for the first picture.
+* Photons and rays that go anywhere choose directions as if the clouds were flat. That adds noise, but no error.
+* It needs about 180 MB on the graphics card. Without a card, everything has a quarter of the detail on each side.
+* The shapes are made up. Clouds don't rise or rain.
+
+What it costs is in [the numbers](benchmarks.md#the-sky).
 
 ### Surfaces (`ferron-light`)
 
@@ -2279,6 +2322,15 @@ Stages 1 to 10 and 14 are done, light in slow motion from stage 11, and black ho
 482. Kapoulkine and others, [KHR_meshopt_compression](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_meshopt_compression), an extension of glTF 2.0, a release candidate. `EXT_meshopt_compression` is its older form.
 483. Khronos Group 2021, [KHR_texture_basisu](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_texture_basisu), an extension of glTF 2.0.
 484. Binomial, [Basis Universal](https://github.com/BinomialLLC/basis_universal), version 2.50. The program only made and read files for tests.
+485. Schneider 2023, [Nubis Cubed](https://advances.realtimerendering.com/s2023/Nubis%20Cubed%20(Advances%202023).pdf), SIGGRAPH course on advances in real-time rendering in games.
+486. Hillaire 2020, [Slides on the atmosphere and clouds of Unreal Engine](https://blog.selfshadow.com/publications/s2020-shading-course/hillaire/s2020_pbs_hillaire_slides.pdf), SIGGRAPH course on physically based shading.
+487. Wrenninge, Kulla and Lundqvist 2013, [Oz: the great and volumetric](https://doi.org/10.1145/2504459.2504518), SIGGRAPH Talks. We only read about it in [486].
+488. Hu, Yu, Liu, Yan, Wu and Jin 2023, [Deep real-time volumetric rendering using multi-feature fusion](https://doi.org/10.1145/3588432.3591493), SIGGRAPH Conference Proceedings.
+489. Stadlbauer et al. 2025, [Adaptive multi-view radiance caching for heterogeneous participating media](https://doi.org/10.1111/cgf.70051), Computer Graphics Forum 44(2), e70051. We only read its summary.
+490. Brenguier et al. 2000, [Radiative properties of boundary layer clouds: droplet effective radius versus number concentration](https://doi.org/10.1175/1520-0469(2000)057%3C0803:RPOBLC%3E2.0.CO;2), Journal of the Atmospheric Sciences 57(6), 803.
+491. Goudsmit and Saunderson 1940, [Multiple scattering of electrons](https://doi.org/10.1103/PhysRev.57.24), Physical Review 57, 24.
+492. Hardin and Sloane 1996, [McLaren's improved snub cube and other new spherical designs in three dimensions](https://doi.org/10.1007/BF02711518), Discrete & Computational Geometry 15, 429.
+493. Novák, Selle and Jarosz 2014, [Residual ratio tracking for estimating attenuation in participating media](https://doi.org/10.1145/2661229.2661292), ACM Transactions on Graphics 33(6).
 610. Nagra and York 1998, FDTD analysis of wave propagation in nonlinear absorbing and gain media, IEEE Transactions on Antennas and Propagation 46, 334.
 611. Andreasen and Cao 2009, Finite-difference time-domain formulation of stochastic noise in macroscopic atomic systems, Journal of Lightwave Technology 27, 4530, [arXiv:0901.0430](https://arxiv.org/abs/0901.0430).
 612. Andreasen and Cao 2010, Numerical study of amplified spontaneous emission and lasing in random media, Physical Review A 82, 063835, [arXiv:1008.3993](https://arxiv.org/abs/1008.3993).

@@ -1,6 +1,6 @@
 include config.mk
 
-.PHONY: all tools dlss-sdk build run test dlss-test card-test test-app test-fluids test-rest fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench surface-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench materials-transfer-bench materials-accuracy materials-answers light-bench light-look light-compare light-crowd light-places light-places-compare light-sky-report light-sky-speed light-assets denoise-bench denoise-compare space-bench coupling-bench render golden golden-ci hole-bench quantum-bench radiation-bench
+.PHONY: all tools dlss-sdk build run test dlss-test card-test test-app test-fluids test-rest fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench surface-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench materials-transfer-bench materials-accuracy materials-answers light-bench light-look light-compare light-crowd light-places light-places-compare light-sky-report light-sky-speed light-clouds-report light-assets denoise-bench denoise-compare space-bench coupling-bench render golden golden-ci hole-bench quantum-bench radiation-bench
 
 all: build
 
@@ -216,6 +216,10 @@ light-sky-report: sweep
 # How long the graphics card takes for pixels that see the sky.
 light-sky-speed: sweep
 	$(CARGO) test --release -p ferron-light --lib --locked -- --ignored --nocapture air::look_tests::report_speed
+
+# Clouds with a depth against random walks, what they cost, and how fast their light settles, on the graphics card.
+light-clouds-report: sweep
+	$(CARGO) test --release -p ferron-light --lib --locked -- --ignored --nocapture --test-threads 1 cloudscape::tests::report
 
 # Measure how long it takes to make noisy pictures clear.
 denoise-bench: sweep

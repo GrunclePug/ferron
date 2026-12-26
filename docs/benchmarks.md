@@ -1195,6 +1195,27 @@ A frame here stands for a sixtieth of a second, however long it takes. In a wind
 | Nearly all clouds | 0.290 ms |
 | High red clouds after sunset | 0.250 ms |
 | Clouds with the full Moon | 0.248 ms |
+| Heaps with a depth, on top of the work below | 0.150 ms |
+
+**Clouds with a depth** are made on the graphics card, a little in each frame. A picture of them takes 49 frames. `make light-clouds-report` prints this in two and a half minutes, and compares them with random walks (see [the design](design.md#clouds-with-a-depth-ferron-light)). For heaps of 600 m:
+
+| Work for one picture | High Sun | Low Sun | Nearly all of the sky |
+| --- | ---: | ---: | ---: |
+| The plan from above | 0.07 ms | 0.07 ms | 0.07 ms |
+| Sunlight in the clouds | 0.59 ms | 1.76 ms | 0.92 ms |
+| How dense each cell is, and its sunlight | 2.53 ms | 2.66 ms | 3.66 ms |
+| Light that is scattered on, for all cells once | 8.85 ms | 8.82 ms | 12.79 ms |
+| The picture of half the sky | 8.18 ms | 11.46 ms | 8.95 ms |
+| **In one frame, on average** | **0.41 ms** | **0.51 ms** | **0.54 ms** |
+| in the longest one | 0.81 ms | 0.81 ms | 1.17 ms |
+
+When nothing changes for 48 pictures, this work stops. How much of their light the clouds have after so many pictures from darkness:
+
+| Clouds | 6 pictures | 12 | 24 | 48 | 96 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Heaps, 700 m tall and 20 deep | 74% | 87% | 95% | 99% | 100% |
+| Nearly all of the sky | 57% | 75% | 90% | 98% | 100% |
+| Towers, 2,200 m tall and 60 deep | 56% | 68% | 80% | 90% | 97% |
 
 **Light on flat ground**, all of it with the Sun, for clear air with the usual haze of the country:
 
