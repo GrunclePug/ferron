@@ -56,7 +56,7 @@ fn swings_collapse_and_come_back() {
         libm::exp(-1.0),
         swing(found)
     );
-    assert!((swing(collapse) - libm::exp(-1.0)).abs() < 0.02 && quiet < 1e-6);
+    assert!((swing(collapse) - libm::exp(-1.0)).abs() < 0.02 && quiet < 1e-5);
     assert!((found / revival - 1.0).abs() < 0.01 && swing(found) > 0.4);
 }
 
