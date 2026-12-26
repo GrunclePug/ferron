@@ -87,7 +87,8 @@ struct Cell {
     hits: atomic<u32>,      // photons
     heaviest: atomic<u32>,  // the most lumens that one of them brought, as the bits of an f32
     towards: array<atomic<i32>, 3>, // where light came from that glass and mirrors sent, times its lumens
-    pad: u32,
+    // Only for the first one of a bucket: how many that belong into it found no room.
+    away: atomic<u32>,
 }
 
 // Which cell a place belongs to.
@@ -125,7 +126,8 @@ struct Note {
 @group(0) @binding(1) var<storage, read_write> pixels: array<Pixel>;
 @group(0) @binding(2) var<storage, read_write> cells: array<Cell>;
 @group(0) @binding(3) var<storage, read_write> notes: array<Note>;
-// The number of cells that are wanted, then the cells.
+// The number of cells that are wanted, then the cells. After them, how many are in use, and for how many
+// pictures they stay if nothing wants them.
 @group(0) @binding(4) var<storage, read_write> wanted: array<atomic<u32>>;
 @group(0) @binding(5) var<storage, read_write> plan: array<u32>;
 @group(0) @binding(6) var<storage, read_write> scores: array<atomic<u32>>;
@@ -209,28 +211,35 @@ fn hash_of(w: Where) -> vec2<u32> {
     return vec2((h.x & live.buckets) * SLOTS, h.y | 1u);
 }
 
-// The bucket for cells that find no room in their first one.
-fn second_bucket(h: vec2<u32>) -> u32 {
-    return ((h.x / SLOTS ^ h.y >> 7u ^ 1u) & live.buckets) * SLOTS;
+// Where cells go that find no room in their first bucket.
+const BUCKETS = 4u;
+fn other_bucket(h: vec2<u32>, i: u32) -> u32 {
+    return ((h.x / SLOTS + i * (h.y >> 7u | 1u)) & live.buckets) * SLOTS;
 }
 
 // The number of a cell, or NONE.
 fn seek(w: Where) -> u32 {
-    let h = hash_of(w);
-    var first = h.x;
-    for (var j = 0u; j < 2u; j++) {
-        var is_full = true;
-        for (var i = 0u; i < SLOTS; i++) {
-            let key = atomicLoad(&cells[first + i].key);
-            if key == h.y {
-                return first + i;
+    return seek_hash(hash_of(w));
+}
+
+fn seek_hash(h: vec2<u32>) -> u32 {
+    var is_full = true;
+    for (var i = 0u; i < SLOTS; i++) {
+        let key = atomicLoad(&cells[h.x + i].key);
+        if key == h.y {
+            return h.x + i;
+        }
+        is_full = is_full && key != 0u;
+    }
+    if is_full || atomicLoad(&cells[h.x].away) > 0u {
+        for (var j = 1u; j < BUCKETS; j++) {
+            let other = other_bucket(h, j);
+            for (var i = 0u; i < SLOTS; i++) {
+                if atomicLoad(&cells[other + i].key) == h.y {
+                    return other + i;
+                }
             }
-            is_full = is_full && key != 0u;
         }
-        if !is_full {
-            break;
-        }
-        first = second_bucket(h);
     }
     return NONE;
 }
@@ -238,10 +247,13 @@ fn seek(w: Where) -> u32 {
 // The same for a cell that this picture wants. It gets made if there is none.
 fn touch(w: Where, wants: u32) -> u32 {
     let h = hash_of(w);
-    var c = h.x;
-    for (var i = 0u; i < 2u * SLOTS; i++) {
-        if i == SLOTS {
-            c = second_bucket(h);
+    var c = seek_hash(h);
+    if c == NONE {
+        c = h.x;
+    }
+    for (var i = 0u; i < BUCKETS * SLOTS; i++) {
+        if i > 0u && i % SLOTS == 0u {
+            c = other_bucket(h, i / SLOTS);
         }
         var key = atomicLoad(&cells[c].key);
         for (var again = 0u; key == 0u && again < 8u; again++) {
@@ -256,6 +268,9 @@ fn touch(w: Where, wants: u32) -> u32 {
                 note.sky_shown = vec4(-1.0);
                 notes[c] = note;
                 key = h.y;
+                if i >= SLOTS {
+                    atomicAdd(&cells[h.x].away, 1u);
+                }
             }
         }
         if key == h.y {
