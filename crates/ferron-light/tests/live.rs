@@ -459,6 +459,6 @@ fn a_denoiser_sees_what_is_in_a_mirror() {
 #[test]
 #[ignore = "needs a graphics card with ray tracing hardware: make card-test"]
 fn a_denoiser_sees_what_is_in_a_mirror_on_a_card() {
-    let gpu = GpuContext::new_headless_with_rays().expect("the card has ray queries");
+    let gpu = GpuContext::new_headless_with_rays(false).expect("the card has ray queries");
     denoisers_see_what_is_in_a_mirror(&gpu);
 }

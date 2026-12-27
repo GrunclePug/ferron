@@ -143,17 +143,15 @@ fn grey_ground_is_grey(gpu: &GpuContext) {
 
 #[test]
 fn grey_ground_is_grey_however_large_it_is() {
-    if ferron_gpu::on_lavapipe_alone("grey_ground_is_grey_however_large_it_is") {
-        let gpu = GpuContext::new_headless_with_rays().expect("lavapipe has ray queries");
-        grey_ground_is_grey(&gpu);
-    }
+    let gpu = GpuContext::new_headless_with_rays(true).expect("lavapipe has ray queries");
+    grey_ground_is_grey(&gpu);
 }
 
 /// The hardware of a card is less exact than lavapipe.
 #[test]
 #[ignore = "needs a graphics card with ray tracing hardware: make card-test"]
 fn grey_ground_is_grey_on_a_card() {
-    let gpu = GpuContext::new_headless_with_rays().expect("the card has ray queries");
+    let gpu = GpuContext::new_headless_with_rays(false).expect("the card has ray queries");
     println!("{}", gpu.adapter_info.name);
     grey_ground_is_grey(&gpu);
 }

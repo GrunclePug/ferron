@@ -277,7 +277,7 @@ fn describe(name: &str, moment: &Moment, sky: &Sky) {
 }
 
 fn gpu() -> Result<GpuContext, Failed> {
-    let gpu = GpuContext::new_headless_with_rays().or_else(|_| GpuContext::new_headless(false))?;
+    let gpu = GpuContext::new_headless(false)?;
     println!("{} with {:?}", gpu.adapter_info.name, Way::best(&gpu));
     Ok(gpu)
 }

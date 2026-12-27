@@ -503,8 +503,8 @@ pub struct Rays {
 }
 
 impl Rays {
-    /// What a device needs for [`Way::Hardware`]. `wgpu` counts it as an experiment, so a program
-    /// can only ask for it with `unsafe` code, or through a library that does.
+    /// What a device needs for [`Way::Hardware`]. A [`GpuContext`] has it on every card that can. `wgpu` counts
+    /// it as an experiment, so a program that makes its own device needs `unsafe` code to ask for it.
     pub const FEATURES: wgpu::Features = wgpu::Features::EXPERIMENTAL_RAY_QUERY;
 
     /// For shaders whose things are all triangles.

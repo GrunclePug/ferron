@@ -120,7 +120,7 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 
 ## Overview
 
-`ferron` is a modular physics engine with no `unsafe` code. Most of it runs on the GPU, with `wgpu` (Vulkan) and WGSL compute shaders. Bodies run on the CPU with [Rapier](https://rapier.rs), or on the GPU with [Nexus](https://github.com/dimforge/nexus). Each simulation is a library crate of its own, so a program can take only what it needs. The `ferron` binary puts them all in one studio with a headless command line. More kinds of physics are planned in 2D and 3D: see the [design](docs/design.md).
+`ferron` is a modular physics engine in Rust. Most of it runs on the GPU, with `wgpu` (Vulkan) and WGSL compute shaders. Bodies run on the CPU with [Rapier](https://rapier.rs), or on the GPU with [Nexus](https://github.com/dimforge/nexus). Each simulation is a library crate of its own, so a program can take only what it needs. The `ferron` binary puts them all in one studio with a headless command line. More kinds of physics are planned in 2D and 3D: see the [design](docs/design.md).
 
 * **ferron-core**: 2D and 3D types, and random numbers from a seed or for any step and particle.
 * **ferron-gpu**: The GPU device that the simulations share, timing, reading results back, random numbers, prefix sums, and sorting.
@@ -200,7 +200,7 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * **Gas that falls into a black hole**: A ring of gas becomes turbulent by itself, falls in, and jets take energy out of the hole's spin. How much falls in, with how much spin and field, is [compared with nine other programs](docs/design.md#magnetised-gas-ferron-plasma), and radio waves from the moving gas show what a telescope would see.
 * **Fast neighbour search**: Sorts a million particles into a 2D or 3D grid in 0.07 ms on an RTX 4080 ([benchmarks](docs/benchmarks.md)), in boxes with walls or wrap-around, and is checked against brute force.
 * **Same input, same result**: `clippy.toml` bans hash maps, wall-clock reads and platform float functions in every crate, which use `libm` instead.
-* **Safe Rust**: Compiles with `unsafe_code = "forbid"` and embedded shaders. Only the shader compiler for bodies on the GPU, which `make tools` installs, needs C++.
+* **Safe Rust**: Compiles with `unsafe_code = "forbid"` and embedded shaders, except for one line that turns on ray tracing hardware. Only the shader compiler for bodies on the GPU, which `make tools` installs, needs C++.
 
 ## Installation
 

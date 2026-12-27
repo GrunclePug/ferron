@@ -352,7 +352,7 @@ fn clouds_with_a_depth_belong_to_the_sky() {
 #[ignore = "it measures, on the graphics card"]
 fn report_speed() {
     let air = air();
-    let gpu = GpuContext::new_headless_with_rays().expect("there is a graphics card");
+    let gpu = GpuContext::new_headless(false).expect("there is a graphics card");
     println!("{}", gpu.adapter_info.name);
     let mut looks = Looks::new(gpu, [WIDE, HIGH]);
     let mut skies = skies(&air);

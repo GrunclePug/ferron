@@ -391,18 +391,9 @@ fn wrong_scenes_are_refused() {
 }
 
 /// The hardware of the graphics card, which lavapipe plays here.
-#[cfg(feature = "ray-device")]
 #[test]
 fn the_hardware_finds_what_trying_everything_finds() {
-    if !ferron_gpu::on_lavapipe_alone("the_hardware_finds_what_trying_everything_finds") {
-        return;
-    }
-    let gpu = GpuContext::new_headless_with_rays().expect("lavapipe has ray queries");
-    assert!(
-        gpu.adapter_info.name.contains("llvmpipe"),
-        "{}",
-        gpu.adapter_info.name
-    );
+    let gpu = GpuContext::new_headless_with_rays(true).expect("lavapipe has ray queries");
     assert_eq!(Way::best(&gpu), Way::Hardware);
     for (name, scene) in scenes() {
         compare(&gpu, Way::Hardware, name, &scene);

@@ -33,7 +33,6 @@ use std::path::PathBuf;
 
 use ferron_denoise::dlss::Opening;
 use ferron_denoise::wgpu;
-use ferron_gpu::GpuContext;
 use ferron_light::Way;
 
 type Failed = Box<dyn std::error::Error>;
@@ -62,10 +61,7 @@ fn main() -> Result<(), Failed> {
     }
     let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
     descriptor.backends = wgpu::Backends::VULKAN;
-    let (gpu, dlss) = match Opening::new(descriptor).open(None)? {
-        (gpu, Some(dlss)) => (gpu, Some(dlss)),
-        (gpu, None) => (GpuContext::new_headless_with_rays().unwrap_or(gpu), None),
-    };
+    let (gpu, dlss) = Opening::new(descriptor).open(None)?;
     println!("{} with {:?}", gpu.adapter_info.name, Way::best(&gpu));
     match what.as_str() {
         "surfaces" => samples::write(&gpu, &folder, passes, &names)?,

@@ -154,10 +154,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<(), Failed> {
     std::fs::create_dir_all(&folder)?;
     let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
     descriptor.backends = wgpu::Backends::VULKAN;
-    let (gpu, dlss) = match Opening::new(descriptor).open(None)? {
-        (gpu, Some(dlss)) => (gpu, Some(dlss)),
-        (gpu, None) => (GpuContext::new_headless_with_rays().unwrap_or(gpu), None),
-    };
+    let (gpu, dlss) = Opening::new(descriptor).open(None)?;
     let way = Way::best(&gpu);
     println!("{} with {way:?}", gpu.adapter_info.name);
     println!(

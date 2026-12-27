@@ -19,7 +19,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .nth(1)
         .ok_or("where should the picture go?")?;
     // A game has its own device, and hands it over with `GpuContext::from_wgpu`.
-    let gpu = GpuContext::new_headless_with_rays().or_else(|_| GpuContext::new_headless(false))?;
+    let gpu = GpuContext::new_headless(false)?;
 
     // The world, in metres.
     let mut world = World::new();

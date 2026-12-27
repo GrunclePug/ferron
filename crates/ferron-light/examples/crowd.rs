@@ -45,7 +45,7 @@ fn main() -> Result<(), Failed> {
     };
     let (things, moving, lamps): (usize, usize, usize) =
         (things.parse()?, moving.parse()?, lamps.parse()?);
-    let gpu = GpuContext::new_headless_with_rays()?;
+    let gpu = GpuContext::new_headless(false)?;
     let way = match way.as_str() {
         "tree" => Way::Tree,
         "hardware" => Way::Hardware,
