@@ -582,7 +582,12 @@ fn cases() -> Vec<Case> {
         });
     }
     // Long enough for the light to come to rest.
-    for (name, more) in [("room", ""), ("evening", "--hour 21 --view mirror")] {
+    for (name, more) in [
+        ("room", ""),
+        ("evening", "--hour 21 --view mirror"),
+        ("fog", "--view door --fog 12"),
+        ("fire", "--hour 21 --fire"),
+    ] {
         cases.push(Case {
             name: format!("lighting-{name}"),
             args: format!("lighting view --scene room {more} --width 400 --height 250 --frames 48"),

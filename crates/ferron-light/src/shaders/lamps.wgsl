@@ -156,9 +156,25 @@ fn from_sky(at: vec3<f32>, dice: vec4<f32>) -> Beam {
     return beam;
 }
 
-// What comes through from a lamp to a place on a surface, `inside` something clear or air: nothing behind solid
-// things and glass that bends light, and a part behind clear sheets.
-fn lets_through(at: vec3<f32>, flat: vec3<f32>, skin: f32, inside: vec2<u32>, beam: Beam) -> Light {
+// What of straight light comes through a sheet.
+fn through_sheet(spot: Spot, along: vec3<f32>) -> Light {
+    if spot.solid <= 0.0 {
+        return Light(1.0);
+    }
+    let matter = matters[spot.matter];
+    // Frosted glass sends light somewhere else.
+    var lets = Light(0.0);
+    if spot.clear * (1.0 - spot.metal) >= 1.0 && matter.thin == 1u && spot.rough < MIRROR {
+        lets = sheet_lets(spot, along);
+    }
+    return mix(Light(1.0), lets, spot.solid);
+}
+
+// What comes through from a lamp to a place, `inside` something clear or air: nothing behind solid things and
+// glass that bends light, and a part behind clear sheets and through haze. For a place on a surface, `flat` is
+// its normal, and otherwise the direction of the lamp. `how` haze counts: SOFT if nothing else looks for the light
+// that it turns by a degree or two.
+fn lets_through(at: vec3<f32>, flat: vec3<f32>, skin: f32, inside: vec2<u32>, beam: Beam, how: u32) -> Light {
     let start = off(at, flat * select(-1.0, 1.0, dot(beam.along, flat) > 0.0), skin);
     var along = beam.along;
     var most = FAR;
@@ -174,6 +190,9 @@ fn lets_through(at: vec3<f32>, flat: vec3<f32>, skin: f32, inside: vec2<u32>, be
         return Light(0.0);
     }
     var left = deep(inside.x, beam.distance);
+    if inside.x == NONE {
+        left = haze_lets(start, along, most, how);
+    }
     if world.sheets == 0u {
         return left;
     }
@@ -183,18 +202,9 @@ fn lets_through(at: vec3<f32>, flat: vec3<f32>, skin: f32, inside: vec2<u32>, be
         if met.distance < 0.0 {
             return left;
         }
-        let spot = look_at(met, along, 0.0);
-        if spot.solid > 0.0 {
-            let matter = matters[spot.matter];
-            // Frosted glass sends light somewhere else.
-            var lets = Light(0.0);
-            if spot.clear * (1.0 - spot.metal) >= 1.0 && matter.thin == 1u && spot.rough < MIRROR {
-                lets = sheet_lets(spot, along);
-            }
-            left *= mix(Light(1.0), lets, spot.solid);
-            if all(left <= vec4(0.0)) {
-                return left;
-            }
+        left *= through_sheet(look_at(met, along, 0.0), along);
+        if all(left <= vec4(0.0)) {
+            return left;
         }
         from_here = met.distance * 1.000001 + 1e-6;
     }

@@ -109,6 +109,10 @@ pub struct SmokeSettings<D: Dim> {
     pub smoke_glow: f32,
     /// The part of the smoke that is gone after a unit of time, for small values.
     pub fading: f32,
+    /// The soot of a flame burns at its tip, or its smoke would be as black as that of a tyre: the
+    /// heat from which smoke burns, and the part of it that does in a unit of time, for small values,
+    /// in air of which nothing has burnt. That is so little that it needs no air and gives no heat.
+    pub smoke_burns: [f32; 2],
     /// Hot air is thin: the same pressure moves it more, and it needs more room while it gets
     /// hotter. Without this, heat only makes it rise, which is right for small differences.
     pub thin: bool,
@@ -205,6 +209,7 @@ impl<D: Dim> SmokeSettings<D> {
             glow: 0.0,
             smoke_glow: 0.0,
             fading: 0.0,
+            smoke_burns: [1.0, 0.0],
             thin: false,
             transport: Transport::Halves,
             pressure_rounds: 4,
@@ -303,6 +308,14 @@ impl<D: Dim> SmokeSettings<D> {
                 "positive",
             ));
         }
+        let [heat, speed] = self.smoke_burns;
+        if !(heat > 0.0 && speed >= 0.0) {
+            return Err(wrong(
+                "heat and speed of burning smoke",
+                format!("{heat} and {speed}"),
+                "positive",
+            ));
+        }
         for axis in 0..D::AXES {
             if !(4..=2048).contains(&self.cells[axis]) {
                 return Err(wrong("cells", self.cells[axis], "from 4 to 2048"));
@@ -379,7 +392,12 @@ impl<D: Dim> SmokeSettings<D> {
             spread: [smoke, heat, fuel, fuel],
             fire: [fire.ignition, fire.speed, fire.air, 1.0 / self.density],
             burnt: [fire.heat, fire.smoke, self.glow, self.fading],
-            rest: [libm::expf(-self.drag * step), self.smoke_glow, 0.0, 0.0],
+            rest: [
+                libm::expf(-self.drag * step),
+                self.smoke_glow,
+                self.smoke_burns[0],
+                self.smoke_burns[1],
+            ],
             sources,
         }
     }

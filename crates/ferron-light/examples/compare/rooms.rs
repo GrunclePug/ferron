@@ -4,7 +4,7 @@
 use ferron_light::craft::places::{Hour, hall as church, house, street};
 use ferron_light::glam::{Affine3A, Quat, Vec2, Vec3};
 use ferron_light::{
-    Bands, Eye, Film, Matter, Mesh, Metal, Sky, Soft, Sun, ThingId, World, daylight,
+    Bands, Eye, Film, Haze, Matter, Mesh, Metal, Sky, Smoke, Soft, Sun, ThingId, World, daylight,
 };
 
 pub struct Room {
@@ -69,6 +69,38 @@ fn part_of_place(name: &str) -> Option<Room> {
         white: place.white,
         world: place.world,
     })
+}
+
+/// The flames of a camp fire at one moment, one metre high, and thin smoke above. They are as hot and as thick as
+/// those of the studio.
+pub fn flames(at: Vec3) -> Smoke {
+    const CELL: f32 = 1.0 / 30.0;
+    const CELLS: [u32; 3] = [48, 72, 48];
+    let soot = Haze::soot();
+    let much = 4.0 / (soot.sends + soot.takes).luminance();
+    let kind = Haze {
+        sends: soot.sends * much,
+        takes: soot.takes * much,
+        ..soot
+    };
+    let corner = at - Vec3::new(0.8, 0.0, 0.8);
+    let mut smoke = Smoke::new(kind, corner, CELL, CELLS, vec![]);
+    for i in 0..smoke.count() as u32 {
+        let [x, y, z] = [i % 48, i / 48 % 72, i / 48 / 72].map(|n| (n as f32 + 0.5) * CELL);
+        // Tongues that bend more the higher they are, and get narrower.
+        let bend = 0.1 * y * libm::sinf(5.0 * y + 1.0);
+        let side = Vec2::new(x - 0.8 - bend, z - 0.8 + 0.7 * bend);
+        let around = libm::atan2f(side.y, side.x);
+        let wide = (0.2 - 0.14 * y) * (1.0 + 0.3 * libm::sinf(3.0 * around + 6.0 * y));
+        let inside = (1.4 - side.length() / wide.max(0.05)).clamp(0.0, 1.0);
+        let left = (1.0 - (y - 0.7).max(0.0) / 0.4).clamp(0.0, 1.0);
+        smoke.much.push(inside * (0.1 + 0.9 * left));
+        smoke
+            .heat
+            .push(293.0 + inside * left * (1_250.0 - 200.0 * y));
+    }
+    smoke.most = 1.0;
+    smoke
 }
 
 fn put(world: &mut World, mesh: Mesh, matter: Matter, place: Affine3A) {

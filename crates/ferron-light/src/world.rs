@@ -8,7 +8,7 @@ use glam::{Affine3A, Vec3, Vec4};
 
 use crate::air::{Fine, between, square};
 use crate::picture::Shown;
-use crate::{Bands, LightError, Matter, Mesh, Picture};
+use crate::{Bands, Haze, LightError, Matter, Mesh, Picture, Smoke};
 
 /// A shape in a [`World`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -137,6 +137,10 @@ pub(crate) struct Changes {
     pub things: Touched,
     /// The sky or the Sun.
     pub sky: bool,
+    /// The haze.
+    pub haze: bool,
+    /// The smoke.
+    pub smoke: bool,
 }
 
 /// Numbers of things, each once.
@@ -177,6 +181,8 @@ pub struct World {
     /// Numbers of things that were taken away.
     free: Vec<u32>,
     pub(crate) sky: Sky,
+    pub(crate) haze: Option<Haze>,
+    pub(crate) smoke: Option<Smoke>,
     pub(crate) changes: Changes,
 }
 
@@ -331,6 +337,35 @@ impl World {
     /// What is all around.
     pub fn sky(&self) -> &Sky {
         &self.sky
+    }
+
+    /// Fill the air with fog, dust or smoke, or clean it.
+    ///
+    /// Shaders for a world without haze are made without it, because that is faster. The first haze makes them anew,
+    /// which can take some seconds. A world that gets haze later can begin with one that sends and takes nothing.
+    pub fn set_haze(&mut self, haze: Option<Haze>) {
+        if self.haze != haze {
+            self.haze = haze;
+            self.changes.haze = true;
+        }
+    }
+
+    /// Put smoke somewhere, or take it away. For the shaders it counts as haze.
+    pub fn set_smoke(&mut self, smoke: Option<Smoke>) {
+        if self.smoke != smoke {
+            self.smoke = smoke;
+            self.changes.smoke = true;
+        }
+    }
+
+    /// The haze that has a shape.
+    pub fn smoke(&self) -> Option<&Smoke> {
+        self.smoke.as_ref()
+    }
+
+    /// What is in the air.
+    pub fn haze(&self) -> Option<&Haze> {
+        self.haze.as_ref()
     }
 
     /// Add a shape, a material and a thing at once.

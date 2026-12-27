@@ -74,6 +74,11 @@ struct Heavens {
     domes: u32,
     nights: u32,
     fine: u32,
+    // The light of haze far away, from its lowest height on.
+    mist: u32,
+    mist_low: f32,
+    mist_step: f32,
+    pad: u32,
     domes_at: array<Dome, 4>,
     nights_at: array<NightRow, 2>,
     faint: vec4<f32>,

@@ -417,7 +417,7 @@ No setting of the position-based version came close in both columns of the dam, 
 * **Moving smoke.** It moves along one axis after the other. What goes through a face is right to the third order in space and time, within limits that let no new highs or lows appear [90]. The amount of air in a cell is only right again after all axes, so each pass also counts the air [91]. The order of the axes turns around every time, so that most of what the order does to the result cancels [191]. Air can go a whole cell along each axis in a round. Our first way moved smoke along all axes at once and in two stages, and needed 12 passes for each cell of the way in 3D. This one needs 3 and comes closer ([comparison](benchmarks.md#smoke-and-fire)).
 * **Long steps.** In 3D in the studio, the fastest air goes about two cells in a step, and most of it less than one. In our rough flow, a step of a cell at the typical speed was as exact as half of one, and a step of two cells was not. Viscosity and spreading set a limit, too, and `longest_time_step` gives it.
 * **Hot air.** With `thin`, hot air is as thin as it is at a constant pressure, and takes up more room while it gets hotter. Fires need that: air at 1200 °C takes up five times the room. Without it, heat only makes air rise, which is right for small differences.
-* **Fire.** Fuel is a gas that burns where it is hot enough and has air. It turns into heat, smoke and burnt air. Hot smoke glows its heat away with the fourth power of the temperature. How fast depends on the smoke in it with `smoke_glow`, for [light in 3D](#coupling-ferron-coupling). The heat that is left after a step is exact, so long steps don't cool it below its surroundings.
+* **Fire.** Fuel is a gas that burns where it is hot enough and has air. It turns into heat, smoke and burnt air. With `smoke_burns`, the smoke burns as well where it is hot and there is air left. That is what ends a flame: without it, a camp fire bright enough to be real has smoke as black as that of a tyre. Hot smoke glows its heat away with the fourth power of the temperature. How fast depends on the smoke in it with `smoke_glow`, for [light in 3D](#coupling-ferron-coupling). The heat that is left after a step is exact, so long steps don't cool it below its surroundings.
 * **What we changed.**
   * **Moving swirls (`Halves`).** The usual way to move the speed of the air is to look where it came from [85], and to go there and back to find and remove the error [86]. The pressure that comes after that takes energy out of all swirls. We let the pushes and the pressure do half of their work before the air moves and half after it, with the pressure of the last step for the first half. It takes as long as [86], and its error with 256 cells in 2D was 0.003 instead of 0.10. In 3D, with 80 cells, it was 0.18 instead of 0.33. A reflection in the middle of the step [87] was worse and took twice the time. Moving lines instead of speeds [88] was as good in 2D, but in 3D it made energy with long steps and blew up in long runs ([comparison](benchmarks.md#smoke-and-fire)). Swirls lose 0.4% of their energy while they go once around a box with 64 cells, and 44% the usual way.
   * **Open sides cost something.** Air outside is at rest, so its pressure falls by half the square of its speed on the way in (Bernoulli). With a pressure of 0 instead, as is common, wind through a box is free, and a fire feeds a storm that never ends. Fire Dynamics Simulator also treats incoming air this way [92].
@@ -1424,12 +1424,13 @@ A game hands over its world, and gets back the light that comes into an eye, in 
 
 After that, a denoiser turns one noisy picture of 960x540 into a clear one of 1920x1080: [DLSS or our own network](#ray-reconstruction-ferron-denoise). `Live` hands over what those need, with the motion of things behind mirrors and glass.
 
-**Cells.** Surfaces are cut into small squares, 2% of their distance wide, that belong to a thing and move with it. They live in a table that finds a place by its hash, as in the work of Binder and others [216] and of GI-1.0 [217], and only exist while someone asks for them. So the cost follows from what is in view, not from the size of the world. A cell adds up photons for up to 64 pictures. It holds only matte light, because rays follow all shine, however rough. Each lookup takes a random step to the side, so that no edges show.
+**Cells.** Surfaces are cut into small squares, 2% of their distance wide, that belong to a thing and move with it. They live in a table that finds a place by its hash, as in the work of Binder and others [216] and of GI-1.0 [217], and only exist while someone asks for them. So the cost follows from what is in view, not from the size of the world. A cell adds up photons for 64 pictures, and for up to 256 when nothing but lamps has changed for eight seconds (half of the time since then, so that light which came to rest replaces older one). It holds only matte light, because rays follow all shine, however rough. Each lookup takes a random step to the side, so that no edges show.
 
-Three things about cells took the light in a furnished house from up to 16% off in places to within about 2% nearly everywhere:
+Four things about cells took the light in a furnished house from up to 16% off in places to within about 2% nearly everywhere, and that around the windows of a church from up to 61% off to within 8%:
 
 * **Only surface that light can reach counts.** Where a table leg stands on a floor, or a book in a shelf, a cell also holds surface that is buried in something else. It would make the rest look darker. So each place that measures a cell looks a short way up, and doesn't count if it is inside of another thing.
 * **A cell knows from where its light comes.** Rough wood and stone send more light back to where it came from. With a mean direction and how much the directions differ, a cell counts as part light from one side and part light from everywhere, and the matte base is worked out for both.
+* **A wall parts a cell in two.** The sill of a window goes on outside of the pane, and a floor goes on in the next room, where the light has nothing to do with that on this side. To ask with a ray on which side each place is would be right, but it took 2 to 4 ms of a picture. Walls and panes are flat, though. So a new cell sends rays along its surface to 12 places. What they meet cuts the cell along a line, and up to two of these lines explain what can't be seen. Then a cell is two cells, and to know which one is meant takes a comparison instead of a ray. Legs of tables and leaves hide something, too, but no line explains what, so they part nothing. A cell looks again about once a second, because doors close. Cells that look do it side by side, in a step of their own. In the step for all cells, the others had to wait for them, which took 0.3 ms more. Each of the 12 places has a thread of its own, too. One thread that went from place to place kept the whole card waiting for the slowest cell, and without hardware for ray tracing that alone took 9 ms. All of this takes 0.3 ms of a picture in a plain room, and 1 to 2 ms in a furnished house, a street, or a church full of pillars and benches.
 * **Wet and dry are apart.** What is under water or inside of glass has cells of its own. Otherwise the bright bottom of a pool would leak over the waterline. Rays, photons and shadow rays all know what they are in, and lose light on the way through it, also after they have bounced.
 
 **Sparks.** Now and then a ray finds something very bright that few others find. One such pixel can't be told from a lamp by what makes the picture clear, and flashes. So a ray may bring no more than eight times what looks white and what its place gets straight from lamps (`Effort::brightest`). In the house, this leaves out less light than we can measure. In the church, where a few patches of sunlight light everything, it is up to 4%.
@@ -1459,6 +1460,7 @@ Three things about cells took the light in a furnished house from up to 16% off 
 | Light of the sky to the ground under 1 m of coloured water and back up, against a formula (exact and live) | 0.1% off |
 | A closed box whose walls all shine and reflect 20%, 50% or 80%, against the sum of a series (live) | 0.02%, 0.7% and 1% off |
 | A room with every kind of surface and lamp, against the exact tracer (live, on lavapipe) | 0.5% less light as a whole, squares of 8 pixels off by 2.4% on average and 14% at most |
+| Two rooms on one floor, with a thin wall between them that goes through the cells, and a lamp in one (live) | 0.1% of its light is in the other room |
 | A lamp that is turned down to a tenth (live) | there is 9% of the light in the next picture, and 11% on average in the eight after it |
 | A box that is put around the lamp, without telling anyone that this changes the light (live) | less than 0.1% of the light is left after 30 pictures |
 | The light under a glass ball that moves with 0.6 m/s (live) | 4% less than at rest, 5 cm around its bright spot. With one memory for all light it was 81% less |
@@ -1473,13 +1475,94 @@ What else we considered:
 What it can't do or gets wrong:
 
 * Cells blur what is finer than they are: the edge of a bright spot on a wall that one sees in a mirror, or a thin shadow in light that already came back from something.
-* Where a pane divides a surface, such as the opening of a window, a large cell can hold a bit of both sides. In the church, the stone around windows 30 m away is up to a third too bright.
+* The 12 rays of a new cell can miss a small corner that is cut off by a wall. A test with a lamp behind a wall that goes right through the cells finds 0.1% of its light on the dark side, and 0.9% without the lines.
 * The sky counts for cells through one ray for each of them, so its light in dark corners takes some tenths of a second to come to rest.
 * Four bands can't tell apart two lamps that look the same but have other spectra, such as sodium light and an orange LED.
 * Light isn't polarised, and doesn't interfere. `ferron-photons` [has scenes for that](#light-as-a-wave-ferron-photons).
 * Colours that glass bends less than about half a degree apart go on together. So the edge of a lens has no coloured seam.
 * A guide knows 32 lamps. Where more of them light a place, it learns the ones that send most.
 * Shapes and pictures can't be taken out of a world again, only things.
+
+### Haze in games (`ferron-light`)
+
+`World::set_haze` fills the air with fog, dust or smoke. Beams from windows, lamps and torches become visible, and what is far away fades. Haze has no shape of its own: up to one height it is the same everywhere, and above, it gets thinner. It says how much light it sends elsewhere and swallows on a metre in each band, and how large its drops are. `Haze::fog` takes the distance at which one can just see something, by the rule of the World Meteorological Organization [494], and `Haze::of` has the colours of dust and smoke by the formulas of Mie, like [the sky](#the-sky-ferron-light).
+
+**Where drops send light** follows from how large they are, by the formulas of Jendersie and d'Eon [495], which join two older ones [496, 497]. Drops of fog send most of it on within a few degrees. A photon that turns so little still goes where it was going, so haze counts in two ways:
+
+* What an eye looks through is as thick as it really is. That is what one can see through fog, and it is exact.
+* For light on its way to other things, the part that goes nearly straight on counts as if it had met nothing (delta-M [544]). For drops of 15 µm, photons then meet half as many of them, and light arrives in the same places. What this turns by a degree or two is put back where one can see it: as the glow around the Sun, and as a blur on things behind fog.
+
+**The steps of a picture** go on as before, and each knows haze:
+
+* **Haze** comes after what one sees. On the way of each pixel's ray, three places get a shadow ray to the Sun, and one gets a ray to a lamp. That one is the best of eight, half of them chosen by how much haze is before them, and half by how close they are to the lamp [146]. All other light there comes from a cell in the air.
+* **Photons** meet haze on their way, and turn or go on. On each piece of their way they leave light in cells of the air: lumens times metres, which over the volume of a cell is the light in it. This is the estimate by the length of paths [498], and it has far less noise than counting where they turn.
+* **Cells in the air** are four times as wide as those on surfaces, but no wider than a tenth of the way between two drops that matter, because light from above and below would mix in them. Far away behind fog they can be wider. A cell that a wall cuts belongs to the side from which it was asked for, so light doesn't leak through walls.
+
+**A cell knows from where its light comes.** Fog looks brighter towards the Sun than away from it, and a mean over all directions would lose that. A table of directions for each cell would cost too much, so it keeps eight numbers: the mean direction, and the means of its products. Haze sends that on by its own harmonics up to the fourth order. The third and fourth come from the first two, by a rule that is exact for a lobe and for even light with a lobe. For light through a hole or around the Sun, it counts as a lobe. That brought the worst cases from 12% to 20% off to 2% to 6%.
+
+**Fog must not look at itself.** A ray that a cell in the air sends out may end at another cell that already knows its light, as on surfaces. But where fog turns light many times, whatever one cell got wrong comes back to it from its neighbours, and larger, because it counts most in just the direction from which it came. Single rays then brought hundreds of times more than the sky has. In fog of 15 m, pictures of the same place were 1% too dark in one run and 14% too bright in the next, with patches that stayed for hundreds of pictures. Leaving out such rays, or trusting them less, makes fog up to 50% too dark, for the same reason. So three of four rays go on, and find the sky. Eight runs are now within 2% of each other instead of 12%, for up to 1.8 ms of a picture in fog of 12 m, and up to 1 ms in fog of 60 m.
+
+**The fog of a whole valley** can't be filled with photons. Beyond the world of a game, haze is the same in each direction, so its light is known without them: by discrete ordinates [499], in the form with one small matrix for each order [500]. The processor solves that in a few milliseconds when the haze or the Sun changes, and writes a table of the light at 12 heights in 1,024 directions. Rays that leave the world end there.
+
+**Nobody pays for haze that isn't there.** Even asking whether there is any took up to 0.5 ms of a picture, so shaders know nothing of it until a world has some for the first time. Making them takes a driver up to 9 seconds on a device that has never seen them. With `Live::set_waits(false)`, a game goes on without haze until another thread has them ready. The same is true for velvet, thin films and other rare surfaces. An empty haze at the start prepares them.
+
+| Test | Result |
+| --- | --- |
+| White haze that swallows nothing, over white ground under a sky that is the same everywhere, can't be seen | within 1% for drops of 0.03 to 30 µm (exact), and 2% (live) |
+| How much of a lamp is left behind fog that gets thinner with the height, against a formula (exact) | within 0.3% |
+| The glow around a small lamp, against a sum over the way (exact) | within 3% |
+| Light in a layer of fog that goes on forever, against millions of random walks | within 1% |
+| Pictures in the open and in a room, in fog of 60 m and 1 km and in smoke, against the exact tracer (live) | [within 1.1% in most cases, 2.9% at most](benchmarks.md#lighting-for-games) |
+| The same in fog of 15 m | within 5%, and 6.5% for a lamp |
+| A game that doesn't wait for shaders | the picture goes on without haze, and then has it |
+
+What it can't do or gets wrong:
+
+* In smoke so dark that it swallows a third of the light it meets, what comes from the side or below, where it is faintest, can be 10% to 25% too bright.
+* In fog of 15 m in the Sun, light in the open is 4% too bright, because what turns little counts as not turned.
+* Where the light in thick fog comes from a small window, patches of it are a quarter too bright or too dark for the first 100 pictures, and a tenth after 300.
+* Haze has no shape. [Smoke](#smoke-and-fire-in-games-ferron-light) does.
+* Shadows of clouds with a depth fall on the ground, but not into the fog far away.
+* Below the land around a world, its fog goes on without an end.
+* The exact tracer stops paths after 1,000 turns. In thick haze that swallows nothing, that leaves out a little light, so all tests have some that does.
+
+### Smoke and fire in games (`ferron-light`)
+
+`World::set_smoke` puts smoke with a shape into the world: a box, turned and stretched in any way, with a grid that says how much is where, and how hot it is. There can be fog everywhere at the same time, which is made of something else. A place in both sends each kind of light on in its own way. `Stage::pour_smoke` fills the grid from a buffer on the graphics card, such as that of `Smoke` in `ferron-fluids`, so a simulation never leaves the card. This crate knows nothing of the other one, only how a number of the buffer becomes an amount or a temperature.
+
+**Light meets smoke** as it meets fog: beams show up in it, it throws shadows, and photons light it from all sides. Rays go through its grid in steps of two cells, and those of the eye in steps of one. What an eye looks through is exact, and light on its way elsewhere counts what goes nearly straight on as if it had met nothing, as in fog.
+
+**Fire is smoke that is hot enough.** What takes light away gives off as much as a black body with its temperature, times the part that it takes [505]. So flames need no picture and no lamp: soot at 1,400 K is orange because black bodies are, it shines the more the thicker it is, and a flame without soot is nearly dark. `Haze::soot` has measured numbers: a gram in a cubic metre takes 8.7 per metre of red light [502], more of blue light in proportion to one over the wavelength, and a quarter of that goes on elsewhere [503].
+
+**The light of a fire** gets to things in three ways, and none counts twice:
+
+* **Photons** start all over the flames, more often where they are bright, and bring light to cells as those of lamps do. The smoke that they come from can take them back.
+* **Places that one sees** choose a bright place in the flames, and then count all of the fire on the line through it. How likely this direction was follows from adding up the brightness along the line (Simon and others [168]), so it can be weighed against rays that found the fire by themselves. Nothing gets too bright close to the flames, which is where one place at a time fails.
+* **Places in mirrors and corners** take one place in the fire as if it were a small lamp, which has to compete with real lamps for one ray. The way above took 1.6 ms more in a church, and nearly all of that was for having its code in the shader, not for running it.
+
+A fire flickers, so its light has the short memory of lamps that flicker.
+
+**The camp fire of the studio** burns wherever there is level ground and room for it (`G`). Its air is a box of 1.6 x 2.4 x 1.6 m with 166,000 cells, in which [fuel burns](#fluids-ferron-fluids) above five logs. Its flames were tuned to what was measured above burning piles of wood: they take 0.75 to 1.3 per metre of all their own heat, and are 870 to 1,300 K hot on average [504]. Soot takes about five times as much of light as of heat from flames, because the waves of light are that much shorter. So ours take 4 to 7 per metre of light where they are thickest. A test checks this. The hottest cells have 1,540 K. How much fuel five logs give off was chosen by eye.
+
+| Test | Result |
+| --- | --- |
+| Hot smoke at 1,200, 1,900 and 3,500 K, against black bodies behind a formula for its depth (exact and live) | within 1% |
+| The light of a fire on a sheet, against a sum over all its cells (exact and live) | 1% to 2% less, most of which the smoke takes back itself |
+| A fire in a room with a mirror and coloured walls, against the exact tracer (live) | 3% less when one looks at the fire, and 1% more on the floor |
+| Smoke in front of a lamp, against a sum over its cells (exact and live) | within 0.2% |
+| White smoke that swallows nothing, under a sky that is the same everywhere, can't be seen | within 0.5% (exact), and 2.7% (live) |
+| Smoke and fog at the same place, against the exact tracer (live) | 2.7% more |
+| Smoke from a buffer on the graphics card, against the same from the processor | the same pictures |
+
+How right it is in larger rooms, and what it costs, is in the [benchmarks](benchmarks.md#lighting-for-games).
+
+What it can't do or gets wrong:
+
+* A world has one box of smoke, and what is finer than its cells is even.
+* Nothing says how smoke moves, so a denoiser can leave a trace of flames that move fast.
+* Air above a fire bends light in reality, and things shimmer behind it. Here, it doesn't.
+* The blue at the foot of a flame is light of molecules, not of heat, and isn't there. Neither are sparks.
+* The glowing coals don't burn down, and nothing else catches fire.
 
 ### The sky (`ferron-light`)
 
@@ -1870,7 +1953,7 @@ Stages 1 to 10 and 14 are done, light in slow motion from stage 11, and black ho
 14. **Single photons.** Photons one by one on an optical table and in space, waves of matter, and atoms with light, in [`ferron-quantum`](#single-photons-and-matter-waves-ferron-quantum).
 15. **Strong and fast light.** Lasers, light that changes what it goes through, matter that changes while light is in it, fluids of light, cloaks and tweezers, in [`ferron-fields`](#strong-and-fast-light-ferron-fields). Done.
 16. **Radiation.** Cherenkov light, X-rays, PET, neutrons, and what detects them, in `ferron-radiation`. [Done](#radiation-ferron-radiation).
-17. **Lighting for games.** Photons in real time instead of traditional lighting, in [`ferron-light`](#lighting-for-games-ferron-light). Done for rooms, houses and streets. Haze between things, and light in places as large as a landscape, come next.
+17. **Lighting for games.** Photons in real time instead of traditional lighting, in [`ferron-light`](#lighting-for-games-ferron-light). Done for rooms, houses and streets, and for fog, smoke and fire in them. Light in places as large as a landscape comes next.
 18. **A world to walk through.** An environment in the studio that this lights, in first person, with a flashlight, doors, weather, the time of day, and things that obey the physics of the other crates.
 
 ### Foundation
@@ -2053,7 +2136,7 @@ Stages 1 to 10 and 14 are done, light in slow motion from stage 11, and black ho
 165. Peskin 2002, The immersed boundary method, Acta Numerica 11, 479.
 166. Roma, Peskin and Berger 1999, An adaptive version of the immersed boundary method, Journal of Computational Physics 153, 509.
 167. Uhlmann 2005, An immersed boundary method with direct forcing for the simulation of particulate flows, Journal of Computational Physics 209, 448.
-168. Simon, Hanika, Zirr and Dachsbacher 2017, Line integration for rendering heterogeneous emissive volumes, Computer Graphics Forum 36(4), 101.
+168. Simon, Hanika, Zirr and Dachsbacher 2017, [Line integration for rendering heterogeneous emissive volumes](https://doi.org/10.1111/cgf.13228), Computer Graphics Forum 36(4), 101.
 169. Huang, Shin and Sung 2007, Simulation of flexible filaments in a uniform flow by the immersed boundary method, Journal of Computational Physics 226, 2206.
 170. Favier, Revell and Pinelli 2014, A lattice Boltzmann-immersed boundary method to simulate the fluid interaction with moving and slender flexible objects, Journal of Computational Physics 261, 145.
 171. Tekinalp et al. 2024, Soft, slender and active structures in fluids: embedding Cosserat rods in vortex methods, [arXiv:2401.09506](https://arxiv.org/abs/2401.09506).
@@ -2343,6 +2426,17 @@ Stages 1 to 10 and 14 are done, light in slow motion from stage 11, and black ho
 491. Goudsmit and Saunderson 1940, [Multiple scattering of electrons](https://doi.org/10.1103/PhysRev.57.24), Physical Review 57, 24.
 492. Hardin and Sloane 1996, [McLaren's improved snub cube and other new spherical designs in three dimensions](https://doi.org/10.1007/BF02711518), Discrete & Computational Geometry 15, 429.
 493. Novák, Selle and Jarosz 2014, [Residual ratio tracking for estimating attenuation in participating media](https://doi.org/10.1145/2661229.2661292), ACM Transactions on Graphics 33(6).
+494. World Meteorological Organization, [Guide to Instruments and Methods of Observation](https://community.wmo.int/cimo-guide), WMO-No. 8, chapter 9, on visibility.
+495. Jendersie and d'Eon 2023, [An approximate Mie scattering function for fog and cloud rendering](https://research.nvidia.com/labs/rtr/approximate-mie/), SIGGRAPH Talks.
+496. Henyey and Greenstein 1941, [Diffuse radiation in the galaxy](https://doi.org/10.1086/144246), Astrophysical Journal 93, 70.
+497. Draine 2003, [Scattering by interstellar dust grains. I. Optical and ultraviolet](https://doi.org/10.1086/379118), Astrophysical Journal 598, 1017.
+498. Novák, Georgiev, Hanika and Jarosz 2018, [Monte Carlo methods for volumetric light transport simulation](https://doi.org/10.1111/cgf.13383), Computer Graphics Forum 37(2).
+499. Chandrasekhar 1950, Radiative Transfer, Oxford University Press.
+500. Stamnes, Tsay, Wiscombe and Jayaweera 1988, [Numerically stable algorithm for discrete-ordinate-method radiative transfer in multiple scattering and emitting layered media](https://ntrs.nasa.gov/citations/19880058113), Applied Optics 27, 2502.
+502. Mulholland and Croarkin 2000, Specific extinction coefficient of flame generated smoke, Fire and Materials 24(5), 227.
+503. Bond and Bergstrom 2006, [Light absorption by carbonaceous particles: an investigative review](https://doi.org/10.1080/02786820500421521), Aerosol Science and Technology 40, 27.
+504. Quintiere and McCaffrey 1980, [The burning of wood and plastic cribs in an enclosure](https://nvlpubs.nist.gov/nistpubs/Legacy/IR/nbsir80-2054v1.pdf), NBSIR 80-2054, table 6-8, which has the values that Hägglund and Persson measured in 1974.
+505. Kirchhoff 1860, [Ueber das Verhältniss zwischen dem Emissionsvermögen und dem Absorptionsvermögen der Körper für Wärme und Licht](https://doi.org/10.1002/andp.18601850205), Annalen der Physik 185, 275.
 610. Nagra and York 1998, FDTD analysis of wave propagation in nonlinear absorbing and gain media, IEEE Transactions on Antennas and Propagation 46, 334.
 611. Andreasen and Cao 2009, Finite-difference time-domain formulation of stochastic noise in macroscopic atomic systems, Journal of Lightwave Technology 27, 4530, [arXiv:0901.0430](https://arxiv.org/abs/0901.0430).
 612. Andreasen and Cao 2010, Numerical study of amplified spontaneous emission and lasing in random media, Physical Review A 82, 063835, [arXiv:1008.3993](https://arxiv.org/abs/1008.3993).

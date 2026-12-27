@@ -5,6 +5,8 @@
 @group(0) @binding(10) var normal_out: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(11) var motion_out: texture_storage_2d<rgba32float, write>;
 
+@group(0) @binding(15) var<storage, read_write> veils: array<Veil>;
+
 struct Seen {
     spot: Spot,             // with a distance below 0 if there is nothing
     light: Light,
@@ -14,6 +16,10 @@ struct Seen {
     inside: vec2<u32>,      // clear matter around the ray
     far: f32,               // along the whole way
     bent: bool,             // whether there was glass or a mirror
+    veil: Veil,             // one of the ways through haze, more often one with much of it
+    veil_chance: f32,
+    ahead: Light,           // like that of `Veil`
+    hidden: Light,          // part of the light that comes from haze instead, if all had the same light
 }
 
 // How much the normal turns on the way over a triangle, in radians for each metre. Above 0 if the ray meets
@@ -50,14 +56,46 @@ fn look_along(towards: vec3<f32>, dice: ptr<function, vec4<u32>>, by_chance: boo
     var along = towards;
     seen.inside = clear_around(start);
     var hue = NONE;
+    var veils_all = 0.0;
+    var veil_here = 0.0;    // how much of all is in the chosen one
+    var hazy = 0.0;         // metres of the thickest fog
     for (var i = 0u; i < 12u; i++) {
         let spot = find(start, along, seen.cone, abs(spread));
         seen.along = along;
         seen.spot = spot;
+        let far = way_in_haze(spot, seen.inside, way_out(start, along));
+        let hazy_way = way_of_haze(start, along, far);
+        if has_fire() {
+            var rest = seen.left;
+            seen.light += fire_along(start, along, far, FULL, &rest);
+        }
+        if hazy_way.y > hazy_way.x {
+            let depth = haze_depth(start, along, far);
+            let lets = left_behind(depth, FULL);
+            // The colour of all of it together.
+            let fog = world.haze * depth.x;
+            let smoke_too = smoke_as().out * depth.y;
+            let keeps = (fog * world.haze_keeps + smoke_too * smoke_as().keeps) / max(fog + smoke_too, vec4(1e-20));
+            let from_haze = seen.left * keeps * (1.0 - lets);
+            seen.hidden += from_haze;
+            if by_chance {
+                let much = all_of(from_haze);
+                veils_all += much;
+                if roll(dice).x * veils_all < much {
+                    veil_here = much;
+                    seen.veil = Veil(start + hazy_way.x * along, hazy_way.y - hazy_way.x, along, NONE, seen.left, NONE, NONE, 0.0, 0u, Light(0.0), Light(0.0), Light(0.0));
+                }
+                seen.veil_chance = veil_here / max(veils_all, 1e-30);
+            }
+            seen.left *= lets;
+            hazy += depth.x;
+            seen.ahead = exp(min((world.haze - world.haze_soft) * hazy, Light(60.0))) - 1.0;
+        }
         if spot.distance < 0.0 {
-            seen.light += seen.left * sky_seen(start, along, abs(spread));
+            let end = start + far * along;
+            seen.light += seen.left * far_light_seen(end, along, abs(spread), seen.ahead);
             if !sun_found {
-                seen.light += seen.left * sun_seen(start, along);
+                seen.light += seen.left * sun_seen(end, along) * haze_lets(end, along, FAR, FULL);
             }
             return seen;
         }
@@ -115,7 +153,7 @@ fn look_along(towards: vec3<f32>, dice: ptr<function, vec4<u32>>, by_chance: boo
             if dot(along, world.sun_towards) > cos(radius) {
                 let share = 2.0 * PI * (1.0 - cos(radius));
                 seen.light += seen.left * world.sun / share * sun_passes(spot.at)
-                    * lets_through(spot.at, outwards, spot.skin, seen.inside, from_sun(spot.at, roll(dice).xy));
+                    * lets_through(spot.at, outwards, spot.skin, seen.inside, from_sun(spot.at, roll(dice).xy), SOFT);
             }
             sun_found = true;
         }
@@ -141,6 +179,7 @@ fn see(@builtin(global_invocation_id) id: vec3<u32>) {
     if id.x >= live.width || id.y >= live.height {
         return;
     }
+    smoke_pace = 1.0;
     var dice = vec4(id.xy, live.frame, live.seed << 16u);
     let at = (vec2<f32>(id.xy) + live.jitter) / vec2(f32(live.width), f32(live.height)) * 2.0 - 1.0;
     let along = normalize(live.ahead + at.x * live.right - at.y * live.up);
@@ -164,6 +203,14 @@ fn see(@builtin(global_invocation_id) id: vec3<u32>) {
         pixel.left = seen.left;
         pixel.inside = seen.inside.x;
     }
+    if has_haze() {
+        var veil = seen.veil;
+        veil.left /= max(seen.veil_chance, 1e-6);
+        veil.known = seen.light;
+        veil.ahead = seen.ahead;
+        pixel.light = Light(0.0);
+        veils[id.y * live.width + id.x] = veil;
+    }
     pixels[id.y * live.width + id.x] = pixel;
 
     // The denoiser wants to know what is there. That can't be another way in each picture.
@@ -181,6 +228,8 @@ fn see(@builtin(global_invocation_id) id: vec3<u32>) {
         let spot = steady.spot;
         let look = look_of(spot, -steady.along);
         diffuse = as_seen(steady.left * (look.dull + look.through * look.lets));
+        // Haze is white, more or less, and hides the colours behind it.
+        diffuse += as_seen(steady.hidden);
         specular = as_seen(steady.left * (look.kept + look.coat.kept));
         // The shine that is stronger says how rough it is.
         normal = vec4(spot.normal, select(look.rough, sqrt(look.coat.alpha), look.chances.w > look.chances.x));

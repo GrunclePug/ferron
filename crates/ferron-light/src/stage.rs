@@ -9,10 +9,15 @@ use glam::Vec3;
 use crate::air::{Fixed, HeavenRow, plains};
 use crate::bands::{TO_XYZ, hues, unseen};
 use crate::cloudscape::{Cloudscape, LightMap, deep};
-use crate::crowd::{Crowd, News, Part, SKY_CHANGED, ShinerRow, Shines, alias_table};
+use crate::crowd::{
+    CALM, Crowd, LAMP_GONE, LAMPS_CHANGED, News, Part, SKY_CHANGED, ShinerRow, Shines, alias_table,
+};
+use crate::haze::{Haze, HazeRow};
 use crate::matter::{Matter, MatterPictures, MatterRow, Special, tables};
 use crate::mesh::Mesh;
+use crate::mist::{self, Mist};
 use crate::picture::{Layers, STACKS};
+use crate::smoke::{self, COLOURS, Cells, Grid, Smoke, SmokeRow, colours};
 use crate::world::{CornerRow, World};
 use crate::{Bands, LightError, daylight};
 
@@ -29,9 +34,49 @@ struct WorldRow {
     sky_side: u32,
     sheets: u32,
     shiners: u32,
+    haze: HazeRow,
+    smoke: SmokeRow,
+    fire: [Bands; COLOURS],
 }
 
-const _: () = assert!(size_of::<WorldRow>() == 1328);
+const _: () = assert!(size_of::<WorldRow>() == 2160);
+
+/// How shaders find the world.
+#[derive(Clone)]
+pub(crate) struct WorldLayouts {
+    world: wgpu::BindGroupLayout,
+    rays: wgpu::BindGroupLayout,
+    /// Whether [`Stage::source`] knows haze.
+    pub haze: bool,
+}
+
+impl WorldLayouts {
+    /// Pipelines for shaders that begin with [`Stage::source`]. Their own bindings are in group 0.
+    pub fn pipeline(
+        &self,
+        gpu: &GpuContext,
+        own: &wgpu::BindGroupLayout,
+        module: &wgpu::ShaderModule,
+        entry: &str,
+    ) -> wgpu::ComputePipeline {
+        let layout = gpu
+            .device
+            .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some(entry),
+                bind_group_layouts: &[Some(own), Some(&self.world), Some(&self.rays)],
+                immediate_size: 0,
+            });
+        gpu.device
+            .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some(entry),
+                layout: Some(&layout),
+                module,
+                entry_point: Some(entry),
+                compilation_options: Default::default(),
+                cache: None,
+            })
+    }
+}
 
 /// Buffers and textures of a [`World`], for the shaders of this crate.
 ///
@@ -53,9 +98,8 @@ pub struct Stage {
     views: [wgpu::TextureView; STACKS],
     shine: wgpu::TextureView,
     samplers: [wgpu::Sampler; 2],
-    layout: wgpu::BindGroupLayout,
+    layouts: WorldLayouts,
     group: wgpu::BindGroup,
-    rays_layout: wgpu::BindGroupLayout,
     rays_group: wgpu::BindGroup,
     /// Grows whenever bind groups are new.
     version: u32,
@@ -67,12 +111,58 @@ pub struct Stage {
     changed: u32,
     /// Whether something else than a lamp moves.
     moving: bool,
+    /// How often anything else than the light of lamps has changed.
+    turns: u64,
     /// The mean luminance of the sky.
     sky_light: f32,
     /// Tables of the sky that the graphics card has, and how many rows they are.
     sky_tables: Option<(Arc<Fixed>, usize)>,
     /// Clouds with a depth, if there are any, and the light of the sky with them.
     clouds: Option<(Cloudscape, Option<LightMap>)>,
+    /// The light of haze far away, if there is some, with its lowest height and how far apart they are.
+    mist: Option<(Mist, f32, f32)>,
+    /// The cells of the smoke, if there is some.
+    smoke: Option<Grid>,
+    /// A ball around it.
+    smoke_ball: Option<(Vec3, f32)>,
+    /// Whether it is hot.
+    fire: Fire,
+    /// What shaders find where there is none.
+    no_smoke: wgpu::TextureView,
+}
+
+/// What the light needs to know about a fire besides its cells, which only the graphics card has.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Fire {
+    /// Whether there is one, and whether there was one in the picture before.
+    burns: bool,
+    pub had: bool,
+    /// Updates since it changed, and whether it was quick in the picture before.
+    since: u32,
+    was_quick: bool,
+}
+
+impl Fire {
+    /// One more picture.
+    fn next(&mut self) {
+        self.was_quick = self.is_quick();
+        self.had = self.burns;
+        self.since = self.since.saturating_add(1);
+    }
+
+    fn kindle(&mut self) {
+        self.burns = true;
+        self.since = 0;
+    }
+
+    fn is_quick(self) -> bool {
+        self.burns && self.since < CALM
+    }
+
+    /// The same as `quick` of `Shiner` in `lamps.wgsl`.
+    pub fn quick(self) -> u32 {
+        u32::from(self.is_quick()) | u32::from(self.was_quick) << 1
+    }
 }
 
 struct Buffers {
@@ -84,7 +174,7 @@ struct Buffers {
     lamps: wgpu::Buffer,
     heavens: wgpu::Buffer,
     shiners: wgpu::Buffer,
-    /// What the shaders find where there are no clouds with a depth: only zeros.
+    /// What the shaders find where there are no clouds with a depth, and no fire: only zeros.
     no_clouds: wgpu::Buffer,
 }
 
@@ -106,8 +196,8 @@ impl Stage {
     /// for each triangle.
     pub fn required_limits() -> wgpu::Limits {
         wgpu::Limits {
-            max_storage_buffers_per_shader_stage: 21,
-            max_sampled_textures_per_shader_stage: 24,
+            max_storage_buffers_per_shader_stage: 22,
+            max_sampled_textures_per_shader_stage: 25,
             ..wgpu::Limits::default()
         }
     }
@@ -180,14 +270,15 @@ impl Stage {
         let views = layers.views();
         let shine = tables::tables(gpu);
         let layout = layout(gpu);
+        let no_smoke = smoke::nothing(gpu);
         let group = group(
             gpu,
             &layout,
             &buffers,
-            &views,
-            &shine,
+            (&views, &shine),
             &samplers,
             &buffers.no_clouds,
+            (&no_smoke, &buffers.no_clouds),
         );
         let rays_layout = rays.layout(gpu);
         let rays_group = rays.group(gpu, &rays_layout);
@@ -198,6 +289,7 @@ impl Stage {
             world.changes.things.add(number, true);
         }
         world.changes.sky = true;
+        world.changes.smoke = true;
         let sun_shines = crowd.shine_sun(world);
         let mut stage = Self {
             way,
@@ -212,23 +304,33 @@ impl Stage {
             views,
             shine,
             samplers,
-            layout,
+            layouts: WorldLayouts {
+                world: layout,
+                rays: rays_layout,
+                haze: false,
+            },
             group,
-            rays_layout,
             rays_group,
             version: 0,
             updates: 0,
             row: WorldRow {
                 hues: at.map(|at| 1.0 / (at * at) - 1.0 / (0.5876 * 0.5876)),
                 parts,
+                fire: colours(),
                 ..Zeroable::zeroed()
             },
             sun_shines,
             changed: 0,
             moving: false,
+            turns: 0,
             sky_light: f32::NAN,
             sky_tables: None,
             clouds: None,
+            mist: None,
+            smoke: None,
+            smoke_ball: None,
+            fire: Fire::default(),
+            no_smoke,
         };
         let mut encoder = device.create_command_encoder(&Default::default());
         stage.update(gpu, &mut encoder, world)?;
@@ -250,7 +352,23 @@ impl Stage {
     ) -> Result<(), LightError> {
         let mut changes = std::mem::take(&mut world.changes);
         self.updates += 1;
+        let mut is_calm = changes.meshes.is_empty()
+            && changes.things.list.is_empty()
+            && !(changes.haze || changes.smoke)
+            && changes
+                .matters
+                .iter()
+                .all(|number| world.matters[*number as usize].glow != Bands::NONE);
         let mut anew = self.bring_pictures(gpu, encoder, world, &changes.matters)?;
+        if (world.haze.is_some() || world.smoke.is_some()) && !self.special.haze {
+            self.special.haze = true;
+            self.layouts.haze = true;
+            anew = true;
+        }
+        self.fire.next();
+        if changes.smoke {
+            anew |= self.bring_smoke(gpu, encoder, world.smoke.as_ref())?;
+        }
         // Shapes that bend, and then the new ones.
         let had = self.parts.len();
         changes.meshes.retain(|number| (*number as usize) < had);
@@ -293,14 +411,30 @@ impl Stage {
 
         self.sun_shines = self.crowd.shine_sun(world);
         self.changed = self.crowd.changed;
-        if changes.sky {
+        let mist = self.follow_haze(world);
+        if changes.sky || mist {
             anew |= self.bring_sky(gpu, encoder, world)?;
             if !self.sky_is_close(world) {
                 self.changed |= SKY_CHANGED;
             }
+            is_calm &= self.changed & SKY_CHANGED == 0 && self.sun_is_close(world);
         }
+        self.turns += u64::from(!is_calm);
+        if self.fire.had && !self.fire.burns {
+            self.changed |= LAMP_GONE;
+        }
+        if changes.haze {
+            // It changes how much light there is everywhere.
+            self.changed |= SKY_CHANGED | LAMP_GONE;
+        }
+        let mut haze = world.haze.as_ref().map(Haze::row).unwrap_or_default();
+        let smoke = world.smoke.as_ref().map(Smoke::row).unwrap_or_default();
+        haze.everywhere = haze.on;
+        haze.on |= u32::from(smoke.most > 0.0);
         let sun = world.sky.sun;
         let row = WorldRow {
+            haze,
+            smoke,
             sun: sun.map_or(Bands::NONE, |sun| sun.light),
             sun_towards: sun.map_or(Vec3::Y, |sun| sun.towards.normalize_or(Vec3::Y)),
             sun_radius: sun.map_or(0.0, |sun| sun.radius.clamp(1e-3, 1.0)),
@@ -327,16 +461,18 @@ impl Stage {
             let clouds = self.clouds.as_ref();
             self.group = group(
                 gpu,
-                &self.layout,
+                &self.layouts.world,
                 &self.buffers,
-                &self.views,
-                &self.shine,
+                (&self.views, &self.shine),
                 &self.samplers,
                 clouds.map_or(&self.buffers.no_clouds, |(clouds, _)| clouds.buffer()),
+                self.smoke
+                    .as_ref()
+                    .map_or((&self.no_smoke, &self.buffers.no_clouds), Grid::bound),
             );
         }
         if new_rays {
-            self.rays_group = self.rays.group(gpu, &self.rays_layout);
+            self.rays_group = self.rays.group(gpu, &self.layouts.rays);
         }
         if let Some((fine, layer)) = clouds
             && let Some((mut scape, map)) = self.clouds.take()
@@ -350,6 +486,103 @@ impl Stage {
             self.clouds = Some((scape, Some(map)));
         }
         self.version += u32::from(anew || new_rays);
+        Ok(())
+    }
+
+    /// Get ready for the light of haze that is far away. Returns whether its light has to be worked out again.
+    fn follow_haze(&mut self, world: &World) -> bool {
+        let Some(haze) = world.haze.as_ref().filter(|haze| haze.row().on != 0) else {
+            self.mist = None;
+            return false;
+        };
+        let (middle, radius) = self.ball();
+        let radius = radius.max(0.01);
+        let (low, step) = (middle.y - radius, 2.0 * radius / (mist::TALL - 1) as f32);
+        match &mut self.mist {
+            Some((mist, had, by)) if mist.is_for(haze) => {
+                // Where things move, the edge of the world does so, too.
+                let is_close = (*had - low).abs() < 0.1 * radius && (*by / step - 1.0).abs() < 0.1;
+                if !is_close {
+                    (*had, *by) = (low, step);
+                }
+                !is_close
+            }
+            _ => {
+                self.mist = Some((Mist::new(haze), low, step));
+                true
+            }
+        }
+    }
+
+    /// Bring new smoke. Returns whether the bind group has to be made again.
+    fn bring_smoke(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        smoke: Option<&Smoke>,
+    ) -> Result<bool, LightError> {
+        self.smoke_ball = smoke.map(Smoke::ball);
+        let Some(smoke) = smoke else {
+            self.fire.burns = false;
+            return Ok(self.smoke.take().is_some());
+        };
+        let anew = self
+            .smoke
+            .as_ref()
+            .is_none_or(|grid| grid.cells() != smoke.cells);
+        if anew {
+            self.smoke = Some(Grid::new(gpu, smoke)?);
+        }
+        if let Some(grid) = &mut self.smoke {
+            grid.bring(gpu, encoder, smoke)?;
+        }
+        let mut is_known = std::mem::replace(&mut self.special.smoke, true);
+        if !smoke.heat.is_empty() {
+            self.fire.kindle();
+            is_known &= std::mem::replace(&mut self.special.fire, true);
+        } else if anew || !smoke.much.is_empty() {
+            self.fire.burns = false;
+        }
+        Ok(anew || !is_known)
+    }
+
+    /// Fill the smoke of the world from a buffer on the graphics card, such as that of a simulation, in the order
+    /// of [`Smoke::much`]. `cells` says what is in it. The world needs smoke with as many cells, whose `much` is
+    /// empty. Call this after [`Stage::update`].
+    ///
+    /// # Errors
+    ///
+    /// If there is no smoke, or the buffer is too small.
+    pub fn pour_smoke(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        from: &wgpu::Buffer,
+        cells: Cells,
+    ) -> Result<(), LightError> {
+        let Some(grid) = &self.smoke else {
+            return Err(LightError::Smoke("the world has none".to_owned()));
+        };
+        if cells.heat.is_some_and(|number| number >= cells.stride) {
+            return Err(LightError::Smoke(format!("{cells:?} has no heat")));
+        }
+        let count: u64 = grid.cells().iter().map(|n| u64::from(*n)).product();
+        let bytes = 4 * count * u64::from(cells.stride);
+        if cells.stride == 0 || from.size() < bytes {
+            return Err(LightError::Smoke(format!(
+                "a buffer with {} bytes doesn't have {count} cells",
+                from.size()
+            )));
+        }
+        grid.pour(gpu, encoder, from, cells);
+        self.turns += 1;
+        if cells.heat.is_some() {
+            self.fire.kindle();
+            if !std::mem::replace(&mut self.special.fire, true) {
+                // The shaders didn't know any yet.
+                self.version += 1;
+            }
+        }
         Ok(())
     }
 
@@ -383,6 +616,12 @@ impl Stage {
             rows.extend(more);
         }
         head.map = first as u32;
+        if let Some((mist, low, step)) = &self.mist {
+            let heights: [f32; mist::TALL] = std::array::from_fn(|i| low + i as f32 * step);
+            head.mist = (first + rows.len()) as u32;
+            (head.mist_low, head.mist_step) = (*low, *step);
+            rows.extend(mist.light(&world.sky, &heights));
+        }
         let bytes = ((HEAD + first + rows.len()) * 16) as u64;
         let anew = gpu.make_room(encoder, &mut self.buffers.heavens, bytes)?;
         gpu.record_write(encoder, &self.buffers.heavens, &[head]);
@@ -550,37 +789,18 @@ impl Stage {
             + include_str!("shaders/velvet.wgsl")
             + include_str!("shaders/world.wgsl")
             + include_str!("shaders/matter.wgsl")
+            + include_str!("shaders/haze.wgsl")
             + include_str!("shaders/under.wgsl")
             + include_str!("shaders/lamps.wgsl")
+            + include_str!("shaders/fire.wgsl")
             + include_str!("shaders/lumps.wgsl")
             + include_str!("shaders/scape.wgsl")
             + include_str!("shaders/sky.wgsl")
     }
 
-    /// Pipelines for shaders that begin with [`Stage::source`]. Their own bindings are in group 0.
-    pub(crate) fn pipeline(
-        &self,
-        gpu: &GpuContext,
-        own: &wgpu::BindGroupLayout,
-        module: &wgpu::ShaderModule,
-        entry: &str,
-    ) -> wgpu::ComputePipeline {
-        let layout = gpu
-            .device
-            .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some(entry),
-                bind_group_layouts: &[Some(own), Some(&self.layout), Some(&self.rays_layout)],
-                immediate_size: 0,
-            });
-        gpu.device
-            .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some(entry),
-                layout: Some(&layout),
-                module,
-                entry_point: Some(entry),
-                compilation_options: Default::default(),
-                cache: None,
-            })
+    /// How shaders that begin with [`Stage::source`] find the world.
+    pub(crate) fn layouts(&self) -> &WorldLayouts {
+        &self.layouts
     }
 
     /// Bind the world for such a pipeline.
@@ -612,20 +832,45 @@ impl Stage {
     /// Whether the light of the sky is about as strong as when this was asked before.
     fn sky_is_close(&mut self, world: &World) -> bool {
         let sky = &world.sky;
-        let mean = sky.pixels.iter().map(|p| p.luminance()).sum::<f32>() / sky.pixels.len() as f32;
+        let mut mean =
+            sky.pixels.iter().map(|p| p.luminance()).sum::<f32>() / sky.pixels.len() as f32;
+        if let Some(sun) = sky.sun.filter(|_| self.mist.is_some()) {
+            // Far haze sends it to all sides.
+            mean += sun.light.luminance() * sun.towards.normalize_or_zero().y.max(0.0)
+                / std::f32::consts::PI;
+        }
         let old = std::mem::replace(&mut self.sky_light, mean);
         old.is_nan() || (old - mean).abs() <= 0.1 * old.max(mean)
     }
 
+    /// Whether the Sun moved no further since the last update than it does in four seconds, and is about as bright.
+    fn sun_is_close(&self, world: &World) -> bool {
+        let old = self.row.sun.luminance();
+        let Some(sun) = world.sky.sun else {
+            return old == 0.0;
+        };
+        let new = sun.light.luminance();
+        let towards = sun.towards.normalize_or(Vec3::Y);
+        (old - new).abs() <= 0.1 * old.max(new) && towards.distance(self.row.sun_towards) < 3e-4
+    }
+
     /// What has changed since the last picture, as `cut` in `live.wgsl`.
     pub(crate) fn changed(&self) -> u32 {
-        self.changed
+        let flares = self
+            .fire()
+            .is_some_and(|fire| fire.had && fire.quick() == 1);
+        self.changed | if flares { LAMPS_CHANGED } else { 0 }
     }
 
     /// Whether some lamps move or flicker (1), and whether other things move (2).
     pub(crate) fn any_quick(&self) -> u32 {
-        u32::from(self.sun_shines.quick != 0 || self.crowd.any_quick())
+        u32::from(self.sun_shines.quick != 0 || self.crowd.any_quick() || self.fire.quick() != 0)
             | u32::from(self.moving) << 1
+    }
+
+    /// How often anything else than the light of lamps has changed.
+    pub(crate) fn turns(&self) -> u64 {
+        self.turns
     }
 
     /// The light of the Sun now and in the picture before.
@@ -639,7 +884,7 @@ impl Stage {
             .then_some(self.row.sun_towards)
     }
 
-    /// The mean luminance of the sky.
+    /// The mean luminance of the sky, with what far haze sends on of the Sun's light.
     pub(crate) fn sky_light(&self) -> f32 {
         self.sky_light
     }
@@ -649,9 +894,33 @@ impl Stage {
         self.crowd.bends
     }
 
+    /// Whether there is fog or smoke.
+    pub(crate) fn hazy(&self) -> bool {
+        self.row.haze.on != 0
+    }
+
     /// The middle and the radius of a ball around everything.
     pub(crate) fn ball(&self) -> (Vec3, f32) {
-        self.crowd.ball
+        let (middle, radius) = self.crowd.ball;
+        let Some((other, wide)) = self.smoke_ball else {
+            return self.crowd.ball;
+        };
+        // Around both.
+        let way = other - middle;
+        let far = way.length();
+        if far + wide <= radius {
+            return (middle, radius);
+        }
+        if far + radius <= wide {
+            return (other, wide);
+        }
+        let whole = 0.5 * (radius + far + wide);
+        (middle + way * ((whole - radius) / far), whole)
+    }
+
+    /// The fire, if there is one that can be seen.
+    pub(crate) fn fire(&self) -> Option<Fire> {
+        Some(self.fire).filter(|fire| fire.burns && self.hazy())
     }
 
     /// How often it was updated.
@@ -741,6 +1010,11 @@ fn layout(gpu: &GpuContext) -> wgpu::BindGroupLayout {
             buffer(wgpu::BufferBindingType::Storage { read_only: true }),
         )
     }));
+    entries.push(entry(27, texture(wgpu::TextureViewDimension::D3)));
+    entries.push(entry(
+        28,
+        buffer(wgpu::BufferBindingType::Storage { read_only: true }),
+    ));
     gpu.device
         .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("light-world"),
@@ -752,10 +1026,10 @@ fn group(
     gpu: &GpuContext,
     layout: &wgpu::BindGroupLayout,
     buffers: &Buffers,
-    views: &[wgpu::TextureView],
-    shine: &wgpu::TextureView,
+    (views, shine): (&[wgpu::TextureView], &wgpu::TextureView),
     samplers: &[wgpu::Sampler; 2],
     clouds: &wgpu::Buffer,
+    (smoke, fire): (&wgpu::TextureView, &wgpu::Buffer),
 ) -> wgpu::BindGroup {
     let all = [
         &buffers.world,
@@ -773,6 +1047,8 @@ fn group(
     resources.push(wgpu::BindingResource::Sampler(&samplers[1]));
     resources.push(buffers.shiners.as_entire_binding());
     resources.push(clouds.as_entire_binding());
+    resources.push(wgpu::BindingResource::TextureView(smoke));
+    resources.push(fire.as_entire_binding());
     let entries: Vec<_> = (0..)
         .zip(resources)
         .map(|(binding, resource)| wgpu::BindGroupEntry { binding, resource })
@@ -787,5 +1063,62 @@ fn group(
 impl From<GpuError> for LightError {
     fn from(error: GpuError) -> Self {
         Self::Gpu(error)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use glam::Affine3A;
+
+    use super::*;
+    use crate::{Sky, Sun, Way};
+
+    /// Cells may remember more while the lamps flicker and the Sun goes its way, but not when something moves.
+    #[test]
+    fn it_knows_what_changes_the_light() {
+        let gpu = GpuContext::new_headless(true).expect("lavapipe is installed");
+        let mut world = World::new();
+        let sky = |turn: f32, light: f32| {
+            let mut sky = Sky::even(Bands::ALL);
+            sky.sun = Some(Sun {
+                towards: Vec3::new(turn, 1.0, 0.0),
+                light: Bands([light; 4]),
+                radius: 0.005,
+            });
+            sky
+        };
+        world.set_sky(sky(0.0, 100.0));
+        let glow = |light: f32| Matter {
+            glow: Bands([light; 4]),
+            ..Matter::matte(Bands::NONE)
+        };
+        let ball = |world: &mut World, matter| {
+            world
+                .add(Mesh::ball(0.1, 8), matter, Affine3A::IDENTITY)
+                .expect("a ball is fine")
+        };
+        let lamp = ball(&mut world, glow(1.0));
+        let lamp = world.thing(lamp).expect("it is there").matter;
+        let other = ball(&mut world, Matter::matte(Bands::ALL));
+        let mut stage = Stage::new(&gpu, &mut world, Way::Tree).expect("it fits");
+        let mut counts = |world: &mut World| {
+            let before = stage.turns();
+            let mut encoder = gpu.device.create_command_encoder(&Default::default());
+            stage.update(&gpu, &mut encoder, world).expect("it fits");
+            gpu.queue.submit(Some(encoder.finish()));
+            stage.turns() - before
+        };
+        counts(&mut world);
+        assert_eq!(counts(&mut world), 0, "nothing");
+        world.set_matter(lamp, glow(0.5));
+        assert_eq!(counts(&mut world), 0, "a lamp");
+        world.set_sky(sky(2e-4, 99.0));
+        assert_eq!(counts(&mut world), 0, "the Sun, a little");
+        world.set_sky(sky(2e-3, 99.0));
+        assert_eq!(counts(&mut world), 1, "the Sun, further");
+        world.set_sky(sky(2e-3, 50.0));
+        assert_eq!(counts(&mut world), 1, "a darker Sun");
+        world.move_thing(other, Affine3A::from_translation(Vec3::X));
+        assert_eq!(counts(&mut world), 1, "a thing");
     }
 }

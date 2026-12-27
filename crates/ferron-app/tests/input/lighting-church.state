@@ -7,7 +7,7 @@ walks: true
 picture: Choices { raw: false, way: Live, mouse: 0.0022, glare: true, night: true, brighter: 0.0 }
 eye: [-0.126, 2.500, -36.830] looks [0.377, -0.621, -0.688]
 time: day 297 hour 10.6011 after 3.817 s, 1 times as fast
-clouds: 0.150
+clouds: 0.150 fog: None up to 100.0 m
 hands: torch false holds true balls 0
 north door: 0.000
 south door: 0.000
@@ -70,7 +70,7 @@ walks: true
 picture: Choices { raw: false, way: Live, mouse: 0.0022, glare: true, night: true, brighter: 0.0 }
 eye: [-0.126, 2.500, -36.830] looks [-0.282, 0.209, 0.936]
 time: day 297 hour 10.6015 after 5.150 s, 1 times as fast
-clouds: 0.150
+clouds: 0.150 fog: None up to 100.0 m
 hands: torch false holds false balls 0
 north door: 0.000
 south door: 0.000
@@ -133,7 +133,7 @@ walks: false
 picture: Choices { raw: false, way: Live, mouse: 0.0022, glare: true, night: true, brighter: 0.0 }
 eye: [0.000, 1.600, -1.600] looks [0.000, 0.119, -0.993]
 time: day 297 hour 10.6000 after 5.233 s, 1 times as fast
-clouds: 0.150
+clouds: 0.150 fog: None up to 100.0 m
 hands: torch false holds false balls 0
 north door: 0.000
 south door: 0.000
@@ -196,7 +196,7 @@ walks: false
 picture: Choices { raw: false, way: Live, mouse: 0.0022, glare: true, night: true, brighter: 0.0 }
 eye: [0.000, 1.600, -1.600] looks [0.000, 0.119, -0.993]
 time: day 297 hour 10.6000 after 5.250 s, 1 times as fast
-clouds: 0.150
+clouds: 0.150 fog: None up to 100.0 m
 hands: torch false holds false balls 0
 north door: 0.000
 south door: 0.000

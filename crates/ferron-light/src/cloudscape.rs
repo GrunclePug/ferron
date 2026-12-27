@@ -418,7 +418,9 @@ impl LightMap {
         let label = "light-scape-map";
         let own = layout(gpu, label, &[(0, Kind::Write)]);
         let source = stage.source() + include_str!("shaders/scape_map.wgsl");
-        let pipeline = stage.pipeline(gpu, &own, &module(gpu, label, source), "make_map");
+        let pipeline = stage
+            .layouts()
+            .pipeline(gpu, &own, &module(gpu, label, source), "make_map");
         let map = gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some(label),
             size: 16 * u64::from(side * side),

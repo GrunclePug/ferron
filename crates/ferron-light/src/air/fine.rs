@@ -228,6 +228,11 @@ pub(crate) struct HeavenRow {
     nights: u32,
     /// Whether there is more than the map.
     fine: u32,
+    /// Where the light of far haze begins, its lowest height, and how far apart the heights are.
+    pub mist: u32,
+    pub mist_low: f32,
+    pub mist_step: f32,
+    pad: u32,
     domes_at: [DomeRow; HeavenRow::DOMES],
     nights_at: [Night; 2],
     faint: Four,
@@ -276,6 +281,10 @@ impl Fine {
             domes: self.lit.len().min(HeavenRow::DOMES) as u32,
             nights: self.night.len().min(2) as u32,
             fine: 1,
+            mist: 0,
+            mist_low: 0.0,
+            mist_step: 1.0,
+            pad: 0,
             domes_at,
             nights_at,
             faint: self.fixed.faint,

@@ -1,6 +1,6 @@
 include config.mk
 
-.PHONY: all tools dlss-sdk build run test dlss-test card-test test-app test-fluids test-rest fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench surface-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench materials-transfer-bench materials-accuracy materials-answers light-bench light-look light-compare light-crowd light-places light-places-compare light-sky-report light-sky-speed light-clouds-report light-assets denoise-bench denoise-compare space-bench coupling-bench render golden golden-ci hole-bench quantum-bench radiation-bench
+.PHONY: all tools dlss-sdk build run test dlss-test card-test test-app test-fluids test-rest fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench surface-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench materials-transfer-bench materials-accuracy materials-answers light-bench light-look light-compare light-haze light-crowd light-places light-places-compare light-sky-report light-sky-speed light-clouds-report light-assets denoise-bench denoise-compare space-bench coupling-bench render golden golden-ci hole-bench quantum-bench radiation-bench
 
 all: build
 
@@ -63,7 +63,7 @@ dlss-test: sweep
 
 # What only shows on a card with ray tracing hardware, which is less exact than lavapipe.
 card-test: sweep
-	$(CARGO) test --release -p ferron-light --test known --locked -- --ignored on_a_card
+	$(CARGO) test --release -p ferron-light --test known --test hazes --test live --locked -- --ignored on_a_card
 
 fmt:
 	$(CARGO) fmt --all
@@ -175,9 +175,14 @@ light-look: sweep
 	$(CARGO) run --release -p ferron-light --example look --locked -- sky target/look 256
 
 # The light for games against the exact tracer in six rooms and three places of a house: how right, how noisy, and how long each step takes.
-# Name some rooms with ROOMS.
+# Name some rooms with ROOMS. With FOG=60, there is fog in which one can see 60 m, and with FIRE=0,0,1 a camp fire burns
+# at that place.
 light-compare: sweep
-	$(CARGO) run --release -p ferron-light --example compare --features craft --locked -- target/light 64 4096 $(ROOMS)
+	$(if $(FOG),FOG=$(FOG) )$(if $(FIRE),FIRE=$(FIRE) )$(CARGO) run --release -p ferron-light --example compare --features craft --locked -- target/light 64 4096 $(ROOMS)
+
+# The same in fog and smoke, as a table.
+light-haze: sweep
+	$(CARGO) run --release -p ferron-light --example haze --locked
 
 # How long a world with many things takes that move, with ray tracing hardware and without.
 light-crowd: sweep

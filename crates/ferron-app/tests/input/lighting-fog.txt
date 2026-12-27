@@ -1,0 +1,67 @@
+# Fill the room with fog, see less far, change it to smoke, and let the air be clear again. The panel takes a while
+# to scroll.
+2 skip
+2 cursor 480 280
+3 skip
+3 scroll -6
+4 skip
+5 skip
+6 skip
+7 skip
+8 skip
+9 skip
+10 skip
+11 skip
+12 skip
+13 skip
+14 skip
+15 skip
+16 skip
+17 skip
+18 skip
+19 skip
+20 skip
+21 skip
+22 skip
+23 skip
+24 skip
+24 cursor 478 296
+25 skip
+25 press left
+26 skip
+26 release left
+27 skip
+28 skip
+29 skip
+29 dump
+30 skip
+30 cursor 560 324
+31 skip
+31 press left
+32 skip
+32 cursor 540 324
+33 skip
+33 release left
+34 skip
+35 skip
+36 skip
+36 dump
+37 skip
+37 cursor 547 296
+38 skip
+38 press left
+39 skip
+39 release left
+40 skip
+41 skip
+42 skip
+42 dump
+43 skip
+43 cursor 361 296
+44 skip
+44 press left
+45 skip
+45 release left
+46 skip
+47 skip
+48 skip

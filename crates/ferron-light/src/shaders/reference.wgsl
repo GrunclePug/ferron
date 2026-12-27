@@ -26,6 +26,16 @@ fn weight(chance: f32, other: f32) -> f32 {
     return select(a / (a + other * other), 1.0, other <= 0.0 || a > 1e30);
 }
 
+// Paths with little light left end by chance.
+fn goes_on(step: u32, left: ptr<function, Light>, dice: f32) -> bool {
+    if step <= 3u {
+        return true;
+    }
+    let go_on = min(max(max((*left).x, (*left).y), max((*left).z, (*left).w)), 0.95);
+    *left /= max(go_on, 1e-30);
+    return dice < go_on;
+}
+
 // Light from a ray to each kind of lamp.
 fn from_lamps(look: Look, spot: Spot, inside: vec2<u32>, sun: vec2<f32>, dice: ptr<function, vec4<u32>>) -> Light {
     var light = Light(0.0);
@@ -40,7 +50,15 @@ fn from_lamps(look: Look, spot: Spot, inside: vec2<u32>, sun: vec2<f32>, dice: p
             continue;
         }
         light += value.light * beam.light * weight(beam.chance, value.chance)
-            * lets_through(spot.at, spot.flat, spot.skin, inside, beam);
+            * lets_through(spot.at, spot.flat, spot.skin, inside, beam, FULL);
+    }
+    if has_fire() {
+        let beam = from_fire(spot.at, roll(dice));
+        let value = value_of(look, beam.along);
+        if any(value.light * beam.light > vec4(0.0)) {
+            light += value.light * beam.light * weight(beam.chance, value.chance)
+                * fire_seen(spot.at, spot.flat, spot.skin, inside, beam.along, FULL);
+        }
     }
     return light;
 }
@@ -55,10 +73,50 @@ fn follow(start_at: vec3<f32>, towards: vec3<f32>, dice: ptr<function, vec4<u32>
     var chance = 0.0;
     // How far the path came since then through clear sheets.
     var gone = 0.0;
+    // The chance that a fire would have been found in this direction otherwise.
+    var fire_other = 0.0;
     var hue = NONE;
     var cone = 0.0;
     for (var i = 0u; i < settings.most; i++) {
         var spot = find(start, along, cone, settings.spread);
+        var hazy = -1.0;
+        if has_haze() {
+            if has_fire() {
+                var rest = left;
+                light += weight(chance, fire_other)
+                    * fire_along(start, along, way_in_haze(spot, inside, FAR), FULL, &rest);
+            }
+            hazy = meet_haze(start, along, way_in_haze(spot, inside, FAR), FULL, &left, roll(dice));
+        }
+        if hazy >= 0.0 {
+            // Haze sends the light elsewhere.
+            let at = start + hazy * along;
+            var beams = array(from_lamp(at, roll(dice), roll(dice).xy), from_sky(at, roll(dice)), from_sun(at, roll(dice).xy));
+            for (var j = 0u; j < 3u; j++) {
+                let beam = beams[j];
+                if beam.chance > 0.0 && any(beam.light > vec4(0.0)) {
+                    let part = haze_sends(dot(along, beam.along), FULL);
+                    light += left * part * beam.light * weight(beam.chance, part)
+                        * lets_through(at, beam.along, 0.0, IN_AIR, beam, FULL);
+                }
+            }
+            let next = haze_turn(along, FULL, dice);
+            if has_fire() {
+                let beam = from_fire(at, roll(dice));
+                let part = haze_sends(dot(along, beam.along), FULL);
+                light += left * part * beam.light * weight(beam.chance, part)
+                    * fire_seen(at, beam.along, 0.0, IN_AIR, beam.along, FULL);
+                fire_other = fire_chance(at, next);
+            }
+            chance = haze_sends(dot(along, next), FULL);
+            along = next;
+            start = at;
+            gone = 0.0;
+            if !goes_on(i, &left, roll(dice).x) {
+                break;
+            }
+            continue;
+        }
         if spot.distance < 0.0 {
             light += left * sky_exact(start, along, settings.spread)
                 * weight(chance, select(0.0, sky_chance(along), chance > 0.0));
@@ -85,6 +143,7 @@ fn follow(start_at: vec3<f32>, towards: vec3<f32>, dice: ptr<function, vec4<u32>
             gone += spot.distance;
             if !straight {
                 chance = 0.0;
+                fire_other = 0.0;
                 gone = 0.0;
                 along = way.along;
             }
@@ -119,14 +178,13 @@ fn follow(start_at: vec3<f32>, towards: vec3<f32>, dice: ptr<function, vec4<u32>
             if all(left <= vec4(0.0)) {
                 break;
             }
-        }
-        // Paths with little light left end by chance.
-        if i > 3u {
-            let go_on = min(max(max(left.x, left.y), max(left.z, left.w)), 0.95);
-            if what.w >= go_on {
-                break;
+            fire_other = 0.0;
+            if chance > 0.0 && has_fire() {
+                fire_other = fire_chance(spot.at, along);
             }
-            left /= go_on;
+        }
+        if !goes_on(i, &left, what.w) {
+            break;
         }
     }
     return light;
@@ -138,6 +196,8 @@ fn reference(@builtin(global_invocation_id) id: vec3<u32>) {
     if pixel.x >= settings.width || pixel.y >= settings.height {
         return;
     }
+    smoke_pace = 1.0;
+    smoke_full = 1u;
     var dice = vec4(pixel, settings.pass_number, settings.seed << 16u);
     let jitter = roll(&dice).xy;
     let at = (vec2<f32>(pixel) + jitter) / vec2(f32(settings.width), f32(settings.height)) * 2.0 - 1.0;

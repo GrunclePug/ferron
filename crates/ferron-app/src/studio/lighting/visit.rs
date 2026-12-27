@@ -6,11 +6,12 @@ use anyhow::{Context, Result};
 use ferron_light::craft::places::{Hour, Kind, Place, hall, house, room, street};
 use ferron_light::glam::{Affine3A, Mat3A, Vec2, Vec3};
 use ferron_light::{
-    Air, AirKind, Bands, Clouds, Eye, HazeKind, Matter, MatterId, Mesh, MeshId, Metal, Model,
+    Air, AirKind, Bands, Clouds, Eye, Haze, HazeKind, Matter, MatterId, Mesh, MeshId, Metal, Model,
     Moment, Motion, Placed, Reading, Thing, ThingId, World,
 };
 
 use super::super::worker::Worker;
+use super::fire::{Camp, Wood};
 use super::person::{Person, Wants};
 use super::solids::{STEP, Seen, Solids};
 
@@ -95,7 +96,52 @@ impl Ball {
     }
 }
 
-/// The Sun, the Moon, the stars and the clouds.
+/// What fills the air from the ground up, in the open and in houses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Filled {
+    None,
+    /// Up to the knees.
+    Ground,
+    Fog,
+    Dust,
+    Smoke,
+}
+
+impl Filled {
+    pub const ALL: [Self; 5] = [Self::None, Self::Ground, Self::Fog, Self::Dust, Self::Smoke];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::None => "None",
+            Self::Ground => "On the ground",
+            Self::Fog => "Fog",
+            Self::Dust => "Dust",
+            Self::Smoke => "Smoke",
+        }
+    }
+
+    /// How far one can see in it at first, in metres.
+    pub fn usual(self) -> f32 {
+        match self {
+            Self::None | Self::Fog => 100.0,
+            Self::Ground => 12.0,
+            Self::Dust => 150.0,
+            Self::Smoke => 60.0,
+        }
+    }
+
+    fn haze(self, sight: f32, ground: f32) -> Option<Haze> {
+        match self {
+            Self::None => None,
+            Self::Ground => Some(Haze::fog(sight).up_to(ground + 0.3, 0.3)),
+            Self::Fog => Some(Haze::fog(sight).up_to(ground + 20.0, 20.0)),
+            Self::Dust => Some(Haze::of(HazeKind::Desert, sight).up_to(ground + 20.0, 20.0)),
+            Self::Smoke => Some(Haze::of(HazeKind::City, sight).up_to(ground + 20.0, 20.0)),
+        }
+    }
+}
+
+/// The Sun, the Moon, the stars, the clouds and the fog.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Weather {
     /// The day of the year from 1, and the hour of the day.
@@ -107,6 +153,9 @@ pub struct Weather {
     pub cover: f32,
     pub haze: HazeKind,
     pub haziness: f32,
+    pub fog: Filled,
+    /// How far one can see in the fog, in metres.
+    pub sight: f32,
 }
 
 impl Weather {
@@ -118,6 +167,8 @@ impl Weather {
             cover: 0.15,
             haze: HazeKind::Usual,
             haziness: 1.0,
+            fog: Filled::None,
+            sight: Filled::None.usual(),
         }
     }
 
@@ -175,6 +226,11 @@ pub struct Visit {
     torches: [(MeshId, MatterId); 2],
     balls: Vec<(MeshId, Vec<MatterId>)>,
     thrown: u32,
+    wood: Wood,
+    camp: Option<Camp>,
+    /// Fires that were lit, and when the last one found no room.
+    fires: u32,
+    refused: Option<f32>,
     moves: Option<Moves>,
     /// Seconds since the visit began, and those that weren't enough for a step yet.
     seconds: f32,
@@ -262,6 +318,7 @@ impl Visit {
             let lens = Matter::beaming(light, TORCH_LIGHT * part, glass * glass, beam);
             (mesh, place.world.add_matter(lens))
         });
+        let wood = Wood::new(&mut place.world)?;
         let first: Vec<f32> = place.parts.iter().map(|part| part.amount).collect();
         let solids = Solids::new(&place);
         let person = Person::new(place.eye);
@@ -279,6 +336,10 @@ impl Visit {
             torches,
             balls,
             thrown: 0,
+            wood,
+            camp: None,
+            fires: 0,
+            refused: None,
             moves,
             seconds: 0.0,
             owed: 0.0,
@@ -303,10 +364,19 @@ impl Visit {
         if self.torch.is_some() {
             self.switch_torch();
         }
+        self.put_out();
         self.weather = weather;
         self.thrown = 0;
         self.person.go(self.place.eye);
         self.changes += 1;
+    }
+
+    /// Go to a good place for a picture.
+    pub fn go_to(&mut self, name: &str) {
+        if let Some((_, eye)) = self.place.views.iter().find(|(view, _)| *view == name) {
+            self.person.go(*eye);
+            self.changes += 1;
+        }
     }
 
     /// Make the air anew if it should be another one. If it is `patient`, it waits.
@@ -322,9 +392,15 @@ impl Visit {
         Ok(())
     }
 
-    /// Bring the sky to the time, unless nobody could see a difference.
+    /// Bring the sky to the time, unless nobody could see a difference, and fill the air with fog.
     pub fn follow_sky(&mut self) {
         let now = self.weather;
+        let ground = self.place.eye.at.y - 1.6;
+        let haze = now.fog.haze(now.sight, ground);
+        if self.place.world.haze() != haze.as_ref() {
+            self.place.world.set_haze(haze);
+            self.changes += 1;
+        }
         if let Some(before) = self.sky {
             // The Sun moves by its own width in two minutes.
             let gone = now.seconds() - before.seconds();
@@ -359,6 +435,9 @@ impl Visit {
         // On a slow computer, time goes slower instead of everything getting even later.
         for _ in 0..count.min(12) {
             self.seconds += STEP;
+            if let Some(camp) = &mut self.camp {
+                camp.seconds += STEP;
+            }
             self.move_parts();
             self.person.step(&self.solids, wants);
             let eye = self.person.eye();
@@ -544,6 +623,45 @@ impl Visit {
         };
     }
 
+    /// The fire that burns.
+    pub fn camp(&self) -> Option<&Camp> {
+        self.camp.as_ref()
+    }
+
+    /// Light a fire where someone looks, if there is room, or put it out.
+    pub fn switch_fire(&mut self) {
+        if self.camp.is_some() {
+            self.put_out();
+            return;
+        }
+        let look = (self.person.eye().at, self.person.ahead());
+        self.fires += 1;
+        let world = &mut self.place.world;
+        self.camp = Camp::light(world, &mut self.solids, &self.wood, look, self.fires);
+        self.refused = self.camp.is_none().then_some(self.seconds);
+        self.changes += 1;
+    }
+
+    /// Whether someone just wanted a fire where there is no room for one.
+    pub fn has_no_room(&self) -> bool {
+        (self.refused).is_some_and(|then| self.seconds - then < 2.0)
+    }
+
+    /// Fill the air with the smoke of the fire, if the graphics card has it.
+    pub fn follow_fire(&mut self, is_there: bool) {
+        let smoke = (self.camp.as_ref().filter(|_| is_there)).map(|camp| &camp.smoke);
+        if self.place.world.smoke() != smoke {
+            self.place.world.set_smoke(smoke.cloned());
+        }
+    }
+
+    fn put_out(&mut self) {
+        if let Some(camp) = self.camp.take() {
+            camp.put_out(&mut self.place.world, &mut self.solids);
+            self.changes += 1;
+        }
+    }
+
     fn aim_torch(&mut self) {
         let places = self.torch_places();
         for (thing, place) in self.torch.iter().flatten().zip(places) {
@@ -582,7 +700,10 @@ impl Visit {
                 "time: day {} hour {:.4} after {:.3} s, {} times as fast",
                 self.weather.day, self.weather.hour, self.seconds, self.weather.speed
             ),
-            format!("clouds: {:.3}", self.weather.cover),
+            format!(
+                "clouds: {:.3} fog: {:?} up to {:.1} m",
+                self.weather.cover, self.weather.fog, self.weather.sight
+            ),
             format!(
                 "hands: torch {} holds {} balls {}",
                 self.has_torch(),
@@ -590,6 +711,11 @@ impl Visit {
                 self.solids.balls()
             ),
         ];
+        if let Some(camp) = &self.camp {
+            lines.push(format!("camp fire: {camp}"));
+        } else if self.has_no_room() {
+            lines.push("camp fire: no room".to_owned());
+        }
         for part in self
             .place
             .parts

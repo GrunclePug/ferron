@@ -33,6 +33,7 @@ pub(crate) use fine::{Fine, Fixed, HeavenRow};
 pub(crate) use haze::Drops;
 pub use haze::HazeKind;
 pub(crate) use night::{between, square};
+pub(crate) use orders::gauss;
 pub use stars::Star;
 
 use dome::{Beam, Dome};
