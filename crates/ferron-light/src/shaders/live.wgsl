@@ -82,6 +82,7 @@ struct Pixel {
 struct Cell {
     key: atomic<u32>,                   // 0 if it is free
     wants: atomic<u32>,                 // how much this picture needs it
+    lines: u32,                         // those of `live_walls.wgsl` that all know, from the picture before
     // Lumens on it in this picture: from lamps that rest, from those that move or flicker, and from the
     // first ones as they were in the picture before.
     light: array<atomic<u32>, 4>,
@@ -128,7 +129,7 @@ struct Note {
     moving: f32,            // pictures since something that moves sent light here, or below 0 if nothing did
     // In the air: `From` for the light of the sky, the same before this picture for other cells, and how much of each
     // band comes from the main direction. On a surface, the last one has the lines of `live_walls.wgsl`, and the one
-    // in the middle those that others know, and the mean direction of the light.
+    // in the middle the mean direction of the light.
     sky_from: vec4<u32>,
     shown_from: vec2<u32>,
     shares: u32,
@@ -201,10 +202,14 @@ const AIR = 0x8000u;
 const AIR_LARGER = 2;
 const WIDE_LARGER_IN_AIR = 2;
 
+fn is_in_air(code: u32) -> bool {
+    return HAS_HAZE && (code & AIR) != 0u;
+}
+
 // The area of a cell, or its volume.
 fn extent_of(code: u32) -> f32 {
     let size = size_of(code);
-    return size * size * select(1.0, size, (code & AIR) != 0u);
+    return size * size * select(1.0, size, is_in_air(code));
 }
 
 // What is in water or glass has cells of its own: along the edge of a pool, it is bright on one side and dark
@@ -295,7 +300,18 @@ fn seek_hash(h: vec2<u32>) -> u32 {
 // The same for a cell that this picture wants. It gets made if there is none.
 fn touch(w: Where, wants: u32) -> u32 {
     let h = hash_of(w);
-    var c = seek_hash(h);
+    return claim(w, h, seek_hash(h), wants);
+}
+
+fn want(c: u32, wants: u32) {
+    if atomicAdd(&cells[c].wants, wants) == 0u {
+        atomicStore(&wanted[1u + atomicAdd(&wanted[0], 1u)], c);
+    }
+}
+
+// The same if its hash and where it was found are known.
+fn claim(w: Where, h: vec2<u32>, found: u32, wants: u32) -> u32 {
+    var c = found;
     if c == NONE {
         c = h.x;
     }
@@ -323,12 +339,8 @@ fn touch(w: Where, wants: u32) -> u32 {
             }
         }
         if key == h.y {
-            if atomicAdd(&cells[c].wants, wants) == 0u {
-                atomicStore(&wanted[1u + atomicAdd(&wanted[0], 1u)], c);
-            }
-            if w.anchor != 0u {
-                atomicMax(&cells[c].anchor, w.anchor);
-            }
+            want(c, wants);
+            atomicMax(&cells[c].anchor, w.anchor);
             return c;
         }
         c++;

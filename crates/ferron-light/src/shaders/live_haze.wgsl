@@ -22,6 +22,9 @@ struct Veil {
 // How far a ray goes until it leaves the ball around everything. Out there, haze is the same in each direction,
 // and `Mist` knows its light.
 fn way_out(start: vec3<f32>, along: vec3<f32>) -> f32 {
+    if !HAS_HAZE {
+        return 0.0;
+    }
     let to = start - live.middle;
     let b = dot(to, along);
     // The place on the ray that is closest to the middle.

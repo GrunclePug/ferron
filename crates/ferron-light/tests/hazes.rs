@@ -466,3 +466,50 @@ fn photons_light_haze_through_a_window_on_a_card() {
         photons_light_a_hazy_room(&gpu, name, [200, 400], [256, 8000]);
     }
 }
+
+/// Thick fog mostly shows light that it has turned many times. Mistakes in it must not come back to it larger, or each
+/// run would be as bright as chance has it.
+#[test]
+#[ignore = "needs a graphics card with ray tracing hardware: make card-test"]
+fn thick_fog_is_as_bright_in_every_run_on_a_card() {
+    let gpu = GpuContext::new_headless_with_rays().expect("the card has ray queries");
+    let mut world = World::new();
+    world.set_sky(Sky::even(Bands([1000.0; 4])));
+    let grey = Matter::matte(Bands([0.4; 4]));
+    floor(&mut world, 0.0, grey);
+    small_ball(&mut world, grey, Vec3::new(0.0, 0.5, 0.0));
+    world.set_haze(Some(Haze {
+        takes: Bands([0.004; 4]),
+        ..Haze::fog(15.0)
+    }));
+    let eye = Eye {
+        fov: 0.7,
+        ..Eye::towards(Vec3::new(0.3, 1.2, 1.8), Vec3::new(0.2, 0.4, 0.0))
+    };
+    let stage = Stage::new(&gpu, &mut world, Way::Hardware).expect("the world is fine");
+    let light: Vec<f64> = (0..8)
+        .map(|seed| {
+            let mut live = Live::new(&gpu, &stage, [480, 300], Effort::default()).expect("it fits");
+            live.set_seed(seed);
+            let mut sum = 0.0;
+            for frame in 0..250 {
+                let mut encoder = gpu.device.create_command_encoder(&Default::default());
+                let jitter = [0.754_877_7, 0.569_840_3].map(|v| v * frame as f32);
+                let jitter = jitter.map(|v| v - libm::floorf(v));
+                live.encode(&gpu, &mut encoder, &stage, eye, jitter, 0.01)
+                    .expect("the stage is the same");
+                gpu.queue.submit(Some(encoder.finish()));
+                if frame >= 150 && frame % 4 == 0 {
+                    let seen = read_float_texture(&gpu, live.light()).expect("the device works");
+                    sum += seen.iter().map(|pixel| f64::from(pixel[1])).sum::<f64>();
+                }
+            }
+            sum
+        })
+        .collect();
+    let mean = light.iter().sum::<f64>() / light.len() as f64;
+    println!("{:.3?}", light.iter().map(|v| v / mean).collect::<Vec<_>>());
+    for seen in light {
+        assert!((seen / mean - 1.0).abs() < 0.03, "{seen} for {mean}");
+    }
+}

@@ -21,7 +21,7 @@ const FIRE_BINS: u32 = 64;
 const MOST_SHINERS: u32 = 1 << 14;
 /// Cells that share one place in the table, and bytes in `Cell`, `Note` and `Pixel` in `live.wgsl`.
 const SLOTS: u32 = 8;
-const CELL: u32 = 84;
+const CELL: u32 = 88;
 const NOTE: u32 = 176;
 const PIXEL: u32 = 160;
 /// Bytes in a `Veil` in `live_haze.wgsl`.
@@ -42,7 +42,7 @@ pub struct Effort {
     /// Pictures that cells remember. While nothing moves for long, it gets up to four times as many, because
     /// the light that is still wrong a little changes more slowly then.
     pub remember: u32,
-    /// Most cells, rounded up to a power of two. Each takes 248 bytes. If more than a quarter of them are
+    /// Most cells, rounded up to a power of two. Each takes 272 bytes. If more than a quarter of them are
     /// in use, those that no picture wants any more are forgotten sooner than after 120 pictures. To find
     /// them again costs time: large places with many leaves are faster with 1 << 21.
     pub cells: u32,
@@ -216,6 +216,9 @@ struct Pipelines {
     gather: wgpu::ComputePipeline,
     count: wgpu::ComputePipeline,
     photons: wgpu::ComputePipeline,
+    choose_walls: wgpu::ComputePipeline,
+    count_walls: wgpu::ComputePipeline,
+    walls: wgpu::ComputePipeline,
     settle: wgpu::ComputePipeline,
     publish: wgpu::ComputePipeline,
     shade: wgpu::ComputePipeline,
@@ -335,6 +338,7 @@ impl Pipelines {
                 make(&layouts.photons, "light-photons", own, "photons")
             });
             let settled = scope.spawn(move || make(guided, "light-settle", settle, "settle"));
+            let walls = scope.spawn(move || make(guided, "light-walls", settle, "look_for_walls"));
             let shade = scope.spawn(move || {
                 let own = include_str!("shaders/live_shade.wgsl");
                 let shade = make(&layouts.shade, "light-shade", own, "shade");
@@ -349,6 +353,8 @@ impl Pipelines {
             let sweep = make(plain, "light-sweep", settle, "sweep");
             let publish = make(guided, "light-publish", settle, "publish");
             let count = make(&layouts.count, "light-count", settle, "count_wanted");
+            let choose_walls = make(plain, "light-choose-walls", settle, "choose_walls");
+            let count_walls = make(&layouts.count, "light-count-walls", settle, "count_walls");
             let done = |thread: std::thread::ScopedJoinHandle<'_, _>| {
                 thread.join().expect("it only makes a pipeline")
             };
@@ -363,6 +369,9 @@ impl Pipelines {
                 gather: done(gather),
                 count,
                 photons: done(photons),
+                choose_walls,
+                count_walls,
+                walls: done(walls),
                 settle: done(settled),
                 publish,
                 shade,
@@ -463,12 +472,12 @@ impl Buffers {
             veils: Self::veils(gpu, size, hazy),
             cells: storage("light-cells", u64::from(cells) * u64::from(CELL), none),
             notes: storage("light-notes", u64::from(cells) * u64::from(NOTE), none),
-            wanted: storage("light-wanted", (u64::from(cells) + 3) * 4, none),
+            wanted: storage("light-wanted", (u64::from(cells) + 2) * 8, none),
             plan: storage("light-plan", (bins + 1) * 4, none),
             scores: storage("light-scores", bins * 4, none),
             known: storage("light-known", (bins + 1 + bins.div_ceil(256)) * 4, none),
             guides: storage("light-guides", u64::from(GUIDES) * u64::from(GUIDE), none),
-            groups: storage("light-groups", 12, wgpu::BufferUsages::INDIRECT),
+            groups: storage("light-groups", 24, wgpu::BufferUsages::INDIRECT),
         }
     }
 
@@ -814,7 +823,15 @@ impl Live {
             pass.set_pipeline(&made.photons);
             pass.dispatch_workgroups(self.photons().div_ceil(64), 1, 1);
         });
-        pass(encoder, &self.groups.guided, &mut |pass| {
+        pass(encoder, &self.groups.plain, &mut |pass| {
+            pass.set_pipeline(&made.choose_walls);
+            pass.dispatch_workgroups_indirect(&self.buffers.groups, 0);
+            pass.set_bind_group(0, &self.groups.count, &[]);
+            pass.set_pipeline(&made.count_walls);
+            pass.dispatch_workgroups(1, 1, 1);
+            pass.set_bind_group(0, &self.groups.guided, &[]);
+            pass.set_pipeline(&made.walls);
+            pass.dispatch_workgroups_indirect(&self.buffers.groups, 12);
             pass.set_pipeline(&made.settle);
             pass.dispatch_workgroups_indirect(&self.buffers.groups, 0);
             pass.set_pipeline(&made.publish);

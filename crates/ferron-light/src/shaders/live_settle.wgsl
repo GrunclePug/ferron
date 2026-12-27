@@ -111,6 +111,11 @@ fn sky_in_air(at: vec3<f32>, dice: ptr<function, vec4<u32>>, along: ptr<function
     return light / chance;
 }
 
+// How often a ray ends at a cell in the air that already knows its light. If all did, thick fog would mostly look at
+// itself: whatever a cell got wrong would come back to it from its neighbours, larger each time, and stay as a bright
+// patch for hundreds of pictures. Those that go on find the sky instead.
+const ENDS = 0.25;
+
 fn sky_from(first_start: vec3<f32>, is_wet: bool, first: vec3<f32>, dice: ptr<function, vec4<u32>>) -> Light {
     var along = first;
     var start = first_start;
@@ -137,7 +142,7 @@ fn sky_from(first_start: vec3<f32>, is_wet: bool, first: vec3<f32>, dice: ptr<fu
                     light += left * sun.light * haze_sends(dot(along, sun.along), SOFT)
                         * lets_through(start, sun.along, 0.0, IN_AIR, sun, SOFT);
                 }
-                if c != NONE && notes[c].sky_shown.x >= 0.0 {
+                if c != NONE && notes[c].sky_shown.x >= 0.0 && roll(dice).x < ENDS {
                     return light + left * notes[c].sky_shown * turned_shown(c, along);
                 }
                 along = haze_turn(along, SOFT, dice);
@@ -202,6 +207,84 @@ fn shorten(note: ptr<function, Note>, most: f32) {
     }
 }
 
+// Whether this is the part of a cell on a surface that is beyond its lines. It gets them from the other part.
+fn is_other_side(code: u32) -> bool {
+    return (code & (FINE | TURN)) == TURN && !is_in_air(code);
+}
+
+// A cell on a surface looks for walls that go through it when it is new, and after that in every 64th picture.
+fn looks_for_walls(c: u32) -> bool {
+    let code = notes[c].code;
+    return (code & (FINE | TURN)) == 0u && !is_in_air(code)
+        && (notes[c].frames == 0.0 || (live.frame + atomicLoad(&cells[c].key)) % 64u == 0u);
+}
+
+// It has another shape now. What it knew was from both sides.
+fn part_cell(c: u32, lines: u32) {
+    let old = notes[c];
+    var note = Note();
+    note.at = old.at;
+    note.code = old.code;
+    note.thing = old.thing;
+    note.anchor = old.anchor;
+    // Others still look at the old ones.
+    note.sky_shown = old.sky_shown;
+    note.shown_from = old.shown_from;
+    note.moving = -1.0;
+    note.shares = lines;
+    notes[c] = note;
+}
+
+// A list of cells that look for walls, after that of all, so that they look side by side. If they did it in `settle`,
+// the others would have to wait for them, because a graphics card does the same for many at a time.
+@compute @workgroup_size(64)
+fn choose_walls(@builtin(global_invocation_id) id: vec3<u32>) {
+    if id.x >= atomicLoad(&wanted[0]) {
+        return;
+    }
+    let c = atomicLoad(&wanted[1u + id.x]);
+    if looks_for_walls(c) {
+        if notes[c].frames == 0.0 {
+            notes[c].anchor = atomicLoad(&cells[c].anchor);
+        }
+        let list = (live.buckets + 1u) * SLOTS + 3u;
+        atomicStore(&wanted[list + 1u + atomicAdd(&wanted[list], 1u)], c);
+    } else if is_other_side(notes[c].code) {
+        let lines = atomicLoad(&cells[c].anchor);
+        if lines != notes[c].shares {
+            part_cell(c, lines);
+        }
+    }
+}
+
+// So many cells at a time, with a thread for each place. If one thread went from place to place, a graphics card would
+// mostly wait for the slowest one.
+const AT_ONCE = 4u;
+var<workgroup> found: array<array<u32, PLACES>, AT_ONCE>;
+
+@compute @workgroup_size(48)
+fn look_for_walls(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index) i: u32) {
+    let list = (live.buckets + 1u) * SLOTS + 3u;
+    let number = group.x * AT_ONCE + i / PLACES;
+    let is_there = number < atomicLoad(&wanted[list]);
+    var c = 0u;
+    var shift = vec2(0.0);
+    if is_there {
+        c = atomicLoad(&wanted[list + 1u + number]);
+        var dice = vec4(atomicLoad(&cells[c].key), 35u, live.frame, live.seed << 16u);
+        shift = roll(&dice).xy;
+        found[i / PLACES][i % PLACES] = line_at(c, part_of(i % PLACES, shift));
+    }
+    workgroupBarrier();
+    if is_there && i % PLACES == 0u {
+        let old = notes[c].shares;
+        let lines = lines_from(found[i / PLACES], old, shift);
+        if lines != old {
+            part_cell(c, lines);
+        }
+    }
+}
+
 @compute @workgroup_size(64)
 fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     if id.x >= atomicLoad(&wanted[0]) {
@@ -214,38 +297,15 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     var note = notes[c];
     var light = vec4(take_light(c, 0u), take_light(c, 1u), take_light(c, 2u), take_light(c, 3u));
     let is_fine = (note.code & FINE) != 0u;
-    let in_air = (note.code & AIR) != 0u;
+    let in_air = is_in_air(note.code);
     let anchor = atomicExchange(&cells[c].anchor, 0u);
-    if note.frames == 0.0 && (note.code & TURN) == 0u {
+    if in_air && note.frames == 0.0 {
         note.anchor = anchor;
         notes[c].anchor = anchor;
     }
     let shift = vec4<f32>(hash(vec4(name, 5u, 0u, live.seed)) >> vec4(8u)) * 0x1p-24;
     // Whether the photons of this picture didn't know yet that a wall goes through this cell.
-    var is_mixed = false;
-    if !in_air && !is_fine {
-        var lines = note.shares;
-        if (note.code & TURN) != 0u {
-            lines = anchor;
-        } else if note.frames == 0.0 || (live.frame + name) % 64u == 0u {
-            lines = lines_in(c, lines, roll(&dice).xy);
-        }
-        if lines != note.shares {
-            // It has another shape now. What it knew was from both sides.
-            let old = note;
-            note = Note();
-            note.at = old.at;
-            note.code = old.code;
-            note.thing = old.thing;
-            note.anchor = old.anchor;
-            // Others still look at the old ones.
-            note.sky_shown = old.sky_shown;
-            note.shown_from = old.shown_from;
-            note.moving = -1.0;
-            note.shares = lines;
-            is_mixed = (note.code & TURN) == 0u;
-        }
-    }
+    var is_mixed = !in_air && (note.code & (FINE | TURN)) == 0u && cells[c].lines != note.shares;
     let is_new = note.frames == 0.0;
 
     // One that nobody has asked for, for a while, may be wrong by now.
@@ -438,11 +498,12 @@ fn sweep(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
     atomicStore(&cells[c].key, 0u);
-    let thing = select(notes[c].thing, NONE, (notes[c].code & AIR) != 0u);
+    let thing = select(notes[c].thing, NONE, is_in_air(notes[c].code));
     let home = hash_of(Where(notes[c].at, notes[c].code, thing, 0u)).x;
     if home != c / SLOTS * SLOTS {
         atomicSub(&cells[home].away, 1u);
     }
+    cells[c].lines = 0u;
     // While the next one at this place gets made, others may look at it already.
     notes[c] = Note();
 }
@@ -453,9 +514,10 @@ fn publish(@builtin(global_invocation_id) id: vec3<u32>) {
     if id.x < atomicLoad(&wanted[0]) {
         let c = atomicLoad(&wanted[1u + id.x]);
         notes[c].sky_shown = select(vec4(-1.0), notes[c].sky / max(notes[c].rays, 1e-20), notes[c].rays > 0.0);
-        if (notes[c].code & AIR) == 0u {
+        if !is_in_air(notes[c].code) {
             let mean = select(vec3(0.0), notes[c].towards / max(notes[c].brought, 1e-30), notes[c].brought > 0.0);
-            notes[c].shown_from = vec2(notes[c].shares, pack4x8snorm(vec4(mean, 0.0)));
+            notes[c].shown_from.y = pack4x8snorm(vec4(mean, 0.0));
+            cells[c].lines = notes[c].shares;
             return;
         }
         if notes[c].rays > 0.0 {
@@ -474,7 +536,17 @@ fn count_wanted() {
     let count = (live.buckets + 1u) * SLOTS;
     let load = f32(atomicExchange(&wanted[count + 1u], 0u)) / f32(count);
     atomicStore(&wanted[count + 2u], u32(clamp((0.5 - load) * 480.0, 4.0, 120.0)));
+    atomicStore(&wanted[count + 3u], 0u);
     groups[0] = (atomicLoad(&wanted[0]) + 63u) / 64u;
     groups[1] = 1u;
     groups[2] = 1u;
+}
+
+// The same for `look_for_walls`.
+@compute @workgroup_size(1)
+fn count_walls() {
+    // Not more than a dispatch may have.
+    groups[3] = min((atomicLoad(&wanted[(live.buckets + 1u) * SLOTS + 3u]) + AT_ONCE - 1u) / AT_ONCE, 65535u);
+    groups[4] = 1u;
+    groups[5] = 1u;
 }
