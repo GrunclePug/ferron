@@ -8,7 +8,7 @@ steps: 5
 pokes: 7
 camera: Flat { centre: Vec2(0.5, 0.5), height: 1.12 }
 paused: false
-egui: shapes=98 textures_set=3
+egui: shapes=79 textures_set=3
 frames: 48
 size: 640x400
 mode: Vortices of Orszag and Tang [vortices-2d]
@@ -19,7 +19,7 @@ steps: 18
 pokes: 14
 camera: Flat { centre: Vec2(0.5, 0.5), height: 1.12 }
 paused: false
-egui: shapes=89 textures_set=5
+egui: shapes=70 textures_set=5
 frames: 60
 size: 640x400
 mode: Vortices of Orszag and Tang [vortices-2d]
@@ -30,7 +30,7 @@ steps: 24
 pokes: 14
 camera: Flat { centre: Vec2(0.5, 0.5), height: 1.12 }
 paused: false
-egui: shapes=90 textures_set=5
+egui: shapes=71 textures_set=5
 frames: 70
 size: 640x400
 mode: Vortices of Orszag and Tang [vortices-2d]
@@ -41,7 +41,7 @@ steps: 28
 pokes: 14
 camera: Flat { centre: Vec2(0.39324462, 0.5229245), height: 0.9169785 }
 paused: false
-egui: shapes=90 textures_set=5
+egui: shapes=71 textures_set=5
 frames: 76
 size: 640x400
 mode: Vortices of Orszag and Tang [vortices-2d]
@@ -52,7 +52,7 @@ steps: 28
 pokes: 14
 camera: Flat { centre: Vec2(0.39324462, 0.5229245), height: 0.9169785 }
 paused: true
-egui: shapes=90 textures_set=6
+egui: shapes=71 textures_set=6
 frames: 86
 size: 640x400
 mode: Vortices of Orszag and Tang [vortices-2d]
@@ -63,7 +63,7 @@ steps: 2
 pokes: 0
 camera: Flat { centre: Vec2(0.39324462, 0.5229245), height: 0.9169785 }
 paused: false
-egui: shapes=92 textures_set=6
+egui: shapes=73 textures_set=6
 frames: 98
 size: 640x400
 mode: Vortices of Orszag and Tang [vortices-2d]
@@ -74,7 +74,7 @@ steps: 3
 pokes: 0
 camera: Flat { centre: Vec2(0.39324462, 0.5229245), height: 0.9169785 }
 paused: false
-egui: shapes=98 textures_set=7
+egui: shapes=79 textures_set=7
 frames: 100
 size: 640x400
 mode: Vortices of Orszag and Tang [vortices-2d]
@@ -85,4 +85,4 @@ steps: 4
 pokes: 0
 camera: Flat { centre: Vec2(0.39324462, 0.5229245), height: 0.9169785 }
 paused: false
-egui: shapes=98 textures_set=7
+egui: shapes=79 textures_set=7
