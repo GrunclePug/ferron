@@ -253,7 +253,7 @@ impl Plan {
         match self.settings.world {
             World::Flat { spacing, .. } => {
                 let axes = self.cells.iter().filter(|cells| **cells > 1).count();
-                self.settings.fast.then(|| axes as f64 / spacing)
+                self.settings.fast.then_some(axes as f64 / spacing)
             }
             World::Hole(_) => {
                 let radii = self.radii();

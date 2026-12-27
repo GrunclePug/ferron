@@ -158,7 +158,7 @@ pub fn slope(points: impl Iterator<Item = [f64; 2]> + Clone) -> Option<f64> {
         up += (at[0] - x) * (at[1] - y);
         across += (at[0] - x) * (at[0] - x);
     }
-    (across > 0.0).then(|| up / across)
+    (across > 0.0).then_some(up / across)
 }
 
 #[cfg(test)]
