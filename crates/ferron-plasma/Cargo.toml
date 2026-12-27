@@ -1,0 +1,22 @@
+[package]
+name = "ferron-plasma"
+description = "Gas that conducts, in magnetic fields: in 2D and 3D, at almost the speed of light, and around rotating black holes, on the GPU"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bytemuck.workspace = true
+ferron-core.workspace = true
+ferron-gpu.workspace = true
+libm.workspace = true
+thiserror.workspace = true
+wgpu.workspace = true
+
+[dev-dependencies]
+ferron-blackhole.workspace = true

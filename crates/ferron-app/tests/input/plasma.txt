@@ -1,0 +1,60 @@
+# Stir the gas.
+4 cursor 180 150
+5 press right
+8 cursor 210 150
+11 cursor 240 170
+12 release right
+16 dump
+
+# Heat it, and add rings of field, with the tools at the end of the panel.
+17 cursor 450 300
+18 scroll -60
+20 cursor 387 102
+21 press left
+22 release left
+24 cursor 200 250
+25 press right
+30 release right
+31 cursor 500 102
+32 press left
+33 release left
+35 cursor 180 300
+36 press right
+40 cursor 200 300
+44 cursor 260 300
+45 release right
+48 dump
+
+# The current, with streaks along the motion.
+49 cursor 482 147
+50 press left
+51 release left
+53 cursor 350 231
+54 press left
+55 release left
+60 dump
+
+# Move the picture and come closer.
+61 cursor 200 200
+62 press left
+64 cursor 220 210
+65 release left
+66 scroll 2
+70 dump
+
+# A stop, and curved slopes from the start.
+71 key Space
+76 dump
+77 key Space
+78 cursor 350 286
+79 press left
+80 release left
+86 dump
+
+# More field.
+87 cursor 450 300
+88 scroll 60
+90 cursor 580 234
+91 press left
+92 release left
+98 dump

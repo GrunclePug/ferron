@@ -1,0 +1,88 @@
+frames: 16
+size: 640x400
+mode: Vortices of Orszag and Tang [vortices-2d]
+show_ui: true
+show_inspector: true
+plasma: Choices { seed: 1, cells: 64, knobs: [1.0, 1.0, 0.0, 0.0, 0.0], curved: false, speed: 1.0, sight: 0, look: 0, motion: false, streaks: 0.55, fog: 1.0, place: 0.5, tool: 0 }
+steps: 5
+pokes: 7
+camera: Flat { centre: Vec2(0.5, 0.5), height: 1.12 }
+paused: false
+egui: shapes=79 textures_set=3
+frames: 48
+size: 640x400
+mode: Vortices of Orszag and Tang [vortices-2d]
+show_ui: true
+show_inspector: true
+plasma: Choices { seed: 1, cells: 64, knobs: [1.0, 1.0, 0.0, 0.0, 0.0], curved: false, speed: 1.0, sight: 0, look: 0, motion: false, streaks: 0.55, fog: 1.0, place: 0.5, tool: 3 }
+steps: 18
+pokes: 14
+camera: Flat { centre: Vec2(0.5, 0.5), height: 1.12 }
+paused: false
+egui: shapes=70 textures_set=5
+frames: 60
+size: 640x400
+mode: Vortices of Orszag and Tang [vortices-2d]
+show_ui: true
+show_inspector: true
+plasma: Choices { seed: 1, cells: 64, knobs: [1.0, 1.0, 0.0, 0.0, 0.0], curved: false, speed: 1.0, sight: 0, look: 3, motion: true, streaks: 0.55, fog: 1.0, place: 0.5, tool: 3 }
+steps: 24
+pokes: 14
+camera: Flat { centre: Vec2(0.5, 0.5), height: 1.12 }
+paused: false
+egui: shapes=71 textures_set=5
+frames: 70
+size: 640x400
+mode: Vortices of Orszag and Tang [vortices-2d]
+show_ui: true
+show_inspector: true
+plasma: Choices { seed: 1, cells: 64, knobs: [1.0, 1.0, 0.0, 0.0, 0.0], curved: false, speed: 1.0, sight: 0, look: 3, motion: true, streaks: 0.55, fog: 1.0, place: 0.5, tool: 3 }
+steps: 28
+pokes: 14
+camera: Flat { centre: Vec2(0.39324462, 0.5229245), height: 0.9169785 }
+paused: false
+egui: shapes=71 textures_set=5
+frames: 76
+size: 640x400
+mode: Vortices of Orszag and Tang [vortices-2d]
+show_ui: true
+show_inspector: true
+plasma: Choices { seed: 1, cells: 64, knobs: [1.0, 1.0, 0.0, 0.0, 0.0], curved: false, speed: 1.0, sight: 0, look: 3, motion: true, streaks: 0.55, fog: 1.0, place: 0.5, tool: 3 }
+steps: 28
+pokes: 14
+camera: Flat { centre: Vec2(0.39324462, 0.5229245), height: 0.9169785 }
+paused: true
+egui: shapes=71 textures_set=6
+frames: 86
+size: 640x400
+mode: Vortices of Orszag and Tang [vortices-2d]
+show_ui: true
+show_inspector: true
+plasma: Choices { seed: 1, cells: 64, knobs: [1.0, 1.0, 0.0, 0.0, 0.0], curved: true, speed: 1.0, sight: 0, look: 3, motion: true, streaks: 0.55, fog: 1.0, place: 0.5, tool: 3 }
+steps: 2
+pokes: 0
+camera: Flat { centre: Vec2(0.39324462, 0.5229245), height: 0.9169785 }
+paused: false
+egui: shapes=73 textures_set=6
+frames: 98
+size: 640x400
+mode: Vortices of Orszag and Tang [vortices-2d]
+show_ui: true
+show_inspector: true
+plasma: Choices { seed: 1, cells: 64, knobs: [2.25, 1.0, 0.0, 0.0, 0.0], curved: true, speed: 1.0, sight: 0, look: 3, motion: true, streaks: 0.55, fog: 1.0, place: 0.5, tool: 3 }
+steps: 3
+pokes: 0
+camera: Flat { centre: Vec2(0.39324462, 0.5229245), height: 0.9169785 }
+paused: false
+egui: shapes=79 textures_set=7
+frames: 100
+size: 640x400
+mode: Vortices of Orszag and Tang [vortices-2d]
+show_ui: true
+show_inspector: true
+plasma: Choices { seed: 1, cells: 64, knobs: [2.25, 1.0, 0.0, 0.0, 0.0], curved: true, speed: 1.0, sight: 0, look: 3, motion: true, streaks: 0.55, fog: 1.0, place: 0.5, tool: 3 }
+steps: 4
+pokes: 0
+camera: Flat { centre: Vec2(0.39324462, 0.5229245), height: 0.9169785 }
+paused: false
+egui: shapes=79 textures_set=7

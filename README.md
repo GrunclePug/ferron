@@ -1,6 +1,6 @@
 # ferron
 
-Modular physics engine in pure safe Rust, with an interactive studio. So far it simulates airflow, smoke and fire, liquids, sand, snow and mud, rigid and soft bodies, orbits, particle life, flocks, jelly and cloth, heat, sound, water waves and electromagnetic fields in 2D and 3D, fast particles with the light they make and what detects them, neutrons, X-rays, CT and PET scans, and light: glass, metal, water and haze in 3D, soap bubbles, crystals, halos and other things that light does because it is a wave, the solar system in 3D on real dates, a flat Solar System at exact `1:1` NASA scale or as an exaggerated Orrery, rotating black holes with glowing gas, alone and in pairs that merge, an optical sandbox, and continuous graded-index (GRIN) optics. Single photons, electrons and atoms follow quantum physics, on an optical table that you can build on, and as waves in 2D and 3D. They also meet: bodies float, fly and drive through sand, flags wave in the wind, and a fire lights up what is around it.
+Modular physics engine in pure safe Rust, with an interactive studio. So far it simulates airflow, smoke and fire, liquids, sand, snow and mud, rigid and soft bodies, orbits, particle life, flocks, jelly and cloth, heat, sound, water waves and electromagnetic fields in 2D and 3D, fast particles with the light they make and what detects them, neutrons, X-rays, CT and PET scans, and light: glass, metal, water and haze in 3D, soap bubbles, crystals, halos and other things that light does because it is a wave, the solar system in 3D on real dates, a flat Solar System at exact `1:1` NASA scale or as an exaggerated Orrery, rotating black holes with glowing gas, alone and in pairs that merge, an optical sandbox, and continuous graded-index (GRIN) optics. Single photons, electrons and atoms follow quantum physics, on an optical table that you can build on, and as waves in 2D and 3D. Gas that conducts drags magnetic fields along, in boxes and into a rotating black hole. They also meet: bodies float, fly and drive through sand, flags wave in the wind, and a fire lights up what is around it.
 
 ![Exaggerated Orrery Solar System with 5778K Sun, all 8 planets, moons, Rayleigh skies, and Saturn rings](docs/solar-system.png)
 
@@ -112,6 +112,10 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 
 ![Single photons that went through two slits in 3D. Behind the plate is the wave, cut open, and on the screen are the dots where photons arrived](docs/single-photons.png)
 
+![Two jets that a rotating black hole drives with the magnetic field it has wound up, in 3D. The threads follow the field](docs/plasma-jets.png)
+
+![Gas that falls into a rotating black hole, cut open on the right, and on the left the radio waves that a telescope would see from it, with streaks along their polarisation](docs/plasma-telescope.png)
+
 ![48 iron atoms in a circle on copper, and the waves of the electrons that they keep in](docs/quantum-corral.png)
 
 ## Overview
@@ -134,6 +138,7 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * **ferron-radiation**: Electrons, muons, protons, pions, X-rays and gamma rays in any matter, the light that they make in water and crystals, every photon of it until a sensor sees it, X-ray pictures, CT and PET scans, neutrons in water, and the glow of a reactor. In 2D and 3D.
 * **ferron-denoise**: Ray reconstruction: clear pictures in real time from one path of light for each pixel, up to three times as large on each side, with Intel's open network and shaders that run on any graphics card. On RTX cards, NVIDIA's DLSS can do it instead.
 * **ferron-quantum**: Single photons on an optical table and behind slits and lenses, waves of matter in 2D and 3D, electrons between atoms on copper, two atoms that are entangled when they meet, and atoms with light. Most of it needs no GPU.
+* **ferron-plasma**: Gas that conducts and its magnetic field, in 2D and 3D: slow, about as fast as light, and around a rotating black hole. A field never begins or ends anywhere, to the last bit. Writes the gas around a hole for the pictures of `ferron-blackhole`.
 * **ferron-space**: The solar system at its true scale, moved by `ferron-gravity`, with planet pictures, and drawn by `ferron-photons`. In 3D, where everything is on a date from 1900 to 2099, its eclipses, and pictures from anywhere.
 * **ferron-coupling**: Bodies that liquids, air and sand push around and that push back, cloth in the wind, and hot smoke that gives off light. A program can take any one of these pairings alone.
 * **ferron-app**: The `egui` studio and headless command line for rendering, benchmarking, and physics verification.
@@ -191,6 +196,8 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * **Heat and water**: Coolers for chips, floods, tsunamis that run up an island, rain on a pond, and the wake of a boat that you steer. You can make waves, warm things, build walls and dig while it runs.
 * **An optical table for single photons**: Place, turn and remove splitters, crystals and detectors, and count click by click. Ready tables show Bell's test, the quantum eraser, a bomb that is found without touching it, teleportation and more, and [their chances are exact](docs/design.md#single-photons-and-matter-waves-ferron-quantum).
 * **Waves of matter and light, piece by piece, in 2D and 3D**: Photons behind slits and lenses, electrons that tunnel or feel a magnet that they never touch, hydrogen, a corral of atoms, and the light of a single atom. Everything stands next to its formula, and a step with 17 million cells takes 3.2 ms on an RTX 4080 ([benchmarks](docs/benchmarks.md#single-photons-and-matter-waves)).
+* **Magnetised gas in 2D and 3D**: Shocks, jets, fields that join, an arch as on the Sun and a piece of a disk that falls apart, all of which you can stir, heat, and give new rings of field. Waves, shocks and growth stand next to [their formulas](docs/design.md#magnetised-gas-ferron-plasma), and a step with a million cells takes 1.7 ms in 2D on an RTX 4080 ([benchmarks](docs/benchmarks.md#magnetised-gas)).
+* **Gas that falls into a black hole**: A ring of gas becomes turbulent by itself, falls in, and jets take energy out of the hole's spin. How much falls in, with how much spin and field, is [compared with nine other programs](docs/design.md#magnetised-gas-ferron-plasma), and radio waves from the moving gas show what a telescope would see.
 * **Fast neighbour search**: Sorts a million particles into a 2D or 3D grid in 0.07 ms on an RTX 4080 ([benchmarks](docs/benchmarks.md)), in boxes with walls or wrap-around, and is checked against brute force.
 * **Same input, same result**: `clippy.toml` bans hash maps, wall-clock reads and platform float functions in every crate, which use `libm` instead.
 * **Safe Rust**: Compiles with `unsafe_code = "forbid"` and embedded shaders. Only the shader compiler for bodies on the GPU, which `make tools` installs, needs C++.
@@ -232,7 +239,7 @@ make build
 
 ### Unified Interactive Studio
 
-Launch the unified studio — it opens in the **Space** tab on the exaggerated **Orrery** Solar System view, with a minimal top bar of tabs (**Space**, **Sandbox**, defaulting to **Prism**, **Light 3D**, **Lighting**, **Particles**, **Bodies**, **Air**, **Liquids**, **Materials**, **Gravity**, **Fields**, **Coupling**, **Quantum** and **Radiation**) and presets inside each tab's controls panel:
+Launch the unified studio — it opens in the **Space** tab on the exaggerated **Orrery** Solar System view, with a minimal top bar of tabs (**Space**, **Sandbox**, defaulting to **Prism**, **Light 3D**, **Lighting**, **Particles**, **Bodies**, **Air**, **Liquids**, **Materials**, **Gravity**, **Fields**, **Coupling**, **Quantum**, **Radiation** and **Plasma**) and presets inside each tab's controls panel:
 
 ```sh
 ferron
@@ -297,6 +304,9 @@ ferron radiation view --scene ice --particle electron --energy 1e8
 ferron radiation view --scene luggage
 ferron radiation view --scene pet --tracer gallium
 ferron radiation view --scene neutrons --boron 1000
+ferron plasma view
+ferron plasma view --scene ring-3d --spin 0.5
+ferron plasma view --scene gas-telescope-3d --ahead 700
 ```
 
 Tabs & built-in presets:
@@ -315,6 +325,7 @@ Tabs & built-in presets:
 * **Coupling**: `What Floats`, `Barge`, `Flag`, `Cards` and `Buggy`, each in 2D and 3D (`What Floats 2D` is the default), and `Firelight`
 * **Quantum**: `One photon` (default), `Delayed choice`, `Eraser`, `Two photons meet`, `Bell's test`, `Untouched bomb`, `Three photons`, `Teleportation`, `Boson sampler`, `Your own table`, `Slits`, `Slits 3D`, `Grating`, `Lens`, `Bright spot 3D`, `Tunnel`, `Quantum dot`, `Bowl 3D`, `Hydrogen`, `Electrons`, `Atoms in rows`, `Hidden magnet`, `Corral`, `Atom and light`, `Revival`, `Cat`, `Squeezed`, `One by one`, `Two atoms`
 * **Radiation**: `Tank` (default), `Ice`, `Crystal`, `Shower`, `Pool`, `X-Ray`, `Luggage`, `CT`, `PET`, `Neutrons`, `Bubbles`, `Flat Tank`, `Slice`, `Flat PET`, `Shield`
+* **Plasma**: `Vortices` (default), `Rotor`, `Blast`, `Blast 3D`, `Jet`, `Jet 3D`, `Islands`, `Arch 3D`, `Piece of a disk`, `Ring`, `Ring 3D`, `Spin`, `Jets`, `Held back 3D`, `Telescope`
 
 ### Headless Rendering, Benchmarks & Verification
 
@@ -345,7 +356,7 @@ ferron --software view --width 640 --height 400 --headless out/ --frames 4
 | `P` | Pause / resume the orbital clock (Solar System) or the simulation |
 | Left click / drag | Focus clicked body or pan (Solar System), orbit (3D Black Hole), drag emitter / optical element, pan / orbit the other simulations, or follow the clicked planet or star |
 | `Shift` + Left drag | Rotate selected optical element |
-| Right drag | Aim active photon emitter beam angle, grab jelly, cloth and bodies, also where they float, fly or drive, blow at the air, draw walls and move things in it, stir, pull, push and pour liquids, grab, push and cut sand, snow and mud, or use the tool that is chosen on the fields: make waves, warm things, draw walls, dig, and in Quantum: move, turn, add and take away parts, cover slits, push particles and light, look at an atom |
+| Right drag | Aim active photon emitter beam angle, grab jelly, cloth and bodies, also where they float, fly or drive, blow at the air, draw walls and move things in it, stir, pull, push and pour liquids, grab, push and cut sand, snow and mud, or use the tool that is chosen on the fields: make waves, warm things, draw walls, dig, and in Quantum: move, turn, add and take away parts, cover slits, push particles and light, look at an atom, and in Plasma: stir, heat, add gas or rings of field |
 | Scroll wheel | Seamless zoom across 6+ orders of magnitude (Solar System), adjust camera field of view, or zoom in on the other simulations |
 | `M` | Toggle Steady accumulation vs Wavefront pulse mode |
 | `Space` | Fire synchronized photon wavefront pulse (Wavefront mode), or pause / resume the simulation |
@@ -788,6 +799,35 @@ Scenes with many stars run on the GPU. The panel has their number, how exact the
 | `pet-2d` | A PET scan of rods in a single ring, to see which can be told apart | | | `1` |
 | `neutrons-2d` | The same burst next to a sheet of boron. Drag to shoot a beam at it | | | `0.3` |
 
+### Configuration (Plasma)
+
+`ferron plasma view` also takes `--headless`, `--frames`, `--input` and `--times` from the first table. The other flags are for the scene it opens with. Everything else is in the controls panel, with what is measured next to what it should be.
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--scene` | `vortices-2d` | One of the scenes below |
+| `--seed` | `1` | Chooses what is uneven at the start |
+| `--cells` | see below | Cells along the longest side, or along the radius around a hole |
+| `--spin` | `0.9375`, `0.9` in `spokes-2d` | How the hole turns, `-0.95` to `0.97` |
+| `--field` | as in the scene | How strong the field is, as on the slider of the scene |
+| `--speed` | `1` | How many times as fast as normal |
+| `--ahead` | `0` | How much time has passed when it opens, in the units that the scene shows |
+
+| Scene | What it shows | Cells |
+| --- | --- | --- |
+| `vortices-2d` | Two vortices whose shocks meet and become turbulent (Orszag and Tang) | `512` |
+| `rotor-2d` | A heavy disk that winds a field up until that slows it down | `512` |
+| `blast-2d`, `blast-3d` | A blast that is faster along the field than across it | `512`, `112` |
+| `fast-jet-2d`, `fast-jet-3d` | A jet at 99% of the speed of light that runs into magnetised gas | `720`, `162` |
+| `islands-2d` | Two fields that point against each other and join, in islands that swallow each other | `768` |
+| `arch-3d` | An arch of field with a cool cloud on it, whose ends the ground turns until it rises | `96` |
+| `shear-2d` | A cut through a piece of a disk, which a weak field makes fall apart (Balbus and Hawley) | `256` |
+| `ring-2d`, `ring-3d` | A ring of gas around a rotating hole that becomes turbulent and falls in | `256`, `80` |
+| `spokes-2d` | A field that takes energy out of the spin of a hole, next to the formula of Blandford and Znajek | `160` |
+| `jets-2d` | Jets from a ring with a strong field, by the spin of the hole | `192` |
+| `strong-ring-3d` | The same in space, until so much field is at the hole that it holds the gas back | `80` |
+| `gas-telescope-3d` | Radio waves from a ring that falls in, as a telescope would see Sgr A\* | `72` |
+
 ## Using the Crates
 
 A program that already has a `wgpu` device can run the simulations on it. Each GPU crate publishes the limits it needs, and draws into your command encoder and texture:
@@ -1131,6 +1171,31 @@ wave.encode(&gpu, &mut encoder, 800);
 println!("{:?}", wave.read_totals(&gpu)?);
 ```
 
+Magnetised gas starts from functions, too. Around a hole, `CellWriter` hands it to the pictures of `ferron-blackhole`:
+
+```rust
+use ferron_plasma::known::{Loops, Spread, Torus};
+use ferron_plasma::{Edge, Hole, Plasma, Settings, Start};
+
+let ring = Torus::COMPARED;
+let settings = Settings::hole(Hole {
+    cells: [64, 48, 48],
+    spin: ring.spin,
+    inner: 1.2,
+    outer: 50.0,
+    squeeze: 0.3,
+    beyond: Edge::Open,
+});
+let loops = Loops::new(ring, Spread::Weak, 100.0);
+let gas = |[r, theta, _]: [f64; 3]| ring.at(r, theta).unwrap_or_default();
+let field = |at: [f64; 3]| loops.at(at);
+let mut plasma = Plasma::new(&gpu, settings, &Start::new(&gas).potential(&field))?;
+plasma.watch(&gpu, 1.35, 10); // What falls through the horizon, in every tenth step.
+plasma.encode(&gpu, &mut encoder, 1000);
+// After submitting: how much falls in, and with how much spin, energy and field.
+println!("{:?}", plasma.read_falls(&gpu)?.last());
+```
+
 ## Development
 
 ```sh
@@ -1145,7 +1210,7 @@ make fmt
 make fmt-check
 make ci
 make build
-make bench      # every benchmark: blackhole-bench, photons-bench, grid-bench, surface-bench, particles-bench, bodies-bench, gravity-bench, fields-bench, air-bench, smoke-bench, liquids-bench, materials-bench, light-bench, denoise-bench, space-bench, coupling-bench, hole-bench, quantum-bench and radiation-bench
+make bench      # every benchmark: blackhole-bench, photons-bench, grid-bench, surface-bench, particles-bench, bodies-bench, gravity-bench, fields-bench, air-bench, smoke-bench, liquids-bench, materials-bench, light-bench, denoise-bench, space-bench, coupling-bench, hole-bench, quantum-bench, radiation-bench and plasma-bench
 make denoise-compare # how close clear pictures come to the right ones, which takes a quarter of an hour the first time, or only with DLSS with ARGS=--dlss
 make light-compare # the light for games against the exact tracer, with pictures in target/light
 make light-haze   # the same in fog and smoke
@@ -1153,6 +1218,7 @@ make light-crowd # how long a world with up to 100,000 things takes
 make light-assets # worlds and models to try the lighting with, 240 MB, to ~/.local/share/ferron/worlds
 make light-look # pictures of a place outdoors from noon to full moon, in target/look
 make light-sky-report # everything that the docs say about the sky
+make plasma-accretion # follow gas that falls into a hole for as long as other programs did, which takes half an hour on an RTX 4080
 make render
 make golden     # rewrite the reference images and studio states after an intended change, or some with ONLY=gravity
 make clean

@@ -44,6 +44,7 @@ mod liquids;
 mod lit;
 mod materials;
 mod particles;
+mod plasma;
 mod quantum;
 mod radiation;
 mod sandbox;
@@ -68,6 +69,7 @@ pub use lighting::LightingSetup;
 pub use liquids::{FEWEST_PARTICLES, LiquidSetup, MOST_PARTICLES};
 pub use materials::{GRAINS, MaterialSetup};
 pub use particles::{MAX_PARTICLES, PARTICLE_RADIUS, ParticleSetup};
+pub use plasma::PlasmaSetup;
 pub use quantum::QuantumSetup;
 pub use radiation::RadiationSetup;
 pub use sandbox::build_elements;
@@ -81,6 +83,7 @@ use fields::Fields;
 use gravity::Gravity;
 use light3d::Light3d;
 use lighting::Lighting;
+use plasma::Plasmas;
 use quantum::Quantum;
 use radiation::Radiation;
 use sandbox::Sandbox;
@@ -114,6 +117,7 @@ fn simulations(setup: Setup, aspect: f64) -> Vec<Box<dyn Simulation>> {
     simulations.push(Box::new(Joins::new(setup.coupling)));
     simulations.push(Box::new(Quantum::new(setup.quantum)));
     simulations.push(Box::new(Radiation::new(setup.radiation)));
+    simulations.push(Box::new(Plasmas::new(setup.plasma)));
     simulations
 }
 
@@ -139,6 +143,7 @@ pub struct Setup {
     pub quantum: QuantumSetup,
     pub radiation: RadiationSetup,
     pub lighting: LightingSetup,
+    pub plasma: PlasmaSetup,
 }
 
 impl Default for Setup {
@@ -163,6 +168,7 @@ impl Default for Setup {
             quantum: QuantumSetup::default(),
             radiation: RadiationSetup::default(),
             lighting: LightingSetup::default(),
+            plasma: PlasmaSetup::default(),
         }
     }
 }

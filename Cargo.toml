@@ -15,6 +15,7 @@ members = [
     "crates/ferron-blackhole",
     "crates/ferron-photons",
     "crates/ferron-light",
+    "crates/ferron-plasma",
     "crates/ferron-quantum",
     "crates/ferron-space",
     "crates/ferron-radiation",
@@ -23,7 +24,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.32.0"
+version = "0.33.0"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT"
@@ -79,6 +80,7 @@ ferron-particles = { path = "crates/ferron-particles" }
 ferron-view = { path = "crates/ferron-view" }
 ferron-blackhole = { path = "crates/ferron-blackhole" }
 ferron-photons = { path = "crates/ferron-photons" }
+ferron-plasma = { path = "crates/ferron-plasma" }
 ferron-quantum = { path = "crates/ferron-quantum" }
 ferron-radiation = { path = "crates/ferron-radiation" }
 ferron-space = { path = "crates/ferron-space" }
@@ -118,6 +120,9 @@ opt-level = 2
 
 # Soap films that flow, and tables for drops and gratings, are worked out on the processor.
 [profile.dev.package.ferron-photons]
+opt-level = 2
+
+[profile.dev.package.ferron-plasma]
 opt-level = 2
 
 # So is the plain version that matter on the GPU is checked against.

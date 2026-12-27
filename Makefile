@@ -1,6 +1,6 @@
 include config.mk
 
-.PHONY: all tools dlss-sdk build run test dlss-test card-test test-app test-fluids test-rest fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench surface-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench materials-transfer-bench materials-accuracy materials-answers light-bench light-look light-compare light-haze light-crowd light-places light-places-compare light-sky-report light-sky-speed light-clouds-report light-assets denoise-bench denoise-compare space-bench coupling-bench render golden golden-ci hole-bench quantum-bench radiation-bench
+.PHONY: all tools dlss-sdk build run test dlss-test card-test test-app test-fluids test-rest fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench surface-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench materials-transfer-bench materials-accuracy materials-answers light-bench light-look light-compare light-haze light-crowd light-places light-places-compare light-sky-report light-sky-speed light-clouds-report light-assets denoise-bench denoise-compare space-bench coupling-bench render golden golden-ci hole-bench quantum-bench radiation-bench plasma-bench plasma-accretion
 
 all: build
 
@@ -102,7 +102,7 @@ golden-ci:
 	done
 
 # Run every benchmark on the active Vulkan adapter, or on lavapipe with ARGS=--software.
-bench: blackhole-bench photons-bench grid-bench surface-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench light-bench denoise-bench space-bench coupling-bench hole-bench quantum-bench radiation-bench
+bench: blackhole-bench photons-bench grid-bench surface-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench light-bench denoise-bench space-bench coupling-bench hole-bench quantum-bench radiation-bench plasma-bench
 
 # Run the headless black hole benchmark gate.
 blackhole-bench: sweep
@@ -257,6 +257,14 @@ quantum-bench: sweep
 # neutrons pictures pet rays orders.
 radiation-bench: sweep
 	$(CARGO) run --release -p ferron-radiation --features gpu --example bench -- $(ARGS)
+
+# Time magnetised gas in flat space and around a hole.
+plasma-bench: sweep
+	$(CARGO) run --release -p ferron-plasma --example bench -- $(ARGS)
+
+# Follow a ring that falls into a hole, and compare it with other programs. This takes half an hour on an RTX 4080.
+plasma-accretion: sweep
+	$(CARGO) run --release -p ferron-plasma --example accretion -- $(ARGS)
 
 # Render a headless Kerr black hole PNG.
 render: sweep

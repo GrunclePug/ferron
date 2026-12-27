@@ -675,6 +675,30 @@ fn cases() -> Vec<Case> {
             script: Some("1 key KeyH\n".to_owned()),
         });
     }
+    for (scene, more) in [
+        ("vortices-2d", "--cells 128 --ahead 0.4"),
+        ("rotor-2d", "--cells 128 --ahead 0.15"),
+        ("blast-2d", "--cells 128 --ahead 0.12"),
+        ("blast-3d", "--cells 48 --ahead 0.05"),
+        ("fast-jet-2d", "--cells 180 --ahead 20"),
+        ("fast-jet-3d", "--cells 54 --ahead 14"),
+        ("islands-2d", "--cells 160 --ahead 5"),
+        ("arch-3d", "--cells 48 --ahead 6"),
+        ("shear-2d", "--cells 48 --field 0.15 --ahead 16"),
+        ("ring-2d", "--cells 64 --ahead 200"),
+        ("ring-3d", "--cells 24 --ahead 120"),
+        ("spokes-2d", "--cells 48 --ahead 40"),
+        ("jets-2d", "--cells 48 --ahead 500"),
+        ("strong-ring-3d", "--cells 24 --ahead 300"),
+        ("gas-telescope-3d", "--cells 32 --ahead 60"),
+    ] {
+        cases.push(Case {
+            name: format!("plasma-{scene}"),
+            args: format!("plasma view --scene {scene} --width 640 --height 400 --frames 3 {more}"),
+            studio: true,
+            script: Some("1 key KeyH\n".to_owned()),
+        });
+    }
     cases
 }
 
