@@ -3,7 +3,7 @@
 use bytemuck::{Pod, Zeroable};
 use ferron_gpu::GpuContext;
 use ferron_view::spectrum::integrate_blackbody_xyz;
-use glam::{Affine3A, Mat3A, Vec3, Vec4};
+use glam::{Affine3A, Vec3, Vec4};
 
 use crate::layout::module;
 use crate::{Bands, Haze, LightError};
@@ -55,7 +55,7 @@ impl Smoke {
 
     /// A ball around the box.
     pub(crate) fn ball(&self) -> (Vec3, f32) {
-        let half = Mat3A::from(self.place.matrix3) * 0.5;
+        let half = self.place.matrix3 * 0.5;
         let middle = self.place.transform_point3(Vec3::splat(0.5));
         let corner = |x: f32, y: f32| (half * glam::Vec3A::new(x, y, 1.0)).length();
         let radius = corner(1.0, 1.0)
