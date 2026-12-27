@@ -3,6 +3,7 @@
 
 const SHINER_BINS = 64u;
 const SUN_BINS = 16384u;
+const FIRE_BINS = 64u;
 const GROUP = 256u;
 
 var<workgroup> parts: array<f32, 256>;
@@ -47,10 +48,23 @@ fn guess(bin: u32) -> f32 {
     if bin < live.shiners * SHINER_BINS {
         let row = shiners[bin / SHINER_BINS];
         let to = row.middle - live.eye;
-        return live.lamps_share * bright(row.light) / (1.0 + dot(to, to) / 20.0) / live.lamps_sum
+        return live.lamps_share * bright(row.light) / (1.0 + dot(to, to) / 20.0) / (live.lamps_sum + fire_guess())
             / f32(SHINER_BINS);
     }
-    return live.sun_part / f32(SUN_BINS);
+    if bin < live.shiners * SHINER_BINS + SUN_BINS {
+        return live.sun_part / f32(SUN_BINS);
+    }
+    return live.lamps_share * fire_guess() / (live.lamps_sum + fire_guess()) / f32(FIRE_BINS);
+}
+
+// The same for the fire, as if it had 1,500 K.
+fn fire_guess() -> f32 {
+    if live.fire == 0u || !has_fire() {
+        return 0.0;
+    }
+    let to = out_of_smoke(vec3(0.5)) - live.eye;
+    return bright(4.0 * PI * fire[0] * world.smoke_volume * shine_of_smoke(vec4(1.0, 1.0, 1.5, 0.0)))
+        / (1.0 + dot(to, to) / 20.0);
 }
 
 @compute @workgroup_size(256)

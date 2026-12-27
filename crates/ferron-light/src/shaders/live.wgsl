@@ -45,6 +45,9 @@ struct Live {
     sun_most: vec4<f32>,
     sun_now: vec4<f32>,
     sun_was: vec4<f32>,
+    fire: u32,              // whether there is one, which has the last bins
+    fire_quick: u32,        // the same as `quick` of a lamp, for that
+    fire_was: f32,          // 1 if it burned in the picture before, or 0
 }
 
 // Lamps that rest have another light, the sky has, or a lamp is gone.
@@ -89,7 +92,7 @@ struct Cell {
     towards: array<atomic<i32>, 3>, // where light came from that glass and mirrors sent, times its lumens
     // Only for the first one of a bucket: how many that belong into it found no room.
     away: atomic<u32>,
-    anchor: atomic<u32>,    // the largest `anchor` of those that wanted this one, if it is in the air
+    anchor: atomic<u32>,    // the largest `anchor` of those that wanted this one
 }
 
 // Which cell a place belongs to.
@@ -97,7 +100,7 @@ struct Where {
     at: vec3<i32>,
     code: u32,              // power of two of its size, side of the thing, and kind of cell
     thing: u32,
-    anchor: u32,            // for cells in the air: the place in the cell, or 0
+    anchor: u32,            // the place in the cell, or on the other side of a wall, the lines of the cell
 }
 
 // What a cell remembers. `light` and `area` are sums over `frames` pictures. In the air, there are lumens
@@ -123,12 +126,13 @@ struct Note {
     heaviest: f32,          // the most that one of them brought, faded like `light`
     quiet: f32,             // pictures since the last one
     moving: f32,            // pictures since something that moves sent light here, or below 0 if nothing did
-    // Only in the air: `From` for the light of the sky, the same before this picture for other cells, how much of
-    // each band comes from the main direction, and a place that belongs to the cell.
+    // In the air: `From` for the light of the sky, the same before this picture for other cells, and how much of each
+    // band comes from the main direction. On a surface, the last one has the lines of `live_walls.wgsl`, and the one
+    // in the middle those that others know, and the mean direction of the light.
     sky_from: vec4<u32>,
     shown_from: vec2<u32>,
     shares: u32,
-    anchor: u32,
+    anchor: u32,            // a place that belongs to the cell
 }
 
 const FROM_MOVING = 0x80000000u;
@@ -207,6 +211,9 @@ fn extent_of(code: u32) -> f32 {
 // on the other.
 const WET = 0x10000u;
 
+// Where a wall or a window pane goes through a cell on a surface, each side has its own: see `live_walls.wgsl`.
+const TURN = 0x800u;
+
 fn face_of(front: bool) -> u32 {
     return select(BACK, 0u, front);
 }
@@ -238,7 +245,13 @@ fn where_is(number: u32, at: vec3<f32>, flat: vec3<f32>, kind: u32, larger: i32)
     let more = larger + select(0, WIDE_LARGER, (kind & WIDE) != 0u);
     let level = u32(clamp(i32(ceil(log2(size))) + more, -60, 60) + 64);
     let code = level | side << 8u | kind;
-    return Where(vec3<i32>(floor(own / size_of(level) + GRID)), code, number, 0u);
+    let place = own / size_of(level) + GRID;
+    return Where(vec3<i32>(floor(place)), code, number, anchor_bits(place));
+}
+
+fn anchor_bits(place: vec3<f32>) -> u32 {
+    let part = vec3<u32>(clamp(fract(place) * 1024.0, vec3(0.0), vec3(1023.0)));
+    return 0x80000000u | part.x | part.y << 10u | part.z << 20u;
 }
 
 fn hash_of(w: Where) -> vec2<u32> {
@@ -476,10 +489,16 @@ fn wider(look: Look, more: f32) -> Look {
 // of it back to where it came from. A cell knows the mean of the directions. That gets split into light
 // from one direction, like the Sun, and light from everywhere, whose mean is 2/3 of the normal.
 fn worth_there(look: Look, c: u32) -> Light {
-    if look.grain <= 0.0 || c == NONE || notes[c].brought <= 0.0 {
+    if c == NONE || notes[c].brought <= 0.0 {
         return dull(look);
     }
-    let mean = notes[c].towards / notes[c].brought;
+    return worth_from(look, notes[c].towards / notes[c].brought);
+}
+
+fn worth_from(look: Look, mean: vec3<f32>) -> Light {
+    if look.grain <= 0.0 {
+        return dull(look);
+    }
     var along = mean;
     var one = 0.0;
     for (var i = 0u; i < 2u; i++) {

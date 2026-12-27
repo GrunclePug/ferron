@@ -16,8 +16,9 @@ use super::widgets::{card_frame, checkbox, chip, labeled_slider, section_label};
 use super::worker::Worker;
 use person::Wants;
 use show::{Method, Show};
-use visit::{Ball, Fog, Goal, Visit, Weather};
+use visit::{Ball, Filled, Goal, Visit, Weather};
 
+mod fire;
 mod person;
 mod show;
 mod solids;
@@ -55,6 +56,8 @@ pub struct LightingSetup {
     pub cover: Option<f32>,
     /// How far one can see in the fog, in metres. There is none by default.
     pub fog: Option<f32>,
+    /// Light a camp fire where one looks at the start.
+    pub fire: bool,
     /// A good place for a picture, by its name.
     pub view: Option<String>,
     /// Show light as it comes, without ray reconstruction.
@@ -146,7 +149,7 @@ impl Lighting {
             weather.cover = cover;
         }
         if let Some(sight) = self.setup.fog {
-            (weather.fog, weather.sight) = (Fog::Fog, sight);
+            (weather.fog, weather.sight) = (Filled::Fog, sight);
         }
         weather
     }
@@ -191,11 +194,8 @@ impl Lighting {
 
     /// Go to a good place for a picture.
     fn go_to(&mut self, name: &str) {
-        if let Some((visit, _)) = self.here.as_deref_mut()
-            && let Some((_, eye)) = visit.place.views.iter().find(|(view, _)| *view == name)
-        {
-            visit.person.go(*eye);
-            visit.changes += 1;
+        if let Some((visit, _)) = self.here.as_deref_mut() {
+            visit.go_to(name);
             self.cut = true;
         }
     }
@@ -238,8 +238,15 @@ impl Lighting {
             };
             let (gpu, dlss) = (target.gpu.clone(), self.choice.pick(target).cloned());
             let weather = self.weather();
+            let (view, has_fire) = (self.setup.view.clone(), self.setup.fire);
             self.maker = Worker::new(move || {
                 let mut visit = Visit::new(&goal, weather)?;
+                if let Some(view) = view {
+                    visit.go_to(&view);
+                }
+                if has_fire {
+                    visit.switch_fire();
+                }
                 let show = Show::new(&gpu, dlss, &mut visit)?;
                 Ok((visit, show))
             });
@@ -248,9 +255,6 @@ impl Lighting {
             Ok(Some(made)) => {
                 self.here = Some(Box::new(made));
                 self.cut = true;
-                if let Some(view) = self.setup.view.clone() {
-                    self.go_to(&view);
-                }
             }
             Ok(None) => {}
             Err(problem) => {
@@ -304,13 +308,13 @@ impl Lighting {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = egui::Vec2::splat(2.5);
             ui.spacing_mut().button_padding = egui::Vec2::new(5.0, 2.2);
-            for fog in Fog::ALL {
+            for fog in Filled::ALL {
                 if chip(ui, fog.name(), weather.fog == fog) && weather.fog != fog {
                     (weather.fog, weather.sight) = (fog, fog.usual());
                 }
             }
         });
-        if weather.fog != Fog::None {
+        if weather.fog != Filled::None {
             labeled_slider(
                 ui,
                 "One can see (m)",
@@ -362,6 +366,10 @@ impl Lighting {
         let mut has_torch = visit.has_torch();
         if checkbox(ui, &mut has_torch, "Torch in the hand").changed() {
             visit.switch_torch();
+        }
+        let mut has_fire = visit.camp().is_some();
+        if checkbox(ui, &mut has_fire, "Camp fire where you look").changed() {
+            visit.switch_fire();
         }
     }
 
@@ -457,6 +465,7 @@ impl Simulation for Lighting {
                 match key {
                     KeyCode::KeyE => visit.use_it(),
                     KeyCode::KeyF => visit.switch_torch(),
+                    KeyCode::KeyG => visit.switch_fire(),
                     KeyCode::Digit1 => visit.ball = Ball::ALL[0],
                     KeyCode::Digit2 => visit.ball = Ball::ALL[1],
                     KeyCode::Digit3 => visit.ball = Ball::ALL[2],
@@ -558,6 +567,13 @@ impl Simulation for Lighting {
                 13.0,
             );
         }
+        if visit.has_no_room() {
+            text(
+                middle - egui::Vec2::new(0.0, 26.0),
+                "A fire needs level ground and more room",
+                13.0,
+            );
+        }
     }
 
     fn controls(&mut self, ui: &mut egui::Ui, _canvas: &Canvas) {
@@ -608,7 +624,7 @@ impl Simulation for Lighting {
 
     fn hint(&self) -> &'static str {
         if self.holds {
-            "WASD Walk · Shift Run · Space Jump · C Crouch · E Use or Take · LMB Throw · F Torch · 1-4 Ball · Scroll Zoom · Esc Let Go"
+            "WASD Walk · Shift Run · Space Jump · C Crouch · E Use or Take · LMB Throw · F Torch · G Camp Fire · 1-4 Ball · Scroll Zoom · Esc Let Go"
         } else {
             "Click Walk Around · H Hide UI"
         }

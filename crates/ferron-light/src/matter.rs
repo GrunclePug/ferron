@@ -240,6 +240,13 @@ impl Matter {
         }
     }
 
+    /// Something black that is so hot that it shines, such as embers with 1,000 to 1,300 K, or steel for a smith
+    /// with 1,500 K.
+    pub fn hot(kelvins: f32) -> Self {
+        let bright = crate::smoke::luminance(f64::from(kelvins));
+        Self::glowing(Bands::of_heat(f64::from(kelvins)), bright as f32)
+    }
+
     /// The same for a lamp with an `area` in square metres that sends out so many lumens. A candle has
     /// 12 lm, and a light bulb of 9 W has 800.
     pub fn lamp(light: Bands, lumens: f32, area: f32) -> Self {
@@ -349,6 +356,8 @@ pub(crate) struct Special {
     varnish: bool,
     under: bool,
     pub haze: bool,
+    pub smoke: bool,
+    pub fire: bool,
 }
 
 impl Special {
@@ -361,6 +370,8 @@ impl Special {
             varnish: self.varnish || matter.varnish > 0.0,
             under: self.under || matter.under != Bands::NONE,
             haze: self.haze,
+            smoke: self.smoke,
+            fire: self.fire,
         }
     }
 
@@ -373,6 +384,8 @@ impl Special {
             ("HAS_VARNISH", self.varnish),
             ("HAS_UNDER", self.under),
             ("HAS_HAZE", self.haze),
+            ("HAS_SMOKE", self.smoke),
+            ("HAS_FIRE", self.fire),
         ]
         .map(|(name, there)| format!("const {name} = {there};\n"))
         .concat()

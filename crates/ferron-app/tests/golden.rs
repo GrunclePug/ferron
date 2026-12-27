@@ -586,6 +586,7 @@ fn cases() -> Vec<Case> {
         ("room", ""),
         ("evening", "--hour 21 --view mirror"),
         ("fog", "--view door --fog 12"),
+        ("fire", "--hour 21 --fire"),
     ] {
         cases.push(Case {
             name: format!("lighting-{name}"),

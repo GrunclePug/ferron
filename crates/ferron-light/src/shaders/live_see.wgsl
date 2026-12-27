@@ -58,27 +58,37 @@ fn look_along(towards: vec3<f32>, dice: ptr<function, vec4<u32>>, by_chance: boo
     var hue = NONE;
     var veils_all = 0.0;
     var veil_here = 0.0;    // how much of all is in the chosen one
-    var hazy = 0.0;         // metres of the thickest haze
+    var hazy = 0.0;         // metres of the thickest fog
     for (var i = 0u; i < 12u; i++) {
         let spot = find(start, along, seen.cone, abs(spread));
         seen.along = along;
         seen.spot = spot;
         let far = way_in_haze(spot, seen.inside, way_out(start, along));
-        if far > 0.0 {
-            let lets = haze_lets(start, along, far, FULL);
-            let from_haze = seen.left * world.haze_keeps * (1.0 - lets);
+        let hazy_way = way_of_haze(start, along, far);
+        if has_fire() {
+            var rest = seen.left;
+            seen.light += fire_along(start, along, far, FULL, &rest);
+        }
+        if hazy_way.y > hazy_way.x {
+            let depth = haze_depth(start, along, far);
+            let lets = left_behind(depth, FULL);
+            // The colour of all of it together.
+            let fog = world.haze * depth.x;
+            let smoke_too = smoke_as().out * depth.y;
+            let keeps = (fog * world.haze_keeps + smoke_too * smoke_as().keeps) / max(fog + smoke_too, vec4(1e-20));
+            let from_haze = seen.left * keeps * (1.0 - lets);
             seen.hidden += from_haze;
             if by_chance {
                 let much = all_of(from_haze);
                 veils_all += much;
                 if roll(dice).x * veils_all < much {
                     veil_here = much;
-                    seen.veil = Veil(start, far, along, NONE, seen.left, NONE, NONE, 0u, 0u, Light(0.0), Light(0.0), Light(0.0));
+                    seen.veil = Veil(start + hazy_way.x * along, hazy_way.y - hazy_way.x, along, NONE, seen.left, NONE, NONE, 0.0, 0u, Light(0.0), Light(0.0), Light(0.0));
                 }
                 seen.veil_chance = veil_here / max(veils_all, 1e-30);
             }
             seen.left *= lets;
-            hazy += haze_depth(start, along, far);
+            hazy += depth.x;
             seen.ahead = exp(min((world.haze - world.haze_soft) * hazy, Light(60.0))) - 1.0;
         }
         if spot.distance < 0.0 {
@@ -169,6 +179,7 @@ fn see(@builtin(global_invocation_id) id: vec3<u32>) {
     if id.x >= live.width || id.y >= live.height {
         return;
     }
+    smoke_pace = 1.0;
     var dice = vec4(id.xy, live.frame, live.seed << 16u);
     let at = (vec2<f32>(id.xy) + live.jitter) / vec2(f32(live.width), f32(live.height)) * 2.0 - 1.0;
     let along = normalize(live.ahead + at.x * live.right - at.y * live.up);

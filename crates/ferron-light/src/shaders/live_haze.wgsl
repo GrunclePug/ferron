@@ -11,8 +11,8 @@ struct Veil {
     left: vec4<f32>,        // of the light from there on its way to the eye
     fine: u32,              // for light that glass and mirrors bring together
     wide: u32,
-    pad_a: u32,
-    pad_b: u32,
+    smoky: f32,             // as `smoky` there
+    pad: u32,
     known: vec4<f32>,       // light of the pixel that doesn't come from its surface
     // Light that large drops turn by a degree or two on its way to the eye, over what comes straight.
     ahead: vec4<f32>,
@@ -35,11 +35,14 @@ fn is_far(at: vec3<f32>) -> bool {
     let way = at - live.eye;
     let far = length(way);
     let thin = min(min(world.haze_soft.x, world.haze_soft.y), min(world.haze_soft.z, world.haze_soft.w));
-    return far > 1e-3 && haze_depth(live.eye, way / far, far) * thin > 6.0;
+    return far > 1e-3 && layer_depth(live.eye, way / far, far) * thin > 6.0;
 }
 
 // What haze far away sends along a ray that comes from its middle: see `mist.rs`.
 fn mist_light(at: vec3<f32>, along: vec3<f32>) -> Light {
+    if world.everywhere == 0u {
+        return Light(0.0);
+    }
     const TALL = 12u;
     const UPS = 32u;
     const AROUNDS = 32u;
@@ -66,7 +69,7 @@ struct Halo {
 }
 
 fn halo_at(at: vec3<f32>) -> Halo {
-    let times = (world.haze - world.haze_soft) * haze_depth(at, world.sun_towards, FAR);
+    let times = (world.haze - world.haze_soft) * layer_depth(at, world.sun_towards, FAR);
     let g = world.haze_lobes.x;
     let some = 1.0 - exp(-times);
     // Each time makes the peak wider: its mean cosine is that of one time to the power of how often.
@@ -75,7 +78,7 @@ fn halo_at(at: vec3<f32>) -> Halo {
 
 // Light of the Sun that drops in the haze far away have turned.
 fn sun_ahead(at: vec3<f32>, along: vec3<f32>) -> Light {
-    if world.sun_radius <= 0.0 || world.sun_towards.y <= 1e-3 {
+    if world.sun_radius <= 0.0 || world.sun_towards.y <= 1e-3 || world.everywhere == 0u {
         return Light(0.0);
     }
     let halo = halo_at(at);
@@ -148,13 +151,22 @@ fn where_in_air(at: vec3<f32>, kind: u32, turn: u32, larger: i32) -> Where {
     let size = max(distance(at, live.eye) * live.coarse, 0.01);
     // Less than a tenth of the way between two drops, or cells would mix up light from above and below. Far away
     // there is more fog in front of them, and they can be larger.
-    let dense = max(dot(world.haze_soft, vec4(0.25)), 1e-6);
-    let longest = i32(floor(log2(0.1 / dense * exp(min(0.5 * dense * distance(at, live.eye), 20.0)))));
-    let level = u32(clamp(min(i32(ceil(log2(size))) + more, longest), -60, 60) + 64);
-    let place = at / size_of(level) + GRID;
+    let mean = haze_mean();
+    let dense = max(mean.x, 1e-6);
+    var level = i32(ceil(log2(size)));
+    var longest = i32(floor(log2(0.1 / dense * exp(min(0.5 * mean.x * distance(at, live.eye), 20.0)))));
+    if has_smoke() {
+        let place = into_smoke(at);
+        if all(place >= vec3(0.0)) && all(place <= world.smoke_cells) {
+            // Thick smoke is like a surface, and its cells don't have to be smaller than those of one.
+            longest = max(min(longest, i32(floor(log2(0.1 / (mean.x + mean.y * world.smoke_most + 1e-6))))), level);
+        }
+    }
+    level = clamp(min(level + more, longest), -60, 60) + 64;
+    let place = at / size_of(u32(level)) + GRID;
     let low = floor(place);
     let part = vec3<u32>(clamp((place - low) * 1024.0, vec3(0.0), vec3(1023.0)));
-    return Where(vec3<i32>(low), level | turn << 8u | kind | AIR, NONE,
+    return Where(vec3<i32>(low), u32(level) | turn << 8u | kind | AIR, NONE,
         0x80000000u | part.x | part.y << 10u | part.z << 20u);
 }
 
@@ -173,8 +185,10 @@ fn sees(from_there: vec3<f32>, to: vec3<f32>) -> bool {
 
 // Whether something is in a cell, so that not all of it belongs together. In its first picture, nobody
 // knows.
+const IS_CUT = 0x40000000u;
+
 fn is_cut(c: u32) -> bool {
-    return notes[c].area < 0.99 * extent_of(notes[c].code) * notes[c].frames;
+    return (notes[c].anchor & IS_CUT) != 0u;
 }
 
 // The cell of a place in the air for photons, which don't make any.
@@ -244,7 +258,7 @@ fn turned_there(along: vec3<f32>, around: From, shares: u32) -> Light {
     let falls = clamp(log(second) / log(clamp(long, 1e-4, 0.9999)), 1.0, 8.0);
     let third = pow(max(long, 1e-4), pow(falls, 1.58496));
     let fourth = pow(max(long, 1e-4), falls * falls);
-    let more = vec4(3.0, 5.0, 7.0, 9.0) * world.haze_soft_means;
+    let more = vec4(3.0, 5.0, 7.0, 9.0) * mix(world.haze_soft_means, world.smoke_means, select(0.0, smoky, HAS_SMOKE));
     let c = dot(along, main);
     let last = more.z * third * (2.5 * c * c - 1.5) * c + more.w * fourth * ((4.375 * c * c - 3.75) * c * c + 0.375);
     var wide = 1.0 + share * (more.x * dot(along, around.first) + more.y * 1.5 * squared(along, around) + last);
@@ -370,31 +384,47 @@ fn bent_light_in_air(fine: u32, wide: u32, along: vec3<f32>) -> Light {
     return light;
 }
 
-// How much of the light from one direction the haze at a place sends to an eye, for all haze on a metre, `depth`
-// away from it. What isn't turned much on the way from there still counts.
-fn haze_to_eye(cosine: f32, depth: f32) -> Light {
-    let soft = world.haze_soft * world.haze_soft_keeps * haze_sends(cosine, SOFT);
-    let whole = world.haze * world.haze_keeps * haze_sends(cosine, FULL);
-    return soft * exp(-world.haze_soft * depth) + max(whole - soft, Light(0.0)) * exp(-world.haze * depth);
+// How much of the light from one direction haze sends to an eye, for each metre of a place with so much of it that is so
+// deep in it. What isn't turned much on the way from there still counts.
+fn haze_to_eye(cosine: f32, much: vec2<f32>, depth: vec2<f32>) -> Light {
+    let soft = world.haze_soft * world.haze_soft_keeps * both_lobes(cosine, world.haze_soft_lobes);
+    let whole = world.haze * world.haze_keeps * both_lobes(cosine, world.haze_lobes);
+    let behind = exp(-world.haze_soft * depth.x);
+    let fog = much.x * (soft * behind + max(whole - soft, Light(0.0)) * exp(-world.haze * depth.x));
+    if !HAS_SMOKE {
+        return fog;
+    }
+    let turned = much.y * smoke_as().out * smoke_as().keeps * both_lobes(cosine, smoke_as().lobes);
+    return (fog + turned * behind) * exp(-smoke_as().out * depth.y);
 }
 
 struct Place {
     far: f32,
-    depth: f32,
-    chance: f32,        // for a metre of the thickest haze
+    chance: f32,        // for a metre
+    depth: vec2<f32>,
+    much: vec2<f32>,
 }
 
 // A place on a ray through haze: more often where the light from there is brighter, if all places get the
 // same. `part` is from 0 to 1.
 fn haze_place(start: vec3<f32>, along: vec3<f32>, far: f32, part: f32) -> Place {
-    let whole = haze_depth(start, along, far);
-    let mean = dot(world.haze_soft, vec4(0.25));
-    let all = 1.0 - exp(-mean * whole);
+    let mean = haze_mean();
+    let whole = dot(haze_depth(start, along, far), mean);
+    if whole <= 0.0 {
+        return Place();
+    }
+    let all = 1.0 - exp(-whole);
     // Thin haze is the same everywhere, and has no numbers left for the formula.
-    let is_thin = mean * whole < 1e-3;
-    let depth = select(-log(1.0 - part * all) / mean, part * whole, is_thin);
-    let chance = select(mean * exp(-mean * depth) / all, 1.0 / whole, is_thin);
-    return Place(clamp(haze_far(start, along, depth), 0.0, far), depth, chance);
+    let is_thin = whole < 1e-3;
+    let depth = select(-log(1.0 - part * all), part * whole, is_thin);
+    let there = haze_far(start, along, depth, mean);
+    let chance = dot(there.much, mean) * select(exp(-depth) / all, 1.0 / whole, is_thin);
+    return Place(clamp(there.far, 0.0, far), chance, there.depth, there.much);
+}
+
+// The mean over all bands of what fog and smoke take away on a metre.
+fn haze_mean() -> vec2<f32> {
+    return vec2(dot(world.haze_soft, vec4(0.25)), dot(smoke_as().out, vec4(0.25)));
 }
 
 // The guide for lamps at a place in the air.
@@ -433,5 +463,18 @@ fn straight_in_air(at: vec3<f32>, along: vec3<f32>, guide: u32, dice: ptr<functi
             light += worth * lets_through(at, beam.along, 0.0, IN_AIR, beam, SOFT);
         }
     }
-    return light;
+    return light + fire_in_air(at, along, dice);
+}
+
+// The same for the light of a fire.
+fn fire_in_air(at: vec3<f32>, along: vec3<f32>, dice: ptr<function, vec4<u32>>) -> Light {
+    if !has_fire() {
+        return Light(0.0);
+    }
+    let beam = from_fire(at, roll(dice));
+    if beam.chance <= 0.0 {
+        return Light(0.0);
+    }
+    return haze_sends(dot(along, beam.along), SOFT) * beam.light
+        * fire_seen(at, beam.along, 0.0, IN_AIR, beam.along, SOFT);
 }

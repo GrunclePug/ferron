@@ -68,6 +68,21 @@ impl Haze {
         Self { top, fade, ..self }
     }
 
+    /// One gram of fresh soot in each cubic metre, as flames make it. It takes most of the light that it meets, and
+    /// more of blue light than of red, so a flame with little soot is whiter than what glows in it.
+    pub fn soot() -> Self {
+        // Square metres for a gram at 633 nm (Mulholland and Croarkin 2000), and one over the wavelength.
+        let out = Bands::of_surface(|nanometres| 8.7 * 633.0 / nanometres);
+        // The part of it that goes on elsewhere (Bond and Bergstrom 2006 have 0.2 to 0.3).
+        const WHITE: f32 = 0.25;
+        Self {
+            sends: out * WHITE,
+            takes: out * (1.0 - WHITE),
+            drops: 0.2,
+            ..Self::fog(1.0)
+        }
+    }
+
     pub(crate) fn row(&self) -> HazeRow {
         let positive = |v: f32| if v.is_finite() { v.max(0.0) } else { 0.0 };
         let out: [f32; 4] =
@@ -81,7 +96,6 @@ impl Haze {
             top: if self.top.is_finite() { self.top } else { 0.0 },
             fade: self.fade.clamp(0.01, 1e5),
             on: (out != [0.0; 4]).into(),
-            pad: 0,
             ..HazeRow::default()
         }
         .for_light(&self.split())
@@ -161,9 +175,10 @@ pub(crate) struct HazeRow {
     pub lobes: [f32; 4],
     pub top: f32,
     pub fade: f32,
-    /// Whether there is any.
+    /// Whether there is any fog, or smoke.
     pub on: u32,
-    pub pad: u32,
+    /// Whether there is fog.
+    pub everywhere: u32,
     /// The same for [`Split`].
     pub soft: Bands,
     pub soft_keeps: Bands,

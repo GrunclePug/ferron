@@ -175,9 +175,10 @@ light-look: sweep
 	$(CARGO) run --release -p ferron-light --example look --locked -- sky target/look 256
 
 # The light for games against the exact tracer in six rooms and three places of a house: how right, how noisy, and how long each step takes.
-# Name some rooms with ROOMS.
+# Name some rooms with ROOMS. With FOG=60, there is fog in which one can see 60 m, and with FIRE=0,0,1 a camp fire burns
+# at that place.
 light-compare: sweep
-	$(CARGO) run --release -p ferron-light --example compare --features craft --locked -- target/light 64 4096 $(ROOMS)
+	$(if $(FOG),FOG=$(FOG) )$(if $(FIRE),FIRE=$(FIRE) )$(CARGO) run --release -p ferron-light --example compare --features craft --locked -- target/light 64 4096 $(ROOMS)
 
 # The same in fog and smoke, as a table.
 light-haze: sweep

@@ -19,11 +19,14 @@ struct Lit {
 // it (Kulla and Fajardo 2012), and half where the haze is.
 fn from_lamps(veil: Veil, guide: u32, dice: ptr<function, vec4<u32>>) -> Lit {
     const TRIES = 8u;
-    let whole = haze_depth(veil.start, veil.along, veil.far);
-    let mean = dot(world.haze_soft, vec4(0.25));
-    let is_thin = mean * whole < 1e-3;
-    let all = 1.0 - exp(-mean * whole);
+    let mean = haze_mean();
+    let whole = dot(haze_depth(veil.start, veil.along, veil.far), mean);
     var best: Lit;
+    if whole <= 0.0 {
+        return best;
+    }
+    let is_thin = whole < 1e-3;
+    let all = 1.0 - exp(-whole);
     var bright_best = 0.0;
     var sum = 0.0;
     let turn = roll(dice);
@@ -51,9 +54,9 @@ fn from_lamps(veil: Veil, guide: u32, dice: ptr<function, vec4<u32>>) -> Lit {
         far = clamp(far, 0.0, veil.far);
         let at = veil.start + far * veil.along;
         let depth = haze_depth(veil.start, veil.along, far);
-        let thick = exp(-max(at.y - world.haze_top, 0.0) / world.haze_fade);
+        let thick = haze_at(at);
         let even = beside / (max(high - low, 1e-6) * (square(far - middle) + square(beside)));
-        let hazy = thick * select(mean * exp(-mean * depth) / all, 1.0 / whole, is_thin);
+        let hazy = dot(thick, mean) * select(exp(-dot(depth, mean)) / all, 1.0 / whole, is_thin);
         let way = place - at;
         let d2 = max(dot(way, way), 1e-8);
         let along = way / sqrt(d2);
@@ -66,8 +69,8 @@ fn from_lamps(veil: Veil, guide: u32, dice: ptr<function, vec4<u32>>) -> Lit {
             continue;
         }
         let chance = 0.5 * (even + hazy) * shiner_chance(guide, shiner) / row.area * d2 / cosine;
-        let value = lamp_glow((*matter).glow, lamp, across, cosine) * haze_to_eye(dot(veil.along, along), depth)
-            * thick / chance;
+        let value = lamp_glow((*matter).glow, lamp, across, cosine) * haze_to_eye(dot(veil.along, along), thick, depth)
+            / chance;
         let much = max(max(value.x, value.y), max(value.z, value.w));
         sum += much;
         if much > 0.0 && roll(dice).x * sum < much {
@@ -93,6 +96,7 @@ fn haze(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
     var dice = vec4(id.xy, live.frame, (live.seed << 16u) + 2000u);
+    smoke_pace = 1.0;
     // Places on the way that fill it evenly from picture to picture.
     let own = f32(hash(vec4(id.xy, 91u, live.seed)).x >> 8u) * 0x1p-24;
     let turn = fract(own + f32(live.frame % 65536u) * 0.6180339887);
@@ -107,10 +111,14 @@ fn haze(@builtin(global_invocation_id) id: vec3<u32>) {
                 continue;
             }
             place = haze_place(veil.start, veil.along, veil.far, (f32(i) + turn) / f32(PLACES));
+            if place.chance <= 0.0 {
+                continue;
+            }
             from_there.at = veil.start + place.far * veil.along;
             from_there.beam = from_hazy_sun(from_there.at, roll(&dice));
             from_there.light = from_there.beam.light
-                * haze_to_eye(dot(veil.along, from_there.beam.along), place.depth) / (place.chance * f32(PLACES));
+                * haze_to_eye(dot(veil.along, from_there.beam.along), place.much, place.depth)
+                / (place.chance * f32(PLACES));
         } else {
             place = haze_place(veil.start, veil.along, veil.far, turn);
             if world.shiners > 0u {
@@ -118,11 +126,30 @@ fn haze(@builtin(global_invocation_id) id: vec3<u32>) {
             }
         }
         if any(from_there.light > vec4(0.0)) {
+            smoke_pace = 2.0;
             light += from_there.light * lets_through(from_there.at, from_there.beam.along, 0.0, IN_AIR, from_there.beam, SOFT);
+            smoke_pace = 1.0;
+        }
+    }
+    if place.chance > 0.0 && has_fire() {
+        let at = veil.start + place.far * veil.along;
+        let beam = from_fire(at, roll(&dice));
+        if beam.chance > 0.0 {
+            smoke_pace = 2.0;
+            light += haze_to_eye(dot(veil.along, beam.along), place.much, place.depth) / place.chance * beam.light
+                * fire_seen(at, beam.along, 0.0, IN_AIR, beam.along, SOFT);
+            smoke_pace = 1.0;
         }
     }
     veil.known += veil.left * light;
-    veil.left *= world.haze_soft * world.haze_soft_keeps * exp(-world.haze_soft * place.depth) / place.chance;
+    if place.chance <= 0.0 {
+        // There is no smoke on this way.
+        veil.far = 0.0;
+        veils[number] = veil;
+        return;
+    }
+    veil.left *= turns_at(place.much, SOFT) * left_behind(place.depth, SOFT) / place.chance;
+    veil.smoky = smoky;
     let at = veil.start + place.far * veil.along;
     var kinds = array(0u, FINE | WIDE, FINE);
     var found = array(NONE, NONE, NONE);

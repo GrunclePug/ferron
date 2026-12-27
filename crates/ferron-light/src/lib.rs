@@ -22,6 +22,7 @@ mod mist;
 mod picture;
 mod reference;
 mod sight;
+mod smoke;
 mod stage;
 mod world;
 
@@ -38,6 +39,7 @@ pub use mesh::Mesh;
 pub use picture::Picture;
 pub use reference::Reference;
 pub use sight::{Look, Sight, SightKind};
+pub use smoke::{Cells, Smoke};
 pub use stage::Stage;
 pub use world::{MatterId, MeshId, PictureId, Sky, Sun, Thing, ThingId, World};
 
@@ -53,6 +55,9 @@ pub enum LightError {
     /// A picture can't be used.
     #[error("a picture can't be used: {0}")]
     Picture(String),
+    /// Smoke can't be used.
+    #[error("smoke can't be used: {0}")]
+    Smoke(String),
     /// The graphics card can't do it.
     #[error(transparent)]
     Gpu(GpuError),

@@ -15,6 +15,7 @@ use crate::{Bands, Eye, LightError, Stage};
 /// `live_photons.wgsl`.
 const SHINER_BINS: u32 = 64;
 const SUN_BINS: u32 = 4 * 64 * 64;
+const FIRE_BINS: u32 = 64;
 /// Most things that shine whose photons can go where they are useful. The rest only lights what one can
 /// see from it.
 const MOST_SHINERS: u32 = 1 << 14;
@@ -38,7 +39,8 @@ pub struct Effort {
     pub coarse: f32,
     /// The same for light that glass and mirrors bring together, in pixels.
     pub fine: f32,
-    /// Most pictures that cells remember while nothing changes.
+    /// Pictures that cells remember. While nothing moves for long, it gets up to four times as many, because
+    /// the light that is still wrong a little changes more slowly then.
     pub remember: u32,
     /// Most cells, rounded up to a power of two. Each takes 248 bytes. If more than a quarter of them are
     /// in use, those that no picture wants any more are forgotten sooner than after 120 pictures. To find
@@ -110,9 +112,13 @@ struct Settings {
     sun_most: Bands,
     sun_now: Bands,
     sun_was: Bands,
+    fire: u32,
+    fire_quick: u32,
+    fire_was: f32,
+    pad: u32,
 }
 
-const _: () = assert!(size_of::<Settings>() == 288);
+const _: () = assert!(size_of::<Settings>() == 304);
 
 /// What photons use of the bindings in `live.wgsl` and `live_guide.wgsl`.
 const PHOTONS: [u32; 6] = [0, 2, 3, 5, 6, 14];
@@ -153,6 +159,8 @@ pub struct Live {
     before: Option<(Eye, [Vec3; 3])>,
     /// Updates of the stage that the last picture had seen.
     updates: Option<u64>,
+    /// What `Stage::turns` said, and pictures since then.
+    calm: (u64, u32),
     /// Of the stage, for which the pipelines are.
     version: u32,
     source: String,
@@ -256,6 +264,7 @@ fn source(stage: &Stage) -> String {
         + include_str!("shaders/live.wgsl")
         + include_str!("shaders/live_guide.wgsl")
         + include_str!("shaders/live_haze.wgsl")
+        + include_str!("shaders/live_walls.wgsl")
 }
 
 impl Layouts {
@@ -442,7 +451,7 @@ impl Buffers {
     fn new(gpu: &GpuContext, size: [u32; 2], cells: u32, hazy: bool) -> Self {
         let storage = |label, bytes, more| Self::storage(gpu, label, bytes, more);
         let none = wgpu::BufferUsages::empty();
-        let bins = u64::from(MOST_SHINERS * SHINER_BINS + SUN_BINS);
+        let bins = u64::from(MOST_SHINERS * SHINER_BINS + SUN_BINS + FIRE_BINS);
         Self {
             settings: gpu.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("light-live"),
@@ -633,6 +642,7 @@ impl Live {
             frame: 0,
             before: None,
             updates: None,
+            calm: (0, 0),
             version: stage.version(),
             source,
             pipelines,
@@ -735,6 +745,12 @@ impl Live {
         exposure: f32,
     ) -> Result<(), LightError> {
         self.bring_pipelines(gpu, stage);
+        self.calm = match self.calm {
+            (turns, calm) if turns == stage.turns() && !self.late => {
+                (turns, calm.saturating_add(1))
+            }
+            _ => (stage.turns(), 0),
+        };
         let hazy = stage.hazy() && self.pipelines.hazy;
         if hazy && !self.hazy {
             self.hazy = true;
@@ -742,7 +758,8 @@ impl Live {
             self.groups = Groups::new(gpu, &self.layouts, &self.buffers, &self.textures);
         }
         let shiners = (stage.shiners().len() as u32).min(MOST_SHINERS);
-        let bins = shiners * SHINER_BINS + SUN_BINS;
+        let fire = if stage.fire().is_some() { FIRE_BINS } else { 0 };
+        let bins = shiners * SHINER_BINS + SUN_BINS + fire;
         let settings = self.settings(stage, eye, jitter, exposure, shiners, bins);
         gpu.record_write(encoder, &self.buffers.settings, &[settings]);
         encoder.clear_buffer(&self.buffers.wanted, 0, Some(4));
@@ -842,6 +859,7 @@ impl Live {
         bins: u32,
     ) -> Settings {
         let shines = stage.sun_shines();
+        let remember = self.effort.remember.clamp(1, 1 << 16);
         let [width, height] = self.size;
         let axes = eye.axes(width as f32 / height as f32);
         let (old, [old_right, old_up, old_ahead]) = self.before.unwrap_or((eye, axes));
@@ -855,7 +873,9 @@ impl Live {
             })
             .sum();
         let sun = stage.sun();
-        let share = if lamps_sum > 0.0 && sun.is_some() {
+        let fire = stage.fire();
+        let shines_near = lamps_sum > 0.0 || fire.is_some();
+        let share = if shines_near && sun.is_some() {
             0.5
         } else {
             1.0
@@ -889,11 +909,12 @@ impl Live {
             jitter,
             unit: 1e-6 / exposure.max(1e-12),
             buckets: self.effort.cells / SLOTS - 1,
-            lamps_share: if lamps_sum > 0.0 { share } else { 0.0 },
+            lamps_share: if shines_near { share } else { 0.0 },
             sun_part: if sun.is_some() { share } else { 0.0 },
             lamps_sum: lamps_sum.max(1e-30),
             learned: self.effort.learned.clamp(0.0, 0.95),
-            most: self.effort.remember.max(1) as f32,
+            // Half of the time since something changed, so that light which came to rest replaces older one.
+            most: (self.calm.1 / 2).clamp(remember, 4 * remember) as f32,
             sky: u32::from(stage.sky_light() > 0.0),
             caustics: u32::from(stage.bends()),
             // What changed once isn't new in the next picture.
@@ -914,6 +935,10 @@ impl Live {
             sun_most: shines.most,
             sun_now: shines.now,
             sun_was: shines.was,
+            fire: fire.is_some().into(),
+            fire_quick: fire.map_or(0, |fire| fire.quick()),
+            fire_was: fire.map_or(0.0, |fire| f32::from(u8::from(fire.had))),
+            pad: 0,
         }
     }
 
