@@ -22,10 +22,16 @@
 //!     places compare <folder> <passes> <place> <views ...>
 //!
 //! prints how much `Live` differs from the exact tracer there, and how long its pictures take.
+//!
+//!     places speed <folder> <pictures> <place> <views ...>
+//!
+//! prints how long each step of the light takes, on the clock of the graphics card, and how much noise a single
+//! picture has. With `WALK=1`, for someone who walks and looks around. `WIDE` and `HIGH` are the pixels.
 
 mod compare;
 mod film;
 mod samples;
+mod speed;
 mod things;
 mod walks;
 
@@ -66,6 +72,7 @@ fn main() -> Result<(), Failed> {
     match what.as_str() {
         "surfaces" => samples::write(&gpu, &folder, passes, &names)?,
         "compare" => compare::print(&gpu, passes, &names)?,
+        "speed" => speed::print(&gpu, passes, &names)?,
         "things" => things::write(&gpu, &folder, passes, &names)?,
         "walks" => walks::write(&gpu, dlss.as_ref(), &folder, passes, &names)?,
         other => return Err(format!("there is no {other}").into()),

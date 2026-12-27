@@ -93,6 +93,8 @@ pub struct Lighting {
     keys: Vec<KeyCode>,
     /// Whether the picture has to begin again.
     cut: bool,
+    /// Whether light keeps its number of pixels, however long it takes.
+    holds_size: bool,
 }
 
 /// Lamps, and everything that lets light in.
@@ -134,6 +136,7 @@ impl Lighting {
             holds: false,
             keys: vec![],
             cut: false,
+            holds_size: false,
         }
     }
 
@@ -641,6 +644,7 @@ impl Simulation for Lighting {
         if is_new {
             show.cut();
         }
+        show.holds_size = self.holds_size;
         visit.follow_air(target.patient)?;
         let choice = (!self.now.raw).then_some(&mut self.choice);
         show.draw(&mut target, canvas, visit, kind, choice, self.now.way)
@@ -652,6 +656,14 @@ impl Simulation for Lighting {
             show.show(&mut target, canvas, visit.person.eye(), 0.0);
         }
         Ok(())
+    }
+
+    fn hold_size(&mut self) {
+        self.holds_size = true;
+    }
+
+    fn steps(&self) -> &[(&'static str, f64)] {
+        (self.here.as_deref()).map_or(&[], |(_, show)| show.times())
     }
 
     fn dump(&self, out: &mut String) {

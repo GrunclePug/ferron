@@ -61,6 +61,8 @@ pub struct Show {
     white: f32,
     drawn: Option<Instant>,
     is_exact: bool,
+    /// Whether light keeps its number of pixels, however long it takes.
+    pub holds_size: bool,
 }
 
 impl Show {
@@ -96,6 +98,7 @@ impl Show {
             white: visit.place.white,
             drawn: None,
             is_exact: false,
+            holds_size: false,
         })
     }
 
@@ -214,7 +217,7 @@ impl Show {
         let shot = Shot {
             canvas,
             moving: true,
-            patient: target.patient,
+            patient: target.patient || self.holds_size,
         };
         let input = match &mut self.cleaner {
             Some(cleaner) => cleaner.begin(gpu, shot)?,
