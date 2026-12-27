@@ -151,14 +151,14 @@ pub fn run_studio_headless(
         {
             bail!("allocate {width}x{height} headless studio: {err}");
         }
-        if let Some(gfx) = app.gfx.as_ref().filter(|_| timed) {
+        if let Some(gfx) = &app.gfx {
             let here = super::wall_now().duration_since(before);
-            gfx.gpu
-                .device
-                .poll(wgpu::PollType::wait_indefinitely())
-                .context("wait for the graphics card")?;
-            times.push(super::wall_now().duration_since(before));
-            own.push(here);
+            // Or many pictures would pile up, for a wait that has to end in time.
+            gfx.gpu.wait_idle()?;
+            if timed {
+                times.push(super::wall_now().duration_since(before));
+                own.push(here);
+            }
         }
         if frame == frames || script.dumps(frame) {
             dump.push_str(&state_dump(&app, frame, &stats));

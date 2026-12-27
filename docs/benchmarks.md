@@ -1394,11 +1394,11 @@ Pictures of one of the 67 surfaces take between 11 ms and 1.1 s with all threads
 | Church in the evening | 17 | -7.7% (aisle) | 3.0% | 9.3% | 9.8 ms | 11.4 ms |
 | Church at night | 17 | -1.7% (nave) | 3.3% | 9.8% | 9.7 ms | 11.7 ms |
 
-Of the 124 views, 94 are within 2% of the exact light on the whole, and 115 within 5%. The comparison reads every fifth picture. With every fourth one, the same thin wires of bulbs fell between the pixels each time, and the light at night looked up to 10% too weak. These are the furthest off:
+Of the 124 views, 92 are within 2% of the exact light on the whole, and 115 within 5%. In version 0.31.0 the choir of the church was 4.1% too bright by day, and areas around its windows up to 61%, because light leaked through walls. The comparison reads every fifth picture. With every fourth one, the same thin wires of bulbs fell between the pixels each time, and the light at night looked up to 10% too weak. These are the furthest off:
 
-* **The alley of the street** (+14.3%), where 0.9 cd/m² are left of the lamps around the corner, and the lobby of the hotel (+6.9%).
-* **Places with a lamp in view that is tens of thousands of times brighter than what is around it**, at night: the mirror (-8.9%), the ceiling with the prism (-6.9%), the pool (-6.7%) and the bar (-6.4%).
-* **The church in the evening** (-7.7% in the aisle, -6.5% at the stalls), where a few patches of sunlight light all the rest. There, [the limit for single rays](design.md#lighting-for-games-ferron-light) takes some of it.
+* **The alley of the street** (+14.3%), where 0.9 cd/m² are left of the lamps around the corner.
+* **Places with a lamp in view that is tens of thousands of times brighter than what is around it**, at night: the pool (-8.9%), the mirror (-8.8%), the ceiling with the prism (-6.8%), the bar (-6.5%) and the laundry (-5.6%).
+* **The church in the evening** (-9.2% in the aisle, -8.5% at the stalls, -5.4% in the nave), where a few patches of sunlight light all the rest. There, [the limit for single rays](design.md#lighting-for-games-ferron-light) takes some of it.
 
 ## Space in 3D
 

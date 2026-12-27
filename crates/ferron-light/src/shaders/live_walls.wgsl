@@ -78,10 +78,17 @@ fn touch_both(number: u32, at: vec3<f32>, flat: vec3<f32>, kind: u32, dice: vec2
     return vec2(own, select(own, next, is_same && (there.code == here.code || all(lines == vec2(0u)))));
 }
 
-// Look for the lines of a cell that has `old` ones, from the place that wanted it to others in it.
-fn lines_in(c: u32, old: u32, shift: vec2<f32>) -> u32 {
-    const PLACES = 12u;
-    const UNKNOWN = 0xffffffffu;
+// So many places in a cell say where its lines are.
+const PLACES = 12u;
+const UNKNOWN = 0xffffffffu;
+
+// One of them, from 0 to 1.
+fn part_of(i: u32, shift: vec2<f32>) -> vec2<f32> {
+    return fract(shift + f32(i) * vec2(0.7548776662, 0.5698402910));
+}
+
+// What is between a place in a cell and the one that wanted the cell: 0 for nothing, or a line.
+fn line_at(c: u32, part: vec2<f32>) -> u32 {
     let note = notes[c];
     let thing = things[note.thing];
     let axes = columns(thing);
@@ -96,83 +103,73 @@ fn lines_in(c: u32, old: u32, shift: vec2<f32>) -> u32 {
     var low = vec3<f32>(note.at) - GRID;
     low[axis] += select(1.0, 0.0, side >= 3u);
     let corner = vec3(thing.x.w, thing.y.w, thing.z.w) + u * (low * size);
-    var places: array<vec2<f32>, PLACES>;
-    // 0 for those that can be seen, and otherwise the line of what is between.
-    var found: array<u32, PLACES>;
-    var hidden = 0u;
-    for (var i = 0u; i < PLACES; i++) {
-        let part = fract(shift + f32(i) * vec2(0.7548776662, 0.5698402910));
-        places[i] = part - 0.5;
-        found[i] = UNKNOWN;
-        let start = corner + size * (part.x * u[(axis + 1u) % 3u] + part.y * u[(axis + 2u) % 3u]);
-        // First to the surface below, and then there from the place that wanted the cell. That way round, it
-        // meets the near side of a thick wall.
-        var from_there = start;
-        var way = -up / size;
-        var far = size;
-        var is_down = true;
-        var past = 0.0;
-        for (var j = 0u; j < 8u; j++) {
-            let met = first_met_of(ALL_KINDS, from_there, way, past, far);
-            if met.distance < 0.0 {
-                if !is_down {
-                    found[i] = 0u;
-                }
-                break;
-            }
-            if is_down {
-                past = met.distance + 1e-3 * size;
-                if met.placed == note.thing {
-                    is_down = false;
-                    way = start + met.distance * way + 0.1 * up - eye;
-                    from_there = eye;
-                    far = length(way);
-                    way /= max(far, 1e-6);
-                    past = 0.0;
-                }
-                continue;
-            }
+    let start = corner + size * (part.x * u[(axis + 1u) % 3u] + part.y * u[(axis + 2u) % 3u]);
+    // First to the surface below, and then there from the place that wanted the cell. That way round, it
+    // meets the near side of a thick wall.
+    var from_there = start;
+    var way = -up / size;
+    var far = size;
+    var is_down = true;
+    var past = 0.0;
+    for (var j = 0u; j < 8u; j++) {
+        let met = first_met_of(ALL_KINDS, from_there, way, past, far);
+        if met.distance < 0.0 {
+            return select(0u, UNKNOWN, is_down);
+        }
+        if is_down {
             past = met.distance + 1e-3 * size;
             if met.placed == note.thing {
-                // Its own shape doesn't count.
-                continue;
+                is_down = false;
+                way = start + met.distance * way + 0.1 * up - eye;
+                from_there = eye;
+                far = length(way);
+                way /= max(far, 1e-6);
+                past = 0.0;
             }
-            let wall = things[met.placed];
-            let k = corners_of(wall, met.part);
-            let across = cross(corners[k.y].at - corners[k.x].at, corners[k.z].at - corners[k.x].at)
-                * mat3x3(cross(wall.y.xyz, wall.z.xyz), cross(wall.z.xyz, wall.x.xyz), cross(wall.x.xyz, wall.y.xyz));
-            // Where its plane cuts the cell.
-            let slope = normalize(across) * u;
-            let long = vec2(slope[(axis + 1u) % 3u], slope[(axis + 2u) % 3u]);
-            if length(long) < 0.5 {
-                // A part of the same round wall, or something flat on it.
-                continue;
-            }
-            let at = (from_there + met.distance * way - corner) / size * u;
-            let place = vec2(at[(axis + 1u) % 3u], at[(axis + 2u) % 3u]) - 0.5;
-            let direction = normalize(long) * select(-1.0, 1.0, dot(long, own - place) > 0.0);
-            found[i] = line_of(direction, dot(direction, place));
-            hidden++;
-            break;
+            continue;
         }
+        past = met.distance + 1e-3 * size;
+        if met.placed == note.thing {
+            // Its own shape doesn't count.
+            continue;
+        }
+        let wall = things[met.placed];
+        let k = corners_of(wall, met.part);
+        let across = cross(corners[k.y].at - corners[k.x].at, corners[k.z].at - corners[k.x].at)
+            * mat3x3(cross(wall.y.xyz, wall.z.xyz), cross(wall.z.xyz, wall.x.xyz), cross(wall.x.xyz, wall.y.xyz));
+        // Where its plane cuts the cell.
+        let slope = normalize(across) * u;
+        let long = vec2(slope[(axis + 1u) % 3u], slope[(axis + 2u) % 3u]);
+        if length(long) < 0.5 {
+            // A part of the same round wall, or something flat on it.
+            continue;
+        }
+        let at = (from_there + met.distance * way - corner) / size * u;
+        let place = vec2(at[(axis + 1u) % 3u], at[(axis + 2u) % 3u]) - 0.5;
+        let direction = normalize(long) * select(-1.0, 1.0, dot(long, own - place) > 0.0);
+        return line_of(direction, dot(direction, place));
     }
-    if hidden == 0u && old == 0u {
-        return 0u;
-    }
+    return UNKNOWN;
+}
+
+// The lines of a cell that has `old` ones, from what is at its places.
+fn lines_from(found: array<u32, PLACES>, old: u32, shift: vec2<f32>) -> u32 {
+    // A copy, because the other can't be read at places that aren't known before.
+    var there = found;
     // One line, and another one for what that doesn't explain.
     var lines = 0u;
     for (var i = 0u; i < PLACES; i++) {
-        if found[i] != UNKNOWN && found[i] > 0xffu && lines <= 0xffffu && !is_beyond(lines, places[i]) {
-            lines |= found[i] << select(16u, 0u, lines == 0u);
+        if there[i] != UNKNOWN && there[i] > 0xffu && lines <= 0xffffu && !is_beyond(lines, part_of(i, shift) - 0.5) {
+            lines |= there[i] << select(16u, 0u, lines == 0u);
         }
     }
     // Legs of tables and books hide something, too, but they don't part a cell in two.
     var wrong = 0u;
     var wrong_before = 0u;
     for (var i = 0u; i < PLACES; i++) {
-        if found[i] != UNKNOWN {
-            wrong += u32((found[i] != 0u) != is_beyond(lines, places[i]));
-            wrong_before += u32((found[i] != 0u) != is_beyond(old, places[i]));
+        if there[i] != UNKNOWN {
+            wrong += u32((there[i] != 0u) != is_beyond(lines, part_of(i, shift) - 0.5));
+            wrong_before += u32((there[i] != 0u) != is_beyond(old, part_of(i, shift) - 0.5));
         }
     }
     if old != 0u && wrong_before <= 2u {

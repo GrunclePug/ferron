@@ -144,7 +144,11 @@ fn main() -> Result<(), Failed> {
     let names: Vec<String> = args.collect();
     std::fs::create_dir_all(&folder)?;
     let gpu = GpuContext::new_headless_with_rays().or_else(|_| GpuContext::new_headless(false))?;
-    let way = Way::best(&gpu);
+    let way = if std::env::var("TREE").is_ok() {
+        Way::Tree
+    } else {
+        Way::best(&gpu)
+    };
     println!("{} with {way:?}", gpu.adapter_info.name);
     let names = if names.is_empty() {
         rooms::NAMES.map(str::to_owned).to_vec()

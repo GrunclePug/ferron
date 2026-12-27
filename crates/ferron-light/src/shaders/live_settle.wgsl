@@ -244,6 +244,9 @@ fn choose_walls(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     let c = atomicLoad(&wanted[1u + id.x]);
     if looks_for_walls(c) {
+        if notes[c].frames == 0.0 {
+            notes[c].anchor = atomicLoad(&cells[c].anchor);
+        }
         let list = (live.buckets + 1u) * SLOTS + 3u;
         atomicStore(&wanted[list + 1u + atomicAdd(&wanted[list], 1u)], c);
     } else if is_other_side(notes[c].code) {
@@ -254,21 +257,31 @@ fn choose_walls(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 }
 
-@compute @workgroup_size(64)
-fn look_for_walls(@builtin(global_invocation_id) id: vec3<u32>) {
+// So many cells at a time, with a thread for each place. If one thread went from place to place, a graphics card would
+// mostly wait for the slowest one.
+const AT_ONCE = 4u;
+var<workgroup> found: array<array<u32, PLACES>, AT_ONCE>;
+
+@compute @workgroup_size(48)
+fn look_for_walls(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index) i: u32) {
     let list = (live.buckets + 1u) * SLOTS + 3u;
-    if id.x >= atomicLoad(&wanted[list]) {
-        return;
+    let number = group.x * AT_ONCE + i / PLACES;
+    let is_there = number < atomicLoad(&wanted[list]);
+    var c = 0u;
+    var shift = vec2(0.0);
+    if is_there {
+        c = atomicLoad(&wanted[list + 1u + number]);
+        var dice = vec4(atomicLoad(&cells[c].key), 35u, live.frame, live.seed << 16u);
+        shift = roll(&dice).xy;
+        found[i / PLACES][i % PLACES] = line_at(c, part_of(i % PLACES, shift));
     }
-    let c = atomicLoad(&wanted[list + 1u + id.x]);
-    var dice = vec4(atomicLoad(&cells[c].key), 35u, live.frame, live.seed << 16u);
-    if notes[c].frames == 0.0 {
-        notes[c].anchor = atomicLoad(&cells[c].anchor);
-    }
-    let old = notes[c].shares;
-    let lines = lines_in(c, old, roll(&dice).xy);
-    if lines != old {
-        part_cell(c, lines);
+    workgroupBarrier();
+    if is_there && i % PLACES == 0u {
+        let old = notes[c].shares;
+        let lines = lines_from(found[i / PLACES], old, shift);
+        if lines != old {
+            part_cell(c, lines);
+        }
     }
 }
 
@@ -532,7 +545,8 @@ fn count_wanted() {
 // The same for `look_for_walls`.
 @compute @workgroup_size(1)
 fn count_walls() {
-    groups[3] = (atomicLoad(&wanted[(live.buckets + 1u) * SLOTS + 3u]) + 63u) / 64u;
+    // Not more than a dispatch may have.
+    groups[3] = min((atomicLoad(&wanted[(live.buckets + 1u) * SLOTS + 3u]) + AT_ONCE - 1u) / AT_ONCE, 65535u);
     groups[4] = 1u;
     groups[5] = 1u;
 }
