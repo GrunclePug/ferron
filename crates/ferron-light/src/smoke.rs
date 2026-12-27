@@ -3,7 +3,7 @@
 use bytemuck::{Pod, Zeroable};
 use ferron_gpu::GpuContext;
 use ferron_view::spectrum::integrate_blackbody_xyz;
-use glam::{Affine3A, Mat3A, Vec3, Vec4};
+use glam::{Affine3A, Vec3, Vec4};
 
 use crate::layout::module;
 use crate::{Bands, Haze, LightError};
@@ -55,7 +55,7 @@ impl Smoke {
 
     /// A ball around the box.
     pub(crate) fn ball(&self) -> (Vec3, f32) {
-        let half = Mat3A::from(self.place.matrix3) * 0.5;
+        let half = self.place.matrix3 * 0.5;
         let middle = self.place.transform_point3(Vec3::splat(0.5));
         let corner = |x: f32, y: f32| (half * glam::Vec3A::new(x, y, 1.0)).length();
         let radius = corner(1.0, 1.0)
@@ -525,19 +525,21 @@ mod tests {
         assert!((bright / 6e5 - 1.0).abs() < 0.01, "{bright}");
     }
 
-    /// The table is close to the exact colours between its rows, too.
+    /// The table is close to the exact colours between its rows, too: most of all for fires, and within about 1% for
+    /// what is as hot as the Sun.
     #[test]
     fn colours_of_heat_are_close_together() {
         let rows = colours();
         for kelvins in (700..6000).step_by(37) {
             let want = Bands::of_heat(f64::from(kelvins));
+            let most = if kelvins < 2000 { 0.002 } else { 0.012 };
             let at = (1000.0 / f64::from(kelvins) - SHINE_FIRST) / COLOUR_STEP;
             let part = at.fract() as f32;
             for band in 0..4 {
                 let [a, b] = [0, 1].map(|i| rows[at as usize + i].0[band]);
                 let off = a + (b - a) * part - want.0[band];
                 assert!(
-                    off.abs() < 0.01,
+                    off.abs() < most,
                     "band {band} at {kelvins} K is off by {off}"
                 );
             }

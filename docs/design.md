@@ -1604,8 +1604,8 @@ What it can't do or gets wrong:
 | How much of a lamp is left behind fog that gets thinner with the height, against a formula (exact) | within 0.3% |
 | The glow around a small lamp, against a sum over the way (exact) | within 3% |
 | Light in a layer of fog that goes on forever, against millions of random walks | within 1% |
-| Pictures in the open and in a room, in fog of 60 m and 1 km and in smoke, against the exact tracer (live) | [within 1% in most cases, 3.4% at most](benchmarks.md#lighting-for-games) |
-| The same in fog of 15 m | within 3.1%, and 6.4% for a lamp |
+| Pictures in the open and in a room, in fog of 60 m and 1 km and in smoke, against the exact tracer (live) | [within 1.2% in most cases, 3.3% at most](benchmarks.md#lighting-for-games) |
+| The same in fog of 15 m | within 3.1%, and 6.5% for a lamp |
 | A game that doesn't wait for shaders | the picture goes on without haze, and then has it |
 
 What it can't do or gets wrong:
