@@ -2,8 +2,8 @@
 
 // How many pixels are in four lists, and some other numbers. Then the lists: two for rays, which take turns, one for
 // questions, or before that for pixels behind glass, and one for rays that ended in haze.
-@group(0) @binding(18) var<storage, read_write> lists: array<atomic<u32>>;
-@group(0) @binding(12) var<storage, read_write> groups: array<u32>;
+@group(2) @binding(18) var<storage, read_write> lists: array<atomic<u32>>;
+@group(2) @binding(12) var<storage, read_write> groups: array<u32>;
 
 const QUESTIONS = 2u;
 const IN_HAZE = 3u;

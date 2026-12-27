@@ -209,7 +209,7 @@ impl Reference {
         });
         let mut pass = encoder.begin_compute_pass(&Default::default());
         pass.set_pipeline(pipeline);
-        pass.set_bind_group(0, &group, &[]);
+        pass.set_bind_group(2, &group, &[]);
         stage.bind(&mut pass);
         pass.dispatch_workgroups(width.div_ceil(8), rows.len().div_ceil(8) as u32, 1);
     }

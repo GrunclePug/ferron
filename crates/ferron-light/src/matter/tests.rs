@@ -10,8 +10,8 @@ use crate::{Mesh, Stage, World};
 const SHADER: &str = "
 struct Settings { matter: u32, up: f32, turn: f32, tilt: f32 }
 struct Sums { sampled: vec4<f32>, summed: vec4<f32>, shapes: vec4<f32>, ways: vec4<f32> }
-@group(0) @binding(0) var<uniform> settings: Settings;
-@group(0) @binding(1) var<storage, read_write> out: array<Sums>;
+@group(2) @binding(0) var<uniform> settings: Settings;
+@group(2) @binding(1) var<storage, read_write> out: array<Sums>;
 
 fn direction(up: f32, turn: f32) -> vec3<f32> {
     let flat = sqrt(max(1.0 - up * up, 0.0));
@@ -169,7 +169,7 @@ impl Bench {
         gpu.record_write(&mut encoder, &self.settings, &settings);
         let mut pass = encoder.begin_compute_pass(&Default::default());
         pass.set_pipeline(pipeline);
-        pass.set_bind_group(0, &self.group, &[]);
+        pass.set_bind_group(2, &self.group, &[]);
         self.stage.bind(&mut pass);
         pass.dispatch_workgroups(1, Self::ROWS, 1);
         drop(pass);

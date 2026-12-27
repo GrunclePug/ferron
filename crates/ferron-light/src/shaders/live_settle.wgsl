@@ -18,8 +18,8 @@ struct Job {
     cell: u32,          // and in the highest two bits, which ray of it this is
 }
 
-@group(0) @binding(19) var<storage, read_write> finds: array<Find>;
-@group(0) @binding(20) var<storage, read_write> jobs: array<Job>;
+@group(2) @binding(19) var<storage, read_write> finds: array<Find>;
+@group(2) @binding(20) var<storage, read_write> jobs: array<Job>;
 
 // Where in `wanted` other lists begin with their lengths: cells that look for walls, new ones, only the length of
 // `jobs`, and all cells at work.
@@ -825,7 +825,7 @@ fn sweep(@builtin(global_invocation_id) id: vec3<u32>) {
     notes[c] = Note();
 }
 
-@group(0) @binding(12) var<storage, read_write> groups: array<u32>;
+@group(2) @binding(12) var<storage, read_write> groups: array<u32>;
 
 // Work for `choose`. If the table gets full, cells that nothing wants leave it sooner.
 @compute @workgroup_size(1)

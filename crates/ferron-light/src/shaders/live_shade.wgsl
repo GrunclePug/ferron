@@ -1,8 +1,8 @@
 // Put the light of each pixel together.
 
-@group(0) @binding(13) var light_out: texture_storage_2d<rgba32float, write>;
+@group(2) @binding(13) var light_out: texture_storage_2d<rgba32float, write>;
 
-@group(0) @binding(22) var<storage, read_write> founds: array<Found>;
+@group(2) @binding(22) var<storage, read_write> founds: array<Found>;
 
 @compute @workgroup_size(8, 8)
 fn shade(@builtin(global_invocation_id) id: vec3<u32>) {

@@ -23,8 +23,8 @@ struct Glow {
     turned: vec2<u32>,      // the same for the light of the surface
 }
 
-@group(0) @binding(15) var<storage, read_write> veils: array<Veil>;
-@group(0) @binding(25) var<storage, read_write> glows: array<Glow>;
+@group(2) @binding(15) var<storage, read_write> veils: array<Veil>;
+@group(2) @binding(25) var<storage, read_write> glows: array<Glow>;
 
 // How far a ray goes until it leaves the ball around everything. Out there, haze is the same in each direction,
 // and `Mist` knows its light.

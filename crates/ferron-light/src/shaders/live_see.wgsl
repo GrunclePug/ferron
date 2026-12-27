@@ -1,9 +1,9 @@
 // What each pixel sees, straight on or through mirrors and glass.
 
-@group(0) @binding(8) var diffuse_out: texture_storage_2d<rgba16float, write>;
-@group(0) @binding(9) var specular_out: texture_storage_2d<rgba16float, write>;
-@group(0) @binding(10) var normal_out: texture_storage_2d<rgba16float, write>;
-@group(0) @binding(11) var motion_out: texture_storage_2d<rgba32float, write>;
+@group(2) @binding(8) var diffuse_out: texture_storage_2d<rgba16float, write>;
+@group(2) @binding(9) var specular_out: texture_storage_2d<rgba16float, write>;
+@group(2) @binding(10) var normal_out: texture_storage_2d<rgba16float, write>;
+@group(2) @binding(11) var motion_out: texture_storage_2d<rgba32float, write>;
 
 // A look from the eye, on its way to the first thing that keeps light.
 struct Glance {

@@ -187,23 +187,23 @@ fn moves(thing: Thing) -> bool {
         || thing.old_corner != thing.first_corner;
 }
 
-@group(0) @binding(0) var<uniform> live: Live;
-@group(0) @binding(1) var<storage, read_write> pixels: array<Pixel>;
-@group(0) @binding(2) var<storage, read_write> cells: array<Cell>;
-@group(0) @binding(27) var<storage, read_write> catches: array<Catch>;
-@group(0) @binding(3) var<storage, read_write> notes: array<Note>;
+@group(2) @binding(0) var<uniform> live: Live;
+@group(2) @binding(1) var<storage, read_write> pixels: array<Pixel>;
+@group(2) @binding(2) var<storage, read_write> cells: array<Cell>;
+@group(2) @binding(27) var<storage, read_write> catches: array<Catch>;
+@group(2) @binding(3) var<storage, read_write> notes: array<Note>;
 // The number of cells that are wanted, then the cells. After them, how many are in use, and for how many
 // pictures they stay if nothing wants them.
-@group(0) @binding(4) var<storage, read_write> wanted: array<atomic<u32>>;
-@group(0) @binding(5) var<storage, read_write> plan: array<u32>;
-@group(0) @binding(6) var<storage, read_write> scores: array<atomic<u32>>;
-@group(0) @binding(7) var<storage, read_write> known: array<f32>;
+@group(2) @binding(4) var<storage, read_write> wanted: array<atomic<u32>>;
+@group(2) @binding(5) var<storage, read_write> plan: array<u32>;
+@group(2) @binding(6) var<storage, read_write> scores: array<atomic<u32>>;
+@group(2) @binding(7) var<storage, read_write> known: array<f32>;
 // The key of each cell, or 0 if it is free. They are apart from the cells because each look for one reads many. After
 // them, for each bucket, how many cells that belong into it found no room, and then the keys of guides.
-@group(0) @binding(21) var<storage, read_write> keys: array<atomic<u32>>;
+@group(2) @binding(21) var<storage, read_write> keys: array<atomic<u32>>;
 // The same from before the picture, or after `gather` with those that it made. A look at `keys` takes much longer,
 // because it has to wait for what all other threads do there.
-@group(0) @binding(26) var<storage, read> old_keys: array<vec4<u32>>;
+@group(2) @binding(26) var<storage, read> old_keys: array<vec4<u32>>;
 
 const SLOTS = 8u;
 // Where the grid of cells begins, in cells. Walls and floors are at round numbers, and shouldn't be on

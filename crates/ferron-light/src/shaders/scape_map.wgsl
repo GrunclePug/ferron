@@ -1,6 +1,6 @@
 // The map of the sky for light, with clouds that have a depth.
 
-@group(0) @binding(0) var<storage, read_write> map_out: array<vec4<f32>>;
+@group(2) @binding(0) var<storage, read_write> map_out: array<vec4<f32>>;
 
 @compute @workgroup_size(8, 8)
 fn make_map(@builtin(global_invocation_id) id: vec3<u32>) {

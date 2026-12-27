@@ -1051,7 +1051,7 @@ impl Live {
                     .as_ref()
                     .map(|timers| timers.compute_writes(step as u32)),
             });
-            pass.set_bind_group(0, group, &[]);
+            pass.set_bind_group(2, group, &[]);
             stage.bind(&mut pass);
             work(&mut pass);
             step += 1;
@@ -1072,10 +1072,10 @@ impl Live {
                 (&made.count_glass, &made.see_on),
                 (&made.count_unlikely, &made.see_likely),
             ] {
-                pass.set_bind_group(0, &self.groups.count_rays, &[]);
+                pass.set_bind_group(2, &self.groups.count_rays, &[]);
                 pass.set_pipeline(count);
                 pass.dispatch_workgroups(1, 1, 1);
-                pass.set_bind_group(0, &self.groups.see, &[]);
+                pass.set_bind_group(2, &self.groups.see, &[]);
                 pass.set_pipeline(pipeline);
                 pass.dispatch_workgroups_indirect(&self.buffers.groups, 24);
             }
@@ -1096,10 +1096,10 @@ impl Live {
             let groups = (width * height).div_ceil(64);
             pass.dispatch_workgroups(groups.min(ROW), groups.div_ceil(ROW), 1);
             for round in 1..=ROUNDS {
-                pass.set_bind_group(0, &self.groups.count_rays, &[]);
+                pass.set_bind_group(2, &self.groups.count_rays, &[]);
                 pass.set_pipeline(&made.count_rays);
                 pass.dispatch_workgroups(1, 1, 1);
-                pass.set_bind_group(0, &self.groups.gather, &[]);
+                pass.set_bind_group(2, &self.groups.gather, &[]);
                 pass.set_pipeline(&made.ask);
                 pass.dispatch_workgroups_indirect(&self.buffers.groups, 36);
                 let is_last = round == ROUNDS;
@@ -1107,14 +1107,14 @@ impl Live {
                 pass.dispatch_workgroups_indirect(&self.buffers.groups, 24);
             }
             if hazy {
-                pass.set_bind_group(0, &self.groups.count_rays, &[]);
+                pass.set_bind_group(2, &self.groups.count_rays, &[]);
                 pass.set_pipeline(&made.count_in_air);
                 pass.dispatch_workgroups(1, 1, 1);
-                pass.set_bind_group(0, &self.groups.gather, &[]);
+                pass.set_bind_group(2, &self.groups.gather, &[]);
                 pass.set_pipeline(&made.in_air);
                 pass.dispatch_workgroups_indirect(&self.buffers.groups, 24);
             }
-            pass.set_bind_group(0, &self.groups.count, &[]);
+            pass.set_bind_group(2, &self.groups.count, &[]);
             pass.set_pipeline(&made.count);
             pass.dispatch_workgroups(1, 1, 1);
         });
@@ -1122,18 +1122,18 @@ impl Live {
         copy_keys(encoder);
         pass(encoder, &self.groups.photons, &mut |pass| {
             if settings.cut != 0 {
-                pass.set_bind_group(0, &self.groups.plain, &[]);
+                pass.set_bind_group(2, &self.groups.plain, &[]);
                 pass.set_pipeline(&made.flush);
                 pass.dispatch_workgroups_indirect(&self.buffers.groups, 0);
-                pass.set_bind_group(0, &self.groups.photons, &[]);
+                pass.set_bind_group(2, &self.groups.photons, &[]);
             }
             pass.set_pipeline(&made.photons);
             pass.dispatch_workgroups(self.photons().div_ceil(64), 1, 1);
             let mut follow = |count, pipeline| {
-                pass.set_bind_group(0, &self.groups.count_travellers, &[]);
+                pass.set_bind_group(2, &self.groups.count_travellers, &[]);
                 pass.set_pipeline(count);
                 pass.dispatch_workgroups(1, 1, 1);
-                pass.set_bind_group(0, &self.groups.photons, &[]);
+                pass.set_bind_group(2, &self.groups.photons, &[]);
                 pass.set_pipeline(pipeline);
                 pass.dispatch_workgroups_indirect(&self.buffers.groups, 48);
             };
@@ -1145,23 +1145,23 @@ impl Live {
         pass(encoder, &self.groups.plain, &mut |pass| {
             pass.set_pipeline(&made.choose);
             pass.dispatch_workgroups_indirect(&self.buffers.groups, 0);
-            pass.set_bind_group(0, &self.groups.count, &[]);
+            pass.set_bind_group(2, &self.groups.count, &[]);
             pass.set_pipeline(&made.count_walls);
             pass.dispatch_workgroups(1, 1, 1);
-            pass.set_bind_group(0, &self.groups.guided, &[]);
+            pass.set_bind_group(2, &self.groups.guided, &[]);
             pass.set_pipeline(&made.walls);
             pass.dispatch_workgroups_indirect(&self.buffers.groups, 12);
-            pass.set_bind_group(0, &self.groups.settle, &[]);
+            pass.set_bind_group(2, &self.groups.settle, &[]);
             pass.set_pipeline(&made.probe);
             pass.dispatch_workgroups_indirect(&self.buffers.groups, 0);
             for (count, work) in [
                 (&made.count_new, &made.probe_new),
                 (&made.count_jobs, &made.look_up),
             ] {
-                pass.set_bind_group(0, &self.groups.count, &[]);
+                pass.set_bind_group(2, &self.groups.count, &[]);
                 pass.set_pipeline(count);
                 pass.dispatch_workgroups(1, 1, 1);
-                pass.set_bind_group(0, &self.groups.settle, &[]);
+                pass.set_bind_group(2, &self.groups.settle, &[]);
                 pass.set_pipeline(work);
                 pass.dispatch_workgroups_indirect(&self.buffers.groups, 12);
             }
@@ -1179,7 +1179,7 @@ impl Live {
         pass(encoder, &self.groups.plain, &mut |pass| {
             pass.set_pipeline(&made.sweep);
             pass.dispatch_workgroups(self.effort.cells.div_ceil(64), 1, 1);
-            pass.set_bind_group(0, &self.groups.guided, &[]);
+            pass.set_bind_group(2, &self.groups.guided, &[]);
             pass.set_pipeline(&made.teach);
             pass.dispatch_workgroups(GUIDES, 1, 1);
             pass.set_pipeline(&made.teach_lamps);

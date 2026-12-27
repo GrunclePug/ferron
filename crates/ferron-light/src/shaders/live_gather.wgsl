@@ -46,9 +46,9 @@ struct Asked {
 const NO_GUIDE = 0x3fffffffu;
 const MOST_STEPS = 12u;
 
-@group(0) @binding(16) var<storage, read_write> flights: array<Flight>;
-@group(0) @binding(17) var<storage, read_write> questions: array<Asked>;
-@group(0) @binding(22) var<storage, read_write> founds: array<Found>;
+@group(2) @binding(16) var<storage, read_write> flights: array<Flight>;
+@group(2) @binding(17) var<storage, read_write> questions: array<Asked>;
+@group(2) @binding(22) var<storage, read_write> founds: array<Found>;
 // The chance of the same for a lamp that a ray has met.
 fn met_lamp_chance(guide: u32, spot: Spot, along: vec3<f32>, far: f32) -> f32 {
     let shiner = things[spot.thing].shiner;

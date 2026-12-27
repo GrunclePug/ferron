@@ -317,10 +317,10 @@ const IS_QUICK = 8u;
 const WHITE = 127u;         // no hue yet
 
 // Two lists that take turns. One is for this picture, and the other one for those that go on in the next.
-@group(0) @binding(23) var<storage, read_write> travellers: array<Traveller>;
+@group(2) @binding(23) var<storage, read_write> travellers: array<Traveller>;
 // How many are in each, which one is for this picture, how many of a list have been taken, whether there are too many,
 // and the share of the photons whose colours glass may not part, of 64.
-@group(0) @binding(24) var<storage, read_write> travels: array<atomic<u32>, 6>;
+@group(2) @binding(24) var<storage, read_write> travels: array<atomic<u32>, 6>;
 
 const STEPS = 4u;           // of a photon from the list in each picture
 const SHARED = 2u;          // photons for each thread of `travel`
@@ -636,7 +636,7 @@ fn arrive() {
     follow_those(TO_THE_END);
 }
 
-@group(0) @binding(12) var<storage, read_write> groups: array<u32>;
+@group(2) @binding(12) var<storage, read_write> groups: array<u32>;
 
 fn share_out(list: u32) {
     atomicStore(&travels[3], 0u);

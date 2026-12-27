@@ -36,7 +36,7 @@ struct Guide {
     told_rows_up_to: array<vec4<f32>, 2>,
 }
 
-@group(0) @binding(14) var<storage, read_write> guides: array<Guide>;
+@group(2) @binding(14) var<storage, read_write> guides: array<Guide>;
 
 // Where the key of a guide is in `keys`, after all of cells. It is 0 if the guide is free.
 fn guide_key(g: u32) -> u32 {
