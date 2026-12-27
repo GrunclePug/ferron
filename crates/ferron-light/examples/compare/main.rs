@@ -4,7 +4,7 @@
 //!
 //! It writes both as PNG files, and prints how much the mean of all live pictures is off, how much noise
 //! each has, and the milliseconds of its steps. With `FOG=60` in the environment, there is fog in which one
-//! can see 60 m.
+//! can see 60 m, and with `FIRE=0.3,0,0.5`, a camp fire burns at that place.
 //!
 //!     compare films <folder> <passes of the exact way> <names of rooms ...>
 //!
@@ -17,6 +17,7 @@ mod rooms;
 use std::path::{Path, PathBuf};
 
 use ferron_gpu::{GpuContext, read_float_texture};
+use ferron_light::glam::Vec3;
 use ferron_light::{Bands, Effort, Eye, Haze, Live, Reference, Stage, Way};
 
 const SIZE: [u32; 2] = [960, 540];
@@ -156,6 +157,13 @@ fn main() -> Result<(), Failed> {
         if let Ok(sight) = std::env::var("FOG") {
             room.world.set_haze(Some(Haze::fog(sight.parse()?)));
             name += &format!("-fog-{sight}");
+        }
+        if let Ok(place) = std::env::var("FIRE") {
+            let mut sides = place.split(',').map(str::parse);
+            let mut side = || sides.next().ok_or("FIRE needs three numbers");
+            let at = Vec3::new(side()??, side()??, side()??);
+            room.world.set_smoke(Some(rooms::flames(at)));
+            name += "-fire";
         }
         let stage = Stage::new(&gpu, &mut room.world, way)?;
         let kept = folder.join(format!("{name}-{passes}.f32"));
