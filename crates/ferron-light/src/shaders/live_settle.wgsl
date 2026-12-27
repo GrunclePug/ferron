@@ -1,4 +1,43 @@
 // What cells learn from a picture, and the end of those that nobody wants any more.
+//
+// This is cut into steps, too, so that no cell waits for another that has more to do: `probe` and `probe_new` measure
+// how much surface is in each, `look_up` follows rays from there to the sky, and `settle` puts all in the notes.
+
+// What the first steps found out about a cell. In the order of the list of those at work.
+struct Find {
+    area: f32,          // the mean of the probes
+    probes: u32,
+    rays: u32,          // to the sky, which are next to each other in `jobs`
+    first: u32,
+}
+
+// A ray to the sky.
+struct Job {
+    light: vec4<u32>,   // first the place where it starts, then the light as the bits of f32
+    towards: vec3<f32>,
+    cell: u32,          // and in the highest two bits, which ray of it this is
+}
+
+@group(0) @binding(19) var<storage, read_write> finds: array<Find>;
+@group(0) @binding(20) var<storage, read_write> jobs: array<Job>;
+
+// Where in `wanted` other lists begin with their lengths: cells that look for walls, new ones, only the length of
+// `jobs`, and all cells at work.
+fn walls_list() -> u32 {
+    return (live.buckets + 1u) * SLOTS + 3u;
+}
+
+fn new_list() -> u32 {
+    return 2u * (live.buckets + 1u) * SLOTS + 4u;
+}
+
+fn jobs_count() -> u32 {
+    return 3u * (live.buckets + 1u) * SLOTS + 5u;
+}
+
+fn work_list() -> u32 {
+    return 3u * (live.buckets + 1u) * SLOTS + 6u;
+}
 
 fn take_light(c: u32, band: u32) -> f32 {
     return f32(atomicExchange(&cells[c].light[band], 0u)) * live.unit;
@@ -37,7 +76,7 @@ fn open_part(spot: Spot, size: f32) -> f32 {
 // The surface in a cell, from a ray straight through at a place by chance: on average, what it meets is
 // as large as the surface is. Returns the area, and in `found` one of the places, more often where there is
 // more of it. `before` is the area that came before this one. In grass and leaves, a ray meets many layers.
-fn measure(note: Note, at: vec2<f32>, before: f32, dice: ptr<function, vec4<u32>>, found: ptr<function, Spot>) -> f32 {
+fn measure(note: Note, at: vec2<f32>, before: f32, dice: ptr<function, vec4<u32>>, found: ptr<function, vec3<u32>>) -> f32 {
     let thing = things[note.thing];
     let c = columns(thing);
     let u = mat3x3(normalize(c[0]), normalize(c[1]), normalize(c[2]));
@@ -74,7 +113,7 @@ fn measure(note: Note, at: vec2<f32>, before: f32, dice: ptr<function, vec4<u32>
             let more = spot.solid * across / max(abs(dot(spot.flat, down)), 0.05) * open_part(spot, size);
             area += more;
             if roll(dice).x * (before + area) < more {
-                *found = spot;
+                *found = vec3(bitcast<vec2<u32>>(met.across), met.part);
             }
         }
     }
@@ -184,9 +223,6 @@ fn sky_from(first_start: vec3<f32>, is_wet: bool, first: vec3<f32>, dice: ptr<fu
     return light;
 }
 
-// After this many probes, the area of a cell is known well.
-const ENOUGH_PROBES = 128.0;
-
 // How many pictures light counts for that is from both sides of a wall.
 const MIXED = 0.001;
 
@@ -212,11 +248,16 @@ fn is_other_side(code: u32) -> bool {
     return (code & (FINE | TURN)) == TURN && !is_in_air(code);
 }
 
+// Counts pictures, and begins somewhere else for each cell. All keys are odd.
+fn turn_of(c: u32) -> u32 {
+    return live.frame + (atomicLoad(&keys[c]) >> 1u);
+}
+
 // A cell on a surface looks for walls that go through it when it is new, and after that in every 64th picture.
 fn looks_for_walls(c: u32) -> bool {
     let code = notes[c].code;
     return (code & (FINE | TURN)) == 0u && !is_in_air(code)
-        && (notes[c].frames == 0.0 || (live.frame + atomicLoad(&cells[c].key)) % 64u == 0u);
+        && (notes[c].frames == 0.0 || turn_of(c) % 64u == 0u);
 }
 
 // It has another shape now. What it knew was from both sides.
@@ -235,19 +276,44 @@ fn part_cell(c: u32, lines: u32) {
     notes[c] = note;
 }
 
-// A list of cells that look for walls, after that of all, so that they look side by side. If they did it in `settle`,
-// the others would have to wait for them, because a graphics card does the same for many at a time.
+// Whether a cell can rest in this picture, because one more changes little of what it knows. Its photons wait for the
+// next one, so that none gets lost. It is most of the work of `settle` to read and write the notes.
+fn rests(c: u32) -> bool {
+    let note = &notes[c];
+    if turn_of(c) % 2u == 0u || live.cut != 0u || cells[c].waited > 0u
+        || (*note).frames < 8.0 || (*note).probes < 32.0 || (*note).moving >= 0.0 {
+        return false;
+    }
+    if is_other_side((*note).code) && atomicLoad(&cells[c].anchor) != (*note).shares {
+        return false;
+    }
+    // Light that flickers can't wait.
+    return bright((*note).quick) * (*note).area <= 0.01 * bright((*note).light)
+        && (is_in_air((*note).code) || !moves(things[(*note).thing]));
+}
+
+// A list of cells at work, and one of those that look for walls, so that they look side by side. If they did it in
+// `settle`, the others would have to wait for them, because a graphics card does the same for many at a time.
 @compute @workgroup_size(64)
-fn choose_walls(@builtin(global_invocation_id) id: vec3<u32>) {
+fn choose(@builtin(global_invocation_id) id: vec3<u32>) {
     if id.x >= atomicLoad(&wanted[0]) {
         return;
     }
     let c = atomicLoad(&wanted[1u + id.x]);
+    if rests(c) {
+        cells[c].waited += 1u;
+        atomicStore(&cells[c].wants, 0u);
+        atomicStore(&cells[c].anchor, 0u);
+        notes[c].last = live.frame;
+        return;
+    }
+    let work = work_list();
+    atomicStore(&wanted[work + 1u + atomicAdd(&wanted[work], 1u)], c);
     if looks_for_walls(c) {
         if notes[c].frames == 0.0 {
             notes[c].anchor = atomicLoad(&cells[c].anchor);
         }
-        let list = (live.buckets + 1u) * SLOTS + 3u;
+        let list = walls_list();
         atomicStore(&wanted[list + 1u + atomicAdd(&wanted[list], 1u)], c);
     } else if is_other_side(notes[c].code) {
         let lines = atomicLoad(&cells[c].anchor);
@@ -264,14 +330,14 @@ var<workgroup> found: array<array<u32, PLACES>, AT_ONCE>;
 
 @compute @workgroup_size(48)
 fn look_for_walls(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index) i: u32) {
-    let list = (live.buckets + 1u) * SLOTS + 3u;
+    let list = walls_list();
     let number = group.x * AT_ONCE + i / PLACES;
     let is_there = number < atomicLoad(&wanted[list]);
     var c = 0u;
     var shift = vec2(0.0);
     if is_there {
         c = atomicLoad(&wanted[list + 1u + number]);
-        var dice = vec4(atomicLoad(&cells[c].key), 35u, live.frame, live.seed << 16u);
+        var dice = vec4(atomicLoad(&keys[c]), 35u, live.frame, live.seed << 16u);
         shift = roll(&dice).xy;
         found[i / PLACES][i % PLACES] = line_at(c, part_of(i % PLACES, shift));
     }
@@ -285,25 +351,170 @@ fn look_for_walls(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invoca
     }
 }
 
+// A probe of a cell, and in `found` a place there: of a surface what `look_at` needs, or else the bits of the place in
+// the air. `before` is the area that came before this one.
+fn probe_at(c: u32, i: u32, before: f32, dice: ptr<function, vec4<u32>>, found: ptr<function, vec3<u32>>) -> f32 {
+    let note = notes[c];
+    let name = atomicLoad(&keys[c]);
+    // Places that fill the cell evenly, going on from picture to picture (Roberts 2018).
+    let shift = vec4<f32>(hash(vec4(name, 5u, 0u, live.seed)) >> vec4(8u)) * 0x1p-24;
+    let turn = f32((u32(note.probes) + i + name) % 65536u);
+    if is_in_air(note.code) {
+        // How much of the cell sees the place that wanted it.
+        let part = fract(shift.xyz + turn * vec3(0.8191725134, 0.6710436067, 0.5497004779));
+        let at = (vec3<f32>(note.at) - GRID + part) * size_of(note.code);
+        if !sees(anchor_of(c), at) {
+            return 0.0;
+        }
+        *found = bitcast<vec3<u32>>(at);
+        return extent_of(note.code);
+    }
+    return measure(note, fract(shift.xy + turn * vec2(0.7548776662, 0.5698402910)), before, dice, found);
+}
+
+fn looks_up(c: u32) -> bool {
+    return live.sky != 0u && (notes[c].code & FINE) == 0u;
+}
+
+// After this many probes, the area of a cell is known well.
+const ENOUGH_PROBES = 128.0;
+
 @compute @workgroup_size(64)
-fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
-    if id.x >= atomicLoad(&wanted[0]) {
+fn probe(@builtin(global_invocation_id) id: vec3<u32>) {
+    if id.x >= atomicLoad(&wanted[work_list()]) {
         return;
     }
-    let c = atomicLoad(&wanted[1u + id.x]);
+    let c = atomicLoad(&wanted[work_list() + 1u + id.x]);
+    if notes[c].frames == 0.0 {
+        if is_in_air(notes[c].code) {
+            notes[c].anchor = atomicLoad(&cells[c].anchor);
+        }
+        let list = new_list();
+        atomicStore(&wanted[list + 1u + atomicAdd(&wanted[list], 1u)], id.x);
+        return;
+    }
     // The place of a cell in the table isn't the same in each run, but its key is.
-    let name = atomicLoad(&cells[c].key);
-    var dice = vec4(name, 33u, live.frame, live.seed << 16u);
+    var dice = vec4(atomicLoad(&keys[c]), 33u, live.frame, live.seed << 16u);
+    let count = select(1u, 2u, notes[c].probes < ENOUGH_PROBES);
+    var area = 0.0;
+    var found = vec3(0u);
+    for (var i = 0u; i < count; i++) {
+        area += probe_at(c, i, area, &dice, &found);
+    }
+    var find = Find(area / f32(count), count, 0u, 0u);
+    if area > 0.0 && looks_up(c) {
+        // One for each picture.
+        let rays = 1u + cells[c].waited;
+        let first = atomicAdd(&wanted[jobs_count()], rays);
+        if first + rays <= arrayLength(&jobs) {
+            for (var ray = 0u; ray < rays; ray++) {
+                jobs[first + ray] = Job(vec4(found, 0u), vec3(0.0), c | ray << 30u);
+            }
+            find.rays = rays;
+            find.first = first;
+        }
+    }
+    finds[id.x] = find;
+}
+
+// A new cell needs so many probes to find some surface: then, light by area is right on average. Each has its thread.
+const PROBES = 16u;
+const RAYS = 4u;
+var<workgroup> areas: array<array<f32, PROBES>, 4>;
+var<workgroup> places: array<array<vec3<u32>, PROBES>, 4>;
+// Groups in a row, because in the first picture there are more than one may have.
+const ROW = 1024u;
+
+@compute @workgroup_size(64)
+fn probe_new(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index) i: u32) {
+    let list = new_list();
+    let own = i / PROBES;
+    let number = (group.y * ROW + group.x) * 4u + own;
+    let is_there = number < atomicLoad(&wanted[list]);
+    var w = 0u;
+    var c = 0u;
+    var dice = vec4(0u);
+    if is_there {
+        w = atomicLoad(&wanted[list + 1u + number]);
+        c = atomicLoad(&wanted[work_list() + 1u + w]);
+        dice = vec4(atomicLoad(&keys[c]), 64u + i % PROBES, live.frame, live.seed << 16u);
+        var found = vec3(0u);
+        areas[own][i % PROBES] = probe_at(c, i % PROBES, 0.0, &dice, &found);
+        places[own][i % PROBES] = found;
+    }
+    workgroupBarrier();
+    if !is_there || i % PROBES != 0u {
+        return;
+    }
+    var area = 0.0;
+    for (var j = 0u; j < PROBES; j++) {
+        area += areas[own][j];
+    }
+    var find = Find(area / f32(PROBES), PROBES, 0u, 0u);
+    if area > 0.0 && looks_up(c) {
+        let first = atomicAdd(&wanted[jobs_count()], RAYS);
+        if first + RAYS <= arrayLength(&jobs) {
+            for (var ray = 0u; ray < RAYS; ray++) {
+                // More often where there is more of it.
+                var left = area * roll(&dice).x;
+                var j = 0u;
+                while j + 1u < PROBES && (left >= areas[own][j] || areas[own][j] <= 0.0) {
+                    left -= areas[own][j];
+                    j++;
+                }
+                if areas[own][j] <= 0.0 {
+                    // Rounding has left it behind the last one.
+                    for (j = 0u; areas[own][j] <= 0.0; j++) {}
+                }
+                jobs[first + ray] = Job(vec4(places[own][j], 0u), vec3(0.0), c | ray << 30u);
+            }
+            find.rays = RAYS;
+            find.first = first;
+        }
+    }
+    finds[w] = find;
+}
+
+@compute @workgroup_size(64)
+fn look_up(@builtin(global_invocation_id) id: vec3<u32>) {
+    if id.x >= min(atomicLoad(&wanted[jobs_count()]), arrayLength(&jobs)) {
+        return;
+    }
+    let job = jobs[id.x];
+    let c = job.cell & 0x3fffffffu;
+    var dice = vec4(atomicLoad(&keys[c]), 96u + (job.cell >> 30u), live.frame, live.seed << 16u);
+    var towards: vec3<f32>;
+    var light: Light;
+    let code = notes[c].code;
+    if is_in_air(code) {
+        light = sky_in_air(bitcast<vec3<f32>>(job.light.xyz), &dice, &towards);
+    } else {
+        // It came from above.
+        let thing = notes[c].thing;
+        let side = code >> 8u & 7u;
+        let down = normalize(columns(things[thing])[side % 3u]) * select(-1.0, 1.0, side >= 3u);
+        let spot = look_at(Met(0.0, thing, job.light.z, bitcast<vec2<f32>>(job.light.xy)), down, 0.0);
+        light = sky_on(spot, (code & WET) != 0u, &dice, &towards);
+    }
+    jobs[id.x].light = bitcast<vec4<u32>>(light);
+    jobs[id.x].towards = towards;
+}
+
+@compute @workgroup_size(64)
+fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
+    if id.x >= atomicLoad(&wanted[work_list()]) {
+        return;
+    }
+    let c = atomicLoad(&wanted[work_list() + 1u + id.x]);
+    var dice = vec4(atomicLoad(&keys[c]), 34u, live.frame, live.seed << 16u);
+    let find = finds[id.x];
     var note = notes[c];
     var light = vec4(take_light(c, 0u), take_light(c, 1u), take_light(c, 2u), take_light(c, 3u));
-    let is_fine = (note.code & FINE) != 0u;
     let in_air = is_in_air(note.code);
-    let anchor = atomicExchange(&cells[c].anchor, 0u);
-    if in_air && note.frames == 0.0 {
-        note.anchor = anchor;
-        notes[c].anchor = anchor;
-    }
-    let shift = vec4<f32>(hash(vec4(name, 5u, 0u, live.seed)) >> vec4(8u)) * 0x1p-24;
+    atomicStore(&cells[c].anchor, 0u);
+    // So many bring their light.
+    let pictures = 1.0 + f32(cells[c].waited);
+    cells[c].waited = 0u;
     // Whether the photons of this picture didn't know yet that a wall goes through this cell.
     var is_mixed = !in_air && (note.code & (FINE | TURN)) == 0u && cells[c].lines != note.shares;
     let is_new = note.frames == 0.0;
@@ -358,34 +569,6 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
         }
     }
 
-    var spot: Spot;
-    spot.distance = -1.0;
-    // Places that fill the cell evenly, going on from picture to picture (Roberts 2018). A new cell needs
-    // as many as it takes to find some surface a few times: then, light by area is right on average.
-    var area = 0.0;
-    var found = 0u;
-    let fewest = select(select(1u, 2u, note.probes < ENOUGH_PROBES), 8u, is_new);
-    let most = select(fewest, 16u, is_new);
-    var probes = 0u;
-    while probes < fewest || found < 8u && probes < most {
-        let turn = f32((u32(note.probes) + probes + name) % 65536u);
-        probes++;
-        if in_air {
-            // How much of the cell sees the place that wanted it.
-            let part = fract(shift.xyz + turn * vec3(0.8191725134, 0.6710436067, 0.5497004779));
-            let at = (vec3<f32>(note.at) - GRID + part) * size_of(note.code);
-            if sees(anchor_of(c), at) {
-                area += extent_of(note.code);
-                found++;
-                spot.at = at;
-                spot.distance = 0.0;
-            }
-            continue;
-        }
-        let more = measure(note, fract(shift.xy + turn * vec2(0.7548776662, 0.5698402910)), area, &dice, &spot);
-        area += more;
-        found += u32(more > 0.0);
-    }
     if in_air {
         // Doors open.
         note.probes = min(note.probes, ENOUGH_PROBES);
@@ -394,9 +577,8 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
         note.probes = min(note.probes, 16.0);
     }
     let known = note.area / max(note.frames, MIXED);
-    note.probes += f32(probes);
-    let found_here = area / f32(probes);
-    area = mix(known, found_here, f32(probes) / note.probes);
+    note.probes += f32(find.probes);
+    let area = mix(known, find.area, f32(find.probes) / note.probes);
     var quick = vec4(take_quick(c, 0u), take_quick(c, 1u), take_quick(c, 2u), take_quick(c, 3u));
     is_mixed = is_mixed || in_air && is_new && area < 0.99 * extent_of(note.code);
     if is_mixed {
@@ -409,9 +591,9 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     // Did the light change? Compare the last few pictures with all of them.
     let before = bright(note.light) / max(note.area, 1e-20);
     if !is_new && note.area > 0.0 {
-        let now = bright(light) * note.frames / note.area;
-        note.noise = mix(note.noise, square(now - before), 0.1);
-        note.quick_light = mix(note.quick_light, bright(light), 1.0 / 6.0);
+        let now = bright(light) / pictures * note.frames / note.area;
+        note.noise = mix(note.noise, pictures * square(now - before), 0.1 * pictures);
+        note.quick_light = mix(note.quick_light, bright(light) / pictures, pictures / 6.0);
         let quick = note.quick_light * note.frames / note.area;
         // Where few photons fall, or a single one brings most of the light, none for a while means nothing.
         let equal = min(all_of(note.light) / max(note.heaviest, 1e-20), note.hits) / note.frames;
@@ -422,19 +604,19 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
         } else if note.frames > 12.0 && equal * 11.0 > 16.0
             && abs(quick - before) > 3.0 * sqrt(note.noise / 11.0) + 0.05 * before {
             shorten(&note, 6.0);
-            note.light = select(note.light * (quick / before), light * 6.0, before <= 0.0);
+            note.light = select(note.light * (quick / before), light * 6.0 / pictures, before <= 0.0);
             note.heaviest = select(note.heaviest * (quick / before), 0.0, before <= 0.0);
         }
     } else {
-        note.quick_light = bright(light);
-        note.noise = square(bright(light) / max(area, 1e-20));
+        note.quick_light = bright(light) / pictures;
+        note.noise = square(bright(light) / pictures / max(area, 1e-20));
     }
     note.light += light;
-    note.frames += 1.0;
+    note.frames += pictures;
     note.area = area * note.frames;
     let hits = f32(raw_hits & ~FROM_MOVING);
     note.hits += hits;
-    note.quiet = select(note.quiet + 1.0, 0.0, hits > 0.0);
+    note.quiet = select(note.quiet + pictures, 0.0, hits > 0.0);
     note.heaviest = max(note.heaviest, bitcast<f32>(atomicExchange(&cells[c].heaviest, 0u)));
     // Light that changes all the time gets a short memory.
     if any(light + quick > vec4(0.0)) {
@@ -446,7 +628,7 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
         note.brought += all_of(light + quick);
     }
     if live.any_quick != 0u {
-        let lux = quick * note.frames / max(note.area, 0.02 * extent_of(note.code) * note.frames);
+        let lux = quick / pictures * note.frames / max(note.area, 0.02 * extent_of(note.code) * note.frames);
         // With many photons, one picture says enough.
         note.quick = mix(note.quick, lux, select(max(0.3, hits / (hits + 20.0)), 1.0, is_first));
     } else {
@@ -458,31 +640,71 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
         shorten(&note, MIXED);
     }
 
-    if live.sky != 0u && !is_fine && spot.distance >= 0.0 {
+    if find.rays > 0u {
         // The place stands for all that was found with it.
-        let much = clamp(found_here / area, 0.1, 10.0);
-        let rays = select(1u, 4u, is_new);
-        for (var i = 0u; i < rays; i++) {
+        let much = clamp(find.area / area, 0.1, 10.0);
+        for (var i = 0u; i < find.rays; i++) {
+            let job = jobs[find.first + i];
+            let sky = much * bitcast<vec4<f32>>(job.light);
             if in_air {
-                var along: vec3<f32>;
-                let sky = much * sky_in_air(spot.at, &dice, &along);
-                add_from(&note, along, sky, roll(&dice));
+                add_from(&note, job.towards, sky, roll(&dice));
                 continue;
             }
-            var towards: vec3<f32>;
-            let light = much * sky_on(spot, (note.code & WET) != 0u, &dice, &towards);
-            note.sky += light;
-            let lumens = all_of(light) * area / f32(rays);
-            note.towards += lumens * towards;
+            note.sky += sky;
+            let lumens = all_of(sky) * area * pictures / f32(find.rays);
+            note.towards += lumens * job.towards;
             note.brought += lumens;
         }
-        note.rays += much * f32(rays);
+        note.rays += much * f32(find.rays);
     }
     shorten(&note, live.most);
 
+    // Rays from other cells may look at this from the next picture on.
+    note.sky_shown = select(vec4(-1.0), note.sky / max(note.rays, 1e-20), note.rays > 0.0);
+    if in_air {
+        if note.rays > 0.0 {
+            show_from(&note);
+        }
+        let is_cut = note.area < 0.99 * extent_of(note.code) * note.frames;
+        note.anchor = (note.anchor & ~IS_CUT) | select(0u, IS_CUT, is_cut);
+    } else {
+        let mean = select(vec3(0.0), note.towards / max(note.brought, 1e-30), note.brought > 0.0);
+        note.shown_from.y = pack4x8snorm(vec4(mean, 0.0));
+        cells[c].lines = note.shares;
+    }
     note.last = live.frame;
     atomicStore(&cells[c].wants, 0u);
     notes[c] = note;
+}
+
+// Before lamps change, cells take the light that waits from the old ones.
+@compute @workgroup_size(64)
+fn flush(@builtin(global_invocation_id) id: vec3<u32>) {
+    if id.x >= atomicLoad(&wanted[0]) {
+        return;
+    }
+    let c = atomicLoad(&wanted[1u + id.x]);
+    if cells[c].waited == 0u {
+        return;
+    }
+    let note = &notes[c];
+    let light = vec4(take_light(c, 0u), take_light(c, 1u), take_light(c, 2u), take_light(c, 3u));
+    let quick = vec4(take_quick(c, 0u), take_quick(c, 1u), take_quick(c, 2u), take_quick(c, 3u));
+    let more = f32(cells[c].waited);
+    let hits = f32(atomicExchange(&cells[c].hits, 0u) & ~FROM_MOVING);
+    (*note).light += light;
+    (*note).area *= ((*note).frames + more) / (*note).frames;
+    (*note).frames += more;
+    (*note).hits += hits;
+    (*note).quiet = select((*note).quiet + more, 0.0, hits > 0.0);
+    (*note).heaviest = max((*note).heaviest, bitcast<f32>(atomicExchange(&cells[c].heaviest, 0u)));
+    (*note).towards += live.unit * vec3(
+        f32(atomicExchange(&cells[c].towards[0], 0)),
+        f32(atomicExchange(&cells[c].towards[1], 0)),
+        f32(atomicExchange(&cells[c].towards[2], 0)),
+    );
+    (*note).brought += all_of(light + quick);
+    cells[c].waited = 0u;
 }
 
 // Free the places of cells that nothing has wanted for long.
@@ -490,63 +712,72 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
 fn sweep(@builtin(global_invocation_id) id: vec3<u32>) {
     let c = id.x;
     let count = (live.buckets + 1u) * SLOTS;
-    if c >= count || atomicLoad(&cells[c].key) == 0u {
+    if c >= count || atomicLoad(&keys[c]) == 0u {
         return;
     }
     if live.frame - notes[c].last <= atomicLoad(&wanted[count + 2u]) {
         atomicAdd(&wanted[count + 1u], 1u);
         return;
     }
-    atomicStore(&cells[c].key, 0u);
+    atomicStore(&keys[c], 0u);
     let thing = select(notes[c].thing, NONE, is_in_air(notes[c].code));
     let home = hash_of(Where(notes[c].at, notes[c].code, thing, 0u)).x;
     if home != c / SLOTS * SLOTS {
-        atomicSub(&cells[home].away, 1u);
+        atomicSub(&keys[away_from(home)], 1u);
     }
     cells[c].lines = 0u;
+    if cells[c].waited != 0u {
+        cells[c].waited = 0u;
+        for (var i = 0u; i < 4u; i++) {
+            atomicStore(&cells[c].light[i], 0u);
+            atomicStore(&cells[c].quick[i], 0u);
+            atomicStore(&cells[c].towards[i % 3u], 0);
+        }
+        atomicStore(&cells[c].hits, 0u);
+        atomicStore(&cells[c].heaviest, 0u);
+    }
     // While the next one at this place gets made, others may look at it already.
     notes[c] = Note();
 }
 
-// Let others see the light from the sky and what is in a cell, after all have looked.
-@compute @workgroup_size(64)
-fn publish(@builtin(global_invocation_id) id: vec3<u32>) {
-    if id.x < atomicLoad(&wanted[0]) {
-        let c = atomicLoad(&wanted[1u + id.x]);
-        notes[c].sky_shown = select(vec4(-1.0), notes[c].sky / max(notes[c].rays, 1e-20), notes[c].rays > 0.0);
-        if !is_in_air(notes[c].code) {
-            let mean = select(vec3(0.0), notes[c].towards / max(notes[c].brought, 1e-30), notes[c].brought > 0.0);
-            notes[c].shown_from.y = pack4x8snorm(vec4(mean, 0.0));
-            cells[c].lines = notes[c].shares;
-            return;
-        }
-        if notes[c].rays > 0.0 {
-            show_from(c);
-        }
-        let is_cut = notes[c].area < 0.99 * extent_of(notes[c].code) * notes[c].frames;
-        notes[c].anchor = (notes[c].anchor & ~IS_CUT) | select(0u, IS_CUT, is_cut);
-    }
-}
-
 @group(0) @binding(12) var<storage, read_write> groups: array<u32>;
 
-// Work for `settle`. If the table gets full, cells that nothing wants leave it sooner.
+// Work for `choose`. If the table gets full, cells that nothing wants leave it sooner.
 @compute @workgroup_size(1)
 fn count_wanted() {
     let count = (live.buckets + 1u) * SLOTS;
     let load = f32(atomicExchange(&wanted[count + 1u], 0u)) / f32(count);
     atomicStore(&wanted[count + 2u], u32(clamp((0.5 - load) * 480.0, 4.0, 120.0)));
-    atomicStore(&wanted[count + 3u], 0u);
+    atomicStore(&wanted[walls_list()], 0u);
+    atomicStore(&wanted[new_list()], 0u);
+    atomicStore(&wanted[jobs_count()], 0u);
+    atomicStore(&wanted[work_list()], 0u);
     groups[0] = (atomicLoad(&wanted[0]) + 63u) / 64u;
     groups[1] = 1u;
     groups[2] = 1u;
 }
 
-// The same for `look_for_walls`.
+// The same for `look_for_walls` and `settle`.
 @compute @workgroup_size(1)
 fn count_walls() {
+    groups[0] = (atomicLoad(&wanted[work_list()]) + 63u) / 64u;
     // Not more than a dispatch may have.
-    groups[3] = min((atomicLoad(&wanted[(live.buckets + 1u) * SLOTS + 3u]) + AT_ONCE - 1u) / AT_ONCE, 65535u);
+    groups[3] = min((atomicLoad(&wanted[walls_list()]) + AT_ONCE - 1u) / AT_ONCE, 65535u);
     groups[4] = 1u;
     groups[5] = 1u;
+}
+
+// For `probe_new`.
+@compute @workgroup_size(1)
+fn count_new() {
+    let count = (atomicLoad(&wanted[new_list()]) + 3u) / 4u;
+    groups[3] = min(count, ROW);
+    groups[4] = (count + ROW - 1u) / ROW;
+}
+
+// And for `look_up`.
+@compute @workgroup_size(1)
+fn count_jobs() {
+    groups[3] = min((atomicLoad(&wanted[jobs_count()]) + 63u) / 64u, 65535u);
+    groups[4] = 1u;
 }

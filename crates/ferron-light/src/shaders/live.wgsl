@@ -56,34 +56,63 @@ const SKY_CHANGED = 2u;
 const LAMP_GONE = 4u;
 
 
-// What a pixel sees, and what it wants to know.
+// What a pixel sees. A graphics card spends more time on moving such numbers than on using them, so light is packed by
+// `pack_light` and directions by `pack_direction`, and what a ray finds is in a buffer of its own.
 struct Pixel {
     across: vec2<f32>,
     thing: u32,             // or NONE
     part: u32,
-    along: vec3<f32>,
+    along: u32,
     cone: f32,
-    left: vec4<f32>,        // of the light from there on its way to the eye
-    light: vec4<f32>,       // that is known already
-    share: vec4<f32>,       // of the light on a cell
+    left: vec2<u32>,        // of the light from there on its way to the eye
+    light: vec2<u32>,       // that is known already
+    inside: u32,            // the clear matter that the eye sees it through at last, or NONE
+    lesson: u32,            // for whom the ray is one: the number of a guide * 256 + the way
+    fine: u32,              // the cell for light that glass and mirrors bring together
+    wide: u32,              // and a larger one around it
+    worth: vec2<u32>,       // what a guide learns from the light of the ray
+}
+
+// What the ray from there has found.
+struct Found {
+    ray: vec2<u32>,         // light that it found itself
+    share: vec2<u32>,       // of the light on a cell
+    mirrored: vec2<u32>,    // share of the light on the last ones
     cell: u32,
     plain: u32,             // the same without a random step to the side
-    fine: u32,              // for light that glass and mirrors bring together
-    lesson: u32,            // for whom the ray is one: the number of a guide * 256 + the way
-    ray: vec4<f32>,         // light that the ray found itself
-    worth: vec4<f32>,       // what a guide learns from the light of the ray
-    mirrored: vec4<f32>,    // share of the light on the next one
-    mirrored_fine: u32,     // like `fine`, for what a smooth surface shows
-    wide: u32,              // larger ones around both
+    mirrored_fine: u32,     // like those of `Pixel`, for what a smooth surface shows
     mirrored_wide: u32,
-    inside: u32,            // the clear matter that the eye sees it through at last, or NONE
+}
+
+const NOTHING_FOUND = Found(vec2(0u), vec2(0u), vec2(0u), NONE, NONE, NONE, NONE);
+
+// Four numbers from 0 on with 14 bits each and a common power of two. `frexp` and `ldexp` would do the same, but the
+// rays of a picture would take a quarter longer.
+fn pack_light(light: Light) -> vec2<u32> {
+    let v = select(vec4(0.0), min(light, vec4(1e30)), light > vec4(0.0));
+    let most = max(max(v.x, v.y), max(v.z, v.w));
+    if most < 1e-30 {
+        return vec2(0u);
+    }
+    // The power of two that is just larger, plus 126.
+    let power = bitcast<u32>(most) >> 23u;
+    let scale = bitcast<f32>((14u + 126u + 127u - power) << 23u);
+    let parts = min(vec4<u32>(v * scale + 0.5), vec4(16383u));
+    return vec2(parts.x | parts.y << 14u | power << 28u, parts.z | parts.w << 14u | (power >> 4u) << 28u);
+}
+
+fn unpack_light(bits: vec2<u32>) -> Light {
+    let parts = vec4<f32>(vec4(bits.x, bits.x >> 14u, bits.y, bits.y >> 14u) & vec4(16383u));
+    let power = bits.x >> 28u | (bits.y >> 28u) << 4u;
+    // Nothing has a power of 0.
+    return parts * bitcast<f32>(max(power, 14u) - 13u << 23u);
 }
 
 struct Cell {
-    key: atomic<u32>,                   // 0 if it is free
     wants: atomic<u32>,                 // how much this picture needs it
     lines: u32,                         // those of `live_walls.wgsl` that all know, from the picture before
-    // Lumens on it in this picture: from lamps that rest, from those that move or flicker, and from the
+    waited: u32,                        // pictures whose light is still here, because the cell rested
+    // Lumens on it in this picture and those: from lamps that rest, from those that move or flicker, and from the
     // first ones as they were in the picture before.
     light: array<atomic<u32>, 4>,
     quick: array<atomic<u32>, 4>,
@@ -91,8 +120,6 @@ struct Cell {
     hits: atomic<u32>,      // photons, and maybe FROM_MOVING
     heaviest: atomic<u32>,  // the most lumens that one of them brought, as the bits of an f32
     towards: array<atomic<i32>, 3>, // where light came from that glass and mirrors sent, times its lumens
-    // Only for the first one of a bucket: how many that belong into it found no room.
-    away: atomic<u32>,
     anchor: atomic<u32>,    // the largest `anchor` of those that wanted this one
 }
 
@@ -153,6 +180,9 @@ fn moves(thing: Thing) -> bool {
 @group(0) @binding(5) var<storage, read_write> plan: array<u32>;
 @group(0) @binding(6) var<storage, read_write> scores: array<atomic<u32>>;
 @group(0) @binding(7) var<storage, read_write> known: array<f32>;
+// The key of each cell, or 0 if it is free. They are apart from the cells because each look for one reads many. After
+// them, for each bucket, how many cells that belong into it found no room, and then the keys of guides.
+@group(0) @binding(21) var<storage, read_write> keys: array<atomic<u32>>;
 
 const SLOTS = 8u;
 // Where the grid of cells begins, in cells. Walls and floors are at round numbers, and shouldn't be on
@@ -264,6 +294,11 @@ fn hash_of(w: Where) -> vec2<u32> {
     return vec2((h.x & live.buckets) * SLOTS, h.y | 1u);
 }
 
+// The place in `keys` that counts those of a bucket that are elsewhere.
+fn away_from(bucket: u32) -> u32 {
+    return (live.buckets + 1u) * SLOTS + bucket / SLOTS;
+}
+
 // Where cells go that find no room in their first bucket.
 const BUCKETS = 4u;
 fn other_bucket(h: vec2<u32>, i: u32) -> u32 {
@@ -278,17 +313,17 @@ fn seek(w: Where) -> u32 {
 fn seek_hash(h: vec2<u32>) -> u32 {
     var is_full = true;
     for (var i = 0u; i < SLOTS; i++) {
-        let key = atomicLoad(&cells[h.x + i].key);
+        let key = atomicLoad(&keys[h.x + i]);
         if key == h.y {
             return h.x + i;
         }
         is_full = is_full && key != 0u;
     }
-    if is_full || atomicLoad(&cells[h.x].away) > 0u {
+    if is_full || atomicLoad(&keys[away_from(h.x)]) > 0u {
         for (var j = 1u; j < BUCKETS; j++) {
             let other = other_bucket(h, j);
             for (var i = 0u; i < SLOTS; i++) {
-                if atomicLoad(&cells[other + i].key) == h.y {
+                if atomicLoad(&keys[other + i]) == h.y {
                     return other + i;
                 }
             }
@@ -319,9 +354,9 @@ fn claim(w: Where, h: vec2<u32>, found: u32, wants: u32) -> u32 {
         if i > 0u && i % SLOTS == 0u {
             c = other_bucket(h, i / SLOTS);
         }
-        var key = atomicLoad(&cells[c].key);
+        var key = atomicLoad(&keys[c]);
         for (var again = 0u; key == 0u && again < 8u; again++) {
-            let tried = atomicCompareExchangeWeak(&cells[c].key, 0u, h.y);
+            let tried = atomicCompareExchangeWeak(&keys[c], 0u, h.y);
             key = tried.old_value;
             if tried.exchanged {
                 var note: Note;
@@ -334,13 +369,16 @@ fn claim(w: Where, h: vec2<u32>, found: u32, wants: u32) -> u32 {
                 notes[c] = note;
                 key = h.y;
                 if i >= SLOTS {
-                    atomicAdd(&cells[h.x].away, 1u);
+                    atomicAdd(&keys[away_from(h.x)], 1u);
                 }
             }
         }
         if key == h.y {
             want(c, wants);
-            atomicMax(&cells[c].anchor, w.anchor);
+            // To look first is much faster where many pixels want the same one.
+            if atomicLoad(&cells[c].anchor) < w.anchor {
+                atomicMax(&cells[c].anchor, w.anchor);
+            }
             return c;
         }
         c++;

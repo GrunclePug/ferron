@@ -347,10 +347,10 @@ fn add_from(note: ptr<function, Note>, along: vec3<f32>, light: Light, dice: vec
 }
 
 // Let other cells see where the light of the sky comes from.
-fn show_from(c: u32) {
-    let own = from_of(notes[c].sky_from);
-    notes[c].shown_from = vec2(pack4x8snorm(vec4(own.first, own.second.x)), pack4x8snorm(vec4(own.second.y, own.third)));
-    notes[c].thing = notes[c].shares;
+fn show_from(note: ptr<function, Note>) {
+    let own = from_of((*note).sky_from);
+    (*note).shown_from = vec2(pack4x8snorm(vec4(own.first, own.second.x)), pack4x8snorm(vec4(own.second.y, own.third)));
+    (*note).thing = (*note).shares;
 }
 
 // The light of the sky that other cells know, as haze sends it on.

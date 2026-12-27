@@ -7,10 +7,10 @@ var<workgroup> here: bool;
 fn teach(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index) own: u32) {
     let g = group.x;
     if own == 0u {
-        here = atomicLoad(&guides[g].key) != 0u;
+        here = atomicLoad(&keys[guide_key(g)]) != 0u;
         if here && live.frame - atomicLoad(&guides[g].last) > 60u {
             // The next one at this place has to begin with nothing.
-            atomicStore(&guides[g].key, 0u);
+            atomicStore(&keys[guide_key(g)], 0u);
             guides[g].trust = 0.0;
             guides[g].knows = 0u;
             here = false;
@@ -36,8 +36,19 @@ fn teach(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_inde
     }
     workgroupBarrier();
     let sum = parts[WAYS - 1u];
-    if sum > 0.0 {
-        guides[g].up_to[own] = select(parts[own] / sum, 1.0, own == WAYS - 1u);
+    if sum > 0.0 && own % 4u == 0u {
+        var four = vec4(parts[own], parts[own + 1u], parts[own + 2u], parts[own + 3u]) / sum;
+        if own + 4u == WAYS {
+            four.w = 1.0;
+        }
+        guides[g].up_to[own / 4u] = four;
+        if own % 64u == 0u {
+            four = vec4(parts[own + 15u], parts[own + 31u], parts[own + 47u], parts[own + 63u]) / sum;
+            if own + 64u == WAYS {
+                four.w = 1.0;
+            }
+            guides[g].rows_up_to[own / 64u] = four;
+        }
     }
     storageBarrier();
     workgroupBarrier();
@@ -58,7 +69,7 @@ var<workgroup> lamp_sum: f32;
 fn teach_lamps(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index) own: u32) {
     let g = group.x;
     if own == 0u {
-        here = atomicLoad(&guides[g].key) != 0u;
+        here = atomicLoad(&keys[guide_key(g)]) != 0u;
     }
     if !workgroupUniformLoad(&here) {
         // Nothing may be left for the next one.
@@ -118,8 +129,15 @@ fn teach_lamps(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocatio
     let sum = workgroupUniformLoad(&lamp_sum);
     atomicStore(&guides[g].lamps[own], names[own]);
     guides[g].lamp_mean[own] = means[own];
-    if sum > 0.0 {
-        guides[g].lamp_up_to[own] = select(sorted_means[own] / sum, 1.0, own == LAMPS - 1u);
+    if sum > 0.0 && own % 4u == 0u {
+        let four = own / 4u;
+        guides[g].told[four] = vec4(names[own], names[own + 1u], names[own + 2u], names[own + 3u]);
+        guides[g].told_chance[four] = vec4(means[own], means[own + 1u], means[own + 2u], means[own + 3u]) / sum;
+        var up_to = vec4(sorted_means[own], sorted_means[own + 1u], sorted_means[own + 2u], sorted_means[own + 3u]) / sum;
+        if own + 4u == LAMPS {
+            up_to.w = 1.0;
+        }
+        guides[g].told_up_to[four] = up_to;
     }
     if own == 0u {
         guides[g].knows = select(0u, min(knows + 1u, 1000u), sum > 0.0);

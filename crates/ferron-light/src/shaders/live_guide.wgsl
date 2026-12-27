@@ -15,21 +15,32 @@ const LAMPS = 32u;              // that one of them knows
 const TOLD = 0.85;
 
 struct Guide {
-    key: atomic<u32>,                   // 0 if it is free
     last: atomic<u32>,                  // the picture that used it
     trust: f32,                         // pictures that it learned from, or 0 before it can be used
     knows: u32,                         // whether it knows any lamps
+    pad: u32,
     found: array<atomic<u32>, WAYS>,    // in this picture
     mean: array<f32, WAYS>,
-    up_to: array<f32, WAYS>,            // chance of this way and those before
+    // Chance of this way and those before, and the last one of each 16. Rays read four at a time, because a graphics
+    // card waits much longer for one number after the other.
+    up_to: array<vec4<f32>, 64>,
+    rows_up_to: array<vec4<f32>, 4>,
     // The number of a thing, plus 1, whose photons came straight there, and lumens that they brought.
     lamps: array<atomic<u32>, LAMPS>,
     hits: array<atomic<u32>, LAMPS>,
     lamp_mean: array<f32, LAMPS>,
-    lamp_up_to: array<f32, LAMPS>,
+    // What rays read of that: the things from the picture before, their chances, and those of all up to there.
+    told: array<vec4<u32>, 8>,
+    told_chance: array<vec4<f32>, 8>,
+    told_up_to: array<vec4<f32>, 8>,
 }
 
 @group(0) @binding(14) var<storage, read_write> guides: array<Guide>;
+
+// Where the key of a guide is in `keys`, after all of cells. It is 0 if the guide is free.
+fn guide_key(g: u32) -> u32 {
+    return (live.buckets + 1u) * (SLOTS + 1u) + g;
+}
 
 // The guide for a place, if there is one.
 fn guide_of(number: u32, at: vec3<f32>, flat: vec3<f32>, front: bool) -> u32 {
@@ -46,7 +57,7 @@ fn guide_place(h: vec2<u32>, i: u32) -> u32 {
 fn seek_guide(h: vec2<u32>) -> u32 {
     for (var i = 0u; i < 2u * GUIDE_SLOTS; i++) {
         let g = guide_place(h, i);
-        if atomicLoad(&guides[g].key) == h.y {
+        if atomicLoad(&keys[guide_key(g)]) == h.y {
             return g;
         }
     }
@@ -61,14 +72,16 @@ fn guide_at(number: u32, at: vec3<f32>, flat: vec3<f32>, front: bool) -> u32 {
 fn guide_for(h: vec2<u32>) -> u32 {
     let old = seek_guide(h);
     if old != NONE {
-        atomicStore(&guides[old].last, live.frame);
+        if atomicLoad(&guides[old].last) != live.frame {
+            atomicStore(&guides[old].last, live.frame);
+        }
         return old;
     }
     for (var i = 0u; i < 2u * GUIDE_SLOTS; i++) {
         let g = guide_place(h, i);
-        var key = atomicLoad(&guides[g].key);
+        var key = atomicLoad(&keys[guide_key(g)]);
         for (var again = 0u; key == 0u && again < 8u; again++) {
-            let tried = atomicCompareExchangeWeak(&guides[g].key, 0u, h.y);
+            let tried = atomicCompareExchangeWeak(&keys[guide_key(g)], 0u, h.y);
             key = select(tried.old_value, h.y, tried.exchanged);
         }
         if key == h.y {
@@ -84,8 +97,9 @@ fn can_guide(g: u32) -> bool {
 }
 
 fn guide_part(g: u32, way: u32) -> f32 {
-    let before = select(0.0, guides[g].up_to[max(way, 1u) - 1u], way > 0u);
-    return guides[g].up_to[way] - before;
+    let last = max(way, 1u) - 1u;
+    let before = select(0.0, guides[g].up_to[last / 4u][last % 4u], way > 0u);
+    return guides[g].up_to[way / 4u][way % 4u] - before;
 }
 
 fn way_of(along: vec3<f32>) -> u32 {
@@ -124,15 +138,24 @@ fn guided_way_in_air(g: u32, dice: vec4<f32>) -> vec3<f32> {
     return known_way(g, dice);
 }
 
+// How many of these are not above it.
+fn below(four: vec4<f32>, wanted: f32) -> u32 {
+    return u32(dot(select(vec4(0.0), vec4(1.0), four <= vec4(wanted)), vec4(1.0)));
+}
+
 fn known_way(g: u32, dice: vec4<f32>) -> vec3<f32> {
     let wanted = dice.x / GUIDED;
-    var low = 0u;
-    var high = WAYS;
-    while high - low > 1u {
-        let middle = (low + high) / 2u;
-        if guides[g].up_to[middle - 1u] <= wanted { low = middle; } else { high = middle; }
+    var row = 0u;
+    for (var i = 0u; i < 4u; i++) {
+        row += below(guides[g].rows_up_to[i], wanted);
     }
-    return sky_direction((vec2(f32(low % TURNS), f32(low / TURNS)) + dice.yz) / f32(TURNS));
+    row = min(row, 15u);
+    var way = 0u;
+    for (var i = 0u; i < 4u; i++) {
+        way += below(guides[g].up_to[4u * row + i], wanted);
+    }
+    way = 16u * row + min(way, 15u);
+    return sky_direction((vec2(f32(way % TURNS), f32(way / TURNS)) + dice.yz) / f32(TURNS));
 }
 
 // Tell a guide what came from a direction: the light times the cosine over the root of its chance, in
@@ -175,14 +198,13 @@ fn shiner_chance(g: u32, shiner: u32) -> f32 {
     if !knows_lamps(g) {
         return chance;
     }
+    // All places where it can be are in four in a row.
     let thing = shiners[shiner].thing;
     var known_chance = 0.0;
-    for (var i = 0u; i < LAMP_TRIES; i++) {
-        let slot = lamp_slot(thing, i);
-        if atomicLoad(&guides[g].lamps[slot]) == thing + 1u {
-            known_chance += guides[g].lamp_up_to[slot]
-                - select(0.0, guides[g].lamp_up_to[max(slot, 1u) - 1u], slot > 0u);
-        }
+    for (var i = 0u; i < 4u; i++) {
+        let four = (lamp_slot(thing, 0u) / 4u + i) % 8u;
+        let is_it = guides[g].told[four] == vec4(thing + 1u);
+        known_chance += dot(select(vec4(0.0), guides[g].told_chance[four], is_it), vec4(1.0));
     }
     return mix(chance, known_chance, TOLD);
 }
@@ -192,13 +214,12 @@ fn choose_shiner(g: u32, dice: vec2<f32>) -> u32 {
     if knows_lamps(g) {
         if left < TOLD {
             left /= TOLD;
-            var low = 0u;
-            var high = LAMPS;
-            while high - low > 1u {
-                let middle = (low + high) / 2u;
-                if guides[g].lamp_up_to[middle - 1u] <= left { low = middle; } else { high = middle; }
+            var slot = 0u;
+            for (var i = 0u; i < 8u; i++) {
+                slot += below(guides[g].told_up_to[i], left);
             }
-            let thing = atomicLoad(&guides[g].lamps[low]) - 1u;
+            slot = min(slot, LAMPS - 1u);
+            let thing = guides[g].told[slot / 4u][slot % 4u] - 1u;
             return select(things[min(thing, arrayLength(&things) - 1u)].shiner, NONE, thing == NONE);
         }
         left = (left - TOLD) / (1.0 - TOLD);
