@@ -1188,11 +1188,12 @@ Rooms at 960x540, whose walls, lamps and glass each test something. The light is
 
 | Light | Fog, 15 m | Fog, 60 m | Fog, 1 km | Smoke, 60 m |
 | --- | ---: | ---: | ---: | ---: |
-| In the open, light of the sky | 1.014 | 0.993 | 0.999 | 0.988 |
-| In the open, only the Sun | 0.981 | 1.004 | 0.998 | 0.997 |
-| A room with a small window, light of the sky | 0.969 | 0.998 | 1.001 | 1.010 |
-| The room, only the Sun | 1.021 | 0.967 | 1.002 | 1.004 |
+| In the open, light of the sky | 1.016 | 1.003 | 0.999 | 1.003 |
+| In the open, only the Sun | 1.047 | 1.005 | 0.998 | 1.009 |
+| A room with a small window, light of the sky | 0.978 | 0.999 | 1.003 | 1.004 |
+| The room, only the Sun | 1.025 | 0.973 | 1.002 | 1.004 |
 | The room, a lamp | 1.065 | 1.024 | 1.002 | 1.029 |
+| The room, the Sun through a glass ball | 1.015 | 0.978 | 1.011 | 1.006 |
 
 **Whole pictures of the studio** at 1920x1080, with everything: physics of loose things, light, what makes the picture clear, the eye, and the window. `ferron lighting view --scene house --view living --hour 14.2 --width 1920 --height 1080 --headless <folder> --frames 400 --times` prints them, here once for a camera that rests, and once for one that walks and looks around (with a script for `--input`). The slow ones are the slowest 5%:
 

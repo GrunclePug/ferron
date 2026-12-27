@@ -1430,7 +1430,7 @@ Four things about cells took the light in a furnished house from up to 16% off i
 
 * **Only surface that light can reach counts.** Where a table leg stands on a floor, or a book in a shelf, a cell also holds surface that is buried in something else. It would make the rest look darker. So each place that measures a cell looks a short way up, and doesn't count if it is inside of another thing.
 * **A cell knows from where its light comes.** Rough wood and stone send more light back to where it came from. With a mean direction and how much the directions differ, a cell counts as part light from one side and part light from everywhere, and the matte base is worked out for both.
-* **A wall parts a cell in two.** The sill of a window goes on outside of the pane, and a floor goes on in the next room, where the light has nothing to do with that on this side. To ask with a ray on which side each place is would be right, but it took 2 to 4 ms of a picture. Walls and panes are flat, though. So a new cell sends rays along its surface to 12 places. What they meet cuts the cell along a line, and up to two of these lines explain what can't be seen. Then a cell is two cells, and to know which one is meant takes a comparison instead of a ray. Legs of tables and leaves hide something, too, but no line explains what, so they part nothing. A cell looks again about once a second, because doors close. All of this takes 0.4 to 0.9 ms.
+* **A wall parts a cell in two.** The sill of a window goes on outside of the pane, and a floor goes on in the next room, where the light has nothing to do with that on this side. To ask with a ray on which side each place is would be right, but it took 2 to 4 ms of a picture. Walls and panes are flat, though. So a new cell sends rays along its surface to 12 places. What they meet cuts the cell along a line, and up to two of these lines explain what can't be seen. Then a cell is two cells, and to know which one is meant takes a comparison instead of a ray. Legs of tables and leaves hide something, too, but no line explains what, so they part nothing. A cell looks again about once a second, because doors close. Cells that look do it side by side, in a step of their own. In the step for all cells, the others had to wait for them, which took 0.3 ms more. All of this takes 0.3 ms of a picture in a plain room, and 1.5 ms in a church full of pillars and benches.
 * **Wet and dry are apart.** What is under water or inside of glass has cells of its own. Otherwise the bright bottom of a pool would leak over the waterline. Rays, photons and shadow rays all know what they are in, and lose light on the way through it, also after they have bounced.
 
 **Sparks.** Now and then a ray finds something very bright that few others find. One such pixel can't be told from a lamp by what makes the picture clear, and flashes. So a ray may bring no more than eight times what looks white and what its place gets straight from lamps (`Effort::brightest`). In the house, this leaves out less light than we can measure. In the church, where a few patches of sunlight light everything, it is up to 4%.
@@ -1500,6 +1500,8 @@ What it can't do or gets wrong:
 
 **A cell knows from where its light comes.** Fog looks brighter towards the Sun than away from it, and a mean over all directions would lose that. A table of directions for each cell would cost too much, so it keeps eight numbers: the mean direction, and the means of its products. Haze sends that on by its own harmonics up to the fourth order. The third and fourth come from the first two, by a rule that is exact for a lobe and for even light with a lobe. For light through a hole or around the Sun, it counts as a lobe. That brought the worst cases from 12% to 20% off to 2% to 6%.
 
+**Fog must not look at itself.** A ray that a cell in the air sends out may end at another cell that already knows its light, as on surfaces. But where fog turns light many times, whatever one cell got wrong comes back to it from its neighbours, and larger, because it counts most in just the direction from which it came. Single rays then brought hundreds of times more than the sky has. In fog of 15 m, pictures of the same place were 1% too dark in one run and 14% too bright in the next, with patches that stayed for hundreds of pictures. Leaving out such rays, or trusting them less, makes fog up to 50% too dark, for the same reason. So three of four rays go on, and find the sky. Eight runs are now within 2% of each other instead of 12%, for up to 1.8 ms of a picture in fog of 12 m, and up to 1 ms in fog of 60 m.
+
 **The fog of a whole valley** can't be filled with photons. Beyond the world of a game, haze is the same in each direction, so its light is known without them: by discrete ordinates [499], in the form with one small matrix for each order [500]. The processor solves that in a few milliseconds when the haze or the Sun changes, and writes a table of the light at 12 heights in 1,024 directions. Rays that leave the world end there.
 
 **Nobody pays for haze that isn't there.** Even asking whether there is any took up to 0.5 ms of a picture, so shaders know nothing of it until a world has some for the first time. Making them takes a driver up to 9 seconds on a device that has never seen them. With `Live::set_waits(false)`, a game goes on without haze until another thread has them ready. The same is true for velvet, thin films and other rare surfaces. An empty haze at the start prepares them.
@@ -1510,13 +1512,15 @@ What it can't do or gets wrong:
 | How much of a lamp is left behind fog that gets thinner with the height, against a formula (exact) | within 0.3% |
 | The glow around a small lamp, against a sum over the way (exact) | within 3% |
 | Light in a layer of fog that goes on forever, against millions of random walks | within 1% |
-| Pictures in the open and in a room, in fog of 60 m and 1 km and in smoke, against the exact tracer (live) | [within 1.2% in most cases, 3.3% at most](benchmarks.md#lighting-for-games) |
-| The same in fog of 15 m | within 3.1%, and 6.5% for a lamp |
+| Pictures in the open and in a room, in fog of 60 m and 1 km and in smoke, against the exact tracer (live) | [within 1.1% in most cases, 2.9% at most](benchmarks.md#lighting-for-games) |
+| The same in fog of 15 m | within 5%, and 6.5% for a lamp |
 | A game that doesn't wait for shaders | the picture goes on without haze, and then has it |
 
 What it can't do or gets wrong:
 
 * In smoke so dark that it swallows a third of the light it meets, what comes from the side or below, where it is faintest, can be 10% to 25% too bright.
+* In fog of 15 m in the Sun, light in the open is 4% too bright, because what turns little counts as not turned.
+* Where the light in thick fog comes from a small window, patches of it are a quarter too bright or too dark for the first 100 pictures, and a tenth after 300.
 * Haze has no shape. [Smoke](#smoke-and-fire-in-games-ferron-light) does.
 * Shadows of clouds with a depth fall on the ground, but not into the fog far away.
 * Below the land around a world, its fog goes on without an end.
@@ -1533,7 +1537,7 @@ What it can't do or gets wrong:
 **The light of a fire** gets to things in three ways, and none counts twice:
 
 * **Photons** start all over the flames, more often where they are bright, and bring light to cells as those of lamps do. The smoke that they come from can take them back.
-* **Places that one sees** choose a bright place in the flames, and then count all of the fire on the line through it. How likely this direction was follows from adding up the brightness along the line (Simon and others [501]), so it can be weighed against rays that found the fire by themselves. Nothing gets too bright close to the flames, which is where one place at a time fails.
+* **Places that one sees** choose a bright place in the flames, and then count all of the fire on the line through it. How likely this direction was follows from adding up the brightness along the line (Simon and others [168]), so it can be weighed against rays that found the fire by themselves. Nothing gets too bright close to the flames, which is where one place at a time fails.
 * **Places in mirrors and corners** take one place in the fire as if it were a small lamp, which has to compete with real lamps for one ray. The way above took 1.6 ms more in a church, and nearly all of that was for having its code in the shader, not for running it.
 
 A fire flickers, so its light has the short memory of lamps that flicker.
@@ -2132,7 +2136,7 @@ Stages 1 to 10 and 14 are done, light in slow motion from stage 11, and black ho
 165. Peskin 2002, The immersed boundary method, Acta Numerica 11, 479.
 166. Roma, Peskin and Berger 1999, An adaptive version of the immersed boundary method, Journal of Computational Physics 153, 509.
 167. Uhlmann 2005, An immersed boundary method with direct forcing for the simulation of particulate flows, Journal of Computational Physics 209, 448.
-168. Simon, Hanika, Zirr and Dachsbacher 2017, Line integration for rendering heterogeneous emissive volumes, Computer Graphics Forum 36(4), 101.
+168. Simon, Hanika, Zirr and Dachsbacher 2017, [Line integration for rendering heterogeneous emissive volumes](https://doi.org/10.1111/cgf.13228), Computer Graphics Forum 36(4), 101.
 169. Huang, Shin and Sung 2007, Simulation of flexible filaments in a uniform flow by the immersed boundary method, Journal of Computational Physics 226, 2206.
 170. Favier, Revell and Pinelli 2014, A lattice Boltzmann-immersed boundary method to simulate the fluid interaction with moving and slender flexible objects, Journal of Computational Physics 261, 145.
 171. Tekinalp et al. 2024, Soft, slender and active structures in fluids: embedding Cosserat rods in vortex methods, [arXiv:2401.09506](https://arxiv.org/abs/2401.09506).
@@ -2429,7 +2433,6 @@ Stages 1 to 10 and 14 are done, light in slow motion from stage 11, and black ho
 498. Novák, Georgiev, Hanika and Jarosz 2018, [Monte Carlo methods for volumetric light transport simulation](https://doi.org/10.1111/cgf.13383), Computer Graphics Forum 37(2).
 499. Chandrasekhar 1950, Radiative Transfer, Oxford University Press.
 500. Stamnes, Tsay, Wiscombe and Jayaweera 1988, [Numerically stable algorithm for discrete-ordinate-method radiative transfer in multiple scattering and emitting layered media](https://ntrs.nasa.gov/citations/19880058113), Applied Optics 27, 2502.
-501. Simon, Hanika, Zirr and Dachsbacher 2017, [Line integration for rendering heterogeneous emissive volumes](https://doi.org/10.1111/cgf.13228), Computer Graphics Forum 36(4), 101.
 502. Mulholland and Croarkin 2000, Specific extinction coefficient of flame generated smoke, Fire and Materials 24(5), 227.
 503. Bond and Bergstrom 2006, [Light absorption by carbonaceous particles: an investigative review](https://doi.org/10.1080/02786820500421521), Aerosol Science and Technology 40, 27.
 504. Quintiere and McCaffrey 1980, [The burning of wood and plastic cribs in an enclosure](https://nvlpubs.nist.gov/nistpubs/Legacy/IR/nbsir80-2054v1.pdf), NBSIR 80-2054, table 6-8, which has the values that Hägglund and Persson measured in 1974.

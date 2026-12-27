@@ -362,7 +362,8 @@ fn look_of(spot: Spot, eye: vec3<f32>) -> Look {
         bright(Light(look.coat.kept)),
     );
     let sum = dot(chances, vec4(1.0));
-    look.chances = select(vec4(0.0, 1.0, 0.0, 0.0), chances / sum, sum > 0.0);
+    // If there is only one, it has to be exactly 1, and graphics cards don't promise that for x / x.
+    look.chances = select(vec4(0.0, 1.0, 0.0, 0.0), select(chances / sum, vec4(1.0), chances == vec4(sum)), sum > 0.0);
     return look;
 }
 

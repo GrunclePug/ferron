@@ -33,7 +33,7 @@ fn place_of(w: Where) -> vec2<f32> {
 // picture that found them, or it would depend on the order in which cells settle.
 fn seek_on(w: Where) -> u32 {
     let c = seek(w);
-    if c == NONE || !is_beyond(notes[c].shown_from.x, place_of(w)) {
+    if c == NONE || !is_beyond(cells[c].lines, place_of(w)) {
         return c;
     }
     var other = w;
@@ -42,15 +42,18 @@ fn seek_on(w: Where) -> u32 {
 }
 
 fn touch_on(w: Where, wants: u32) -> u32 {
-    let c = touch(w, wants);
-    if c == NONE || !is_beyond(notes[c].shown_from.x, place_of(w)) {
-        return c;
+    var here = w;
+    var h = hash_of(w);
+    var c = seek_hash(h);
+    if c != NONE && is_beyond(cells[c].lines, place_of(w)) {
+        want(c, wants);
+        here.code |= TURN;
+        // It has to know where it begins.
+        here.anchor = cells[c].lines;
+        h = hash_of(here);
+        c = seek_hash(h);
     }
-    var other = w;
-    other.code |= TURN;
-    // It has to know where it begins.
-    other.anchor = notes[c].shown_from.x;
-    return touch(other, wants);
+    return claim(here, h, c, wants);
 }
 
 // The cell of a place on a surface, and another one up to half a cell away, so that no edges show.
@@ -69,7 +72,7 @@ fn touch_both(number: u32, at: vec3<f32>, flat: vec3<f32>, kind: u32, dice: vec2
     let axis = (here.code >> 8u & 7u) % 3u;
     let step = there.at - here.at;
     let far = vec2<f32>(vec2(step[(axis + 1u) % 3u], step[(axis + 2u) % 3u]));
-    let lines = vec2(notes[own].shown_from.x, notes[next].shown_from.x);
+    let lines = vec2(cells[own].lines, cells[next].lines);
     let is_same = is_beyond(lines.x, place_of(here)) == is_beyond(lines.x, place_of(there) + far)
         && is_beyond(lines.y, place_of(there)) == is_beyond(lines.y, place_of(here) - far);
     return vec2(own, select(own, next, is_same && (there.code == here.code || all(lines == vec2(0u)))));
