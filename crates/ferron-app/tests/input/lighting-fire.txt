@@ -1,5 +1,5 @@
-# Light a camp fire on the floor, throw a ball into its logs, and put it out. Then light another one close to a wall,
-# and start over.
+# Light a camp fire on the floor, throw a ball into its logs, and put it out. Then look for a place next to a wall,
+# where there is none, light one in a corner, and start over.
 2 skip
 2 cursor 150 200
 2 press left
@@ -94,14 +94,17 @@
 79 key KeyG
 80 skip
 80 up KeyG
-81 skip
+82 skip
+82 dump
+83 skip
 84 skip
+84 turn 1000 0
 85 skip
 86 skip
+86 key KeyG
 87 skip
+87 up KeyG
 88 skip
-89 skip
-90 skip
 91 skip
 92 skip
 93 skip
@@ -114,8 +117,12 @@
 100 skip
 100 dump
 101 skip
-101 key KeyR
+101 key Escape
 102 skip
+102 up Escape
 103 skip
-103 dump
+103 key KeyR
 104 skip
+104 up KeyR
+105 skip
+105 dump

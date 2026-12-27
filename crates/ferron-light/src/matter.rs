@@ -240,6 +240,13 @@ impl Matter {
         }
     }
 
+    /// Something black that is so hot that it shines, such as embers with 1,000 to 1,300 K, or steel for a smith
+    /// with 1,500 K.
+    pub fn hot(kelvins: f32) -> Self {
+        let bright = crate::smoke::luminance(f64::from(kelvins));
+        Self::glowing(Bands::of_heat(f64::from(kelvins)), bright as f32)
+    }
+
     /// The same for a lamp with an `area` in square metres that sends out so many lumens. A candle has
     /// 12 lm, and a light bulb of 9 W has 800.
     pub fn lamp(light: Bands, lumens: f32, area: f32) -> Self {

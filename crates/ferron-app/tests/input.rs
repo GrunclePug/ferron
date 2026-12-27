@@ -80,7 +80,7 @@ const SCRIPTS: [(&str, &str, u32); 49] = [
         "lighting view --scene church --view altar",
         316,
     ),
-    ("lighting-fire", "lighting view --scene room --hour 21", 104),
+    ("lighting-fire", "lighting view --scene room --hour 21", 106),
     ("lighting-fog", "lighting view --scene room", 48),
     ("modes", "view", 125),
     ("particles", "particles view --count 2000", 39),

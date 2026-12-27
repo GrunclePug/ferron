@@ -23,8 +23,8 @@ struct Settings {
     fire: vec4<f32>,
     // Heat and smoke from burning, how fast heat and smoke are lost.
     burnt: vec4<f32>,
-    // The part of the speed that drag leaves after a step, and how much faster heat is lost for
-    // each unit of smoke.
+    // The part of the speed that drag leaves after a step, how much faster heat is lost for each
+    // unit of smoke, the heat from which smoke burns, and how much of it does in a unit of time.
     rest: vec4<f32>,
     sources: array<Source, 8>,
 }
@@ -724,7 +724,8 @@ fn change_stuff(@builtin(global_invocation_id) id: vec3<u32>) {
         let left = warm / pow(1.0 + glow * warm * warm * warm, 1.0 / 3.0);
         own.y = max(left - 1.0 / pow(1.0 + glow, 1.0 / 3.0), 0.0);
     }
-    own.x *= exp(-smoke.burnt.w * smoke.time.y);
+    let burns = smoke.rest.w * smoothstep(0.9, 1.1, own.y / smoke.rest.z) * max(1.0 - own.z - own.w, 0.0);
+    own.x *= exp(-(smoke.burnt.w + burns) * smoke.time.y);
     stuff[cell] = own;
     growth[cell] = (own.y - before) / (1.0 + max(own.y, -0.9));
 }

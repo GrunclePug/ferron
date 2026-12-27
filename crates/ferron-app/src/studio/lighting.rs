@@ -567,6 +567,13 @@ impl Simulation for Lighting {
                 13.0,
             );
         }
+        if visit.has_no_room() {
+            text(
+                middle - egui::Vec2::new(0.0, 26.0),
+                "A fire needs level ground and more room",
+                13.0,
+            );
+        }
     }
 
     fn controls(&mut self, ui: &mut egui::Ui, _canvas: &Canvas) {

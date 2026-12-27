@@ -220,6 +220,10 @@ pub(crate) struct Grid {
     view: wgpu::TextureView,
     levels: Vec<wgpu::TextureView>,
     layout: wgpu::BindGroupLayout,
+    /// What there is instead of cells that are twice as fine as the finest.
+    empty: wgpu::TextureView,
+    /// How bright black bodies are, for [`Pour::shine`].
+    shine: [f32; SHINES],
     /// To pour smoke in, and to make the same at half the size.
     pour: [wgpu::ComputePipeline; 2],
     settings: wgpu::Buffer,
@@ -379,6 +383,11 @@ impl Grid {
             cells,
             view: texture.create_view(&Default::default()),
             levels,
+            empty: nothing(gpu),
+            shine: std::array::from_fn(|i| {
+                let kelvins = 1000.0 / (SHINE_FIRST + SHINE_STEP * i as f64);
+                libm::log(luminance(kelvins)) as f32
+            }),
             pour,
             weigh,
             layout,
@@ -447,10 +456,7 @@ impl Grid {
             heat: cells.heat.unwrap_or(u32::MAX),
             by_mass: cells.by_mass.into(),
             kelvins: cells.kelvins,
-            shine: std::array::from_fn(|i| {
-                let kelvins = 1000.0 / (SHINE_FIRST + SHINE_STEP * i as f64);
-                libm::log(luminance(kelvins)) as f32
-            }),
+            shine: self.shine,
         };
         gpu.record_write(encoder, &self.settings, &[settings]);
         let view = wgpu::BindingResource::TextureView;
@@ -473,7 +479,6 @@ impl Grid {
             let from = from.as_entire_binding();
             group(&self.layout, &[settings, from, view(read), view(write)])
         };
-        let empty = nothing(gpu);
         let half = self.levels.last().unwrap_or(&self.view);
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("light-smoke"),
@@ -482,7 +487,7 @@ impl Grid {
         let groups = |size: [u32; 3]| size.map(|n| n.div_ceil(4));
         let [x, y, z] = groups(self.cells);
         pass.set_pipeline(&self.pour[0]);
-        pass.set_bind_group(0, &poured(&empty, &self.levels[0]), &[]);
+        pass.set_bind_group(0, &poured(&self.empty, &self.levels[0]), &[]);
         pass.dispatch_workgroups(x, y, z);
         if let [fine, half] = self.levels.as_slice() {
             let [x, y, z] = groups(halves(self.cells));
@@ -504,7 +509,7 @@ impl Grid {
 }
 
 /// How bright a black body is, in cd/m².
-fn luminance(kelvins: f64) -> f64 {
+pub(crate) fn luminance(kelvins: f64) -> f64 {
     683.002 * integrate_blackbody_xyz(kelvins)[1]
 }
 

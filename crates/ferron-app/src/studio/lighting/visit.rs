@@ -228,8 +228,9 @@ pub struct Visit {
     thrown: u32,
     wood: Wood,
     camp: Option<Camp>,
-    /// Fires that were lit.
+    /// Fires that were lit, and when the last one found no room.
     fires: u32,
+    refused: Option<f32>,
     moves: Option<Moves>,
     /// Seconds since the visit began, and those that weren't enough for a step yet.
     seconds: f32,
@@ -338,6 +339,7 @@ impl Visit {
             wood,
             camp: None,
             fires: 0,
+            refused: None,
             moves,
             seconds: 0.0,
             owed: 0.0,
@@ -636,13 +638,21 @@ impl Visit {
         self.fires += 1;
         let world = &mut self.place.world;
         self.camp = Camp::light(world, &mut self.solids, &self.wood, look, self.fires);
+        self.refused = self.camp.is_none().then_some(self.seconds);
         self.changes += 1;
+    }
+
+    /// Whether someone just wanted a fire where there is no room for one.
+    pub fn has_no_room(&self) -> bool {
+        (self.refused).is_some_and(|then| self.seconds - then < 2.0)
     }
 
     /// Fill the air with the smoke of the fire, if the graphics card has it.
     pub fn follow_fire(&mut self, is_there: bool) {
-        let smoke = self.camp.as_ref().filter(|_| is_there).map(Camp::smoke);
-        self.place.world.set_smoke(smoke);
+        let smoke = (self.camp.as_ref().filter(|_| is_there)).map(|camp| &camp.smoke);
+        if self.place.world.smoke() != smoke {
+            self.place.world.set_smoke(smoke.cloned());
+        }
     }
 
     fn put_out(&mut self) {
@@ -702,7 +712,9 @@ impl Visit {
             ),
         ];
         if let Some(camp) = &self.camp {
-            lines.push(format!("fire: {camp}"));
+            lines.push(format!("camp fire: {camp}"));
+        } else if self.has_no_room() {
+            lines.push("camp fire: no room".to_owned());
         }
         for part in self
             .place

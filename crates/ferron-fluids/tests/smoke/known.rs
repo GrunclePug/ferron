@@ -212,6 +212,26 @@ fn fire_turns_fuel_into_heat() {
     }
 }
 
+/// Soot burns where it is hot, and the slower the less fresh air there is.
+#[test]
+fn hot_soot_burns() {
+    let gpu = gpu();
+    for (heat, fuel, wanted) in [
+        (4.0_f32, 0.0_f32, libm::expf(-3.0)),
+        (4.0, 0.5, libm::expf(-1.5)),
+        (2.0, 0.0, 1.0),
+    ] {
+        let mut settings = SmokeSettings::<D3>::new([12; 3], 1.0, 0.1);
+        settings.smoke_burns = [3.0, 2.0];
+        let start = |_| (D3::vec(|_| 0.0), [0.6, heat, fuel]);
+        let mut smoke = Smoke::new(&gpu, settings, 0, start).expect("the settings are fine");
+        run(&gpu, &mut smoke, 15);
+        let soot = smoke.read_stuff(&gpu).expect("the device works")[700][0];
+        println!("heat {heat}, fuel {fuel}: {soot:.4} of 0.6 left");
+        assert!((soot / 0.6 - wanted).abs() < 2e-3, "{soot} left");
+    }
+}
+
 /// A pipe of length 1 with one open end.
 fn pipe<D: Dim>(n: u32, transport: Transport) -> SmokeSettings<D> {
     let cells = D::per_axis(|axis| if axis == 0 { n } else { 4 });
