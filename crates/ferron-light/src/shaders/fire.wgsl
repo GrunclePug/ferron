@@ -114,6 +114,25 @@ fn from_fire(at: vec3<f32>, dice: vec4<f32>) -> Beam {
     return beam;
 }
 
+// A place in the fire as if it were a small lamp. This is quicker than to look at the whole line, but it doesn't say
+// how likely the direction is, and next to the fire it is far too bright now and then. Closer than a cell, it counts
+// as if it were a cell away.
+fn spot_in_fire(at: vec3<f32>, dice: vec4<f32>) -> Beam {
+    var beam: Beam;
+    let place = any_fire(dice);
+    let to = place - at;
+    let cell = textureSampleLevel(smoke, smooth_table, into_smoke(place) / world.smoke_cells, 1.0);
+    beam.distance = length(to);
+    if beam.distance < 1e-6 || cell.y <= 0.0 {
+        return beam;
+    }
+    beam.along = to / beam.distance;
+    beam.chance = 1.0;
+    let d2 = max(beam.distance * beam.distance, pow(world.smoke_volume, 2.0 / 3.0));
+    beam.light = shine_of_smoke(cell) * (fire[0] * world.smoke_volume / (cell.y * d2));
+    return beam;
+}
+
 // The light of all fire in a direction from a place, `inside` something clear or air. See `lets_through`.
 fn fire_seen(at: vec3<f32>, flat: vec3<f32>, skin: f32, inside: vec2<u32>, along: vec3<f32>, how: u32) -> Light {
     if inside.x != NONE {

@@ -116,7 +116,8 @@ fn straight_light(look: Look, at: vec3<f32>, inside: u32, guide: u32, part: u32,
     return light + fire_on(look, at, inside, guide, part, dice);
 }
 
-// The same for a place that isn't seen itself, with a single ray, and one more if there is a fire.
+// The same for a place that isn't seen itself, with a single ray. Shine finds no fire here: only the ray that goes on
+// does. Code to look for it both ways would take 1.6 ms of a picture, even if it hardly ever ran.
 fn straight_light_there(look: Look, at: vec3<f32>, inside: u32, guide: u32, part: u32, dice: ptr<function, vec4<u32>>) -> Light {
     var choice = choose_beam(look, at, guide, part, 3u, dice);
     if world.sun_radius > 0.0 {
@@ -130,11 +131,21 @@ fn straight_light_there(look: Look, at: vec3<f32>, inside: u32, guide: u32, part
             choice.much = much;
         }
     }
-    let from_there = fire_on(look, at, inside, guide, part, dice);
-    if choice.much <= 0.0 {
-        return from_there;
+    if has_fire() && part == BASE {
+        let beam = spot_in_fire(at, roll(dice));
+        let value = worth(look, beam, guide, part);
+        let much = most_of(value);
+        choice.sum += much;
+        if much > 0.0 && roll(dice).x * choice.sum < much {
+            choice.beam = beam;
+            choice.light = value;
+            choice.much = much;
+        }
     }
-    return from_there + choice.light * (choice.sum / choice.much)
+    if choice.much <= 0.0 {
+        return Light(0.0);
+    }
+    return choice.light * (choice.sum / choice.much)
         * lets_through(at, look.flat, look.skin, vec2(inside, NONE), choice.beam, SOFT);
 }
 
@@ -222,6 +233,7 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
     var gone = 0.0;
     var all_found = is_door;
     var all_brought = lobe.base || lobe.shines && lobe.hazy;
+    var fire_found = true;
     // Whether a mirror or glass changed the way since then.
     var bent = false;
     var stepped = false;
@@ -246,7 +258,7 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
                 var rest = left;
                 let light = fire_along(start, along, hazy_way, SOFT, &rest);
                 if any(light > vec4(0.0)) {
-                    pixel.ray += light * select(1.0, weigh(chance, fire_chance(known_at, along)), shares);
+                    pixel.ray += light * select(1.0, weigh(chance, fire_chance(known_at, along)), shares && fire_found);
                 }
             }
             let far = meet_haze(start, along, hazy_way, SOFT, &left, roll(&dice));
@@ -325,6 +337,7 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
                 known_at = met.at;
                 asks = select(SHINY, COAT, next.coat);
                 part_asked = left;
+                fire_found = false;
                 chance = next.chance / own;
                 gone = 0.0;
                 bent = false;

@@ -272,7 +272,7 @@ impl Camp {
             speed: 8.0,
             air: 5.0,
             heat: 30.0,
-            smoke: 4.0,
+            smoke: 3.0,
         });
         settings.smoke_glow = HEAT * SOOT.glow(settings.density);
         // Soot burns from about 900 K.
@@ -417,10 +417,11 @@ impl Flames {
 mod tests {
     use super::*;
 
+    /// Fires of wood have flames of up to about 1,500 K, whose soot takes 2 to 5 per metre of light. Above them, it
+    /// has burned but for a thin smoke.
     #[test]
-    fn flames_are_as_hot_as_those_of_wood() {
-        let gpu = GpuContext::new_headless(false).unwrap();
-        let mut world = World::new();
+    fn flames_are_like_those_of_wood() {
+        let gpu = GpuContext::new_headless(true).unwrap();
         let camp = Camp {
             at: Vec3::ZERO,
             rows: CELLS[1],
@@ -431,48 +432,29 @@ mod tests {
             solid: vec![],
             smoke: smoke(Vec3::ZERO, CELLS[1]),
         };
-        world.set_smoke(Some(camp.smoke.clone()));
         let mut air = Air::new(&gpu, camp.settings(), 1).unwrap().air;
-        for _ in 0..4 {
-            let mut encoder = gpu.device.create_command_encoder(&Default::default());
-            air.encode(&mut encoder, 45);
-            gpu.queue.submit(Some(encoder.finish()));
-            let stuff = air.read_stuff(&gpu).unwrap();
-            let kelvins = |cell: &[f32; 4]| COLD * (1.0 + cell[1]);
-            let place = |i: usize| {
-                let [wide, tall] = [CELLS[0] as usize, CELLS[1] as usize];
-                [i % wide, i / wide % tall, i / wide / tall]
-            };
-            let hottest = stuff.iter().map(kelvins).fold(0.0, f32::max);
-            let volume = |cell: &[f32; 4]| cell[0] / (1.0 + cell[1]);
-            // Along the lines through the middle, row by row.
-            for y in (4..72).step_by(6) {
-                let line = stuff.iter().enumerate().filter(|(i, _)| {
-                    let [_, h, d] = place(*i);
-                    h == y && d == 24
-                });
-                let line: Vec<_> = line
-                    .map(|(_, cell)| {
-                        (
-                            kelvins(cell),
-                            volume(cell) * SOOT.thickness,
-                            cell[3],
-                            cell[2],
-                        )
-                    })
-                    .collect();
-                let hot = line.iter().map(|l| l.0).fold(0.0, f32::max);
-                let k = line.iter().map(|l| l.1).fold(0.0, f32::max);
-                let depth: f32 = line.iter().map(|l| l.1 * CELL).sum();
-                let wide = line.iter().filter(|l| l.0 > 1000.0).count();
-                let fuel = line.iter().map(|l| l.3).fold(0.0, f32::max);
-                println!(
-                    "{:.2} m: {hot:5.0} K, {k:.2}/m, depth {depth:.3}, {:.2} m hot, fuel {fuel:.3}",
-                    y as f32 * CELL,
-                    wide as f32 * CELL
-                );
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        air.encode(&mut encoder, 60);
+        gpu.queue.submit(Some(encoder.finish()));
+        let stuff = air.read_stuff(&gpu).unwrap();
+        let layer = (CELLS[0] * CELLS[2]) as usize;
+        // The hottest place, and where light loses most on a metre, between two heights.
+        let most = |low: f32, high: f32| {
+            let mut found = [0.0_f32; 2];
+            for (i, [soot, heat, ..]) in stuff.iter().enumerate() {
+                let height = (i / CELLS[0] as usize % CELLS[1] as usize) as f32 * CELL;
+                if (low..high).contains(&height) {
+                    found[0] = found[0].max(COLD * (1.0 + heat));
+                    found[1] = found[1].max(SOOT.thickness * soot / (1.0 + heat));
+                }
             }
-            println!("{hottest} K");
-        }
+            found
+        };
+        assert_eq!(stuff.len(), layer * CELLS[1] as usize);
+        let ([hot, thick], [_, above]) = (most(0.0, 0.7), most(1.7, 2.4));
+        println!("{hot:.0} K, {thick:.1} per metre, and {above:.2} above the flames");
+        assert!((1_300.0..1_650.0).contains(&hot), "{hot} K");
+        assert!((2.0..6.0).contains(&thick), "{thick} per metre");
+        assert!(above < 0.25 * thick, "{above} per metre above");
     }
 }
