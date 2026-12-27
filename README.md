@@ -130,7 +130,7 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * **ferron-fields**: Heat, sound, water waves, and light and radio waves on grids, in 2D and 3D on the GPU. Light also meets atoms that make it stronger, matter that it changes, matter that changes in time or has a direction, and it pushes things.
 * **ferron-blackhole**: Rotating black holes in 3D: gas that glows and absorbs, radio waves with their polarisation, two holes that merge, and the view of someone who falls in. Gas comes from formulas or from cells that another program fills. Checked against `f64` on the CPU and published tests.
 * **ferron-photons**: Real-time forward-in-time spectral (`380..780 nm`) photon engine for optical sandboxes with many light sources, continuous GRIN eikonal fields, and curved equatorial Ingoing Kerr-Schild spacetime. In 3D, a camera sees glass, gems, metals, water, haze, smoke, drops, surfaces on a grid and a mass that bends light, with paths of light from both ends. Light there can also be polarised, and show the colours of films, stress, crystals, grooves, small drops and ice.
-* **ferron-light**: Lighting for games by photons: triangle meshes with pictures, glass, water, metals and thousands of lamps in lumens, a sky that follows from the air, worlds from glTF files, and what an eye makes of the light. In real time, with nothing baked, and an exact tracer to check it.
+* **ferron-light**: Lighting for games by photons: triangle meshes with pictures, glass, water, metals and thousands of lamps in lumens, fog, smoke and fire, a sky that follows from the air, worlds from glTF files, and what an eye makes of the light. In real time, with nothing baked, and an exact tracer to check it.
 * **ferron-radiation**: Electrons, muons, protons, pions, X-rays and gamma rays in any matter, the light that they make in water and crystals, every photon of it until a sensor sees it, X-ray pictures, CT and PET scans, neutrons in water, and the glow of a reactor. In 2D and 3D.
 * **ferron-denoise**: Ray reconstruction: clear pictures in real time from one path of light for each pixel, up to three times as large on each side, with Intel's open network and shaders that run on any graphics card. On RTX cards, NVIDIA's DLSS can do it instead.
 * **ferron-quantum**: Single photons on an optical table and behind slits and lenses, waves of matter in 2D and 3D, electrons between atoms on copper, two atoms that are entangled when they meet, and atoms with light. Most of it needs no GPU.
@@ -156,7 +156,7 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * **Light in slow motion**: Watch a flash cross a bottle of water or a room, stop it, and run it at any speed. Colours fall behind each other in glass by its measured index, and one film holds all moments.
 * **Light as a wave in 3D**: Turn a polarising filter in front of the camera, stir the film of a soap bubble, and see oil on a wet road, the layers of a beetle, stress in plastic, two pictures through calcite, the colours of a CD, a white bow in fog, and halos around the Sun at any height. Each is checked against [its formula or published tables](docs/design.md#light-as-a-wave-ferron-photons), and scenes that don't need it [don't pay for it](docs/benchmarks.md#light-in-3d).
 * **Stars and grains of a camera**: Small bright lights get spikes or rings from the true shape of the camera's opening, and the light of a laser gets its grains.
-* **Lighting for games, made of photons**: Lamps, the Sun and the sky send photons into a world, and what they do is all the light there is: shadows, light from wall to wall, bright patterns behind glass. Nothing is baked and everything can move. Rooms get within 0.5% of the light of [an exact tracer](docs/benchmarks.md#lighting-for-games).
+* **Lighting for games, made of photons**: Lamps, the Sun and the sky send photons into a world, and what they do is all the light there is: shadows, light from wall to wall, bright patterns behind glass. Nothing is baked and everything can move, fog shows beams of light, and a camp fire lights a room as its flames move. Rooms get within 0.5% of the light of [an exact tracer](docs/benchmarks.md#lighting-for-games).
 * **A house, a church and a street to walk through**: In first person, by day and by night. Open doors and shutters, switch lamps, take things and throw them, carry a torch, and let the Sun go down a thousand times as fast. Your eye gets used to the dark, and glare spreads around lamps as it does in an eye.
 * **Fog, dust and smoke**: Photons meet them on their way, so beams from windows and torches hang in the air, lamps get a glow, and streets fade with the distance. They have the thickness and the colours of real ones, and nothing is painted over the picture.
 * **A sky from what the air is made of**: The blue of noon, the red Sun and the blue hour are worked out from molecules, ozone and haze, for any place and time, with the Moon, and with clouds that throw shadows over the land. They are [compared with measurements](docs/design.md#the-sky-ferron-light).
@@ -246,6 +246,7 @@ ferron light view --scene bubble
 ferron lighting view
 ferron lighting view --hour 21 --view kitchen
 ferron lighting view --scene church --fog 60
+ferron lighting view --hour 21 --view terrace --fire
 ferron lighting view --scene street
 ferron lighting view --file world.glb
 ferron space view --scene shadow
@@ -408,6 +409,7 @@ Drag things to move them, or the floor and the background to turn the camera. `S
 | `--hour` | `14.2` | Hour of the day, `0` to `24`. The church begins at `10.6` and the street at `21` |
 | `--clouds` | `0.15` | The part of the sky with clouds, `0` to `1` |
 | `--fog` | | Fills the air with fog in which one can see so many metres, `1` to `100000` |
+| `--fire` | off | Lights a camp fire where one looks at the start |
 | `--raw` | off | Shows light as it comes, without ray reconstruction |
 | `--exact` | off | Follows every path from the eye, without cells. This is slower, and what the light of a game is checked against |
 | `--no-dlss` | off | Uses ferron's own network, even where DLSS is there |
@@ -422,6 +424,7 @@ Click to walk around. Then these keys belong to the one who walks:
 | Left click | Throw what you hold, or a ball |
 | `1`-`4` | Which ball: one that glows, glass, a mirror or rubber |
 | `F` | Torch |
+| `G` | Lights a camp fire on the ground in front of you, or puts it out |
 | Scroll wheel | Look closer |
 | `Esc` / `Tab` | Give the mouse back to the panel, which has the time, the weather, fog, dust and smoke, all lamps, shutters and doors, and how long each step of the light takes |
 
@@ -1027,7 +1030,7 @@ let look = Look { light: denoiser.picture(), matte: Some(live.diffuse()), fov: e
 sight.encode(&gpu, &mut encoder, look, (&view, [1920, 1080]));
 ```
 
-[`examples/first.rs`](crates/ferron-light/examples/first.rs) is all of it, and runs without a window. `World` also takes [glTF files](docs/design.md#worlds-from-files-ferron-light), and `world.set_haze(Some(Haze::fog(60.0)))` fills the air with fog. With `live.set_waits(false)`, a game never stands still while a driver translates shaders for something new.
+[`examples/first.rs`](crates/ferron-light/examples/first.rs) is all of it, and runs without a window. `World` also takes [glTF files](docs/design.md#worlds-from-files-ferron-light), and `world.set_haze(Some(Haze::fog(60.0)))` fills the air with fog. `set_smoke` takes smoke with a shape, which shines if it is hot, also from [a simulation on the same card](docs/design.md#smoke-and-fire-in-games-ferron-light). With `live.set_waits(false)`, a game never stands still while a driver translates shaders for something new.
 
 Particles need no GPU. With the feature `gpu`, the light that they make is followed until a sensor sees it. Lengths are in metres, energies in MeV and times in ns:
 

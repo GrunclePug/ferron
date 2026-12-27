@@ -417,7 +417,7 @@ No setting of the position-based version came close in both columns of the dam, 
 * **Moving smoke.** It moves along one axis after the other. What goes through a face is right to the third order in space and time, within limits that let no new highs or lows appear [90]. The amount of air in a cell is only right again after all axes, so each pass also counts the air [91]. The order of the axes turns around every time, so that most of what the order does to the result cancels [191]. Air can go a whole cell along each axis in a round. Our first way moved smoke along all axes at once and in two stages, and needed 12 passes for each cell of the way in 3D. This one needs 3 and comes closer ([comparison](benchmarks.md#smoke-and-fire)).
 * **Long steps.** In 3D in the studio, the fastest air goes about two cells in a step, and most of it less than one. In our rough flow, a step of a cell at the typical speed was as exact as half of one, and a step of two cells was not. Viscosity and spreading set a limit, too, and `longest_time_step` gives it.
 * **Hot air.** With `thin`, hot air is as thin as it is at a constant pressure, and takes up more room while it gets hotter. Fires need that: air at 1200 °C takes up five times the room. Without it, heat only makes air rise, which is right for small differences.
-* **Fire.** Fuel is a gas that burns where it is hot enough and has air. It turns into heat, smoke and burnt air. Hot smoke glows its heat away with the fourth power of the temperature. How fast depends on the smoke in it with `smoke_glow`, for [light in 3D](#coupling-ferron-coupling). The heat that is left after a step is exact, so long steps don't cool it below its surroundings.
+* **Fire.** Fuel is a gas that burns where it is hot enough and has air. It turns into heat, smoke and burnt air. With `smoke_burns`, the smoke burns as well where it is hot and there is air left. That is what ends a flame: without it, a camp fire bright enough to be real has smoke as black as that of a tyre. Hot smoke glows its heat away with the fourth power of the temperature. How fast depends on the smoke in it with `smoke_glow`, for [light in 3D](#coupling-ferron-coupling). The heat that is left after a step is exact, so long steps don't cool it below its surroundings.
 * **What we changed.**
   * **Moving swirls (`Halves`).** The usual way to move the speed of the air is to look where it came from [85], and to go there and back to find and remove the error [86]. The pressure that comes after that takes energy out of all swirls. We let the pushes and the pressure do half of their work before the air moves and half after it, with the pressure of the last step for the first half. It takes as long as [86], and its error with 256 cells in 2D was 0.003 instead of 0.10. In 3D, with 80 cells, it was 0.18 instead of 0.33. A reflection in the middle of the step [87] was worse and took twice the time. Moving lines instead of speeds [88] was as good in 2D, but in 3D it made energy with long steps and blew up in long runs ([comparison](benchmarks.md#smoke-and-fire)). Swirls lose 0.4% of their energy while they go once around a box with 64 cells, and 44% the usual way.
   * **Open sides cost something.** Air outside is at rest, so its pressure falls by half the square of its speed on the way in (Bernoulli). With a pressure of 0 instead, as is common, wind through a box is free, and a fire feeds a storm that never ends. Fire Dynamics Simulator also treats incoming air this way [92].
@@ -1517,10 +1517,48 @@ What it can't do or gets wrong:
 What it can't do or gets wrong:
 
 * In smoke so dark that it swallows a third of the light it meets, what comes from the side or below, where it is faintest, can be 10% to 25% too bright.
-* Haze is the same everywhere at one height. A cloud of smoke in one corner of a room, and smoke that moves, need [the next step](#order-of-work).
+* Haze has no shape. [Smoke](#smoke-and-fire-in-games-ferron-light) does.
 * Shadows of clouds with a depth fall on the ground, but not into the fog far away.
 * Below the land around a world, its fog goes on without an end.
 * The exact tracer stops paths after 1,000 turns. In thick haze that swallows nothing, that leaves out a little light, so all tests have some that does.
+
+### Smoke and fire in games (`ferron-light`)
+
+`World::set_smoke` puts smoke with a shape into the world: a box, turned and stretched in any way, with a grid that says how much is where, and how hot it is. There can be fog everywhere at the same time, which is made of something else. A place in both sends each kind of light on in its own way. `Stage::pour_smoke` fills the grid from a buffer on the graphics card, such as that of `Smoke` in `ferron-fluids`, so a simulation never leaves the card. This crate knows nothing of the other one, only how a number of the buffer becomes an amount or a temperature.
+
+**Light meets smoke** as it meets fog: beams show up in it, it throws shadows, and photons light it from all sides. Rays go through its grid in steps of two cells, and those of the eye in steps of one. What an eye looks through is exact, and light on its way elsewhere counts what goes nearly straight on as if it had met nothing, as in fog.
+
+**Fire is smoke that is hot enough.** What takes light away gives off as much as a black body with its temperature, times the part that it takes [505]. So flames need no picture and no lamp: soot at 1,400 K is orange because black bodies are, it shines the more the thicker it is, and a flame without soot is nearly dark. `Haze::soot` has measured numbers: a gram in a cubic metre takes 8.7 per metre of red light [502], more of blue light in proportion to one over the wavelength, and a quarter of that goes on elsewhere [503].
+
+**The light of a fire** gets to things in three ways, and none counts twice:
+
+* **Photons** start all over the flames, more often where they are bright, and bring light to cells as those of lamps do. The smoke that they come from can take them back.
+* **Places that one sees** choose a bright place in the flames, and then count all of the fire on the line through it. How likely this direction was follows from adding up the brightness along the line (Simon and others [501]), so it can be weighed against rays that found the fire by themselves. Nothing gets too bright close to the flames, which is where one place at a time fails.
+* **Places in mirrors and corners** take one place in the fire as if it were a small lamp, which has to compete with real lamps for one ray. The way above took 1.6 ms more in a church, and nearly all of that was for having its code in the shader, not for running it.
+
+A fire flickers, so its light has the short memory of lamps that flicker.
+
+**The camp fire of the studio** burns wherever there is level ground and room for it (`G`). Its air is a box of 1.6 x 2.4 x 1.6 m with 166,000 cells, in which [fuel burns](#fluids-ferron-fluids) above five logs. Its flames were tuned to what was measured above burning piles of wood: they take 0.75 to 1.3 per metre of all their own heat, and are 870 to 1,300 K hot on average [504]. Soot takes about five times as much of light as of heat from flames, because the waves of light are that much shorter. So ours take 4 to 7 per metre of light where they are thickest. A test checks this. The hottest cells have 1,540 K. How much fuel five logs give off was chosen by eye.
+
+| Test | Result |
+| --- | --- |
+| Hot smoke at 1,200, 1,900 and 3,500 K, against black bodies behind a formula for its depth (exact and live) | within 1% |
+| The light of a fire on a sheet, against a sum over all its cells (exact and live) | 1% to 2% less, most of which the smoke takes back itself |
+| A fire in a room with a mirror and coloured walls, against the exact tracer (live) | 3% less when one looks at the fire, and 1% more on the floor |
+| Smoke in front of a lamp, against a sum over its cells (exact and live) | within 0.2% |
+| White smoke that swallows nothing, under a sky that is the same everywhere, can't be seen | within 0.5% (exact), and 2.7% (live) |
+| Smoke and fog at the same place, against the exact tracer (live) | 2.7% more |
+| Smoke from a buffer on the graphics card, against the same from the processor | the same pictures |
+
+How right it is in larger rooms, and what it costs, is in the [benchmarks](benchmarks.md#lighting-for-games).
+
+What it can't do or gets wrong:
+
+* A world has one box of smoke, and what is finer than its cells is even.
+* Nothing says how smoke moves, so a denoiser can leave a trace of flames that move fast.
+* Air above a fire bends light in reality, and things shimmer behind it. Here, it doesn't.
+* The blue at the foot of a flame is light of molecules, not of heat, and isn't there. Neither are sparks.
+* The glowing coals don't burn down, and nothing else catches fire.
 
 ### The sky (`ferron-light`)
 
@@ -1911,7 +1949,7 @@ Stages 1 to 10 and 14 are done, light in slow motion from stage 11, and black ho
 14. **Single photons.** Photons one by one on an optical table and in space, waves of matter, and atoms with light, in [`ferron-quantum`](#single-photons-and-matter-waves-ferron-quantum).
 15. **Strong and fast light.** Lasers, light that changes what it goes through, matter that changes while light is in it, fluids of light, cloaks and tweezers, in [`ferron-fields`](#strong-and-fast-light-ferron-fields). Done.
 16. **Radiation.** Cherenkov light, X-rays, PET, neutrons, and what detects them, in `ferron-radiation`. [Done](#radiation-ferron-radiation).
-17. **Lighting for games.** Photons in real time instead of traditional lighting, in [`ferron-light`](#lighting-for-games-ferron-light). Done for rooms, houses and streets, and for fog in them. Smoke and clouds that move, and light in places as large as a landscape, come next.
+17. **Lighting for games.** Photons in real time instead of traditional lighting, in [`ferron-light`](#lighting-for-games-ferron-light). Done for rooms, houses and streets, and for fog, smoke and fire in them. Light in places as large as a landscape comes next.
 18. **A world to walk through.** An environment in the studio that this lights, in first person, with a flashlight, doors, weather, the time of day, and things that obey the physics of the other crates.
 
 ### Foundation
@@ -2391,6 +2429,11 @@ Stages 1 to 10 and 14 are done, light in slow motion from stage 11, and black ho
 498. Novák, Georgiev, Hanika and Jarosz 2018, [Monte Carlo methods for volumetric light transport simulation](https://doi.org/10.1111/cgf.13383), Computer Graphics Forum 37(2).
 499. Chandrasekhar 1950, Radiative Transfer, Oxford University Press.
 500. Stamnes, Tsay, Wiscombe and Jayaweera 1988, [Numerically stable algorithm for discrete-ordinate-method radiative transfer in multiple scattering and emitting layered media](https://ntrs.nasa.gov/citations/19880058113), Applied Optics 27, 2502.
+501. Simon, Hanika, Zirr and Dachsbacher 2017, [Line integration for rendering heterogeneous emissive volumes](https://doi.org/10.1111/cgf.13228), Computer Graphics Forum 36(4), 101.
+502. Mulholland and Croarkin 2000, Specific extinction coefficient of flame generated smoke, Fire and Materials 24(5), 227.
+503. Bond and Bergstrom 2006, [Light absorption by carbonaceous particles: an investigative review](https://doi.org/10.1080/02786820500421521), Aerosol Science and Technology 40, 27.
+504. Quintiere and McCaffrey 1980, [The burning of wood and plastic cribs in an enclosure](https://nvlpubs.nist.gov/nistpubs/Legacy/IR/nbsir80-2054v1.pdf), NBSIR 80-2054, table 6-8, which has the values that Hägglund and Persson measured in 1974.
+505. Kirchhoff 1860, [Ueber das Verhältniss zwischen dem Emissionsvermögen und dem Absorptionsvermögen der Körper für Wärme und Licht](https://doi.org/10.1002/andp.18601850205), Annalen der Physik 185, 275.
 610. Nagra and York 1998, FDTD analysis of wave propagation in nonlinear absorbing and gain media, IEEE Transactions on Antennas and Propagation 46, 334.
 611. Andreasen and Cao 2009, Finite-difference time-domain formulation of stochastic noise in macroscopic atomic systems, Journal of Lightwave Technology 27, 4530, [arXiv:0901.0430](https://arxiv.org/abs/0901.0430).
 612. Andreasen and Cao 2010, Numerical study of amplified spontaneous emission and lasing in random media, Physical Review A 82, 063835, [arXiv:1008.3993](https://arxiv.org/abs/1008.3993).

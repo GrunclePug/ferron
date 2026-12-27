@@ -30,8 +30,8 @@ const FAST: f32 = 6.0;
 const STEP: f32 = 1.9 * CELL / FAST;
 /// Kelvins of the air around it.
 const COLD: f32 = 293.0;
-/// What the soot takes away from light on a metre, as in fires of wood: they take 0.8 per metre of all their own
-/// heat (Hägglund and Persson 1976), and about five times as much of light.
+/// What a unit of soot takes away from light on a metre. In the flames, that comes to what burning wood has: 0.75 to
+/// 1.3 per metre of all its own heat (Quintiere and McCaffrey 1980), and about five times as much of light.
 const SOOT: Soot = Soot {
     thickness: 60.0,
     white: 0.25,
@@ -272,7 +272,7 @@ impl Camp {
             speed: 8.0,
             air: 5.0,
             heat: 30.0,
-            smoke: 3.0,
+            smoke: 4.0,
         });
         settings.smoke_glow = HEAT * SOOT.glow(settings.density);
         // Soot burns from about 900 K.
@@ -417,8 +417,8 @@ impl Flames {
 mod tests {
     use super::*;
 
-    /// Fires of wood have flames of up to about 1,500 K, whose soot takes 2 to 5 per metre of light. Above them, it
-    /// has burned but for a thin smoke.
+    /// Flames of wood have 870 to 1,300 K on average, and their soot takes 4 to 6 per metre of light. Above them, it has
+    /// burned but for a thin smoke.
     #[test]
     fn flames_are_like_those_of_wood() {
         let gpu = GpuContext::new_headless(true).unwrap();
@@ -454,7 +454,7 @@ mod tests {
         let ([hot, thick], [_, above]) = (most(0.0, 0.7), most(1.7, 2.4));
         println!("{hot:.0} K, {thick:.1} per metre, and {above:.2} above the flames");
         assert!((1_300.0..1_650.0).contains(&hot), "{hot} K");
-        assert!((2.0..6.0).contains(&thick), "{thick} per metre");
+        assert!((3.0..8.0).contains(&thick), "{thick} per metre");
         assert!(above < 0.25 * thick, "{above} per metre above");
     }
 }

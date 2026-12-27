@@ -73,7 +73,7 @@ impl Haze {
     pub fn soot() -> Self {
         // Square metres for a gram at 633 nm (Mulholland and Croarkin 2000), and one over the wavelength.
         let out = Bands::of_surface(|nanometres| 8.7 * 633.0 / nanometres);
-        // The part of it that goes on elsewhere (Bond and Bergstrom 2006 have 0.15 to 0.3).
+        // The part of it that goes on elsewhere (Bond and Bergstrom 2006 have 0.2 to 0.3).
         const WHITE: f32 = 0.25;
         Self {
             sends: out * WHITE,
