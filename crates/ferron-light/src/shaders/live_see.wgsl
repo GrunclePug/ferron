@@ -5,8 +5,6 @@
 @group(0) @binding(10) var normal_out: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(11) var motion_out: texture_storage_2d<rgba32float, write>;
 
-@group(0) @binding(15) var<storage, read_write> veils: array<Veil>;
-
 // A look from the eye, on its way to the first thing that keeps light.
 struct Glance {
     start: vec3<f32>,
@@ -27,7 +25,7 @@ struct Glance {
     veil_all: f32,
     veil_here: f32,         // how much of all is in the chosen one
     hazy: f32,              // metres of the thickest fog
-    ahead: Light,           // like that of `Veil`
+    ahead: Light,           // like that of `Glow`
     hidden: Light,          // part of the light that comes from haze instead, if all had the same light
 }
 
@@ -96,7 +94,7 @@ fn look_on(seen: ptr<function, Glance>, dice: ptr<function, vec4<u32>>, by_chanc
             (*seen).veil_all += much;
             if roll(dice).x * (*seen).veil_all < much {
                 (*seen).veil_here = much;
-                (*seen).veil = Veil(start + hazy_way.x * along, hazy_way.y - hazy_way.x, along, NONE, (*seen).left, NONE, NONE, 0.0, 0u, Light(0.0), Light(0.0), Light(0.0));
+                (*seen).veil = Veil(start + hazy_way.x * along, hazy_way.y - hazy_way.x, along, 0.0, pack_light((*seen).left), NONE, NONE, NONE, array(0u, 0u, 0u));
             }
         }
         (*seen).left *= lets;
@@ -227,9 +225,8 @@ fn note_pixel(number: u32, seen: Glance) {
     }
     if has_haze() {
         var veil = seen.veil;
-        veil.left /= max(seen.veil_here / max(seen.veil_all, 1e-30), 1e-6);
-        veil.known = seen.light;
-        veil.ahead = seen.ahead;
+        veil.left = pack_light(unpack_light(veil.left) / max(seen.veil_here / max(seen.veil_all, 1e-30), 1e-6));
+        glows[number] = Glow(pack_light(seen.light), pack_light(seen.ahead), vec2(0u));
         pixel.light = vec2(0u);
         veils[number] = veil;
     }
@@ -294,12 +291,6 @@ fn see(@builtin(global_invocation_id) id: vec3<u32>) {
     draw_guides(id.xy, seen);
 }
 
-fn hand_out(list: u32) {
-    let count = atomicExchange(&lists[list], 0u);
-    atomicStore(&lists[4], count);
-    share_rays(count);
-}
-
 // Work for `see_on`.
 @compute @workgroup_size(1)
 fn count_glass() {
@@ -310,7 +301,7 @@ fn count_glass() {
 @compute @workgroup_size(64)
 fn see_on() {
     smoke_pace = 1.0;
-    let count = atomicLoad(&lists[4]);
+    let count = atomicLoad(&lists[AT_WORK]);
     var number = 0u;
     var at = vec2(0u);
     var dice = vec4(0u);
@@ -348,7 +339,7 @@ fn count_unlikely() {
 @compute @workgroup_size(64)
 fn see_likely() {
     smoke_pace = 1.0;
-    let count = atomicLoad(&lists[4]);
+    let count = atomicLoad(&lists[AT_WORK]);
     var number = 0u;
     var at = vec2(0u);
     var dice = vec4(0u);

@@ -2,8 +2,6 @@
 
 @group(0) @binding(13) var light_out: texture_storage_2d<rgba32float, write>;
 
-@group(0) @binding(15) var<storage, read_write> veils: array<Veil>;
-
 @group(0) @binding(22) var<storage, read_write> founds: array<Found>;
 
 @compute @workgroup_size(8, 8)
@@ -41,15 +39,15 @@ fn shade(@builtin(global_invocation_id) id: vec3<u32>) {
     if has_haze() {
         let number = id.y * live.width + id.x;
         let veil = veils[number];
-        veils[number].turned = light * veil.ahead;
-        light += veil.known;
+        glows[number].turned = pack_light(light * unpack_light(glows[number].ahead));
+        light += unpack_light(glows[number].known);
         if veil.far > 0.0 {
             smoky = veil.smoky;
-            light += veil.left * (light_in_air(veil.cell, veil.along)
+            light += unpack_light(veil.left) * (light_in_air(veil.cell, veil.along)
                 + bent_light_in_air(veil.fine, veil.wide, veil.along));
         }
         // `blur` writes it.
-        veils[number].known = light;
+        glows[number].known = pack_light(light);
         return;
     }
     write_light(id.xy, light);
@@ -69,8 +67,9 @@ fn blur(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
     let number = id.y * live.width + id.x;
-    let own = veils[number].ahead;
-    var light = veils[number].known;
+    let glow = glows[number];
+    let own = unpack_light(glow.ahead);
+    var light = unpack_light(glow.known);
     if any(own > vec4(0.0)) {
         var dice = vec4(id.xy, live.frame, (live.seed << 16u) + 4000u);
         const PLACES = 2u;
@@ -93,15 +92,15 @@ fn blur(@builtin(global_invocation_id) id: vec3<u32>) {
             var at = abs(vec2<f32>(id.xy) + 0.5 + far * vec2(cos(turn), sin(turn)));
             at = size - abs(size - at % (2.0 * size));
             let p = min(vec2<u32>(at), vec2(live.width, live.height) - 1u);
-            let there = veils[p.y * live.width + p.x];
+            let there = glows[p.y * live.width + p.x];
             // Its light, as if it were as far away as this one.
-            let other = there.ahead;
+            let other = unpack_light(there.ahead);
             let nearer = exp(clamp(long * log((1.0 + other) / (1.0 + own)), vec4(-60.0), vec4(60.0)));
-            let light_there = there.turned * own * nearer / max(other, vec4(1e-6));
+            let light_there = unpack_light(there.turned) * own * nearer / max(other, vec4(1e-6));
             // If it is closer, only the haze in front of both can do it. What the haze behind it turns comes from
             // surfaces that can't be seen: take those as bright as here.
             let share = min(other * (1.0 + own) / (max(own, vec4(1e-20)) * (1.0 + other)), vec4(1.0));
-            light += mix(veils[number].turned, light_there, select(vec4(0.0), share, other > vec4(1e-6))) / f32(PLACES);
+            light += mix(unpack_light(glow.turned), light_there, select(vec4(0.0), share, other > vec4(1e-6))) / f32(PLACES);
         }
     }
     write_light(id.xy, light);

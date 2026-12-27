@@ -3,7 +3,7 @@
 use ferron_denoise::halton;
 use ferron_gpu::{GpuContext, read_float_texture};
 use ferron_light::glam::Vec3;
-use ferron_light::{Effort, Eye, Live, Stage, Way};
+use ferron_light::{Effort, Eye, Haze, Live, Stage, Way};
 
 use super::Failed;
 use super::walks::{chosen, number};
@@ -124,6 +124,12 @@ pub fn print(gpu: &GpuContext, pictures: u32, names: &[String]) -> Result<(), Fa
     let (name, make, chosen) = chosen(names)?;
     let is_named = |name: &str| chosen.iter().any(|n| n == name);
     let mut place = make(1)?;
+    // How far one can see in fog, in metres.
+    let sight = number("FOG", 0);
+    if sight > 0 {
+        let fog = Haze::fog(sight as f32).up_to(20.0, 20.0);
+        place.world.set_haze(Some(fog));
+    }
     let stage = Stage::new(gpu, &mut place.world, Way::best(gpu))?;
     let some = place.views.iter().any(|(view, _)| is_named(view));
     let mut is_first = true;

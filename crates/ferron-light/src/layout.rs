@@ -8,7 +8,9 @@ use ferron_gpu::GpuContext;
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Kind {
     Uniform,
-    /// A buffer that the shader reads and writes.
+    /// A buffer that the shader only reads.
+    Read,
+    /// One that it writes, too.
     Write,
     /// A picture that the shader writes.
     Picture(wgpu::TextureFormat),
@@ -32,6 +34,7 @@ pub(crate) fn layout(
             visibility: wgpu::ShaderStages::COMPUTE,
             ty: match kind {
                 Kind::Uniform => buffer(wgpu::BufferBindingType::Uniform),
+                Kind::Read => buffer(wgpu::BufferBindingType::Storage { read_only: true }),
                 Kind::Write => buffer(wgpu::BufferBindingType::Storage { read_only: false }),
                 Kind::Picture(format) => wgpu::BindingType::StorageTexture {
                     access: wgpu::StorageTextureAccess::WriteOnly,

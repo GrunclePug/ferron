@@ -8,7 +8,7 @@ fn teach(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_inde
     let g = group.x;
     if own == 0u {
         here = atomicLoad(&keys[guide_key(g)]) != 0u;
-        if here && live.frame - atomicLoad(&guides[g].last) > 60u {
+        if here && live.frame - guides[g].last > 60u {
             // The next one at this place has to begin with nothing.
             atomicStore(&keys[guide_key(g)], 0u);
             guides[g].trust = 0.0;
@@ -138,6 +138,13 @@ fn teach_lamps(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocatio
             up_to.w = 1.0;
         }
         guides[g].told_up_to[four] = up_to;
+        if own % 16u == 0u {
+            up_to = vec4(sorted_means[own + 3u], sorted_means[own + 7u], sorted_means[own + 11u], sorted_means[own + 15u]) / sum;
+            if own + 16u == LAMPS {
+                up_to.w = 1.0;
+            }
+            guides[g].told_rows_up_to[own / 16u] = up_to;
+        }
     }
     if own == 0u {
         guides[g].knows = select(0u, min(knows + 1u, 1000u), sum > 0.0);

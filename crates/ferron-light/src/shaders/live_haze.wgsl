@@ -7,17 +7,24 @@ struct Veil {
     start: vec3<f32>,
     far: f32,               // how far the ray goes through haze there, or 0
     along: vec3<f32>,
+    smoky: f32,             // as `smoky` there
+    left: vec2<u32>,        // of the light from there on its way to the eye
     cell: u32,
-    left: vec4<f32>,        // of the light from there on its way to the eye
     fine: u32,              // for light that glass and mirrors bring together
     wide: u32,
-    smoky: f32,             // as `smoky` there
-    pad: u32,
-    known: vec4<f32>,       // light of the pixel that doesn't come from its surface
-    // Light that large drops turn by a degree or two on its way to the eye, over what comes straight.
-    ahead: vec4<f32>,
-    turned: vec4<f32>,      // the same for the light of the surface
+    pad: array<u32, 3>,
 }
+
+// What haze does to the whole pixel.
+struct Glow {
+    known: vec2<u32>,       // light that doesn't come from its surface
+    // Light that large drops turn by a degree or two on its way to the eye, over what comes straight.
+    ahead: vec2<u32>,
+    turned: vec2<u32>,      // the same for the light of the surface
+}
+
+@group(0) @binding(15) var<storage, read_write> veils: array<Veil>;
+@group(0) @binding(25) var<storage, read_write> glows: array<Glow>;
 
 // How far a ray goes until it leaves the ball around everything. Out there, haze is the same in each direction,
 // and `Mist` knows its light.
@@ -137,7 +144,7 @@ fn far_light(at: vec3<f32>, along: vec3<f32>, wide: f32) -> Light {
 }
 
 // The same for an eye, with the light around the Sun. For all else that counts as light of the Sun.
-// `ahead` is that of `Veil` for the way from there.
+// `ahead` is that of `Glow` for the way from there.
 fn far_light_seen(at: vec3<f32>, along: vec3<f32>, wide: f32, ahead: Light) -> Light {
     let light = sky_seen(at, along, wide);
     if !has_haze() {
@@ -203,6 +210,24 @@ fn seek_air(at: vec3<f32>, kind: u32) -> u32 {
         }
     }
     return NONE;
+}
+
+// Most of the air never gets light that glass and mirrors bring together. So there are only cells for it where some came
+// in one of so many pictures, or where all is new. In the air, `lines` is the last picture when it did.
+const DARK_FOR = 64u;
+
+fn may_be_bent(c: u32) -> bool {
+    return live.caustics != 0u && c != NONE && (notes[c].frames < 16.0 || live.frame - cells[c].lines < DARK_FOR);
+}
+
+// The large cell for that light at the same place as another one.
+fn bent_place(c: u32) -> Where {
+    return Where(notes[c].at, notes[c].code | FINE | WIDE, NONE, 0x80000000u);
+}
+
+// The other way around.
+fn plain_place(c: u32) -> Where {
+    return Where(notes[c].at, notes[c].code & ~(FINE | WIDE), NONE, 0x80000000u);
 }
 
 // The cell of a place in the air, which gets made if there is none. Then another one up to half a cell away,

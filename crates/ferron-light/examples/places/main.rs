@@ -27,6 +27,7 @@
 //!
 //! prints how long each step of the light takes, on the clock of the graphics card, and how much noise a single
 //! picture has. With `WALK=1`, for someone who walks and looks around. `WIDE` and `HIGH` are the pixels.
+//! `FOG=60` fills the place with fog that a person sees 60 m through.
 
 mod compare;
 mod film;

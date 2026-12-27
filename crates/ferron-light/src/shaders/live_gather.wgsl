@@ -180,8 +180,9 @@ fn light_of(beams: Beams, at: vec3<f32>, flat: vec3<f32>, skin: f32, inside: u32
     return light;
 }
 
-// Light that comes straight from lamps, fire and the Sun to a place that isn't seen itself, with a single ray. Shine finds no fire here: only the ray that goes on
-// does. Code to look for it both ways would take 1.6 ms of a picture, even if it hardly ever ran.
+// Light that comes straight from lamps, fire and the Sun to a place that isn't seen itself, with a single ray.
+// Shine finds no fire here: only the ray that goes on does. Code to look for it both ways would take 1.6 ms of a
+// picture, even if it hardly ever ran.
 fn straight_light_there(look: Look, at: vec3<f32>, inside: u32, guide: u32, part: u32, dice: ptr<function, vec4<u32>>) -> Light {
     var choice = choose_beam(look, at, guide, part, 3u, dice);
     if world.sun_radius > 0.0 {
@@ -235,15 +236,16 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
     var look = look_of(spot, -pixel_along);
     let face = kind_of(spot.front, vec2(pixel.inside, NONE));
     if live.caustics != 0u && (look.chances.y > 0.0 || is_hazy(look) || is_coat_hazy(look)) {
-        let here = where_is(spot.thing, spot.at, spot.flat, FINE | face, 0);
-        fine = touch(where_is(spot.thing, beside(spot.at, spot.flat, here.code, roll(&dice).xy),
-            spot.flat, FINE | face, 0), 16u);
-        let around = where_is(spot.thing, spot.at, spot.flat, FINE | WIDE | face, 0);
-        wide = touch(where_is(spot.thing, beside(spot.at, spot.flat, around.code, roll(&dice).xy),
+        let aside = roll(&dice);
+        wide = touch(where_is(spot.thing, beside(spot.at, spot.flat, size_at(spot.at, FINE | WIDE, 0), aside.zw),
             spot.flat, FINE | WIDE | face, 0), 16u);
+        if fills_small(wide) {
+            fine = touch(where_is(spot.thing, beside(spot.at, spot.flat, size_at(spot.at, FINE, 0), aside.xy),
+                spot.flat, FINE | face, 0), 16u);
+        }
     }
-    let region = where_is(spot.thing, spot.at, spot.flat, face, GUIDE_LARGER);
-    var guide = guide_at(spot.thing, beside(spot.at, spot.flat, region.code, roll(&dice).xy), spot.flat, spot.front);
+    var guide = guide_at(spot.thing, beside(spot.at, spot.flat, size_at(spot.at, 0u, GUIDE_LARGER), roll(&dice).xy),
+        spot.flat, spot.front);
     let is_deep = goes_under(spot, pixel.cone);
     var first_left = pixel_left;
     if is_deep {
@@ -265,9 +267,8 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
         let left = pixel_left * door.light * look.lets * (1.0 - spot.metal);
         if any(left > vec4(0.0)) {
             let out = door_of(door.spot);
-            let wide_there = where_is(door.spot.thing, door.spot.at, door.spot.flat, face, GUIDE_LARGER);
-            let guide_there = guide_at(door.spot.thing, beside(door.spot.at, door.spot.flat, wide_there.code,
-                roll(&dice).xy), door.spot.flat, door.spot.front);
+            let guide_there = guide_at(door.spot.thing, beside(door.spot.at, door.spot.flat,
+                size_at(door.spot.at, 0u, GUIDE_LARGER), roll(&dice).xy), door.spot.flat, door.spot.front);
             light += left * (fire_on(out, door.spot.at, pixel.inside, guide_there, BASE, &dice)
                 + light_of(beams_to(out, door.spot.at, guide_there, BASE, &dice), door.spot.at, out.flat, out.skin, pixel.inside));
             if chosen.x >= 1.0 - look.chances.z {
@@ -373,25 +374,11 @@ fn follow(number: u32, flight: ptr<function, Flight>, asked: ptr<function, Asked
         }
         let far = meet_haze(start, along, hazy_way, SOFT, &left, roll(&dice));
         if far >= 0.0 {
-            // Haze sends the light elsewhere. A cell in the air knows what comes there.
-            let at = start + far * along;
-            ray += left * straight_in_air(at, along, guide_in_air(at), &dice);
-            for (var bent_too = 0u; bent_too < 2u; bent_too++) {
-                let c = touch_air(at, bent_too * (FINE | WIDE), roll(&dice).xyz);
-                let part = left * turned_all(c, along);
-                if bent_too == 0u {
-                    (*pixel).plain = c;
-                    (*pixel).cell = c;
-                    (*pixel).share = pack_light(part);
-                    if live.caustics == 0u || (*pixel).mirrored_wide != NONE {
-                        break;
-                    }
-                } else {
-                    (*pixel).mirrored_wide = c;
-                    (*pixel).mirrored = pack_light(part);
-                }
-            }
+            // Haze sends the light elsewhere.
             add_ray(number, ray);
+            flights[number] = Flight(start + far * along, 0.0, along, smoky, pack_light(left), 0.0, 0u, vec2(0u), 0.0,
+                (dice.w - first_roll()) << 16u);
+            put(IN_HAZE, number);
             return false;
         }
     }
@@ -433,26 +420,63 @@ fn follow(number: u32, flight: ptr<function, Flight>, asked: ptr<function, Asked
     }
     let there = look_of(met, -along);
     let bounce = roll(&dice);
+    let aside = roll(&dice);
     let shiny = there.chances.x + there.chances.w;
-    let is_shine = bounce.x < shiny;
+    let shines = bounce.x < shiny;
     // Light that shines through a sheet falls on its other side.
-    let behind = what.y * (1.0 - shiny) >= there.chances.y;
-    let face_there = kind_of(met.front != behind, inside);
+    let behind = !shines && what.y * (1.0 - shiny) >= there.chances.y;
+    // So close, or in a mirror, the light on a cell isn't the light on this place. Take one more step.
+    let steps_on = !shines && !stepped && !behind && (*pixel).mirrored_wide == NONE
+        && (sharp_first || gone < 1.5 * size_at(met.at, 0u, 0));
+    let ends = !shines && !steps_on;
+    var next: Lobe;
+    if shines {
+        next = choose_lobe(there, bounce);
+    }
+    let hazy = shines && !next.sharp;
+    // The second one like this on the way counts as even.
+    let is_even = hazy && live.caustics != 0u && (*pixel).mirrored_wide != NONE;
+    let is_known = live.caustics != 0u && (steps_on || hazy);
+
+    // Cells that this place needs, in one go for all ways to go on. If each did it on its own, the threads of a graphics
+    // card would do one after the other, because rays next to each other go different ways.
     let side = select(met.flat, -met.flat, behind);
-    let here = where_is(met.thing, met.at, side, face_there, 0);
-    let around = where_is(met.thing, met.at, met.flat, FINE | WIDE | kind_of(met.front, inside), 0);
+    let face = kind_of(met.front != behind, inside);
+    let first_kind = face | select(FINE | WIDE, 0u, ends || is_even);
+    let other_kind = face | select(0u, FINE, steps_on);
+    var cells_here = vec2(NONE);
+    var places: array<Where, 2>;
+    let wanted_here = vec2(ends || is_known, ends || is_known && steps_on && sharp_first);
+    let kinds = vec2(first_kind, other_kind);
+    for (var i = 0u; i < 2u; i++) {
+        if wanted_here[i] && (i == 0u || ends || fills_small(cells_here.x)) {
+            var at = met.at;
+            if i == 1u || steps_on {
+                at = beside(at, side, size_at(at, kinds[i], 0), select(aside.xy, aside.zw, i == 1u));
+            }
+            places[i] = where_is(met.thing, at, side, kinds[i], 0);
+            cells_here[i] = touch_on(places[i], select(16u, 1u, i == 0u && ends));
+        }
+    }
+    if steps_on || hazy {
+        known_by = guide_at(met.thing, met.at, met.flat, met.front);
+    }
+    var much: Worth;
+    if is_known && !is_even {
+        much = bent_worth(there, cells_here.x);
+        (*pixel).mirrored_wide = cells_here.x;
+    }
+
     // What of the light of lamps to look for at this place, and how much it counts.
     var asks = WHOLE;
     var part_asked = Light(0.0);
     var is_last = false;
-    if is_shine {
-        let next = choose_lobe(there, bounce);
+    if shines {
         let own = select(there.chances.x, there.chances.w, next.coat);
         left /= own;
         if next.sharp {
             bent = true;
         } else {
-            known_by = guide_at(met.thing, met.at, met.flat, met.front);
             asks = select(SHINY, COAT, next.coat);
             part_asked = left;
             fire_found = false;
@@ -460,38 +484,30 @@ fn follow(number: u32, flight: ptr<function, Flight>, asked: ptr<function, Asked
             gone = 0.0;
             bent = false;
             all_found = false;
-            all_brought = false;
-            if live.caustics != 0u {
-                if (*pixel).mirrored_wide != NONE {
-                    // The second one like this on the way counts as even.
-                    (*pixel).share = pack_light(left * select(there.kept, Light(there.coat.kept), next.coat) / PI);
-                    let c = touch_on(where_is(met.thing, met.at, met.flat, kind_of(met.front, inside), 0), 16u);
-                    (*pixel).plain = c;
-                    (*pixel).cell = c;
-                    is_last = true;
-                } else {
-                    let c = touch(around, 16u);
-                    (*pixel).mirrored_wide = c;
-                    let much = bent_worth(there, c);
-                    (*pixel).mirrored = pack_light(left * select(much.shine, much.coat, next.coat));
-                    all_brought = true;
-                }
+            all_brought = is_known && !is_even;
+            if is_even {
+                (*pixel).share = pack_light(left * select(there.kept, Light(there.coat.kept), next.coat) / PI);
+                (*pixel).plain = cells_here.x;
+                (*pixel).cell = cells_here.x;
+                is_last = true;
+            } else if is_known {
+                (*pixel).mirrored = pack_light(left * select(much.shine, much.coat, next.coat));
             }
         }
         left *= own * next.light;
         along = next.along;
         start = off(met.at, met.flat, met.skin);
         (*flight).wide_sky = max((*flight).wide_sky, live.spread + spread_for(next.rough));
-    } else if !stepped && !behind && (*pixel).mirrored_wide == NONE
-        && (sharp_first || gone < 1.5 * size_of(here.code)) {
-        // So close, or in a mirror, the light on a cell isn't the light on this place. Take one more
-        // step.
+    } else if steps_on {
         stepped = true;
-        known_by = guide_at(met.thing, met.at, met.flat, met.front);
         asks = BASE;
         part_asked = left / there.chances.y;
         along = guided_way(known_by, met.normal, roll(&dice));
         let cosine = dot(met.normal, along);
+        if is_known {
+            (*pixel).mirrored = pack_light(part_asked * much.matte);
+            (*pixel).mirrored_fine = cells_here.y;
+        }
         if cosine <= 0.0 || dot(along, met.flat) <= 0.0 {
             is_last = true;
         } else {
@@ -501,25 +517,12 @@ fn follow(number: u32, flight: ptr<function, Flight>, asked: ptr<function, Asked
             gone = 0.0;
             bent = false;
             all_found = true;
-            all_brought = false;
-            if live.caustics != 0u {
-                let c = touch(where_is(met.thing,
-                    beside(met.at, met.flat, around.code, roll(&dice).xy), met.flat, FINE | WIDE | face_there, 0), 16u);
-                (*pixel).mirrored_wide = c;
-                (*pixel).mirrored = pack_light(part_asked * bent_worth(there, c).matte);
-                if sharp_first {
-                    let fine = where_is(met.thing, met.at, met.flat, FINE | face_there, 0);
-                    (*pixel).mirrored_fine = touch(where_is(met.thing,
-                        beside(met.at, met.flat, fine.code, roll(&dice).xy), met.flat, FINE | face_there, 0), 16u);
-                }
-                all_brought = true;
-            }
+            all_brought = is_known;
         }
     } else {
-        let both = touch_both(met.thing, met.at, side, face_there, what.zw);
-        (*pixel).plain = both.x;
-        (*pixel).cell = both.y;
-        var share = left * worth_there(there, both.x) / there.chances.y;
+        (*pixel).plain = cells_here.x;
+        (*pixel).cell = same_side(places[0], places[1], cells_here);
+        var share = left * worth_there(there, cells_here.x) / there.chances.y;
         if behind {
             share = left * there.through * there.lets / PI / there.chances.z;
         }
@@ -594,7 +597,7 @@ fn bounce(@builtin(global_invocation_id) id: vec3<u32>) {
 // Follow rays until they end or ask something. A thread takes the next one whenever that happens.
 @compute @workgroup_size(64)
 fn go_on() {
-    let list = atomicLoad(&lists[3]) & 1u;
+    let list = atomicLoad(&lists[ROUND]) & 1u;
     let count = atomicLoad(&lists[list]);
     var number = 0u;
     var flight: Flight;
@@ -622,16 +625,60 @@ fn go_on() {
 @compute @workgroup_size(64)
 fn ask(@builtin(global_invocation_id) id: vec3<u32>) {
     let place = place_in_list(id);
-    if place < atomicLoad(&lists[4]) {
+    if place < atomicLoad(&lists[AT_WORK]) {
         let number = atomicLoad(&lists[list_start(QUESTIONS) + place]);
-        add_ray(number, answer(number, questions[number], atomicLoad(&lists[3])));
+        add_ray(number, answer(number, questions[number], atomicLoad(&lists[ROUND])));
     }
+}
+
+// Where a ray ended in haze, lamps and the Sun send light, and a cell in the air knows what else comes there.
+@compute @workgroup_size(64)
+fn in_air() {
+    if !has_haze() {
+        return;
+    }
+    let count = atomicLoad(&lists[AT_WORK]);
+    var number = 0u;
+    while take_next(IN_HAZE, count, &number) {
+        let flight = flights[number];
+        let pixel = &founds[number];
+        smoky = flight.chance;
+        let at = flight.start;
+        let left = unpack_light(flight.left);
+        var dice = vec4(number % live.width, number / live.width, live.frame, first_roll() + (flight.is >> 16u & 0xfffu));
+        for (var bent_too = 0u; bent_too < 2u; bent_too++) {
+            var c: u32;
+            if bent_too == 0u {
+                c = touch_air(at, 0u, roll(&dice).xyz);
+            } else {
+                c = touch(bent_place((*pixel).cell), 16u);
+            }
+            let part = left * turned_all(c, flight.along);
+            if bent_too == 0u {
+                (*pixel).plain = c;
+                (*pixel).cell = c;
+                (*pixel).share = pack_light(part);
+                if !may_be_bent(c) || (*pixel).mirrored_wide != NONE {
+                    break;
+                }
+            } else {
+                (*pixel).mirrored_wide = c;
+                (*pixel).mirrored = pack_light(part);
+            }
+        }
+        add_ray(number, left * straight_in_air(at, flight.along, guide_in_air(at), &dice));
+    }
+}
+
+@compute @workgroup_size(1)
+fn count_in_air() {
+    hand_out(IN_HAZE);
 }
 
 // Everything for the few rays that aren't done after the rounds.
 @compute @workgroup_size(64)
 fn rest() {
-    let list = atomicLoad(&lists[3]) & 1u;
+    let list = atomicLoad(&lists[ROUND]) & 1u;
     let count = atomicLoad(&lists[list]);
     var number = 0u;
     while take_next(list, count, &number) {
@@ -640,7 +687,7 @@ fn rest() {
             var asked: Asked;
             let goes_on = follow(number, &flight, &asked);
             if asked.guide_what >> 30u != WHOLE {
-                add_ray(number, answer(number, asked, atomicLoad(&lists[3]) + i));
+                add_ray(number, answer(number, asked, atomicLoad(&lists[ROUND]) + i));
             }
             if !goes_on {
                 break;
@@ -652,12 +699,12 @@ fn rest() {
 // Work for `ask`, and then for `go_on` or `rest`.
 @compute @workgroup_size(1)
 fn count_rays() {
-    let old = atomicLoad(&lists[3]) & 1u;
+    let old = atomicLoad(&lists[ROUND]) & 1u;
     atomicStore(&lists[old], 0u);
-    atomicAdd(&lists[3], 1u);
+    atomicAdd(&lists[ROUND], 1u);
     share_rays(atomicLoad(&lists[1u - old]));
     let questions = atomicExchange(&lists[QUESTIONS], 0u);
-    atomicStore(&lists[4], questions);
+    atomicStore(&lists[AT_WORK], questions);
     let count = (questions + 63u) / 64u;
     groups[9] = min(count, ROW);
     groups[10] = (count + ROW - 1u) / ROW;

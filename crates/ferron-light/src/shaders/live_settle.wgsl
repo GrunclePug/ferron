@@ -35,20 +35,25 @@ fn jobs_count() -> u32 {
     return 3u * (live.buckets + 1u) * SLOTS + 5u;
 }
 
+// How many of those have been taken.
+fn jobs_taken() -> u32 {
+    return 4u * (live.buckets + 1u) * SLOTS + 7u;
+}
+
 fn work_list() -> u32 {
     return 3u * (live.buckets + 1u) * SLOTS + 6u;
 }
 
 fn take_light(c: u32, band: u32) -> f32 {
-    return f32(atomicExchange(&cells[c].light[band], 0u)) * live.unit;
+    return f32(atomicExchange(&catches[c].light[band], 0u)) * live.unit;
 }
 
 fn take_quick(c: u32, band: u32) -> f32 {
-    return f32(atomicExchange(&cells[c].quick[band], 0u)) * live.unit;
+    return f32(atomicExchange(&catches[c].quick[band], 0u)) * live.unit;
 }
 
 fn take_was(c: u32, band: u32) -> f32 {
-    return f32(atomicExchange(&cells[c].was[band], 0u)) * live.unit;
+    return f32(atomicExchange(&catches[c].was[band], 0u)) * live.unit;
 }
 
 // How much of a place counts, from 0 to 1. What is under a carpet or behind a skirting board belongs to the
@@ -120,34 +125,71 @@ fn measure(note: Note, at: vec2<f32>, before: f32, dice: ptr<function, vec4<u32>
     return area;
 }
 
-// Light from the sky on a place. Where a ray meets something else, it looks up what falls there.
-// `towards` gets its direction.
-fn sky_on(spot: Spot, is_wet: bool, dice: ptr<function, vec4<u32>>, towards: ptr<function, vec3<f32>>) -> Light {
-    let guide = guide_at(spot.thing, spot.at, spot.flat, spot.front);
-    let first = guided_way(guide, spot.flat, roll(dice));
-    let cosine = dot(spot.flat, first);
-    *towards = first;
-    if cosine <= 0.0 {
-        return Light(0.0);
-    }
-    let chance = guided_chance(guide, cosine, first);
-    let light = sky_from(off(spot.at, spot.flat, spot.skin), is_wet, first, dice);
-    if guide != NONE {
-        teach_guide(guide, way_of(first), bright(light) * cosine / sqrt(chance), roll(dice).x);
-    }
-    return light * cosine / chance * taken(look_of(spot, first));
+// A ray to the sky, from a place on a surface or in the air. Where it meets something, it looks up what falls there.
+struct Climb {
+    start: vec3<f32>,
+    along: vec3<f32>,
+    inside: vec2<u32>,
+    left: Light,
+    light: Light,       // that it found on its way
+    hue: u32,
+    steps: u32,
+    turned: u32,        // how often by haze
+    dice: vec4<u32>,
+    // What its light is worth for the place where it began, and for its guide.
+    worth: Light,
+    lesson: f32,
+    guide: u32,
+    job: u32,
 }
 
-// The same for a place in the air. Returns the light over the chance of its direction.
-fn sky_in_air(at: vec3<f32>, dice: ptr<function, vec4<u32>>, along: ptr<function, vec3<f32>>) -> Light {
-    let guide = guide_in_air(at);
-    *along = guided_way_in_air(guide, roll(dice));
-    let chance = guided_chance_in_air(guide, *along);
-    let light = sky_from(at, false, *along, dice);
-    if guide != NONE {
-        teach_guide(guide, way_of(*along), bright(light) / sqrt(chance), roll(dice).x);
+fn begin_climb(number: u32) -> Climb {
+    let job = jobs[number];
+    let c = job.cell & 0x3fffffffu;
+    let code = notes[c].code;
+    var climb: Climb;
+    climb.job = number;
+    climb.left = Light(1.0);
+    climb.hue = NONE;
+    climb.inside = IN_AIR;
+    var dice = vec4(atomicLoad(&keys[c]), 96u + (job.cell >> 30u), live.frame, live.seed << 16u);
+    if is_in_air(code) {
+        climb.start = bitcast<vec3<f32>>(job.light.xyz);
+        climb.guide = guide_in_air(climb.start);
+        climb.along = guided_way_in_air(climb.guide, roll(&dice));
+        let chance = guided_chance_in_air(climb.guide, climb.along);
+        climb.worth = Light(1.0 / chance);
+        climb.lesson = 1.0 / sqrt(chance);
+    } else {
+        // The probe that found this place came from above.
+        let thing = notes[c].thing;
+        let side = code >> 8u & 7u;
+        let down = normalize(columns(things[thing])[side % 3u]) * select(-1.0, 1.0, side >= 3u);
+        let spot = look_at(Met(0.0, thing, job.light.z, bitcast<vec2<f32>>(job.light.xy)), down, 0.0);
+        climb.start = off(spot.at, spot.flat, spot.skin);
+        climb.guide = guide_at(spot.thing, spot.at, spot.flat, spot.front);
+        climb.along = guided_way(climb.guide, spot.flat, roll(&dice));
+        let cosine = dot(spot.flat, climb.along);
+        if cosine > 0.0 {
+            let chance = guided_chance(climb.guide, cosine, climb.along);
+            climb.worth = cosine / chance * taken(look_of(spot, climb.along));
+            climb.lesson = cosine / sqrt(chance);
+        }
+        if (code & WET) != 0u {
+            climb.inside = clear_around(climb.start);
+        }
     }
-    return light / chance;
+    climb.dice = dice;
+    jobs[number].towards = climb.along;
+    return climb;
+}
+
+fn end_climb(climb: ptr<function, Climb>) {
+    if (*climb).guide != NONE && (*climb).lesson > 0.0 {
+        var dice = (*climb).dice;
+        teach_guide((*climb).guide, way_of(jobs[(*climb).job].towards), bright((*climb).light) * (*climb).lesson, roll(&dice).x);
+    }
+    jobs[(*climb).job].light = bitcast<vec4<u32>>((*climb).light * (*climb).worth);
 }
 
 // How often a ray ends at a cell in the air that already knows its light. If all did, thick fog would mostly look at
@@ -155,76 +197,93 @@ fn sky_in_air(at: vec3<f32>, dice: ptr<function, vec4<u32>>, along: ptr<function
 // patch for hundreds of pictures. Those that go on find the sky instead.
 const ENDS = 0.25;
 
-fn sky_from(first_start: vec3<f32>, is_wet: bool, first: vec3<f32>, dice: ptr<function, vec4<u32>>) -> Light {
-    var along = first;
-    var start = first_start;
-    var inside = IN_AIR;
-    if is_wet {
-        inside = clear_around(start);
+// Follow it to the next thing, or to where haze turns it. Returns whether it goes on.
+fn climb_on(climb: ptr<function, Climb>) -> bool {
+    if (*climb).worth.x + (*climb).worth.y + (*climb).worth.z + (*climb).worth.w <= 0.0
+        // Haze turns light many times.
+        || (*climb).steps >= 6u + min((*climb).turned, 40u) {
+        return false;
     }
-    var light = Light(0.0);
-    var left = Light(1.0);
-    var hue = NONE;
-    // Haze turns light many times.
-    var turned = 0u;
-    for (var i = 0u; i < 6u + min(turned, 40u); i++) {
-        let met = find(start, along, 0.0, 0.001);
-        if has_haze() {
-            let far = meet_haze(start, along, way_in_haze(met, inside, way_out(start, along)), SOFT, &left, roll(dice));
-            if far >= 0.0 {
-                start += far * along;
-                let c = seek_air(start, 0u);
-                if world.sun_radius > 0.0 {
-                    // Haze shines in the Sun. Photons don't bring this light, because too few of them get through
-                    // thick fog.
-                    let sun = from_hazy_sun(start, roll(dice));
-                    light += left * sun.light * haze_sends(dot(along, sun.along), SOFT)
-                        * lets_through(start, sun.along, 0.0, IN_AIR, sun, SOFT);
-                }
-                if c != NONE && notes[c].sky_shown.x >= 0.0 && roll(dice).x < ENDS {
-                    return light + left * notes[c].sky_shown * turned_shown(c, along);
-                }
-                along = haze_turn(along, SOFT, dice);
-                turned++;
-                if is_far(start) {
-                    return light + left * far_light(start, along, 1.0);
-                }
-                continue;
+    (*climb).steps++;
+    let start = (*climb).start;
+    let along = (*climb).along;
+    var left = (*climb).left;
+    var dice = (*climb).dice;
+    let met = find(start, along, 0.0, 0.001);
+    if has_haze() {
+        let far = meet_haze(start, along, way_in_haze(met, (*climb).inside, way_out(start, along)), SOFT, &left, roll(&dice));
+        if far >= 0.0 {
+            let at = start + far * along;
+            let c = seek_air(at, 0u);
+            let ends = c != NONE && notes[c].sky_shown.x >= 0.0 && roll(&dice).x < ENDS;
+            if ends {
+                (*climb).light += left * notes[c].sky_shown * turned_shown(c, along);
+            }
+            let next = haze_turn(along, SOFT, &dice);
+            let leaves = !ends && is_far(at);
+            if leaves {
+                (*climb).light += left * far_light(at, next, 1.0);
+            }
+            (*climb).start = at;
+            (*climb).along = next;
+            (*climb).left = left;
+            (*climb).turned++;
+            if world.sun_radius > 0.0 {
+                // Haze shines in the Sun. Photons don't bring this light, because too few of them get through
+                // thick fog.
+                let sun = from_hazy_sun(at, roll(&dice));
+                (*climb).dice = dice;
+                (*climb).light += left * sun.light * haze_sends(dot(along, sun.along), SOFT)
+                    * lets_through(at, sun.along, 0.0, IN_AIR, sun, SOFT);
+            } else {
+                (*climb).dice = dice;
+            }
+            return !ends && !leaves;
+        }
+    }
+    if met.distance < 0.0 {
+        (*climb).light += left * far_light(start + way_out(start, along) * along, along, 1.0);
+        return false;
+    }
+    left *= left_of(met, (*climb).inside);
+    let what = roll(&dice);
+    var next: vec3<f32>;
+    if what.x < met.clear * (1.0 - met.metal) {
+        var hue = (*climb).hue;
+        let way = scatter_clear(met, -along, &hue, QUICK, roll(&dice));
+        left *= way.light;
+        next = way.along;
+        (*climb).hue = hue;
+        (*climb).inside = inside_after(met, next, (*climb).inside);
+    } else {
+        let look = look_of(met, -along);
+        let lobe = choose_lobe(look, roll(&dice));
+        if lobe.base {
+            let c = seek_on(where_is(met.thing, met.at, met.flat, kind_of(met.front, (*climb).inside), 0));
+            if c != NONE && notes[c].sky_shown.x >= 0.0 {
+                (*climb).light += left * worth_there(look, c)
+                    / look.chances.y * notes[c].sky_shown;
+                return false;
             }
         }
-        if met.distance < 0.0 {
-            return light + left * far_light(start + way_out(start, along) * along, along, 1.0);
-        }
-        left *= left_of(met, inside);
-        let what = roll(dice);
-        if what.x < met.clear * (1.0 - met.metal) {
-            let way = scatter_clear(met, -along, &hue, QUICK, roll(dice));
-            left *= way.light;
-            along = way.along;
-            inside = inside_after(met, along, inside);
-        } else {
-            let look = look_of(met, -along);
-            let lobe = choose_lobe(look, roll(dice));
-            if lobe.base {
-                let c = seek_on(where_is(met.thing, met.at, met.flat, kind_of(met.front, inside), 0));
-                if c != NONE && notes[c].sky_shown.x >= 0.0 {
-                    return light + left * worth_from(look, unpack4x8snorm(notes[c].shown_from.y).xyz)
-                        / look.chances.y * notes[c].sky_shown;
-                }
-            }
-            left *= lobe.light;
-            along = lobe.along;
-        }
-        if all(left <= vec4(0.0)) {
-            break;
-        }
-        start = off(met.at, met.flat * select(-1.0, 1.0, dot(along, met.flat) > 0.0), met.skin);
+        left *= lobe.light;
+        next = lobe.along;
     }
-    return light;
+    (*climb).start = off(met.at, met.flat * select(-1.0, 1.0, dot(next, met.flat) > 0.0), met.skin);
+    (*climb).along = next;
+    (*climb).left = left;
+    (*climb).dice = dice;
+    return any(left > vec4(0.0));
 }
 
 // How many pictures light counts for that is from both sides of a wall.
 const MIXED = 0.001;
+
+// All light on a cell.
+fn light_in(note: Note) -> Light {
+    let area = max(note.area, 0.02 * extent_of(note.code) * note.frames);
+    return select(Light(0.0), note.light / area, note.frames > 0.0) + note.quick + note.sky / max(note.rays, 1.0);
+}
 
 fn shorten(note: ptr<function, Note>, most: f32) {
     if (*note).frames > most {
@@ -246,6 +305,11 @@ fn shorten(note: ptr<function, Note>, most: f32) {
 // Whether this is the part of a cell on a surface that is beyond its lines. It gets them from the other part.
 fn is_other_side(code: u32) -> bool {
     return (code & (FINE | TURN)) == TURN && !is_in_air(code);
+}
+
+// For how many pictures it has rested.
+fn waited(c: u32) -> u32 {
+    return cells[c].rest / WAITED;
 }
 
 // Counts pictures, and begins somewhere else for each cell. All keys are odd.
@@ -279,17 +343,24 @@ fn part_cell(c: u32, lines: u32) {
 // Whether a cell can rest in this picture, because one more changes little of what it knows. Its photons wait for the
 // next one, so that none gets lost. It is most of the work of `settle` to read and write the notes.
 fn rests(c: u32) -> bool {
-    let note = &notes[c];
-    if turn_of(c) % 2u == 0u || live.cut != 0u || cells[c].waited > 0u
-        || (*note).frames < 8.0 || (*note).probes < 32.0 || (*note).moving >= 0.0 {
+    let rest = cells[c].rest;
+    let most = rest & 3u;
+    if rest / WAITED >= most || turn_of(c) % (most + 1u) == 0u || live.cut != 0u {
         return false;
     }
-    if is_other_side((*note).code) && atomicLoad(&cells[c].anchor) != (*note).shares {
-        return false;
+    return (rest & IS_BEYOND) == 0u || atomicLoad(&cells[c].anchor) == cells[c].lines;
+}
+
+// For how many pictures in a row. All that a cell knows is from many, and from the picture before one that rests.
+fn may_rest(note: Note) -> u32 {
+    if note.frames < 8.0 || note.probes < 32.0 || note.moving >= 0.0
+        // Light that flickers can't wait.
+        || bright(note.quick) * note.area > 0.01 * bright(note.light)
+        || !is_in_air(note.code) && moves(things[note.thing]) {
+        return 0u;
     }
-    // Light that flickers can't wait.
-    return bright((*note).quick) * (*note).area <= 0.01 * bright((*note).light)
-        && (is_in_air((*note).code) || !moves(things[(*note).thing]));
+    // The next power of two is the period.
+    return select(1u, 3u, note.frames >= 32.0) | select(0u, IS_BEYOND, is_other_side(note.code));
 }
 
 // A list of cells at work, and one of those that look for walls, so that they look side by side. If they did it in
@@ -301,10 +372,10 @@ fn choose(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     let c = atomicLoad(&wanted[1u + id.x]);
     if rests(c) {
-        cells[c].waited += 1u;
+        cells[c].rest += WAITED;
         atomicStore(&cells[c].wants, 0u);
         atomicStore(&cells[c].anchor, 0u);
-        notes[c].last = live.frame;
+        cells[c].last = live.frame;
         return;
     }
     let work = work_list();
@@ -376,6 +447,18 @@ fn looks_up(c: u32) -> bool {
     return live.sky != 0u && (notes[c].code & FINE) == 0u;
 }
 
+// Where a new cell in the air belongs to: the place that wanted it. The large one for light that glass and mirrors
+// bring together gets that of the other one at its place, so that they are on the same side of a wall.
+fn first_anchor(c: u32) -> u32 {
+    if (notes[c].code & WIDE) != 0u {
+        let other = seek(plain_place(c));
+        if other != NONE {
+            return select(atomicLoad(&cells[other].anchor), notes[other].anchor & ~IS_CUT, notes[other].frames > 0.0);
+        }
+    }
+    return atomicLoad(&cells[c].anchor);
+}
+
 // After this many probes, the area of a cell is known well.
 const ENOUGH_PROBES = 128.0;
 
@@ -387,7 +470,7 @@ fn probe(@builtin(global_invocation_id) id: vec3<u32>) {
     let c = atomicLoad(&wanted[work_list() + 1u + id.x]);
     if notes[c].frames == 0.0 {
         if is_in_air(notes[c].code) {
-            notes[c].anchor = atomicLoad(&cells[c].anchor);
+            notes[c].anchor = first_anchor(c);
         }
         let list = new_list();
         atomicStore(&wanted[list + 1u + atomicAdd(&wanted[list], 1u)], id.x);
@@ -404,7 +487,7 @@ fn probe(@builtin(global_invocation_id) id: vec3<u32>) {
     var find = Find(area / f32(count), count, 0u, 0u);
     if area > 0.0 && looks_up(c) {
         // One for each picture.
-        let rays = 1u + cells[c].waited;
+        let rays = 1u + waited(c);
         let first = atomicAdd(&wanted[jobs_count()], rays);
         if first + rays <= arrayLength(&jobs) {
             for (var ray = 0u; ray < rays; ray++) {
@@ -475,29 +558,25 @@ fn probe_new(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_
     finds[w] = find;
 }
 
+// Follow rays to the sky. A thread takes the next one whenever one ends, because in haze some have a long way.
 @compute @workgroup_size(64)
-fn look_up(@builtin(global_invocation_id) id: vec3<u32>) {
-    if id.x >= min(atomicLoad(&wanted[jobs_count()]), arrayLength(&jobs)) {
-        return;
+fn look_up() {
+    let count = min(atomicLoad(&wanted[jobs_count()]), arrayLength(&jobs));
+    var climb: Climb;
+    var goes_on = false;
+    loop {
+        if !goes_on {
+            let number = atomicAdd(&wanted[jobs_taken()], 1u);
+            if number >= count {
+                break;
+            }
+            climb = begin_climb(number);
+        }
+        goes_on = climb_on(&climb);
+        if !goes_on {
+            end_climb(&climb);
+        }
     }
-    let job = jobs[id.x];
-    let c = job.cell & 0x3fffffffu;
-    var dice = vec4(atomicLoad(&keys[c]), 96u + (job.cell >> 30u), live.frame, live.seed << 16u);
-    var towards: vec3<f32>;
-    var light: Light;
-    let code = notes[c].code;
-    if is_in_air(code) {
-        light = sky_in_air(bitcast<vec3<f32>>(job.light.xyz), &dice, &towards);
-    } else {
-        // It came from above.
-        let thing = notes[c].thing;
-        let side = code >> 8u & 7u;
-        let down = normalize(columns(things[thing])[side % 3u]) * select(-1.0, 1.0, side >= 3u);
-        let spot = look_at(Met(0.0, thing, job.light.z, bitcast<vec2<f32>>(job.light.xy)), down, 0.0);
-        light = sky_on(spot, (code & WET) != 0u, &dice, &towards);
-    }
-    jobs[id.x].light = bitcast<vec4<u32>>(light);
-    jobs[id.x].towards = towards;
 }
 
 @compute @workgroup_size(64)
@@ -513,14 +592,13 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     let in_air = is_in_air(note.code);
     atomicStore(&cells[c].anchor, 0u);
     // So many bring their light.
-    let pictures = 1.0 + f32(cells[c].waited);
-    cells[c].waited = 0u;
+    let pictures = 1.0 + f32(waited(c));
     // Whether the photons of this picture didn't know yet that a wall goes through this cell.
     var is_mixed = !in_air && (note.code & (FINE | TURN)) == 0u && cells[c].lines != note.shares;
     let is_new = note.frames == 0.0;
 
     // One that nobody has asked for, for a while, may be wrong by now.
-    shorten(&note, max(live.most - f32(live.frame - note.last), 8.0));
+    shorten(&note, max(live.most - f32(live.frame - cells[c].last), 8.0));
     if live.frame < 24u {
         // Until photons know where to go, single ones bring far too much.
         shorten(&note, 3.0);
@@ -552,7 +630,7 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     if !in_air && moves(things[note.thing]) {
         shorten(&note, 8.0);
     }
-    let raw_hits = atomicExchange(&cells[c].hits, 0u);
+    let raw_hits = atomicExchange(&catches[c].hits, 0u);
     if (raw_hits & FROM_MOVING) != 0u {
         note.moving = 0.0;
     } else if note.moving >= 0.0 {
@@ -617,13 +695,13 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     let hits = f32(raw_hits & ~FROM_MOVING);
     note.hits += hits;
     note.quiet = select(note.quiet + pictures, 0.0, hits > 0.0);
-    note.heaviest = max(note.heaviest, bitcast<f32>(atomicExchange(&cells[c].heaviest, 0u)));
+    note.heaviest = max(note.heaviest, bitcast<f32>(atomicExchange(&catches[c].heaviest, 0u)));
     // Light that changes all the time gets a short memory.
     if any(light + quick > vec4(0.0)) {
         note.towards += live.unit * vec3(
-            f32(atomicExchange(&cells[c].towards[0], 0)),
-            f32(atomicExchange(&cells[c].towards[1], 0)),
-            f32(atomicExchange(&cells[c].towards[2], 0)),
+            f32(atomicExchange(&catches[c].towards[0], 0)),
+            f32(atomicExchange(&catches[c].towards[1], 0)),
+            f32(atomicExchange(&catches[c].towards[2], 0)),
         );
         note.brought += all_of(light + quick);
     }
@@ -669,10 +747,13 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
         note.anchor = (note.anchor & ~IS_CUT) | select(0u, IS_CUT, is_cut);
     } else {
         let mean = select(vec3(0.0), note.towards / max(note.brought, 1e-30), note.brought > 0.0);
-        note.shown_from.y = pack4x8snorm(vec4(mean, 0.0));
+        cells[c].mean = pack4x8snorm(vec4(mean, 0.0));
         cells[c].lines = note.shares;
     }
-    note.last = live.frame;
+    cells[c].last = live.frame;
+    cells[c].rest = may_rest(note) | select(0u, IS_SOUND, note.area > 0.3 * extent_of(note.code) * note.frames);
+    cells[c].light = pack_light(light_in(note));
+    catches[c].usual = (bright(note.light) + bright(note.quick) * note.area) / max(note.frames, 0.001);
     atomicStore(&cells[c].wants, 0u);
     notes[c] = note;
 }
@@ -684,27 +765,27 @@ fn flush(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
     let c = atomicLoad(&wanted[1u + id.x]);
-    if cells[c].waited == 0u {
+    if waited(c) == 0u {
         return;
     }
     let note = &notes[c];
     let light = vec4(take_light(c, 0u), take_light(c, 1u), take_light(c, 2u), take_light(c, 3u));
     let quick = vec4(take_quick(c, 0u), take_quick(c, 1u), take_quick(c, 2u), take_quick(c, 3u));
-    let more = f32(cells[c].waited);
-    let hits = f32(atomicExchange(&cells[c].hits, 0u) & ~FROM_MOVING);
+    let more = f32(waited(c));
+    let hits = f32(atomicExchange(&catches[c].hits, 0u) & ~FROM_MOVING);
     (*note).light += light;
     (*note).area *= ((*note).frames + more) / (*note).frames;
     (*note).frames += more;
     (*note).hits += hits;
     (*note).quiet = select((*note).quiet + more, 0.0, hits > 0.0);
-    (*note).heaviest = max((*note).heaviest, bitcast<f32>(atomicExchange(&cells[c].heaviest, 0u)));
+    (*note).heaviest = max((*note).heaviest, bitcast<f32>(atomicExchange(&catches[c].heaviest, 0u)));
     (*note).towards += live.unit * vec3(
-        f32(atomicExchange(&cells[c].towards[0], 0)),
-        f32(atomicExchange(&cells[c].towards[1], 0)),
-        f32(atomicExchange(&cells[c].towards[2], 0)),
+        f32(atomicExchange(&catches[c].towards[0], 0)),
+        f32(atomicExchange(&catches[c].towards[1], 0)),
+        f32(atomicExchange(&catches[c].towards[2], 0)),
     );
     (*note).brought += all_of(light + quick);
-    cells[c].waited = 0u;
+    cells[c].rest %= WAITED;
 }
 
 // Free the places of cells that nothing has wanted for long.
@@ -715,7 +796,7 @@ fn sweep(@builtin(global_invocation_id) id: vec3<u32>) {
     if c >= count || atomicLoad(&keys[c]) == 0u {
         return;
     }
-    if live.frame - notes[c].last <= atomicLoad(&wanted[count + 2u]) {
+    if live.frame - cells[c].last <= atomicLoad(&wanted[count + 2u]) {
         atomicAdd(&wanted[count + 1u], 1u);
         return;
     }
@@ -725,16 +806,20 @@ fn sweep(@builtin(global_invocation_id) id: vec3<u32>) {
     if home != c / SLOTS * SLOTS {
         atomicSub(&keys[away_from(home)], 1u);
     }
+    let has_light = waited(c) != 0u;
     cells[c].lines = 0u;
-    if cells[c].waited != 0u {
-        cells[c].waited = 0u;
+    cells[c].light = vec2(0u);
+    cells[c].mean = 0u;
+    cells[c].rest = 0u;
+    catches[c].usual = 0.0;
+    if has_light {
         for (var i = 0u; i < 4u; i++) {
-            atomicStore(&cells[c].light[i], 0u);
-            atomicStore(&cells[c].quick[i], 0u);
-            atomicStore(&cells[c].towards[i % 3u], 0);
+            atomicStore(&catches[c].light[i], 0u);
+            atomicStore(&catches[c].quick[i], 0u);
+            atomicStore(&catches[c].towards[i % 3u], 0);
         }
-        atomicStore(&cells[c].hits, 0u);
-        atomicStore(&cells[c].heaviest, 0u);
+        atomicStore(&catches[c].hits, 0u);
+        atomicStore(&catches[c].heaviest, 0u);
     }
     // While the next one at this place gets made, others may look at it already.
     notes[c] = Note();
@@ -751,6 +836,7 @@ fn count_wanted() {
     atomicStore(&wanted[walls_list()], 0u);
     atomicStore(&wanted[new_list()], 0u);
     atomicStore(&wanted[jobs_count()], 0u);
+    atomicStore(&wanted[jobs_taken()], 0u);
     atomicStore(&wanted[work_list()], 0u);
     groups[0] = (atomicLoad(&wanted[0]) + 63u) / 64u;
     groups[1] = 1u;
@@ -778,6 +864,7 @@ fn count_new() {
 // And for `look_up`.
 @compute @workgroup_size(1)
 fn count_jobs() {
-    groups[3] = min((atomicLoad(&wanted[jobs_count()]) + 63u) / 64u, 65535u);
+    // Two for each thread, which are enough at a time.
+    groups[3] = min((atomicLoad(&wanted[jobs_count()]) + 127u) / 128u, 65535u);
     groups[4] = 1u;
 }

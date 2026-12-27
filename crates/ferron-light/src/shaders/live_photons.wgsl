@@ -170,32 +170,32 @@ fn land(c: u32, light: Light, photon: Photon, dice: ptr<function, vec4<u32>>) ->
     if wants == 0u {
         return 0.0;
     }
-    atomicAdd(&cells[c].hits, 1u);
+    atomicAdd(&catches[c].hits, 1u);
     if photon.moved {
-        atomicOr(&cells[c].hits, FROM_MOVING);
+        atomicOr(&catches[c].hits, FROM_MOVING);
     }
     if any(photon.now > vec4(0.0)) {
         // Whole numbers that belong to floats above 0 are in the same order.
-        atomicMax(&cells[c].heaviest, bitcast<u32>(all_of(light * photon.now)));
+        atomicMax(&catches[c].heaviest, bitcast<u32>(all_of(light * photon.now)));
         let steps = steps_of(light * photon.now, dice);
         for (var i = 0u; i < 4u; i++) {
-            if steps[i] > 0u { atomicAdd(&cells[c].light[i], steps[i]); }
+            if steps[i] > 0u { atomicAdd(&catches[c].light[i], steps[i]); }
         }
     }
     if any(photon.quick > vec4(0.0)) {
         let steps = steps_of(light * photon.quick, dice);
         for (var i = 0u; i < 4u; i++) {
-            if steps[i] > 0u { atomicAdd(&cells[c].quick[i], steps[i]); }
+            if steps[i] > 0u { atomicAdd(&catches[c].quick[i], steps[i]); }
         }
     }
     if (live.cut & LAMPS_CHANGED) != 0u && any(photon.was > vec4(0.0)) {
         let steps = steps_of(light * photon.was, dice);
         for (var i = 0u; i < 4u; i++) {
-            if steps[i] > 0u { atomicAdd(&cells[c].was[i], steps[i]); }
+            if steps[i] > 0u { atomicAdd(&catches[c].was[i], steps[i]); }
         }
     }
     // Compared with what the cell gets in a picture.
-    let usual = (bright(notes[c].light) + bright(notes[c].quick) * notes[c].area) / max(notes[c].frames, 0.001);
+    let usual = catches[c].usual;
     let much = select(1.0, min(bright(light * (photon.now + photon.quick)) / usual, 64.0), usual > 0.0);
     return min(f32(wants), 1000.0) * much * much;
 }
@@ -210,7 +210,7 @@ fn land_from(c: u32, light: Light, from_there: vec3<f32>, photon: Photon, dice: 
         let much = min(all_of(light * (photon.now + photon.quick)) / live.unit, 1e9);
         let steps = vec3<i32>(floor(from_there * much + roll(dice).xyz));
         for (var i = 0u; i < 3u; i++) {
-            if steps[i] != 0 { atomicAdd(&cells[c].towards[i], steps[i]); }
+            if steps[i] != 0 { atomicAdd(&catches[c].towards[i], steps[i]); }
         }
     }
     return useful;
@@ -235,15 +235,16 @@ fn light_the_air(start: vec3<f32>, along: vec3<f32>, far: f32, left: Light, bent
     let beside = max(length(to - middle * along), 0.5);
     let low = long_sine((part_with.x - middle) / beside);
     let high = long_sine((part_with.y - middle) / beside);
-    const PLACES = 4u;
+    // More on a long way, or on one close to the eye.
+    let places = clamp(u32(ceil(1.5 * (high - low))), 1u, 4u);
     let turn = roll(dice).x;
     var useful = 0.0;
-    for (var i = 0u; i < PLACES; i++) {
-        let part = mix(low, high, (f32(i) + turn) / f32(PLACES));
+    for (var i = 0u; i < places; i++) {
+        let part = mix(low, high, (f32(i) + turn) / f32(places));
         let at_far = clamp(middle + beside * sinh(part), part_with.x, part_with.y);
         let at = start + at_far * along;
         // Metres that this place stands for.
-        let long = beside * cosh(part) * (high - low) / f32(PLACES);
+        let long = beside * cosh(part) * (high - low) / f32(places);
         let light = left * haze_lets(start, along, at_far, SOFT) * long;
         if straight {
             let g = seek_guide(hash_of(where_in_air(at, 0u, 0u, GUIDE_LARGER)));
@@ -251,13 +252,20 @@ fn light_the_air(start: vec3<f32>, along: vec3<f32>, far: f32, left: Light, bent
                 meet_lamp(g, photon.thing, bright(light * (photon.now + photon.quick)) / size_near(at));
             }
         } else {
-            for (var j = 0u; j < select(2u, 1u, turned); j++) {
-                let kind = select(FINE | j * WIDE, 0u, turned);
-                useful += land_from(seek_air(at, kind), light, -along, photon, dice);
+            for (var j = 0u; j < 2u; j++) {
+                var c = seek_air(at, j * FINE);
+                if c != NONE && !turned && j == 0u {
+                    cells[c].lines = live.frame;
+                    c = seek(bent_place(c));
+                }
+                useful += land_from(c, light, -along, photon, dice);
+                if c == NONE || turned {
+                    break;
+                }
             }
         }
     }
-    return useful / f32(PLACES);
+    return useful / f32(places);
 }
 
 fn size_near(at: vec3<f32>) -> f32 {

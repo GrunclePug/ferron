@@ -19,20 +19,23 @@ const FIRE_BINS: u32 = 64;
 /// Most things that shine whose photons can go where they are useful. The rest only lights what one can
 /// see from it.
 const MOST_SHINERS: u32 = 1 << 14;
-/// Cells that share one place in the table, and bytes in `Cell`, `Note` and `Pixel` in `live.wgsl`.
+/// Cells that share one place in the table, and bytes in `Cell`, `Catch`, `Note` and `Pixel` in `live.wgsl`.
 const SLOTS: u32 = 8;
-const CELL: u32 = 84;
+const CELL: u32 = 32;
+const CATCH: u32 = 72;
 const NOTE: u32 = 176;
 const PIXEL: u32 = 64;
 /// Bytes in a `Found` in `live.wgsl`.
 const FOUND: u32 = 40;
-/// Bytes in a `Veil` in `live_haze.wgsl`.
-const VEIL: u32 = 112;
+/// Bytes in a `Veil` and a `Glow` in `live_haze.wgsl`, and where the second is bound.
+const VEIL: u32 = 64;
+const GLOW: u32 = 24;
+const GLOWS: u32 = 25;
 /// Bytes in a `Flight` and an `Asked` in `live_gather.wgsl`, the numbers before its lists, how many groups are next to
 /// each other, and the rounds of questions that have dispatches of their own.
 const FLIGHT: u32 = 64;
 const ASKED: u32 = 40;
-const LISTS: u32 = 6;
+const LISTS: u32 = 7;
 const ROW: u32 = 1024;
 const ROUNDS: u32 = 3;
 /// Bytes in a `Traveller` in `live_photons.wgsl`, and the most of them in each list.
@@ -44,7 +47,7 @@ const JOB: u32 = 32;
 const JOBS: u32 = 1 << 20;
 /// Guides for rays, and bytes in a `Guide` in `live_guide.wgsl`.
 const GUIDES: u32 = 1 << 14;
-const GUIDE: u32 = 16 + 3 * 1024 + 64 + 6 * 128;
+const GUIDE: u32 = 16 + 3 * 1024 + 64 + 6 * 128 + 32;
 
 /// How much work to do for a picture.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -136,13 +139,16 @@ struct Settings {
 
 const _: () = assert!(size_of::<Settings>() == 304);
 
-/// The binding of the keys of cells.
+/// The bindings of the keys of cells, and of their copy.
 const KEYS: u32 = 21;
+const OLD_KEYS: u32 = 26;
+/// The binding of what photons bring to cells.
+const CATCHES: u32 = 27;
 /// The binding of what rays have found.
 const FOUNDS: u32 = 22;
 
 /// What photons use of the bindings in `live.wgsl` and `live_guide.wgsl`.
-const PHOTONS: [u32; 7] = [0, 2, 3, 5, 6, 14, KEYS];
+const PHOTONS: [u32; 8] = [0, 2, 3, 5, 6, 14, OLD_KEYS, CATCHES];
 /// And only they: photons on their way, and how many there are.
 const TRAVELLERS: u32 = 23;
 const TRAVELS: u32 = 24;
@@ -245,12 +251,15 @@ struct Pipelines {
     count_unlikely: wgpu::ComputePipeline,
     see_likely: wgpu::ComputePipeline,
     haze: wgpu::ComputePipeline,
+    haze_cells: wgpu::ComputePipeline,
     gather: wgpu::ComputePipeline,
     bounce: wgpu::ComputePipeline,
     count_rays: wgpu::ComputePipeline,
     ask: wgpu::ComputePipeline,
     go_on: wgpu::ComputePipeline,
     rest: wgpu::ComputePipeline,
+    count_in_air: wgpu::ComputePipeline,
+    in_air: wgpu::ComputePipeline,
     count: wgpu::ComputePipeline,
     photons: wgpu::ComputePipeline,
     count_travellers: wgpu::ComputePipeline,
@@ -278,7 +287,7 @@ struct Buffers {
     settings: wgpu::Buffer,
     pixels: wgpu::Buffer,
     /// Only one until there is haze.
-    veils: wgpu::Buffer,
+    veils: [wgpu::Buffer; 2],
     founds: wgpu::Buffer,
     flights: wgpu::Buffer,
     questions: wgpu::Buffer,
@@ -286,6 +295,8 @@ struct Buffers {
     travellers: wgpu::Buffer,
     travels: wgpu::Buffer,
     keys: wgpu::Buffer,
+    old_keys: wgpu::Buffer,
+    catches: wgpu::Buffer,
     cells: wgpu::Buffer,
     notes: wgpu::Buffer,
     wanted: wgpu::Buffer,
@@ -337,19 +348,22 @@ impl Layouts {
             .collect();
         let with = |more: &[(u32, Kind)]| {
             let mut kinds = shared.clone();
-            kinds.push((KEYS, Kind::Write));
             kinds.extend(more);
             layout(gpu, "light-live", &kinds)
         };
         // These don't need to know how photons are planned.
         let guided = |more: &[(u32, Kind)]| {
             let mut kinds = shared[..5].to_vec();
-            kinds.extend([(14, Kind::Write), (KEYS, Kind::Write)]);
+            kinds.extend([
+                (14, Kind::Write),
+                (KEYS, Kind::Write),
+                (OLD_KEYS, Kind::Read),
+            ]);
             kinds.extend(more);
             layout(gpu, "light-guided", &kinds)
         };
         Self {
-            plain: with(&[]),
+            plain: with(&[KEYS, CATCHES].map(|i| (i, Kind::Write))),
             guided: guided(&[]),
             gather: guided(&[16, 17, 18, FOUNDS].map(|i| (i, Kind::Write))),
             count_rays: layout(
@@ -363,7 +377,14 @@ impl Layouts {
                 &PHOTONS
                     .iter()
                     .chain(&[TRAVELLERS, TRAVELS])
-                    .map(|i| (*i, if *i == 0 { Kind::Uniform } else { Kind::Write }))
+                    .map(|i| {
+                        let kind = match *i {
+                            0 => Kind::Uniform,
+                            OLD_KEYS => Kind::Read,
+                            _ => Kind::Write,
+                        };
+                        (*i, kind)
+                    })
                     .collect::<Vec<_>>(),
             ),
             count_travellers: layout(
@@ -377,14 +398,16 @@ impl Layouts {
                 (10, Kind::Picture(Rgba16Float)),
                 (11, Kind::Picture(Rgba32Float)),
                 (15, Kind::Write),
+                (GLOWS, Kind::Write),
                 (18, Kind::Write),
             ]),
-            haze: guided(&[(15, Kind::Write)]),
+            haze: guided(&[(15, Kind::Write), (GLOWS, Kind::Write)]),
             count: with(&[(12, Kind::Write)]),
-            settle: guided(&[(19, Kind::Write), (20, Kind::Write)]),
+            settle: guided(&[19, 20, CATCHES].map(|i| (i, Kind::Write))),
             shade: guided(&[
                 (13, Kind::Picture(Rgba32Float)),
                 (15, Kind::Write),
+                (GLOWS, Kind::Write),
                 (FOUNDS, Kind::Write),
             ]),
         }
@@ -411,18 +434,21 @@ impl Pipelines {
             });
             let [count_glass, count_unlikely] = ["count_glass", "count_unlikely"]
                 .map(|entry| world.pipeline(gpu, &layouts.count_rays, &sees, entry));
-            let haze = scope.spawn(move || {
-                let own = include_str!("shaders/live_veil.wgsl");
-                make(&layouts.haze, "light-haze", own, "haze")
+            let own = include_str!("shaders/live_veil.wgsl");
+            let hazes = module(gpu, "light-haze", source.to_owned() + own);
+            let [haze, haze_cells] = ["haze", "haze_cells"].map(|entry| {
+                let hazes = hazes.clone();
+                scope.spawn(move || world.pipeline(gpu, &layouts.haze, &hazes, entry))
             });
             let own = include_str!("shaders/live_gather.wgsl");
             let gathers = module(gpu, "light-gather", source.to_owned() + lists + own);
-            let [gather, bounce, ask, go_on, rest] = ["gather", "bounce", "ask", "go_on", "rest"]
-                .map(|entry| {
+            let [gather, bounce, ask, go_on, rest, in_air] =
+                ["gather", "bounce", "ask", "go_on", "rest", "in_air"].map(|entry| {
                     let gathers = gathers.clone();
                     scope.spawn(move || world.pipeline(gpu, &layouts.gather, &gathers, entry))
                 });
-            let count_rays = world.pipeline(gpu, &layouts.count_rays, &gathers, "count_rays");
+            let [count_rays, count_in_air] = ["count_rays", "count_in_air"]
+                .map(|entry| world.pipeline(gpu, &layouts.count_rays, &gathers, entry));
             let own = include_str!("shaders/live_photons.wgsl");
             let flown = module(gpu, "light-photons", source.to_owned() + own);
             let [photons, travel, arrive] = ["photons", "travel", "arrive"].map(|entry| {
@@ -471,12 +497,15 @@ impl Pipelines {
                 count_unlikely,
                 see_likely: done(see_likely),
                 haze: done(haze),
+                haze_cells: done(haze_cells),
                 gather: done(gather),
                 bounce: done(bounce),
                 count_rays,
                 ask: done(ask),
                 go_on: done(go_on),
                 rest: done(rest),
+                count_in_air,
+                in_air: done(in_air),
                 count,
                 photons: done(photons),
                 count_travellers,
@@ -566,14 +595,15 @@ impl Buffers {
         Self::storage(gpu, "light-pixels", count * u64::from(PIXEL), none)
     }
 
-    fn veils(gpu: &GpuContext, size: [u32; 2], hazy: bool) -> wgpu::Buffer {
+    fn veils(gpu: &GpuContext, size: [u32; 2], hazy: bool) -> [wgpu::Buffer; 2] {
         let count = if hazy {
             u64::from(size[0]) * u64::from(size[1])
         } else {
             1
         };
         let none = wgpu::BufferUsages::empty();
-        Self::storage(gpu, "light-veils", count * u64::from(VEIL), none)
+        [("light-veils", VEIL), ("light-glows", GLOW)]
+            .map(|(label, bytes)| Self::storage(gpu, label, count * u64::from(bytes), none))
     }
 
     /// What rays need on their way from each pixel.
@@ -584,7 +614,7 @@ impl Buffers {
             ("light-founds", count * u64::from(FOUND)),
             ("light-flights", count * u64::from(FLIGHT)),
             ("light-questions", count * u64::from(ASKED)),
-            ("light-lists", (3 * count + u64::from(LISTS)) * 4),
+            ("light-lists", (4 * count + u64::from(LISTS)) * 4),
         ]
         .map(|(label, bytes)| Self::storage(gpu, label, bytes, none))
     }
@@ -594,6 +624,7 @@ impl Buffers {
         let storage = |label, bytes, more| Self::storage(gpu, label, bytes, more);
         let none = wgpu::BufferUsages::empty();
         let bins = u64::from(MOST_SHINERS * SHINER_BINS + SUN_BINS + FIRE_BINS);
+        let keys = u64::from(cells + cells / SLOTS + GUIDES) * 4;
         Self {
             settings: gpu.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("light-live"),
@@ -613,12 +644,10 @@ impl Buffers {
                 none,
             ),
             travels: storage("light-travels", 24, none),
-            keys: storage(
-                "light-keys",
-                u64::from(cells + cells / SLOTS + GUIDES) * 4,
-                none,
-            ),
+            keys: storage("light-keys", keys, none),
+            old_keys: storage("light-old-keys", keys, none),
             cells: storage("light-cells", u64::from(cells) * u64::from(CELL), none),
+            catches: storage("light-catches", u64::from(cells) * u64::from(CATCH), none),
             notes: storage("light-notes", u64::from(cells) * u64::from(NOTE), none),
             wanted: storage("light-wanted", (u64::from(cells) + 2) * 16, none),
             plan: storage("light-plan", (bins + 1) * 4, none),
@@ -697,15 +726,19 @@ impl Groups {
             (11, view(&textures.motion)),
         ];
         let light = [(13, view(&textures.light))];
-        let keys = wgpu::BindGroupEntry {
-            binding: KEYS,
-            resource: buffers.keys.as_entire_binding(),
-        };
+        let keys =
+            [(KEYS, &buffers.keys), (OLD_KEYS, &buffers.old_keys)].map(|(binding, buffer)| {
+                wgpu::BindGroupEntry {
+                    binding,
+                    resource: buffer.as_entire_binding(),
+                }
+            });
         let make = |layout, count, more: Vec<wgpu::BindGroupEntry<'_>>| {
             let mut entries = buffers.shared();
             entries.truncate(count);
-            if count > 2 {
-                entries.push(keys.clone());
+            // Steps with guides also look for cells.
+            if more.iter().any(|entry| entry.binding == 14) {
+                entries.extend(keys.clone());
             }
             entries.extend(more);
             gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -727,10 +760,16 @@ impl Groups {
             binding: 14,
             resource: buffers.guides.as_entire_binding(),
         };
-        let veils = wgpu::BindGroupEntry {
-            binding: 15,
-            resource: buffers.veils.as_entire_binding(),
+        let catches = wgpu::BindGroupEntry {
+            binding: CATCHES,
+            resource: buffers.catches.as_entire_binding(),
         };
+        let veils = [(15, &buffers.veils[0]), (GLOWS, &buffers.veils[1])]
+            .map(|(binding, buffer)| wgpu::BindGroupEntry {
+                binding,
+                resource: buffer.as_entire_binding(),
+            })
+            .to_vec();
         let groups = wgpu::BindGroupEntry {
             binding: 12,
             resource: buffers.groups.as_entire_binding(),
@@ -761,7 +800,7 @@ impl Groups {
             })
             .to_vec();
         Self {
-            plain: make(&layouts.plain, 8, vec![]),
+            plain: make(&layouts.plain, 8, vec![keys[0].clone(), catches.clone()]),
             guided: make(&layouts.guided, 5, vec![guides.clone()]),
             gather: make(
                 &layouts.gather,
@@ -779,7 +818,7 @@ impl Groups {
                 entries: &buffers
                     .shared()
                     .into_iter()
-                    .chain([guides.clone(), keys.clone()])
+                    .chain([guides.clone(), keys[1].clone(), catches.clone()])
                     .filter(|entry| PHOTONS.contains(&entry.binding))
                     .chain(travels.clone())
                     .collect::<Vec<_>>(),
@@ -792,15 +831,23 @@ impl Groups {
             see: make(
                 &layouts.see,
                 8,
-                [entries(&pictures), vec![veils.clone(), rays[2].clone()]].concat(),
+                [entries(&pictures), veils.clone(), vec![rays[2].clone()]].concat(),
             ),
-            haze: make(&layouts.haze, 5, vec![guides.clone(), veils.clone()]),
+            haze: make(
+                &layouts.haze,
+                5,
+                [vec![guides.clone()], veils.clone()].concat(),
+            ),
             count: make(&layouts.count, 8, vec![groups]),
-            settle: make(&layouts.settle, 5, [vec![guides.clone()], settle].concat()),
+            settle: make(
+                &layouts.settle,
+                5,
+                [vec![guides.clone(), catches], settle].concat(),
+            ),
             shade: make(
                 &layouts.shade,
                 5,
-                [entries(&light), vec![guides, veils, rays[3].clone()]].concat(),
+                [entries(&light), veils, vec![guides, rays[3].clone()]].concat(),
             ),
         }
     }
@@ -985,6 +1032,10 @@ impl Live {
             encoder.clear_buffer(&self.buffers.travels, 0, Some(8));
         }
         self.sum.rebind(gpu, &self.buffers.plan, bins + 1);
+        let copy_keys = |encoder: &mut wgpu::CommandEncoder| {
+            encoder.copy_buffer_to_buffer(&self.buffers.keys, 0, &self.buffers.old_keys, 0, None);
+        };
+        copy_keys(encoder);
 
         let [width, height] = self.size;
         let (across, down) = (width.div_ceil(8), height.div_ceil(8));
@@ -1033,6 +1084,8 @@ impl Live {
             if hazy {
                 pass.set_pipeline(&made.haze);
                 pass.dispatch_workgroups(across, down, 1);
+                pass.set_pipeline(&made.haze_cells);
+                pass.dispatch_workgroups(across, down, 1);
             }
         });
         pass(encoder, &self.groups.gather, &mut |pass| {
@@ -1053,10 +1106,20 @@ impl Live {
                 pass.set_pipeline(if is_last { &made.rest } else { &made.go_on });
                 pass.dispatch_workgroups_indirect(&self.buffers.groups, 24);
             }
+            if hazy {
+                pass.set_bind_group(0, &self.groups.count_rays, &[]);
+                pass.set_pipeline(&made.count_in_air);
+                pass.dispatch_workgroups(1, 1, 1);
+                pass.set_bind_group(0, &self.groups.gather, &[]);
+                pass.set_pipeline(&made.in_air);
+                pass.dispatch_workgroups_indirect(&self.buffers.groups, 24);
+            }
             pass.set_bind_group(0, &self.groups.count, &[]);
             pass.set_pipeline(&made.count);
             pass.dispatch_workgroups(1, 1, 1);
         });
+        // Photons and cells look for those that this picture made, too.
+        copy_keys(encoder);
         pass(encoder, &self.groups.photons, &mut |pass| {
             if settings.cut != 0 {
                 pass.set_bind_group(0, &self.groups.plain, &[]);

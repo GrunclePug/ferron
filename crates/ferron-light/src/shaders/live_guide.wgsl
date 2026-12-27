@@ -15,7 +15,7 @@ const LAMPS = 32u;              // that one of them knows
 const TOLD = 0.85;
 
 struct Guide {
-    last: atomic<u32>,                  // the picture that used it
+    last: u32,                          // the picture that used it
     trust: f32,                         // pictures that it learned from, or 0 before it can be used
     knows: u32,                         // whether it knows any lamps
     pad: u32,
@@ -33,6 +33,7 @@ struct Guide {
     told: array<vec4<u32>, 8>,
     told_chance: array<vec4<f32>, 8>,
     told_up_to: array<vec4<f32>, 8>,
+    told_rows_up_to: array<vec4<f32>, 2>,
 }
 
 @group(0) @binding(14) var<storage, read_write> guides: array<Guide>;
@@ -55,10 +56,11 @@ fn guide_place(h: vec2<u32>, i: u32) -> u32 {
 }
 
 fn seek_guide(h: vec2<u32>) -> u32 {
-    for (var i = 0u; i < 2u * GUIDE_SLOTS; i++) {
+    for (var i = 0u; i < 2u * GUIDE_SLOTS; i += 4u) {
         let g = guide_place(h, i);
-        if atomicLoad(&keys[guide_key(g)]) == h.y {
-            return g;
+        let there = firstTrailingBit(same_of(old_keys[guide_key(g) / 4u], h.y));
+        if there < 4u {
+            return g + there;
         }
     }
     return NONE;
@@ -72,8 +74,8 @@ fn guide_at(number: u32, at: vec3<f32>, flat: vec3<f32>, front: bool) -> u32 {
 fn guide_for(h: vec2<u32>) -> u32 {
     let old = seek_guide(h);
     if old != NONE {
-        if atomicLoad(&guides[old].last) != live.frame {
-            atomicStore(&guides[old].last, live.frame);
+        if guides[old].last != live.frame {
+            guides[old].last = live.frame;
         }
         return old;
     }
@@ -85,7 +87,7 @@ fn guide_for(h: vec2<u32>) -> u32 {
             key = select(tried.old_value, h.y, tried.exchanged);
         }
         if key == h.y {
-            atomicStore(&guides[g].last, live.frame);
+            guides[g].last = live.frame;
             return g;
         }
     }
@@ -209,31 +211,38 @@ fn shiner_chance(g: u32, shiner: u32) -> f32 {
     return mix(chance, known_chance, TOLD);
 }
 
-fn choose_shiner(g: u32, dice: vec2<f32>) -> u32 {
+struct Chosen {
+    shiner: u32,        // or NONE
+    chance: f32,        // the same as `shiner_chance`
+}
+
+fn choose_shiner(g: u32, dice: vec2<f32>) -> Chosen {
     var left = dice.x;
     if knows_lamps(g) {
         if left < TOLD {
             left /= TOLD;
-            var slot = 0u;
-            for (var i = 0u; i < 8u; i++) {
-                slot += below(guides[g].told_up_to[i], left);
-            }
-            slot = min(slot, LAMPS - 1u);
+            let row = min(below(guides[g].told_rows_up_to[0], left) + below(guides[g].told_rows_up_to[1], left), 7u);
+            let slot = 4u * row + min(below(guides[g].told_up_to[row], left), 3u);
             let thing = guides[g].told[slot / 4u][slot % 4u] - 1u;
-            return select(things[min(thing, arrayLength(&things) - 1u)].shiner, NONE, thing == NONE);
+            if thing == NONE || things[thing].shiner == NONE {
+                return Chosen(NONE, 0.0);
+            }
+            let shiner = things[thing].shiner;
+            return Chosen(shiner, mix(shiners[shiner].chance, guides[g].told_chance[slot / 4u][slot % 4u], TOLD));
         }
         left = (left - TOLD) / (1.0 - TOLD);
     }
-    return any_shiner(vec2(left, dice.y));
+    let shiner = any_shiner(vec2(left, dice.y));
+    return Chosen(shiner, shiner_chance(g, shiner));
 }
 
 // Light from a place on some lamp. `chance` is over directions.
 fn from_known_lamp(guide: u32, at: vec3<f32>, turn: f32, dice: ptr<function, vec4<u32>>) -> Beam {
     let first = roll(dice);
     let second = roll(dice);
-    let shiner = choose_shiner(guide, vec2(turn, first.x));
-    if shiner == NONE {
+    let chosen = choose_shiner(guide, vec2(turn, first.x));
+    if chosen.shiner == NONE {
         return Beam();
     }
-    return from_shiner(shiner, shiner_chance(guide, shiner), at, vec2(first.w, second.x), second.yz);
+    return from_shiner(chosen.shiner, chosen.chance, at, vec2(first.w, second.x), second.yz);
 }
