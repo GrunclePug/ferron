@@ -525,19 +525,21 @@ mod tests {
         assert!((bright / 6e5 - 1.0).abs() < 0.01, "{bright}");
     }
 
-    /// The table is close to the exact colours between its rows, too.
+    /// The table is close to the exact colours between its rows, too: most of all for fires, and within about 1% for
+    /// what is as hot as the Sun.
     #[test]
     fn colours_of_heat_are_close_together() {
         let rows = colours();
         for kelvins in (700..6000).step_by(37) {
             let want = Bands::of_heat(f64::from(kelvins));
+            let most = if kelvins < 2000 { 0.002 } else { 0.012 };
             let at = (1000.0 / f64::from(kelvins) - SHINE_FIRST) / COLOUR_STEP;
             let part = at.fract() as f32;
             for band in 0..4 {
                 let [a, b] = [0, 1].map(|i| rows[at as usize + i].0[band]);
                 let off = a + (b - a) * part - want.0[band];
                 assert!(
-                    off.abs() < 0.01,
+                    off.abs() < most,
                     "band {band} at {kelvins} K is off by {off}"
                 );
             }

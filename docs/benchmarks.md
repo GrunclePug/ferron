@@ -1184,6 +1184,16 @@ Rooms at 960x540, whose walls, lamps and glass each test something. The light is
 | `surfaces`: varnish, velvet, brushed metal, thin films | 0.9995 | 0.7% | 2.1% | 6.4 ms |
 | `soft`: marble, skin and wax | 1.0004 | 0.3% | 6.8% | 4.4 ms |
 
+**In fog and smoke**, the light of the whole picture in the live way, as a part of that of the exact tracer. The number after the kind of fog says how far one can see. `make light-haze` prints it:
+
+| Light | Fog, 15 m | Fog, 60 m | Fog, 1 km | Smoke, 60 m |
+| --- | ---: | ---: | ---: | ---: |
+| In the open, light of the sky | 1.014 | 0.993 | 0.999 | 0.988 |
+| In the open, only the Sun | 0.981 | 1.004 | 0.998 | 0.997 |
+| A room with a small window, light of the sky | 0.969 | 0.998 | 1.001 | 1.010 |
+| The room, only the Sun | 1.021 | 0.967 | 1.002 | 1.004 |
+| The room, a lamp | 1.065 | 1.024 | 1.002 | 1.029 |
+
 **Whole pictures of the studio** at 1920x1080, with everything: physics of loose things, light, what makes the picture clear, the eye, and the window. `ferron lighting view --scene house --view living --hour 14.2 --width 1920 --height 1080 --headless <folder> --frames 400 --times` prints them, here once for a camera that rests, and once for one that walks and looks around (with a script for `--input`). The slow ones are the slowest 5%:
 
 | Place | With DLSS, at rest | Slow ones | Walking | Slow ones | With ferron's own network, at rest | Slow ones |
