@@ -48,10 +48,11 @@ fn guide_of(number: u32, at: vec3<f32>, flat: vec3<f32>, front: bool) -> u32 {
     return seek_guide(hash_of(where_is(number, at, flat, face_of(front), GUIDE_LARGER)));
 }
 
-// Where a guide can be: 8 places in each of two buckets.
+// Where a guide can be: 8 places in each of two buckets. Those next to each other in the air don't share one, as cells
+// do. That would fill some, and which guide finds no room there is another one in each run.
 fn guide_place(h: vec2<u32>, i: u32) -> u32 {
     let buckets = arrayLength(&guides) / GUIDE_SLOTS;
-    let bucket = select(h.y >> 7u, h.x / SLOTS, i < GUIDE_SLOTS);
+    let bucket = select(h.y >> 7u, h.x / SLOTS ^ h.y >> 20u, i < GUIDE_SLOTS);
     return bucket % buckets * GUIDE_SLOTS + i % GUIDE_SLOTS;
 }
 

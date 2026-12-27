@@ -451,7 +451,7 @@ fn looks_up(c: u32) -> bool {
 // bring together gets that of the other one at its place, so that they are on the same side of a wall.
 fn first_anchor(c: u32) -> u32 {
     if (notes[c].code & WIDE) != 0u {
-        let other = seek(plain_place(c));
+        let other = seek(plain_place(air_of(c)));
         if other != NONE {
             return select(atomicLoad(&cells[other].anchor), notes[other].anchor & ~IS_CUT, notes[other].frames > 0.0);
         }

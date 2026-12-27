@@ -256,7 +256,7 @@ fn light_the_air(start: vec3<f32>, along: vec3<f32>, far: f32, left: Light, bent
                 var c = seek_air(at, j * FINE);
                 if c != NONE && !turned && j == 0u {
                     cells[c].lines = live.frame;
-                    c = seek(bent_place(c));
+                    c = seek(bent_place(air_of(c)));
                 }
                 useful += land_from(c, light, -along, photon, dice);
                 if c == NONE || turned {

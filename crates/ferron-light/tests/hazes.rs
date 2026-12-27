@@ -350,7 +350,7 @@ fn photons_know_that_white_haze_vanishes() {
         fov: 1.2,
         ..Eye::towards(Vec3::new(0.0, 1.2, 1.0), Vec3::new(0.0, 1.0, 0.0))
     };
-    let [seen, _] = both(&gpu, &mut world, eye, [32, 96], [48, 1]);
+    let [seen, _] = both(&gpu, &mut world, eye, [32, 512], [48, 1]);
     // What this light looks like.
     let [x, y, z] = Bands::ALL.to_xyz();
     let white = [x / 0.95047, y, z / 1.08883];

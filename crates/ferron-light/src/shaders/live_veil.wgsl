@@ -169,10 +169,11 @@ fn haze_cells(@builtin(global_invocation_id) id: vec3<u32>) {
     let at = start + place.far * along;
     var found = array(NONE, NONE);
     var wide = NONE;
+    var there: Where;
     for (var i = 0u; i < 2u; i++) {
-        found[i] = touch_air(at, i * FINE, roll(&dice).xyz);
+        found[i] = touch_air(at, i * FINE, roll(&dice).xyz, &there);
         if i == 0u && may_be_bent(found[0]) {
-            wide = touch(bent_place(found[0]), 16u);
+            wide = touch(bent_place(there), 16u);
         }
         if !fills_small(wide) {
             break;

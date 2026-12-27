@@ -102,9 +102,11 @@ pub struct Sight {
     adapt: wgpu::ComputePipeline,
     begin: wgpu::ComputePipeline,
     shrink: wgpu::ComputePipeline,
+    join: wgpu::ComputePipeline,
     show: wgpu::RenderPipeline,
     sampler: wgpu::Sampler,
-    spread: Option<(wgpu::Texture, [u32; 2])>,
+    /// The light that spreads in the eye: on all levels, and all but the finest together. Then the size they are for.
+    glow: Option<([wgpu::Texture; 2], [u32; 2])>,
     /// A single white pixel.
     blank: wgpu::Texture,
     later: Later<f32>,
@@ -223,6 +225,7 @@ impl Sight {
             layout(&[
                 buffer(0, fragment, BufferBindingType::Storage { read_only: true }),
                 picture(1, fragment, true),
+                picture(2, fragment, true),
             ]),
         ];
         let module = module(gpu, "sight", include_str!("shaders/sight.wgsl").to_owned());
@@ -313,6 +316,7 @@ impl Sight {
             adapt: step(&measures, "adapt"),
             begin: step(&makes, "begin"),
             shrink: step(&makes, "shrink"),
+            join: step(&makes, "join"),
             measures,
             makes,
             shows,
@@ -323,7 +327,7 @@ impl Sight {
                 min_filter: wgpu::FilterMode::Linear,
                 ..Default::default()
             }),
-            spread: None,
+            glow: None,
             later: Later::new(),
             white: kind.white,
         }
@@ -418,13 +422,12 @@ impl Sight {
         self.frame = self.frame.wrapping_add(1);
         gpu.record_write(encoder, &self.settings, &[settings]);
 
-        let spread = match self.spread.take() {
-            Some((spread, of)) if of == size => spread,
-            _ => gpu.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("sight-spread"),
+        let texture = |[width, height]: [u32; 2], levels: usize| {
+            gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("sight-glow"),
                 size: wgpu::Extent3d {
-                    width: level_size(size, 0)[0],
-                    height: level_size(size, 0)[1],
+                    width,
+                    height,
                     depth_or_array_layers: 1,
                 },
                 mip_level_count: levels as u32,
@@ -433,7 +436,14 @@ impl Sight {
                 format: wgpu::TextureFormat::Rgba16Float,
                 usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
-            }),
+            })
+        };
+        let [spread, joined] = match self.glow.take() {
+            Some((glow, of)) if of == size => glow,
+            _ => [
+                texture(level_size(size, 0), levels),
+                texture(level_size(size, 1), 1),
+            ],
         };
         let steps: Vec<_> = (0..levels as u32)
             .map(|level| {
@@ -444,7 +454,7 @@ impl Sight {
                 })
             })
             .collect();
-        let whole = spread.create_view(&Default::default());
+        let [whole, all] = [&spread, &joined].map(|glow| glow.create_view(&Default::default()));
         let light = light.create_view(&Default::default());
         let matte = look.matte.unwrap_or(&self.blank);
         let matte = matte.create_view(&Default::default());
@@ -484,19 +494,10 @@ impl Sight {
         });
         pass.set_bind_group(0, &measures, &[]);
         pass.set_pipeline(&self.count);
-        pass.dispatch_workgroups(size[0].div_ceil(16), size[1].div_ceil(16), 1);
+        pass.dispatch_workgroups(size[0].div_ceil(32), size[1].div_ceil(32), 1);
         pass.set_pipeline(&self.adapt);
         pass.dispatch_workgroups(1, 1, 1);
-        for (at, into) in steps.iter().enumerate() {
-            // The first one doesn't read a wider one, but something else has to be there.
-            let wider = if at == 0 {
-                steps.last()
-            } else {
-                steps.get(at - 1)
-            };
-            let Some(wider) = wider.filter(|_| levels > 1) else {
-                break;
-            };
+        let mut make = |pipeline, wider, into, [width, height]: [u32; 2]| {
             let makes = group(
                 &self.makes,
                 &[
@@ -510,10 +511,15 @@ impl Sight {
                 ],
             );
             pass.set_bind_group(0, &makes, &[]);
-            pass.set_pipeline(if at == 0 { &self.begin } else { &self.shrink });
-            let [width, height] = level_size(size, at);
+            pass.set_pipeline(pipeline);
             pass.dispatch_workgroups(width.div_ceil(8), height.div_ceil(8), 1);
+        };
+        // The first one doesn't read a wider one, but something else has to be there.
+        make(&self.begin, &all, &steps[0], level_size(size, 0));
+        for (at, pair) in (1..).zip(steps.windows(2)) {
+            make(&self.shrink, &pair[0], &pair[1], level_size(size, at));
         }
+        make(&self.join, &whole, &all, level_size(size, 1));
         drop(pass);
 
         let shows = [
@@ -521,7 +527,10 @@ impl Sight {
                 &self.shows[0],
                 &[(0, settings), (1, picture(&light)), (4, sampler)],
             ),
-            group(&self.shows[1], &[(0, used), (1, picture(&whole))]),
+            group(
+                &self.shows[1],
+                &[(0, used), (1, picture(&whole)), (2, picture(&all))],
+            ),
         ];
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("sight"),
@@ -542,7 +551,7 @@ impl Sight {
         }
         pass.draw(0..3, 0..1);
         drop(pass);
-        self.spread = Some((spread, size));
+        self.glow = Some(([spread, joined], size));
         self.later.encode(gpu, encoder, &self.used, 0, 1);
     }
 }

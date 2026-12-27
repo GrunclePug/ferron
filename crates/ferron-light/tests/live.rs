@@ -3,7 +3,7 @@
 use ferron_gpu::{GpuContext, read_float_texture};
 use ferron_light::glam::{Affine3A, Quat, Vec3};
 use ferron_light::{
-    Bands, Effort, Eye, Live, Matter, Mesh, Metal, Reference, Sky, Stage, Thing, Way, World,
+    Bands, Effort, Eye, Haze, Live, Matter, Mesh, Metal, Reference, Sky, Stage, Thing, Way, World,
 };
 
 fn gpu() -> GpuContext {
@@ -399,8 +399,19 @@ fn light_through_glass_that_moves_is_there_at_once() {
 /// Threads and tables on the graphics card do things in any order. That mustn't change the picture.
 #[test]
 fn every_run_is_the_same() {
+    all_runs_are_the_same(None);
+}
+
+/// Fog has cells in the air, too.
+#[test]
+fn every_run_in_fog_is_the_same() {
+    all_runs_are_the_same(Some(Haze::fog(12.0)));
+}
+
+fn all_runs_are_the_same(haze: Option<Haze>) {
     let run = || {
         let (mut world, _, eye) = room();
+        world.set_haze(haze);
         let gpu = gpu();
         let stage = Stage::new(&gpu, &mut world, Way::Tree).expect("it fits");
         let mut live = Live::new(&gpu, &stage, [48, 32], EFFORT).expect("it fits");

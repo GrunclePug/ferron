@@ -26,7 +26,7 @@ struct Used {
 
 @group(0) @binding(0) var<uniform> sight: Sight;
 @group(0) @binding(1) var light: texture_2d<f32>;
-@group(0) @binding(2) var<storage, read_write> counts: array<atomic<u32>, 131>;
+@group(0) @binding(2) var<storage, read_write> counts: array<atomic<u32>, COUNTS>;
 @group(0) @binding(3) var<storage, read_write> used: Used;
 @group(0) @binding(4) var smooth_sampler: sampler;
 @group(0) @binding(5) var into: texture_storage_2d<rgba16float, write>;
@@ -36,6 +36,8 @@ struct Used {
 
 // Bins go from 2^-20 cd/m², which is the darkest night, to 2^32, which is more than the Sun.
 const BINS = 128u;
+// All of them, the colour of the light, and how many pixels say something about that.
+const COUNTS = BINS + 3u;
 const DARKEST = -20.0;
 const WIDE = 52.0 / f32(BINS);
 // How much brighter than white the light is that a screen shows as its brightest.
@@ -54,9 +56,23 @@ fn seen(v: vec4<f32>) -> vec3<f32> {
     return select(vec3(0.0), min(v.xyz, vec3(1e10)), v.xyz > vec3(0.0)) * vec3(0.95047, 1.0, 1.08883);
 }
 
-@compute @workgroup_size(8, 8)
-fn count(@builtin(global_invocation_id) id: vec3<u32>) {
-    let p = id.xy * 2u + 1u;
+// What a group of threads has counted. If all threads added to the same few numbers of the buffer, they would wait for
+// each other for most of a millisecond.
+var<workgroup> own_counts: array<atomic<u32>, COUNTS>;
+
+@compute @workgroup_size(16, 16)
+fn count(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocation_index) thread: u32) {
+    count_pixel(id.xy * 2u + 1u);
+    workgroupBarrier();
+    if thread < COUNTS {
+        let own = atomicLoad(&own_counts[thread]);
+        if own > 0u {
+            atomicAdd(&counts[thread], own);
+        }
+    }
+}
+
+fn count_pixel(p: vec2<u32>) {
     if any(p >= sight.size) {
         return;
     }
@@ -67,8 +83,8 @@ fn count(@builtin(global_invocation_id) id: vec3<u32>) {
     // The two nearest bins share it.
     let bin = clamp((log2(max(xyz.y, 1e-9)) - DARKEST) / WIDE - 0.5, 0.0, f32(BINS) - 1.001);
     let upper = u32(weight * fract(bin));
-    atomicAdd(&counts[u32(bin)], u32(weight) - min(upper, u32(weight)));
-    atomicAdd(&counts[u32(bin) + 1u], upper);
+    atomicAdd(&own_counts[u32(bin)], u32(weight) - min(upper, u32(weight)));
+    atomicAdd(&own_counts[u32(bin) + 1u], upper);
     // The colour of the light is that of what falls on surfaces and not of what they do to it. Lamps, the
     // sky and the dark say little.
     let part = xyz.y / used.white;
@@ -79,9 +95,9 @@ fn count(@builtin(global_invocation_id) id: vec3<u32>) {
             0.072175, 0.9503041);
         let falls = to_xyz * (max(TO_RGB * xyz, vec3(0.0)) / own);
         let colour = min(falls.xz / max(falls.y, 1e-9), vec2(4.0));
-        atomicAdd(&counts[BINS], u32(colour.x * 64.0 + 0.5));
-        atomicAdd(&counts[BINS + 1u], u32(colour.y * 64.0 + 0.5));
-        atomicAdd(&counts[BINS + 2u], 1u);
+        atomicAdd(&own_counts[BINS], u32(colour.x * 64.0 + 0.5));
+        atomicAdd(&own_counts[BINS + 1u], u32(colour.y * 64.0 + 0.5));
+        atomicAdd(&own_counts[BINS + 2u], 1u);
     }
 }
 
@@ -115,7 +131,7 @@ fn adapt() {
         // CIECAM02 for a dim room).
         tint = mix(sight.day.xyz, seen, 0.9 * (1.0 - exp(-(mean + 42.0) / 92.0) / 3.6));
     }
-    for (var i = 0u; i < BINS + 3u; i++) {
+    for (var i = 0u; i < COUNTS; i++) {
         atomicStore(&counts[i], 0u);
     }
     if sight.white > 0.0 {
@@ -191,6 +207,22 @@ fn shrink(@builtin(global_invocation_id) id: vec3<u32>) {
     textureStore(into, id.xy, 0.25 * sum);
 }
 
+// All levels but the finest, on the grid of the second one. They are so smooth that this looks the same as each of
+// them on its own in every pixel of the screen, which took half a millisecond.
+@compute @workgroup_size(8, 8)
+fn join(@builtin(global_invocation_id) id: vec3<u32>) {
+    let size = textureDimensions(into);
+    if any(id.xy >= size) {
+        return;
+    }
+    let place = (vec2<f32>(id.xy) + 0.5) / vec2<f32>(size);
+    var sum = vec3(0.0);
+    for (var i = 1u; i < sight.levels; i++) {
+        sum += sight.glare[i / 4u][i % 4u] * soft(wider, place, i);
+    }
+    textureStore(into, id.xy, vec4(sum, 0.0));
+}
+
 struct Corner {
     @builtin(position) at: vec4<f32>,
     @location(0) place: vec2<f32>,
@@ -204,6 +236,7 @@ fn cover(@builtin(vertex_index) i: u32) -> Corner {
 
 @group(1) @binding(0) var<storage, read> is_used: Used;
 @group(1) @binding(1) var spread: texture_2d<f32>;
+@group(1) @binding(2) var joined: texture_2d<f32>;
 
 fn light_at(place: vec2<f32>) -> vec3<f32> {
     if all(sight.size == sight.canvas) {
@@ -224,8 +257,8 @@ fn light_at(place: vec2<f32>) -> vec3<f32> {
 }
 
 // A smooth look at a level of the glare (a cubic B-spline from four looks).
-fn soft(place: vec2<f32>, level: u32) -> vec3<f32> {
-    let size = vec2<f32>(textureDimensions(spread, level));
+fn soft(glow: texture_2d<f32>, place: vec2<f32>, level: u32) -> vec3<f32> {
+    let size = vec2<f32>(textureDimensions(glow, level));
     let at = place * size - 0.5;
     let low = floor(at);
     let t = at - low;
@@ -237,10 +270,10 @@ fn soft(place: vec2<f32>, level: u32) -> vec3<f32> {
     let b = (low + 1.5 + w3 / (w2 + w3)) / size;
     let g = w0 + w1;
     let l = f32(level);
-    return g.y * (g.x * textureSampleLevel(spread, smooth_sampler, vec2(a.x, a.y), l)
-        + (1.0 - g.x) * textureSampleLevel(spread, smooth_sampler, vec2(b.x, a.y), l)).xyz
-        + (1.0 - g.y) * (g.x * textureSampleLevel(spread, smooth_sampler, vec2(a.x, b.y), l)
-        + (1.0 - g.x) * textureSampleLevel(spread, smooth_sampler, vec2(b.x, b.y), l)).xyz;
+    return g.y * (g.x * textureSampleLevel(glow, smooth_sampler, vec2(a.x, a.y), l)
+        + (1.0 - g.x) * textureSampleLevel(glow, smooth_sampler, vec2(b.x, a.y), l)).xyz
+        + (1.0 - g.y) * (g.x * textureSampleLevel(glow, smooth_sampler, vec2(a.x, b.y), l)
+        + (1.0 - g.x) * textureSampleLevel(glow, smooth_sampler, vec2(b.x, b.y), l)).xyz;
 }
 
 // Light with the colour that the eye is used to becomes the white of a screen (von Kries, with the
@@ -286,9 +319,7 @@ fn as_film(rgb: vec3<f32>) -> vec3<f32> {
 @fragment
 fn show(in: Corner) -> @location(0) vec4<f32> {
     var xyz = light_at(in.place) / is_used.white;
-    for (var i = 0u; i < sight.levels; i++) {
-        xyz += sight.glare[i / 4u][i % 4u] * soft(in.place, i);
-    }
+    xyz += sight.glare[0][0] * soft(spread, in.place, 0u) + soft(joined, in.place, 0u);
     xyz = at_night(as_white(xyz));
     var rgb = as_film(TO_RGB * xyz);
     // Half a step of the screen of noise, so that even skies have no stripes.

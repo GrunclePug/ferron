@@ -646,12 +646,13 @@ fn in_air() {
         let at = flight.start;
         let left = unpack_light(flight.left);
         var dice = vec4(number % live.width, number / live.width, live.frame, first_roll() + (flight.is >> 16u & 0xfffu));
+        var there: Where;
         for (var bent_too = 0u; bent_too < 2u; bent_too++) {
             var c: u32;
             if bent_too == 0u {
-                c = touch_air(at, 0u, roll(&dice).xyz);
+                c = touch_air(at, 0u, roll(&dice).xyz, &there);
             } else {
-                c = touch(bent_place((*pixel).cell), 16u);
+                c = touch(bent_place(there), 16u);
             }
             let part = left * turned_all(c, flight.along);
             if bent_too == 0u {

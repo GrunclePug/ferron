@@ -220,26 +220,32 @@ fn may_be_bent(c: u32) -> bool {
     return live.caustics != 0u && c != NONE && (notes[c].frames < 16.0 || live.frame - cells[c].lines < DARK_FOR);
 }
 
-// The large cell for that light at the same place as another one.
-fn bent_place(c: u32) -> Where {
-    return Where(notes[c].at, notes[c].code | FINE | WIDE, NONE, 0x80000000u);
+// The place of a cell in the air. While cells get made, another thread may not have written it yet, so only the steps
+// after that can ask.
+fn air_of(c: u32) -> Where {
+    return Where(notes[c].at, notes[c].code, NONE, 0x80000000u);
+}
+
+// That of the large cell for that light at the same place.
+fn bent_place(plain: Where) -> Where {
+    return Where(plain.at, plain.code | FINE | WIDE, NONE, 0x80000000u);
 }
 
 // The other way around.
-fn plain_place(c: u32) -> Where {
-    return Where(notes[c].at, notes[c].code & ~(FINE | WIDE), NONE, 0x80000000u);
+fn plain_place(bent: Where) -> Where {
+    return Where(bent.at, bent.code & ~(FINE | WIDE), NONE, 0x80000000u);
 }
 
 // The cell of a place in the air, which gets made if there is none. Then another one up to half a cell away,
 // so that no edges show, if nothing is between them. In one loop, because each call with a ray in it is
-// as long as all of it for the drivers.
-fn touch_air(at: vec3<f32>, kind: u32, dice: vec3<f32>) -> u32 {
+// as long as all of it for the drivers. `place` is that of the cell.
+fn touch_air(at: vec3<f32>, kind: u32, dice: vec3<f32>, place: ptr<function, Where>) -> u32 {
     var own = NONE;
     for (var i = 0u; i < 3u; i++) {
         var there = where_in_air(at, kind, min(i, 1u), 0);
         var c: u32;
         if i == 2u {
-            there = where_in_air(at + (dice - 0.5) * size_of(notes[own].code), kind, 0u, 0);
+            there = where_in_air(at + (dice - 0.5) * size_of((*place).code), kind, 0u, 0);
             c = seek(there);
             if c == NONE || c == own || notes[c].frames == 0.0 {
                 break;
@@ -249,11 +255,15 @@ fn touch_air(at: vec3<f32>, kind: u32, dice: vec3<f32>) -> u32 {
             if c == NONE {
                 break;
             }
-            own = select(own, c, own == NONE);
+            if own == NONE {
+                own = c;
+                *place = there;
+            }
         }
         let is_mine = (!is_cut(c) && (i < 2u || !is_cut(own))) || sees(at, anchor_of(c));
         if is_mine {
             own = c;
+            *place = there;
             if i == 2u {
                 _ = touch(there, 16u);
             }
