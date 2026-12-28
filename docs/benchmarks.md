@@ -1168,61 +1168,76 @@ A frame here stands for a sixtieth of a second, however long it takes. In a wind
 
 ## Lighting for games
 
-How close the light of [`ferron-light`](design.md#lighting-for-games-ferron-light) in a game is to that of its exact tracer, and how long it takes. All numbers are from 27 December 2026, version 0.32.0, on an RTX 4080 with driver 620.85.02. Other windows on the same card can only make a time longer, so each was taken twice, and the shorter one counts.
+How close the light of [`ferron-light`](design.md#lighting-for-games-ferron-light) in a game is to that of its exact tracer, and how long it takes. All numbers are from 27 December 2026, version 0.34.0, on an RTX 4080 with driver 620.85.02. Other windows on the same card can only make a time longer, so those of whole pictures with DLSS and of the [places](#places-made-in-code) were taken twice, and the shorter one counts.
 
 Rooms at 960x540, whose walls, lamps and glass each test something. The light is the mean of 256 pictures with an eye that rests, against 4,096 paths for each pixel. The other columns say by how much half of the pixels, and 90% of them, are off at most, and how long the light of one picture takes (`make light-compare ROOMS="evening morning"` prints the same with 64 pictures, and `target/release/examples/compare target/light 256 4096` with these):
 
 | Room | Light on the whole | Half of the pixels | 90% | Time |
 | --- | ---: | ---: | ---: | ---: |
-| `evening`: warm lamps, wood, a mirror | 1.0000 | 2.2% | 5.9% | 3.2 ms |
-| `morning`: the Sun through a window | 0.9987 | 5.3% | 16.0% | 2.5 ms |
-| `glass`: glass, water and metal under a spotlight | 1.0026 | 0.9% | 11.2% | 3.3 ms |
-| `pool`: a lamp under water | 1.0010 | 5.6% | 14.2% | 3.2 ms |
-| `corner`: a lamp behind a wall | 1.0039 | 2.0% | 5.8% | 2.5 ms |
-| `hall`: 120 lamps | 0.9963 | 5.4% | 14.8% | 4.0 ms |
-| `small`: a window, and one thing of each kind | 0.9985 | 4.8% | 17.5% | 4.7 ms |
-| `surfaces`: varnish, velvet, brushed metal, thin films | 0.9995 | 0.7% | 2.1% | 4.8 ms |
-| `soft`: marble, skin and wax | 1.0004 | 0.3% | 6.8% | 2.8 ms |
-| `evening` with a camp fire (`FIRE=0,0,0.5`) | 1.0030 | 2.8% | 8.2% | 6.5 ms |
+| `evening`: warm lamps, wood, a mirror | 1.0000 | 2.2% | 6.1% | 3.2 ms |
+| `morning`: the Sun through a window | 1.0008 | 5.7% | 17.7% | 2.2 ms |
+| `glass`: glass, water and metal under a spotlight | 1.0027 | 0.9% | 11.5% | 3.0 ms |
+| `pool`: a lamp under water | 1.0009 | 5.6% | 14.2% | 3.5 ms |
+| `corner`: a lamp behind a wall | 1.0032 | 2.1% | 6.0% | 2.7 ms |
+| `hall`: 120 lamps | 1.0001 | 5.5% | 15.1% | 3.5 ms |
+| `small`: a window, and one thing of each kind | 0.9980 | 4.8% | 17.6% | 3.5 ms |
+| `surfaces`: varnish, velvet, brushed metal, thin films | 0.9995 | 0.7% | 2.2% | 3.9 ms |
+| `soft`: marble, skin and wax | 0.9997 | 0.3% | 6.9% | 3.1 ms |
+| `evening` with a camp fire (`FIRE=0,0,0.5`) | 1.0035 | 2.9% | 8.5% | 4.8 ms |
 
 **In fog and smoke**, the light of the whole picture in the live way, as a part of that of the exact tracer. The number after the kind of fog says how far one can see. `make light-haze` prints it:
 
 | Light | Fog, 15 m | Fog, 60 m | Fog, 1 km | Smoke, 60 m |
 | --- | ---: | ---: | ---: | ---: |
-| In the open, light of the sky | 1.016 | 1.003 | 0.999 | 1.003 |
-| In the open, only the Sun | 1.047 | 1.005 | 0.998 | 1.009 |
-| A room with a small window, light of the sky | 0.978 | 0.999 | 1.003 | 1.004 |
-| The room, only the Sun | 1.025 | 0.973 | 1.002 | 1.004 |
-| The room, a lamp | 1.065 | 1.024 | 1.002 | 1.029 |
-| The room, the Sun through a glass ball | 1.015 | 0.978 | 1.011 | 1.006 |
+| In the open, light of the sky | 1.023 | 1.000 | 0.999 | 1.002 |
+| In the open, only the Sun | 1.037 | 1.000 | 0.996 | 1.005 |
+| A room with a small window, light of the sky | 0.995 | 1.003 | 1.001 | 1.010 |
+| The room, only the Sun | 1.045 | 0.971 | 1.001 | 1.005 |
+| The room, a lamp | 1.002 | 1.002 | 1.000 | 0.998 |
+| The room, the Sun through a glass ball | 1.037 | 0.976 | 1.009 | 1.003 |
 
-**Whole pictures of the studio** at 1920x1080, with everything: physics of loose things, light, what makes the picture clear, the eye, and the window. `ferron lighting view --scene house --view living --hour 14.2 --width 1920 --height 1080 --headless <folder> --frames 300 --times` prints them, here once for a camera that rests, and once for one that walks and looks around (with a script for `--input`). The slow ones are the slowest 5%:
+**Whole pictures of the studio** at 2560x1440, with everything: physics of loose things, light for 1280x720 pixels, DLSS, the eye, and the window. `ferron lighting view --scene house --view living --hour 14.2 --width 2560 --height 1440 --headless <folder> --frames 300 --times` prints them, here once for a camera that rests, and once for one that walks and looks around (with a script for `--input`). The slow ones are the slowest 5%. In these runs, the graphics card waits for the processor. In a window, both work at the same time, so the card alone decides how many pictures there are in a second:
 
-| Place | With DLSS, at rest | Slow ones | Walking | Slow ones | With ferron's own network, at rest | Slow ones |
+| Place | At rest | Slow ones | The card alone | Walking | Slow ones | With ferron's own network, at rest | Slow ones |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| House, `living`, 14:12 | 10.5 ms | 11.0 ms | 8.4 ms | 11.0 ms | 11.7 ms | 27.8 ms | 28.6 ms |
+| House, `kitchen`, 21:30 | 11.0 ms | 11.5 ms | 8.9 ms | 11.8 ms | 12.4 ms | 28.4 ms | 29.0 ms |
+| House, `terrace`, 16:36 | 10.9 ms | 11.5 ms | 8.8 ms | 12.0 ms | 12.6 ms | 28.3 ms | 28.8 ms |
+| Church, `nave`, 10:36 | 9.3 ms | 9.8 ms | 8.3 ms | 9.7 ms | 10.2 ms | 26.6 ms | 27.4 ms |
+| Church, `south`, 10:36 | 8.4 ms | 8.9 ms | 7.4 ms | 8.9 ms | 9.3 ms | 25.8 ms | 26.6 ms |
+| Street, `street`, 21:00 | 10.1 ms | 10.6 ms | 9.0 ms | 10.5 ms | 11.0 ms | 27.5 ms | 28.1 ms |
+| Street, `puddle`, 21:00 | 9.4 ms | 10.0 ms | 8.3 ms | 9.8 ms | 10.3 ms | 26.8 ms | 27.5 ms |
+| Street, `bar`, 21:00 | 11.9 ms | 12.5 ms | 10.7 ms | 12.7 ms | 13.3 ms | 30.1 ms | 42.6 ms |
+
+A picture at 60 a second has 16.7 ms. With DLSS, 4.8 to 8.3 ms of them are left for the rest of a game, even if nothing works at the same time. In version 0.33.0, the same pictures took 18.4 to 39.4 ms at rest.
+
+**With fog or a fire**, with DLSS and at rest (`--fog 60`, which is how far one can see in metres, or `--fire`):
+
+| Place | Fog | Slow ones | The card alone | A camp fire | Slow ones | The card alone |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| House, `living`, 14:12 | 14.9 ms | 15.7 ms | 17.3 ms | 18.2 ms | 52.7 ms | 65.1 ms |
-| House, `kitchen`, 21:30 | 16.1 ms | 16.4 ms | 18.1 ms | 19.1 ms | 60.1 ms | 106.1 ms |
-| House, `terrace`, 16:36 | 15.5 ms | 15.8 ms | 17.8 ms | 18.9 ms | 65.8 ms | 106.2 ms |
-| Church, `nave`, 10:36 | 13.1 ms | 13.3 ms | 14.1 ms | 14.5 ms | 49.8 ms | 71.2 ms |
-| Church, `south`, 10:36 | 11.7 ms | 12.0 ms | 12.4 ms | 13.2 ms | 46.6 ms | 57.5 ms |
-| Street, `street`, 21:00 | 17.9 ms | 18.1 ms | 19.2 ms | 19.8 ms | 52.6 ms | 57.1 ms |
-| Street, `puddle`, 21:00 | 15.5 ms | 15.8 ms | 16.5 ms | 17.1 ms | 47.1 ms | 58.2 ms |
-| Street, `bar`, 21:00 | 13.1 ms | 23.1 ms | 13.6 ms | 23.2 ms | 60.8 ms | 70.6 ms |
+| House, `living`, 14:12 | 14.3 ms | 14.8 ms | 11.7 ms | 15.4 ms | 16.0 ms | 12.4 ms |
+| House, `kitchen`, 21:30 | 15.3 ms | 16.1 ms | 12.6 ms | 16.4 ms | 17.0 ms | 13.3 ms |
+| House, `terrace`, 16:36 | 17.6 ms | 18.3 ms | 14.9 ms | 16.0 ms | 16.7 ms | 12.9 ms |
+| Church, `nave`, 10:36 | 13.5 ms | 14.0 ms | 11.9 ms | 13.7 ms | 14.4 ms | 11.7 ms |
+| Church, `south`, 10:36 | 12.2 ms | 12.7 ms | 10.7 ms | 13.0 ms | 13.7 ms | 11.0 ms |
+| Street, `street`, 21:00 | 14.3 ms | 14.9 ms | 12.6 ms | 15.2 ms | 15.9 ms | 13.1 ms |
+| Street, `puddle`, 21:00 | 13.6 ms | 13.9 ms | 11.9 ms | 14.4 ms | 15.1 ms | 12.3 ms |
+| Street, `bar`, 21:00 | 16.5 ms | 17.1 ms | 14.8 ms | 22.7 ms | 23.5 ms | 20.5 ms |
 
-**With fog or a fire**, with DLSS and at rest (`--fog 60`, which is how far one can see in metres, or `--fire`). Where that takes too long, the studio follows light for 640x360 pixels instead of 960x540, and these times are from after that:
+These runs keep to light for 1280x720 pixels, however long it takes. In a window, the studio follows light for 853x480 instead if it takes more than 13 ms, so that there are 60 pictures a second. Of all these places, that is only so for the fire in front of the bar, where flames cover much of the picture with panes of glass before and behind them. There, a picture takes 14.6 ms then, and the card 12.4 ms.
 
-| Place | Fog | Slow ones | A camp fire | Slow ones |
+**Without a limit for single rays**, pictures flicker about as much as with one. This is how much a pixel of the finished picture changes from one picture to the next on average, for an eye that rests, measured once with a copy of version 0.34.0 that has the limit of 0.33.0:
+
+| View | DLSS, with the limit | Without | ferron's network, with the limit | Without |
 | --- | ---: | ---: | ---: | ---: |
-| House, `living`, 14:12 | 19.3 ms | 22.6 ms | 22.0 ms | 22.6 ms |
-| House, `kitchen`, 21:30 | 19.8 ms | 21.7 ms | 23.7 ms | 24.5 ms |
-| House, `terrace`, 16:36 | 23.9 ms | 27.9 ms | 23.2 ms | 23.9 ms |
-| Church, `nave`, 10:36 | 18.9 ms | 23.0 ms | 19.6 ms | 20.0 ms |
-| Church, `south`, 10:36 | 17.3 ms | 21.5 ms | 18.4 ms | 19.0 ms |
-| Street, `street`, 21:00 | 21.9 ms | 24.3 ms | 16.1 ms | 17.4 ms |
-| Street, `puddle`, 21:00 | 19.5 ms | 21.5 ms | 22.5 ms | 23.2 ms |
-| Street, `bar`, 21:00 | 27.3 ms | 29.5 ms | 22.1 ms | 24.4 ms |
-
-A picture at 60 a second has 16.7 ms. The build with DLSS also uses the hardware for ray tracing, and the other one goes through a tree of our own, which is most of the difference: a window without DLSS can't ask for that hardware yet. Walls that light doesn't leak through made pictures with DLSS about 1 to 2 ms longer than in version 0.31.0.
+| House at night, `living` | 0.61% | 0.64% | 1.67% | 1.67% |
+| `kitchen` | 0.50% | 0.50% | 1.45% | 1.45% |
+| `mirror` | 0.66% | 0.74% | 1.48% | 1.56% |
+| `pool` | 0.88% | 1.15% | 1.81% | 2.08% |
+| Street, `bar` | 1.32% | 1.50% | 3.50% | 3.60% |
+| `alley` | 0.79% | 0.82% | 2.55% | 3.03% |
+| Church in the evening, `nave` | 0.59% | 0.55% | 2.35% | 2.38% |
+| `aisle` | 0.54% | 0.84% | 1.88% | 1.91% |
 
 ## The sky
 
@@ -1396,23 +1411,24 @@ The places of the feature `craft`, whose parts are described in [the design](des
 
 Pictures of one of the 67 surfaces take between 11 ms and 1.1 s with all threads, and 0.1 s for the middle one.
 
-**The light of a game against the exact one**, at 960x540 with an eye that rests, version 0.32.0. "On the whole" compares the mean light of the picture. Then the picture is cut into blocks of 60x60 pixels, and the table has the difference of the middle one, and of the one that is worse than 9 of 10, as the median over all views. The exact picture has 512 paths for each pixel. Its own noise is in these numbers, too: below 1% by day, and 1 to 5% at night. The time is for the light of a picture, without making it clear, and slow pictures are the slowest 5% (`PICTURES=600 target/release/examples/places compare target/places 512 day`, and for the times `PICTURES=100` and 1 instead of 512):
+**The light of a game against the exact one**, at 960x540 with an eye that rests, version 0.34.0. "On the whole" compares the mean light of the picture. Then the picture is cut into blocks of 60x60 pixels, and the table has the difference of the middle one, and of the one that is worse than 9 of 10, as the median over all views. The exact picture has 1,024 paths for each pixel, or 2,048 at night. Its own noise is in these numbers, too: below 0.7% by day, and up to 3% at night. The time is for the light of a picture, without making it clear, and slow pictures are the slowest 5% (`PICTURES=600 target/release/examples/places compare target/places 1024 day`, and for the times `PICTURES=100` and 1 instead of 1024):
 
 | Place | Views | Furthest off on the whole | Middle block | Block worse than 9 of 10 | `Live` | Slow pictures |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
-| House by day | 18 | -3.4% (kitchen) | 1.6% | 3.8% | 10.7 ms | 12.8 ms |
-| House at sunset | 18 | +2.7% (stove) | 1.8% | 4.1% | 10.9 ms | 12.8 ms |
-| House at night | 18 | -8.9% (pool) | 3.1% | 8.5% | 10.8 ms | 13.1 ms |
-| Street | 19 | +14.3% (alley) | 3.1% | 10.8% | 14.3 ms | 16.2 ms |
-| Church by day | 17 | -2.8% (south) | 1.8% | 4.8% | 11.3 ms | 13.4 ms |
-| Church in the evening | 17 | -9.2% (aisle) | 2.7% | 8.2% | 11.4 ms | 13.9 ms |
-| Church at night | 17 | -1.5% (vault) | 3.2% | 9.7% | 11.4 ms | 13.8 ms |
+| House by day | 18 | +2.4% (stove) | 1.9% | 4.2% | 5.0 ms | 5.6 ms |
+| House at sunset | 18 | +3.0% (stove) | 1.9% | 4.2% | 5.0 ms | 5.7 ms |
+| House at night | 18 | +4.4% (front) | 1.6% | 5.0% | 5.0 ms | 5.7 ms |
+| Street | 19 | -2.0% (puddle) | 1.9% | 7.2% | 5.4 ms | 6.1 ms |
+| Church by day | 17 | +2.6% (choir) | 2.4% | 5.1% | 5.1 ms | 6.1 ms |
+| Church in the evening | 17 | -6.6% (stalls) | 2.3% | 6.0% | 5.3 ms | 6.3 ms |
+| Church at night | 17 | -2.1% (nave) | 2.1% | 6.3% | 5.5 ms | 6.3 ms |
 
-Of the 124 views, 92 are within 2% of the exact light on the whole, and 115 within 5%. In version 0.31.0 the choir of the church was 4.1% too bright by day, and areas around its windows up to 61%, because light leaked through walls. The comparison reads every fifth picture. With every fourth one, the same thin wires of bulbs fell between the pixels each time, and the light at night looked up to 10% too weak. These are the furthest off:
+Of the 124 views, 117 are within 2% of the exact light on the whole, and 123 within 5%. In version 0.32.0 these were 92 and 115, because a limit against sparks cut up to 12% of the light [where a lamp is in view](design.md#lighting-for-games-ferron-light), and the light took 10.7 to 14.3 ms. These are the furthest off:
 
-* **The alley of the street** (+14.3%), where 0.9 cd/m² are left of the lamps around the corner.
-* **Places with a lamp in view that is tens of thousands of times brighter than what is around it**, at night: the pool (-8.9%), the mirror (-8.8%), the ceiling with the prism (-6.8%), the bar (-6.5%) and the laundry (-5.6%).
-* **The church in the evening** (-9.2% in the aisle, -8.5% at the stalls, -5.4% in the nave), where a few patches of sunlight light all the rest. There, [the limit for single rays](design.md#lighting-for-games-ferron-light) takes some of it.
+* **The choir of the church in the evening** (-6.6% at the stalls), where the low Sun comes through windows of uneven, coloured glass and shines on a polished floor. A cell knows only the mean direction of such light, so the shine on the floor has the wrong shape. Most blocks of this picture are within 2%.
+* **The front of the house at night** (+4.4%). The exact picture still has 3.1% of noise there, because its paths seldom find the lamp in the lantern at the door. Over whole walls, both agree within that noise.
+
+The comparison reads every fifth picture. With every fourth one, the same thin wires of bulbs fell between the pixels each time, and the light at night looked up to 10% too weak.
 
 ## Space in 3D
 

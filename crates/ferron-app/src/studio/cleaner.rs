@@ -18,6 +18,9 @@ pub struct Budget {
     pub light: f64,
     /// To make a picture of it clear.
     pub network: f64,
+    /// To follow light for half the size of the canvas with DLSS, which needs less time than our own network. If light
+    /// takes a quarter more than this, it is followed for even fewer pixels.
+    pub half: f64,
 }
 
 impl Default for Budget {
@@ -26,6 +29,7 @@ impl Default for Budget {
         Self {
             light: 8.0,
             network: 12.0,
+            half: 17.0,
         }
     }
 }
@@ -256,8 +260,7 @@ fn next_share(share: u32, canvas: [u32; 2], fitting: f64) -> u32 {
 
 /// The most pixels that light has time for with DLSS, after a picture took `took` milliseconds of
 /// light. Pictures from less than half the size are much worse, so those are only for when half would
-/// take more than what our own network and light need together. More than half gains little, so it
-/// has to fit into the time for light.
+/// take much too long. More than half gains little, so it has to fit into the time for light.
 fn fitting_quality(quality: Quality, took: f64, budget: Budget) -> Quality {
     let pixels = |quality: Quality| quality.part() * quality.part();
     let mut best = Quality::Third;
@@ -265,8 +268,7 @@ fn fitting_quality(quality: Quality, took: f64, budget: Budget) -> Quality {
         let time = if other > Quality::Half {
             budget.light
         } else {
-            // DLSS needs a small part of the time of our network.
-            budget.light + 0.75 * budget.network
+            budget.half
         };
         // Not up and down all the time.
         let slack = match other.cmp(&quality) {
@@ -382,6 +384,7 @@ mod tests {
         let budget = Budget {
             light: 4.0,
             network: 8.0,
+            half: 10.0,
         };
         for (quality, took, next) in [
             (Quality::Half, 8.0, Quality::Half),

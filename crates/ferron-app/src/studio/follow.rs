@@ -20,6 +20,7 @@ use super::widgets::chip;
 const BUDGET: Budget = Budget {
     light: 3.5,
     network: 5.5,
+    half: 7.6,
 };
 
 /// Passes of the film for each frame.
