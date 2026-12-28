@@ -407,7 +407,7 @@ fn follow(first_trip: Trip, light: Photon, first_bin: u32, how_far: u32) {
     var steps_now = 0u;
     var ended = false;
     let most_steps = select(STEPS, NONE, is_crowded());
-    loop {
+    for (var round = 0u; round < ROUNDS; round++) {
         if !ended && (how_far == TO_THE_FIRST && steps_now > 0u || how_far == A_FEW_STEPS && steps_now >= most_steps) {
             var place = 0u;
             if room_for(1u, &place) {
@@ -550,7 +550,10 @@ fn photons(@builtin(global_invocation_id) id: vec3<u32>) {
     let drawn = high_product(hash(dice).x, total);
     var low = 0u;
     var high = live.bins;
-    while high - low > 1u {
+    for (var round = 0u; round < 32u; round++) {
+        if high - low <= 1u {
+            break;
+        }
         let middle = (low + high) / 2u;
         if plan[middle] <= drawn { low = middle; } else { high = middle; }
     }
@@ -589,14 +592,15 @@ fn take_next(trip: ptr<function, Trip>, photon: ptr<function, Photon>, bin: ptr<
     let most = arrayLength(&travellers) / 2u;
     let count = min(atomicLoad(&travels[list]), most);
     var number = count;
-    loop {
+    for (var taken = 0u; taken < count; taken++) {
         number = atomicAdd(&travels[3], 1u);
-        if number >= count {
-            return false;
-        }
-        if travellers[list * most + number].bright_first > 0.0 {
+        if number >= count || travellers[list * most + number].bright_first > 0.0 {
             break;
         }
+        number = count;
+    }
+    if number >= count {
+        return false;
     }
     let old = travellers[list * most + number];
     let is_quick = (old.is & IS_QUICK) != 0u;

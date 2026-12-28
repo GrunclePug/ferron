@@ -67,7 +67,7 @@ impl Exact {
             include_str!("../shaders/clouds_exact.wgsl"),
         ]
         .concat();
-        let module = crate::layout::module(gpu, "walks", source);
+        let module = gpu.shader("walks", &source);
         let stores = &scape.stores;
         let pass = Pass::new(
             gpu,

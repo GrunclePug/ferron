@@ -7,8 +7,8 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
-# The same as in the workspace, except that `unsafe` code isn't forbidden but denied: one function here needs it,
-# to turn on ray tracing hardware.
+# The same as in the workspace, except that `unsafe` code isn't forbidden but denied: two functions here need it,
+# to turn on ray tracing hardware and to leave out checks that a shader has shown to be needless.
 [lints.rust]
 unsafe_code = "deny"
 

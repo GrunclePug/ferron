@@ -307,7 +307,7 @@ fn see_on() {
     var dice = vec4(0u);
     var seen: Glance;
     var goes_on = false;
-    loop {
+    for (var round = 0u; round < ROUNDS; round++) {
         if !goes_on {
             if !take_next(QUESTIONS, count, &number) {
                 break;
@@ -345,7 +345,7 @@ fn see_likely() {
     var dice = vec4(0u);
     var seen: Glance;
     var goes_on = false;
-    loop {
+    for (var round = 0u; round < ROUNDS; round++) {
         if !goes_on {
             if !take_next(0u, count, &number) {
                 break;

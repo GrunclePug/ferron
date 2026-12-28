@@ -104,7 +104,8 @@ fn guide_for(h: vec2<u32>) -> u32 {
             continue;
         }
         // Another one in each picture, for those that don't get it.
-        for (var skip = ((h.y >> 4u) + live.frame) % countOneBits(free); skip > 0u; skip--) {
+        let skip = ((h.y >> 4u) + live.frame) % countOneBits(free);
+        for (var j = 0u; j < skip; j++) {
             free &= free - 1u;
         }
         let wish = wish_key(g + firstTrailingBit(free));

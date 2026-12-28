@@ -7,7 +7,7 @@ use ferron_gpu::{GpuContext, GpuError, GpuTimers, Later, PrefixSum};
 use glam::Vec3;
 
 use crate::crowd::{LAMP_GONE, SKY_CHANGED, ShinerRow};
-use crate::layout::{Kind, layout, module};
+use crate::layout::{Kind, layout};
 use crate::stage::WorldLayouts;
 use crate::{Bands, Eye, LightError, Stage};
 
@@ -416,7 +416,7 @@ impl Pipelines {
     /// Drivers take long for shaders with many rays, but they can translate several side by side.
     fn new(gpu: &GpuContext, world: &WorldLayouts, source: &str, layouts: &Layouts) -> Self {
         let make = |layout, name: &'static str, own: &str, entry: &'static str| {
-            let module = module(gpu, name, source.to_owned() + own);
+            let module = gpu.shader(name, &(source.to_owned() + own));
             world.pipeline(gpu, layout, &module, entry)
         };
         let plan = include_str!("shaders/live_plan.wgsl");
@@ -425,7 +425,7 @@ impl Pipelines {
             let (plain, guided) = (&layouts.plain, &layouts.guided);
             let lists = include_str!("shaders/live_lists.wgsl");
             let own = include_str!("shaders/live_see.wgsl");
-            let sees = module(gpu, "light-see", source.to_owned() + lists + own);
+            let sees = gpu.shader("light-see", &(source.to_owned() + lists + own));
             let [see, see_on, see_likely] = ["see", "see_on", "see_likely"].map(|entry| {
                 let sees = sees.clone();
                 scope.spawn(move || world.pipeline(gpu, &layouts.see, &sees, entry))
@@ -433,13 +433,13 @@ impl Pipelines {
             let [count_glass, count_unlikely] = ["count_glass", "count_unlikely"]
                 .map(|entry| world.pipeline(gpu, &layouts.count_rays, &sees, entry));
             let own = include_str!("shaders/live_veil.wgsl");
-            let hazes = module(gpu, "light-haze", source.to_owned() + own);
+            let hazes = gpu.shader("light-haze", &(source.to_owned() + own));
             let [haze, haze_cells] = ["haze", "haze_cells"].map(|entry| {
                 let hazes = hazes.clone();
                 scope.spawn(move || world.pipeline(gpu, &layouts.haze, &hazes, entry))
             });
             let own = include_str!("shaders/live_gather.wgsl");
-            let gathers = module(gpu, "light-gather", source.to_owned() + lists + own);
+            let gathers = gpu.shader("light-gather", &(source.to_owned() + lists + own));
             let [gather, bounce, ask, go_on, rest, in_air] =
                 ["gather", "bounce", "ask", "go_on", "rest", "in_air"].map(|entry| {
                     let gathers = gathers.clone();
@@ -448,14 +448,14 @@ impl Pipelines {
             let [count_rays, count_in_air] = ["count_rays", "count_in_air"]
                 .map(|entry| world.pipeline(gpu, &layouts.count_rays, &gathers, entry));
             let own = include_str!("shaders/live_photons.wgsl");
-            let flown = module(gpu, "light-photons", source.to_owned() + own);
+            let flown = gpu.shader("light-photons", &(source.to_owned() + own));
             let [photons, travel, arrive] = ["photons", "travel", "arrive"].map(|entry| {
                 let flown = flown.clone();
                 scope.spawn(move || world.pipeline(gpu, &layouts.photons, &flown, entry))
             });
             let [count_travellers, count_late] = ["count_travellers", "count_late"]
                 .map(|entry| world.pipeline(gpu, &layouts.count_travellers, &flown, entry));
-            let settles = module(gpu, "light-settle", source.to_owned() + settle);
+            let settles = gpu.shader("light-settle", &(source.to_owned() + settle));
             let [probe, probe_new, look_up, settled] = ["probe", "probe_new", "look_up", "settle"]
                 .map(|entry| {
                     let settles = settles.clone();

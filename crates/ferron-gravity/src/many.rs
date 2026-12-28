@@ -117,12 +117,7 @@ struct Programs(Vec<(&'static str, wgpu::ComputePipeline)>);
 impl Programs {
     /// Compile the functions called `entries` from `source`, all at the same time.
     fn new(gpu: &GpuContext, source: &str, entries: &[&'static str]) -> Self {
-        let module = gpu
-            .device
-            .create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("many-bodies"),
-                source: wgpu::ShaderSource::Wgsl(source.into()),
-            });
+        let module = gpu.shader("many-bodies", source);
         let compile = |entry: &'static str| {
             let pipeline = gpu
                 .device

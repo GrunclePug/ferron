@@ -268,6 +268,6 @@ fn pipeline(
     source: &str,
     entry: &str,
 ) -> wgpu::ComputePipeline {
-    let module = crate::layout::module(gpu, "light-reference", source.to_owned());
+    let module = gpu.shader("light-reference", source);
     stage.layouts().pipeline(gpu, layout, &module, entry)
 }

@@ -8,7 +8,7 @@ use std::thread;
 
 use ferron_core::Dim;
 
-use crate::GpuContext;
+use crate::{Doubts, GpuContext};
 
 /// WGSL for random numbers without a shared generator. Put it in front of the shader.
 ///
@@ -39,17 +39,35 @@ pub fn prelude<D: Dim>() -> String {
 }
 
 impl GpuContext {
+    /// Bring a shader to the device.
+    ///
+    /// `wgpu` puts checks into every shader. This leaves out two that cost much, if the shader itself shows that they
+    /// could never find anything: see [`Doubts::about`]. The others stay.
+    #[expect(unsafe_code, reason = "wgpu can't know that a check is needless")]
+    pub fn shader(&self, label: &str, source: &str) -> wgpu::ShaderModule {
+        let doubts = Doubts::about(source);
+        for doubt in [&doubts.loops, &doubts.rays].into_iter().flatten() {
+            log::debug!("{label} keeps a check: {doubt}");
+        }
+        let mut checks = wgpu::ShaderRuntimeChecks::checked();
+        checks.force_loop_bounding = doubts.loops.is_some();
+        checks.ray_query_initialization_tracking = doubts.rays.is_some();
+        let shader = wgpu::ShaderModuleDescriptor {
+            label: Some(label),
+            source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(source)),
+        };
+        // SAFETY: Without the count of rounds, no loop may run forever, and without the watch over rays, they have to
+        // keep the rules of the hardware. A check is only left out if `Doubts` has shown just that for this very text.
+        // All others are on, which this function doesn't have to answer for.
+        unsafe { self.device.create_shader_module_trusted(shader, checks) }
+    }
+
     /// Create a compute pipeline from the function `entry` of `source`.
     ///
     /// Its bind groups follow from what `entry` uses, so make them with
     /// [`GpuContext::bind_group`].
     pub fn compute_pipeline(&self, source: &str, entry: &str) -> wgpu::ComputePipeline {
-        let module = self
-            .device
-            .create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some(entry),
-                source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(source)),
-            });
+        let module = self.shader(entry, source);
         self.device
             .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(entry),

@@ -116,7 +116,8 @@ fn make_sunshine(@builtin(global_invocation_id) group_id: vec3<u32>) {
     depths[select(0u, SLICES, down)] = 0.0;
     for (var i = 0u; i < SLICES; i++) {
         let slice = select(i, SLICES - 1u - i, down);
-        for (var j = 0.5; j < steps; j += 1.0) {
+        for (var part = 0u; part < u32(steps); part++) {
+            let j = f32(part) + 0.5;
             let h = (f32(slice) + j / steps) * high;
             depth += thickness_at(foot + slant * h, h, fine) * far / steps;
         }
@@ -165,7 +166,8 @@ fn depth_seen_to_sun(q: vec2<f32>, h: f32, fine: f32) -> f32 {
     }
     let steps = clamp(ceil(sqrt(far / 10.0)), 1.0, 7.0);
     var from_there = 0.0;
-    for (var i = 1.0; i <= steps; i += 1.0) {
+    for (var part = 0u; part < u32(steps); part++) {
+        let i = f32(part + 1u);
         let end = far * (i / steps) * (i / steps);
         let half = vec3(q.x, h, q.y) + 0.5 * (from_there + end) * cloud.sun;
         depth += thickness_at(half.xz, half.y, max(fine, 0.3 * (end - from_there))) * (end - from_there);
@@ -469,7 +471,10 @@ fn march(along: vec3<f32>, wide: f32) -> vec4<f32> {
     var folds = 0.0;
     var far = 0.0;
     var step = 0.0;
-    for (var i = 0u; i < 320u && t < end; i++) {
+    for (var i = 0u; i < 320u; i++) {
+        if t >= end {
+            break;
+        }
         let fine = t * wide;
         let least = max(6.0, 2.0 * fine);
         let low = height_on(along.y, t);

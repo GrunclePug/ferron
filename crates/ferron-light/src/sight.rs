@@ -5,7 +5,6 @@ use std::f64::consts::PI;
 use bytemuck::{Pod, Zeroable};
 use ferron_gpu::{GpuContext, GpuError, Later};
 
-use crate::layout::module;
 use crate::{Bands, daylight};
 
 /// Most sizes on which light spreads in the eye.
@@ -228,7 +227,7 @@ impl Sight {
                 picture(2, fragment, true),
             ]),
         ];
-        let module = module(gpu, "sight", include_str!("shaders/sight.wgsl").to_owned());
+        let module = gpu.shader("sight", include_str!("shaders/sight.wgsl"));
         let pipeline_layout = |groups: &[&wgpu::BindGroupLayout]| {
             let groups: Vec<_> = groups.iter().map(|group| Some(*group)).collect();
             gpu.device

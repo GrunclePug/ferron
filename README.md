@@ -200,7 +200,7 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * **Gas that falls into a black hole**: A ring of gas becomes turbulent by itself, falls in, and jets take energy out of the hole's spin. How much falls in, with how much spin and field, is [compared with nine other programs](docs/design.md#magnetised-gas-ferron-plasma), and radio waves from the moving gas show what a telescope would see.
 * **Fast neighbour search**: Sorts a million particles into a 2D or 3D grid in 0.07 ms on an RTX 4080 ([benchmarks](docs/benchmarks.md)), in boxes with walls or wrap-around, and is checked against brute force.
 * **Same input, same result**: `clippy.toml` bans hash maps, wall-clock reads and platform float functions in every crate, which use `libm` instead.
-* **Safe Rust**: Compiles with `unsafe_code = "forbid"` and embedded shaders, except for one line that turns on ray tracing hardware. Only the shader compiler for bodies on the GPU, which `make tools` installs, needs C++.
+* **Safe Rust**: Compiles with `unsafe_code = "forbid"` and embedded shaders, except for two lines: one turns on ray tracing hardware, and one leaves out checks of `wgpu` that a shader has been shown not to need. Only the shader compiler for bodies on the GPU, which `make tools` installs, needs C++.
 
 ## Installation
 

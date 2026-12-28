@@ -552,13 +552,19 @@ fn probe_new(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_
                 // More often where there is more of it.
                 var left = area * roll(&dice).x;
                 var j = 0u;
-                while j + 1u < PROBES && (left >= areas[own][j] || areas[own][j] <= 0.0) {
+                for (; j < PROBES - 1u; j++) {
+                    if left < areas[own][j] && areas[own][j] > 0.0 {
+                        break;
+                    }
                     left -= areas[own][j];
-                    j++;
                 }
                 if areas[own][j] <= 0.0 {
                     // Rounding has left it behind the last one.
-                    for (j = 0u; areas[own][j] <= 0.0; j++) {}
+                    for (j = 0u; j < PROBES - 1u; j++) {
+                        if areas[own][j] > 0.0 {
+                            break;
+                        }
+                    }
                 }
                 jobs[first + ray] = Job(vec4(places[own][j], 0u), vec3(0.0), c | ray << 30u);
             }
@@ -575,7 +581,7 @@ fn look_up() {
     let count = min(atomicLoad(&wanted[jobs_count()]), arrayLength(&jobs));
     var climb: Climb;
     var goes_on = false;
-    loop {
+    for (var round = 0u; round < ROUNDS; round++) {
         if !goes_on {
             let number = atomicAdd(&wanted[jobs_taken()], 1u);
             if number >= count {

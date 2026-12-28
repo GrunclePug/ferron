@@ -92,6 +92,12 @@ fn through_smoke(start: vec3<f32>, along: vec3<f32>, far: f32) -> Through {
         smoke_pace / length(way), at, way);
 }
 
+// More steps than fit into the box, where each is so many cells long. Far away, a step can get lost in rounding, and
+// a loop would never end.
+fn most_in_smoke(pace: f32) -> u32 {
+    return u32(1.1 * length(world.smoke_cells) / pace) + 2u;
+}
+
 fn smoke_in(way: Through, far: f32) -> f32 {
     return textureSampleLevel(smoke, smooth_table, (way.at + far * way.along) / world.smoke_cells, smoke_pace - 1.0).x;
 }
@@ -101,8 +107,14 @@ fn haze_depth(start: vec3<f32>, along: vec3<f32>, far: f32) -> vec2<f32> {
     if has_smoke() {
         let way = through_smoke(start, along, far);
         // The middle of each step stands for all of it. The same steps come out for each `far`.
-        for (var at = way.from_there; at < way.to; at += way.step) {
+        let most = most_in_smoke(smoke_pace);
+        var at = way.from_there;
+        for (var i = 0u; i < most; i++) {
+            if at >= way.to {
+                break;
+            }
             sum += smoke_in(way, at + 0.5 * way.step) * min(way.step, way.to - at);
+            at += way.step;
         }
     }
     return vec2(layer_depth(start, along, far), sum);
@@ -124,7 +136,12 @@ fn haze_far(start: vec3<f32>, along: vec3<f32>, depth: f32, worth: vec2<f32>) ->
         if way.to > way.from_there {
             sum.x = layer_depth(start, along, way.from_there);
             if sum.x * worth.x < depth {
-                for (var at = way.from_there; at < way.to; at += way.step) {
+                let most = most_in_smoke(smoke_pace);
+                var at = way.from_there;
+                for (var i = 0u; i < most; i++) {
+                    if at >= way.to {
+                        break;
+                    }
                     let long = min(way.step, way.to - at);
                     let much = vec2(layer_depth(start + at * along, along, long) / long, smoke_in(way, at + 0.5 * way.step));
                     let rest = depth - dot(sum, worth);
@@ -133,6 +150,7 @@ fn haze_far(start: vec3<f32>, along: vec3<f32>, depth: f32, worth: vec2<f32>) ->
                         return Reach(at + part, sum + part * much, much);
                     }
                     sum += much * long;
+                    at += way.step;
                 }
                 from_here = way.to;
             } else {

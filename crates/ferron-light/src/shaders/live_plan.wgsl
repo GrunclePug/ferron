@@ -22,7 +22,11 @@ fn learn(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocation
         known[id.x] = mean;
         parts[own] = sqrt(mean);
     }
-    for (var step = GROUP / 2u; step > 0u; step /= 2u) {
+    for (var round = 1u; round < 32u; round++) {
+        let step = GROUP >> round;
+        if step == 0u {
+            break;
+        }
         workgroupBarrier();
         if own < step {
             parts[own] += parts[own + step];

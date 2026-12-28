@@ -1,54 +1,34 @@
-// Let the hardware search. It asks the shader where a ray meets the shape in a box. Copies carry their
-// own number, because the hardware counts only those that are there.
+// Let the hardware search among triangles. `proof.rs` knows this text word by word and lets it go without the checks of
+// `wgpu`, so it has to keep the rules by itself, whatever it is given:
+//
+// * All numbers of a ray are finite, and it doesn't end before it begins.
+// * The best hit is only read once the search is over. The hardware has no questions about triangles that hide
+//   everything, so it is over at once. If it did ask, there would be no answer.
 
-@group(RAYS_GROUP) @binding(4) var rays_scene: acceleration_structure;
+fn rays_broken(v: vec3<f32>) -> bool {
+    // By their bits, because compilers may believe that such numbers don't occur.
+    let powers = bitcast<vec3<u32>>(v) & vec3<u32>(0x7f800000u);
+    return powers.x == 0x7f800000u || powers.y == 0x7f800000u || powers.z == 0x7f800000u;
+}
 
 fn rays_search(kinds: u32, start: vec3<f32>, along: vec3<f32>, nearest: f32, furthest: f32, any: bool) -> Met {
     var met = Met(-1.0, 0u, 0u, vec2(0.0));
-    var query: ray_query;
-    if !RAYS_BOXES {
-        // The hardware needs no answers from the shader, and may stop at the first triangle if any will do.
-        let flags = select(RAY_FLAG_FORCE_OPAQUE, RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_TERMINATE_ON_FIRST_HIT, any);
-        rayQueryInitialize(&query, rays_scene, RayDesc(flags, kinds, nearest, furthest, start, along));
-        rayQueryProceed(&query);
-        let best = rayQueryGetCommittedIntersection(&query);
-        if best.kind == RAY_QUERY_INTERSECTION_TRIANGLE {
-            met = Met(best.t, best.instance_custom_data, best.primitive_index, best.barycentrics);
-        }
+    if rays_broken(start) || rays_broken(along) || !(nearest >= 0.0 && nearest < 3.4e38 && nearest <= furthest) {
         return met;
     }
-    rayQueryInitialize(&query, rays_scene, RayDesc(RAY_FLAG_NONE, kinds, nearest, furthest, start, along));
-    while rayQueryProceed(&query) {
-        let near = rayQueryGetCandidateIntersection(&query);
-        if near.kind != RAY_QUERY_INTERSECTION_AABB {
-            continue;
-        }
-        let ray = ray_in_form(near.instance_custom_data, start, along);
-        var reach = select(furthest, met.distance, met.distance >= 0.0);
-        if RAYS_TRIANGLES {
-            let best = rayQueryGetCommittedIntersection(&query);
-            if best.kind != RAY_QUERY_INTERSECTION_NONE {
-                reach = min(reach, best.t);
-            }
-        }
-        let distance = meet(near.instance_custom_data, near.primitive_index, ray.start, ray.along, nearest, reach);
-        if distance < nearest || distance > reach {
-            continue;
-        }
-        if met.distance < 0.0 || distance < met.distance || near.instance_custom_data < met.placed
-            || (near.instance_custom_data == met.placed && near.primitive_index < met.part) {
-            met = Met(distance, near.instance_custom_data, near.primitive_index, vec2(0.0));
-            rayQueryGenerateIntersection(&query, distance);
-            if any {
-                return met;
-            }
-        }
+    // Everything hides what is behind it (1), and if any will do, stop at the first (4).
+    var flags = 1u;
+    if any {
+        flags = 5u;
     }
-    if RAYS_TRIANGLES {
-        let best = rayQueryGetCommittedIntersection(&query);
-        if best.kind == RAY_QUERY_INTERSECTION_TRIANGLE {
-            return Met(best.t, best.instance_custom_data, best.primitive_index, best.barycentrics);
-        }
+    var query: ray_query;
+    rayQueryInitialize(&query, rays_scene, RayDesc(flags, kinds, nearest, furthest, start, along));
+    if rayQueryProceed(&query) {
+        return met;
+    }
+    let best = rayQueryGetCommittedIntersection(&query);
+    if best.kind == RAY_QUERY_INTERSECTION_TRIANGLE {
+        met = Met(best.t, best.instance_custom_data, best.primitive_index, best.barycentrics);
     }
     return met;
 }

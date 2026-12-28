@@ -4,7 +4,7 @@ use ferron_gpu::{GpuContext, GpuTimers, Way, read_buffer};
 use glam::Affine3A;
 
 use super::*;
-use crate::layout::{Kind, layout, module};
+use crate::layout::{Kind, layout};
 use crate::{Matter, Mesh, Stage, World};
 
 fn moment(days: f64) -> Moment {
@@ -155,7 +155,7 @@ impl Looks {
         let way = Way::best(&gpu);
         let stage = Stage::new(&gpu, &mut world, way).expect("the world is fine");
         let own = layout(&gpu, "looks", &[(0, Kind::Uniform), (1, Kind::Write)]);
-        let shader = module(&gpu, "looks", stage.source() + SHADER);
+        let shader = gpu.shader("looks", &(stage.source() + SHADER));
         let pipeline = stage.layouts().pipeline(&gpu, &own, &shader, "look");
         let settings = gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("looks"),

@@ -42,7 +42,11 @@ fn teach(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_inde
     guides[g].mean[own] = mean;
     parts[own] = sqrt(mean);
     // Sums of all before, in steps that get twice as long (Hillis and Steele 1986).
-    for (var step = 1u; step < WAYS; step *= 2u) {
+    for (var round = 0u; round < 32u; round++) {
+        let step = 1u << round;
+        if step >= WAYS {
+            break;
+        }
         workgroupBarrier();
         let more = select(0.0, parts[own - step], own >= step);
         workgroupBarrier();
@@ -122,7 +126,10 @@ fn teach_lamps(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocatio
     workgroupBarrier();
     if own == 0u {
         var sum = 0.0;
-        for (var i = 0u; i < 2u * LAMPS && sorted_names[i] != 0u; i++) {
+        for (var i = 0u; i < 2u * LAMPS; i++) {
+            if sorted_names[i] == 0u {
+                break;
+            }
             sum += sorted_means[i];
         }
         for (var i = 0u; i < LAMPS; i++) {
@@ -130,7 +137,10 @@ fn teach_lamps(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocatio
             means[i] = 0.0;
         }
         // Lamps whose light doesn't come any more make place for others.
-        for (var i = 0u; i < 2u * LAMPS && sorted_names[i] != 0u && sorted_means[i] > 1e-4 * sum; i++) {
+        for (var i = 0u; i < 2u * LAMPS; i++) {
+            if sorted_names[i] == 0u || !(sorted_means[i] > 1e-4 * sum) {
+                break;
+            }
             for (var j = 0u; j < LAMP_TRIES; j++) {
                 let slot = lamp_slot(sorted_names[i] - 1u, j);
                 if names[slot] == 0u {

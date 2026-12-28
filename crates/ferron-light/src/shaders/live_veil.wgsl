@@ -104,7 +104,7 @@ fn haze(@builtin(global_invocation_id) id: vec3<u32>) {
     var light = Light(0.0);
     // Places in the light of the Sun, and one on a lamp.
     const PLACES = 2u;
-    for (var i = 0u; i <= PLACES; i++) {
+    for (var i = 0u; i < PLACES + 1u; i++) {
         var from_there: Lit;
         if i < PLACES {
             if world.sun_radius <= 0.0 {

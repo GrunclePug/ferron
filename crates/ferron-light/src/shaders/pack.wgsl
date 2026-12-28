@@ -569,7 +569,10 @@ fn colours(@builtin(global_invocation_id) id: vec3<u32>) {
     if best_off > GOOD {
         two_lines();
     }
-    for (var alone = 0u; alone < 4u && best_off > GOOD; alone++) {
+    for (var alone = 0u; alone < 4u; alone++) {
+        if best_off <= GOOD {
+            break;
+        }
         line_and_one(alone);
     }
     let at = id.y * job.row + 4u * id.x;
@@ -670,7 +673,10 @@ fn single(channel: u32) -> vec2<u32> {
         made = single_with(vec2(255.0, 254.0), channel);
     }
     var ends = vec2(high, low);
-    for (var turn = 0u; turn < 3u && made.off > 0.01; turn++) {
+    for (var turn = 0u; turn < 3u; turn++) {
+        if made.off <= 0.01 {
+            break;
+        }
         let whole = round(ends);
         if whole.x > whole.y {
             let other = single_with(whole, channel);

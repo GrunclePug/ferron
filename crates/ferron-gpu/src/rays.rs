@@ -8,6 +8,7 @@
 use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt as _;
 
+use crate::proof::HARDWARE;
 use crate::{GpuContext, GpuError};
 
 /// How to search.
@@ -774,11 +775,15 @@ impl Rays {
         self.forms.iter().any(|form| form.triangles.is_some())
     }
 
+    fn has_boxes(&self) -> bool {
+        self.forms.iter().any(|form| form.triangles.is_none())
+    }
+
     /// WGSL to put in front of a shader, whose buffers are in bind group `group`. A shader for the
     /// hardware has to begin with this.
     pub fn source(&self, group: u32) -> String {
         // What a scene doesn't have needn't be in its shader.
-        let boxes = self.forms.iter().any(|form| form.triangles.is_none());
+        let boxes = self.has_boxes();
         let triangles = self.has_triangles();
         let mut source = String::new();
         if self.way == Way::Hardware {
@@ -805,11 +810,14 @@ impl Rays {
                  nearest: f32, reach: f32) {}\n"
             };
             source += include_str!("shaders/rays_part.wgsl");
+        } else {
+            source += "@group(RAYS_GROUP) @binding(4) var rays_scene: acceleration_structure;\n";
         }
         source += match self.way {
             Way::Plain => include_str!("shaders/rays_plain.wgsl"),
             Way::Tree => include_str!("shaders/rays_tree.wgsl"),
-            Way::Hardware => include_str!("shaders/rays_hardware.wgsl"),
+            Way::Hardware if boxes => include_str!("shaders/rays_hardware_boxes.wgsl"),
+            Way::Hardware => HARDWARE,
         };
         source += include_str!("shaders/rays_ends.wgsl");
         source.replace("RAYS_GROUP", &group.to_string())
@@ -851,7 +859,8 @@ impl Rays {
     fn buffers(&self) -> impl Iterator<Item = (u32, &wgpu::Buffer)> {
         let all = [&self.placings, &self.branches, &self.order, &self.faces];
         (0..).zip(all).filter(|(binding, _)| match binding {
-            0 => !self.single,
+            // The hardware knows where the triangles of each copy are.
+            0 => !self.single && (self.way != Way::Hardware || self.has_boxes()),
             1 => self.way == Way::Tree,
             // The hardware has its own tree.
             2 => self.way != Way::Hardware,

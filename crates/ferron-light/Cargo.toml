@@ -35,6 +35,7 @@ ferron-denoise.workspace = true
 ferron-photons.workspace = true
 env_logger.workspace = true
 ferron-gpu.workspace = true
+log.workspace = true
 
 [[example]]
 name = "compare"

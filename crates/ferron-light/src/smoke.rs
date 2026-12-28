@@ -5,7 +5,6 @@ use ferron_gpu::GpuContext;
 use ferron_view::spectrum::integrate_blackbody_xyz;
 use glam::{Affine3A, Vec3, Vec4};
 
-use crate::layout::module;
 use crate::{Bands, Haze, LightError};
 
 /// Haze with a shape: smoke that rises, a cloud of dust, or steam. A grid says how much of it is where. There can be
@@ -260,7 +259,7 @@ fn pipelines(
     source: &str,
     entries: [&str; 2],
 ) -> [wgpu::ComputePipeline; 2] {
-    let module = module(gpu, "light-smoke", source.to_owned());
+    let module = gpu.shader("light-smoke", source);
     let layout = gpu
         .device
         .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {

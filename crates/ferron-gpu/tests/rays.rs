@@ -3,7 +3,7 @@
 use bytemuck::{Pod, Zeroable};
 use ferron_core::Rng;
 use ferron_core::glam::Vec3;
-use ferron_gpu::{Bounds, Form, GpuContext, Placed, Rays, Way, read_buffer};
+use ferron_gpu::{Bounds, Doubts, Form, GpuContext, Placed, Rays, Way, read_buffer};
 
 const RAYS: u32 = 4096;
 
@@ -43,6 +43,8 @@ fn meet(placed: u32, part: u32, start: vec3<f32>, along: vec3<f32>, nearest: f32
 }
 
 @compute @workgroup_size(64) fn search(@builtin(global_invocation_id) id: vec3<u32>) {
+    // Without boxes, nothing asks for `meet`.
+    _ = &balls;
     let start = rays[2u * id.x];
     let along = rays[2u * id.x + 1u].xyz;
     // Every third ray looks for one kind only.
@@ -400,4 +402,90 @@ fn the_hardware_finds_what_trying_everything_finds() {
     }
     compare_moved(&gpu, Way::Hardware);
     compare_grown(&gpu, Way::Hardware);
+}
+
+/// Rays whose numbers come straight from a buffer.
+const ANY_RAYS: &str = "
+@group(0) @binding(0) var<storage, read> rays: array<vec4<f32>>;
+@group(0) @binding(1) var<storage, read_write> mets: array<vec2<f32>>;
+
+@compute @workgroup_size(1) fn search(@builtin(global_invocation_id) id: vec3<u32>) {
+    let start = rays[2u * id.x];
+    let along = rays[2u * id.x + 1u];
+    let met = first_met(start.xyz, along.xyz, start.w, along.w);
+    let blocked = anything_met(start.xyz, along.xyz, start.w, along.w);
+    mets[id.x] = vec2(met.distance, f32(u32(blocked)));
+}
+";
+
+/// `wgpu` doesn't watch rays among triangles, so they have to keep the rules of the hardware by themselves.
+fn broken_rays_meet_nothing(gpu: &GpuContext) {
+    let corners = [[-9.0, -9.0, -2.0], [9.0, -9.0, -2.0], [0.0, 9.0, -2.0]];
+    let form = Form::Triangles {
+        corners: &corners,
+        faces: &[[0, 1, 2]],
+    };
+    let rays =
+        Rays::new(gpu, Way::Hardware, &[form], &[Placed::still(0)]).expect("the scene is fine");
+    let source = rays.source(1) + ANY_RAYS;
+    assert_eq!(Doubts::about(&source), Doubts::default());
+
+    // Where it starts and its nearest distance, its direction and its furthest one.
+    let good = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0, 100.0];
+    let mut lines = vec![(good, true)];
+    let (nan, infinite) = (f32::NAN, f32::INFINITY);
+    for i in 0..7 {
+        for broken in [nan, -nan, infinite, -infinite] {
+            let mut line = good;
+            line[i] = broken;
+            lines.push((line, false));
+        }
+    }
+    for (nearest, furthest, meets) in [
+        (0.0, infinite, true),
+        (0.0, nan, false),
+        (0.0, -infinite, false),
+        (-1.0, 100.0, false),
+        (3.0, 1.0, false),
+        (infinite, infinite, false),
+        (0.0, 1.0, false),
+    ] {
+        let mut line = good;
+        (line[3], line[7]) = (nearest, furthest);
+        lines.push((line, meets));
+    }
+
+    let pipeline = gpu.compute_pipeline(&source, "search");
+    let mut encoder = gpu.device.create_command_encoder(&Default::default());
+    let numbers: Vec<_> = lines.iter().map(|(line, _)| *line).collect();
+    let given = gpu.storage_buffer("rays", 8 * lines.len() as u32);
+    gpu.record_write(&mut encoder, &given, &numbers);
+    let mets = gpu.storage_buffer("mets", 2 * lines.len() as u32);
+    let group = gpu.bind_group(&pipeline, &[(0, &given), (1, &mets)]);
+    let scene = rays.bind_group(gpu, &pipeline, 1);
+    let mut pass = encoder.begin_compute_pass(&Default::default());
+    pass.set_pipeline(&pipeline);
+    pass.set_bind_group(0, &group, &[]);
+    pass.set_bind_group(1, &scene, &[]);
+    pass.dispatch_workgroups(lines.len() as u32, 1, 1);
+    drop(pass);
+    gpu.queue.submit(Some(encoder.finish()));
+    let mets: Vec<[f32; 2]> = read_buffer(gpu, &mets, lines.len()).expect("the device works");
+    for ((line, meets), met) in lines.iter().zip(mets) {
+        let want = if *meets { [2.0, 1.0] } else { [-1.0, 0.0] };
+        assert_eq!(met, want, "{line:?}");
+    }
+}
+
+#[test]
+fn broken_rays_meet_nothing_with_the_hardware() {
+    let gpu = GpuContext::new_headless_with_rays(true).expect("lavapipe has ray queries");
+    broken_rays_meet_nothing(&gpu);
+}
+
+#[test]
+#[ignore = "needs a card that traces rays"]
+fn broken_rays_meet_nothing_on_a_card() {
+    let gpu = GpuContext::new_headless_with_rays(false).expect("the card has ray queries");
+    broken_rays_meet_nothing(&gpu);
 }

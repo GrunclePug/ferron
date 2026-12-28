@@ -354,6 +354,11 @@ fn away_from(bucket: u32) -> u32 {
 // Where cells go that find no room in their first bucket. One that finds none in any is left out, and which one that is
 // would be another one in each run. With 4, that happened to one in 25,000 where a table was 40% full.
 const BUCKETS = 16u;
+
+// More rounds than any thread gets to, for loops that go on until all work is done. Because they count, `ferron-gpu` can
+// show that they end, and `wgpu` needn't watch them.
+const ROUNDS = 0xffffffffu;
+
 fn other_bucket(h: vec2<u32>, i: u32) -> u32 {
     return ((h.x / SLOTS + i * (h.y >> 7u | 1u)) & live.buckets) * SLOTS;
 }
@@ -371,7 +376,7 @@ fn seek(w: Where) -> u32 {
 
 fn seek_hash(h: vec2<u32>) -> u32 {
     var bucket = h.x;
-    for (var j = 1u; ; j++) {
+    for (var j = 1u; j < BUCKETS + 1u; j++) {
         let low = old_keys[bucket / 4u];
         let high = old_keys[bucket / 4u + 1u];
         let there = firstTrailingBit(same_of(low, h.y) | same_of(high, h.y) << 4u);
@@ -383,9 +388,6 @@ fn seek_hash(h: vec2<u32>) -> u32 {
             if old_keys[away / 4u][away % 4u] == 0u {
                 return NONE;
             }
-        }
-        if j == BUCKETS {
-            return NONE;
         }
         bucket = other_bucket(h, j);
     }
@@ -427,7 +429,10 @@ fn claim(w: Where, h: vec2<u32>, old: u32, wants: u32) -> u32 {
             c = other_bucket(h, i / SLOTS);
         }
         var key = atomicLoad(&keys[c]);
-        for (var again = 0u; key == 0u && again < 8u; again++) {
+        for (var again = 0u; again < 8u; again++) {
+            if key != 0u {
+                break;
+            }
             let tried = atomicCompareExchangeWeak(&keys[c], 0u, h.y);
             key = tried.old_value;
             if tried.exchanged {

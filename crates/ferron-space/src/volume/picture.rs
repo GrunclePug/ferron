@@ -1019,12 +1019,7 @@ fn render_pipeline(
     [vertex, fragment]: [&str; 2],
     blend: Option<wgpu::BlendState>,
 ) -> wgpu::RenderPipeline {
-    let module = gpu
-        .device
-        .create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some(label),
-            source: wgpu::ShaderSource::Wgsl(source.into()),
-        });
+    let module = gpu.shader(label, source);
     gpu.device
         .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(label),

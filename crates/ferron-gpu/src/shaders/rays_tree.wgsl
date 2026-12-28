@@ -45,7 +45,9 @@ fn rays_in_form(met: ptr<function, Met>, placed: u32, start: vec3<f32>, along: v
     if rays_enter(root, ray.start, slope, nearest, rays_reach(met, furthest)) == RAYS_NEVER {
         return;
     }
-    loop {
+    // Each round looks at another branch.
+    let most = arrayLength(&rays_branches);
+    for (var round = 0u; round < most; round++) {
         let first = rays_branches[branch].first;
         let count = rays_branches[branch].count;
         if count == 0u {
@@ -76,7 +78,10 @@ fn rays_in_form(met: ptr<function, Met>, placed: u32, start: vec3<f32>, along: v
         }
         // Go on with what is waiting, if it isn't behind what was met.
         var found = false;
-        while left > 0u {
+        for (var tried = 0u; tried < RAYS_DEEPEST; tried++) {
+            if left == 0u {
+                break;
+            }
             left--;
             if where_from[left] <= rays_reach(met, furthest) {
                 branch = waiting[left];
@@ -103,7 +108,11 @@ fn rays_search(kinds: u32, start: vec3<f32>, along: vec3<f32>, nearest: f32, fur
         waiting[0] = 0u;
         left = 1u;
     }
-    while left > 0u {
+    let most = arrayLength(&rays_branches);
+    for (var round = 0u; round < most; round++) {
+        if left == 0u {
+            break;
+        }
         left--;
         let branch = waiting[left];
         let reach = rays_reach(&met, furthest);

@@ -34,7 +34,12 @@ fn fire_along(start: vec3<f32>, along: vec3<f32>, far: f32, how: u32, left: ptr<
     }
     *left *= exp(-fog * layer_depth(start, along, way.from_there));
     var light = Light(0.0);
-    for (var at = way.from_there; at < way.to; at += way.step) {
+    let most = most_in_smoke(smoke_pace);
+    var at = way.from_there;
+    for (var i = 0u; i < most; i++) {
+        if at >= way.to {
+            break;
+        }
         let long = min(way.step, way.to - at);
         let cell = textureSampleLevel(smoke, smooth_table, (way.at + (at + 0.5 * long) * way.along) / world.smoke_cells,
             smoke_pace - 1.0);
@@ -43,6 +48,7 @@ fn fire_along(start: vec3<f32>, along: vec3<f32>, far: f32, how: u32, left: ptr<
         let mean = select((1.0 - exp(-depth)) / max(depth, vec4(1e-6)), 1.0 - 0.5 * depth, depth < vec4(1e-3));
         light += *left * mean * long * shine_of_smoke(cell);
         *left *= exp(-depth);
+        at += way.step;
     }
     *left *= exp(-fog * layer_depth(start + way.to * along, along, far - way.to));
     return light;
@@ -54,10 +60,16 @@ fn fire_chance(at: vec3<f32>, along: vec3<f32>) -> f32 {
     let way = through_smoke(at, along, FAR);
     let step = way.step * 2.0 / smoke_pace;
     var sum = 0.0;
-    for (var far = way.from_there; far < way.to; far += step) {
+    let most = most_in_smoke(2.0);
+    var far = way.from_there;
+    for (var i = 0u; i < most; i++) {
+        if far >= way.to {
+            break;
+        }
         let next = min(far + step, way.to);
         let cell = textureSampleLevel(smoke, smooth_table, (way.at + 0.5 * (far + next) * way.along) / world.smoke_cells, 1.0);
         sum += cell.y * (next * next * next - far * far * far) / 3.0;
+        far += step;
     }
     return sum / (fire[0] * world.smoke_volume);
 }
@@ -75,7 +87,10 @@ fn any_fire(dice: vec4<f32>) -> vec3<f32> {
     var wanted = dice.x * fire[0];
     var low = 0u;
     var high = groups - 1u;
-    while low < high {
+    for (var round = 0u; round < 32u; round++) {
+        if low >= high {
+            break;
+        }
         let middle = (low + high) / 2u;
         if fire[1u + middle] <= wanted { low = middle + 1u; } else { high = middle; }
     }
@@ -86,7 +101,10 @@ fn any_fire(dice: vec4<f32>) -> vec3<f32> {
     low = low * 256u;
     high = min(low + 255u, count - 1u);
     let before = low;
-    while low < high {
+    for (var round = 0u; round < 32u; round++) {
+        if low >= high {
+            break;
+        }
         let middle = (low + high) / 2u;
         if fire[first + middle - before] <= wanted { low = middle + 1u; } else { high = middle; }
     }

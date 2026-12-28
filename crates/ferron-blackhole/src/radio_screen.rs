@@ -68,12 +68,7 @@ impl RadioScreen {
     /// For targets of this format, which has to be one that takes linear light.
     pub fn new(gpu: &GpuContext, format: wgpu::TextureFormat) -> Self {
         let source = include_str!("shaders/radio_screen.wgsl");
-        let shader = gpu
-            .device
-            .create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("radio-screen"),
-                source: wgpu::ShaderSource::Wgsl(source.into()),
-            });
+        let shader = gpu.shader("radio-screen", source);
         let paint = gpu
             .device
             .create_render_pipeline(&wgpu::RenderPipelineDescriptor {

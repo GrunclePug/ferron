@@ -368,7 +368,8 @@ struct SlabLight {
 // The place of a cosine among the directions of the table.
 fn slab_column(up: f32) -> f32 {
     var i = 0u;
-    for (var step = 8u; step > 0u; step /= 2u) {
+    for (var round = 0u; round < 4u; round++) {
+        let step = 8u >> round;
         let next = i + step;
         if next < 15u && heavens.rows[heavens.slab + next / 4u][next % 4u] < up {
             i = next;
