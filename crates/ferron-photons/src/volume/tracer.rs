@@ -2415,12 +2415,7 @@ fn show_pipeline(gpu: &GpuContext, entry: &str) -> wgpu::RenderPipeline {
         include_str!("../shaders/volume_speckle.wgsl"),
     ]
     .concat();
-    let shader = gpu
-        .device
-        .create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("volume_show.wgsl"),
-            source: wgpu::ShaderSource::Wgsl(source.into()),
-        });
+    let shader = gpu.shader("volume_show.wgsl", &source);
     gpu.device
         .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("volume-show"),

@@ -60,7 +60,7 @@ pub fn plain_device(
 }
 
 /// What `wgpu` wants to see before it gives out ray tracing hardware, which it still counts as an
-/// experiment. This is the only `unsafe` code of ferron.
+/// experiment. The only other `unsafe` code of ferron is in [`GpuContext::shader`].
 #[expect(unsafe_code, reason = "wgpu has no other way to ray tracing hardware")]
 fn experiments() -> wgpu::ExperimentalFeatures {
     // SAFETY: This only says that one knows that experiments may have mistakes. The only one that ferron asks

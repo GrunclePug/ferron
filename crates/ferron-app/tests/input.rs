@@ -3,7 +3,12 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
+
+/// Scripts running at once, if there are as many cores. Lavapipe needs minutes to translate the shaders of the
+/// lighting. If all scripts ran at the same time, those would wait longer than `ferron_gpu::LONGEST_WAIT`.
+const MOST_WORKERS: usize = 8;
 
 /// Script name, the arguments that open the Studio, and how many frames to run.
 const SCRIPTS: [(&str, &str, u32); 51] = [
@@ -204,26 +209,33 @@ fn scripts_end_in_the_recorded_state() {
     let bless = std::env::var_os("FERRON_BLESS").is_some();
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/input");
     let only = std::env::var("FERRON_ONLY").unwrap_or_default();
+    let mut scripts: Vec<_> = SCRIPTS
+        .iter()
+        .filter(|(name, ..)| name.starts_with(&only))
+        .collect();
+    // The longest first, so that nothing waits for them at the end.
+    scripts.sort_by_key(|(_, args, _)| !args.starts_with("light"));
+    let next = AtomicUsize::new(0);
+    let run = || {
+        let mut failures = Vec::new();
+        while let Some(&&(name, args, frames)) = scripts.get(next.fetch_add(1, Ordering::Relaxed)) {
+            let actual = play(&dir, name, args, frames);
+            let recorded = dir.join(format!("{name}.state"));
+            if bless {
+                std::fs::write(&recorded, &actual).expect("write recorded state");
+                continue;
+            }
+            let expected = std::fs::read_to_string(&recorded).unwrap_or_default();
+            failures.extend(differences(&actual, &expected).map(|d| format!("{name}: {d}")));
+        }
+        failures
+    };
+    let count = thread::available_parallelism().map_or(1, |cores| cores.get().min(MOST_WORKERS));
     let failures: Vec<String> = thread::scope(|s| {
-        let runs: Vec<_> = SCRIPTS
-            .iter()
-            .filter(|(name, ..)| name.starts_with(&only))
-            .map(|&(name, args, frames)| {
-                let dir = &dir;
-                s.spawn(move || {
-                    let actual = play(dir, name, args, frames);
-                    let recorded = dir.join(format!("{name}.state"));
-                    if bless {
-                        std::fs::write(&recorded, &actual).expect("write recorded state");
-                        return None;
-                    }
-                    let expected = std::fs::read_to_string(&recorded).unwrap_or_default();
-                    differences(&actual, &expected).map(|d| format!("{name}: {d}"))
-                })
-            })
-            .collect();
-        runs.into_iter()
-            .filter_map(|run| run.join().expect("script run panicked"))
+        let workers: Vec<_> = (0..count).map(|_| s.spawn(run)).collect();
+        workers
+            .into_iter()
+            .flat_map(|worker| worker.join().expect("script run panicked"))
             .collect()
     });
     assert!(failures.is_empty(), "{}", failures.join("\n"));

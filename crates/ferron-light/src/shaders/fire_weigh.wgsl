@@ -19,7 +19,11 @@ fn weigh(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocation
         parts[own] = textureLoad(smoke, vec3(id.x % size.x, id.x / size.x % size.y, id.x / (size.x * size.y)), 0).y;
     }
     // Each round adds the end of the half before to all of the next half.
-    for (var half = 1u; half < GROUP; half *= 2u) {
+    for (var round = 0u; round < 32u; round++) {
+        let half = 1u << round;
+        if half >= GROUP {
+            break;
+        }
         workgroupBarrier();
         if (own & half) != 0u {
             parts[own] += parts[(own & ~(2u * half - 1u)) + half - 1u];

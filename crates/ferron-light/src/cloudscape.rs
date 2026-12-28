@@ -13,7 +13,7 @@ use ferron_gpu::GpuContext;
 use glam::{Vec2, Vec3};
 
 use crate::air::{Drops, Fine, Layer, Spread};
-use crate::layout::{Kind, layout, module};
+use crate::layout::{Kind, layout};
 use crate::stage::Stage;
 
 #[cfg(test)]
@@ -420,7 +420,7 @@ impl LightMap {
         let source = stage.source() + include_str!("shaders/scape_map.wgsl");
         let pipeline = stage
             .layouts()
-            .pipeline(gpu, &own, &module(gpu, label, source), "make_map");
+            .pipeline(gpu, &own, &gpu.shader(label, &source), "make_map");
         let map = gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some(label),
             size: 16 * u64::from(side * side),
@@ -618,7 +618,7 @@ impl Cloudscape {
         };
         gpu.queue
             .write_buffer(&stores.drops, 0, bytemuck::cast_slice(&bends.table));
-        let module = module(gpu, "clouds", source(detail));
+        let module = gpu.shader("clouds", &source(detail));
         let view = wgpu::BindingResource::TextureView;
         let all = |out: usize| -> Vec<(u32, wgpu::BindingResource<'_>)> {
             vec![

@@ -112,10 +112,7 @@ impl Packer {
         // Rows of ours are columns there, so a vector goes before the matrix.
         let source = format!("const OF_COLOUR = mat4x3<f32>({});\n", rows.join(", "))
             + include_str!("../shaders/pack.wgsl");
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("light-pack"),
-            source: wgpu::ShaderSource::Wgsl(source.into()),
-        });
+        let module = gpu.shader("light-pack", &source);
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::COMPUTE,

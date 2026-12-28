@@ -1,7 +1,5 @@
 //! Short ways to describe what shaders use.
 
-use std::borrow::Cow;
-
 use ferron_gpu::GpuContext;
 
 /// What a binding is.
@@ -49,13 +47,5 @@ pub(crate) fn layout(
         .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some(label),
             entries: &entries,
-        })
-}
-
-pub(crate) fn module(gpu: &GpuContext, label: &str, source: String) -> wgpu::ShaderModule {
-    gpu.device
-        .create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some(label),
-            source: wgpu::ShaderSource::Wgsl(Cow::Owned(source)),
         })
 }

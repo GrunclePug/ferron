@@ -6,37 +6,37 @@ Measured on our own machines, with the command that produced each table. Times a
 
 Building a grid with `ferron-grid`, and then searching it: for every particle, count the neighbours within the radius. The search stands in for the forces of a simulation, which do at least as much work for each pair. The box has one cell for each 4 particles, and the particles crowd together in part of it until each cell they fill holds the number shown.
 
-`make grid-bench`, 23 December 2026, version 0.10.0.
+`make grid-bench`, 28 December 2026, version 0.35.0.
 
 NVIDIA GeForce RTX 4080, driver 620.85.02:
 
 |  | Particles | In each cell | Build (ms) | Search (ms) |
 | --- | --- | --- | --- | --- |
-| 2D | 1,000,000 | 2 | 0.058 | 0.125 |
-| 3D | 1,000,000 | 2 | 0.056 | 0.300 |
-| 2D | 1,000,000 | 8 | 0.061 | 0.204 |
-| 3D | 1,000,000 | 8 | 0.060 | 0.580 |
-| 2D | 1,000,000 | 32 | 0.093 | 0.514 |
-| 3D | 1,000,000 | 34 | 0.088 | 1.703 |
-| 2D | 1,000,000 | 129 | 0.155 | 1.755 |
-| 3D | 1,000,000 | 125 | 0.149 | 5.606 |
-| 2D | 1,000,000 | 977 | 0.837 | 12.718 |
-| 3D | 1,000,000 | 1,000 | 0.854 | 41.223 |
-| 2D | 100,000 | 100,000 | 10.850 | 21.165 |
-| 3D | 100,000 | 100,000 | 10.855 | 25.429 |
+| 2D | 1,000,000 | 2 | 0.062 | 0.117 |
+| 3D | 1,000,000 | 2 | 0.059 | 0.274 |
+| 2D | 1,000,000 | 8 | 0.063 | 0.175 |
+| 3D | 1,000,000 | 8 | 0.061 | 0.542 |
+| 2D | 1,000,000 | 32 | 0.085 | 0.469 |
+| 3D | 1,000,000 | 34 | 0.080 | 1.628 |
+| 2D | 1,000,000 | 129 | 0.105 | 1.596 |
+| 3D | 1,000,000 | 125 | 0.100 | 5.249 |
+| 2D | 1,000,000 | 977 | 0.426 | 10.078 |
+| 3D | 1,000,000 | 1,000 | 0.384 | 34.076 |
+| 2D | 100,000 | 100,000 | 4.382 | 17.528 |
+| 3D | 100,000 | 100,000 | 4.401 | 22.188 |
 
 lavapipe (Mesa 26.3.2) on a Ryzen 9 5950X, with `ARGS=--software`:
 
 |  | Particles | In each cell | Build (ms) | Search (ms) |
 | --- | --- | --- | --- | --- |
-| 2D | 100,000 | 2 | 0.608 | 1.658 |
-| 3D | 100,000 | 2 | 0.624 | 4.391 |
-| 2D | 100,000 | 8 | 0.611 | 3.463 |
-| 3D | 100,000 | 8 | 0.630 | 8.855 |
-| 2D | 100,000 | 32 | 0.866 | 9.105 |
-| 3D | 100,000 | 30 | 0.850 | 22.524 |
-| 2D | 10,000 | 10,000 | 11.446 | 25.291 |
-| 3D | 10,000 | 10,000 | 11.394 | 32.960 |
+| 2D | 100,000 | 2 | 0.665 | 1.646 |
+| 3D | 100,000 | 2 | 0.592 | 4.359 |
+| 2D | 100,000 | 8 | 0.528 | 3.421 |
+| 3D | 100,000 | 8 | 0.545 | 8.668 |
+| 2D | 100,000 | 32 | 0.687 | 9.705 |
+| 3D | 100,000 | 30 | 0.643 | 23.007 |
+| 2D | 10,000 | 10,000 | 5.776 | 24.432 |
+| 3D | 10,000 | 10,000 | 5.778 | 32.254 |
 
 Neighbouring cells along x are next to each other in memory, so the search walks them as one range instead of three. In version 0.9.0, which took them one by one, the search took 8% to 72% longer on the RTX 4080, and up to 82% longer on lavapipe.
 
@@ -1225,6 +1225,21 @@ A picture at 60 a second has 16.7 ms. With DLSS, 4.8 to 8.3 ms of them are left 
 | Street, `bar`, 21:00 | 16.5 ms | 17.1 ms | 14.8 ms | 22.7 ms | 23.5 ms | 20.5 ms |
 
 These runs keep to light for 1280x720 pixels, however long it takes. In a window, the studio follows light for 853x480 instead if it takes more than 13.7 ms, so that there are 60 pictures a second. Of all these places, that is only so for the fire in front of the bar, where flames cover much of the picture with panes of glass before and behind them. There, a picture takes 14.6 ms then, and the card 12.4 ms.
+
+**Version 0.35.0 is faster.** It leaves out [checks of `wgpu` that a shader doesn't need](design.md#speed). The same pictures, with a camera that rests, in both versions on 28 December 2026. Each was taken twice, one version after the other, and the shorter time counts:
+
+| Place | Light | Whole picture | Light in fog | Whole picture in fog |
+| --- | ---: | ---: | ---: | ---: |
+| House, `living`, 14:12 | 6.0 → 5.8 ms | 10.5 → 10.3 ms | 9.2 → 8.4 ms | 14.4 → 13.6 ms |
+| House, `kitchen`, 21:30 | 6.4 → 6.3 ms | 11.0 → 10.8 ms | 10.1 → 9.3 ms | 15.3 → 14.5 ms |
+| House, `terrace`, 16:36 | 6.3 → 6.0 ms | 11.0 → 10.7 ms | 12.2 → 11.2 ms | 17.7 → 16.5 ms |
+| Church, `nave`, 10:36 | 6.2 → 6.0 ms | 9.3 → 9.0 ms | 9.8 → 9.2 ms | 13.5 → 12.9 ms |
+| Church, `south`, 10:36 | 5.5 → 5.2 ms | 8.5 → 8.2 ms | 8.6 → 8.0 ms | 12.2 → 11.6 ms |
+| Street, `street`, 21:00 | 6.9 → 6.6 ms | 10.1 → 9.8 ms | 10.5 → 9.8 ms | 14.2 → 13.5 ms |
+| Street, `puddle`, 21:00 | 6.3 → 6.1 ms | 9.5 → 9.2 ms | 9.8 → 9.2 ms | 13.5 → 12.9 ms |
+| Street, `bar`, 21:00 | 8.7 → 8.0 ms | 11.9 → 11.2 ms | 12.7 → 11.4 ms | 16.5 → 15.2 ms |
+
+So 5.5 to 8.5 ms of a picture at 60 a second are left at rest, and all of these places keep to 60 in fog as well, even if nothing works at the same time. How far the light is off in the rooms above didn't change in any digit of the table.
 
 **Without a limit for single rays**, pictures flicker about as much as with one. This is how much a pixel of the finished picture changes from one picture to the next on average, for an eye that rests, measured once with a copy of version 0.34.0 that has the limit of 0.33.0:
 

@@ -4,7 +4,7 @@ use ferron_gpu::{GpuContext, Way, read_buffer};
 use glam::Affine3A;
 
 use super::*;
-use crate::layout::{Kind, layout, module};
+use crate::layout::{Kind, layout};
 use crate::{Mesh, Stage, World};
 
 const SHADER: &str = "
@@ -134,7 +134,7 @@ impl Bench {
         }
         let stage = Stage::new(&gpu, &mut world, Way::Tree).expect("the world is fine");
         let own = layout(&gpu, "matters", &[(0, Kind::Uniform), (1, Kind::Write)]);
-        let shader = module(&gpu, "matters", stage.source() + SHADER);
+        let shader = gpu.shader("matters", &(stage.source() + SHADER));
         let pipeline = stage.layouts().pipeline(&gpu, &own, &shader, "ask");
         let films = stage.layouts().pipeline(&gpu, &own, &shader, "film");
         let settings = gpu.device.create_buffer(&wgpu::BufferDescriptor {

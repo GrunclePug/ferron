@@ -600,7 +600,7 @@ fn go_on() {
     var number = 0u;
     var flight: Flight;
     var goes_on = false;
-    loop {
+    for (var round = 0u; round < ROUNDS; round++) {
         if !goes_on {
             if !take_next(list, count, &number) {
                 break;
@@ -637,7 +637,10 @@ fn in_air() {
     }
     let count = atomicLoad(&lists[AT_WORK]);
     var number = 0u;
-    while take_next(IN_HAZE, count, &number) {
+    for (var taken = 0u; taken < count; taken++) {
+        if !take_next(IN_HAZE, count, &number) {
+            break;
+        }
         let flight = flights[number];
         let pixel = &founds[number];
         smoky = flight.chance;
@@ -680,7 +683,10 @@ fn rest() {
     let list = atomicLoad(&lists[ROUND]) & 1u;
     let count = atomicLoad(&lists[list]);
     var number = 0u;
-    while take_next(list, count, &number) {
+    for (var taken = 0u; taken < count; taken++) {
+        if !take_next(list, count, &number) {
+            break;
+        }
         var flight = flights[number];
         for (var i = 1u; i < MOST_STEPS; i++) {
             var asked: Asked;

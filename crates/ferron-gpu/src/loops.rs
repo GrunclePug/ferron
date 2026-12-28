@@ -5,8 +5,8 @@ const MOST_ROUNDS: usize = 8;
 
 /// Repeat the body of each short loop, once for every value of its variable.
 ///
-/// wgpu counts the rounds of every loop, to stop one that never ends. A driver can't write such a
-/// loop out by itself, and what the loop indexes stays in memory instead of registers. For loops
+/// wgpu counts the rounds of loops, to stop one that never ends, unless [`Doubts`](crate::Doubts) has none. A driver
+/// can't write such a loop out by itself, and what the loop indexes stays in memory instead of registers. For loops
 /// over the axes, or over the corners of a cell, that costs more than the work inside. So this turns
 ///
 /// ```wgsl

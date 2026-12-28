@@ -241,7 +241,11 @@ fn plain_place(bent: Where) -> Where {
 // as long as all of it for the drivers. `place` is that of the cell.
 fn touch_air(at: vec3<f32>, kind: u32, dice: vec3<f32>, place: ptr<function, Where>) -> u32 {
     var own = NONE;
+    var is_found = false;
     for (var i = 0u; i < 3u; i++) {
+        if i == 1u && is_found {
+            continue;
+        }
         var there = where_in_air(at, kind, min(i, 1u), 0);
         var c: u32;
         if i == 2u {
@@ -267,8 +271,7 @@ fn touch_air(at: vec3<f32>, kind: u32, dice: vec3<f32>, place: ptr<function, Whe
             if i == 2u {
                 _ = touch(there, 16u);
             }
-            // The one next to it comes after this.
-            i = max(i, 1u);
+            is_found = true;
         }
     }
     return own;

@@ -310,38 +310,23 @@ impl BlackHolePipeline {
         target_format: wgpu::TextureFormat,
     ) -> Result<Self, GpuError> {
         gpu.require_limits(&required_limits(width, height))?;
-        let trace_shader = gpu
-            .device
-            .create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("kerr_trace.wgsl"),
-                source: wgpu::ShaderSource::Wgsl(
-                    concat!(
-                        include_str!("shaders/kerr_hit.wgsl"),
-                        include_str!("shaders/kerr_rays.wgsl"),
-                        include_str!("shaders/kerr_trace.wgsl"),
-                    )
-                    .into(),
-                ),
-            });
-        let shade_shader = gpu
-            .device
-            .create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("kerr_shade.wgsl"),
-                source: wgpu::ShaderSource::Wgsl(
-                    concat!(
-                        include_str!("shaders/kerr_hit.wgsl"),
-                        include_str!("shaders/kerr_light.wgsl"),
-                        include_str!("shaders/kerr_shade.wgsl"),
-                    )
-                    .into(),
-                ),
-            });
-        let post_shader = gpu
-            .device
-            .create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("post_agx.wgsl"),
-                source: wgpu::ShaderSource::Wgsl(include_str!("shaders/post_agx.wgsl").into()),
-            });
+        let trace_shader = gpu.shader(
+            "kerr_trace.wgsl",
+            concat!(
+                include_str!("shaders/kerr_hit.wgsl"),
+                include_str!("shaders/kerr_rays.wgsl"),
+                include_str!("shaders/kerr_trace.wgsl"),
+            ),
+        );
+        let shade_shader = gpu.shader(
+            "kerr_shade.wgsl",
+            concat!(
+                include_str!("shaders/kerr_hit.wgsl"),
+                include_str!("shaders/kerr_light.wgsl"),
+                include_str!("shaders/kerr_shade.wgsl"),
+            ),
+        );
+        let post_shader = gpu.shader("post_agx.wgsl", include_str!("shaders/post_agx.wgsl"));
 
         let trace_bgl = gpu
             .device

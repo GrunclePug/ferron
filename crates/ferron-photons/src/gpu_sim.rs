@@ -240,20 +240,11 @@ impl PhotonPipeline {
     ) -> Result<Self, GpuError> {
         let limits = required_limits(width, height, num_photons, images);
         gpu.require_limits(&limits)?;
-        let step_shader = gpu
-            .device
-            .create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("photon_step.wgsl"),
-                source: wgpu::ShaderSource::Wgsl(include_str!("shaders/photon_step.wgsl").into()),
-            });
-        let resolve_shader = gpu
-            .device
-            .create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("photon_resolve.wgsl"),
-                source: wgpu::ShaderSource::Wgsl(
-                    include_str!("shaders/photon_resolve.wgsl").into(),
-                ),
-            });
+        let step_shader = gpu.shader("photon_step.wgsl", include_str!("shaders/photon_step.wgsl"));
+        let resolve_shader = gpu.shader(
+            "photon_resolve.wgsl",
+            include_str!("shaders/photon_resolve.wgsl"),
+        );
 
         let step_bgl = gpu
             .device
