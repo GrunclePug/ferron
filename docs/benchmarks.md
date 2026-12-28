@@ -1241,6 +1241,24 @@ These runs keep to light for 1280x720 pixels, however long it takes. In a window
 
 So 5.5 to 8.5 ms of a picture at 60 a second are left at rest, and all of these places keep to 60 in fog as well, even if nothing works at the same time. How far the light is off in the rooms above didn't change in any digit of the table.
 
+**Version 0.37.0 is calmer**, and takes as long. Lamps that one ray in a hundred meets made the whole glow around them flash, and single photons that moving water had sent somewhere were coloured spots ([how both are gone](design.md#lighting-for-games-ferron-light)). A flash is a spot of 320 pixels or more that is brighter by 25 of 255 than anything around it in the picture before and in the next one. That is also so for glowing balls that someone throws past the eye, which make three of them in each walk. A spot has another colour than the same place usually has, by 14 of 255, on 192 pixels or more. 28 December 2026, at 2560x1440 with DLSS:
+
+| Pictures | 0.36.0 | 0.37.0 |
+| --- | ---: | ---: |
+| Flashes in a walk through the street at night, 480 pictures | 27 | 10 |
+| The same in fog, 60 m | 97 | 10 |
+| Coloured spots in the `living` room at 21:30, 182 pictures | in about 90 | 0 |
+| Whole picture, `living`, 14:12 | 10.7 ms | 10.4 ms |
+| `kitchen`, 21:30 | 11.0 ms | 11.0 ms |
+| `terrace`, 16:36 | 10.9 ms | 10.8 ms |
+| `terrace` in fog, 60 m | 16.7 ms | 16.5 ms |
+| `nave`, 10:36 | 9.3 ms | 9.3 ms |
+| `street`, 21:00 | 10.0 ms | 10.0 ms |
+| `bar`, 21:00 | 11.4 ms | 11.3 ms |
+| `bar` in fog, 60 m | 15.5 ms | 15.2 ms |
+
+A little light goes missing where few photons come through moving water. Measured once, in a scene that isn't in the repository, with a lamp in a small pool that never rests: the ceiling above it has 1.032 cd/m² in 0.37.0 and 1.041 in 0.36.0, with the 131,072 photons of a normal picture. With only 1,024 photons, it is 0.943 and 1.052. The exact tracer has 1.074.
+
 **Without a limit for single rays**, pictures flicker about as much as with one. This is how much a pixel of the finished picture changes from one picture to the next on average, for an eye that rests, measured once with a copy of version 0.34.0 that has the limit of 0.33.0:
 
 | View | DLSS, with the limit | Without | ferron's network, with the limit | Without |

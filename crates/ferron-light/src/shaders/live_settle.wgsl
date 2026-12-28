@@ -682,6 +682,15 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     let part = select(1.0, area / extent_of(note.code), is_mixed);
     light *= part;
     quick *= part;
+    let hits = f32(raw_hits & ~FROM_MOVING);
+    let heaviest = bitcast<f32>(atomicExchange(&catches[c].heaviest, 0u));
+    // Small cells have a large one that says it.
+    if (note.code & (FINE | WIDE)) != FINE {
+        let equal = min(all_of(note.light + light + quick) / max(max(note.heaviest, heaviest), 1e-20), note.hits + hits);
+        let shown = at_once(equal / (note.frames + pictures));
+        light += (1.0 - shown) * quick;
+        quick *= shown;
+    }
 
     let is_first = note.frames < 1.0;
     // Did the light change? Compare the last few pictures with all of them.
@@ -692,7 +701,8 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
         note.quick_light = mix(note.quick_light, bright(light) / pictures, pictures / 6.0);
         let quick = note.quick_light * note.frames / note.area;
         // Where few photons fall, or a single one brings most of the light, none for a while means nothing.
-        let equal = min(all_of(note.light) / max(note.heaviest, 1e-20), note.hits) / note.frames;
+        let all = all_of(note.light + note.quick * note.area);
+        let equal = min(all / max(note.heaviest, 1e-20), note.hits) / note.frames;
         if equal * note.quiet > 8.0 {
             // By chance, that would happen once in 3,000 times.
             shorten(&note, 3.0);
@@ -710,10 +720,9 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     note.light += light;
     note.frames += pictures;
     note.area = area * note.frames;
-    let hits = f32(raw_hits & ~FROM_MOVING);
     note.hits += hits;
     note.quiet = select(note.quiet + pictures, 0.0, hits > 0.0);
-    note.heaviest = max(note.heaviest, bitcast<f32>(atomicExchange(&catches[c].heaviest, 0u)));
+    note.heaviest = max(note.heaviest, heaviest);
     // Also when their light is rounded to nothing. What stays here would go to the next cell at this place.
     if raw_hits != 0u {
         note.towards += part * unit_of(c) * vec3(

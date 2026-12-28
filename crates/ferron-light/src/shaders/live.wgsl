@@ -479,26 +479,40 @@ fn all_of(light: Light) -> f32 {
     return light.x + light.y + light.z + light.w;
 }
 
+// How many photons as heavy as the heaviest one would bring all light that a cell gets in a picture.
+fn equal_photons(c: u32) -> f32 {
+    let note = &notes[c];
+    let all = all_of((*note).light + (*note).quick * (*note).area);
+    return min(all / max((*note).heaviest, 1e-20), (*note).hits) / max((*note).frames, 1.0);
+}
+
+// For lamps that move or flicker, a cell only remembers three pictures. Where few photons come in that time, or one brings
+// more than all others together, it would be a bright spot that comes and goes. So this says how much of that light a cell
+// shows at once. The rest counts as that of a lamp that rests, by its mean over many pictures.
+fn at_once(equal: f32) -> f32 {
+    return smoothstep(1.0, 3.0, 3.0 * equal);
+}
+
 // How much a small cell counts of the light that glass and mirrors bring together: as much as it should
 // have photons. The larger one around it counts for the rest. All small ones in that count the same, so
 // that no light gets lost. Where one photon brought more than all others together, there are too few,
 // however many: what counts is how many as heavy as that one would bring the same light. The second
 // number is for lamps that move or flicker, for which the memory is three pictures long, or one if the light
-// won't be there any more in the next.
-fn small_share(fine: u32, wide: u32) -> vec2<f32> {
+// won't be there any more in the next. The third one is how much of that light of the small cell to show.
+fn small_share(fine: u32, wide: u32) -> vec3<f32> {
     const ENOUGH = 10.0;
     if wide == NONE {
-        return vec2(1.0);
+        return vec3(1.0);
     }
     if fine == NONE {
-        return vec2(0.0);
+        return vec3(0.0);
     }
-    let around = &notes[wide];
-    let part = exp2(-2.0 * f32(WIDE_LARGER)) / max((*around).frames, 1.0);
-    let equal = min(all_of((*around).light) / max((*around).heaviest, 1e-20), (*around).hits)
-        * part * notes[fine].frames;
-    let few = (*around).hits * part * select(3.0, 1.0, (*around).moving >= 0.0);
-    return vec2(equal / (equal + ENOUGH), few / (few + ENOUGH));
+    let equal = equal_photons(wide);
+    let part = exp2(-2.0 * f32(WIDE_LARGER)) * equal;
+    let known = part * notes[fine].frames;
+    let few = part * select(3.0, 1.0, notes[wide].moving >= 0.0);
+    let share = few / (few + ENOUGH);
+    return vec3(known / (known + ENOUGH), share, share * at_once(equal));
 }
 
 // Whether small cells in a large one would ever get enough photons to count for more than a little. Most surfaces and
@@ -508,11 +522,8 @@ fn fills_small(wide: u32) -> bool {
     if wide == NONE {
         return false;
     }
-    let around = &notes[wide];
-    let part = exp2(-2.0 * f32(WIDE_LARGER)) / max((*around).frames, 1.0);
-    let equal = min(all_of((*around).light) / max((*around).heaviest, 1e-20), (*around).hits);
-    return equal * part * live.most > LEAST
-        || any((*around).quick > vec4(0.0)) && (*around).hits * part * 3.0 > LEAST;
+    let part = exp2(-2.0 * f32(WIDE_LARGER)) * equal_photons(wide);
+    return part * live.most > LEAST || any(notes[wide].quick > vec4(0.0)) && part * 3.0 > LEAST;
 }
 
 // How much to believe a large cell: not at all where a single photon brought its light, which would be a
@@ -521,7 +532,7 @@ fn trust(c: u32) -> f32 {
     if c == NONE {
         return 0.0;
     }
-    return smoothstep(1.0, TRUSTED, min(all_of(notes[c].light) / max(notes[c].heaviest, 1e-20), notes[c].hits));
+    return smoothstep(1.0, TRUSTED, equal_photons(c) * max(notes[c].frames, 1.0));
 }
 const TRUSTED = 6.0;
 
@@ -540,10 +551,10 @@ fn sharp(fine: u32, wide: u32) -> f32 {
 fn bent_light_on(fine: u32, wide: u32) -> Light {
     let share = small_share(fine, wide);
     var light = Light(0.0);
-    if any(share > vec2(0.0)) && fine != NONE {
-        light += share.x * sharp(fine, wide) * light_at_rest(fine) + share.y * notes[fine].quick;
+    if any(share > vec3(0.0)) && fine != NONE {
+        light += share.x * sharp(fine, wide) * light_at_rest(fine) + share.z * notes[fine].quick;
     }
-    if any(share < vec2(1.0)) {
+    if any(share < vec3(1.0)) {
         light += (1.0 - share.x) * trust(wide) * light_at_rest(wide) + (1.0 - share.y) * notes[wide].quick;
     }
     return light;
@@ -553,12 +564,12 @@ fn bent_light_on(fine: u32, wide: u32) -> Light {
 fn bent_light_from(look: Look, fine: u32, wide: u32) -> Light {
     let share = small_share(fine, wide);
     var light = Light(0.0);
-    if any(share > vec2(0.0)) && fine != NONE {
+    if any(share > vec3(0.0)) && fine != NONE {
         let worth = bent_worth(look, fine);
-        light += (share.x * sharp(fine, wide) * light_at_rest(fine) + share.y * notes[fine].quick)
+        light += (share.x * sharp(fine, wide) * light_at_rest(fine) + share.z * notes[fine].quick)
             * (worth.matte + worth.shine + worth.coat);
     }
-    if any(share < vec2(1.0)) {
+    if any(share < vec3(1.0)) {
         let worth = bent_worth(look, wide);
         light += ((1.0 - share.x) * trust(wide) * light_at_rest(wide) + (1.0 - share.y) * notes[wide].quick)
             * (worth.matte + worth.shine + worth.coat);

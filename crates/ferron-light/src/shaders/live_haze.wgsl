@@ -414,11 +414,11 @@ fn light_in_air(c: u32, along: vec3<f32>) -> Light {
 fn bent_light_in_air(fine: u32, wide: u32, along: vec3<f32>) -> Light {
     let share = small_share(fine, wide);
     var light = Light(0.0);
-    if any(share > vec2(0.0)) && fine != NONE {
-        light += (share.x * sharp(fine, wide) * light_at_rest(fine) + share.y * notes[fine].quick)
+    if any(share > vec3(0.0)) && fine != NONE {
+        light += (share.x * sharp(fine, wide) * light_at_rest(fine) + share.z * notes[fine].quick)
             * turned_photons(fine, along);
     }
-    if any(share < vec2(1.0)) && wide != NONE {
+    if any(share < vec3(1.0)) && wide != NONE {
         light += ((1.0 - share.x) * trust(wide) * light_at_rest(wide) + (1.0 - share.y) * notes[wide].quick)
             * turned_photons(wide, along);
     }
