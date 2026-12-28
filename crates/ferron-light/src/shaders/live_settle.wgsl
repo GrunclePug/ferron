@@ -50,15 +50,15 @@ fn work_list() -> u32 {
 }
 
 fn take_light(c: u32, band: u32) -> f32 {
-    return f32(atomicExchange(&catches[c].light[band], 0u)) * live.unit;
+    return f32(atomicExchange(&catches[c].light[band], 0u)) * unit_of(c);
 }
 
 fn take_quick(c: u32, band: u32) -> f32 {
-    return f32(atomicExchange(&catches[c].quick[band], 0u)) * live.unit;
+    return f32(atomicExchange(&catches[c].quick[band], 0u)) * unit_of(c);
 }
 
 fn take_was(c: u32, band: u32) -> f32 {
-    return f32(atomicExchange(&catches[c].was[band], 0u)) * live.unit;
+    return f32(atomicExchange(&catches[c].was[band], 0u)) * unit_of(c);
 }
 
 // How much of a place counts, from 0 to 1. What is under a carpet or behind a skirting board belongs to the
@@ -710,7 +710,7 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     note.heaviest = max(note.heaviest, bitcast<f32>(atomicExchange(&catches[c].heaviest, 0u)));
     // Also when their light is rounded to nothing. What stays here would go to the next cell at this place.
     if raw_hits != 0u {
-        note.towards += part * live.unit * vec3(
+        note.towards += part * unit_of(c) * vec3(
             f32(atomicExchange(&catches[c].towards[0], 0)),
             f32(atomicExchange(&catches[c].towards[1], 0)),
             f32(atomicExchange(&catches[c].towards[2], 0)),
@@ -769,6 +769,7 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     cells[c].rest = may_rest(note) | select(0u, IS_SOUND, note.area > 0.3 * extent_of(note.code) * note.frames);
     cells[c].light = pack_light(light_in(note));
     catches[c].usual = (bright(note.light) + bright(note.quick) * note.area) / max(note.frames, 0.001);
+    catches[c].unit = unit_for(note.code, catches[c].usual);
     atomicStore(&cells[c].wants, 0u);
     notes[c] = note;
 }
@@ -794,7 +795,7 @@ fn flush(@builtin(global_invocation_id) id: vec3<u32>) {
     (*note).hits += hits;
     (*note).quiet = select((*note).quiet + more, 0.0, hits > 0.0);
     (*note).heaviest = max((*note).heaviest, bitcast<f32>(atomicExchange(&catches[c].heaviest, 0u)));
-    (*note).towards += live.unit * vec3(
+    (*note).towards += unit_of(c) * vec3(
         f32(atomicExchange(&catches[c].towards[0], 0)),
         f32(atomicExchange(&catches[c].towards[1], 0)),
         f32(atomicExchange(&catches[c].towards[2], 0)),
@@ -827,6 +828,7 @@ fn sweep(@builtin(global_invocation_id) id: vec3<u32>) {
     cells[c].mean = 0u;
     cells[c].rest = 0u;
     catches[c].usual = 0.0;
+    catches[c].unit = 0.0;
     if has_light {
         for (var i = 0u; i < 4u; i++) {
             atomicStore(&catches[c].light[i], 0u);

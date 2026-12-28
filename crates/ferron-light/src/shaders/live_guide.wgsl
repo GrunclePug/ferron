@@ -14,6 +14,7 @@ const GUIDED = 0.6;
 const LAMPS = 32u;              // that one of them knows
 // Part of the lamps that are chosen because their photons came straight there before.
 const TOLD = 0.85;
+const HIT = 64.0;               // times `live.unit`
 
 struct Guide {
     last: u32,                          // the picture that used it
@@ -29,7 +30,7 @@ struct Guide {
     // Lamps that aren't in the list but whose photons came straight there: how bright the brightest was, and then the
     // number of the thing, plus 1.
     wishes: array<atomic<u32>, LAMPS>,
-    // Lumens that each in the list brought.
+    // Lumens that each in the list brought, in steps of `HIT`.
     hits: array<atomic<u32>, LAMPS>,
     lamp_mean: array<f32, LAMPS>,
     // The list: numbers of things, plus 1, their chances, and those of all up to there.
@@ -207,16 +208,16 @@ fn from_short_log(short: u32) -> f32 {
 
 // Note that light of a lamp came straight there. One that isn't in the list asks for a place in it, and the brightest
 // ones get those: see `teach_lamps`.
-fn meet_lamp(g: u32, thing: u32, much: f32) {
-    let steps = u32(min(much / live.unit, 1e8) + 1.0);
+fn meet_lamp(g: u32, thing: u32, much: f32, dice: f32) {
+    let steps = min(much / live.unit, 1e8);
     for (var i = 0u; i < LAMP_TRIES; i++) {
         let slot = lamp_slot(thing, i);
         if guides[g].told[slot / 4u][slot % 4u] == thing + 1u {
-            atomicAdd(&guides[g].hits[slot], steps);
+            atomicAdd(&guides[g].hits[slot], u32(steps / HIT + dice));
             return;
         }
     }
-    let wish = short_log(steps) << 24u | (thing + 1u);
+    let wish = short_log(u32(steps + 1.0)) << 24u | (thing + 1u);
     if thing < 0xffffffu && atomicLoad(&guides[g].wishes[thing % LAMPS]) < wish {
         atomicMax(&guides[g].wishes[thing % LAMPS], wish);
     }

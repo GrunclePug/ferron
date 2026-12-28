@@ -160,8 +160,8 @@ fn from_the_fire(bin: u32, dice: ptr<function, vec4<u32>>) -> Photon {
 }
 
 // Lumens as whole numbers, rounded up or down by chance.
-fn steps_of(light: Light, dice: ptr<function, vec4<u32>>) -> vec4<u32> {
-    return vec4<u32>(min(light / live.unit, vec4(1e9)) + roll(dice));
+fn steps_of(light: Light, unit: f32, dice: ptr<function, vec4<u32>>) -> vec4<u32> {
+    return vec4<u32>(min(light / unit, vec4(1e9)) + roll(dice));
 }
 
 // Add the light of a photon to a cell. Returns how much it was worth there.
@@ -170,6 +170,7 @@ fn land(c: u32, light: Light, photon: Photon, dice: ptr<function, vec4<u32>>) ->
     if wants == 0u {
         return 0.0;
     }
+    let unit = unit_of(c);
     atomicAdd(&catches[c].hits, 1u);
     if photon.moved {
         atomicOr(&catches[c].hits, FROM_MOVING);
@@ -177,19 +178,19 @@ fn land(c: u32, light: Light, photon: Photon, dice: ptr<function, vec4<u32>>) ->
     if any(photon.now > vec4(0.0)) {
         // Whole numbers that belong to floats above 0 are in the same order.
         atomicMax(&catches[c].heaviest, bitcast<u32>(all_of(light * photon.now)));
-        let steps = steps_of(light * photon.now, dice);
+        let steps = steps_of(light * photon.now, unit, dice);
         for (var i = 0u; i < 4u; i++) {
             if steps[i] > 0u { atomicAdd(&catches[c].light[i], steps[i]); }
         }
     }
     if any(photon.quick > vec4(0.0)) {
-        let steps = steps_of(light * photon.quick, dice);
+        let steps = steps_of(light * photon.quick, unit, dice);
         for (var i = 0u; i < 4u; i++) {
             if steps[i] > 0u { atomicAdd(&catches[c].quick[i], steps[i]); }
         }
     }
     if (live.cut & LAMPS_CHANGED) != 0u && any(photon.was > vec4(0.0)) {
-        let steps = steps_of(light * photon.was, dice);
+        let steps = steps_of(light * photon.was, unit, dice);
         for (var i = 0u; i < 4u; i++) {
             if steps[i] > 0u { atomicAdd(&catches[c].was[i], steps[i]); }
         }
@@ -207,7 +208,7 @@ fn land_from(c: u32, light: Light, from_there: vec3<f32>, photon: Photon, dice: 
     }
     let useful = land(c, light, photon, dice);
     if useful > 0.0 {
-        let much = min(all_of(light * (photon.now + photon.quick)) / live.unit, 1e9);
+        let much = min(all_of(light * (photon.now + photon.quick)) / unit_of(c), 1e9);
         let steps = vec3<i32>(floor(from_there * much + roll(dice).xyz));
         for (var i = 0u; i < 3u; i++) {
             if steps[i] != 0 { atomicAdd(&catches[c].towards[i], steps[i]); }
@@ -249,7 +250,7 @@ fn light_the_air(start: vec3<f32>, along: vec3<f32>, far: f32, left: Light, bent
         if straight {
             let g = seek_guide(hash_of(where_in_air(at, 0u, 0u, GUIDE_LARGER)));
             if g != NONE {
-                meet_lamp(g, photon.thing, bright(light * (photon.now + photon.quick)) / size_near(at));
+                meet_lamp(g, photon.thing, bright(light * (photon.now + photon.quick)) / size_near(at), roll(dice).x);
             }
         } else {
             for (var j = 0u; j < 2u; j++) {
@@ -509,7 +510,7 @@ fn follow(first_trip: Trip, light: Photon, first_bin: u32, how_far: u32) {
             if !bent && !dull_before && photon.thing != NONE && photon.thing != FROM_FIRE {
                 let g = guide_of(spot.thing, spot.at, spot.flat, spot.front);
                 if g != NONE {
-                    meet_lamp(g, photon.thing, bright(left * (photon.now + photon.quick)));
+                    meet_lamp(g, photon.thing, bright(left * (photon.now + photon.quick)), roll(&dice).x);
                 }
             }
             if bent && !dull_before && live.caustics != 0u {

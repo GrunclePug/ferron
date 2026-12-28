@@ -17,7 +17,6 @@ const EFFORT: Effort = Effort {
     remember: 64,
     cells: 1 << 16,
     learned: 0.8,
-    brightest: 8.0,
 };
 
 /// The mean luminance of a picture by photons while a game runs.

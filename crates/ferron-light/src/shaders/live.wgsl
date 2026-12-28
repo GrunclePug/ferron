@@ -41,7 +41,7 @@ struct Live {
     white: f32,             // the luminance that looks white
     any_quick: u32,         // whether lamps move or flicker (1), and whether other things move (2)
     sun_quick: u32,         // the same as `quick` of a lamp, for the Sun
-    brightest: f32,         // light that a ray may bring to a matte surface, over white and what it has already
+    pad_a: u32,
     sun_most: vec4<f32>,
     sun_now: vec4<f32>,
     sun_was: vec4<f32>,
@@ -129,8 +129,8 @@ const WAITED = 16u;
 
 // What photons bring to a cell.
 struct Catch {
-    // Lumens on it in this picture and those for which it rested: from lamps that rest, from those that move or
-    // flicker, and from the first ones as they were in the picture before.
+    // Lumens on it in this picture and those for which it rested, in steps of `unit_of`: from lamps that rest, from those
+    // that move or flicker, and from the first ones as they were in the picture before.
     light: array<atomic<u32>, 4>,
     quick: array<atomic<u32>, 4>,
     was: array<atomic<u32>, 4>,
@@ -138,6 +138,7 @@ struct Catch {
     heaviest: atomic<u32>,  // the most lumens that one of them brought, as the bits of an f32
     towards: array<atomic<i32>, 3>, // where light came from that glass and mirrors sent, times its lumens
     usual: f32,             // the luminous flux of a picture
+    unit: f32,              // see `unit_of`
 }
 
 // Which cell a place belongs to.
@@ -262,6 +263,21 @@ fn is_in_air(code: u32) -> bool {
 fn extent_of(code: u32) -> f32 {
     let size = size_of(code);
     return size * size * select(1.0, size, is_in_air(code));
+}
+
+// The step in which a cell adds up lumens: a small part of what makes it look white, or of what it usually gets. A lamp in
+// a small shade or the Sun on a wide field bring so much that whole numbers of one size for all cells ran over.
+fn unit_for(code: u32, usual: f32) -> f32 {
+    return max(extent_of(code) * live.white * 0x1p-12, usual * 0x1p-20);
+}
+
+fn unit_of(c: u32) -> f32 {
+    let unit = catches[c].unit;
+    if unit > 0.0 {
+        return unit;
+    }
+    // It is new.
+    return unit_for(notes[c].code, 0.0);
 }
 
 // What is in water or glass has cells of its own: along the edge of a pool, it is bright on one side and dark

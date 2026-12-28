@@ -1,7 +1,9 @@
 //! The live light compared with formulas and with the exact tracer.
 
+use std::f64::consts::PI;
+
 use ferron_gpu::{GpuContext, read_float_texture};
-use ferron_light::glam::{Affine3A, Quat, Vec3};
+use ferron_light::glam::{Affine3A, Quat, Vec2, Vec3};
 use ferron_light::{
     Bands, Effort, Eye, Haze, Live, Matter, Mesh, Metal, Reference, Sky, Stage, Thing, Way, World,
 };
@@ -18,7 +20,6 @@ const EFFORT: Effort = Effort {
     remember: 64,
     cells: 1 << 16,
     learned: 0.8,
-    brightest: 8.0,
 };
 
 /// The next picture: X, Y and Z of each pixel.
@@ -209,6 +210,71 @@ fn a_room_gets_the_light_that_it_should() {
     assert!((whole - 1.0).abs() < 0.02, "{whole} of the right light");
     // Cells are half a tile wide here, so the edges of shadows and bright spots get blurred.
     assert!(mean < 0.05 && worst < 0.2, "{mean} and {worst}");
+}
+
+/// A lamp in the middle of a paper ball, next to a dark wall. Its light goes from side to side until it gets through,
+/// so the ball is equally bright everywhere, and lights a place as if it were one point in its middle. Few rays from
+/// the wall find it, and each brings much more than white.
+#[test]
+fn a_paper_lamp_sends_all_its_light_to_the_wall() {
+    const RADIUS: f64 = 0.05;
+    const AWAY: f64 = 0.07;
+    const LUMENS: f64 = 1e6;
+    const PARTS: [f64; 3] = [0.3, 0.4, 0.05]; // that paper sends back and lets through, and that the wall sends back
+    let bands = |part: f64| Bands([part as f32; 4]);
+    let paper = Matter {
+        thin: true,
+        through: bands(PARTS[1]),
+        bend: 1.0,
+        ..Matter::matte(bands(PARTS[0]))
+    };
+    let wall = Matter {
+        bend: 1.0,
+        ..Matter::matte(bands(PARTS[2]))
+    };
+    let bulb = Mesh::ball(0.004, 12);
+    let lamp = Matter {
+        bend: 1.0,
+        ..Matter::lamp(Bands::ALL, LUMENS as f32, bulb.area())
+    };
+    let mut world = World::new();
+    let middle = Affine3A::from_translation(Vec3::Z * AWAY as f32);
+    for (mesh, matter, place) in [
+        (Mesh::wall(Vec2::splat(4.0), 1.0), wall, Affine3A::IDENTITY),
+        (Mesh::ball(RADIUS as f32, 64), paper, middle),
+        (bulb, lamp, middle),
+    ] {
+        world.add(mesh, matter, place).expect("it is fine");
+    }
+    let gpu = gpu();
+    let stage = Stage::new(&gpu, &mut world, Way::Tree).expect("it fits");
+    let all = LUMENS * PARTS[1] / (1.0 - PARTS[0]);
+    // Cells of a few millimetres, and such that rays go one step further because the ball is so close.
+    for coarse in [0.02, 0.2] {
+        let effort = Effort {
+            coarse,
+            photons: 1 << 13,
+            ..EFFORT
+        };
+        let mut live = Live::new(&gpu, &stage, [48, 48], effort).expect("it fits");
+        let aside = 0.12;
+        let eye = Eye {
+            fov: 0.03,
+            ..Eye::towards(Vec3::new(0.4, 0.0, 0.3), Vec3::X * aside as f32)
+        };
+        let mut found = 0.0;
+        for picture in 0..128 {
+            let light = next(&gpu, &mut live, &stage, eye);
+            if picture >= 32 {
+                found += mean(&light) / 96.0;
+            }
+        }
+        let far = libm::sqrt(AWAY * AWAY + aside * aside);
+        let lux = all / (4.0 * PI * far * far) * AWAY / far;
+        let want = lux * PARTS[2] / PI * f64::from(Bands::ALL.luminance());
+        println!("{coarse}: {found} instead of {want}");
+        assert!((found / want - 1.0).abs() < 0.03, "{found} for {want}");
+    }
 }
 
 /// Two rooms on one floor, under one ceiling, with a thin wall between them that goes right through the

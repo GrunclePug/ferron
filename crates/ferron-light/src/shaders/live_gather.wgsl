@@ -78,7 +78,8 @@ fn worth(look: Look, beam: Beam, guide: u32, part: u32) -> Light {
     }
     var light = Light(0.0);
     let is_above = dot(look.flat, beam.along) > 0.0;
-    if part <= BASE {
+    // Where a ray has met something, another one looks for the light that shines through it.
+    if part == WHOLE || part == BASE && is_above {
         let dull = dull_of(look, beam.along);
         var other = 0.0;
         if part == WHOLE && is_above {

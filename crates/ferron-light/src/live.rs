@@ -22,7 +22,7 @@ const MOST_SHINERS: u32 = 1 << 14;
 /// Cells that share one place in the table, and bytes in `Cell`, `Catch`, `Note` and `Pixel` in `live.wgsl`.
 const SLOTS: u32 = 8;
 const CELL: u32 = 32;
-const CATCH: u32 = 72;
+const CATCH: u32 = 76;
 const NOTE: u32 = 176;
 const PIXEL: u32 = 64;
 /// Bytes in a `Found` in `live.wgsl`.
@@ -63,17 +63,13 @@ pub struct Effort {
     /// Pictures that cells remember. While nothing moves for long, it gets up to four times as many, because
     /// the light that is still wrong a little changes more slowly then.
     pub remember: u32,
-    /// Most cells, rounded up to a power of two, up to 1 << 21. Each takes up to 353 bytes. If more than a quarter
+    /// Most cells, rounded up to a power of two, up to 1 << 21. Each takes up to 357 bytes. If more than a quarter
     /// of them are in use, those that no picture wants any more are forgotten sooner than after 120 pictures. To
     /// find them again costs time: large places with many leaves are faster with 1 << 21. If nearly all are in
     /// use, some get left out, and which ones is not the same in every run.
     pub cells: u32,
     /// Part of the photons that go where others were useful, instead of everywhere.
     pub learned: f32,
-    /// The most light that a single ray may bring to a matte surface, as a multiple of what looks white and
-    /// what the surface gets straight from lamps. Few rays find more. Without this limit, they make sparks
-    /// that come and go, and with it, the picture misses their light. `f32::INFINITY` leaves nothing out.
-    pub brightest: f32,
 }
 
 impl Default for Effort {
@@ -85,7 +81,6 @@ impl Default for Effort {
             remember: 64,
             cells: 1 << 19,
             learned: 0.8,
-            brightest: 8.0,
         }
     }
 }
@@ -130,14 +125,14 @@ struct Settings {
     white: f32,
     any_quick: u32,
     sun_quick: u32,
-    brightest: f32,
+    pad_a: u32,
     sun_most: Bands,
     sun_now: Bands,
     sun_was: Bands,
     fire: u32,
     fire_quick: u32,
     fire_was: f32,
-    pad: u32,
+    pad_b: u32,
 }
 
 const _: () = assert!(size_of::<Settings>() == 304);
@@ -1286,14 +1281,14 @@ impl Live {
             white: 1.0 / exposure.max(1e-12),
             any_quick: stage.any_quick(),
             sun_quick: shines.quick,
-            brightest: self.effort.brightest.min(1e12),
+            pad_a: 0,
             sun_most: shines.most,
             sun_now: shines.now,
             sun_was: shines.was,
             fire: fire.is_some().into(),
             fire_quick: fire.map_or(0, |fire| fire.quick()),
             fire_was: fire.map_or(0.0, |fire| f32::from(u8::from(fire.had))),
-            pad: 0,
+            pad_b: 0,
         }
     }
 

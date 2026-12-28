@@ -96,7 +96,7 @@ fn teach_lamps(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocatio
         }
         return;
     }
-    let found = f32(atomicExchange(&guides[g].hits[own], 0u)) * live.unit;
+    let found = f32(atomicExchange(&guides[g].hits[own], 0u)) * HIT * live.unit;
     let wish = atomicExchange(&guides[g].wishes[own], 0u);
     let knows = guides[g].knows;
     let speed = max(1.0 / (1.0 + f32(knows)), select(0.04, 0.3, live.cut != 0u));
