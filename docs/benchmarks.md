@@ -1259,6 +1259,21 @@ So 5.5 to 8.5 ms of a picture at 60 a second are left at rest, and all of these 
 
 A little light goes missing where few photons come through moving water. Measured once, in a scene that isn't in the repository, with a lamp in a small pool that never rests: the ceiling above it has 1.032 cd/m² in 0.37.0 and 1.041 in 0.36.0, with the 131,072 photons of a normal picture. With only 1,024 photons, it is 0.943 and 1.052. The exact tracer has 1.074.
 
+**Version 0.38.0 has less noise**, because its rays know [where small bright things are](design.md#lighting-for-games-ferron-light). The noise is how much a pixel differs from picture to picture before DLSS makes it clear, over its light, for the middle one of all blocks of 16x16 pixels that are darker than white. The mesh is how strong the pattern is that DLSS repeats every 8 pixels on even surfaces, in steps of 255. 28 December 2026, at 2560x1440 with DLSS, first the number of 0.37.0 and then that of 0.38.0:
+
+| View | Noise | Mesh | Whole picture |
+| --- | ---: | ---: | ---: |
+| `living`, 21:30 | 3.93, 2.13 | 0.80, 0.20 | 10.7 ms, 10.9 ms |
+| `kitchen`, 21:30 | 0.96, 0.93 | 0.00, 0.00 | 11.1 ms, 11.5 ms |
+| `terrace`, 16:36 | 1.17, 1.19 | 0.06, 0.06 | 10.9 ms, 11.1 ms |
+| `terrace` in fog, 60 m | | | 16.6 ms, 16.7 ms |
+| `nave`, 10:36 | 3.05, 2.87 | 0.18, 0.18 | 9.3 ms, 9.6 ms |
+| `street`, 21:00 | 8.75, 7.33 | 0.37, 0.28 | 10.0 ms, 10.6 ms |
+| `bar`, 21:00 | 8.76, 7.73 | 0.21, 0.15 | 11.4 ms, 12.1 ms |
+| `bar` in fog, 60 m | | | 15.2 ms, 15.9 ms |
+
+A wall that only gets light from a paper lamp 10 cm wide, 1 m away, shows the most: the noise falls from 38 to 4.1 (`cargo test --release -p ferron-light --test live rays_find -- --nocapture`). To get there without spots would take 80 times as many rays. The light stays as it was. Over 17 views of the church by day and 19 of the street, it is off from the exact light by 1.39% and 0.78% on average on the whole, and by 1.40% and 0.84% in 0.37.0 (`PICTURES=600 target/release/examples/places compare target/places 1024 hall`, and `street`).
+
 **Without a limit for single rays**, pictures flicker about as much as with one. This is how much a pixel of the finished picture changes from one picture to the next on average, for an eye that rests, measured once with a copy of version 0.34.0 that has the limit of 0.33.0:
 
 | View | DLSS, with the limit | Without | ferron's network, with the limit | Without |

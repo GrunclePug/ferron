@@ -283,14 +283,15 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     var lobe = choose_lobe(look, chosen);
     if lobe.base && guide != NONE {
-        lobe.along = guided_way(guide, spot.normal, roll(&dice));
+        lobe.along = aimed_way(guide, spot.at, spot.normal, roll(&dice));
         let cosine = dot(spot.normal, lobe.along);
-        let chance = guided_chance(guide, cosine, lobe.along);
-        lobe.chance = look.chances.y * chance;
+        let chance = aimed_chance(guide, spot.at, cosine, lobe.along);
+        // `worth` counts lamps by the same.
+        lobe.chance = look.chances.y * guided_chance(guide, cosine, lobe.along);
         lobe.light = Light(0.0);
         if dot(lobe.along, spot.flat) > 0.0 && cosine > 0.0 {
-            lobe.light = dull_of(look, lobe.along).light / lobe.chance;
-            lesson = guide * WAYS + way_of(lobe.along);
+            lobe.light = dull_of(look, lobe.along).light / (look.chances.y * chance);
+            lesson = lesson_of(guide, way_of(lobe.along), chance);
             let first = first_left * lobe.light * sqrt(chance);
             worth_it = select(Light(0.0), cosine / first, first > vec4(1e-6));
         }
@@ -390,6 +391,9 @@ fn follow(number: u32, flight: ptr<function, Flight>, asked: ptr<function, Asked
         add_ray(number, ray);
         return false;
     }
+    if steps == 1u {
+        (*pixel).spot = spot_name(start, met.at);
+    }
     let cone = (*flight).cone + live.spread * met.distance;
     (*flight).cone = cone;
     left *= left_of(met, inside);
@@ -422,7 +426,11 @@ fn follow(number: u32, flight: ptr<function, Flight>, asked: ptr<function, Asked
     let shiny = there.chances.x + there.chances.w;
     let shines = bounce.x < shiny;
     // Light that shines through a sheet falls on its other side.
-    let behind = !shines && what.y * (1.0 - shiny) >= there.chances.y;
+    var sides = there.chances.yz;
+    if !shines && sides.x > 0.0 && sides.y > 0.0 {
+        sides = sides_by_light(there, met, inside);
+    }
+    let behind = !shines && what.y * (1.0 - shiny) >= sides.x;
     // So close, or in a mirror, the light on a cell isn't the light on this place. Take one more step.
     let steps_on = !shines && !stepped && !behind && (*pixel).mirrored_wide == NONE
         && (sharp_first || gone < 1.5 * size_at(met.at, 0u, 0));
@@ -499,8 +507,8 @@ fn follow(number: u32, flight: ptr<function, Flight>, asked: ptr<function, Asked
     } else if steps_on {
         stepped = true;
         asks = BASE;
-        part_asked = left / there.chances.y;
-        along = guided_way(known_by, met.normal, roll(&dice));
+        part_asked = left / sides.x;
+        along = aimed_way(known_by, met.at, met.normal, roll(&dice));
         let cosine = dot(met.normal, along);
         if is_known {
             (*pixel).mirrored = pack_light(part_asked * much.matte);
@@ -509,8 +517,8 @@ fn follow(number: u32, flight: ptr<function, Flight>, asked: ptr<function, Asked
         if cosine <= 0.0 || dot(along, met.flat) <= 0.0 {
             is_last = true;
         } else {
-            left *= dull(there) / there.chances.y * taken(look_of(met, along)) * cosine
-                / guided_chance(known_by, cosine, along);
+            left *= dull(there) / sides.x * taken(look_of(met, along)) * cosine
+                / aimed_chance(known_by, met.at, cosine, along);
             start = off(met.at, met.flat, met.skin);
             gone = 0.0;
             bent = false;
@@ -520,9 +528,9 @@ fn follow(number: u32, flight: ptr<function, Flight>, asked: ptr<function, Asked
     } else {
         (*pixel).plain = cells_here.x;
         (*pixel).cell = same_side(places[0], places[1], cells_here);
-        var share = left * worth_there(there, cells_here.x) / there.chances.y;
+        var share = left * worth_there(there, cells_here.x) / sides.x;
         if behind {
-            share = left * there.through * there.lets / PI / there.chances.z;
+            share = left * there.through * there.lets / PI / sides.y;
         }
         (*pixel).share = pack_light(share);
         is_last = true;
@@ -541,6 +549,17 @@ fn follow(number: u32, flight: ptr<function, Flight>, asked: ptr<function, Asked
         | select(0u, FIRE_FOUND, fire_found) | select(0u, BENT, bent) | select(0u, STEPPED, stepped)
         | select(0u, SHARP_FIRST, sharp_first) | min(hue, NO_HUE) << 8u | (dice.w - first_roll()) << 16u | steps << 28u;
     return !is_last && any(left > vec4(0.0)) && steps < MOST_STEPS;
+}
+
+// The chances to look for light on this side of a thin sheet, and for that which shines through it. The inside of the shade
+// of a lamp is much brighter than its outside, so they follow what is known about both.
+fn sides_by_light(look: Look, spot: Spot, inside: vec2<u32>) -> vec2<f32> {
+    let here = light_on(seek(where_is(spot.thing, spot.at, spot.flat, kind_of(spot.front, inside), 0)));
+    let there = light_on(seek(where_is(spot.thing, spot.at, -spot.flat, kind_of(!spot.front, inside), 0)));
+    let bring = vec2(bright(look.dull * here), bright(look.through * look.lets * there));
+    let sum = bring.x + bring.y;
+    let sides = look.chances.yz;
+    return select(sides, mix(sides, (sides.x + sides.y) * bring / sum, 0.9), sum > 0.0);
 }
 
 fn add_ray(number: u32, more: Light) {

@@ -198,7 +198,7 @@ impl Stage {
     /// for each triangle.
     pub fn required_limits() -> wgpu::Limits {
         wgpu::Limits {
-            max_storage_buffers_per_shader_stage: 24,
+            max_storage_buffers_per_shader_stage: 25,
             max_sampled_textures_per_shader_stage: 25,
             ..wgpu::Limits::default()
         }

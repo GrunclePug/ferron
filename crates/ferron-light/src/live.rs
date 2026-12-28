@@ -26,7 +26,7 @@ const CATCH: u32 = 76;
 const NOTE: u32 = 176;
 const PIXEL: u32 = 64;
 /// Bytes in a `Found` in `live.wgsl`.
-const FOUND: u32 = 40;
+const FOUND: u32 = 48;
 /// Bytes in a `Veil` and a `Glow` in `live_haze.wgsl`, and where the second is bound.
 const VEIL: u32 = 64;
 const GLOW: u32 = 24;
@@ -50,6 +50,9 @@ const MOST_CELLS: u32 = 1 << 21;
 /// Guides for rays, and bytes in a `Guide` in `live_guide.wgsl`.
 const GUIDES: u32 = 1 << 15;
 const GUIDE: u32 = 16 + 3 * 1024 + 64 + 6 * 128 + 32;
+/// Bytes in a `Spots` there, one for each guide, and where they are bound.
+const SPOT_LIST: u32 = 6 * 64 + 16;
+const SPOTS: u32 = 28;
 
 /// How much work to do for a picture.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -278,6 +281,7 @@ struct Pipelines {
     blur: wgpu::ComputePipeline,
     teach: wgpu::ComputePipeline,
     teach_lamps: wgpu::ComputePipeline,
+    teach_spots: wgpu::ComputePipeline,
     sweep: wgpu::ComputePipeline,
 }
 
@@ -302,6 +306,7 @@ struct Buffers {
     scores: wgpu::Buffer,
     known: wgpu::Buffer,
     guides: wgpu::Buffer,
+    spots: wgpu::Buffer,
     groups: wgpu::Buffer,
     finds: wgpu::Buffer,
     jobs: wgpu::Buffer,
@@ -354,6 +359,7 @@ impl Layouts {
             let mut kinds = shared[..5].to_vec();
             kinds.extend([
                 (14, Kind::Write),
+                (SPOTS, Kind::Write),
                 (KEYS, Kind::Write),
                 (OLD_KEYS, Kind::Read),
             ]);
@@ -469,6 +475,7 @@ impl Pipelines {
             });
             let teach = include_str!("shaders/live_teach.wgsl");
             let teach_lamps = make(guided, "light-teach-lamps", teach, "teach_lamps");
+            let teach_spots = make(guided, "light-teach-spots", teach, "teach_spots");
             let teach = make(guided, "light-teach", teach, "teach");
             let learn = make(plain, "light-learn", plan, "learn");
             let add_up = make(plain, "light-add-up", plan, "add_up");
@@ -524,6 +531,7 @@ impl Pipelines {
                 blur,
                 teach,
                 teach_lamps,
+                teach_spots,
                 sweep,
             }
         })
@@ -652,6 +660,11 @@ impl Buffers {
             scores: storage("light-scores", bins * 4, none),
             known: storage("light-known", (bins + 1 + bins.div_ceil(256)) * 4, none),
             guides: storage("light-guides", u64::from(GUIDES) * u64::from(GUIDE), none),
+            spots: storage(
+                "light-spots",
+                u64::from(GUIDES) * u64::from(SPOT_LIST),
+                none,
+            ),
             groups: storage("light-groups", 60, wgpu::BufferUsages::INDIRECT),
             finds: storage("light-finds", u64::from(cells) * u64::from(FIND), none),
             jobs: storage(
@@ -758,6 +771,10 @@ impl Groups {
             binding: 14,
             resource: buffers.guides.as_entire_binding(),
         };
+        let spots = wgpu::BindGroupEntry {
+            binding: SPOTS,
+            resource: buffers.spots.as_entire_binding(),
+        };
         let catches = wgpu::BindGroupEntry {
             binding: CATCHES,
             resource: buffers.catches.as_entire_binding(),
@@ -799,11 +816,11 @@ impl Groups {
             .to_vec();
         Self {
             plain: make(&layouts.plain, 8, vec![keys[0].clone(), catches.clone()]),
-            guided: make(&layouts.guided, 5, vec![guides.clone()]),
+            guided: make(&layouts.guided, 5, vec![guides.clone(), spots.clone()]),
             gather: make(
                 &layouts.gather,
                 5,
-                [vec![guides.clone()], rays.clone()].concat(),
+                [vec![guides.clone(), spots.clone()], rays.clone()].concat(),
             ),
             count_rays: make(
                 &layouts.count_rays,
@@ -834,18 +851,18 @@ impl Groups {
             haze: make(
                 &layouts.haze,
                 5,
-                [vec![guides.clone()], veils.clone()].concat(),
+                [vec![guides.clone(), spots.clone()], veils.clone()].concat(),
             ),
             count: make(&layouts.count, 8, vec![groups]),
             settle: make(
                 &layouts.settle,
                 5,
-                [vec![guides.clone(), catches], settle].concat(),
+                [vec![guides.clone(), spots.clone(), catches], settle].concat(),
             ),
             shade: make(
                 &layouts.shade,
                 5,
-                [entries(&light), veils, vec![guides, rays[3].clone()]].concat(),
+                [entries(&light), veils, vec![guides, spots, rays[3].clone()]].concat(),
             ),
         }
     }
@@ -1185,6 +1202,8 @@ impl Live {
             pass.set_pipeline(&made.teach);
             pass.dispatch_workgroups(GUIDES, 1, 1);
             pass.set_pipeline(&made.teach_lamps);
+            pass.dispatch_workgroups(GUIDES, 1, 1);
+            pass.set_pipeline(&made.teach_spots);
             pass.dispatch_workgroups(GUIDES, 1, 1);
         });
         if let Some(timers) = &self.timers {
