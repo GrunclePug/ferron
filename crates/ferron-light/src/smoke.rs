@@ -5,6 +5,7 @@ use ferron_gpu::GpuContext;
 use ferron_view::spectrum::integrate_blackbody_xyz;
 use glam::{Affine3A, Vec3, Vec4};
 
+use crate::haze::HazeRow;
 use crate::{Bands, Haze, LightError};
 
 /// Haze with a shape: smoke that rises, a cloud of dust, or steam. A grid says how much of it is where. There can be
@@ -64,7 +65,8 @@ impl Smoke {
         (middle, radius)
     }
 
-    pub(crate) fn row(&self) -> SmokeRow {
+    /// What the graphics card gets, with that of its kind.
+    pub(crate) fn row(&self, kind: HazeRow) -> SmokeRow {
         let cells = Vec3::from(self.cells.map(|n| n as f32));
         let into = Affine3A::from_scale(cells) * self.place.inverse();
         let half = halves(self.cells);
@@ -74,7 +76,6 @@ impl Smoke {
             into.matrix3.row(1),
             into.matrix3.row(2),
         ];
-        let kind = self.kind.row();
         SmokeRow {
             out: [kind.soft, kind.out],
             keeps: [kind.soft_keeps, kind.keeps],
