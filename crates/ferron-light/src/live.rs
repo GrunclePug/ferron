@@ -1312,7 +1312,7 @@ impl Live {
         &self.textures.light
     }
 
-    /// The colour of matte surfaces, for a denoiser.
+    /// The colour of matte surfaces, for a denoiser, and in the last part 0 for what moves by itself and 1 for all else.
     pub fn diffuse(&self) -> &wgpu::Texture {
         &self.textures.diffuse
     }

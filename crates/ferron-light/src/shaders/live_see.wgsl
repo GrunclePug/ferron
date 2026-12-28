@@ -242,6 +242,7 @@ fn draw_guides(at: vec2<u32>, steady: Glance) {
     // Where it seems to be.
     var place = along * steady.far;
     var before = place + live.eye - live.old_eye;
+    var moves = vec3(0.0);
     if steady.spot.distance >= 0.0 {
         let spot = steady.spot;
         let look = look_of(spot, -steady.along);
@@ -251,14 +252,16 @@ fn draw_guides(at: vec2<u32>, steady: Glance) {
         specular = as_seen(steady.left * (look.kept + look.coat.kept));
         // The shine that is stronger says how rough it is.
         normal = vec4(spot.normal, select(look.rough, sqrt(look.coat.alpha), look.chances.w > look.chances.x));
-        before += spot_before(spot) - spot.at;
+        moves = spot_before(spot) - spot.at;
     } else {
         place = along;
         before = along;
     }
     let now_at = on_picture(place, live.right, live.up, live.ahead);
-    let old_at = on_picture(before, live.old_right, live.old_up, live.old_ahead);
-    textureStore(diffuse_out, at, vec4(diffuse, 1.0));
+    let old_at = on_picture(before + moves, live.old_right, live.old_up, live.old_ahead);
+    // Whether it rests, up to half a pixel.
+    let rests = distance(old_at.xy, on_picture(before, live.old_right, live.old_up, live.old_ahead).xy) < 0.5;
+    textureStore(diffuse_out, at, vec4(diffuse, select(0.0, 1.0, rests)));
     textureStore(specular_out, at, vec4(specular, 1.0));
     textureStore(normal_out, at, normal);
     let far = select(0.0, 1.0, steady.spot.distance >= 0.0);

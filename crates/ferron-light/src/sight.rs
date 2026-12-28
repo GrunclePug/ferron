@@ -53,13 +53,13 @@ pub struct Look<'a> {
     /// spreads in the eye.
     pub uncut: Option<&'a wgpu::Texture>,
     /// Where each pixel was in the picture before ([`Live::motion`](crate::Live::motion)), in any number of pixels.
-    /// With it, the glare is that of the last tenth of a second, which is about as long as an eye sums light in the
-    /// dark. Without it, a lamp that a curved mirror shows in much less than a pixel flashes: only few pictures
-    /// meet it.
+    /// With it, the glare of what rests is that of the last tenth of a second, which is about as long as an eye sums
+    /// light in the dark. Without it, a lamp that a curved mirror shows in much less than a pixel flashes: only few
+    /// pictures meet it.
     pub motion: Option<&'a wgpu::Texture>,
-    /// The colour of matte surfaces ([`Live::diffuse`](crate::Live::diffuse)), in any number of pixels. With
-    /// it, the eye gets used to the colour of the light that falls on things. Without it, a lawn looks grey
-    /// after a while.
+    /// The colour of matte surfaces ([`Live::diffuse`](crate::Live::diffuse)), in any number of pixels, with 0 in
+    /// the last part for what moves by itself and 1 for all else. With it, the eye gets used to the colour of the
+    /// light that falls on things, and lamps that move leave no trail. Without it, a lawn looks grey after a while.
     pub matte: Option<&'a wgpu::Texture>,
     /// The angle that fits in the picture from top to bottom in radians.
     pub fov: f32,
@@ -227,6 +227,7 @@ impl Sight {
             sampler(compute),
             into,
             picture(6, compute, true),
+            picture(7, compute, false),
             picture(8, compute, false),
             picture(9, compute, false),
             picture(10, compute, true),
@@ -532,6 +533,7 @@ impl Sight {
                     (4, sampler.clone()),
                     (5, picture(into)),
                     (6, picture(wider)),
+                    (7, picture(&matte)),
                     (8, picture(&uncut)),
                     (9, picture(&motion)),
                     (10, picture(&old)),
@@ -626,16 +628,21 @@ mod tests {
 
     /// A picture with this X, Y and Z in each pixel.
     fn light_of(gpu: &GpuContext, light: impl Fn(u32, u32) -> [f32; 3]) -> wgpu::Texture {
+        numbers(gpu, |x, y| {
+            let [x, y, z] = light(x, y);
+            [x / 0.95047, y, z / 1.08883, 0.0]
+        })
+    }
+
+    /// The same with four numbers in each pixel.
+    fn numbers(gpu: &GpuContext, all: impl Fn(u32, u32) -> [f32; 4]) -> wgpu::Texture {
         let from = made(
             gpu,
             wgpu::TextureFormat::Rgba32Float,
             wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         );
         let pixels: Vec<[f32; 4]> = (0..SIZE[0] * SIZE[1])
-            .map(|i| {
-                let [x, y, z] = light(i % SIZE[0], i / SIZE[0]);
-                [x / 0.95047, y, z / 1.08883, 0.0]
-            })
+            .map(|i| all(i % SIZE[0], i / SIZE[0]))
             .collect();
         gpu.queue.write_texture(
             from.as_image_copy(),
@@ -874,6 +881,56 @@ mod tests {
                 assert!((now - right).abs() <= 12, "{now} instead of {right}");
             }
         }
+    }
+
+    /// A lamp that moves through the picture leaves no trail: neither one that moves by itself nor one that seems to,
+    /// because it is nearer than what is behind it. A denoiser has blurred its edge.
+    #[test]
+    fn lamps_that_move_leave_no_trail() {
+        const STEP: u32 = 8;
+        let gpu = GpuContext::new_headless(true).expect("lavapipe is installed");
+        let watch = |knows_motion: bool, rests: bool, depth: f32| {
+            let kind = SightKind {
+                white: Some(1_000.0),
+                ..SightKind::default()
+            };
+            let mut sight = Sight::new(&gpu, kind, wgpu::TextureFormat::Rgba8UnormSrgb);
+            let mut picture = Vec::new();
+            for at in (20..=68).step_by(STEP as usize) {
+                let is_lamp = |x: u32, y: u32| x.abs_diff(at) < 5 && y.abs_diff(32) < 5;
+                let light = light_of(&gpu, |x, y| {
+                    let is_seen = x.abs_diff(at) < 6 && y.abs_diff(32) < 6;
+                    [0.95047, 1.0, 1.08883].map(|v| v * if is_seen { 1e5 } else { 0.01 })
+                });
+                let motion = numbers(&gpu, |x, y| match is_lamp(x, y) {
+                    true => [-(STEP as f32), 0.0, depth, 0.0],
+                    false => [0.0, 0.0, 8.0, 0.0],
+                });
+                let matte = numbers(&gpu, |x, y| {
+                    [0.0, 0.0, 0.0, f32::from(u8::from(rests || !is_lamp(x, y)))]
+                });
+                let look = Look {
+                    light: &light,
+                    uncut: None,
+                    motion: knows_motion.then_some(&motion),
+                    matte: Some(&matte),
+                    fov: 1.0,
+                    dt: 1.0 / 60.0,
+                };
+                picture = see(&gpu, &mut sight, look, 1);
+            }
+            (0..SIZE[0])
+                .map(|x| i32::from(picture[(32 * SIZE[0] + x) as usize][1]))
+                .collect::<Vec<_>>()
+        };
+        let right = watch(false, true, 8.0);
+        for (rests, depth) in [(false, 8.0), (true, 2.0)] {
+            let now = watch(true, rests, depth);
+            let most = now.iter().zip(&right).map(|(a, b)| (a - b).abs()).max();
+            assert!(most <= Some(4), "{now:?} instead of {right:?}");
+        }
+        // The lamp glows.
+        assert!(right[58] > 40, "{right:?}");
     }
 
     /// A lamp that a curved mirror shows in every fifth picture glows a fifth as bright all the time.
