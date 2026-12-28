@@ -22,6 +22,7 @@ struct Photon {
     quick: Light,
     was: Light,
     moved: bool,            // whether something that moves has turned it
+    alike: f32,             // how many land together because glass has parted the colours of one
 }
 
 fn set_parts(photon: ptr<function, Photon>, now: Light, was: Light, quick: u32) {
@@ -175,9 +176,9 @@ fn land(c: u32, light: Light, photon: Photon, dice: ptr<function, vec4<u32>>) ->
     if photon.moved {
         atomicOr(&catches[c].hits, FROM_MOVING);
     }
+    // Whole numbers that belong to floats above 0 are in the same order.
+    atomicMax(&catches[c].heaviest, bitcast<u32>(photon.alike * all_of(light * (photon.now + photon.quick))));
     if any(photon.now > vec4(0.0)) {
-        // Whole numbers that belong to floats above 0 are in the same order.
-        atomicMax(&catches[c].heaviest, bitcast<u32>(all_of(light * photon.now)));
         let steps = steps_of(light * photon.now, unit, dice);
         for (var i = 0u; i < 4u; i++) {
             if steps[i] > 0u { atomicAdd(&catches[c].light[i], steps[i]); }
@@ -201,7 +202,7 @@ fn land(c: u32, light: Light, photon: Photon, dice: ptr<function, vec4<u32>>) ->
     return min(f32(wants), 1000.0) * much * much;
 }
 
-// The same for light that glass and mirrors bring together. The cell learns where it comes from, too.
+// The same for cells that learn where it comes from, too.
 fn land_from(c: u32, light: Light, from_there: vec3<f32>, photon: Photon, dice: ptr<function, vec4<u32>>) -> f32 {
     if c == NONE {
         return 0.0;
@@ -439,6 +440,7 @@ fn follow(first_trip: Trip, light: Photon, first_bin: u32, how_far: u32) {
         ended = true;
         steps += 1u;
         steps_now += 1u;
+        photon.alike = select(1.0, 4.0, hue != NONE);
         // Pictures in full detail: over the way from the Sun, a ray that gets wider would see leaves as
         // sheets without holes.
         let spot = find(start, along, 0.0, 0.0);
