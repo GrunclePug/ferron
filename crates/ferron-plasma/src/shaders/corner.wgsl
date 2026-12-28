@@ -64,7 +64,8 @@ fn corner(at: vec3i, axis: u32) -> f32 {
     } else if !wide {
         sum = on(at, b, axis);
     } else {
-        for (var low = 1; low >= 0; low -= 1) {
+        for (var n = 0; n < 2; n += 1) {
+            let low = 1 - n;
             let beside = at - low * unit(b);
             let other = at - low * unit(a);
             sum += on(beside, a, axis) + on(other, b, axis);

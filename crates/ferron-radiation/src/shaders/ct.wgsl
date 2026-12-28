@@ -53,11 +53,11 @@ fn filter_rows(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocatio
     let row = group.x;
     let view = group.y;
     let width = settings.pixels.x;
-    for (var i = id.x; i < width; i += 256u) {
+    for (var i = id.x; i < min(width, 2048u); i += 256u) {
         lines[i] = line_at(view, row, i);
     }
     workgroupBarrier();
-    for (var i = id.x; i < width; i += 256u) {
+    for (var i = id.x; i < min(width, 2048u); i += 256u) {
         var sum = 0.0;
         for (var j = 0u; j < width; j++) {
             sum += lines[j] * tables[max(i, j) - min(i, j)];

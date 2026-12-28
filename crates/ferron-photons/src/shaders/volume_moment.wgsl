@@ -48,7 +48,7 @@ fn flash(first: u32) -> vec3<f32> {
 fn so_far(first: u32) -> vec3<f32> {
     var sum = vec3(0.0);
     let last = clamp(settings.now, 0.0, f32(settings.slices));
-    for (var i = 0u; f32(i) < last; i++) {
+    for (var i = 0u; i < u32(ceil(last)); i++) {
         sum += min(last - f32(i), 1.0) * slice(first + i);
     }
     return sum;

@@ -219,7 +219,7 @@ fn tally(
     let stretch = stretches[group.x];
     var impulse = vec3(0.0);
     var turning = vec3(0.0);
-    for (var i = stretch.first + thread; i < stretch.end; i += 256u) {
+    for (var i = stretch.first + thread; i < min(stretch.end, MOST); i += 256u) {
         impulse += blows[i].xyz;
         turning += cross(arm_of(i), blows[i].xyz);
         blows[i] = vec4(0.0);

@@ -20,6 +20,9 @@ struct Settings {
     counts: u32,
 }
 
+// More than there can be of anything. Loops that skip some say with it that they end: see `Doubts` in ferron-gpu.
+const MOST: u32 = 1u << 30u;
+
 @group(0) @binding(0) var<uniform> settings: Settings;
 // Sorted along the curve, with the mass at the end.
 @group(0) @binding(2) var<storage, read_write> bodies: array<vec4<f32>>;
@@ -116,7 +119,7 @@ fn each_pair(
 ) {
     let place = part(bodies[id.x]);
     var force = vec4(0.0);
-    for (var first = 0u; first < settings.count; first += 256u) {
+    for (var first = 0u; first < min(settings.count, MOST); first += 256u) {
         tile[thread] = vec4(0.0);
         if first + thread < settings.count {
             tile[thread] = bodies[first + thread];

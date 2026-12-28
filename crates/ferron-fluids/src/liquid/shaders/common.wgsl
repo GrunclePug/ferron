@@ -132,6 +132,11 @@ struct Around {
 
 const LANES: u32 = 32u;
 
+// More than there can be of anything. Loops that skip some say with it that they end: see `Doubts` in ferron-gpu.
+// Those over neighbours don't, on purpose: without the counter of `wgpu` in the search for the pressure, a step with
+// 300,000 particles or more takes 14 to 18% longer.
+const MOST: u32 = 1u << 30u;
+
 fn wet_of(counts: u32) -> u32 {
     return counts & 0xffu;
 }
@@ -217,7 +222,7 @@ fn add_up(thread: u32, group: u32) {
 fn total(thread: u32) -> vec4<f32> {
     let groups = (liquid.count + 255u) / 256u;
     var sum = vec4(0.0);
-    for (var group = thread; group < groups; group += 256u) {
+    for (var group = thread; group < min(groups, 1u << 24u); group += 256u) {
         sum += parts[group];
     }
     shares[thread] = sum;

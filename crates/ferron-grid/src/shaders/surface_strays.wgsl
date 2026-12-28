@@ -25,7 +25,7 @@ fn place_balls(
     let first = vec3<i32>(ceil(ball.xyz - ball.w - 2.0));
     let side = u32(2.0 * ball.w + 5.0);
     let layers = select(side, 1u, DIM == 2u);
-    for (var i = thread; i < side * side * layers; i += 64u) {
+    for (var i = thread; i < min(side * side * layers, 1u << 30u); i += 64u) {
         var at = first + vec3<i32>(vec3(i % side, i / side % side, i / (side * side)));
         if DIM == 2u {
             at.z = 0;

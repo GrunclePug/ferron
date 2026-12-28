@@ -165,7 +165,7 @@ fn find_bright(look: u32) -> vec2<u32> {
         chance = select(chance, chances.y, level == 0u);
         let wanted = chance * sums[start + high];
         // The first one that is larger.
-        while low < high {
+        for (var round = 0u; round < 32u && low < high; round++) {
             let middle = (low + high) / 2u;
             if sums[start + middle] > wanted {
                 high = middle;

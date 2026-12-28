@@ -88,9 +88,9 @@ fn any_around(brick: u32, reach: vec3<i32>, flag: u32) -> bool {
     let at = vec3<i32>(brick_at(field, brick));
     let low = max(at - reach, vec3(0));
     let high = min(at + reach, vec3<i32>(field.bricks.xyz) - 1);
-    for (var z = low.z; z <= high.z; z++) {
-        for (var y = low.y; y <= high.y; y++) {
-            for (var x = low.x; x <= high.x; x++) {
+    for (var z = low.z; z < high.z + 1; z++) {
+        for (var y = low.y; y < high.y + 1; y++) {
+            for (var x = low.x; x < high.x + 1; x++) {
                 if (atomicLoad(&flags[brick_index(field, vec3<u32>(vec3(x, y, z)))]) & flag) != 0u {
                     return true;
                 }

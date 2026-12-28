@@ -4,6 +4,7 @@
 //! Two do: one counts the rounds of each loop, in case it never ends, and one watches every ray. Here is what shows
 //! that a shader needs neither. What can't be shown stays checked, so a mistake makes a shader slower but not unsafe.
 
+use std::collections::BTreeSet;
 use std::ops::Range;
 
 use wgpu::naga::{
@@ -43,11 +44,20 @@ impl Doubts {
     ///
     /// Rays are fine if all come from [`Rays::source`](crate::Rays::source) and meet only triangles.
     pub fn about(source: &str) -> Self {
+        Self::look(source, None)
+    }
+
+    /// The same for the function `entry` alone, with all that it calls. Loops that it never gets to don't matter.
+    pub fn about_entry(source: &str, entry: &str) -> Self {
+        Self::look(source, Some(entry))
+    }
+
+    fn look(source: &str, entry: Option<&str>) -> Self {
         let known = source.matches(HARDWARE).count() * HARDWARE.matches(SEARCHES).count();
         let rays = (source.matches(SEARCHES).count() != known)
             .then(|| "it has ray queries of its own".to_owned());
         let loops = match wgsl::parse_str(source) {
-            Ok(module) => endless(&module, source),
+            Ok(module) => endless(&module, source, entry),
             // `wgpu` has a better message.
             Err(_) => Some("it isn't WGSL".to_owned()),
         };
@@ -56,15 +66,53 @@ impl Doubts {
 }
 
 /// The first loop that may not end. Functions can't call themselves, so everything ends if all loops do.
-fn endless(module: &Module, source: &str) -> Option<String> {
-    let entries = module.entry_points.iter().map(|entry| &entry.function);
-    (module.functions.iter().map(|(_, own)| own))
-        .chain(entries)
+fn endless(module: &Module, source: &str, entry: Option<&str>) -> Option<String> {
+    let mut functions: Vec<&Function> = (module.entry_points.iter())
+        .filter(|own| entry.is_none_or(|entry| own.name == entry))
+        .map(|own| &own.function)
+        .collect();
+    if entry.is_none() {
+        functions.extend(module.functions.iter().map(|(_, own)| own));
+    } else if functions.is_empty() {
+        return Some("it has no such function".to_owned());
+    } else {
+        let mut called = BTreeSet::new();
+        for function in &functions {
+            add_calls(module, &function.body, &mut called);
+        }
+        functions.extend(called.into_iter().map(|own| &module.functions[own]));
+    }
+    functions
+        .into_iter()
         .find_map(|function| endless_in(module, function, &function.body))
         .map(|span| {
             let line = source[span].lines().next().unwrap_or_default();
             format!("`{line}` may not end")
         })
+}
+
+/// Add all functions that a block calls, and those that they call.
+fn add_calls(module: &Module, block: &Block, called: &mut BTreeSet<Handle<Function>>) {
+    for statement in block {
+        match statement {
+            Statement::Call { function, .. } => {
+                if called.insert(*function) {
+                    add_calls(module, &module.functions[*function].body, called);
+                }
+            }
+            Statement::Loop {
+                body, continuing, ..
+            } => {
+                add_calls(module, body, called);
+                add_calls(module, continuing, called);
+            }
+            _ => {
+                for own in blocks(statement) {
+                    add_calls(module, own, called);
+                }
+            }
+        }
+    }
 }
 
 fn endless_in(module: &Module, function: &Function, block: &Block) -> Option<Range<usize>> {
@@ -389,6 +437,32 @@ mod tests {
     fn a_doubt_shows_the_loop() {
         let doubt = loops("for (var i = 0u; i < 4u; i++) {\n    while a[i] == i {\n    }\n}");
         assert_eq!(doubt.as_deref(), Some("`while a[i] == i {` may not end"));
+    }
+
+    #[test]
+    fn only_loops_that_an_entry_gets_to_count() {
+        let source = "@group(0) @binding(0) var<storage, read_write> a: array<u32>;\n\
+             fn wait() { while a[0] < 4u { a[1] += 1u; } }\n\
+             fn deep(i: u32) -> u32 { wait(); return i; }\n\
+             fn count(i: u32) -> u32 { for (var j = 0u; j < i; j++) { a[j] = i; } return i; }\n\
+             @compute @workgroup_size(1) fn counts() { a[2] = count(a[3]); }\n\
+             @compute @workgroup_size(1) fn waits() { while a[0] < 4u { a[1] += 1u; } }\n\
+             @compute @workgroup_size(1) fn calls() { a[2] = count(1u); a[3] = deep(1u); }\n\
+             @compute @workgroup_size(1) fn hides() {\n\
+                 for (var i = 0u; i < 4u; i++) { switch a[i] { case 1u: { wait(); } default: {} } }\n\
+             }\n\
+             @compute @workgroup_size(1) fn asks() {\n\
+                 for (var i = 0u; i < 4u; i++) { if a[i] == 1u || deep(i) == 1u { return; } }\n\
+             }\n\
+             @compute @workgroup_size(1) fn steps() { for (var i = 0u; i < 4u; i += deep(1u)) {} }";
+        let loops = |entry| Doubts::about_entry(source, entry).loops;
+        assert_eq!(loops("counts"), None);
+        for entry in ["waits", "calls", "hides", "asks", "steps"] {
+            let doubt = loops(entry).unwrap_or_else(|| panic!("{entry} may not end"));
+            assert!(doubt.ends_with("may not end"), "{entry}: {doubt}");
+        }
+        assert_eq!(loops("wait").as_deref(), Some("it has no such function"));
+        assert!(Doubts::about(source).loops.is_some());
     }
 
     #[test]

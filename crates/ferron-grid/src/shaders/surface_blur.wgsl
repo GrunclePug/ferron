@@ -45,9 +45,10 @@ fn blurred(at: vec3<u32>) -> vec2<f32> {
     let row = node - stride * at[AXIS];
     let own = at[AXIS];
     var sum = kernel.weights[0].x * load(row, stride, own);
-    for (var k = 0u; k < kernel.pairs; k += 4u) {
-        let here = kernel.weights[k / 4u];
-        let next = kernel.weights[k / 4u + 1u].x;
+    for (var i = 0u; i < (kernel.pairs + 3u) / 4u; i++) {
+        let k = 4u * i;
+        let here = kernel.weights[i];
+        let next = kernel.weights[i + 1u].x;
         sum += here.y * two(row, stride, own, k + 1u);
         sum += here.z * two(row, stride, own, k + 2u);
         sum += here.w * two(row, stride, own, k + 3u);

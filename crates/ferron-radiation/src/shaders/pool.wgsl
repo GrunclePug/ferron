@@ -129,7 +129,8 @@ fn meet(start: vec3<f32>, along: vec3<f32>) -> Hit {
             meet_tube(start, along, vec3(at, half + height), select(0.007, 0.011, long), height,
                 settings.albedo.x, &hit);
         }
-        for (var side = -1.0; side < 2.0; side += 2.0) {
+        for (var i = 0u; i < 2u; i++) {
+            let side = 2.0 * f32(i) - 1.0;
             meet_tube(start, along, vec3(0.0, 0.0, side * settings.plate.y), settings.plate.x,
                 settings.plate.z, settings.albedo.y, &hit);
         }
@@ -247,7 +248,7 @@ fn light_from(eye: vec3<f32>, looking: vec3<f32>) -> vec3<f32> {
     }
     var sum = vec3(0.0);
     var before = 0.0;
-    for (var i = 0u; i <= settings.bounces; i++) {
+    for (var i = 0u; i < settings.bounces + 1u; i++) {
         let hit = meet(at, along);
         sum += share * collect(at, along, hit.far, before);
         before += hit.far;

@@ -156,7 +156,7 @@ fn touch(
     var n = 6u;
     for (var a = 0u; a < 6u; a++) {
         held[a] += push * ways[a];
-        for (var b = 0u; b <= a; b++) {
+        for (var b = 0u; b < a + 1u; b++) {
             held[n] += hold * ways[a] * ways[b];
             n++;
         }
@@ -201,7 +201,7 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     var hold: array<array<f32, 6>, 6>;
     var n = holds_of(body);
     for (var a = 0u; a < 6u; a++) {
-        for (var b = 0u; b <= a; b++) {
+        for (var b = 0u; b < a + 1u; b++) {
             hold[a][b] = take_long(n) / HOLD_SCALE;
             hold[b][a] = hold[a][b];
             n += 2u;

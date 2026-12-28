@@ -101,10 +101,10 @@ fn through(start: vec3<f32>, end: vec3<f32>, sums: ptr<function, array<f32, MOST
     var spans: array<vec2<f32>, MOST_HITS>;
     var matters: array<u32, MOST_HITS>;
     var hits = 0u;
-    for (var word = 0u; 32u * word < settings.bodies; word++) {
+    for (var word = 0u; word < (settings.bodies + 31u) / 32u; word++) {
         // The first bit is the first body, so later ones still count.
         var bits = atomicLoad(&close[word]);
-        while bits != 0u && hits < MOST_HITS {
+        for (var bit = 0u; bit < 32u && bits != 0u && hits < MOST_HITS; bit++) {
             let i = 32u * word + firstTrailingBit(bits);
             bits &= bits - 1u;
             let span = clamp(span_of(bodies[i], start, along), vec2(0.0), vec2(1.0));
@@ -172,7 +172,7 @@ fn may_touch(body: Body, view: View, tile: vec2<u32>) -> bool {
 fn expose(@builtin(global_invocation_id) id: vec3<u32>, @builtin(workgroup_id) tile: vec3<u32>,
     @builtin(local_invocation_index) own: u32) {
     let view = views[id.z];
-    for (var i = own; i < settings.bodies; i += 64u) {
+    for (var i = own; i < min(settings.bodies, 1u << 24u); i += 64u) {
         if i == 0u || may_touch(bodies[i], view, tile.xy) {
             atomicOr(&close[i / 32u], 1u << (i % 32u));
         }

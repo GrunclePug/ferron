@@ -106,7 +106,7 @@ fn cross_grating(walk: ptr<function, Walk>, hit: Hit) -> bool {
             let most = i32(min(2.0 * waves[one], 15.0));
             var all = 0.0;
             var strengths: array<f32, 31>;
-            for (var number = -most; number <= most; number++) {
+            for (var number = -most; number < most + 1; number++) {
                 let order = order_at(row, number, waves[one], sine);
                 let strength = 0.5 * (order.x + order.y) + 0.5 * (order.x - order.y) * state.x;
                 strengths[number + 15] = max(strength, 0.0);
