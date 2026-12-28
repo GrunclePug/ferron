@@ -20,9 +20,11 @@ use crate::{GpuError, Rays};
 /// `Mutex::new` is `const`, so a plain `static` needs no `LazyLock`.
 pub(crate) static GPU_INIT_LOCK: Mutex<()> = Mutex::new(());
 
-/// How long [`GpuContext::wait_idle`] waits before it reports an error.
+/// How long [`GpuContext::wait_idle`] waits for a graphics card before it reports an error.
 ///
-/// Long enough for a processor that draws in place of a graphics card on a busy computer.
+/// For a processor that draws in place of one, it is three times as long. That can't get lost, but it translates shaders
+/// while something waits for it. The ones for light in fog and near fire take 7 minutes if four programs do that at once on
+/// two cores.
 pub const LONGEST_WAIT: Duration = Duration::from_secs(600);
 
 /// Substring of the Mesa lavapipe adapter name (`llvmpipe (LLVM ...)`).
@@ -430,9 +432,10 @@ impl GpuContext {
     /// Gives up with [`GpuError::Wait`] after [`LONGEST_WAIT`], because a driver that lost the
     /// graphics card doesn't always say so.
     pub fn wait_idle(&self) -> Result<(), GpuError> {
+        let is_card = self.adapter.get_info().device_type != wgpu::DeviceType::Cpu;
         self.device.poll(wgpu::PollType::Wait {
             submission_index: None,
-            timeout: Some(LONGEST_WAIT),
+            timeout: Some(LONGEST_WAIT * if is_card { 1 } else { 3 }),
         })?;
         Ok(())
     }
