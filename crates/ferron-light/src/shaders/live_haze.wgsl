@@ -212,12 +212,12 @@ fn seek_air(at: vec3<f32>, kind: u32) -> u32 {
     return NONE;
 }
 
-// Most of the air never gets light that glass and mirrors bring together. So there are only cells for it where some came
-// in one of so many pictures, or where all is new. In the air, `lines` is the last picture when it did.
+// Most of the air gets hardly any light that glass and mirrors bring together. So there are only cells for it where some
+// asked for them in one of so many pictures: see `ASKS`. In the air, `lines` is the last picture when it did.
 const DARK_FOR = 64u;
 
 fn may_be_bent(c: u32) -> bool {
-    return live.caustics != 0u && c != NONE && (notes[c].frames < 16.0 || live.frame - cells[c].lines < DARK_FOR);
+    return live.caustics != 0u && c != NONE && cells[c].lines != 0u && live.frame - cells[c].lines < DARK_FOR;
 }
 
 // The place of a cell in the air. While cells get made, another thread may not have written it yet, so only the steps
@@ -473,17 +473,40 @@ fn guide_in_air(at: vec3<f32>) -> u32 {
     return guide_for(hash_of(where_in_air(at, 0u, 0u, GUIDE_LARGER)));
 }
 
-// Light that comes straight from lamps and the Sun to a place in the haze where it turns a ray along `along`.
-fn straight_in_air(at: vec3<f32>, along: vec3<f32>, guide: u32, dice: ptr<function, vec4<u32>>) -> Light {
+// How often to look for lamps from a place in the haze, if a part `all` of the light from there comes from that haze.
+// By day, or far away from them, nobody could see what they send. Then only some rays look, and bring more. No such ray
+// adds more than a part `TOO_DARK` of what looks white.
+const TOO_DARK = 0.005;
+
+fn lamps_count(guide: u32, at: vec3<f32>, all: f32) -> f32 {
+    if guide == NONE || guides[guide].knows < 16u {
+        return 1.0;
+    }
+    // Lumens times metres on each cubic metre: see `meet_lamp`. Drops send up to ten times as much ahead as to the
+    // other sides.
+    let size = size_of(where_in_air(at, 0u, 0u, GUIDE_LARGER).code);
+    let light = guides[guide].lamp_light * max(distance(at, live.eye) * live.coarse, 0.01) / (size * size * size);
+    return clamp(all * light * (10.0 * 0.25 / PI) / (TOO_DARK * live.white), 0.125, 1.0);
+}
+
+// Light that comes straight from lamps and the Sun to a place in the haze where it turns a ray along `along`. `all` is the
+// part of it that gets to the eye.
+fn straight_in_air(at: vec3<f32>, along: vec3<f32>, all: f32, dice: ptr<function, vec4<u32>>) -> Light {
     var light = Light(0.0);
     for (var from_there = 0u; from_there < 2u; from_there++) {
         var beam: Beam;
         var worth = Light(0.0);
         if from_there == 0u && world.shiners > 0u {
             // One that the guide knows. To choose among four made no picture less noisy.
-            beam = from_known_lamp(guide, at, roll(dice).x, dice);
+            let guide = guide_in_air(at);
+            let chance = lamps_count(guide, at, all);
+            let turn = roll(dice);
+            if turn.y >= chance {
+                continue;
+            }
+            beam = from_known_lamp(guide, at, turn.x, dice);
             if beam.chance > 0.0 {
-                worth = beam.light * haze_sends(dot(along, beam.along), SOFT);
+                worth = beam.light * haze_sends(dot(along, beam.along), SOFT) / chance;
             }
         } else if from_there == 1u && world.sun_radius > 0.0 {
             beam = from_hazy_sun(at, roll(dice));

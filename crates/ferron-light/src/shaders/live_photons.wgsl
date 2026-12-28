@@ -256,18 +256,36 @@ fn light_the_air(start: vec3<f32>, along: vec3<f32>, far: f32, left: Light, bent
         } else {
             for (var j = 0u; j < 2u; j++) {
                 var c = seek_air(at, j * FINE);
+                var is_plain = turned;
                 if c != NONE && !turned && j == 0u {
-                    cells[c].lines = live.frame;
-                    c = seek(bent_place(air_of(c)));
+                    let share = share_there(c, light * (photon.now + photon.quick));
+                    if roll(dice).x < ASKS * share {
+                        cells[c].lines = live.frame;
+                    }
+                    let own = seek(bent_place(air_of(c)));
+                    let has_own = own != NONE && atomicLoad(&cells[own].wants) != 0u;
+                    is_plain = !has_own && share < 1.0;
+                    c = select(own, c, is_plain);
                 }
                 useful += land_from(c, light, -along, photon, dice);
-                if c == NONE || turned {
+                if c == NONE || is_plain {
                     break;
                 }
             }
         }
     }
     return useful / f32(places);
+}
+
+// How often light that glass and mirrors bring together asks for cells of its own in the air. Where it is one part in a
+// hundred of all light, that happens three times in `DARK_FOR` pictures. Where it is much less, it goes to the usual
+// cells: nobody could see its shape, and twice as many cells would take a tenth of all time.
+const ASKS = 5.0;
+
+// The light of a photon over all that a cell in the air gets in a picture. What is too dark to see counts as more.
+fn share_there(c: u32, light: Light) -> f32 {
+    let all = max(bright(light_on(c)), 0.05 * live.white);
+    return bright(light) / (extent_of(notes[c].code) * all);
 }
 
 fn size_near(at: vec3<f32>) -> f32 {

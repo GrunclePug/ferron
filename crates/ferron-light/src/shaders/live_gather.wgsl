@@ -687,7 +687,7 @@ fn in_air() {
                 (*pixel).mirrored = pack_light(part);
             }
         }
-        add_ray(number, left * straight_in_air(at, flight.along, guide_in_air(at), &dice));
+        add_ray(number, left * straight_in_air(at, flight.along, max(max(left.x, left.y), max(left.z, left.w)), &dice));
     }
 }
 

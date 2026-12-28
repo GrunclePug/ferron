@@ -19,8 +19,8 @@ const HIT = 64.0;               // times `live.unit`
 struct Guide {
     last: u32,                          // the picture that used it
     trust: f32,                         // pictures that it learned from, or 0 before it can be used
-    knows: u32,                         // whether it knows any lamps
-    pad: u32,
+    knows: u32,                         // pictures in which it looked for lamps
+    lamp_light: f32,                    // what all lamps in the list bring, or 0 if it knows none
     found: array<atomic<u32>, WAYS>,    // in this picture
     mean: array<f32, WAYS>,
     // Chance of this way and those before, and the last one of each 16. Rays read four at a time, because a graphics
@@ -266,7 +266,7 @@ fn meet_lamp(g: u32, thing: u32, much: f32, dice: f32) {
 }
 
 fn knows_lamps(g: u32) -> bool {
-    return g != NONE && guides[g].knows != 0u;
+    return g != NONE && guides[g].lamp_light > 0.0;
 }
 
 // Chance to choose a thing that shines.

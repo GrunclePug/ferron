@@ -102,8 +102,9 @@ fn haze(@builtin(global_invocation_id) id: vec3<u32>) {
     smoke_pace = 1.0;
     let turn = turn_for(id.xy);
     var light = Light(0.0);
-    // Places in the light of the Sun, and one on a lamp.
-    const PLACES = 2u;
+    // A place in the light of the Sun, and one on a lamp. Two in the light of the Sun make no picture less noisy that
+    // one can measure.
+    const PLACES = 1u;
     for (var i = 0u; i < PLACES + 1u; i++) {
         var from_there: Lit;
         if i < PLACES {
@@ -120,8 +121,15 @@ fn haze(@builtin(global_invocation_id) id: vec3<u32>) {
                 * haze_to_eye(dot(veil.along, from_there.beam.along), place.much, place.depth)
                 / (place.chance * f32(PLACES));
         } else if world.shiners > 0u {
-            let far = haze_place(veil.start, veil.along, veil.far, turn).far;
-            from_there = from_lamps(veil, guide_in_air(veil.start + far * veil.along), &dice);
+            let there = veil.start + haze_place(veil.start, veil.along, veil.far, turn).far * veil.along;
+            let guide = guide_in_air(there);
+            let all = 1.0 - exp(-dot(haze_depth(veil.start, veil.along, veil.far), haze_mean()));
+            let chance = lamps_count(guide, there, all);
+            if roll(&dice).x >= chance {
+                continue;
+            }
+            from_there = from_lamps(veil, guide, &dice);
+            from_there.light /= chance;
         }
         if any(from_there.light > vec4(0.0)) {
             smoke_pace = 2.0;
