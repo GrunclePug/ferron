@@ -56,7 +56,7 @@ fn film_change(row: u32, cosine: f32, scale: f32, front: Light, behind: Wave, be
     var rp = rs;
     var ts = once;
     var tp = once;
-    for (var i = 0u; i <= all; i++) {
+    for (var i = 0u; i < all + 1u; i++) {
         // From the lowest layer up, and then the medium in front.
         var n1 = Wave(front, Light(0.0));
         var thickness = 0.0;

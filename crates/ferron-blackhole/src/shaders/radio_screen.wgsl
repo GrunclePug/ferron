@@ -28,7 +28,7 @@ fn blur(id: vec2<u32>, along: vec2<i32>) {
     let reach = i32(ceil(3.5 * sigma));
     var sum = vec4<f32>(0.0);
     var weights = 0.0;
-    for (var step = -reach; step <= reach; step++) {
+    for (var step = -reach; step < reach + 1; step++) {
         let x = f32(step) / sigma;
         let weight = exp(-0.5 * x * x);
         weights += weight;

@@ -43,9 +43,14 @@ impl GpuContext {
     ///
     /// `wgpu` puts checks into every shader. This leaves out two that cost much, if the shader itself shows that they
     /// could never find anything: see [`Doubts::about`]. The others stay.
-    #[expect(unsafe_code, reason = "wgpu can't know that a check is needless")]
     pub fn shader(&self, label: &str, source: &str) -> wgpu::ShaderModule {
-        let doubts = Doubts::about(source);
+        self.checked_shader(label, source, &Doubts::about(source))
+    }
+
+    /// The same, but only with the checks that `doubts` ask for. If they are about one function of the shader, no other
+    /// may be started with it.
+    #[expect(unsafe_code, reason = "wgpu can't know that a check is needless")]
+    fn checked_shader(&self, label: &str, source: &str, doubts: &Doubts) -> wgpu::ShaderModule {
         for doubt in [&doubts.loops, &doubts.rays].into_iter().flatten() {
             log::debug!("{label} keeps a check: {doubt}");
         }
@@ -57,8 +62,9 @@ impl GpuContext {
             source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(source)),
         };
         // SAFETY: Without the count of rounds, no loop may run forever, and without the watch over rays, they have to
-        // keep the rules of the hardware. A check is only left out if `Doubts` has shown just that for this very text.
-        // All others are on, which this function doesn't have to answer for.
+        // keep the rules of the hardware. A check is only left out if `Doubts` has shown just that: `shader` asks about
+        // this whole text, and `compute_pipeline` about the one function that it starts, and nobody else gets to see
+        // its module. All other checks are on.
         unsafe { self.device.create_shader_module_trusted(shader, checks) }
     }
 
@@ -67,7 +73,8 @@ impl GpuContext {
     /// Its bind groups follow from what `entry` uses, so make them with
     /// [`GpuContext::bind_group`].
     pub fn compute_pipeline(&self, source: &str, entry: &str) -> wgpu::ComputePipeline {
-        let module = self.shader(entry, source);
+        // Sources often hold many functions, and a loop in another one doesn't matter here.
+        let module = self.checked_shader(entry, source, &Doubts::about_entry(source, entry));
         self.device
             .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(entry),

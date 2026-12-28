@@ -761,7 +761,7 @@ fn find_sum(first: u32, count: u32, chance: f32) -> u32 {
     let wanted = chance * gas_sums[first + count - 1u].x;
     var low = 0u;
     var high = count - 1u;
-    while low < high {
+    for (var round = 0u; round < 32u && low < high; round++) {
         let middle = (low + high) / 2u;
         if gas_sums[first + middle].x > wanted {
             high = middle;

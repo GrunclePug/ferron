@@ -190,9 +190,7 @@ fn follow(number: u32) {
         at.z = normal.z * crystal.half;
     } else {
         var i = 0u;
-        while i < 5u && chosen >= shown[i + 1u] {
-            i++;
-        }
+        for (; i < 5u && chosen >= shown[i + 1u]; i++) {}
         normal = side_normal(i);
         let part = clamp((chosen - shown[i]) / max(shown[i + 1u] - shown[i], 1e-9), 0.0, 1.0);
         at = normal + EDGE * (part - 0.5) * vec3(-normal.y, normal.x, 0.0);
@@ -285,7 +283,7 @@ fn share_out(@builtin(global_invocation_id) id: vec3<u32>) {
         var parts = vec2(0.0);
         for (var side = 0u; side < 2u; side++) {
             var sum = 0.0;
-            for (var j = -wide; j <= wide; j++) {
+            for (var j = -wide; j < wide + 1; j++) {
                 // The other half is a mirror image.
                 var x = i32(id.x) + j;
                 x = select(x, -1 - x, x < 0);

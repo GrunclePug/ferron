@@ -231,7 +231,8 @@ fn is_open(place: u32) -> bool {
 fn add_left(@builtin(global_invocation_id) id: vec3<u32>) {
     let from_here = (id.x + id.y * 65535u * 64u) * PART;
     var sum = vec2(0.0);
-    for (var place = from_here; place < min(from_here + PART, count()); place++) {
+    let end = min(from_here + PART, count());
+    for (var place = from_here; place < end; place++) {
         if is_open(place) {
             sum += vec2(b[place], 1.0);
         }
@@ -245,7 +246,8 @@ fn add_left(@builtin(global_invocation_id) id: vec3<u32>) {
 fn add_answer(@builtin(global_invocation_id) id: vec3<u32>) {
     let from_here = (id.x + id.y * 65535u * 64u) * PART;
     var sum = vec2(0.0);
-    for (var place = from_here; place < min(from_here + PART, count()); place++) {
+    let end = min(from_here + PART, count());
+    for (var place = from_here; place < end; place++) {
         sum += vec2(b[place] * x[place], b[place] * b[place]);
     }
     if from_here < count() {
@@ -257,7 +259,8 @@ fn add_answer(@builtin(global_invocation_id) id: vec3<u32>) {
 fn add_change(@builtin(global_invocation_id) id: vec3<u32>) {
     let from_here = (id.x + id.y * 65535u * 64u) * PART;
     var sum = vec2(0.0);
-    for (var place = from_here; place < min(from_here + PART, count()); place++) {
+    let end = min(from_here + PART, count());
+    for (var place = from_here; place < end; place++) {
         sum.x += way[place] * change[place];
     }
     if from_here < count() {

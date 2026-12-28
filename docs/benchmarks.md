@@ -287,67 +287,67 @@ What is left is what we leave out and NASA counts, such as asteroids, small worl
 
 ### Many bodies
 
-Steps of `ManyBodies` on the GPU, with the [fast multipole method](design.md#gravity-ferron-gravity) and by adding up each pair. `make gravity-bench`, 23 December 2026, version 0.16.0, on an RTX 4080. Each time is the median of 7 times 3 steps, and the shortest of four runs, because other programs used the card now and then. The two shortest runs differ by a few percent.
+Steps of `ManyBodies` on the GPU, with the [fast multipole method](design.md#gravity-ferron-gravity) and by adding up each pair. `make gravity-bench`, 28 December 2026, version 0.36.0, on an RTX 4080. Each time is the median of 7 times 3 steps, and the shortest of four runs.
 
 How exact the forces are on 131,072 bodies that are spread like a normal distribution, compared with adding up each pair. Half of the bodies are off by less than the number under `Half`, and 99 in 100 by less than the one under `99%`. The opening says how large two groups can be for their distance:
 
 |  | Order | Opening | Time (ms) | Half | 99% |
 | --- | --- | --- | --- | --- | --- |
-| 2D | each pair | | 14.53 | | |
-| 2D | 3 | 0.6 | 0.78 | 1.0% | 9.3% |
-| 2D | 3 | 0.8 | 0.63 | 2.1% | 22% |
-| 2D | 4 | 0.6 | 0.81 | 0.18% | 1.7% |
-| 2D | 4 | 0.8 | 0.65 | 0.49% | 4.3% |
-| 2D | 5 | 0.6 | 0.83 | 0.099% | 0.93% |
-| 2D | **5** | **0.8** | 0.66 | 0.32% | 3.2% |
-| 2D | 6 | 0.6 | 0.88 | 0.023% | 0.26% |
-| 2D | 6 | 0.8 | 0.71 | 0.11% | 1.0% |
-| 3D | each pair | | 16.53 | | |
-| 3D | 3 | 0.6 | 2.32 | 0.15% | 1.7% |
-| 3D | 3 | 0.8 | 1.29 | 0.44% | 4.5% |
-| 3D | 4 | 0.6 | 2.49 | 0.038% | 0.45% |
-| 3D | 4 | 0.8 | 1.38 | 0.14% | 1.6% |
-| 3D | 5 | 0.6 | 3.04 | 0.012% | 0.13% |
-| 3D | **5** | **0.8** | 1.67 | 0.058% | 0.62% |
-| 3D | 6 | 0.6 | 3.87 | 0.0039% | 0.041% |
-| 3D | 6 | 0.8 | 2.04 | 0.027% | 0.27% |
+| 2D | each pair |  | 13.52 |  |  |
+| 2D | 3 | 0.6 | 0.66 | 1.0% | 9.3% |
+| 2D | 3 | 0.8 | 0.53 | 2.1% | 22% |
+| 2D | 4 | 0.6 | 0.71 | 0.18% | 1.7% |
+| 2D | 4 | 0.8 | 0.54 | 0.49% | 4.3% |
+| 2D | 5 | 0.6 | 0.75 | 0.099% | 0.93% |
+| 2D | **5** | **0.8** | 0.59 | 0.32% | 3.2% |
+| 2D | 6 | 0.6 | 0.79 | 0.023% | 0.26% |
+| 2D | 6 | 0.8 | 0.63 | 0.11% | 1.0% |
+| 3D | each pair |  | 16.01 |  |  |
+| 3D | 3 | 0.6 | 2.12 | 0.15% | 1.7% |
+| 3D | 3 | 0.8 | 1.14 | 0.44% | 4.5% |
+| 3D | 4 | 0.6 | 2.26 | 0.038% | 0.45% |
+| 3D | 4 | 0.8 | 1.25 | 0.14% | 1.6% |
+| 3D | 5 | 0.6 | 2.70 | 0.012% | 0.13% |
+| 3D | **5** | **0.8** | 1.49 | 0.058% | 0.62% |
+| 3D | 6 | 0.6 | 3.74 | 0.0039% | 0.041% |
+| 3D | 6 | 0.8 | 1.94 | 0.027% | 0.27% |
 
 The time for a step in ms, with an opening of 0.8. `Even` is a ball that is the same everywhere, `Normal` is the one from above, and `Steep` has ever more bodies towards the middle, as an elliptical galaxy does:
 
 |  | Bodies |  | Each pair | Order 3 | Order 4 | Order 5 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 2D | 10,000 | Even | 0.24 | 0.37 | 0.39 | 0.40 |
-| 2D | 10,000 | Normal | 0.24 | 0.40 | 0.40 | 0.41 |
-| 2D | 10,000 | Steep | 0.23 | 0.39 | 0.41 | 0.42 |
-| 2D | 30,000 | Even | 1.00 | 0.48 | 0.50 | 0.50 |
-| 2D | 30,000 | Normal | 1.01 | 0.52 | 0.52 | 0.54 |
-| 2D | 30,000 | Steep | 1.00 | 0.51 | 0.50 | 0.51 |
-| 2D | 100,000 | Even | 9.38 | 0.58 | 0.60 | 0.62 |
-| 2D | 100,000 | Normal | 9.44 | 0.65 | 0.68 | 0.67 |
-| 2D | 100,000 | Steep | 9.46 | 0.62 | 0.65 | 0.66 |
-| 2D | 1,000,000 | Even |  | 2.29 | 2.34 | 2.41 |
-| 2D | 1,000,000 | Normal |  | 2.48 | 2.51 | 2.63 |
-| 2D | 1,000,000 | Steep |  | 2.23 | 2.28 | 2.37 |
-| 2D | 4,000,000 | Even |  | 12.12 | 12.37 | 12.64 |
-| 2D | 4,000,000 | Normal |  | 12.27 | 13.02 | 12.62 |
-| 2D | 4,000,000 | Steep |  | 11.83 | 12.65 | 12.38 |
-| 3D | 10,000 | Even | 0.26 | 0.57 | 0.61 | 0.65 |
-| 3D | 10,000 | Normal | 0.26 | 0.60 | 0.61 | 0.72 |
-| 3D | 10,000 | Steep | 0.26 | 0.91 | 0.89 | 1.04 |
-| 3D | 30,000 | Even | 1.12 | 0.79 | 0.80 | 0.84 |
-| 3D | 30,000 | Normal | 1.18 | 0.86 | 0.91 | 1.00 |
-| 3D | 30,000 | Steep | 1.12 | 1.14 | 1.23 | 1.52 |
-| 3D | 100,000 | Even | 10.72 | 1.05 | 1.12 | 1.29 |
-| 3D | 100,000 | Normal | 10.75 | 1.25 | 1.29 | 1.49 |
-| 3D | 100,000 | Steep | 10.76 | 1.65 | 1.74 | 2.09 |
-| 3D | 1,000,000 | Even |  | 5.07 | 5.76 | 6.46 |
-| 3D | 1,000,000 | Normal |  | 5.41 | 6.06 | 6.82 |
-| 3D | 1,000,000 | Steep |  | 4.89 | 5.43 | 6.54 |
-| 3D | 4,000,000 | Even |  | 20.06 | 22.29 | 27.83 |
-| 3D | 4,000,000 | Normal |  | 21.68 | 24.04 | 29.75 |
-| 3D | 4,000,000 | Steep |  | 20.72 | 23.28 | 28.74 |
+| 2D | 10,000 | Even | 0.22 | 0.31 | 0.32 | 0.34 |
+| 2D | 10,000 | Normal | 0.22 | 0.32 | 0.33 | 0.35 |
+| 2D | 10,000 | Steep | 0.21 | 0.31 | 0.33 | 0.35 |
+| 2D | 30,000 | Even | 0.92 | 0.41 | 0.42 | 0.44 |
+| 2D | 30,000 | Normal | 0.92 | 0.41 | 0.43 | 0.44 |
+| 2D | 30,000 | Steep | 0.92 | 0.41 | 0.42 | 0.44 |
+| 2D | 100,000 | Even | 8.67 | 0.51 | 0.52 | 0.55 |
+| 2D | 100,000 | Normal | 8.69 | 0.53 | 0.55 | 0.57 |
+| 2D | 100,000 | Steep | 8.72 | 0.52 | 0.55 | 0.57 |
+| 2D | 1,000,000 | Even |  | 2.13 | 2.17 | 2.26 |
+| 2D | 1,000,000 | Normal |  | 2.17 | 2.23 | 2.32 |
+| 2D | 1,000,000 | Steep |  | 2.05 | 2.11 | 2.20 |
+| 2D | 4,000,000 | Even |  | 11.75 | 11.89 | 12.15 |
+| 2D | 4,000,000 | Normal |  | 11.78 | 12.02 | 12.22 |
+| 2D | 4,000,000 | Steep |  | 11.47 | 11.70 | 11.87 |
+| 3D | 10,000 | Even | 0.24 | 0.46 | 0.49 | 0.55 |
+| 3D | 10,000 | Normal | 0.24 | 0.52 | 0.54 | 0.60 |
+| 3D | 10,000 | Steep | 0.24 | 0.79 | 0.78 | 0.88 |
+| 3D | 30,000 | Even | 1.08 | 0.65 | 0.64 | 0.74 |
+| 3D | 30,000 | Normal | 1.08 | 0.75 | 0.78 | 0.88 |
+| 3D | 30,000 | Steep | 1.08 | 1.01 | 1.08 | 1.33 |
+| 3D | 100,000 | Even | 10.34 | 0.92 | 0.96 | 1.12 |
+| 3D | 100,000 | Normal | 10.32 | 1.06 | 1.12 | 1.31 |
+| 3D | 100,000 | Steep | 10.32 | 1.38 | 1.49 | 1.78 |
+| 3D | 1,000,000 | Even |  | 4.50 | 4.97 | 5.97 |
+| 3D | 1,000,000 | Normal |  | 4.78 | 5.26 | 6.30 |
+| 3D | 1,000,000 | Steep |  | 4.39 | 4.93 | 6.00 |
+| 3D | 4,000,000 | Even |  | 19.45 | 21.11 | 25.07 |
+| 3D | 4,000,000 | Normal |  | 20.91 | 22.66 | 26.55 |
+| 3D | 4,000,000 | Steep |  | 19.97 | 21.73 | 25.71 |
 
-Up to about 20,000 bodies it is faster to add up each pair, and up to 40,000 if most of them are in the middle. With a million that would take more than a second for a step. How a million bodies are spread hardly matters, because the tree follows them.
+Up to about 20,000 bodies it is faster to add up each pair, and up to about 35,000 if most of them are in the middle. With a million that would take more than a second for a step. How a million bodies are spread hardly matters, because the tree follows them.
 ## Fields
 
 One step of each simulation in `ferron-fields`. "Simple" and "wide" are the two [ways to take slopes](design.md#fields-ferron-fields), from one value on each side and from four. Heat takes many stages for each step, and the table has the time of one.
@@ -678,25 +678,25 @@ Reflection and lines are gone from the crate since. The commit "feat: smoke, hea
 
 One step of `Liquid`: sorting, the lists of neighbours, both solves for the pressure, and viscosity. Water fills a quarter of a tank with a side of 1 m, 0.5 m high, and is let go. Steps are 1.5 times as long as `good_time_step` says, as in the studio, or 1 time with surface tension. "First" is right after the start, and "later" is when the water has come back from the other side, or after 800 steps. More particles also need more steps, so the last column says how long the card works for one second of water, without drawing it.
 
-`make liquids-bench`, 23 December 2026, version 0.22.0. Each number is the median of three runs with only the desktop running.
+`make liquids-bench`, 28 December 2026, version 0.36.0. Each number is the median of four runs with only the desktop running.
 
 NVIDIA GeForce RTX 4080, driver 620.85.02:
 
 |  |  | Particles | Time step (ms) | First steps (ms) | Later steps (ms) | Rounds for speeds and shifts, later | One second takes (s) |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Water | 2D | 10,000 | 0.96 | 1.01 | 1.18 | 30 + 6 | 1.2 |
-| Water | 2D | 99,856 | 0.30 | 2.20 | 2.70 | 30 + 30 | 8.9 |
-| Water | 2D | 299,209 | 0.17 | 2.80 | 6.18 | 30 + 30 | 35 |
-| Water | 3D | 9,826 | 5.60 | 1.65 | 1.38 | 11 + 3 | 0.2 |
-| Water | 3D | 94,608 | 2.60 | 2.43 | 2.23 | 14 + 4 | 0.9 |
-| Water | 3D | 297,754 | 1.80 | 6.43 | 6.39 | 12 + 4 | 3.5 |
-| Water | 3D | 986,078 | 1.21 | 21.89 | 28.36 | 17 + 6 | 24 |
-| Honey | 3D | 94,608 | 2.60 | 3.56 | 3.26 | 6 + 2, and 4 for viscosity | 1.3 |
-| Water with surface tension | 3D | 9,826 | 3.73 | 1.47 | 1.37 | 11 + 3 | 0.4 |
+| Water | 2D | 10,000 | 0.96 | 0.59 | 0.75 | 30 + 6 | 0.8 |
+| Water | 2D | 99,856 | 0.30 | 1.68 | 2.09 | 30 + 30 | 6.9 |
+| Water | 2D | 299,209 | 0.17 | 2.22 | 5.49 | 30 + 30 | 31 |
+| Water | 3D | 9,826 | 5.60 | 1.20 | 0.93 | 11 + 3 | 0.2 |
+| Water | 3D | 94,608 | 2.60 | 1.86 | 1.69 | 14 + 4 | 0.6 |
+| Water | 3D | 297,754 | 1.80 | 5.65 | 5.32 | 12 + 4 | 3.0 |
+| Water | 3D | 986,078 | 1.21 | 19.33 | 24.67 | 17 + 6 | 20 |
+| Honey | 3D | 94,608 | 2.60 | 2.19 | 1.90 | 6 + 2, and 4 for viscosity | 0.7 |
+| Water with surface tension | 3D | 9,826 | 3.73 | 1.03 | 0.94 | 11 + 3 | 0.3 |
 
 2D has far more particles along each side for the same number, so its steps are shorter and pressure has further to go.
 
-lavapipe (Mesa 26.3.2) on a Ryzen 9 5950X, with `ARGS=--software`. This is one run, and other programs were busy, too:
+lavapipe (Mesa 26.3.2) on a Ryzen 9 5950X, with `ARGS=--software`, 23 December 2026, version 0.22.0. This is one run, and other programs were busy, too:
 
 |  |  | Particles | First steps (ms) | Later steps (ms) |
 | --- | --- | --- | --- | --- |
@@ -705,16 +705,16 @@ lavapipe (Mesa 26.3.2) on a Ryzen 9 5950X, with `ARGS=--software`. This is one r
 | Honey | 3D | 9,826 | 23 | 16 |
 | Water with surface tension | 3D | 9,826 | 24 | 22 |
 
-The same command also lets 18,000 particles of water stand in a tank for a second in 3D, 0.4 m deep, with each way to find the pressure. "Sinks" is how much lower the water ends up than it was filled, in distances between particles, and "moves" is how fast the particles still are on average (RMS). On the RTX 4080, the median of three runs:
+The same command also lets 18,000 particles of water stand in a tank for a second in 3D, 0.4 m deep, with each way to find the pressure. "Sinks" is how much lower the water ends up than it was filled, in distances between particles, and "moves" is how fast the particles still are on average (RMS). On the RTX 4080, the median of four runs:
 
 | Pressure | Sinks by | Moves at (m/s) | Step (ms) |
 | --- | --- | --- | --- |
-| Divergence-free, 0.1% | 0.26 | 0.120 | 1.20 |
-| Divergence-free, 0.01%, the default | 0.33 | 0.032 | 1.10 |
-| Divergence-free, 0.001% | 0.35 | 0.030 | 1.25 |
-| Position-based, 3 rounds | 0.95 | 0.278 | 0.34 |
-| Position-based, 10 rounds | -1.35 | 0.615 | 0.59 |
-| Position-based, 30 rounds | -7.24 | 1.665 | 1.28 |
+| Divergence-free, 0.1% | 0.26 | 0.120 | 0.79 |
+| Divergence-free, 0.01%, the default | 0.33 | 0.032 | 0.69 |
+| Divergence-free, 0.001% | 0.35 | 0.030 | 0.83 |
+| Position-based, 3 rounds | 0.95 | 0.278 | 0.31 |
+| Position-based, 10 rounds | -1.35 | 0.615 | 0.55 |
+| Position-based, 30 rounds | -7.24 | 1.665 | 1.15 |
 
 The divergence-free ones stop after 30 rounds at most, and the percentages are how much denser the water may get in a step. How right both are when water moves is in the [design](design.md#fluids-ferron-fluids).
 
@@ -898,30 +898,30 @@ The cells are for the half width or radius. Afterwards the sand fills between 98
 
 What it costs that [things push each other](design.md#coupling-ferron-coupling).
 
-`make coupling-bench ARGS="cost floating"`, 24 December 2026, version 0.22.0, on an NVIDIA GeForce RTX 4080, driver 620.85.02, and a Ryzen 9 5950X. Each number is the median of three runs with only the desktop running.
+`make coupling-bench ARGS="cost floating"`, 28 December 2026, version 0.36.0, on an NVIDIA GeForce RTX 4080, driver 620.85.02, and a Ryzen 9 5950X. Each number is the median of four runs with only the desktop running.
 
 A step of the air with a ball in it, whose radius is an eighth of the box. Either the program moves the ball, or the air does, both with 20 steps in one submission. In the last column the air moves it and the program reads the push after every step, as Rapier needs it:
 
 | Cells | Moved by the program (ms) | Moved by the air (ms) | And read after each step (ms) |
 | --- | --- | --- | --- |
-| 256 × 256 | 0.024 | 0.146 | 0.201 |
-| 1,024 × 1,024 | 0.054 | 0.165 | 0.212 |
-| 64 × 64 × 64 | 0.089 | 0.332 | 0.407 |
-| 128 × 128 × 128 | 0.900 | 1.184 | 1.295 |
+| 256 × 256 | 0.013 | 0.054 | 0.123 |
+| 1,024 × 1,024 | 0.042 | 0.076 | 0.145 |
+| 64 × 64 × 64 | 0.067 | 0.139 | 0.207 |
+| 128 × 128 × 128 | 0.786 | 0.932 | 1.016 |
 
-Adding up what the surface does, solving for the speed and waiting for the result cost about as much for a large box as for a small one.
+Waiting for the result costs about as much for a large box as for a small one. Adding up what the surface does takes longer for a larger ball.
 
 A block of 24 cm by 12 cm that floats in 4,000 particles of a liquid in 2D, 1 cm apart, with 240 steps a second for the block. Waiting for the graphics card, reading back and the step in Rapier all count. "Alone" is the same liquid with a block that doesn't move:
 
 | Density (kg/m³) | Viscosity (Pa s) | Block that floats (ms) | Alone (ms) |
 | --- | --- | --- | --- |
-| 900 | 0.001 | 6.8 | 4.9 |
-| 500 | 0.001 | 6.6 | 4.7 |
-| 100 | 0.001 | 6.6 | 4.7 |
-| 10 | 0.001 | 6.5 | 4.7 |
-| 500 | 1 | 14.2 | 4.7 |
-| 50 | 1 | 14.3 | 4.5 |
-| 50 | 100 | 14.3 | 10.3 |
+| 900 | 0.001 | 4.6 | 3.2 |
+| 500 | 0.001 | 4.5 | 3.0 |
+| 100 | 0.001 | 4.5 | 3.1 |
+| 10 | 0.001 | 4.4 | 3.2 |
+| 500 | 1 | 8.7 | 3.2 |
+| 50 | 1 | 8.6 | 3.1 |
+| 50 | 100 | 9.1 | 5.8 |
 
 The same command also prints where the block floats. How exact all of this is stands in the [design](design.md#coupling-ferron-coupling).
 
@@ -1720,6 +1720,29 @@ How good these pictures are with 8.4 million pairs, which is 17 s of a scan in 3
 | As warm as the water | 420,000 | 68 |
 
 **In the studio**, a frame of 1600x900 takes 1 to 5 ms in most scenes, 7 to 13 ms for `neutrons`, `neutrons-2d`, `pet` and `pet-2d`, 10 ms for `pool` and up to 16 ms for `scanner-2d`. `ferron radiation view --scene pool --frames 150 --width 1600 --height 900 --headless DIR --times`, with a debug build while other work kept the processor busy.
+
+## Without needless checks
+
+What it brings that shaders keep [only the checks of `wgpu` that they need](design.md#speed). Two copies of version 0.36.0 differ only in that: one keeps all checks. Milliseconds on an RTX 4080 with driver 620.85.02, 28 December 2026, each measured once by the benchmark of its crate, one copy after the other:
+
+| Step | All checks (ms) | Only those needed (ms) |
+| --- | --- | --- |
+| Water, 2D, 10,000 particles | 1.12 | 0.79 |
+| Water, 3D, 94,608 particles | 2.10 | 1.78 |
+| Water, 3D, 297,754 particles | 5.98 | 5.67 |
+| Water, 3D, 986,078 particles | 26.45 | 26.11 |
+| Honey, 3D, 94,608 particles | 3.07 | 2.00 |
+| Honey, 3D, 297,754 particles | 7.62 | 6.49 |
+| Air that moves a ball, 256 × 256 cells | 0.090 | 0.049 |
+| Air that moves a ball, 64 × 64 × 64 cells | 0.287 | 0.135 |
+| Smoke, 1,024 × 1,024 cells | 1.74 | 1.71 |
+| Smoke, 64 × 64 × 64 cells | 0.93 | 0.86 |
+| Gravity, 2D, 131,072 bodies | 0.64 | 0.57 |
+| Gravity, 3D, 131,072 bodies | 1.68 | 1.52 |
+| Particle life, 2D, 1,000,000 particles | 0.442 | 0.399 |
+| Particle life, 3D, 1,000,000 particles | 1.158 | 1.071 |
+
+In the median of all numbers that they print, the benchmarks of sand, light in 3D, black holes and waves of matter take 2 to 5% less time. For fields, airflow, plasma, space and radiation it is about 1% or nothing. Single scenes of light in 3D go from 23% less to 12% more. Smoke with 192 × 192 × 192 cells took 4% less in the median of twelve runs, but once 14% more.
 
 ## Counting sort against radix sort
 

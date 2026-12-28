@@ -88,8 +88,8 @@ fn contains(body: u32, at: vec4<f32>) -> bool {
 // The body that counts at a place, or the number of bodies.
 fn body_at(place: vec3<f32>) -> u32 {
     let cell = min(vec3<u32>(max((place - settings.low) * settings.scale, vec3(0.0))), settings.cells - 1u);
-    var next = nearby[cell.x + settings.cells.x * (cell.y + settings.cells.y * cell.z)];
-    loop {
+    let first = nearby[cell.x + settings.cells.x * (cell.y + settings.cells.y * cell.z)];
+    for (var next = first; next < arrayLength(&nearby); next++) {
         let word = nearby[next];
         // Nothing covers this one here.
         if word >= SURE {
@@ -98,7 +98,6 @@ fn body_at(place: vec3<f32>) -> u32 {
         if contains(word, vec4(place, 1.0)) {
             return word;
         }
-        next++;
     }
     return settings.bodies;
 }
@@ -170,7 +169,7 @@ fn source() -> vec3<f32> {
         // The first one with a share that is large enough.
         var own = 0u;
         var last = settings.sources - 1u;
-        while own < last {
+        for (var round = 0u; round < 32u && own < last; round++) {
             let middle = (own + last) / 2u;
             if tables[begin + 2u * middle] < choice {
                 own = middle + 1u;
@@ -311,9 +310,7 @@ fn follow(start: vec3<f32>, direction: vec3<f32>) -> Arrived {
                 stays = energy;
             }
             var k = 0u;
-            while k < hits && hit[k] != own {
-                k++;
-            }
+            for (; k < hits && hit[k] != own; k++) {}
             if k < ROOM {
                 if k == hits {
                     hit[k] = own;

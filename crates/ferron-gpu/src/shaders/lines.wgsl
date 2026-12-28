@@ -22,7 +22,8 @@ fn wave_in(place: u32) -> i32 {
 
 // From places to waves. The first one is the sum.
 fn there(k: u32) {
-    for (var block = LONG; block >= 4u; block /= 4u) {
+    for (var i = 0u; i < BITS / 2u; i++) {
+        let block = LONG >> (2u * i);
         let part = block / 4u;
         let apart = LONG / block;
         for (var n = k; n < LONG * LINES / 4u; n += CREW) {
@@ -54,7 +55,8 @@ fn back(k: u32) {
     if BITS % 2u == 1u {
         pairs(k);
     }
-    for (var block = 4u << (BITS % 2u); block <= LONG; block *= 4u) {
+    for (var i = 0u; i < BITS / 2u; i++) {
+        let block = 4u << (BITS % 2u + 2u * i);
         let part = block / 4u;
         let apart = LONG / block;
         for (var n = k; n < LONG * LINES / 4u; n += CREW) {

@@ -76,7 +76,7 @@ fn answer(
     let stretch = stretches[solid];
     let middle = heaves[solid].middle.xyz - poses[solid].place.xyz;
     var sums: array<f32, 21>;
-    for (var i = stretch.first + thread; i < stretch.end; i += 64u) {
+    for (var i = stretch.first + thread; i < min(stretch.end, MOST); i += 64u) {
         let c = clings[i];
         if c.straight.w == 0.0 {
             continue;
@@ -95,7 +95,7 @@ fn answer(
         var n = 0u;
         for (var a = 0u; a < 6u; a++) {
             let held = hold * moves[a];
-            for (var b = 0u; b <= a; b++) {
+            for (var b = 0u; b < a + 1u; b++) {
                 sums[n] += dot(held, moves[b]);
                 n++;
             }
@@ -114,7 +114,7 @@ fn answer(
     var drag: array<array<f32, 6>, 6>;
     var n = 0u;
     for (var a = 0u; a < 6u; a++) {
-        for (var b = 0u; b <= a; b++) {
+        for (var b = 0u; b < a + 1u; b++) {
             drag[a][b] = sums[n];
             drag[b][a] = sums[n];
             n++;

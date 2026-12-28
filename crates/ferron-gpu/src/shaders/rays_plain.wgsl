@@ -11,7 +11,8 @@ fn rays_search(kinds: u32, start: vec3<f32>, along: vec3<f32>, nearest: f32, fur
         }
         let ray = ray_in_form(placed, start, along);
         let first = copies + rays_parts(placed);
-        for (var i = 0u; i < rays_count(placed); i++) {
+        let count = rays_count(placed);
+        for (var i = 0u; i < count; i++) {
             rays_try(&met, placed, first + i, first - copies + i, ray, nearest, furthest);
             if any && met.distance >= 0.0 {
                 return met;

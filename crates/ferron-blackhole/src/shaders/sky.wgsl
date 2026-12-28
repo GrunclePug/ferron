@@ -69,12 +69,12 @@ fn splat(at: vec2<f32>, light: vec3<f32>) {
     let middle = vec2<i32>(floor(at));
     // The weights add up to one for any place of the middle.
     var all = vec2<f32>(0.0);
-    for (var step = -reach; step <= reach; step++) {
+    for (var step = -reach; step < reach + 1; step++) {
         let off = vec2<f32>(middle + step) + 0.5 - at;
         all += exp(-0.5 * off * off / (sigma * sigma));
     }
-    for (var y = -reach; y <= reach; y++) {
-        for (var x = -reach; x <= reach; x++) {
+    for (var y = -reach; y < reach + 1; y++) {
+        for (var x = -reach; x < reach + 1; x++) {
             let pixel = middle + vec2<i32>(x, y);
             if any(pixel < vec2<i32>(0)) || any(pixel >= vec2<i32>(sky.size.xy)) {
                 continue;

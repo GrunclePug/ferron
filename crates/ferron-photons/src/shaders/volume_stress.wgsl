@@ -71,8 +71,8 @@ fn strain(row: u32, start: vec3<f32>, along: vec3<f32>, side: vec3<f32>, distanc
     let turns = distance * abs(tables[row + 1u].x) * length(vec2(middle.x - middle.y, 2.0 * middle.z));
     let steps = clamp(ceil(wide * max(0.5 * turns, 1.0)), 1.0, MOST_STRAIN_STEPS);
     let long = distance / steps;
-    for (var i = 0.5; i < steps; i += 1.0) {
-        let stress = stress_at(row, start.xy + i * long * along.xy);
+    for (var i = 0u; i < u32(steps); i++) {
+        let stress = stress_at(row, start.xy + (f32(i) + 0.5) * long * along.xy);
         let ss = dot(vec3(side.xy * side.xy, 2.0 * side.x * side.y), stress);
         let tt = dot(vec3(other.xy * other.xy, 2.0 * other.x * other.y), stress);
         let st = dot(vec3(side.xy * other.xy, side.x * other.y + side.y * other.x), stress);
@@ -97,8 +97,10 @@ fn strain(row: u32, start: vec3<f32>, along: vec3<f32>, side: vec3<f32>, distanc
 
 // The same for a way through the solids that these bits name.
 fn strain_way(solids: u32, start: vec3<f32>, along: vec3<f32>, distance: f32) {
-    for (var left = solids; left != 0u; left &= left - 1u) {
+    var left = solids;
+    for (var i = 0u; i < 32u && left != 0u; i++) {
         let thing = firstTrailingBit(left);
+        left &= left - 1u;
         let row = optic_of(thing);
         if scene.things[thing].matter != GLASS || row == 0u || u32(tables[row].x) != STRESSED {
             continue;

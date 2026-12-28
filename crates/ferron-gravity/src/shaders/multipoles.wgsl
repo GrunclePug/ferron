@@ -117,7 +117,7 @@ fn interact(
             let first = tree[CHILDREN + list_above[i]];
             let end = tree[CHILDREN + list_above[i] + 1u];
             var other = first + turn;
-            for (; other < end; other += plane.team) {
+            for (var turns = 0u; turns < MOST && other < end; turns++) {
                 let box = boxes[2u * other];
                 let away = part(box) - middle;
                 if too_close(away, reach + part(boxes[2u * other + 1u])) {
@@ -125,13 +125,15 @@ fn interact(
                 } else {
                     attract(other, away, size, box.w);
                 }
+                other += plane.team;
             }
             turn = other - end;
         }
     }
     found[thread] = local;
     found_open[thread] = opened;
-    for (var step = 1u; step < plane.team; step *= 2u) {
+    for (var round = 0u; round < 8u && (1u << round) < plane.team; round++) {
+        let step = 1u << round;
         workgroupBarrier();
         if mate % (2u * step) == 0u {
             for (var i = 0u; i < TERMS; i++) {
@@ -189,7 +191,7 @@ fn write_list(
             let first = tree[CHILDREN + list_above[i]];
             let end = tree[CHILDREN + list_above[i] + 1u];
             var other = first + turn;
-            for (; other < end; other += plane.team) {
+            for (var turns = 0u; turns < MOST && other < end; turns++) {
                 let away = part(boxes[2u * other]) - middle;
                 if too_close(away, reach + part(boxes[2u * other + 1u])) {
                     if round == 1u && to < plane.list_room {
@@ -197,6 +199,7 @@ fn write_list(
                     }
                     to++;
                 }
+                other += plane.team;
             }
             turn = other - end;
         }
@@ -263,7 +266,7 @@ fn pull_of(i: u32, from_entry: u32, to_entry: u32) -> vec4<f32> {
     for (var entry = from_entry; entry < to_entry; entry++) {
         let first = tree[CHILDREN + list[entry]];
         let end = tree[CHILDREN + list[entry] + 1u];
-        for (var j = first; j < end; j += 4u) {
+        for (var j = first; j < min(end, MOST); j += 4u) {
             force += pull_four(
                 place,
                 bodies[j],

@@ -79,8 +79,8 @@ fn merge(@builtin(global_invocation_id) id: vec3u) {
     if pole && at.z == 0 {
         // One point of the axis has one electric field along it, and none around it.
         var sum = 0.0;
-        for (var k = 0; k < CELLS.z; k += face) {
-            sum += f32(edges[edge_place(vec3i(at.xy, k), 0u)]);
+        for (var n = 0; n < (CELLS.z + face - 1) / face; n += 1) {
+            sum += f32(edges[edge_place(vec3i(at.xy, n * face), 0u)]);
         }
         let value = select(i32(round(sum * f32(face) / f32(CELLS.z))), 0, CELLS.z == 1);
         for (var k = 0; k < CELLS.z; k += 1) {

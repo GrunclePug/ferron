@@ -108,10 +108,14 @@ fn interact(@builtin(global_invocation_id) id: vec3<u32>) {
     let number = label >> 8u;
 
     var force: Vec;
-    for (var t = ties[2u * number]; t < ties[2u * number + 2u]; t += 3u) {
+    var next = ties[2u * number];
+    let end = ties[2u * number + 2u];
+    for (var tie = 0u; tie < 0xffffffffu && next < end; tie++) {
+        let t = next;
+        next += 3u;
         if (ties[t] & HINGE) != 0u {
             force += bent(p, t);
-            t += 3u;
+            next += 3u;
             continue;
         }
         let rest = bitcast<f32>(ties[t + 1u]);

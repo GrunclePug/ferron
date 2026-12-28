@@ -47,7 +47,7 @@ fn blur(@builtin(global_invocation_id) id: vec3<u32>) {
     let end = i32(cells.size[cells.axis]) - 1;
     var sum = 0.0;
     var whole = 0.0;
-    for (var i = -reach; i <= reach; i++) {
+    for (var i = -reach; i < reach + 1; i++) {
         var at = id;
         at[cells.axis] = u32(clamp(i32(id[cells.axis]) + i, 0, end));
         let off = f32(i) / max(cells.sigma, 1e-6);

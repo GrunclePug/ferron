@@ -109,7 +109,7 @@ fn haul(
 ) {
     let stretch = stretches[group.x];
     var sum = 0.0;
-    for (var i = stretch.first + thread; i < stretch.end; i += 256u) {
+    for (var i = stretch.first + thread; i < min(stretch.end, MOST); i += 256u) {
         sum += thrust[i].w;
     }
     shares[thread] = vec4(sum);
@@ -192,7 +192,7 @@ fn summed(solid: u32, thread: u32) -> Sums {
     let stretch = stretches[solid];
     var impulse = vec3(0.0);
     var turning = vec3(0.0);
-    for (var i = stretch.first + thread; i < stretch.end; i += 256u) {
+    for (var i = stretch.first + thread; i < min(stretch.end, MOST); i += 256u) {
         impulse += thrust[i].xyz;
         turning += cross(arm_of(i), thrust[i].xyz);
     }

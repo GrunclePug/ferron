@@ -42,7 +42,8 @@ var<workgroup> highest: array<Vec, 256>;
 
 // Bring what each thread found together in thread 0.
 fn join(thread: u32) {
-    for (var step = 1u; step < 256u; step *= 2u) {
+    for (var i = 0u; i < 8u; i++) {
+        let step = 1u << i;
         workgroupBarrier();
         if thread % (2u * step) == 0u {
             lowest[thread] = min(lowest[thread], lowest[thread + step]);
@@ -78,7 +79,7 @@ fn bounds(
 fn bounds_of_all(@builtin(local_invocation_index) thread: u32) {
     var low = Vec(FAR);
     var high = Vec(-FAR);
-    for (var i = thread; i < arrayLength(&blocks) / 2u; i += 256u) {
+    for (var i = thread; i < min(arrayLength(&blocks) / 2u, MOST); i += 256u) {
         low = min(low, part(blocks[2u * i]));
         high = max(high, part(blocks[2u * i + 1u]));
     }
@@ -128,7 +129,7 @@ fn reach(i: u32, after: bool, bit: i32, most: u32) -> u32 {
     let room = select(i, settings.count - 1u - i, after);
     let key = keys[i];
     var far = 1u;
-    while far <= min(most, room) {
+    for (var round = 0u; round < 32u && far <= min(most, room); round++) {
         let other = select(i - far, i + far, after);
         if highest_bit(keys[other] ^ key) > bit {
             break;
@@ -138,7 +139,7 @@ fn reach(i: u32, after: bool, bit: i32, most: u32) -> u32 {
     // `inside` is in the box. `outside` is not, or is too far.
     var inside = far / 2u;
     var outside = min(far, min(most, room) + 1u);
-    while outside - inside > 1u {
+    for (var round = 0u; round < 32u && outside - inside > 1u; round++) {
         let middle = (inside + outside) / 2u;
         let other = select(i - middle, i + middle, after);
         if highest_bit(keys[other] ^ key) > bit {
@@ -170,9 +171,7 @@ fn find_levels(@builtin(global_invocation_id) id: vec3<u32>) {
     let most = largest(settings.planes - 1u);
     let bodies_inside = 2u + reach(i - 1u, false, bit, most) + reach(i, true, bit, most);
     var level = 0u;
-    while level < settings.planes && bodies_inside > largest(level) {
-        level++;
-    }
+    for (; level < settings.planes && bodies_inside > largest(level); level++) {}
     levels[i] = level;
 }
 

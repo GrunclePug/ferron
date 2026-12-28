@@ -112,7 +112,11 @@ fn gather(v: Vertex, light: Light, sum: Sum, own: f32, pieces: u32) -> Light {
         if stride > 1u {
             skip = min(u32(random().x * f32(stride)), stride - 1u);
         }
-        for (var j = skip; j < count; j += stride) {
+        for (var n = 0u; n < MOST_MARKS; n++) {
+            let j = skip + n * stride;
+            if j >= count {
+                break;
+            }
             let index = order[start + j];
             let place = marks[index].place;
             let apart = place - v.place;

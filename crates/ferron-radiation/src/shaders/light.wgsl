@@ -336,7 +336,7 @@ fn field_after(field: vec3<f32>, along: vec3<f32>, around: f32) -> vec3<f32> {
 fn source_of(number: u32) -> u32 {
     var low = 0u;
     var high = settings.sources;
-    while high - low > 1u {
+    for (var round = 0u; round < 32u && high - low > 1u; round++) {
         let middle = (low + high) / 2u;
         if sources[middle].first <= number {
             low = middle;
@@ -632,7 +632,7 @@ fn at_once(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups
     let way = way_of(photon.number);
     keep_corner(way, 0u, photon);
     var fate = GOES_ON;
-    while fate == GOES_ON {
+    for (var i = 0u; i < 0xffffffffu && fate == GOES_ON; i++) {
         fate = go(&photon);
         keep_corner(way, photon.events, photon);
         if fate == GOES_ON && photon.events >= settings.events {
