@@ -40,6 +40,11 @@ fn jobs_taken() -> u32 {
     return 4u * (live.buckets + 1u) * SLOTS + 7u;
 }
 
+// How many rays to the sky each new cell gets.
+fn rays_for_new() -> u32 {
+    return guides_used() + 2u;
+}
+
 fn work_list() -> u32 {
     return 3u * (live.buckets + 1u) * SLOTS + 6u;
 }
@@ -351,11 +356,15 @@ fn rests(c: u32) -> bool {
     return (rest & IS_BEYOND) == 0u || atomicLoad(&cells[c].anchor) == cells[c].lines;
 }
 
+// Whether light that moves or flickers is so much of all light here that one could see it lag. Hardly any place is
+// without a single photon from the ripples of a pool.
+fn is_quick(note: Note) -> bool {
+    return note.quick_mean > 0.02 * bright(light_in(note));
+}
+
 // For how many pictures in a row. All that a cell knows is from many, and from the picture before one that rests.
 fn may_rest(note: Note) -> u32 {
-    if note.frames < 8.0 || note.probes < 32.0 || note.moving >= 0.0
-        // Light that flickers can't wait.
-        || bright(note.quick) * note.area > 0.01 * bright(note.light)
+    if note.frames < 8.0 || note.probes < 32.0 || is_quick(note)
         || !is_in_air(note.code) && moves(things[note.thing]) {
         return 0u;
     }
@@ -503,6 +512,7 @@ fn probe(@builtin(global_invocation_id) id: vec3<u32>) {
 // A new cell needs so many probes to find some surface: then, light by area is right on average. Each has its thread.
 const PROBES = 16u;
 const RAYS = 4u;
+const MOST_JOBS = 1048576u;     // `JOBS` in `live.rs`
 var<workgroup> areas: array<array<f32, PROBES>, 4>;
 var<workgroup> places: array<array<vec3<u32>, PROBES>, 4>;
 // Groups in a row, because in the first picture there are more than one may have.
@@ -534,10 +544,11 @@ fn probe_new(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_
         area += areas[own][j];
     }
     var find = Find(area / f32(PROBES), PROBES, 0u, 0u);
-    if area > 0.0 && looks_up(c) {
-        let first = atomicAdd(&wanted[jobs_count()], RAYS);
-        if first + RAYS <= arrayLength(&jobs) {
-            for (var ray = 0u; ray < RAYS; ray++) {
+    let rays = atomicLoad(&wanted[rays_for_new()]);
+    if area > 0.0 && looks_up(c) && rays > 0u {
+        let first = atomicAdd(&wanted[jobs_count()], rays);
+        if first + rays <= arrayLength(&jobs) {
+            for (var ray = 0u; ray < rays; ray++) {
                 // More often where there is more of it.
                 var left = area * roll(&dice).x;
                 var j = 0u;
@@ -551,7 +562,7 @@ fn probe_new(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_
                 }
                 jobs[first + ray] = Job(vec4(places[own][j], 0u), vec3(0.0), c | ray << 30u);
             }
-            find.rays = RAYS;
+            find.rays = rays;
             find.first = first;
         }
     }
@@ -634,11 +645,13 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     if (raw_hits & FROM_MOVING) != 0u {
         note.moving = 0.0;
     } else if note.moving >= 0.0 {
-        note.moving += 1.0;
+        note.moving += pictures;
     }
     if note.moving >= 0.0 {
-        // The rest has to be ready for when that thing stops.
-        shorten(&note, 8.0);
+        if is_quick(note) {
+            // The rest has to be ready for when that thing stops.
+            shorten(&note, 8.0);
+        }
         if (live.any_quick & 2u) == 0u || note.moving > 8.0 {
             // It did. What it sent goes on as the light of something at rest.
             note.light += note.quick * note.area;
@@ -659,11 +672,10 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     let area = mix(known, find.area, f32(find.probes) / note.probes);
     var quick = vec4(take_quick(c, 0u), take_quick(c, 1u), take_quick(c, 2u), take_quick(c, 3u));
     is_mixed = is_mixed || in_air && is_new && area < 0.99 * extent_of(note.code);
-    if is_mixed {
-        // Then their light is that of all of it.
-        light *= area / extent_of(note.code);
-        quick *= area / extent_of(note.code);
-    }
+    // Then their light is that of all of it.
+    let part = select(1.0, area / extent_of(note.code), is_mixed);
+    light *= part;
+    quick *= part;
 
     let is_first = note.frames < 1.0;
     // Did the light change? Compare the last few pictures with all of them.
@@ -696,21 +708,24 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     note.hits += hits;
     note.quiet = select(note.quiet + pictures, 0.0, hits > 0.0);
     note.heaviest = max(note.heaviest, bitcast<f32>(atomicExchange(&catches[c].heaviest, 0u)));
-    // Light that changes all the time gets a short memory.
-    if any(light + quick > vec4(0.0)) {
-        note.towards += live.unit * vec3(
+    // Also when their light is rounded to nothing. What stays here would go to the next cell at this place.
+    if raw_hits != 0u {
+        note.towards += part * live.unit * vec3(
             f32(atomicExchange(&catches[c].towards[0], 0)),
             f32(atomicExchange(&catches[c].towards[1], 0)),
             f32(atomicExchange(&catches[c].towards[2], 0)),
         );
         note.brought += all_of(light + quick);
     }
+    // Light that changes all the time gets a short memory.
     if live.any_quick != 0u {
         let lux = quick / pictures * note.frames / max(note.area, 0.02 * extent_of(note.code) * note.frames);
         // With many photons, one picture says enough.
         note.quick = mix(note.quick, lux, select(max(0.3, hits / (hits + 20.0)), 1.0, is_first));
+        note.quick_mean = mix(note.quick_mean, bright(lux), select(pictures / 32.0, 1.0, is_first));
     } else {
         note.quick = Light(0.0);
+        note.quick_mean = 0.0;
     }
 
     if is_mixed {
@@ -833,6 +848,8 @@ fn count_wanted() {
     let count = (live.buckets + 1u) * SLOTS;
     let load = f32(atomicExchange(&wanted[count + 1u], 0u)) / f32(count);
     atomicStore(&wanted[count + 2u], u32(clamp((0.5 - load) * 480.0, 4.0, 120.0)));
+    let guided = f32(atomicExchange(&wanted[guides_used()], 0u)) / f32(GUIDES);
+    atomicStore(&wanted[guides_used() + 1u], u32(clamp((0.75 - guided) * 240.0, 4.0, 60.0)));
     atomicStore(&wanted[walls_list()], 0u);
     atomicStore(&wanted[new_list()], 0u);
     atomicStore(&wanted[jobs_count()], 0u);
@@ -856,7 +873,13 @@ fn count_walls() {
 // For `probe_new`.
 @compute @workgroup_size(1)
 fn count_new() {
-    let count = (atomicLoad(&wanted[new_list()]) + 3u) / 4u;
+    let new_ones = atomicLoad(&wanted[new_list()]);
+    // If there isn't room for all rays, each gets fewer. Otherwise the last ones would get none, which are others in
+    // each run.
+    let room = min((live.buckets + 1u) * SLOTS, MOST_JOBS);
+    let left = room - min(atomicLoad(&wanted[jobs_count()]), room);
+    atomicStore(&wanted[rays_for_new()], min(left / max(new_ones, 1u), RAYS));
+    let count = (new_ones + 3u) / 4u;
     groups[3] = min(count, ROW);
     groups[4] = (count + ROW - 1u) / ROW;
 }

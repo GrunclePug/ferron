@@ -160,7 +160,7 @@ struct Note {
     towards: vec3<f32>,     // where the light comes from, times its lumens, of all lamps
     brought: f32,           // the same lumens
     thing: u32,             // or, in the air, `shares` before this picture
-    pad: u32,
+    quick_mean: f32,        // the luminance of `quick`, on average over the last 32 pictures or so
     area: f32,
     frames: f32,
     rays: f32,
@@ -199,7 +199,8 @@ fn moves(thing: Thing) -> bool {
 @group(2) @binding(6) var<storage, read_write> scores: array<atomic<u32>>;
 @group(2) @binding(7) var<storage, read_write> known: array<f32>;
 // The key of each cell, or 0 if it is free. They are apart from the cells because each look for one reads many. After
-// them, for each bucket, how many cells that belong into it found no room, and then the keys of guides.
+// them, for each bucket, how many cells that belong into it found no room, then the keys of guides, and then those of
+// guides that want a place.
 @group(2) @binding(21) var<storage, read_write> keys: array<atomic<u32>>;
 // The same from before the picture, or after `gather` with those that it made. A look at `keys` takes much longer,
 // because it has to wait for what all other threads do there.
@@ -333,8 +334,9 @@ fn away_from(bucket: u32) -> u32 {
     return (live.buckets + 1u) * SLOTS + bucket / SLOTS;
 }
 
-// Where cells go that find no room in their first bucket.
-const BUCKETS = 4u;
+// Where cells go that find no room in their first bucket. One that finds none in any is left out, and which one that is
+// would be another one in each run. With 4, that happened to one in 25,000 where a table was 40% full.
+const BUCKETS = 16u;
 fn other_bucket(h: vec2<u32>, i: u32) -> u32 {
     return ((h.x / SLOTS + i * (h.y >> 7u | 1u)) & live.buckets) * SLOTS;
 }

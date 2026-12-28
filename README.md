@@ -1214,6 +1214,7 @@ make bench      # every benchmark: blackhole-bench, photons-bench, grid-bench, s
 make denoise-compare # how close clear pictures come to the right ones, which takes a quarter of an hour the first time, or only with DLSS with ARGS=--dlss
 make light-compare # the light for games against the exact tracer, with pictures in target/light
 make light-haze   # the same in fog and smoke
+make light-speed # how long each step of it takes in a place, such as ARGS="street bar"
 make light-crowd # how long a world with up to 100,000 things takes
 make light-assets # worlds and models to try the lighting with, 240 MB, to ~/.local/share/ferron/worlds
 make light-look # pictures of a place outdoors from noon to full moon, in target/look

@@ -12,7 +12,9 @@ struct Lit {
 // places on the way are where the angle around the lamp is even, because light is much stronger close to
 // it (Kulla and Fajardo 2012), and half where the haze is.
 fn from_lamps(veil: Veil, guide: u32, dice: ptr<function, vec4<u32>>) -> Lit {
-    const TRIES = 8u;
+    // Twice as many don't make a picture less noisy that one can measure, and each reads a lamp from far away in the
+    // memory.
+    const TRIES = 4u;
     let mean = haze_mean();
     let whole = dot(haze_depth(veil.start, veil.along, veil.far), mean);
     var best: Lit;
@@ -101,7 +103,7 @@ fn haze(@builtin(global_invocation_id) id: vec3<u32>) {
     let turn = turn_for(id.xy);
     var light = Light(0.0);
     // Places in the light of the Sun, and one on a lamp.
-    const PLACES = 3u;
+    const PLACES = 2u;
     for (var i = 0u; i <= PLACES; i++) {
         var from_there: Lit;
         if i < PLACES {

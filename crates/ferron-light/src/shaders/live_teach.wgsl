@@ -1,23 +1,37 @@
 // What guides learn from a picture.
 
 var<workgroup> parts: array<f32, WAYS>;
-var<workgroup> here: bool;
+// Whether this place has a guide, or had one until now.
+var<workgroup> here: u32;
+const NOBODY = 0u;
+const SOMEBODY = 1u;
+const LEFT = 2u;
 
 @compute @workgroup_size(256)
 fn teach(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index) own: u32) {
     let g = group.x;
     if own == 0u {
-        here = atomicLoad(&keys[guide_key(g)]) != 0u;
-        if here && live.frame - guides[g].last > 60u {
-            // The next one at this place has to begin with nothing.
+        let wish = atomicExchange(&keys[wish_key(g)], 0u);
+        here = select(NOBODY, SOMEBODY, atomicLoad(&keys[guide_key(g)]) != 0u);
+        if here == NOBODY && wish != 0u {
+            // It learns from the next picture on.
+            atomicStore(&keys[guide_key(g)], wish);
+            guides[g].last = live.frame;
+        } else if here == SOMEBODY && live.frame - guides[g].last > atomicLoad(&wanted[guides_used() + 1u]) {
             atomicStore(&keys[guide_key(g)], 0u);
             guides[g].trust = 0.0;
             guides[g].knows = 0u;
-            here = false;
+            here = LEFT;
+        } else if here == SOMEBODY {
+            atomicAdd(&wanted[guides_used()], 1u);
         }
     }
-    if !workgroupUniformLoad(&here) {
-        atomicStore(&guides[g].found[own], 0u);
+    let is_here = workgroupUniformLoad(&here);
+    if is_here != SOMEBODY {
+        if is_here == LEFT {
+            // The next one at this place has to begin with nothing.
+            atomicStore(&guides[g].found[own], 0u);
+        }
         return;
     }
     let found = f32(atomicExchange(&guides[g].found[own], 0u)) / 4096.0;
@@ -57,58 +71,66 @@ fn teach(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_inde
     }
 }
 
-// The same for the list of lamps. New ones came to it in any order. They get places by their numbers, so
-// that every run is the same.
-var<workgroup> names: array<u32, LAMPS>;
-var<workgroup> means: array<f32, LAMPS>;
-var<workgroup> sorted_names: array<u32, LAMPS>;
-var<workgroup> sorted_means: array<f32, LAMPS>;
+// The same for the list of lamps. From those in it and the new ones, it keeps the brightest, in this order, so that
+// every run is the same.
+var<workgroup> names: array<u32, 2u * LAMPS>;
+var<workgroup> means: array<f32, 2u * LAMPS>;
+var<workgroup> sorted_names: array<u32, 2u * LAMPS>;
+var<workgroup> sorted_means: array<f32, 2u * LAMPS>;
 var<workgroup> lamp_sum: f32;
 
 @compute @workgroup_size(32)
 fn teach_lamps(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index) own: u32) {
     let g = group.x;
     if own == 0u {
-        here = atomicLoad(&keys[guide_key(g)]) != 0u;
+        here = select(NOBODY, SOMEBODY, atomicLoad(&keys[guide_key(g)]) != 0u);
     }
-    if !workgroupUniformLoad(&here) {
+    let name = guides[g].told[own / 4u][own % 4u];
+    if workgroupUniformLoad(&here) == NOBODY {
         // Nothing may be left for the next one.
-        if atomicLoad(&guides[g].lamps[own]) != 0u {
-            atomicStore(&guides[g].lamps[own], 0u);
-            atomicStore(&guides[g].hits[own], 0u);
+        if name != 0u || atomicLoad(&guides[g].wishes[own]) != 0u {
+            guides[g].told[own / 4u][own % 4u] = 0u;
             guides[g].lamp_mean[own] = 0.0;
+            atomicStore(&guides[g].hits[own], 0u);
+            atomicStore(&guides[g].wishes[own], 0u);
         }
         return;
     }
     let found = f32(atomicExchange(&guides[g].hits[own], 0u)) * live.unit;
+    let wish = atomicExchange(&guides[g].wishes[own], 0u);
     let knows = guides[g].knows;
     let speed = max(1.0 / (1.0 + f32(knows)), select(0.04, 0.3, live.cut != 0u));
-    let name = atomicLoad(&guides[g].lamps[own]);
     names[own] = name;
     means[own] = mix(guides[g].lamp_mean[own], found, speed);
+    names[LAMPS + own] = wish & 0xffffffu;
+    means[LAMPS + own] = speed * from_short_log(wish >> 24u) * live.unit;
     sorted_names[own] = 0u;
+    sorted_names[LAMPS + own] = 0u;
     workgroupBarrier();
-    if name != 0u {
-        var smaller = 0u;
-        for (var i = 0u; i < LAMPS; i++) {
-            smaller += select(0u, 1u, names[i] != 0u && names[i] < name);
+    for (var i = own; i < 2u * LAMPS; i += LAMPS) {
+        if names[i] == 0u {
+            continue;
         }
-        sorted_names[smaller] = name;
-        sorted_means[smaller] = means[own];
+        var before = 0u;
+        for (var j = 0u; j < 2u * LAMPS; j++) {
+            let is_before = means[j] > means[i] || means[j] == means[i] && names[j] < names[i];
+            before += select(0u, 1u, names[j] != 0u && is_before);
+        }
+        sorted_names[before] = names[i];
+        sorted_means[before] = means[i];
     }
     workgroupBarrier();
     if own == 0u {
         var sum = 0.0;
+        for (var i = 0u; i < 2u * LAMPS && sorted_names[i] != 0u; i++) {
+            sum += sorted_means[i];
+        }
         for (var i = 0u; i < LAMPS; i++) {
             names[i] = 0u;
             means[i] = 0.0;
-            sum += select(0.0, sorted_means[i], sorted_names[i] != 0u);
         }
-        for (var i = 0u; i < LAMPS && sorted_names[i] != 0u; i++) {
-            // Lamps whose light doesn't come any more make place for others.
-            if sorted_means[i] <= 1e-4 * sum {
-                continue;
-            }
+        // Lamps whose light doesn't come any more make place for others.
+        for (var i = 0u; i < 2u * LAMPS && sorted_names[i] != 0u && sorted_means[i] > 1e-4 * sum; i++) {
             for (var j = 0u; j < LAMP_TRIES; j++) {
                 let slot = lamp_slot(sorted_names[i] - 1u, j);
                 if names[slot] == 0u {
@@ -127,11 +149,10 @@ fn teach_lamps(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocatio
         lamp_sum = sum;
     }
     let sum = workgroupUniformLoad(&lamp_sum);
-    atomicStore(&guides[g].lamps[own], names[own]);
+    guides[g].told[own / 4u][own % 4u] = names[own];
     guides[g].lamp_mean[own] = means[own];
     if sum > 0.0 && own % 4u == 0u {
         let four = own / 4u;
-        guides[g].told[four] = vec4(names[own], names[own + 1u], names[own + 2u], names[own + 3u]);
         guides[g].told_chance[four] = vec4(means[own], means[own + 1u], means[own + 2u], means[own + 3u]) / sum;
         var up_to = vec4(sorted_means[own], sorted_means[own + 1u], sorted_means[own + 2u], sorted_means[own + 3u]) / sum;
         if own + 4u == LAMPS {

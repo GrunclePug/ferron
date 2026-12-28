@@ -399,19 +399,35 @@ fn light_through_glass_that_moves_is_there_at_once() {
 /// Threads and tables on the graphics card do things in any order. That mustn't change the picture.
 #[test]
 fn every_run_is_the_same() {
-    all_runs_are_the_same(None);
+    all_runs_are_the_same(|_| {});
 }
 
 /// Fog has cells in the air, too.
 #[test]
 fn every_run_in_fog_is_the_same() {
-    all_runs_are_the_same(Some(Haze::fog(12.0)));
+    all_runs_are_the_same(|world| world.set_haze(Some(Haze::fog(12.0))));
 }
 
-fn all_runs_are_the_same(haze: Option<Haze>) {
+/// More than a guide can know, so some have to stay out.
+#[test]
+fn every_run_with_many_lamps_is_the_same() {
+    all_runs_are_the_same(|world| {
+        let bulb = Mesh::ball(0.02, 8);
+        let light = Matter::lamp(Bands::ALL, 20.0, bulb.area());
+        for i in 0..100_u8 {
+            let [x, z] = [i % 10, i / 10].map(|v| 0.2 * (f32::from(v) - 4.5));
+            let place = Affine3A::from_translation(Vec3::new(x, 1.8, z));
+            world
+                .add(bulb.clone(), light, place)
+                .expect("a ball is fine");
+        }
+    });
+}
+
+fn all_runs_are_the_same(change: impl Fn(&mut World)) {
     let run = || {
         let (mut world, _, eye) = room();
-        world.set_haze(haze);
+        change(&mut world);
         let gpu = gpu();
         let stage = Stage::new(&gpu, &mut world, Way::Tree).expect("it fits");
         let mut live = Live::new(&gpu, &stage, [48, 32], EFFORT).expect("it fits");

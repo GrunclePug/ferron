@@ -1,6 +1,6 @@
 include config.mk
 
-.PHONY: all tools dlss-sdk build run test dlss-test card-test test-app test-fluids test-rest fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench surface-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench materials-transfer-bench materials-accuracy materials-answers light-bench light-look light-compare light-haze light-crowd light-places light-places-compare light-sky-report light-sky-speed light-clouds-report light-assets denoise-bench denoise-compare space-bench coupling-bench render golden golden-ci hole-bench quantum-bench radiation-bench plasma-bench plasma-accretion
+.PHONY: all tools dlss-sdk build run test dlss-test card-test test-app test-fluids test-rest fmt fmt-check lint ci clean sweep install uninstall bench blackhole-bench photons-bench grid-bench surface-bench particles-bench bodies-bench gravity-bench fields-bench air-bench smoke-bench liquids-bench materials-bench materials-transfer-bench materials-accuracy materials-answers light-bench light-look light-compare light-haze light-crowd light-places light-places-compare light-speed light-sky-report light-sky-speed light-clouds-report light-assets denoise-bench denoise-compare space-bench coupling-bench render golden golden-ci hole-bench quantum-bench radiation-bench plasma-bench plasma-accretion
 
 all: build
 
@@ -212,6 +212,11 @@ light-places: sweep
 # How well the light of a game agrees with the exact one there, and how long it takes.
 light-places-compare: sweep
 	$(CARGO) run --release -p ferron-light --features craft --example places --locked -- compare target/places 192 $(or $(ARGS),day)
+
+# How long each step of that light takes for pictures of 1280x720, on the clock of the graphics card, and how much noise
+# a single picture has. With WALK=1, for someone who walks and looks around, and with FOG=60 in fog.
+light-speed: sweep
+	$(if $(FOG),FOG=$(FOG) )$(if $(WALK),WALK=$(WALK) )$(CARGO) run --release -p ferron-light --features craft --example places --locked -- speed target/places 60 $(or $(ARGS),day)
 
 # Everything that the docs say about the sky: speed, light on the ground, and others that computed or measured
 # it. With SKY_MEASURED, it also compares with the folders of Kider and others (2014).

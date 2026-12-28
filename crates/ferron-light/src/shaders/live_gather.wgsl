@@ -134,25 +134,15 @@ fn choose_beam(look: Look, at: vec3<f32>, guide: u32, part: u32, tries: u32, dic
     return choice;
 }
 
-// Light that comes straight from a fire.
-fn fire_on(look: Look, at: vec3<f32>, inside: u32, guide: u32, part: u32, dice: ptr<function, vec4<u32>>) -> Light {
-    if !has_fire() {
-        return Light(0.0);
-    }
-    let beam = from_fire(at, roll(dice));
-    let value = worth(look, beam, guide, part);
-    if all(value <= vec4(0.0)) {
-        return Light(0.0);
-    }
-    return value * fire_seen(at, look.flat, look.skin, vec2(inside, NONE), beam.along, SOFT);
-}
-
-// Beams from a lamp and the Sun to a place, and what each brings if nothing is between.
+// Beams from a lamp and the Sun to a place, and what each brings if nothing is between. Of a fire, it is the direction
+// and how much its light counts.
 struct Beams {
     lamp: Beam,
     lamp_light: Light,
     sun: Beam,
     sun_light: Light,
+    fire: vec3<f32>,
+    fire_share: Light,
 }
 
 fn beams_to(look: Look, at: vec3<f32>, guide: u32, part: u32, dice: ptr<function, vec4<u32>>) -> Beams {
@@ -166,6 +156,11 @@ fn beams_to(look: Look, at: vec3<f32>, guide: u32, part: u32, dice: ptr<function
         beams.sun = from_hazy_sun(at, roll(dice));
         beams.sun_light = worth(look, beams.sun, guide, part);
     }
+    if has_fire() {
+        let beam = from_fire(at, roll(dice));
+        beams.fire = beam.along;
+        beams.fire_share = worth(look, beam, guide, part);
+    }
     return beams;
 }
 
@@ -176,6 +171,9 @@ fn light_of(beams: Beams, at: vec3<f32>, flat: vec3<f32>, skin: f32, inside: u32
     }
     if any(beams.sun_light > vec4(0.0)) {
         light += beams.sun_light * lets_through(at, flat, skin, vec2(inside, NONE), beams.sun, SOFT);
+    }
+    if HAS_FIRE && any(beams.fire_share > vec4(0.0)) {
+        light += beams.fire_share * fire_seen(at, flat, skin, vec2(inside, NONE), beams.fire, SOFT);
     }
     return light;
 }
@@ -257,7 +255,6 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
     let flat = spot.flat;
     let skin = spot.skin;
     let beams = beams_to(look, at, guide, WHOLE, &dice);
-    light += pixel_left * fire_on(look, at, pixel.inside, guide, WHOLE, &dice);
 
     var chosen = roll(&dice);
     var is_door = false;
@@ -269,8 +266,8 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
             let out = door_of(door.spot);
             let guide_there = guide_at(door.spot.thing, beside(door.spot.at, door.spot.flat,
                 size_at(door.spot.at, 0u, GUIDE_LARGER), roll(&dice).xy), door.spot.flat, door.spot.front);
-            light += left * (fire_on(out, door.spot.at, pixel.inside, guide_there, BASE, &dice)
-                + light_of(beams_to(out, door.spot.at, guide_there, BASE, &dice), door.spot.at, out.flat, out.skin, pixel.inside));
+            light += left * light_of(beams_to(out, door.spot.at, guide_there, BASE, &dice), door.spot.at, out.flat,
+                out.skin, pixel.inside);
             if chosen.x >= 1.0 - look.chances.z {
                 is_door = true;
                 first_left = left / look.chances.z;

@@ -5,9 +5,10 @@
 
 const TURNS = 16u;
 const WAYS = 256u;              // TURNS * TURNS, of the same size, in the order of `sky_direction`
+const GUIDES = 32768u;          // as in `live.rs`
 const GUIDE_SLOTS = 8u;
 // How much larger they are than cells, as a power of two.
-const GUIDE_LARGER = 2;
+const GUIDE_LARGER = 3;
 // Part of the rays that follow a guide. The others go everywhere, for light that nobody has found yet.
 const GUIDED = 0.6;
 const LAMPS = 32u;              // that one of them knows
@@ -25,11 +26,13 @@ struct Guide {
     // card waits much longer for one number after the other.
     up_to: array<vec4<f32>, 64>,
     rows_up_to: array<vec4<f32>, 4>,
-    // The number of a thing, plus 1, whose photons came straight there, and lumens that they brought.
-    lamps: array<atomic<u32>, LAMPS>,
+    // Lamps that aren't in the list but whose photons came straight there: how bright the brightest was, and then the
+    // number of the thing, plus 1.
+    wishes: array<atomic<u32>, LAMPS>,
+    // Lumens that each in the list brought.
     hits: array<atomic<u32>, LAMPS>,
     lamp_mean: array<f32, LAMPS>,
-    // What rays read of that: the things from the picture before, their chances, and those of all up to there.
+    // The list: numbers of things, plus 1, their chances, and those of all up to there.
     told: array<vec4<u32>, 8>,
     told_chance: array<vec4<f32>, 8>,
     told_up_to: array<vec4<f32>, 8>,
@@ -43,6 +46,16 @@ fn guide_key(g: u32) -> u32 {
     return (live.buckets + 1u) * (SLOTS + 1u) + g;
 }
 
+// And the key of one that wants to have this place.
+fn wish_key(g: u32) -> u32 {
+    return guide_key(GUIDES + g);
+}
+
+// Where in `wanted` there is how many guides are in use, and then for how many pictures they stay if nothing wants them.
+fn guides_used() -> u32 {
+    return 4u * (live.buckets + 1u) * SLOTS + 8u;
+}
+
 // The guide for a place, if there is one.
 fn guide_of(number: u32, at: vec3<f32>, flat: vec3<f32>, front: bool) -> u32 {
     return seek_guide(hash_of(where_is(number, at, flat, face_of(front), GUIDE_LARGER)));
@@ -51,7 +64,7 @@ fn guide_of(number: u32, at: vec3<f32>, flat: vec3<f32>, front: bool) -> u32 {
 // Where a guide can be: 8 places in each of two buckets. Those next to each other in the air don't share one, as cells
 // do. That would fill some, and which guide finds no room there is another one in each run.
 fn guide_place(h: vec2<u32>, i: u32) -> u32 {
-    let buckets = arrayLength(&guides) / GUIDE_SLOTS;
+    let buckets = GUIDES / GUIDE_SLOTS;
     let bucket = select(h.y >> 7u, h.x / SLOTS ^ h.y >> 20u, i < GUIDE_SLOTS);
     return bucket % buckets * GUIDE_SLOTS + i % GUIDE_SLOTS;
 }
@@ -67,7 +80,9 @@ fn seek_guide(h: vec2<u32>) -> u32 {
     return NONE;
 }
 
-// The same, but it gets made if there is none.
+// The same, but if there is none, the next picture has it. Large places want more guides than there are. If each thread
+// took a place at once, the first ones would get them, and those are others in each run. So all ask for one of the free
+// places, and `teach` gives it to the one with the largest key.
 fn guide_at(number: u32, at: vec3<f32>, flat: vec3<f32>, front: bool) -> u32 {
     return guide_for(hash_of(where_is(number, at, flat, face_of(front), GUIDE_LARGER)));
 }
@@ -80,17 +95,23 @@ fn guide_for(h: vec2<u32>) -> u32 {
         }
         return old;
     }
-    for (var i = 0u; i < 2u * GUIDE_SLOTS; i++) {
+    for (var i = 0u; i < 2u * GUIDE_SLOTS; i += GUIDE_SLOTS) {
         let g = guide_place(h, i);
-        var key = atomicLoad(&keys[guide_key(g)]);
-        for (var again = 0u; key == 0u && again < 8u; again++) {
-            let tried = atomicCompareExchangeWeak(&keys[guide_key(g)], 0u, h.y);
-            key = select(tried.old_value, h.y, tried.exchanged);
+        let four = guide_key(g) / 4u;
+        var free = same_of(old_keys[four], 0u) | same_of(old_keys[four + 1u], 0u) << 4u;
+        if free == 0u {
+            continue;
         }
-        if key == h.y {
-            guides[g].last = live.frame;
-            return g;
+        // Another one in each picture, for those that don't get it.
+        for (var skip = ((h.y >> 4u) + live.frame) % countOneBits(free); skip > 0u; skip--) {
+            free &= free - 1u;
         }
+        let wish = wish_key(g + firstTrailingBit(free));
+        // To look first is much faster where many ask for the same one.
+        if atomicLoad(&keys[wish]) < h.y {
+            atomicMax(&keys[wish], h.y);
+        }
+        break;
     }
     return NONE;
 }
@@ -174,20 +195,30 @@ fn lamp_slot(thing: u32, i: u32) -> u32 {
 }
 const LAMP_TRIES = 12u;
 
-// Note that light of a lamp came straight there.
+// The logarithm of a number from 1 to 2^29 in steps of an eighth of its power of two, and back.
+fn short_log(much: u32) -> u32 {
+    let power = firstLeadingBit(much);
+    return power << 3u | (much << (31u - power) >> 28u & 7u);
+}
+
+fn from_short_log(short: u32) -> f32 {
+    return f32(8u | short & 7u) * exp2(f32(short >> 3u) - 3.0);
+}
+
+// Note that light of a lamp came straight there. One that isn't in the list asks for a place in it, and the brightest
+// ones get those: see `teach_lamps`.
 fn meet_lamp(g: u32, thing: u32, much: f32) {
     let steps = u32(min(much / live.unit, 1e8) + 1.0);
     for (var i = 0u; i < LAMP_TRIES; i++) {
         let slot = lamp_slot(thing, i);
-        var old = atomicLoad(&guides[g].lamps[slot]);
-        for (var again = 0u; old == 0u && again < 4u; again++) {
-            let tried = atomicCompareExchangeWeak(&guides[g].lamps[slot], 0u, thing + 1u);
-            old = select(tried.old_value, thing + 1u, tried.exchanged);
-        }
-        if old == thing + 1u {
+        if guides[g].told[slot / 4u][slot % 4u] == thing + 1u {
             atomicAdd(&guides[g].hits[slot], steps);
             return;
         }
+    }
+    let wish = short_log(steps) << 24u | (thing + 1u);
+    if thing < 0xffffffu && atomicLoad(&guides[g].wishes[thing % LAMPS]) < wish {
+        atomicMax(&guides[g].wishes[thing % LAMPS], wish);
     }
 }
 

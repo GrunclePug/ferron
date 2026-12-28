@@ -477,22 +477,11 @@ fn straight_in_air(at: vec3<f32>, along: vec3<f32>, guide: u32, dice: ptr<functi
         var beam: Beam;
         var worth = Light(0.0);
         if from_there == 0u && world.shiners > 0u {
-            const TRIES = 4u;
-            var bright_best = 0.0;
-            var sum = 0.0;
-            let turn = roll(dice).x;
-            for (var i = 0u; i < TRIES; i++) {
-                let tried = from_known_lamp(guide, at, (f32(i) + turn) / f32(TRIES), dice);
-                let value = tried.light * haze_sends(dot(along, tried.along), SOFT) * select(0.0, 1.0, tried.chance > 0.0);
-                let much = max(max(value.x, value.y), max(value.z, value.w));
-                sum += much;
-                if much > 0.0 && roll(dice).x * sum < much {
-                    beam = tried;
-                    worth = value;
-                    bright_best = much;
-                }
+            // One that the guide knows. To choose among four made no picture less noisy.
+            beam = from_known_lamp(guide, at, roll(dice).x, dice);
+            if beam.chance > 0.0 {
+                worth = beam.light * haze_sends(dot(along, beam.along), SOFT);
             }
-            worth *= sum / (f32(TRIES) * max(bright_best, 1e-30));
         } else if from_there == 1u && world.sun_radius > 0.0 {
             beam = from_hazy_sun(at, roll(dice));
             worth = beam.light * haze_sends(dot(along, beam.along), SOFT);

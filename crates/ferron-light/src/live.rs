@@ -45,8 +45,10 @@ const MOST_TRAVELLERS: u32 = 1 << 18;
 const FIND: u32 = 16;
 const JOB: u32 = 32;
 const JOBS: u32 = 1 << 20;
+/// A step can't go through more of them at once.
+const MOST_CELLS: u32 = 1 << 21;
 /// Guides for rays, and bytes in a `Guide` in `live_guide.wgsl`.
-const GUIDES: u32 = 1 << 14;
+const GUIDES: u32 = 1 << 15;
 const GUIDE: u32 = 16 + 3 * 1024 + 64 + 6 * 128 + 32;
 
 /// How much work to do for a picture.
@@ -61,9 +63,10 @@ pub struct Effort {
     /// Pictures that cells remember. While nothing moves for long, it gets up to four times as many, because
     /// the light that is still wrong a little changes more slowly then.
     pub remember: u32,
-    /// Most cells, rounded up to a power of two. Each takes up to 353 bytes. If more than a quarter of them are
-    /// in use, those that no picture wants any more are forgotten sooner than after 120 pictures. To find
-    /// them again costs time: large places with many leaves are faster with 1 << 21.
+    /// Most cells, rounded up to a power of two, up to 1 << 21. Each takes up to 353 bytes. If more than a quarter
+    /// of them are in use, those that no picture wants any more are forgotten sooner than after 120 pictures. To
+    /// find them again costs time: large places with many leaves are faster with 1 << 21. If nearly all are in
+    /// use, some get left out, and which ones is not the same in every run.
     pub cells: u32,
     /// Part of the photons that go where others were useful, instead of everywhere.
     pub learned: f32,
@@ -624,7 +627,7 @@ impl Buffers {
         let storage = |label, bytes, more| Self::storage(gpu, label, bytes, more);
         let none = wgpu::BufferUsages::empty();
         let bins = u64::from(MOST_SHINERS * SHINER_BINS + SUN_BINS + FIRE_BINS);
-        let keys = u64::from(cells + cells / SLOTS + GUIDES) * 4;
+        let keys = u64::from(cells + cells / SLOTS + 2 * GUIDES) * 4;
         Self {
             settings: gpu.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("light-live"),
@@ -649,7 +652,7 @@ impl Buffers {
             cells: storage("light-cells", u64::from(cells) * u64::from(CELL), none),
             catches: storage("light-catches", u64::from(cells) * u64::from(CATCH), none),
             notes: storage("light-notes", u64::from(cells) * u64::from(NOTE), none),
-            wanted: storage("light-wanted", (u64::from(cells) + 2) * 16, none),
+            wanted: storage("light-wanted", (u64::from(cells) + 3) * 16, none),
             plan: storage("light-plan", (bins + 1) * 4, none),
             scores: storage("light-scores", bins * 4, none),
             known: storage("light-known", (bins + 1 + bins.div_ceil(256)) * 4, none),
@@ -857,7 +860,7 @@ impl Live {
     /// What a device needs for pictures of this size.
     pub fn required_limits(size: [u32; 2], effort: &Effort) -> wgpu::Limits {
         let pixels = u64::from(size[0]) * u64::from(size[1]) * u64::from(PIXEL);
-        let cells = u64::from(effort.cells.next_power_of_two()) * u64::from(NOTE);
+        let cells = u64::from(effort.cells.min(MOST_CELLS).next_power_of_two()) * u64::from(NOTE);
         let limits = Stage::required_limits();
         let largest = pixels
             .max(cells)
@@ -883,7 +886,11 @@ impl Live {
     ) -> Result<Self, LightError> {
         let size = size.map(|side| side.max(1));
         gpu.require_limits(&Self::required_limits(size, &effort))?;
-        let cells = effort.cells.next_power_of_two().max(1 << 10);
+        let cells = effort
+            .cells
+            .min(MOST_CELLS)
+            .next_power_of_two()
+            .max(1 << 10);
         let layouts = Layouts::new(gpu);
         let source = source(stage);
         let pipelines = Pipelines::new(gpu, stage.layouts(), &source, &layouts);
