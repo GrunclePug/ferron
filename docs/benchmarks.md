@@ -1224,7 +1224,7 @@ A picture at 60 a second has 16.7 ms. With DLSS, 4.8 to 8.3 ms of them are left 
 | Street, `puddle`, 21:00 | 13.6 ms | 13.9 ms | 11.9 ms | 14.4 ms | 15.1 ms | 12.3 ms |
 | Street, `bar`, 21:00 | 16.5 ms | 17.1 ms | 14.8 ms | 22.7 ms | 23.5 ms | 20.5 ms |
 
-These runs keep to light for 1280x720 pixels, however long it takes. In a window, the studio follows light for 853x480 instead if it takes more than 13 ms, so that there are 60 pictures a second. Of all these places, that is only so for the fire in front of the bar, where flames cover much of the picture with panes of glass before and behind them. There, a picture takes 14.6 ms then, and the card 12.4 ms.
+These runs keep to light for 1280x720 pixels, however long it takes. In a window, the studio follows light for 853x480 instead if it takes more than 13.7 ms, so that there are 60 pictures a second. Of all these places, that is only so for the fire in front of the bar, where flames cover much of the picture with panes of glass before and behind them. There, a picture takes 14.6 ms then, and the card 12.4 ms.
 
 **Without a limit for single rays**, pictures flicker about as much as with one. This is how much a pixel of the finished picture changes from one picture to the next on average, for an eye that rests, measured once with a copy of version 0.34.0 that has the limit of 0.33.0:
 
