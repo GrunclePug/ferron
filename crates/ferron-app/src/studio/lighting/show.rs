@@ -169,6 +169,7 @@ impl Show {
                 Look {
                     light: picture,
                     uncut: self.is_cleaned.then(|| self.live.light()),
+                    motion: self.is_cleaned.then(|| self.live.motion()),
                     matte: Some(self.live.diffuse()),
                     fov: eye.fov,
                     dt,

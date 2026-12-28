@@ -19,7 +19,7 @@ struct Sight {
 struct Used {
     white: f32,             // the luminance in cd/m² that looks white
     mean: f32,              // the usual luminance
-    pad_a: f32,
+    old_white: f32,         // `white` for the picture before
     pad_b: f32,
     tint: vec4<f32>,
 }
@@ -33,6 +33,8 @@ struct Used {
 @group(0) @binding(6) var wider: texture_2d<f32>;
 @group(0) @binding(7) var matte: texture_2d<f32>;   // the colour of matte surfaces, or all white
 @group(0) @binding(8) var uncut: texture_2d<f32>;   // the light before a denoiser, or something dark
+@group(0) @binding(9) var motion: texture_2d<f32>;  // where each of its pixels was in the picture before, or one pixel
+@group(0) @binding(10) var old: texture_2d<f32>;    // the finest level of the glare in the picture before
 
 // Bins go from 2^-20 cd/m², which is the darkest night, to 2^32, which is more than the Sun.
 const BINS = 128u;
@@ -47,6 +49,8 @@ const TO_RGB = mat3x3<f32>(3.2404542, -0.969266, 0.0556434, -1.5371385, 1.876010
 
 // The most that denoisers hold, in cd/m².
 const HELD = 65504.0;
+// About as many seconds as an eye sums light in the dark (Bloch's law).
+const SUMMED = 0.1;
 // The glare holds numbers of 16 bits, and what is far brighter than white has to fit.
 const GLARE = 256.0;
 
@@ -140,6 +144,7 @@ fn adapt() {
     if sight.tint.w > 0.0 {
         tint = sight.tint.xyz;
     }
+    used.old_white = used.white;
     if sight.fresh == 1u {
         used.white = white;
         used.mean = mean;
@@ -186,8 +191,27 @@ fn begin(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     let area = (end - first).x * (end - first).y;
     sum = (sum + more / (f32(area) * used.white)) / GLARE;
+    sum = usual((vec2<f32>(id.xy) + 0.5) / vec2<f32>(size), sum);
     let most = max(max(sum.x, sum.y), max(sum.z, 1e-9));
-    textureStore(into, id.xy, vec4(sum * min(6e4 / most, 1.0), 0.0));
+    textureStore(into, id.xy, vec4(sum * min(6e4 / most, 1.0), 1.0));
+}
+
+// Curved mirrors and glass show a lamp in much less than a pixel, and only few looks meet it: all of its light in one
+// picture and nothing in the next ones. The mean of the last ones is as bright, but doesn't flash.
+fn usual(place: vec2<f32>, sum: vec3<f32>) -> vec3<f32> {
+    let pixels = textureDimensions(motion);
+    if sight.fresh == 1u || all(pixels == vec2(1u)) {
+        return sum;
+    }
+    // Without time, this is the same picture once more.
+    let step = select(vec2(0.0), textureLoad(motion, vec2<u32>(place * vec2<f32>(pixels)), 0).xy, sight.dt > 0.0);
+    let from_there = place + step / vec2<f32>(pixels);
+    let before = textureSampleLevel(old, smooth_sampler, from_there, 0.0);
+    // A new texture has nothing but zeros.
+    if any(from_there < vec2(0.0)) || any(from_there > vec2(1.0)) || before.w < 0.5 {
+        return sum;
+    }
+    return mix(sum, before.xyz * (used.old_white / used.white), exp(-sight.dt / SUMMED));
 }
 
 // Half as many pixels in both directions.

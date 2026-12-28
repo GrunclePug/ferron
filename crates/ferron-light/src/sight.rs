@@ -52,13 +52,18 @@ pub struct Look<'a> {
     /// than 65,504 cd/m², and the Sun and the wires in bulbs are much brighter. With this, all of their light
     /// spreads in the eye.
     pub uncut: Option<&'a wgpu::Texture>,
+    /// Where each pixel was in the picture before ([`Live::motion`](crate::Live::motion)), in any number of pixels.
+    /// With it, the glare is that of the last tenth of a second, which is about as long as an eye sums light in the
+    /// dark. Without it, a lamp that a curved mirror shows in much less than a pixel flashes: only few pictures
+    /// meet it.
+    pub motion: Option<&'a wgpu::Texture>,
     /// The colour of matte surfaces ([`Live::diffuse`](crate::Live::diffuse)), in any number of pixels. With
     /// it, the eye gets used to the colour of the light that falls on things. Without it, a lawn looks grey
     /// after a while.
     pub matte: Option<&'a wgpu::Texture>,
     /// The angle that fits in the picture from top to bottom in radians.
     pub fov: f32,
-    /// Seconds since the picture before.
+    /// Seconds since the picture before, or 0 to draw the same one again.
     pub dt: f32,
 }
 
@@ -82,6 +87,16 @@ struct Settings {
 
 const _: () = assert!(size_of::<Settings>() == 112);
 
+/// The light that spreads in the eye.
+struct Glow {
+    /// Pixels of the light it is for.
+    of: [u32; 2],
+    /// All levels, for this picture and for the one before if that is of use.
+    spread: Vec<wgpu::Texture>,
+    /// All levels but the finest together.
+    joined: wgpu::Texture,
+}
+
 /// Makes the picture for a screen from the light that comes into an eye.
 ///
 /// It gets used to how bright it is and to the colour of the light, as we do: a lit room at night looks as
@@ -104,8 +119,7 @@ pub struct Sight {
     join: wgpu::ComputePipeline,
     show: wgpu::RenderPipeline,
     sampler: wgpu::Sampler,
-    /// The light that spreads in the eye: on all levels, and all but the finest together. Then the size they are for.
-    glow: Option<([wgpu::Texture; 2], [u32; 2])>,
+    glow: Option<Glow>,
     /// A single white pixel.
     blank: wgpu::Texture,
     later: Later<f32>,
@@ -214,6 +228,8 @@ impl Sight {
             into,
             picture(6, compute, true),
             picture(8, compute, false),
+            picture(9, compute, false),
+            picture(10, compute, true),
         ]);
         let shows = [
             layout(&[
@@ -437,13 +453,19 @@ impl Sight {
                 view_formats: &[],
             })
         };
-        let [spread, joined] = match self.glow.take() {
-            Some((glow, of)) if of == size => glow,
-            _ => [
-                texture(level_size(size, 0), levels),
-                texture(level_size(size, 1), 1),
-            ],
-        };
+        let pictures = 1 + usize::from(look.motion.is_some());
+        let glow = self.glow.take();
+        let mut glow = glow
+            .filter(|glow| glow.of == size && glow.spread.len() == pictures)
+            .unwrap_or_else(|| Glow {
+                of: size,
+                spread: (0..pictures)
+                    .map(|_| texture(level_size(size, 0), levels))
+                    .collect(),
+                joined: texture(level_size(size, 1), 1),
+            });
+        glow.spread.reverse();
+        let spread = &glow.spread[0];
         let steps: Vec<_> = (0..levels as u32)
             .map(|level| {
                 spread.create_view(&wgpu::TextureViewDescriptor {
@@ -453,12 +475,16 @@ impl Sight {
                 })
             })
             .collect();
-        let [whole, all] = [&spread, &joined].map(|glow| glow.create_view(&Default::default()));
+        let old = glow.spread.get(1).unwrap_or(&self.blank);
+        let [whole, all, old] =
+            [spread, &glow.joined, old].map(|glow| glow.create_view(&Default::default()));
         let light = light.create_view(&Default::default());
         let matte = look.matte.unwrap_or(&self.blank);
         let matte = matte.create_view(&Default::default());
         let uncut = look.uncut.unwrap_or(&self.blank);
         let uncut = uncut.create_view(&Default::default());
+        let motion = look.motion.unwrap_or(&self.blank);
+        let motion = motion.create_view(&Default::default());
         let group = |layout, entries: &[(u32, wgpu::BindingResource<'_>)]| {
             let entries: Vec<_> = entries
                 .iter()
@@ -507,6 +533,8 @@ impl Sight {
                     (5, picture(into)),
                     (6, picture(wider)),
                     (8, picture(&uncut)),
+                    (9, picture(&motion)),
+                    (10, picture(&old)),
                 ],
             );
             pass.set_bind_group(0, &makes, &[]);
@@ -550,7 +578,7 @@ impl Sight {
         }
         pass.draw(0..3, 0..1);
         drop(pass);
-        self.glow = Some(([spread, joined], size));
+        self.glow = Some(glow);
         self.later.encode(gpu, encoder, &self.used, 0, 1);
     }
 }
@@ -633,6 +661,7 @@ mod tests {
         let look = Look {
             light: &light,
             uncut: None,
+            motion: None,
             matte: None,
             fov: 1.0,
             dt: 0.1,
@@ -783,6 +812,7 @@ mod tests {
             let look = Look {
                 light,
                 uncut,
+                motion: None,
                 matte: None,
                 fov: 1.0,
                 dt: 0.1,
@@ -800,5 +830,96 @@ mod tests {
             assert!(a[0].abs_diff(a[2]) <= 6, "{looks:?}");
         }
         assert!(looks[2][0][1] + 40 < looks[0][0][1], "{looks:?}");
+    }
+
+    /// The glow around a lamp moves with it, and goes away with it.
+    #[test]
+    fn glows_go_with_their_lamps() {
+        const STEP: u32 = 4;
+        let gpu = GpuContext::new_headless(true).expect("lavapipe is installed");
+        let motion = light_of(&gpu, |_, _| [-(STEP as f32) * 0.95047, 0.0, 0.0]);
+        // The luminance where the lamp was and where it goes.
+        let watch = |motion, twice: bool| {
+            let kind = SightKind {
+                white: Some(1_000.0),
+                ..SightKind::default()
+            };
+            let mut sight = Sight::new(&gpu, kind, wgpu::TextureFormat::Rgba8UnormSrgb);
+            let mut picture = Vec::new();
+            for at in (20..=60).step_by(STEP as usize) {
+                let light = light_of(&gpu, |x, y| {
+                    let is_lamp = (at..at + 4).contains(&x) && y.abs_diff(32) < 2;
+                    [0.95047, 1.0, 1.08883].map(|v| v * if is_lamp { 1e6 } else { 0.01 })
+                });
+                for dt in [1.0 / 60.0, 0.0].into_iter().take(1 + usize::from(twice)) {
+                    let look = Look {
+                        light: &light,
+                        uncut: None,
+                        motion,
+                        matte: None,
+                        fov: 1.0,
+                        dt,
+                    };
+                    picture = see(&gpu, &mut sight, look, 1);
+                }
+            }
+            [44, 52, 72, 80].map(|x| i32::from(picture[(32 * SIZE[0] + x) as usize][1]))
+        };
+        let right = watch(None, false);
+        assert!(right[1] > 20, "{right:?}");
+        for twice in [false, true] {
+            let now = watch(Some(&motion), twice);
+            println!("{right:?} {now:?}");
+            for (now, right) in now.iter().zip(right) {
+                assert!((now - right).abs() <= 12, "{now} instead of {right}");
+            }
+        }
+    }
+
+    /// A lamp that a curved mirror shows in every fifth picture glows a fifth as bright all the time.
+    #[test]
+    fn light_seen_by_chance_glows_without_flashes() {
+        let gpu = GpuContext::new_headless(true).expect("lavapipe is installed");
+        let lamp = |luminance: f32| {
+            let light = move |x: u32, y: u32| {
+                let is_lamp = x.abs_diff(48) < 2 && y.abs_diff(32) < 2;
+                [0.95047, 1.0, 1.08883].map(|v| v * if is_lamp { luminance } else { 0.01 })
+            };
+            light_of(&gpu, light)
+        };
+        let [dark, bright, mean] = [0.01, 5e7, 1e7].map(lamp);
+        let still = light_of(&gpu, |_, _| [0.0; 3]);
+        // How bright it is next to the lamp, in the last pictures.
+        let watch = |lights: &[&wgpu::Texture], motion| {
+            let kind = SightKind {
+                white: Some(1_000.0),
+                ..SightKind::default()
+            };
+            let mut sight = Sight::new(&gpu, kind, wgpu::TextureFormat::Rgba8UnormSrgb);
+            let glows: Vec<i32> = (0..40)
+                .map(|picture| {
+                    let look = Look {
+                        light: lights[picture % lights.len()],
+                        uncut: None,
+                        motion,
+                        matte: None,
+                        fov: 1.0,
+                        dt: 1.0 / 60.0,
+                    };
+                    let picture = see(&gpu, &mut sight, look, 1);
+                    i32::from(picture[(32 * SIZE[0] + 60) as usize][1])
+                })
+                .collect();
+            glows[35..].to_vec()
+        };
+        let steady = watch(&[&mean], Some(&still))[0];
+        assert_eq!(steady, watch(&[&mean], None)[0]);
+        let by_chance = [&bright, &dark, &dark, &dark, &dark];
+        let [before, now] = [None, Some(&still)].map(|motion| watch(&by_chance, motion));
+        println!("{steady} {before:?} {now:?}");
+        assert!(before[0] > steady + 20 && before[4] < 10, "{before:?}");
+        for glow in now {
+            assert!((glow - steady).abs() <= 15, "{glow} instead of {steady}");
+        }
     }
 }
