@@ -154,14 +154,56 @@ fn guided_way(g: u32, normal: vec3<f32>, dice: vec4<f32>) -> vec3<f32> {
     if !can_guide(g) || dice.x >= GUIDED {
         return around(normal, dice.yz);
     }
-    return known_way(g, dice);
+    return known_way(g, dice.x / GUIDED, dice.yz);
+}
+
+// The same two for rays that also go to the spots that the guide knows. `at` is where they start.
+fn aimed_chance(g: u32, at: vec3<f32>, cosine: f32, along: vec3<f32>) -> f32 {
+    let plain = max(cosine, 0.0) / PI;
+    if !can_guide(g) {
+        return plain;
+    }
+    let share = spots[g].share;
+    var chance = guide_part(g, way_of(along)) * f32(WAYS) / (4.0 * PI);
+    if share > 0.0 {
+        var there = 0.0;
+        for (var i = 0u; i < SPOTS; i++) {
+            let part = spots[g].chance[i / 4u][i % 4u];
+            if part > 0.0 {
+                there += part * chance_in(cone_to(spots[g].told[i / 4u][i % 4u], at), along);
+            }
+        }
+        chance = mix(chance, there, share);
+    }
+    return mix(plain, chance, GUIDED);
+}
+
+fn aimed_way(g: u32, at: vec3<f32>, normal: vec3<f32>, dice: vec4<f32>) -> vec3<f32> {
+    if !can_guide(g) || dice.x >= GUIDED {
+        return around(normal, dice.yz);
+    }
+    let left = dice.x / GUIDED;
+    let share = spots[g].share;
+    if left >= share {
+        return known_way(g, (left - share) / (1.0 - share), dice.yz);
+    }
+    var i = 0u;
+    for (var four = 0u; four < SPOTS / 4u; four++) {
+        i += below(spots[g].up_to[four], left / share);
+    }
+    i = min(i, SPOTS - 1u);
+    let cone = cone_to(spots[g].told[i / 4u][i % 4u], at);
+    let cosine = 1.0 - dice.y * cone.wide;
+    let turn = 2.0 * PI * dice.z;
+    let out = sqrt(max(1.0 - cosine * cosine, 0.0));
+    return frame(cone.along) * vec3(cos(turn) * out, sin(turn) * out, cosine);
 }
 
 fn guided_way_in_air(g: u32, dice: vec4<f32>) -> vec3<f32> {
     if !can_guide(g) || dice.x >= GUIDED {
         return sky_direction(dice.yz);
     }
-    return known_way(g, dice);
+    return known_way(g, dice.x / GUIDED, dice.yz);
 }
 
 // How many of these are not above it.
@@ -169,8 +211,7 @@ fn below(four: vec4<f32>, wanted: f32) -> u32 {
     return u32(dot(select(vec4(0.0), vec4(1.0), four <= vec4(wanted)), vec4(1.0)));
 }
 
-fn known_way(g: u32, dice: vec4<f32>) -> vec3<f32> {
-    let wanted = dice.x / GUIDED;
+fn known_way(g: u32, wanted: f32, dice: vec2<f32>) -> vec3<f32> {
     var row = 0u;
     for (var i = 0u; i < 4u; i++) {
         row += below(guides[g].rows_up_to[i], wanted);
@@ -181,7 +222,7 @@ fn known_way(g: u32, dice: vec4<f32>) -> vec3<f32> {
         way += below(guides[g].up_to[4u * row + i], wanted);
     }
     way = 16u * row + min(way, 15u);
-    return sky_direction((vec2(f32(way % TURNS), f32(way / TURNS)) + dice.yz) / f32(TURNS));
+    return sky_direction((vec2(f32(way % TURNS), f32(way / TURNS)) + dice) / f32(TURNS));
 }
 
 // Tell a guide what came from a direction: the light times the cosine over the root of its chance, in
@@ -279,4 +320,98 @@ fn from_known_lamp(guide: u32, at: vec3<f32>, turn: f32, dice: ptr<function, vec
         return Beam();
     }
     return from_shiner(chosen.shiner, chosen.chance, at, vec2(first.w, second.x), second.yz);
+}
+
+// Spots: small places from where much light comes, such as the shade of a lamp or where the Sun falls on a floor. A guide
+// is a few cells wide, and from each of its places, such a thing is in another direction. So it also knows where they
+// are, and rays go there from where they start.
+const SPOTS = 16u;              // More would take rays from the directions, and that makes more noise.
+
+struct Spots {
+    wishes: array<atomic<u32>, SPOTS>,  // like those for lamps
+    hits: array<atomic<u32>, SPOTS>,    // light that each in the list brought, in steps of `SPOT_STEP`
+    mean: array<f32, SPOTS>,
+    told: array<vec4<u32>, SPOTS / 4u>, // the list: names, chances, and those of all up to there
+    chance: array<vec4<f32>, SPOTS / 4u>,
+    up_to: array<vec4<f32>, SPOTS / 4u>,
+    all: atomic<u32>,                   // light from everywhere
+    all_mean: f32,
+    share: f32,                         // of the rays that go to spots
+    knows: u32,                         // pictures that it learned from
+}
+
+const SPOT_STEP = 16.0;                 // for what looks white
+
+@group(2) @binding(28) var<storage, read_write> spots: array<Spots>;
+
+// The name of the small block that a place is in, as `from` sees it, or 0 for none. It has the size of the block, which is
+// about a twelfth of how far away it is, and the last bits of its place in a grid.
+fn spot_name(from_here: vec3<f32>, at: vec3<f32>) -> u32 {
+    let far = max(distance(from_here, at), size_at(from_here, 0u, GUIDE_LARGER));
+    let level = u32(clamp(i32(ceil(log2(far))) + 28, 0, 62));
+    let place = vec3<u32>(vec3<i32>(floor(at / exp2(f32(level) - 32.0) + GRID))) & vec3(63u);
+    return (level << 18u | place.x | place.y << 6u | place.z << 12u) + 1u;
+}
+
+struct Cone {
+    along: vec3<f32>,
+    wide: f32,      // 1 less the cosine of its angle, or 2 for all directions
+}
+
+// Directions from a place to a ball around the block. Of all with the same name, it is the closest one.
+fn cone_to(name: u32, at: vec3<f32>) -> Cone {
+    let bits = name - 1u;
+    let size = exp2(f32(bits >> 18u) - 32.0);
+    let own = at / size + GRID;
+    let place = vec3<i32>(vec3(bits, bits >> 6u, bits >> 12u) & vec3(63u));
+    let away = ((place - vec3<i32>(floor(own)) + 32) & vec3(63)) - 32;
+    let to = (vec3<f32>(away) + 0.5 - fract(own)) * size;
+    let square_far = dot(to, to);
+    let part = 0.75 * size * size / square_far;
+    if part > 0.9 {
+        return Cone(vec3(0.0, 1.0, 0.0), 2.0);
+    }
+    return Cone(to / sqrt(square_far), part / (1.0 + sqrt(1.0 - part)));
+}
+
+// The chance of a direction in it. One that was chosen at its edge can seem to be outside, because numbers are rounded. The
+// ray would then count a hundred times too much.
+fn chance_in(cone: Cone, along: vec3<f32>) -> f32 {
+    return select(0.0, 1.0 / (2.0 * PI * cone.wide), 1.0 - dot(cone.along, along) <= cone.wide + 5e-7);
+}
+
+// Tell a guide how much light came from a spot: that times the cosine over the chance of its direction, in cd/m².
+fn meet_spot(g: u32, name: u32, much: f32, dice: f32) {
+    let steps = u32(min(much / live.white, 4096.0) * SPOT_STEP + dice);
+    if steps == 0u {
+        return;
+    }
+    atomicAdd(&spots[g].all, steps);
+    if name == 0u {
+        return;
+    }
+    for (var i = 0u; i < SPOTS / 4u; i++) {
+        let there = firstTrailingBit(same_of(spots[g].told[i], name));
+        if there < 4u {
+            atomicAdd(&spots[g].hits[4u * i + there], steps);
+            return;
+        }
+    }
+    let wish = short_log(steps) << 24u | name;
+    let slot = (name * 0x9e3779b1u >> 16u) % SPOTS;
+    if atomicLoad(&spots[g].wishes[slot]) < wish {
+        atomicMax(&spots[g].wishes[slot], wish);
+    }
+}
+
+// What a ray is a lesson for: the way, the guide, and the chance of its direction in steps of an eighth of a power of two.
+fn lesson_of(g: u32, way: u32, chance: f32) -> u32 {
+    return way | g << 8u | u32(clamp(log2(chance) * 8.0 + 128.0, 0.0, 510.0)) << 23u;
+}
+
+// Tell a guide what a ray found. `much` is as in `teach_guide`.
+fn learn_from(lesson: u32, much: f32, spot: u32, dice: vec4<f32>) {
+    let g = lesson >> 8u & (GUIDES - 1u);
+    teach_guide(g, lesson & (WAYS - 1u), much, dice.x);
+    meet_spot(g, spot, much * exp2(8.0 - f32(lesson >> 23u) / 16.0), dice.y);
 }

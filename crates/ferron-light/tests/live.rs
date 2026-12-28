@@ -289,6 +289,63 @@ fn a_paper_lamp_sends_all_its_light_to_the_wall() {
     }
 }
 
+/// The same lamp, but further away from a wall of which the eye sees as much as a guide covers. It is in another direction
+/// from each place there. If guides only know directions, few rays find it, and the light is noisy.
+#[test]
+fn rays_find_a_small_bright_thing_from_everywhere() {
+    let bands = |part: f32| Bands([part; 4]);
+    let paper = Matter {
+        thin: true,
+        through: bands(0.4),
+        bend: 1.0,
+        ..Matter::matte(bands(0.3))
+    };
+    let bulb = Mesh::ball(0.01, 12);
+    let lamp = Matter {
+        bend: 1.0,
+        ..Matter::lamp(Bands::ALL, 1000.0, bulb.area())
+    };
+    let wall = Matter {
+        bend: 1.0,
+        ..Matter::matte(bands(0.5))
+    };
+    let mut world = World::new();
+    let middle = Affine3A::from_translation(Vec3::Z);
+    for (mesh, matter, place) in [
+        (Mesh::wall(Vec2::splat(4.0), 1.0), wall, Affine3A::IDENTITY),
+        (Mesh::ball(0.05, 32), paper, middle),
+        (bulb, lamp, middle),
+    ] {
+        world.add(mesh, matter, place).expect("it is fine");
+    }
+    let gpu = gpu();
+    let stage = Stage::new(&gpu, &mut world, Way::Tree).expect("it fits");
+    let mut live = Live::new(&gpu, &stage, [32, 32], EFFORT).expect("it fits");
+    let eye = Eye {
+        fov: 0.6,
+        ..Eye::towards(Vec3::new(0.5, 0.0, 1.5), Vec3::X * 0.3)
+    };
+    let mut sums = vec![[0.0_f64; 2]; 32 * 32];
+    for picture in 0..96 {
+        let light = next(&gpu, &mut live, &stage, eye);
+        if picture >= 48 {
+            for (sum, light) in sums.iter_mut().zip(&light) {
+                let light = f64::from(light[1]);
+                *sum = [sum[0] + light / 48.0, sum[1] + light * light / 48.0];
+            }
+        }
+    }
+    let whole = sums.iter().map(|[mean, _]| mean).sum::<f64>() / sums.len() as f64;
+    let noise = sums
+        .iter()
+        .map(|[mean, square]| square - mean * mean)
+        .sum::<f64>()
+        / sums.len() as f64;
+    let noise = noise.sqrt() / whole;
+    println!("light {whole}, noise {noise}");
+    assert!(noise < 8.0, "{noise}");
+}
+
 /// Two rooms on one floor, under one ceiling, with a thin wall between them that goes right through the
 /// cells. The lamp is in one of them, so the other one is dark.
 #[test]

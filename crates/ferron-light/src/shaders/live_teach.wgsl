@@ -181,3 +181,84 @@ fn teach_lamps(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocatio
         guides[g].knows = select(0u, min(knows + 1u, 1000u), sum > 0.0);
     }
 }
+
+// The same for spots.
+var<workgroup> spot_names: array<u32, 2u * SPOTS>;
+var<workgroup> spot_means: array<f32, 2u * SPOTS>;
+var<workgroup> sorted_spots: array<u32, 2u * SPOTS>;
+var<workgroup> sorted_lights: array<f32, 2u * SPOTS>;
+var<workgroup> spot_sum: f32;
+
+@compute @workgroup_size(16)
+fn teach_spots(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index) own: u32) {
+    let g = group.x;
+    if own == 0u {
+        here = select(NOBODY, SOMEBODY, atomicLoad(&keys[guide_key(g)]) != 0u);
+    }
+    let name = spots[g].told[own / 4u][own % 4u];
+    if workgroupUniformLoad(&here) == NOBODY {
+        // Nothing may be left for the next one.
+        if name != 0u || atomicLoad(&spots[g].wishes[own]) != 0u || spots[g].knows != 0u {
+            spots[g].told[own / 4u][own % 4u] = 0u;
+            spots[g].mean[own] = 0.0;
+            atomicStore(&spots[g].hits[own], 0u);
+            atomicStore(&spots[g].wishes[own], 0u);
+        }
+        storageBarrier();
+        workgroupBarrier();
+        if own == 0u {
+            spots[g].knows = 0u;
+            spots[g].share = 0.0;
+            spots[g].all_mean = 0.0;
+            atomicStore(&spots[g].all, 0u);
+        }
+        return;
+    }
+    let found = f32(atomicExchange(&spots[g].hits[own], 0u));
+    let wish = atomicExchange(&spots[g].wishes[own], 0u);
+    let knows = spots[g].knows;
+    let speed = max(1.0 / (1.0 + f32(knows)), select(0.04, 0.3, live.cut != 0u));
+    spot_names[own] = name;
+    spot_means[own] = mix(spots[g].mean[own], found, speed);
+    spot_names[SPOTS + own] = wish & 0xffffffu;
+    spot_means[SPOTS + own] = speed * from_short_log(wish >> 24u);
+    sorted_spots[own] = 0u;
+    sorted_spots[SPOTS + own] = 0u;
+    workgroupBarrier();
+    for (var i = own; i < 2u * SPOTS; i += SPOTS) {
+        if spot_names[i] == 0u {
+            continue;
+        }
+        var before = 0u;
+        for (var j = 0u; j < 2u * SPOTS; j++) {
+            let is_before = spot_means[j] > spot_means[i] || spot_means[j] == spot_means[i] && spot_names[j] < spot_names[i];
+            before += select(0u, 1u, spot_names[j] != 0u && is_before);
+        }
+        sorted_spots[before] = spot_names[i];
+        sorted_lights[before] = spot_means[i];
+    }
+    workgroupBarrier();
+    if own == 0u {
+        var sum = 0.0;
+        for (var i = 0u; i < SPOTS; i++) {
+            if sorted_spots[i] == 0u {
+                sorted_lights[i] = 0.0;
+            }
+            sum += sorted_lights[i];
+            spot_means[i] = sum;
+        }
+        let all = mix(spots[g].all_mean, f32(atomicExchange(&spots[g].all, 0u)), speed);
+        spots[g].all_mean = all;
+        spots[g].share = select(0.0, min(sum / all, 0.9), all > 0.0);
+        spots[g].knows = min(knows + 1u, 1000u);
+        spot_sum = sum;
+    }
+    let sum = workgroupUniformLoad(&spot_sum);
+    spots[g].told[own / 4u][own % 4u] = sorted_spots[own];
+    spots[g].mean[own] = sorted_lights[own];
+    if sum > 0.0 && own % 4u == 0u {
+        let four = own / 4u;
+        spots[g].chance[four] = vec4(sorted_lights[own], sorted_lights[own + 1u], sorted_lights[own + 2u], sorted_lights[own + 3u]) / sum;
+        spots[g].up_to[four] = vec4(spot_means[own], spot_means[own + 1u], spot_means[own + 2u], spot_means[own + 3u]) / sum;
+    }
+}

@@ -17,7 +17,7 @@ fn shade(@builtin(global_invocation_id) id: vec3<u32>) {
         var found = unpack_light(from_ray.ray) + unpack_light(from_ray.share) * light_on(cell);
         if pixel.lesson != NONE {
             var dice = vec4(id.xy, live.frame, (live.seed << 16u) + 3000u);
-            teach_guide(pixel.lesson / WAYS, pixel.lesson % WAYS, bright(found * unpack_light(pixel.worth)), roll(&dice).x);
+            learn_from(pixel.lesson, bright(found * unpack_light(pixel.worth)), from_ray.spot, roll(&dice));
         }
         if pixel.fine != NONE || pixel.wide != NONE {
             let along = unpack_direction(pixel.along);

@@ -67,7 +67,7 @@ struct Pixel {
     left: vec2<u32>,        // of the light from there on its way to the eye
     light: vec2<u32>,       // that is known already
     inside: u32,            // the clear matter that the eye sees it through at last, or NONE
-    lesson: u32,            // for whom the ray is one: the number of a guide * 256 + the way
+    lesson: u32,            // for whom the ray is one: see `lesson_of`
     fine: u32,              // the cell for light that glass and mirrors bring together
     wide: u32,              // and a larger one around it
     worth: vec2<u32>,       // what a guide learns from the light of the ray
@@ -82,9 +82,10 @@ struct Found {
     plain: u32,             // the same without a random step to the side
     mirrored_fine: u32,     // like those of `Pixel`, for what a smooth surface shows
     mirrored_wide: u32,
+    spot: u32,              // where the ray ended first, by `spot_name`
 }
 
-const NOTHING_FOUND = Found(vec2(0u), vec2(0u), vec2(0u), NONE, NONE, NONE, NONE);
+const NOTHING_FOUND = Found(vec2(0u), vec2(0u), vec2(0u), NONE, NONE, NONE, NONE, 0u);
 
 // Four numbers from 0 on with 14 bits each and a common power of two. `frexp` and `ldexp` would do the same, but the
 // rays of a picture would take a quarter longer.

@@ -203,8 +203,8 @@ impl GpuContext {
 
         // Up to 1 GiB, for the rays of a picture in 4K and the contacts of 50,000 bodies.
         const LARGEST: u64 = 1 << 30;
-        // For light in games, which comes with 24 buffers, and pictures in fifteen sizes and formats.
-        const BUFFERS: u32 = 24;
+        // For light in games, which comes with 25 buffers, and pictures in fifteen sizes and formats.
+        const BUFFERS: u32 = 25;
         const PICTURES: u32 = 25;
         let adapter_limits = adapter.limits();
         let required_limits = wgpu::Limits {
