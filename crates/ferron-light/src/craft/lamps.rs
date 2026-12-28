@@ -675,9 +675,10 @@ pub fn spot(down: f32, paint: Skin) -> Lamp {
     }
 }
 
-/// A flat round thing that faces up, for the light of a [`spot`] or a street lamp. It is a sheet.
+/// A flat round thing that faces up, for the light of a [`spot`] or a street lamp. It shines only up: light from a
+/// back that is close to a wall would get into the cells of the wall around it.
 pub fn disc(radius: f32, around: u32) -> Mesh {
-    let line = [[0.0, -0.001], [radius, -0.001], [radius, 0.0], [0.0, 0.0]];
+    let line = [[radius, 0.0], [0.0, 0.0]];
     lathe(&line.map(Vec2::from), around, 0.1)
 }
 

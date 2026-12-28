@@ -1109,8 +1109,7 @@ fn stove(site: &mut Site, s: &Skins, place: Affine3A) -> Result<(), LightError> 
     // A lamp in the hood.
     let lens = disc(0.035, 12).placed(Affine3A::from_rotation_x(std::f32::consts::PI));
     let lights = vec![at(-0.25, 1.7965, 0.27), at(0.25, 1.7965, 0.27)];
-    // Its back shines into the hood.
-    let area = lens.area();
+    let area = lens.area() * lights.len() as f32;
     site.glow(
         "stove light",
         (lens, lights, area),

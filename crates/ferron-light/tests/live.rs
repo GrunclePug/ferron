@@ -37,11 +37,12 @@ fn mean(light: &[[f32; 4]]) -> f64 {
     light.iter().map(|p| f64::from(p[1])).sum::<f64>() / light.len() as f64
 }
 
-/// In a closed box whose walls all shine and reflect, every ray is as bright as the sum of a series.
+/// In a closed box whose walls all shine and reflect, every ray is as bright as the sum of a series. That is also so
+/// where its lower half is full of something that neither takes light nor bends it.
 #[test]
 fn light_adds_up_in_a_closed_box() {
     std::thread::scope(|scope| {
-        for part in [0.2_f32, 0.5, 0.8] {
+        for (part, is_wet) in [(0.2_f32, false), (0.5, false), (0.8, false), (0.5, true)] {
             scope.spawn(move || {
                 let mut world = World::new();
                 let walls = Matter {
@@ -55,10 +56,21 @@ fn light_adds_up_in_a_closed_box() {
                         Affine3A::IDENTITY,
                     )
                     .expect("a box is fine");
+                if is_wet {
+                    let water = Matter {
+                        bend: 1.0,
+                        deep: Bands::NONE,
+                        ..Matter::water()
+                    };
+                    let half = Mesh::block(Vec3::new(4.2, 1.6, 5.2), 1.0);
+                    let low = Affine3A::from_translation(Vec3::NEG_Y);
+                    world.add(half, water, low).expect("it is fine");
+                }
                 let gpu = gpu();
                 let stage = Stage::new(&gpu, &mut world, Way::Tree).expect("it fits");
                 let mut live = Live::new(&gpu, &stage, [48, 48], EFFORT).expect("it fits");
-                let eye = Eye::towards(Vec3::ZERO, Vec3::new(1.0, 0.2, 0.3));
+                let up = if is_wet { -0.9 } else { 0.2 };
+                let eye = Eye::towards(Vec3::ZERO, Vec3::new(1.0, up, 0.3));
                 let mut sum = 0.0;
                 for picture in 0..40 {
                     let light = next(&gpu, &mut live, &stage, eye);
@@ -68,7 +80,7 @@ fn light_adds_up_in_a_closed_box() {
                 }
                 let found = sum / f64::from(Bands::ALL.luminance());
                 let want = f64::from(1.0 / (1.0 - part));
-                println!("{part}: {found} instead of {want}");
+                println!("{part}, wet: {is_wet}: {found} instead of {want}");
                 assert!((found / want - 1.0).abs() < 0.01, "{found} for {want}");
             });
         }

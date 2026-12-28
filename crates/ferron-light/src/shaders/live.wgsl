@@ -291,8 +291,9 @@ fn face_of(front: bool) -> u32 {
     return select(BACK, 0u, front);
 }
 
+// `clear_around` only looks for clear matter if some of it takes light.
 fn kind_of(front: bool, inside: vec2<u32>) -> u32 {
-    return face_of(front) | select(WET, 0u, inside.x == NONE);
+    return face_of(front) | select(WET, 0u, inside.x == NONE || world.depths == 0u);
 }
 
 // The size of cells there on surfaces, as a power of two, as `Where.code` has it.

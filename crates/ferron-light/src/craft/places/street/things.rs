@@ -319,7 +319,7 @@ fn phone_box(site: &mut Site, s: &Skins, place: Affine3A) -> Done {
         )?;
     }
     let lamp = disc(0.075, 24);
-    let area = lamp.area() / 2.0;
+    let area = lamp.area();
     let down = place * at(0.0, 2.126, 0.0) * Affine3A::from_rotation_x(std::f32::consts::PI);
     site.glow(
         "telephone light",
@@ -1550,7 +1550,7 @@ pub(super) fn things(site: &mut Site, s: &Skins, road: &Road, seed: u32) -> Done
         site.kit.build(own.body, place)?;
         if lit {
             let lamp = disc(0.03, 16);
-            let area = lamp.area() / 2.0;
+            let area = lamp.area();
             for (name, lights, light, lumens) in [
                 ("headlights", own.front, Bands::of_heat(3_000.0), 1_300.0),
                 ("rear lights", own.back, Bands::of_heat(2_600.0), 260.0),

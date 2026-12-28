@@ -1518,7 +1518,7 @@ A game hands over its world, and gets back the light that comes into an eye, in 
 
 After that, a denoiser turns one noisy picture of 1280x720 into a clear one of 2560x1440: [DLSS or our own network](#ray-reconstruction-ferron-denoise). `Live` hands over what those need, with the motion of things behind mirrors and glass.
 
-**Short steps.** The goal is a whole game at 2560x1440 with 60 pictures a second on an RTX 4080, with time left for all the rest of the game. In version 0.34.0, the light takes less than half as long as in 0.33.0, for the same light with the same noise ([benchmarks](benchmarks.md#lighting-for-games)). None of that came from doing less where one could see it. These are the reasons, each measured with a clock on the graphics card for each step:
+**Short steps.** The goal is a whole game at 2560x1440 with 60 pictures a second on an RTX 4080, with time left for all the rest of the game. In version 0.34.0, the light takes less than half as long as in 0.33.0, with the same noise and closer to the exact light ([benchmarks](benchmarks.md#lighting-for-games)). None of that came from doing less where one could see it. These are the reasons, each measured with a clock on the graphics card for each step:
 
 * **Nobody waits for the slowest one.** A graphics card does the same for many pixels at a time, and all of them wait for the one with the longest way. So See, Gather, Photons and Settle are cut into short steps [506]. Each leaves a list of the pixels, photons or cells that need the next one. Where some go on for long, as in glass or fog, a thread takes the next one from the list as soon as its own has ended [507]. Photons that are still on their way after a few steps go on in the next picture.
 * **A ray should have little to remember.** While hardware follows a ray, the card has to put away all that the program needs after it. So a step works out everything first, and its shadow rays come last. Just to move the ray to a fire from the middle of a step to its end made that step 0.3 ms shorter.
@@ -1564,7 +1564,8 @@ Four things about cells took the light in a furnished house from up to 16% off i
 | Light that goes straight through coloured glass (exact) | 0.04% off |
 | Light of the sky to the ground under 1 m of coloured water and back up, against a formula (exact and live) | 0.1% off |
 | A paper ball with a lamp of a million lumens in it, 2 cm from a wall, against a formula (live) | 0.9% off with cells of a few millimetres, and 0.2% with ones as large as the ball |
-| A closed box whose walls all shine and reflect 20%, 50% or 80%, against the sum of a series (live) | 0.02%, 0.7% and 1% off |
+| A closed box whose walls all shine and reflect 20%, 50% or 80%, against the sum of a series (live) | 0.01%, 0.02% and 0.08% off |
+| The one with 50%, with its lower half full of something clear that doesn't bend light (live) | 0.06% off |
 | A room with every kind of surface and lamp, against the exact tracer (live, on lavapipe) | 0.5% less light as a whole, squares of 8 pixels off by 2.4% on average and 14% at most |
 | Two rooms on one floor, with a thin wall between them that goes through the cells, and a lamp in one (live) | 0.1% of its light is in the other room |
 | A lamp that is turned down to a tenth (live) | there is 9% of the light in the next picture, and 11% on average in the eight after it |
@@ -1588,6 +1589,8 @@ What it can't do or gets wrong:
 * Colours that glass bends less than about half a degree apart go on together. So the edge of a lens has no coloured seam.
 * A guide knows 32 lamps. Where more of them light a place, it knows the ones that send most, and rays find the others by chance.
 * Shapes and pictures can't be taken out of a world again, only things.
+* A cell knows one mean direction for the light that glass and mirrors bring to it. Where uneven windows light a polished floor from several sides, or at a grazing angle, its shine has the wrong shape. That makes one of 124 views, the choir of the church in the evening, 6.6% too dark as a whole. To widen the shine across the light by what the angle needs brought back 0.5% of that, but made other views of the choir worse.
+* Light that is caught between two things which are closer to each other than a cell is wide gets into the cells around them. So no lamp should shine at a wall right behind it. The flat lamps of the pool did that, 4 mm before the tiles, and from 8 m away the water was 29% too bright. Now they shine to one side only.
 
 ### Haze in games (`ferron-light`)
 
