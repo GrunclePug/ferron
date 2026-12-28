@@ -34,7 +34,7 @@ tempfile.workspace = true
 ferron-denoise.workspace = true
 ferron-photons.workspace = true
 env_logger.workspace = true
-ferron-gpu = { workspace = true, features = ["ray-device"] }
+ferron-gpu.workspace = true
 
 [[example]]
 name = "compare"

@@ -23,7 +23,7 @@ thiserror.workspace = true
 wgpu = { workspace = true, optional = true }
 
 [dev-dependencies]
-ferron-gpu = { workspace = true, features = ["ray-device"] }
+ferron-gpu.workspace = true
 
 [[example]]
 name = "bench"

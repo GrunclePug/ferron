@@ -16,9 +16,9 @@ struct Settings {
     pad: u32,
 }
 
-@group(0) @binding(0) var<uniform> settings: Settings;
-@group(0) @binding(1) var<storage, read_write> film: array<vec4<f32>>;
-@group(0) @binding(2) var light_out: texture_storage_2d<rgba32float, write>;
+@group(2) @binding(0) var<uniform> settings: Settings;
+@group(2) @binding(1) var<storage, read_write> film: array<vec4<f32>>;
+@group(2) @binding(2) var light_out: texture_storage_2d<rgba32float, write>;
 
 // How much one of two ways to find the same light counts (Veach's power heuristic).
 fn weight(chance: f32, other: f32) -> f32 {

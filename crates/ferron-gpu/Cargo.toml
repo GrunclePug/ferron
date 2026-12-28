@@ -7,18 +7,21 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
-[lints]
-workspace = true
+# The same as in the workspace, except that `unsafe` code isn't forbidden but denied: one function here needs it,
+# to turn on ray tracing hardware.
+[lints.rust]
+unsafe_code = "deny"
 
-[features]
-# `GpuContext::new_headless_with_rays`, a device with the ray tracing hardware turned on.
-ray-device = ["dep:khal"]
+[lints.clippy]
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+undocumented_unsafe_blocks = "deny"
+unwrap_used = "warn"
 
 [dependencies]
 bytemuck.workspace = true
 ferron-core.workspace = true
 libm.workspace = true
-khal = { workspace = true, optional = true }
 log.workspace = true
 thiserror.workspace = true
 wgpu.workspace = true

@@ -41,7 +41,7 @@ struct Live {
     white: f32,             // the luminance that looks white
     any_quick: u32,         // whether lamps move or flicker (1), and whether other things move (2)
     sun_quick: u32,         // the same as `quick` of a lamp, for the Sun
-    brightest: f32,         // light that a ray may bring to a matte surface, over white and what it has already
+    pad_a: u32,
     sun_most: vec4<f32>,
     sun_now: vec4<f32>,
     sun_was: vec4<f32>,
@@ -56,44 +56,89 @@ const SKY_CHANGED = 2u;
 const LAMP_GONE = 4u;
 
 
-// What a pixel sees, and what it wants to know.
+// What a pixel sees. A graphics card spends more time on moving such numbers than on using them, so light is packed by
+// `pack_light` and directions by `pack_direction`, and what a ray finds is in a buffer of its own.
 struct Pixel {
     across: vec2<f32>,
     thing: u32,             // or NONE
     part: u32,
-    along: vec3<f32>,
+    along: u32,
     cone: f32,
-    left: vec4<f32>,        // of the light from there on its way to the eye
-    light: vec4<f32>,       // that is known already
-    share: vec4<f32>,       // of the light on a cell
-    cell: u32,
-    plain: u32,             // the same without a random step to the side
-    fine: u32,              // for light that glass and mirrors bring together
-    lesson: u32,            // for whom the ray is one: the number of a guide * 256 + the way
-    ray: vec4<f32>,         // light that the ray found itself
-    worth: vec4<f32>,       // what a guide learns from the light of the ray
-    mirrored: vec4<f32>,    // share of the light on the next one
-    mirrored_fine: u32,     // like `fine`, for what a smooth surface shows
-    wide: u32,              // larger ones around both
-    mirrored_wide: u32,
+    left: vec2<u32>,        // of the light from there on its way to the eye
+    light: vec2<u32>,       // that is known already
     inside: u32,            // the clear matter that the eye sees it through at last, or NONE
+    lesson: u32,            // for whom the ray is one: the number of a guide * 256 + the way
+    fine: u32,              // the cell for light that glass and mirrors bring together
+    wide: u32,              // and a larger one around it
+    worth: vec2<u32>,       // what a guide learns from the light of the ray
 }
 
+// What the ray from there has found.
+struct Found {
+    ray: vec2<u32>,         // light that it found itself
+    share: vec2<u32>,       // of the light on a cell
+    mirrored: vec2<u32>,    // share of the light on the last ones
+    cell: u32,
+    plain: u32,             // the same without a random step to the side
+    mirrored_fine: u32,     // like those of `Pixel`, for what a smooth surface shows
+    mirrored_wide: u32,
+}
+
+const NOTHING_FOUND = Found(vec2(0u), vec2(0u), vec2(0u), NONE, NONE, NONE, NONE);
+
+// Four numbers from 0 on with 14 bits each and a common power of two. `frexp` and `ldexp` would do the same, but the
+// rays of a picture would take a quarter longer.
+fn pack_light(light: Light) -> vec2<u32> {
+    let v = select(vec4(0.0), min(light, vec4(1e30)), light > vec4(0.0));
+    let most = max(max(v.x, v.y), max(v.z, v.w));
+    if most < 1e-30 {
+        return vec2(0u);
+    }
+    // The power of two that is just larger, plus 126.
+    let power = bitcast<u32>(most) >> 23u;
+    let scale = bitcast<f32>((14u + 126u + 127u - power) << 23u);
+    let parts = min(vec4<u32>(v * scale + 0.5), vec4(16383u));
+    return vec2(parts.x | parts.y << 14u | power << 28u, parts.z | parts.w << 14u | (power >> 4u) << 28u);
+}
+
+fn unpack_light(bits: vec2<u32>) -> Light {
+    let parts = vec4<f32>(vec4(bits.x, bits.x >> 14u, bits.y, bits.y >> 14u) & vec4(16383u));
+    let power = bits.x >> 28u | (bits.y >> 28u) << 4u;
+    // Nothing has a power of 0.
+    return parts * bitcast<f32>(max(power, 14u) - 13u << 23u);
+}
+
+// What the steps need of a cell that look for one, close together: most of their time goes into waiting for memory.
 struct Cell {
-    key: atomic<u32>,                   // 0 if it is free
-    wants: atomic<u32>,                 // how much this picture needs it
-    lines: u32,                         // those of `live_walls.wgsl` that all know, from the picture before
-    // Lumens on it in this picture: from lamps that rest, from those that move or flicker, and from the
-    // first ones as they were in the picture before.
+    wants: atomic<u32>,     // how much this picture needs it
+    // The lines of `live_walls.wgsl` that all know, from the picture before. In the air, the last picture in which light
+    // came there that glass or mirrors bent.
+    lines: u32,
+    light: vec2<u32>,       // all light on it, by `pack_light`
+    anchor: atomic<u32>,    // the largest `anchor` of those that wanted this one
+    mean: u32,              // the mean direction that its light comes from, on a surface
+    last: u32,              // the picture that wanted it
+    // For how many pictures in a row it may rest, some of the following, and from WAITED on, for how many it did, whose
+    // light is still in `catches`.
+    rest: u32,
+}
+
+const IS_BEYOND = 4u;       // the part of a cell on a surface beyond its lines
+const IS_SOUND = 8u;        // there is enough surface in it to believe it
+const WAITED = 16u;
+
+// What photons bring to a cell.
+struct Catch {
+    // Lumens on it in this picture and those for which it rested, in steps of `unit_of`: from lamps that rest, from those
+    // that move or flicker, and from the first ones as they were in the picture before.
     light: array<atomic<u32>, 4>,
     quick: array<atomic<u32>, 4>,
     was: array<atomic<u32>, 4>,
     hits: atomic<u32>,      // photons, and maybe FROM_MOVING
     heaviest: atomic<u32>,  // the most lumens that one of them brought, as the bits of an f32
     towards: array<atomic<i32>, 3>, // where light came from that glass and mirrors sent, times its lumens
-    // Only for the first one of a bucket: how many that belong into it found no room.
-    away: atomic<u32>,
-    anchor: atomic<u32>,    // the largest `anchor` of those that wanted this one
+    usual: f32,             // the luminous flux of a picture
+    unit: f32,              // see `unit_of`
 }
 
 // Which cell a place belongs to.
@@ -116,7 +161,7 @@ struct Note {
     towards: vec3<f32>,     // where the light comes from, times its lumens, of all lamps
     brought: f32,           // the same lumens
     thing: u32,             // or, in the air, `shares` before this picture
-    last: u32,              // the picture that wanted it
+    quick_mean: f32,        // the luminance of `quick`, on average over the last 32 pictures or so
     area: f32,
     frames: f32,
     rays: f32,
@@ -143,16 +188,24 @@ fn moves(thing: Thing) -> bool {
         || thing.old_corner != thing.first_corner;
 }
 
-@group(0) @binding(0) var<uniform> live: Live;
-@group(0) @binding(1) var<storage, read_write> pixels: array<Pixel>;
-@group(0) @binding(2) var<storage, read_write> cells: array<Cell>;
-@group(0) @binding(3) var<storage, read_write> notes: array<Note>;
+@group(2) @binding(0) var<uniform> live: Live;
+@group(2) @binding(1) var<storage, read_write> pixels: array<Pixel>;
+@group(2) @binding(2) var<storage, read_write> cells: array<Cell>;
+@group(2) @binding(27) var<storage, read_write> catches: array<Catch>;
+@group(2) @binding(3) var<storage, read_write> notes: array<Note>;
 // The number of cells that are wanted, then the cells. After them, how many are in use, and for how many
 // pictures they stay if nothing wants them.
-@group(0) @binding(4) var<storage, read_write> wanted: array<atomic<u32>>;
-@group(0) @binding(5) var<storage, read_write> plan: array<u32>;
-@group(0) @binding(6) var<storage, read_write> scores: array<atomic<u32>>;
-@group(0) @binding(7) var<storage, read_write> known: array<f32>;
+@group(2) @binding(4) var<storage, read_write> wanted: array<atomic<u32>>;
+@group(2) @binding(5) var<storage, read_write> plan: array<u32>;
+@group(2) @binding(6) var<storage, read_write> scores: array<atomic<u32>>;
+@group(2) @binding(7) var<storage, read_write> known: array<f32>;
+// The key of each cell, or 0 if it is free. They are apart from the cells because each look for one reads many. After
+// them, for each bucket, how many cells that belong into it found no room, then the keys of guides, and then those of
+// guides that want a place.
+@group(2) @binding(21) var<storage, read_write> keys: array<atomic<u32>>;
+// The same from before the picture, or after `gather` with those that it made. A look at `keys` takes much longer,
+// because it has to wait for what all other threads do there.
+@group(2) @binding(26) var<storage, read> old_keys: array<vec4<u32>>;
 
 const SLOTS = 8u;
 // Where the grid of cells begins, in cells. Walls and floors are at round numbers, and shouldn't be on
@@ -212,6 +265,21 @@ fn extent_of(code: u32) -> f32 {
     return size * size * select(1.0, size, is_in_air(code));
 }
 
+// The step in which a cell adds up lumens: a small part of what makes it look white, or of what it usually gets. A lamp in
+// a small shade or the Sun on a wide field bring so much that whole numbers of one size for all cells ran over.
+fn unit_for(code: u32, usual: f32) -> f32 {
+    return max(extent_of(code) * live.white * 0x1p-12, usual * 0x1p-20);
+}
+
+fn unit_of(c: u32) -> f32 {
+    let unit = catches[c].unit;
+    if unit > 0.0 {
+        return unit;
+    }
+    // It is new.
+    return unit_for(notes[c].code, 0.0);
+}
+
 // What is in water or glass has cells of its own: along the edge of a pool, it is bright on one side and dark
 // on the other.
 const WET = 0x10000u;
@@ -223,13 +291,26 @@ fn face_of(front: bool) -> u32 {
     return select(BACK, 0u, front);
 }
 
+// `clear_around` only looks for clear matter if some of it takes light.
 fn kind_of(front: bool, inside: vec2<u32>) -> u32 {
-    return face_of(front) | select(WET, 0u, inside.x == NONE);
+    return face_of(front) | select(WET, 0u, inside.x == NONE || world.depths == 0u);
+}
+
+// The size of cells there on surfaces, as a power of two, as `Where.code` has it.
+fn level_at(at: vec3<f32>, kind: u32, larger: i32) -> u32 {
+    let is_fine = (kind & FINE) != 0u;
+    let size = max(distance(at, live.eye) * select(live.coarse, live.fine, is_fine),
+        select(0.01, 0.002, is_fine));
+    let more = larger + select(0, WIDE_LARGER, (kind & WIDE) != 0u);
+    return u32(clamp(i32(ceil(log2(size))) + more, -60, 60) + 64);
+}
+
+fn size_at(at: vec3<f32>, kind: u32, larger: i32) -> f32 {
+    return size_of(level_at(at, kind, larger));
 }
 
 // The cell of a place in the world on the side of a surface with the normal `flat`.
 fn where_is(number: u32, at: vec3<f32>, flat: vec3<f32>, kind: u32, larger: i32) -> Where {
-    let is_fine = (kind & FINE) != 0u;
     let thing = things[number];
     let c = columns(thing);
     let long = vec3(length(c[0]), length(c[1]), length(c[2]));
@@ -245,10 +326,7 @@ fn where_is(number: u32, at: vec3<f32>, flat: vec3<f32>, kind: u32, larger: i32)
     if a.y > a.x && a.y >= a.z { side = 1u; }
     if a.z > a.x && a.z > a.y { side = 2u; }
     if facing[side] < 0.0 { side += 3u; }
-    let size = max(distance(at, live.eye) * select(live.coarse, live.fine, is_fine),
-        select(0.01, 0.002, is_fine));
-    let more = larger + select(0, WIDE_LARGER, (kind & WIDE) != 0u);
-    let level = u32(clamp(i32(ceil(log2(size))) + more, -60, 60) + 64);
+    let level = level_at(at, kind, larger);
     let code = level | side << 8u | kind;
     let place = own / size_of(level) + GRID;
     return Where(vec3<i32>(floor(place)), code, number, anchor_bits(place));
@@ -259,40 +337,57 @@ fn anchor_bits(place: vec3<f32>) -> u32 {
     return 0x80000000u | part.x | part.y << 10u | part.z << 20u;
 }
 
+// Where a cell is in the table, and its key. In the air, eight next to each other share a place, so that pixels next to
+// each other read the same memory. On surfaces that fills some places too much.
 fn hash_of(w: Where) -> vec2<u32> {
-    let h = hash(vec4(bitcast<vec3<u32>>(w.at), w.code ^ w.thing * 0x20000u ^ w.thing >> 15u));
-    return vec2((h.x & live.buckets) * SLOTS, h.y | 1u);
+    let near = select(vec3(0u), vec3(1u), (w.code & AIR) != 0u);
+    let h = hash(vec4(bitcast<vec3<u32>>(w.at >> near), w.code ^ w.thing * 0x20000u ^ w.thing >> 15u));
+    let low = vec3<u32>(w.at) & near;
+    return vec2((h.x & live.buckets) * SLOTS, (h.y + (low.x | low.y << 1u | low.z << 2u) * 0x9e3779b1u) | 1u);
 }
 
-// Where cells go that find no room in their first bucket.
-const BUCKETS = 4u;
+// The place in `keys` that counts those of a bucket that are elsewhere.
+fn away_from(bucket: u32) -> u32 {
+    return (live.buckets + 1u) * SLOTS + bucket / SLOTS;
+}
+
+// Where cells go that find no room in their first bucket. One that finds none in any is left out, and which one that is
+// would be another one in each run. With 4, that happened to one in 25,000 where a table was 40% full.
+const BUCKETS = 16u;
 fn other_bucket(h: vec2<u32>, i: u32) -> u32 {
     return ((h.x / SLOTS + i * (h.y >> 7u | 1u)) & live.buckets) * SLOTS;
 }
 
-// The number of a cell, or NONE.
+// Which of four pairs of numbers are the same, as bits.
+fn same_of(four: vec4<u32>, wanted: u32) -> u32 {
+    return dot(select(vec4(0u), vec4(1u, 2u, 4u, 8u), four == vec4(wanted)), vec4(1u));
+}
+
+// The number of a cell, or NONE. Those that this picture makes can't be found before `gather` is done, but they don't
+// know any light yet.
 fn seek(w: Where) -> u32 {
     return seek_hash(hash_of(w));
 }
 
 fn seek_hash(h: vec2<u32>) -> u32 {
-    var is_full = true;
-    for (var i = 0u; i < SLOTS; i++) {
-        let key = atomicLoad(&cells[h.x + i].key);
-        if key == h.y {
-            return h.x + i;
+    var bucket = h.x;
+    for (var j = 1u; ; j++) {
+        let low = old_keys[bucket / 4u];
+        let high = old_keys[bucket / 4u + 1u];
+        let there = firstTrailingBit(same_of(low, h.y) | same_of(high, h.y) << 4u);
+        if there < SLOTS {
+            return bucket + there;
         }
-        is_full = is_full && key != 0u;
-    }
-    if is_full || atomicLoad(&cells[h.x].away) > 0u {
-        for (var j = 1u; j < BUCKETS; j++) {
-            let other = other_bucket(h, j);
-            for (var i = 0u; i < SLOTS; i++) {
-                if atomicLoad(&cells[other + i].key) == h.y {
-                    return other + i;
-                }
+        if j == 1u {
+            let away = away_from(h.x);
+            if old_keys[away / 4u][away % 4u] == 0u {
+                return NONE;
             }
         }
+        if j == BUCKETS {
+            return NONE;
+        }
+        bucket = other_bucket(h, j);
     }
     return NONE;
 }
@@ -309,38 +404,50 @@ fn want(c: u32, wants: u32) {
     }
 }
 
-// The same if its hash and where it was found are known.
-fn claim(w: Where, h: vec2<u32>, found: u32, wants: u32) -> u32 {
-    var c = found;
-    if c == NONE {
-        c = h.x;
+fn anchor_at(c: u32, anchor: u32) {
+    // To look first is much faster where many pixels want the same one.
+    if atomicLoad(&cells[c].anchor) < anchor {
+        atomicMax(&cells[c].anchor, anchor);
     }
+}
+
+// The same if its hash is known, and its number if it is an old one.
+fn claim(w: Where, h: vec2<u32>, old: u32, wants: u32) -> u32 {
+    if old != NONE {
+        want(old, wants);
+        // Others know where they begin.
+        if (w.code & (AIR | TURN)) == TURN {
+            anchor_at(old, w.anchor);
+        }
+        return old;
+    }
+    var c = h.x;
     for (var i = 0u; i < BUCKETS * SLOTS; i++) {
         if i > 0u && i % SLOTS == 0u {
             c = other_bucket(h, i / SLOTS);
         }
-        var key = atomicLoad(&cells[c].key);
+        var key = atomicLoad(&keys[c]);
         for (var again = 0u; key == 0u && again < 8u; again++) {
-            let tried = atomicCompareExchangeWeak(&cells[c].key, 0u, h.y);
+            let tried = atomicCompareExchangeWeak(&keys[c], 0u, h.y);
             key = tried.old_value;
             if tried.exchanged {
                 var note: Note;
                 note.at = w.at;
                 note.code = w.code;
                 note.thing = w.thing;
-                note.last = live.frame;
                 note.sky_shown = vec4(-1.0);
                 note.moving = -1.0;
                 notes[c] = note;
+                cells[c].last = live.frame;
                 key = h.y;
                 if i >= SLOTS {
-                    atomicAdd(&cells[h.x].away, 1u);
+                    atomicAdd(&keys[away_from(h.x)], 1u);
                 }
             }
         }
         if key == h.y {
             want(c, wants);
-            atomicMax(&cells[c].anchor, w.anchor);
+            anchor_at(c, w.anchor);
             return c;
         }
         c++;
@@ -360,7 +467,7 @@ fn light_on(c: u32) -> Light {
     if c == NONE {
         return Light(0.0);
     }
-    return light_at_rest(c) + notes[c].quick + notes[c].sky / max(notes[c].rays, 1.0);
+    return unpack_light(cells[c].light);
 }
 
 fn all_of(light: Light) -> f32 {
@@ -387,6 +494,20 @@ fn small_share(fine: u32, wide: u32) -> vec2<f32> {
         * part * notes[fine].frames;
     let few = (*around).hits * part * select(3.0, 1.0, (*around).moving >= 0.0);
     return vec2(equal / (equal + ENOUGH), few / (few + ENOUGH));
+}
+
+// Whether small cells in a large one would ever get enough photons to count for more than a little. Most surfaces and
+// most of the air get no such light at all, and don't need any small ones.
+fn fills_small(wide: u32) -> bool {
+    const LEAST = 0.5;
+    if wide == NONE {
+        return false;
+    }
+    let around = &notes[wide];
+    let part = exp2(-2.0 * f32(WIDE_LARGER)) / max((*around).frames, 1.0);
+    let equal = min(all_of((*around).light) / max((*around).heaviest, 1e-20), (*around).hits);
+    return equal * part * live.most > LEAST
+        || any((*around).quick > vec4(0.0)) && (*around).hits * part * 3.0 > LEAST;
 }
 
 // How much to believe a large cell: not at all where a single photon brought its light, which would be a
@@ -501,10 +622,10 @@ fn wider(look: Look, more: f32) -> Look {
 // of it back to where it came from. A cell knows the mean of the directions. That gets split into light
 // from one direction, like the Sun, and light from everywhere, whose mean is 2/3 of the normal.
 fn worth_there(look: Look, c: u32) -> Light {
-    if c == NONE || notes[c].brought <= 0.0 {
+    if c == NONE {
         return dull(look);
     }
-    return worth_from(look, notes[c].towards / notes[c].brought);
+    return worth_from(look, unpack4x8snorm(cells[c].mean).xyz);
 }
 
 fn worth_from(look: Look, mean: vec3<f32>) -> Light {
@@ -543,12 +664,8 @@ fn is_coat_hazy(look: Look) -> bool {
     return look.chances.w > 0.0 && look.coat.alpha >= HAZY * HAZY;
 }
 
-// Whether there is enough surface in a cell to believe it.
 fn is_sound(c: u32) -> bool {
-    if c == NONE {
-        return false;
-    }
-    return notes[c].area > 0.3 * extent_of(notes[c].code) * notes[c].frames;
+    return c != NONE && (cells[c].rest & IS_SOUND) != 0u;
 }
 
 // What a surface sends to the eye of the light that its cell took in, without its shine.
@@ -564,9 +681,9 @@ fn taken(look: Look) -> Light {
 }
 
 // A step to the side by up to half a cell, so that no edges of cells show.
-fn beside(at: vec3<f32>, flat: vec3<f32>, code: u32, dice: vec2<f32>) -> vec3<f32> {
+fn beside(at: vec3<f32>, flat: vec3<f32>, size: f32, dice: vec2<f32>) -> vec3<f32> {
     let f = frame(flat);
-    let step = (dice - 0.5) * size_of(code);
+    let step = (dice - 0.5) * size;
     return at + f[0] * step.x + f[1] * step.y;
 }
 

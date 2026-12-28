@@ -442,10 +442,7 @@ fn nothing_is_lost_and_the_way_does_not_matter() {
 /// The same with the ray tracing hardware, which lavapipe plays here.
 #[test]
 fn the_hardware_follows_the_same_photons() {
-    if !ferron_gpu::on_lavapipe_alone("the_hardware_follows_the_same_photons") {
-        return;
-    }
-    let gpu = GpuContext::new_headless_with_rays().expect("lavapipe has ray queries");
+    let gpu = GpuContext::new_headless_with_rays(true).expect("lavapipe has ray queries");
     let (scenery, sources) = tank(false);
     for order in ORDERS {
         let settings = LightSettings {

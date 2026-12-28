@@ -137,6 +137,14 @@ pub trait Simulation {
     /// Draw the current picture again without moving on, at full quality, for a screenshot.
     fn redraw(&mut self, target: Target<'_>, canvas: &Canvas) -> Result<()>;
 
+    /// Keep the number of pixels that light gets from now on, so that one can compare how long it takes.
+    fn hold_size(&mut self) {}
+
+    /// Milliseconds that the graphics card took for each step of a recent picture, if it is known.
+    fn steps(&self) -> &[(&'static str, f64)] {
+        &[]
+    }
+
     /// Write its state as `name: value` lines, for tests. Two runs with the same input have
     /// to write the same bytes.
     fn dump(&self, out: &mut String);

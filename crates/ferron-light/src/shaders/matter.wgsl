@@ -654,6 +654,7 @@ struct Way {
     light: Light,       // what is left of it
     chance: f32,        // of this direction, or 0 if there was no other
     smooth_way: bool,   // whether a mirror or glass sent it there, so that it still is a beam
+    likely: bool,       // for glass: whether most of the light goes this way
 }
 
 fn scatter(look: Look, dice: vec4<f32>) -> Way {
@@ -753,6 +754,7 @@ fn scatter_clear(spot: Spot, eye: vec3<f32>, hue: ptr<function, u32>, asks: u32,
         let part = sheet_back(spot, cosine);
         let back = chance_of(part);
         let mirrored = reflect(-eye, half);
+        way.likely = (dice.x < back) == (back > 0.5);
         if dice.x < back {
             way.along = mirrored;
             way.light = part / back;
@@ -773,6 +775,7 @@ fn scatter_clear(spot: Spot, eye: vec3<f32>, hue: ptr<function, u32>, asks: u32,
         part = film_shine(spot.film, matter.film_bend, Light(matter.bend), outer);
     }
     let back = chance_of(part);
+    way.likely = (dice.x < back) == (back > 0.5);
     if dice.x < back {
         way.along = reflect(-eye, half);
         way.light = part / back;

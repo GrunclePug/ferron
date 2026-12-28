@@ -14,10 +14,12 @@ use super::super::worker::Worker;
 use super::fire::Flames;
 use super::visit::Visit;
 
-/// Milliseconds for a picture. A game at 60 pictures per second has 16.7 for everything.
+/// Milliseconds for a picture. A game at 60 pictures per second has 16.7 for everything. DLSS and the eye need 2 to 4
+/// of them at 2560x1440, so light from half the size may take up to 13.7.
 const BUDGET: Budget = Budget {
     light: 9.0,
     network: 7.0,
+    half: 11.0,
 };
 
 /// Paths of the exact tracer in one go, at first and most without a clock.
@@ -61,6 +63,8 @@ pub struct Show {
     white: f32,
     drawn: Option<Instant>,
     is_exact: bool,
+    /// Whether light keeps its number of pixels, however long it takes.
+    pub holds_size: bool,
 }
 
 impl Show {
@@ -96,6 +100,7 @@ impl Show {
             white: visit.place.white,
             drawn: None,
             is_exact: false,
+            holds_size: false,
         })
     }
 
@@ -214,7 +219,7 @@ impl Show {
         let shot = Shot {
             canvas,
             moving: true,
-            patient: target.patient,
+            patient: target.patient || self.holds_size,
         };
         let input = match &mut self.cleaner {
             Some(cleaner) => cleaner.begin(gpu, shot)?,

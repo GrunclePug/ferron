@@ -104,7 +104,6 @@ fn effort() -> Effort {
         remember: number("REMEMBER", usual.remember as f32) as u32,
         cells: number("CELLS", 2_097_152.0) as u32,
         learned: number("LEARNED", usual.learned),
-        brightest: number("BRIGHTEST", usual.brightest),
     }
 }
 
@@ -143,7 +142,7 @@ fn main() -> Result<(), Failed> {
     let passes: u32 = args.next().map_or(Ok(256), |a| a.parse())?;
     let names: Vec<String> = args.collect();
     std::fs::create_dir_all(&folder)?;
-    let gpu = GpuContext::new_headless_with_rays().or_else(|_| GpuContext::new_headless(false))?;
+    let gpu = GpuContext::new_headless(false)?;
     let way = if std::env::var("TREE").is_ok() {
         Way::Tree
     } else {

@@ -90,6 +90,10 @@ pub fn run_studio_headless(
     let mut app = StudioApp::new(cfg, start)?;
     let mut times = vec![];
     let mut own = vec![];
+    let mut steps = Vec::<(&str, Vec<Duration>)>::new();
+    if timed {
+        app.simulation().hold_size();
+    }
     let gfx = StudioGfx::new(
         (gpu, dlss),
         egui::Context::default(),
@@ -158,6 +162,12 @@ pub fn run_studio_headless(
             if timed {
                 times.push(super::wall_now().duration_since(before));
                 own.push(here);
+                for (i, (name, time)) in app.simulation().steps().iter().enumerate() {
+                    if steps.len() == i {
+                        steps.push((name, vec![]));
+                    }
+                    steps[i].1.push(Duration::from_secs_f64(time / 1e3));
+                }
             }
         }
         if frame == frames || script.dumps(frame) {
@@ -168,6 +178,9 @@ pub fn run_studio_headless(
     if timed {
         print_times("each", &mut times);
         print_times("the processor's part of that", &mut own);
+        for (name, times) in &mut steps {
+            print_times(&format!("the graphics card for \"{name}\""), times);
+        }
     }
 
     let Some(gfx) = &app.gfx else {
@@ -192,7 +205,7 @@ fn print_times(what: &str, times: &mut [Duration]) {
     let at = |part: usize| times[(times.len() * part / 100).min(times.len() - 1)];
     let [half, most] = [50, 95].map(|part| at(part).as_secs_f64() * 1e3);
     let count = times.len();
-    println!("{count} frames, {what}: median {half:.1} ms, 95 in 100 below {most:.1} ms");
+    println!("{count} frames, {what}: median {half:.2} ms, 95 in 100 below {most:.2} ms");
 }
 
 /// Egui input for one headless frame: full-target screen rect, no events yet.

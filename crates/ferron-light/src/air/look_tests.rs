@@ -120,8 +120,8 @@ const HIGH: u32 = 1080;
 
 const SHADER: &str = "
 struct Settings { width: u32, height: u32, wide: f32, kind: u32 }
-@group(0) @binding(0) var<uniform> settings: Settings;
-@group(0) @binding(1) var<storage, read_write> out: array<vec4<f32>>;
+@group(2) @binding(0) var<uniform> settings: Settings;
+@group(2) @binding(1) var<storage, read_write> out: array<vec4<f32>>;
 
 @compute @workgroup_size(8, 8)
 fn look(@builtin(global_invocation_id) id: vec3<u32>) {
@@ -205,7 +205,7 @@ impl Looks {
             timestamp_writes: timers.as_ref().map(|timers| timers.compute_writes(0)),
         });
         pass.set_pipeline(&self.pipeline);
-        pass.set_bind_group(0, &self.group, &[]);
+        pass.set_bind_group(2, &self.group, &[]);
         self.stage.bind(&mut pass);
         pass.dispatch_workgroups(size[0].div_ceil(8), size[1].div_ceil(8), 1);
         drop(pass);
@@ -352,7 +352,7 @@ fn clouds_with_a_depth_belong_to_the_sky() {
 #[ignore = "it measures, on the graphics card"]
 fn report_speed() {
     let air = air();
-    let gpu = GpuContext::new_headless_with_rays().expect("there is a graphics card");
+    let gpu = GpuContext::new_headless(false).expect("there is a graphics card");
     println!("{}", gpu.adapter_info.name);
     let mut looks = Looks::new(gpu, [WIDE, HIGH]);
     let mut skies = skies(&air);

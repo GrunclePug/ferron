@@ -160,8 +160,8 @@ fn from_the_fire(bin: u32, dice: ptr<function, vec4<u32>>) -> Photon {
 }
 
 // Lumens as whole numbers, rounded up or down by chance.
-fn steps_of(light: Light, dice: ptr<function, vec4<u32>>) -> vec4<u32> {
-    return vec4<u32>(min(light / live.unit, vec4(1e9)) + roll(dice));
+fn steps_of(light: Light, unit: f32, dice: ptr<function, vec4<u32>>) -> vec4<u32> {
+    return vec4<u32>(min(light / unit, vec4(1e9)) + roll(dice));
 }
 
 // Add the light of a photon to a cell. Returns how much it was worth there.
@@ -170,32 +170,33 @@ fn land(c: u32, light: Light, photon: Photon, dice: ptr<function, vec4<u32>>) ->
     if wants == 0u {
         return 0.0;
     }
-    atomicAdd(&cells[c].hits, 1u);
+    let unit = unit_of(c);
+    atomicAdd(&catches[c].hits, 1u);
     if photon.moved {
-        atomicOr(&cells[c].hits, FROM_MOVING);
+        atomicOr(&catches[c].hits, FROM_MOVING);
     }
     if any(photon.now > vec4(0.0)) {
         // Whole numbers that belong to floats above 0 are in the same order.
-        atomicMax(&cells[c].heaviest, bitcast<u32>(all_of(light * photon.now)));
-        let steps = steps_of(light * photon.now, dice);
+        atomicMax(&catches[c].heaviest, bitcast<u32>(all_of(light * photon.now)));
+        let steps = steps_of(light * photon.now, unit, dice);
         for (var i = 0u; i < 4u; i++) {
-            if steps[i] > 0u { atomicAdd(&cells[c].light[i], steps[i]); }
+            if steps[i] > 0u { atomicAdd(&catches[c].light[i], steps[i]); }
         }
     }
     if any(photon.quick > vec4(0.0)) {
-        let steps = steps_of(light * photon.quick, dice);
+        let steps = steps_of(light * photon.quick, unit, dice);
         for (var i = 0u; i < 4u; i++) {
-            if steps[i] > 0u { atomicAdd(&cells[c].quick[i], steps[i]); }
+            if steps[i] > 0u { atomicAdd(&catches[c].quick[i], steps[i]); }
         }
     }
     if (live.cut & LAMPS_CHANGED) != 0u && any(photon.was > vec4(0.0)) {
-        let steps = steps_of(light * photon.was, dice);
+        let steps = steps_of(light * photon.was, unit, dice);
         for (var i = 0u; i < 4u; i++) {
-            if steps[i] > 0u { atomicAdd(&cells[c].was[i], steps[i]); }
+            if steps[i] > 0u { atomicAdd(&catches[c].was[i], steps[i]); }
         }
     }
     // Compared with what the cell gets in a picture.
-    let usual = (bright(notes[c].light) + bright(notes[c].quick) * notes[c].area) / max(notes[c].frames, 0.001);
+    let usual = catches[c].usual;
     let much = select(1.0, min(bright(light * (photon.now + photon.quick)) / usual, 64.0), usual > 0.0);
     return min(f32(wants), 1000.0) * much * much;
 }
@@ -207,10 +208,10 @@ fn land_from(c: u32, light: Light, from_there: vec3<f32>, photon: Photon, dice: 
     }
     let useful = land(c, light, photon, dice);
     if useful > 0.0 {
-        let much = min(all_of(light * (photon.now + photon.quick)) / live.unit, 1e9);
+        let much = min(all_of(light * (photon.now + photon.quick)) / unit_of(c), 1e9);
         let steps = vec3<i32>(floor(from_there * much + roll(dice).xyz));
         for (var i = 0u; i < 3u; i++) {
-            if steps[i] != 0 { atomicAdd(&cells[c].towards[i], steps[i]); }
+            if steps[i] != 0 { atomicAdd(&catches[c].towards[i], steps[i]); }
         }
     }
     return useful;
@@ -235,29 +236,37 @@ fn light_the_air(start: vec3<f32>, along: vec3<f32>, far: f32, left: Light, bent
     let beside = max(length(to - middle * along), 0.5);
     let low = long_sine((part_with.x - middle) / beside);
     let high = long_sine((part_with.y - middle) / beside);
-    const PLACES = 4u;
+    // More on a long way, or on one close to the eye.
+    let places = clamp(u32(ceil(1.5 * (high - low))), 1u, 4u);
     let turn = roll(dice).x;
     var useful = 0.0;
-    for (var i = 0u; i < PLACES; i++) {
-        let part = mix(low, high, (f32(i) + turn) / f32(PLACES));
+    for (var i = 0u; i < places; i++) {
+        let part = mix(low, high, (f32(i) + turn) / f32(places));
         let at_far = clamp(middle + beside * sinh(part), part_with.x, part_with.y);
         let at = start + at_far * along;
         // Metres that this place stands for.
-        let long = beside * cosh(part) * (high - low) / f32(PLACES);
+        let long = beside * cosh(part) * (high - low) / f32(places);
         let light = left * haze_lets(start, along, at_far, SOFT) * long;
         if straight {
             let g = seek_guide(hash_of(where_in_air(at, 0u, 0u, GUIDE_LARGER)));
             if g != NONE {
-                meet_lamp(g, photon.thing, bright(light * (photon.now + photon.quick)) / size_near(at));
+                meet_lamp(g, photon.thing, bright(light * (photon.now + photon.quick)) / size_near(at), roll(dice).x);
             }
         } else {
-            for (var j = 0u; j < select(2u, 1u, turned); j++) {
-                let kind = select(FINE | j * WIDE, 0u, turned);
-                useful += land_from(seek_air(at, kind), light, -along, photon, dice);
+            for (var j = 0u; j < 2u; j++) {
+                var c = seek_air(at, j * FINE);
+                if c != NONE && !turned && j == 0u {
+                    cells[c].lines = live.frame;
+                    c = seek(bent_place(air_of(c)));
+                }
+                useful += land_from(c, light, -along, photon, dice);
+                if c == NONE || turned {
+                    break;
+                }
             }
         }
     }
-    return useful / f32(PLACES);
+    return useful / f32(places);
 }
 
 fn size_near(at: vec3<f32>) -> f32 {
@@ -270,16 +279,264 @@ fn long_sine(x: f32) -> f32 {
     return sign(x) * log(a + sqrt(a * a + 1.0));
 }
 
-// A photon before it meets something.
-struct Fork {
+// A photon on its way.
+struct Trip {
     start: vec3<f32>,
-    hue: u32,
     along: vec3<f32>,
     left: Light,
-    dice: vec4<u32>,
     inside: vec2<u32>,
-    bent: bool,
-    dull_before: bool,
+    hue: u32,
+    bent: bool,             // by a mirror or glass
+    dull_before: bool,      // by something else
+    steps: u32,             // so far, up to 15
+    bright_first: f32,
+    dice: vec4<u32>,
+}
+
+// The same in a list. Some photons go through glass for a long time, and others end soon. If each thread followed one
+// from its start to its end, most of a graphics card would wait for the few long ones. So `photons` only follows them
+// to the first thing, and the threads of `travel` take another one from the list whenever one has ended (Aila and
+// Laine 2009). Those that still go on after a few more steps do so in the next picture.
+struct Traveller {
+    start: vec3<f32>,
+    bin: u32,
+    along: vec3<f32>,
+    thing: u32,
+    left: vec2<u32>,
+    parts: vec2<u32>,       // `now` or `quick`
+    was: vec2<u32>,
+    inside: vec2<u32>,
+    bright_first: f32,
+    name: u32,
+    is: u32,                // some of the following, steps from bit 4 on, hue from bit 8 on, and rolls from bit 16
+    pad: u32,
+}
+const HAS_BENT = 1u;
+const WAS_DULL = 2u;
+const HAS_MOVED = 4u;
+const IS_QUICK = 8u;
+const WHITE = 127u;         // no hue yet
+
+// Two lists that take turns. One is for this picture, and the other one for those that go on in the next.
+@group(2) @binding(23) var<storage, read_write> travellers: array<Traveller>;
+// How many are in each, which one is for this picture, how many of a list have been taken, whether there are too many,
+// and the share of the photons whose colours glass may not part, of 64.
+@group(2) @binding(24) var<storage, read_write> travels: array<atomic<u32>, 6>;
+
+const STEPS = 4u;           // of a photon from the list in each picture
+const SHARED = 2u;          // photons for each thread of `travel`
+
+fn first_dice(name: u32) -> vec4<u32> {
+    return vec4(name, 77u, live.frame, live.seed << 16u);
+}
+
+// Returns whether a list has room for so many. The one for the next picture is that for this one as long as `photons`
+// brings new ones, since `count_travellers` turns them around.
+fn room_for(count: u32, first: ptr<function, u32>) -> bool {
+    let list = 1u - (atomicLoad(&travels[2]) & 1u);
+    let most = arrayLength(&travellers) / 2u;
+    let place = atomicAdd(&travels[list], count);
+    *first = list * most + place;
+    if place + count <= most {
+        return true;
+    }
+    for (var i = place; i < min(place + count, most); i++) {
+        travellers[list * most + i] = Traveller();
+    }
+    return false;
+}
+
+fn as_traveller(trip: Trip, photon: Photon, bin: u32) -> Traveller {
+    let is_quick = any(photon.quick > Light(0.0));
+    let is = select(0u, HAS_BENT, trip.bent) | select(0u, WAS_DULL, trip.dull_before) | select(0u, HAS_MOVED, photon.moved)
+        | select(0u, IS_QUICK, is_quick) | min(trip.steps, 15u) << 4u | min(trip.hue, WHITE) << 8u
+        | (trip.dice.w - first_dice(0u).w) << 16u;
+    return Traveller(trip.start, bin, trip.along, photon.thing, pack_light(trip.left),
+        pack_light(select(photon.now, photon.quick, is_quick)), pack_light(photon.was), trip.inside, trip.bright_first,
+        trip.dice.x, is, 0u);
+}
+
+fn chance_to_go_on(left: Light, bright_first: f32, steps: u32) -> f32 {
+    return min(max(max(left.x, left.y), max(left.z, left.w)) / bright_first * 1.5, select(1.0, 0.9, steps >= 15u));
+}
+
+fn beside_of(spot: Spot, along: vec3<f32>) -> vec3<f32> {
+    return off(spot.at, spot.flat * select(-1.0, 1.0, dot(along, spot.flat) > 0.0), spot.skin);
+}
+
+// Light that something that moves has turned is somewhere else in the next picture, like that of a lamp that moves.
+fn move_with(photon: ptr<function, Photon>, thing: u32) {
+    if !(*photon).moved && moves(things[thing]) {
+        (*photon).moved = true;
+        (*photon).quick += (*photon).now;
+        (*photon).now = Light(0.0);
+        (*photon).was = Light(0.0);
+    }
+}
+
+// Threads come in any order, so a full list would give another picture each time. Long before that, all photons go to
+// their end at once, and fewer of them come apart.
+fn is_crowded() -> bool {
+    return atomicLoad(&travels[4]) != 0u;
+}
+
+fn may_part(name: u32) -> bool {
+    return hash(vec4(name, 78u, live.frame, live.seed)).x >> 26u >= atomicLoad(&travels[5]);
+}
+
+const TO_THE_FIRST = 0u;
+const A_FEW_STEPS = 1u;
+const TO_THE_END = 2u;
+
+// Follow a photon to the first thing that it meets, or this one and then others from the list.
+fn follow(first_trip: Trip, light: Photon, first_bin: u32, how_far: u32) {
+    var trip = first_trip;
+    var bin = first_bin;
+    var bright_first = trip.bright_first;
+    var photon = light;
+    var start = trip.start;
+    var along = trip.along;
+    var left = trip.left;
+    var inside = trip.inside;
+    var hue = trip.hue;
+    var bent = trip.bent;
+    var dull_before = trip.dull_before;
+    var steps = trip.steps;
+    var dice = trip.dice;
+    var useful = 0.0;
+    var steps_now = 0u;
+    var ended = false;
+    let most_steps = select(STEPS, NONE, is_crowded());
+    loop {
+        if !ended && (how_far == TO_THE_FIRST && steps_now > 0u || how_far == A_FEW_STEPS && steps_now >= most_steps) {
+            var place = 0u;
+            if room_for(1u, &place) {
+                travellers[place] = as_traveller(
+                    Trip(start, along, left, inside, hue, bent, dull_before, steps, bright_first, dice), photon, bin);
+                ended = true;
+            }
+        }
+        if ended {
+            if useful > 0.0 {
+                atomicAdd(&scores[bin], u32(min(useful, 1e5) * 64.0 + roll(&dice).x));
+            }
+            useful = 0.0;
+            if how_far == TO_THE_FIRST || !take_next(&trip, &photon, &bin, how_far) {
+                break;
+            }
+            bright_first = trip.bright_first;
+            start = trip.start;
+            along = trip.along;
+            left = trip.left;
+            inside = trip.inside;
+            hue = trip.hue;
+            bent = trip.bent;
+            dull_before = trip.dull_before;
+            steps = trip.steps;
+            dice = trip.dice;
+            steps_now = 0u;
+        }
+        ended = true;
+        steps += 1u;
+        steps_now += 1u;
+        // Pictures in full detail: over the way from the Sun, a ray that gets wider would see leaves as
+        // sheets without holes.
+        let spot = find(start, along, 0.0, 0.0);
+        let hazy_way = way_in_haze(spot, inside, way_out(start, along));
+        if hazy_way > 0.0 {
+            var own = dice ^ vec4(0u, 0x5bd1u, 0u, 0u);
+            useful += light_the_air(start, along, hazy_way, left, bent, dull_before, photon, &own);
+            var far = -1.0;
+            if photon.thing == NONE && !bent && !dull_before {
+                // Cells look for the light that haze turns straight from the Sun.
+                left *= haze_lets(start, along, hazy_way, SOFT);
+            } else {
+                far = meet_haze(start, along, hazy_way, SOFT, &left, roll(&dice));
+            }
+            if far >= 0.0 {
+                start += far * along;
+                along = haze_turn(along, SOFT, &dice);
+                dull_before = true;
+                let go_on = chance_to_go_on(left, bright_first, steps);
+                if roll(&dice).x < go_on {
+                    left /= go_on;
+                    ended = false;
+                }
+                continue;
+            }
+        }
+        if spot.distance < 0.0 {
+            continue;
+        }
+        left *= left_of(spot, inside);
+        let what = roll(&dice);
+        if what.x < spot.clear * (1.0 - spot.metal) {
+            move_with(&photon, spot.thing);
+            let left_there = left;
+            let hue_there = hue;
+            let chosen = roll(&dice);
+            let way = scatter_clear(spot, -along, &hue, PHOTON, chosen);
+            if !(matters[spot.matter].thin == 1u && spot.rough < MIRROR && dot(way.along, along) > 0.9999) {
+                bent = true;
+            }
+            var first = 0u;
+            if hue != hue_there && way.smooth_way && how_far != TO_THE_END && may_part(dice.x) && room_for(4u, &first) {
+                // Where glass parts the colours, a photon goes on once for each of four hues, with the same dice, so
+                // that they land next to each other.
+                for (var i = 0u; i < 4u; i++) {
+                    var own = (hue + 16u * i) % 64u;
+                    let its_way = scatter_clear(spot, -along, &own, PHOTON, chosen);
+                    let has = left_there * world.parts[own] * 0.25 * its_way.light;
+                    let go_on = chance_to_go_on(has, bright_first, steps);
+                    if what.w < go_on {
+                        travellers[first + i] = as_traveller(Trip(beside_of(spot, its_way.along), its_way.along,
+                            has / go_on, inside_after(spot, its_way.along, inside), own, bent, dull_before, steps,
+                            bright_first, dice), photon, bin);
+                    } else {
+                        travellers[first + i] = Traveller();
+                    }
+                }
+                continue;
+            }
+            left *= way.light;
+            along = way.along;
+            inside = inside_after(spot, along, inside);
+        } else {
+            // Those that go through a surface with holes or glass in it miss here, so the others bring more.
+            let look = look_of(spot, -along);
+            let whole = left / (1.0 - spot.clear * (1.0 - spot.metal));
+            let c = seek_on(where_is(spot.thing, spot.at, spot.flat, kind_of(spot.front, inside), 0));
+            useful += land_from(c, whole * taken(look), -along, photon, &dice);
+            if !bent && !dull_before && photon.thing != NONE && photon.thing != FROM_FIRE {
+                let g = guide_of(spot.thing, spot.at, spot.flat, spot.front);
+                if g != NONE {
+                    meet_lamp(g, photon.thing, bright(left * (photon.now + photon.quick)), roll(&dice).x);
+                }
+            }
+            if bent && !dull_before && live.caustics != 0u {
+                let kind = FINE | kind_of(spot.front, inside);
+                let small = where_is(spot.thing, spot.at, spot.flat, kind, 0);
+                let large = where_is(spot.thing, spot.at, spot.flat, kind | WIDE, 0);
+                useful += land_from(seek(small), whole, -along, photon, &dice);
+                useful += land_from(seek(large), whole, -along, photon, &dice);
+            }
+            let lobe = choose_lobe(look, roll(&dice));
+            // Normals from pictures and between corners treat light on its way from a lamp otherwise
+            // than light on its way to the eye (Veach 1997).
+            let turn = abs(dot(along, spot.normal) * dot(lobe.along, spot.flat))
+                / max(abs(dot(along, spot.flat) * dot(lobe.along, spot.normal)), 1e-4);
+            left *= lobe.light * min(turn, 8.0);
+            along = lobe.along;
+            if lobe.sharp { bent = true; } else { dull_before = true; }
+            move_with(&photon, spot.thing);
+        }
+        let go_on = chance_to_go_on(left, bright_first, steps);
+        if what.w < go_on {
+            left /= go_on;
+            start = beside_of(spot, along);
+            ended = false;
+        }
+    }
 }
 
 @compute @workgroup_size(64)
@@ -288,7 +545,7 @@ fn photons(@builtin(global_invocation_id) id: vec3<u32>) {
     if id.x >= live.paths || total == 0u {
         return;
     }
-    var dice = vec4(id.x, 77u, live.frame, live.seed << 16u);
+    var dice = first_dice(id.x);
     dice.w += 1u;
     let drawn = high_product(hash(dice).x, total);
     var low = 0u;
@@ -309,138 +566,102 @@ fn photons(@builtin(global_invocation_id) id: vec3<u32>) {
         photon = from_the_fire(low - live.shiners * SHINER_BINS - SUN_BINS, &dice);
         photon.light /= f32(FIRE_BINS);
     }
-    var left = photon.light / (chance * f32(live.paths));
-    var start = photon.start;
-    var along = photon.along;
-    var inside = IN_AIR;
+    var trip: Trip;
+    trip.left = photon.light / (chance * f32(live.paths));
+    trip.start = photon.start;
+    trip.along = photon.along;
+    trip.inside = IN_AIR;
     if photon.thing != NONE {
-        inside = clear_around(start);
+        trip.inside = clear_around(trip.start);
     }
-    let bright_first = max(max(left.x, left.y), max(left.z, left.w));
-    if bright_first <= 0.0 {
+    trip.bright_first = max(max(trip.left.x, trip.left.y), max(trip.left.z, trip.left.w));
+    if trip.bright_first <= 0.0 {
         return;
     }
-    var hue = NONE;
-    var bent = false;           // by a mirror or glass
-    var dull_before = false;    // by something else
-    var useful = 0.0;
-    // Where glass parts the colours, a photon goes on once for each of four hues, with the same dice, so
-    // that they land next to each other. This is what is needed to do the steps from there again.
-    var fork: Fork;
-    var more_hues = 0u;
-    var ended = false;
-    var turns = 0u;             // by haze
-    for (var i = 0u; i < 160u; i++) {
-        let again = ended;
-        if ended {
-            if more_hues == 0u {
-                break;
-            }
-            more_hues -= 1u;
-            fork.hue = (fork.hue + 16u) % 64u;
-            hue = fork.hue;
-            left = fork.left * world.parts[hue] * 0.25;
-            start = fork.start;
-            along = fork.along;
-            inside = fork.inside;
-            bent = fork.bent;
-            dull_before = fork.dull_before;
-            dice = fork.dice;
+    trip.hue = NONE;
+    trip.dice = dice;
+    follow(trip, photon, low, TO_THE_FIRST);
+}
+
+// Take the next one of the list. Returns whether there was one.
+fn take_next(trip: ptr<function, Trip>, photon: ptr<function, Photon>, bin: ptr<function, u32>, how_far: u32) -> bool {
+    let list = (atomicLoad(&travels[2]) + select(0u, 1u, how_far == TO_THE_END)) & 1u;
+    let most = arrayLength(&travellers) / 2u;
+    let count = min(atomicLoad(&travels[list]), most);
+    var number = count;
+    loop {
+        number = atomicAdd(&travels[3], 1u);
+        if number >= count {
+            return false;
         }
-        ended = true;
-        // Pictures in full detail: over the way from the Sun, a ray that gets wider would see leaves as
-        // sheets without holes.
-        let spot = find(start, along, 0.0, 0.0);
-        let hazy_way = way_in_haze(spot, inside, way_out(start, along));
-        if hazy_way > 0.0 && !again {
-            var own = dice ^ vec4(0u, 0x5bd1u, 0u, 0u);
-            useful += light_the_air(start, along, hazy_way, left, bent, dull_before, photon, &own);
-            var far = -1.0;
-            if photon.thing == NONE && !bent && !dull_before {
-                // Cells look for the light that haze turns straight from the Sun.
-                left *= haze_lets(start, along, hazy_way, SOFT);
-            } else {
-                far = meet_haze(start, along, hazy_way, SOFT, &left, roll(&dice));
-            }
-            if far >= 0.0 {
-                start += far * along;
-                along = haze_turn(along, SOFT, &dice);
-                dull_before = true;
-                turns += 1u;
-                let go_on = min(max(max(left.x, left.y), max(left.z, left.w)) / bright_first * 1.5,
-                    select(1.0, 0.9, turns > 8u));
-                if roll(&dice).x < go_on {
-                    left /= go_on;
-                    ended = false;
-                }
-                continue;
-            }
+        if travellers[list * most + number].bright_first > 0.0 {
+            break;
         }
-        if spot.distance < 0.0 {
-            continue;
-        }
-        let here = Fork(start, hue, along, left, dice, inside, bent, dull_before);
-        left *= left_of(spot, inside);
-        let what = roll(&dice);
-        if what.x < spot.clear * (1.0 - spot.metal) {
-            let way = scatter_clear(spot, -along, &hue, PHOTON, roll(&dice));
-            left *= way.light;
-            if hue != here.hue && way.smooth_way {
-                fork = here;
-                fork.hue = hue;
-                more_hues = 3u;
-                left *= 0.25;
-            }
-            if !(matters[spot.matter].thin == 1u && spot.rough < MIRROR && dot(way.along, along) > 0.9999) {
-                bent = true;
-            }
-            along = way.along;
-            inside = inside_after(spot, along, inside);
-        } else {
-            // Those that go through a surface with holes or glass in it miss here, so the others bring more.
-            let look = look_of(spot, -along);
-            let whole = left / (1.0 - spot.clear * (1.0 - spot.metal));
-            let c = seek_on(where_is(spot.thing, spot.at, spot.flat, kind_of(spot.front, inside), 0));
-            useful += land_from(c, whole * taken(look), -along, photon, &dice);
-            if !bent && !dull_before && photon.thing != NONE && photon.thing != FROM_FIRE {
-                let g = guide_of(spot.thing, spot.at, spot.flat, spot.front);
-                if g != NONE {
-                    meet_lamp(g, photon.thing, bright(left * (photon.now + photon.quick)));
-                }
-            }
-            if bent && !dull_before && live.caustics != 0u {
-                let kind = FINE | kind_of(spot.front, inside);
-                let small = where_is(spot.thing, spot.at, spot.flat, kind, 0);
-                let large = where_is(spot.thing, spot.at, spot.flat, kind | WIDE, 0);
-                useful += land_from(seek(small), whole, -along, photon, &dice);
-                useful += land_from(seek(large), whole, -along, photon, &dice);
-            }
-            let lobe = choose_lobe(look, roll(&dice));
-            // Normals from pictures and between corners treat light on its way from a lamp otherwise
-            // than light on its way to the eye (Veach 1997).
-            let turn = abs(dot(along, spot.normal) * dot(lobe.along, spot.flat))
-                / max(abs(dot(along, spot.flat) * dot(lobe.along, spot.normal)), 1e-4);
-            left *= lobe.light * min(turn, 8.0);
-            along = lobe.along;
-            if lobe.sharp { bent = true; } else { dull_before = true; }
-        }
-        if !photon.moved && moves(things[spot.thing]) {
-            // Such light is somewhere else in the next picture, like that of a lamp that moves.
-            photon.moved = true;
-            photon.quick += photon.now;
-            photon.now = Light(0.0);
-            photon.was = Light(0.0);
-        }
-        let bright_now = max(max(left.x, left.y), max(left.z, left.w));
-        let go_on = min(bright_now / bright_first * 1.5, 1.0);
-        if go_on <= 0.0 || what.w >= go_on {
-            continue;
-        }
-        left /= go_on;
-        ended = false;
-        start = off(spot.at, spot.flat * select(-1.0, 1.0, dot(along, spot.flat) > 0.0), spot.skin);
     }
-    if useful > 0.0 {
-        atomicAdd(&scores[low], u32(min(useful, 1e5) * 64.0 + roll(&dice).x));
+    let old = travellers[list * most + number];
+    let is_quick = (old.is & IS_QUICK) != 0u;
+    let parts = unpack_light(old.parts);
+    (*photon).thing = old.thing;
+    (*photon).now = select(parts, Light(0.0), is_quick);
+    (*photon).quick = select(Light(0.0), parts, is_quick);
+    (*photon).was = unpack_light(old.was);
+    (*photon).moved = (old.is & HAS_MOVED) != 0u;
+    let hue = old.is >> 8u & 127u;
+    var dice = first_dice(old.name);
+    dice.w += old.is >> 16u;
+    *bin = old.bin;
+    *trip = Trip(old.start, old.along, unpack_light(old.left), old.inside, select(hue, NONE, hue == WHITE),
+        (old.is & HAS_BENT) != 0u, (old.is & WAS_DULL) != 0u, old.is >> 4u & 15u,
+        old.bright_first, dice);
+    return true;
+}
+
+fn follow_those(how_far: u32) {
+    var trip: Trip;
+    var photon: Photon;
+    var bin = 0u;
+    if take_next(&trip, &photon, &bin, how_far) {
+        follow(trip, photon, bin, how_far);
     }
+}
+
+@compute @workgroup_size(64)
+fn travel() {
+    follow_those(A_FEW_STEPS);
+}
+
+// When lamps change, photons of the last picture don't count anymore. So this follows those that would go on in the
+// next one. They do so there as well, since each picture has to get all of the light.
+@compute @workgroup_size(64)
+fn arrive() {
+    follow_those(TO_THE_END);
+}
+
+@group(2) @binding(12) var<storage, read_write> groups: array<u32>;
+
+fn share_out(list: u32) {
+    atomicStore(&travels[3], 0u);
+    let count = min(atomicLoad(&travels[list]), arrayLength(&travellers) / 2u);
+    groups[12] = (count + SHARED * 64u - 1u) / (SHARED * 64u);
+    groups[13] = 1u;
+    groups[14] = 1u;
+}
+
+// Work for `travel`, from the list that was for the next picture.
+@compute @workgroup_size(1)
+fn count_travellers() {
+    let list = 1u - (atomicLoad(&travels[2]) & 1u);
+    atomicStore(&travels[2], list);
+    atomicStore(&travels[1u - list], 0u);
+    share_out(list);
+    let is_crowded = atomicLoad(&travels[list]) > arrayLength(&travellers) / 3u;
+    atomicStore(&travels[4], select(0u, 1u, is_crowded));
+    let whole = atomicLoad(&travels[5]);
+    atomicStore(&travels[5], select(max(whole, 2u) - 2u, 32u + whole / 2u, is_crowded));
+}
+
+// Work for `arrive`.
+@compute @workgroup_size(1)
+fn count_late() {
+    share_out(1u - (atomicLoad(&travels[2]) & 1u));
 }

@@ -7,17 +7,24 @@ struct Veil {
     start: vec3<f32>,
     far: f32,               // how far the ray goes through haze there, or 0
     along: vec3<f32>,
+    smoky: f32,             // as `smoky` there
+    left: vec2<u32>,        // of the light from there on its way to the eye
     cell: u32,
-    left: vec4<f32>,        // of the light from there on its way to the eye
     fine: u32,              // for light that glass and mirrors bring together
     wide: u32,
-    smoky: f32,             // as `smoky` there
-    pad: u32,
-    known: vec4<f32>,       // light of the pixel that doesn't come from its surface
-    // Light that large drops turn by a degree or two on its way to the eye, over what comes straight.
-    ahead: vec4<f32>,
-    turned: vec4<f32>,      // the same for the light of the surface
+    pad: array<u32, 3>,
 }
+
+// What haze does to the whole pixel.
+struct Glow {
+    known: vec2<u32>,       // light that doesn't come from its surface
+    // Light that large drops turn by a degree or two on its way to the eye, over what comes straight.
+    ahead: vec2<u32>,
+    turned: vec2<u32>,      // the same for the light of the surface
+}
+
+@group(2) @binding(15) var<storage, read_write> veils: array<Veil>;
+@group(2) @binding(25) var<storage, read_write> glows: array<Glow>;
 
 // How far a ray goes until it leaves the ball around everything. Out there, haze is the same in each direction,
 // and `Mist` knows its light.
@@ -137,7 +144,7 @@ fn far_light(at: vec3<f32>, along: vec3<f32>, wide: f32) -> Light {
 }
 
 // The same for an eye, with the light around the Sun. For all else that counts as light of the Sun.
-// `ahead` is that of `Veil` for the way from there.
+// `ahead` is that of `Glow` for the way from there.
 fn far_light_seen(at: vec3<f32>, along: vec3<f32>, wide: f32, ahead: Light) -> Light {
     let light = sky_seen(at, along, wide);
     if !has_haze() {
@@ -205,16 +212,40 @@ fn seek_air(at: vec3<f32>, kind: u32) -> u32 {
     return NONE;
 }
 
+// Most of the air never gets light that glass and mirrors bring together. So there are only cells for it where some came
+// in one of so many pictures, or where all is new. In the air, `lines` is the last picture when it did.
+const DARK_FOR = 64u;
+
+fn may_be_bent(c: u32) -> bool {
+    return live.caustics != 0u && c != NONE && (notes[c].frames < 16.0 || live.frame - cells[c].lines < DARK_FOR);
+}
+
+// The place of a cell in the air. While cells get made, another thread may not have written it yet, so only the steps
+// after that can ask.
+fn air_of(c: u32) -> Where {
+    return Where(notes[c].at, notes[c].code, NONE, 0x80000000u);
+}
+
+// That of the large cell for that light at the same place.
+fn bent_place(plain: Where) -> Where {
+    return Where(plain.at, plain.code | FINE | WIDE, NONE, 0x80000000u);
+}
+
+// The other way around.
+fn plain_place(bent: Where) -> Where {
+    return Where(bent.at, bent.code & ~(FINE | WIDE), NONE, 0x80000000u);
+}
+
 // The cell of a place in the air, which gets made if there is none. Then another one up to half a cell away,
 // so that no edges show, if nothing is between them. In one loop, because each call with a ray in it is
-// as long as all of it for the drivers.
-fn touch_air(at: vec3<f32>, kind: u32, dice: vec3<f32>) -> u32 {
+// as long as all of it for the drivers. `place` is that of the cell.
+fn touch_air(at: vec3<f32>, kind: u32, dice: vec3<f32>, place: ptr<function, Where>) -> u32 {
     var own = NONE;
     for (var i = 0u; i < 3u; i++) {
         var there = where_in_air(at, kind, min(i, 1u), 0);
         var c: u32;
         if i == 2u {
-            there = where_in_air(at + (dice - 0.5) * size_of(notes[own].code), kind, 0u, 0);
+            there = where_in_air(at + (dice - 0.5) * size_of((*place).code), kind, 0u, 0);
             c = seek(there);
             if c == NONE || c == own || notes[c].frames == 0.0 {
                 break;
@@ -224,11 +255,15 @@ fn touch_air(at: vec3<f32>, kind: u32, dice: vec3<f32>) -> u32 {
             if c == NONE {
                 break;
             }
-            own = select(own, c, own == NONE);
+            if own == NONE {
+                own = c;
+                *place = there;
+            }
         }
         let is_mine = (!is_cut(c) && (i < 2u || !is_cut(own))) || sees(at, anchor_of(c));
         if is_mine {
             own = c;
+            *place = there;
             if i == 2u {
                 _ = touch(there, 16u);
             }
@@ -347,10 +382,10 @@ fn add_from(note: ptr<function, Note>, along: vec3<f32>, light: Light, dice: vec
 }
 
 // Let other cells see where the light of the sky comes from.
-fn show_from(c: u32) {
-    let own = from_of(notes[c].sky_from);
-    notes[c].shown_from = vec2(pack4x8snorm(vec4(own.first, own.second.x)), pack4x8snorm(vec4(own.second.y, own.third)));
-    notes[c].thing = notes[c].shares;
+fn show_from(note: ptr<function, Note>) {
+    let own = from_of((*note).sky_from);
+    (*note).shown_from = vec2(pack4x8snorm(vec4(own.first, own.second.x)), pack4x8snorm(vec4(own.second.y, own.third)));
+    (*note).thing = (*note).shares;
 }
 
 // The light of the sky that other cells know, as haze sends it on.
@@ -442,22 +477,11 @@ fn straight_in_air(at: vec3<f32>, along: vec3<f32>, guide: u32, dice: ptr<functi
         var beam: Beam;
         var worth = Light(0.0);
         if from_there == 0u && world.shiners > 0u {
-            const TRIES = 4u;
-            var bright_best = 0.0;
-            var sum = 0.0;
-            let turn = roll(dice).x;
-            for (var i = 0u; i < TRIES; i++) {
-                let tried = from_known_lamp(guide, at, (f32(i) + turn) / f32(TRIES), dice);
-                let value = tried.light * haze_sends(dot(along, tried.along), SOFT) * select(0.0, 1.0, tried.chance > 0.0);
-                let much = max(max(value.x, value.y), max(value.z, value.w));
-                sum += much;
-                if much > 0.0 && roll(dice).x * sum < much {
-                    beam = tried;
-                    worth = value;
-                    bright_best = much;
-                }
+            // One that the guide knows. To choose among four made no picture less noisy.
+            beam = from_known_lamp(guide, at, roll(dice).x, dice);
+            if beam.chance > 0.0 {
+                worth = beam.light * haze_sends(dot(along, beam.along), SOFT);
             }
-            worth *= sum / (f32(TRIES) * max(bright_best, 1e-30));
         } else if from_there == 1u && world.sun_radius > 0.0 {
             beam = from_hazy_sun(at, roll(dice));
             worth = beam.light * haze_sends(dot(along, beam.along), SOFT);

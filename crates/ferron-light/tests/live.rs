@@ -1,9 +1,11 @@
 //! The live light compared with formulas and with the exact tracer.
 
+use std::f64::consts::PI;
+
 use ferron_gpu::{GpuContext, read_float_texture};
-use ferron_light::glam::{Affine3A, Quat, Vec3};
+use ferron_light::glam::{Affine3A, Quat, Vec2, Vec3};
 use ferron_light::{
-    Bands, Effort, Eye, Live, Matter, Mesh, Metal, Reference, Sky, Stage, Thing, Way, World,
+    Bands, Effort, Eye, Haze, Live, Matter, Mesh, Metal, Reference, Sky, Stage, Thing, Way, World,
 };
 
 fn gpu() -> GpuContext {
@@ -18,7 +20,6 @@ const EFFORT: Effort = Effort {
     remember: 64,
     cells: 1 << 16,
     learned: 0.8,
-    brightest: 8.0,
 };
 
 /// The next picture: X, Y and Z of each pixel.
@@ -36,11 +37,12 @@ fn mean(light: &[[f32; 4]]) -> f64 {
     light.iter().map(|p| f64::from(p[1])).sum::<f64>() / light.len() as f64
 }
 
-/// In a closed box whose walls all shine and reflect, every ray is as bright as the sum of a series.
+/// In a closed box whose walls all shine and reflect, every ray is as bright as the sum of a series. That is also so
+/// where its lower half is full of something that neither takes light nor bends it.
 #[test]
 fn light_adds_up_in_a_closed_box() {
     std::thread::scope(|scope| {
-        for part in [0.2_f32, 0.5, 0.8] {
+        for (part, is_wet) in [(0.2_f32, false), (0.5, false), (0.8, false), (0.5, true)] {
             scope.spawn(move || {
                 let mut world = World::new();
                 let walls = Matter {
@@ -54,10 +56,21 @@ fn light_adds_up_in_a_closed_box() {
                         Affine3A::IDENTITY,
                     )
                     .expect("a box is fine");
+                if is_wet {
+                    let water = Matter {
+                        bend: 1.0,
+                        deep: Bands::NONE,
+                        ..Matter::water()
+                    };
+                    let half = Mesh::block(Vec3::new(4.2, 1.6, 5.2), 1.0);
+                    let low = Affine3A::from_translation(Vec3::NEG_Y);
+                    world.add(half, water, low).expect("it is fine");
+                }
                 let gpu = gpu();
                 let stage = Stage::new(&gpu, &mut world, Way::Tree).expect("it fits");
                 let mut live = Live::new(&gpu, &stage, [48, 48], EFFORT).expect("it fits");
-                let eye = Eye::towards(Vec3::ZERO, Vec3::new(1.0, 0.2, 0.3));
+                let up = if is_wet { -0.9 } else { 0.2 };
+                let eye = Eye::towards(Vec3::ZERO, Vec3::new(1.0, up, 0.3));
                 let mut sum = 0.0;
                 for picture in 0..40 {
                     let light = next(&gpu, &mut live, &stage, eye);
@@ -67,7 +80,7 @@ fn light_adds_up_in_a_closed_box() {
                 }
                 let found = sum / f64::from(Bands::ALL.luminance());
                 let want = f64::from(1.0 / (1.0 - part));
-                println!("{part}: {found} instead of {want}");
+                println!("{part}, wet: {is_wet}: {found} instead of {want}");
                 assert!((found / want - 1.0).abs() < 0.01, "{found} for {want}");
             });
         }
@@ -209,6 +222,71 @@ fn a_room_gets_the_light_that_it_should() {
     assert!((whole - 1.0).abs() < 0.02, "{whole} of the right light");
     // Cells are half a tile wide here, so the edges of shadows and bright spots get blurred.
     assert!(mean < 0.05 && worst < 0.2, "{mean} and {worst}");
+}
+
+/// A lamp in the middle of a paper ball, next to a dark wall. Its light goes from side to side until it gets through,
+/// so the ball is equally bright everywhere, and lights a place as if it were one point in its middle. Few rays from
+/// the wall find it, and each brings much more than white.
+#[test]
+fn a_paper_lamp_sends_all_its_light_to_the_wall() {
+    const RADIUS: f64 = 0.05;
+    const AWAY: f64 = 0.07;
+    const LUMENS: f64 = 1e6;
+    const PARTS: [f64; 3] = [0.3, 0.4, 0.05]; // that paper sends back and lets through, and that the wall sends back
+    let bands = |part: f64| Bands([part as f32; 4]);
+    let paper = Matter {
+        thin: true,
+        through: bands(PARTS[1]),
+        bend: 1.0,
+        ..Matter::matte(bands(PARTS[0]))
+    };
+    let wall = Matter {
+        bend: 1.0,
+        ..Matter::matte(bands(PARTS[2]))
+    };
+    let bulb = Mesh::ball(0.004, 12);
+    let lamp = Matter {
+        bend: 1.0,
+        ..Matter::lamp(Bands::ALL, LUMENS as f32, bulb.area())
+    };
+    let mut world = World::new();
+    let middle = Affine3A::from_translation(Vec3::Z * AWAY as f32);
+    for (mesh, matter, place) in [
+        (Mesh::wall(Vec2::splat(4.0), 1.0), wall, Affine3A::IDENTITY),
+        (Mesh::ball(RADIUS as f32, 64), paper, middle),
+        (bulb, lamp, middle),
+    ] {
+        world.add(mesh, matter, place).expect("it is fine");
+    }
+    let gpu = gpu();
+    let stage = Stage::new(&gpu, &mut world, Way::Tree).expect("it fits");
+    let all = LUMENS * PARTS[1] / (1.0 - PARTS[0]);
+    // Cells of a few millimetres, and such that rays go one step further because the ball is so close.
+    for coarse in [0.02, 0.2] {
+        let effort = Effort {
+            coarse,
+            photons: 1 << 13,
+            ..EFFORT
+        };
+        let mut live = Live::new(&gpu, &stage, [48, 48], effort).expect("it fits");
+        let aside = 0.12;
+        let eye = Eye {
+            fov: 0.03,
+            ..Eye::towards(Vec3::new(0.4, 0.0, 0.3), Vec3::X * aside as f32)
+        };
+        let mut found = 0.0;
+        for picture in 0..128 {
+            let light = next(&gpu, &mut live, &stage, eye);
+            if picture >= 32 {
+                found += mean(&light) / 96.0;
+            }
+        }
+        let far = libm::sqrt(AWAY * AWAY + aside * aside);
+        let lux = all / (4.0 * PI * far * far) * AWAY / far;
+        let want = lux * PARTS[2] / PI * f64::from(Bands::ALL.luminance());
+        println!("{coarse}: {found} instead of {want}");
+        assert!((found / want - 1.0).abs() < 0.03, "{found} for {want}");
+    }
 }
 
 /// Two rooms on one floor, under one ceiling, with a thin wall between them that goes right through the
@@ -399,8 +477,35 @@ fn light_through_glass_that_moves_is_there_at_once() {
 /// Threads and tables on the graphics card do things in any order. That mustn't change the picture.
 #[test]
 fn every_run_is_the_same() {
+    all_runs_are_the_same(|_| {});
+}
+
+/// Fog has cells in the air, too.
+#[test]
+fn every_run_in_fog_is_the_same() {
+    all_runs_are_the_same(|world| world.set_haze(Some(Haze::fog(12.0))));
+}
+
+/// More than a guide can know, so some have to stay out.
+#[test]
+fn every_run_with_many_lamps_is_the_same() {
+    all_runs_are_the_same(|world| {
+        let bulb = Mesh::ball(0.02, 8);
+        let light = Matter::lamp(Bands::ALL, 20.0, bulb.area());
+        for i in 0..100_u8 {
+            let [x, z] = [i % 10, i / 10].map(|v| 0.2 * (f32::from(v) - 4.5));
+            let place = Affine3A::from_translation(Vec3::new(x, 1.8, z));
+            world
+                .add(bulb.clone(), light, place)
+                .expect("a ball is fine");
+        }
+    });
+}
+
+fn all_runs_are_the_same(change: impl Fn(&mut World)) {
     let run = || {
         let (mut world, _, eye) = room();
+        change(&mut world);
         let gpu = gpu();
         let stage = Stage::new(&gpu, &mut world, Way::Tree).expect("it fits");
         let mut live = Live::new(&gpu, &stage, [48, 32], EFFORT).expect("it fits");
@@ -459,6 +564,6 @@ fn a_denoiser_sees_what_is_in_a_mirror() {
 #[test]
 #[ignore = "needs a graphics card with ray tracing hardware: make card-test"]
 fn a_denoiser_sees_what_is_in_a_mirror_on_a_card() {
-    let gpu = GpuContext::new_headless_with_rays().expect("the card has ray queries");
+    let gpu = GpuContext::new_headless_with_rays(false).expect("the card has ray queries");
     denoisers_see_what_is_in_a_mirror(&gpu);
 }

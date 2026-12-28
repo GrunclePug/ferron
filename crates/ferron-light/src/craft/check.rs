@@ -239,6 +239,22 @@ pub(crate) fn fights(world: &World) -> Vec<(f32, [usize; 2], [Vec3; 2])> {
     all
 }
 
+/// Whether all triangles lie in one plane and look the same way.
+fn is_flat(mesh: &Mesh) -> bool {
+    let normal = |face: &[u32; 3]| {
+        let [a, b, c] = face.map(|i| mesh.points[i as usize]);
+        (b - a).cross(c - a).normalize_or_zero()
+    };
+    let first = mesh.faces.first().map_or(Vec3::ZERO, normal);
+    mesh.faces
+        .iter()
+        .all(|face| normal(face).dot(first) > 0.9999)
+        && mesh
+            .points
+            .iter()
+            .all(|p| (*p - mesh.points[0]).dot(first).abs() < 1e-6)
+}
+
 /// Everything that is wrong in a world.
 pub(crate) fn world_faults(world: &World) -> Vec<String> {
     let mut faults = vec![];
@@ -253,6 +269,9 @@ pub(crate) fn world_faults(world: &World) -> Vec<String> {
         let at = thing.place.transform_point3(mesh.points[0]);
         let wrong = if matter.thin {
             turned(mesh).into_iter().collect()
+        } else if matter.glow != Bands::NONE && is_flat(mesh) {
+            // A lamp that shines to one side.
+            vec![]
         } else {
             self::faults(mesh)
         };

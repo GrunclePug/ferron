@@ -483,7 +483,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let gpu = if software {
         GpuContext::new_headless(true)?
     } else {
-        GpuContext::new_headless_with_rays()?
+        GpuContext::new_headless(false)?
     };
     let (muons, photons) = if software {
         (1, 100_000)

@@ -72,7 +72,7 @@ const FIRST: u32 = 150;
 const FRAMES: u32 = 250;
 
 fn main() -> Result<(), Problem> {
-    let gpu = GpuContext::new_headless_with_rays()?;
+    let gpu = GpuContext::new_headless(false)?;
     println!(
         "{}, {}",
         gpu.adapter_info.name, gpu.adapter_info.driver_info

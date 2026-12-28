@@ -187,9 +187,7 @@ fn dome_direction(x: f32, y: f32) -> Vec3 {
 }
 
 fn card() -> GpuContext {
-    GpuContext::new_headless_with_rays()
-        .or_else(|_| GpuContext::new_headless(false))
-        .expect("there is a graphics card")
+    GpuContext::new_headless(false).expect("there is a graphics card")
 }
 
 /// The numbers of a picture from the walks and from the fast way, for some skies.

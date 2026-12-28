@@ -236,7 +236,6 @@ const EFFORT: Effort = Effort {
     remember: 64,
     cells: 1 << 16,
     learned: 0.8,
-    brightest: 8.0,
 };
 
 /// The mean of a picture by photons while a game runs, once they know where to go, and of an exact one with so
@@ -350,7 +349,7 @@ fn photons_know_that_white_haze_vanishes() {
         fov: 1.2,
         ..Eye::towards(Vec3::new(0.0, 1.2, 1.0), Vec3::new(0.0, 1.0, 0.0))
     };
-    let [seen, _] = both(&gpu, &mut world, eye, [32, 96], [48, 1]);
+    let [seen, _] = both(&gpu, &mut world, eye, [32, 512], [48, 1]);
     // What this light looks like.
     let [x, y, z] = Bands::ALL.to_xyz();
     let white = [x / 0.95047, y, z / 1.08883];
@@ -461,7 +460,7 @@ fn photons_light_haze_around_a_lamp() {
 #[test]
 #[ignore = "needs a graphics card with ray tracing hardware: make card-test"]
 fn photons_light_haze_through_a_window_on_a_card() {
-    let gpu = GpuContext::new_headless_with_rays().expect("the card has ray queries");
+    let gpu = GpuContext::new_headless_with_rays(false).expect("the card has ray queries");
     for name in ["lamp", "sun", "sky"] {
         photons_light_a_hazy_room(&gpu, name, [200, 400], [256, 8000]);
     }
@@ -472,7 +471,7 @@ fn photons_light_haze_through_a_window_on_a_card() {
 #[test]
 #[ignore = "needs a graphics card with ray tracing hardware: make card-test"]
 fn thick_fog_is_as_bright_in_every_run_on_a_card() {
-    let gpu = GpuContext::new_headless_with_rays().expect("the card has ray queries");
+    let gpu = GpuContext::new_headless_with_rays(false).expect("the card has ray queries");
     let mut world = World::new();
     world.set_sky(Sky::even(Bands([1000.0; 4])));
     let grey = Matter::matte(Bands([0.4; 4]));

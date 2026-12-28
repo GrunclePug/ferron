@@ -51,7 +51,9 @@ pub(crate) struct WorldLayouts {
 }
 
 impl WorldLayouts {
-    /// Pipelines for shaders that begin with [`Stage::source`]. Their own bindings are in group 0.
+    /// Pipelines for shaders that begin with [`Stage::source`]. Their own bindings are in group 2:
+    /// a pass that changes them keeps the ones before. wgpu looks at every thing of the world each time that a
+    /// pass binds what rays meet, which took 1.1 ms of the processor for the street when that was group 2.
     pub fn pipeline(
         &self,
         gpu: &GpuContext,
@@ -63,7 +65,7 @@ impl WorldLayouts {
             .device
             .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some(entry),
-                bind_group_layouts: &[Some(own), Some(&self.world), Some(&self.rays)],
+                bind_group_layouts: &[Some(&self.rays), Some(&self.world), Some(own)],
                 immediate_size: 0,
             });
         gpu.device
@@ -196,7 +198,7 @@ impl Stage {
     /// for each triangle.
     pub fn required_limits() -> wgpu::Limits {
         wgpu::Limits {
-            max_storage_buffers_per_shader_stage: 22,
+            max_storage_buffers_per_shader_stage: 24,
             max_sampled_textures_per_shader_stage: 25,
             ..wgpu::Limits::default()
         }
@@ -772,7 +774,7 @@ impl Stage {
         let colour = |[x, y, z]: [f64; 3]| {
             std::array::from_fn(|i| x * TO_XYZ[0][i] + y * TO_XYZ[1][i] + z * TO_XYZ[2][i])
         };
-        self.rays.source(2)
+        self.rays.source(0)
             + Rays::NO_SHAPES
             + &row("SEEN_X", TO_XYZ[0])
             + &row("SEEN_Y", TO_XYZ[1])
@@ -805,8 +807,8 @@ impl Stage {
 
     /// Bind the world for such a pipeline.
     pub(crate) fn bind(&self, pass: &mut wgpu::ComputePass<'_>) {
+        pass.set_bind_group(0, &self.rays_group, &[]);
         pass.set_bind_group(1, &self.group, &[]);
-        pass.set_bind_group(2, &self.rays_group, &[]);
     }
 
     /// How many bytes all pictures take on the graphics card.

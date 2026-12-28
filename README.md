@@ -120,7 +120,7 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 
 ## Overview
 
-`ferron` is a modular physics engine with no `unsafe` code. Most of it runs on the GPU, with `wgpu` (Vulkan) and WGSL compute shaders. Bodies run on the CPU with [Rapier](https://rapier.rs), or on the GPU with [Nexus](https://github.com/dimforge/nexus). Each simulation is a library crate of its own, so a program can take only what it needs. The `ferron` binary puts them all in one studio with a headless command line. More kinds of physics are planned in 2D and 3D: see the [design](docs/design.md).
+`ferron` is a modular physics engine in Rust. Most of it runs on the GPU, with `wgpu` (Vulkan) and WGSL compute shaders. Bodies run on the CPU with [Rapier](https://rapier.rs), or on the GPU with [Nexus](https://github.com/dimforge/nexus). Each simulation is a library crate of its own, so a program can take only what it needs. The `ferron` binary puts them all in one studio with a headless command line. More kinds of physics are planned in 2D and 3D: see the [design](docs/design.md).
 
 * **ferron-core**: 2D and 3D types, and random numbers from a seed or for any step and particle.
 * **ferron-gpu**: The GPU device that the simulations share, timing, reading results back, random numbers, prefix sums, and sorting.
@@ -187,7 +187,7 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * **Lasers, solitons and cloaks**: Atoms that make light stronger, red light that turns blue, a mirror and slits in time, a cloak, a flat lens, and a bead that a beam holds and you drag. What a laser needs to start, how fast colours change and how hard light pushes is checked [against theory](docs/design.md#strong-and-fast-light-ferron-fields).
 * **Fluids of light**: Beams that flow like a superfluid, without drag below a critical speed, with vortices that leapfrog and braid, and an edge that sound can't leave, as at a black hole.
 * **Things that push each other, in 2D and 3D**: A barge with a load, a buggy that drives over dunes, cards that flutter through the air and a flag in the wind, all of which you can pull at. However light a thing is for what is around it, both sides move together, and [no momentum gets lost](docs/design.md#coupling-ferron-coupling) between them.
-* **Places lit by photons**: A house by day, at sunset and at night, a street after the rain, and the church of an abbey, for programs that use `ferron-light`. All of it is [made in code](docs/design.md#places-made-in-code-ferron-light) from a seed, with nothing to download: wood, marble, cloth and glass that reflect as much light as real ones, lamps with real lumens, and doors, shutters and switches that move. On an RTX 4080 with DLSS, whole pictures of 1920x1080 take 11 to 17 ms, and in 115 of 124 views the light is within 5% [of the exact one](docs/benchmarks.md#places-made-in-code).
+* **Places lit by photons**: A house by day, at sunset and at night, a street after the rain, and the church of an abbey, for programs that use `ferron-light`. All of it is [made in code](docs/design.md#places-made-in-code-ferron-light) from a seed, with nothing to download: wood, marble, cloth and glass that reflect as much light as real ones, lamps with real lumens, and doors, shutters and switches that move. On an RTX 4080 with DLSS, whole pictures of 2560x1440 take 8 to 12 ms, and in 117 of 124 views the light is within 2% [of the exact one](docs/benchmarks.md#places-made-in-code).
 * **Firelight**: A campfire whose flames are the only lamp. The light that they send is the heat that they lose.
 * **Fast particles and what sees them, in 2D and 3D**: Shoot muons and electrons into a tank of water or a cubic kilometre of ice with thousands of sensors, flash a crystal with gamma rays, watch a shower grow, and look into a reactor's pool. The numbers match [published tables and measurements](docs/design.md#radiation-ferron-radiation), and an RTX 4080 follows [about 500 million photons a second](docs/benchmarks.md#radiation) in the tank, one by one.
 * **X-rays and CT**: Take pictures of a hand or a shell, look into suitcases on a belt with colours by the kind of matter, and turn a scanner around things until the slices appear. All of it comes from the light of a tube and measured tables, with noise and scattered light.
@@ -200,7 +200,7 @@ Modular physics engine in pure safe Rust, with an interactive studio. So far it 
 * **Gas that falls into a black hole**: A ring of gas becomes turbulent by itself, falls in, and jets take energy out of the hole's spin. How much falls in, with how much spin and field, is [compared with nine other programs](docs/design.md#magnetised-gas-ferron-plasma), and radio waves from the moving gas show what a telescope would see.
 * **Fast neighbour search**: Sorts a million particles into a 2D or 3D grid in 0.07 ms on an RTX 4080 ([benchmarks](docs/benchmarks.md)), in boxes with walls or wrap-around, and is checked against brute force.
 * **Same input, same result**: `clippy.toml` bans hash maps, wall-clock reads and platform float functions in every crate, which use `libm` instead.
-* **Safe Rust**: Compiles with `unsafe_code = "forbid"` and embedded shaders. Only the shader compiler for bodies on the GPU, which `make tools` installs, needs C++.
+* **Safe Rust**: Compiles with `unsafe_code = "forbid"` and embedded shaders, except for one line that turns on ray tracing hardware. Only the shader compiler for bodies on the GPU, which `make tools` installs, needs C++.
 
 ## Installation
 
@@ -1214,6 +1214,7 @@ make bench      # every benchmark: blackhole-bench, photons-bench, grid-bench, s
 make denoise-compare # how close clear pictures come to the right ones, which takes a quarter of an hour the first time, or only with DLSS with ARGS=--dlss
 make light-compare # the light for games against the exact tracer, with pictures in target/light
 make light-haze   # the same in fog and smoke
+make light-speed # how long each step of it takes in a place, such as ARGS="street bar"
 make light-crowd # how long a world with up to 100,000 things takes
 make light-assets # worlds and models to try the lighting with, 240 MB, to ~/.local/share/ferron/worlds
 make light-look # pictures of a place outdoors from noon to full moon, in target/look

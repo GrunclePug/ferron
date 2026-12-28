@@ -78,6 +78,12 @@ impl Bounds {
         }
     }
 
+    fn is_good(&self) -> bool {
+        (0..3).all(|i| {
+            self.low[i].is_finite() && self.high[i].is_finite() && self.low[i] <= self.high[i]
+        })
+    }
+
     /// A number that grows with the chance that a ray meets it.
     fn surface(&self) -> f32 {
         let [x, y, z]: [f32; 3] = std::array::from_fn(|i| (self.high[i] - self.low[i]).max(0.0));
@@ -99,6 +105,23 @@ pub enum Form<'a> {
         corners: &'a [[f32; 3]],
         faces: &'a [[u32; 3]],
     },
+}
+
+impl Form<'_> {
+    fn parts(&self) -> usize {
+        match self {
+            Self::Boxes(boxes) => boxes.len(),
+            Self::Triangles { faces, .. } => faces.len(),
+        }
+    }
+
+    /// Whether its parts are somewhere, without a box around each triangle.
+    fn is_finite(&self) -> bool {
+        match self {
+            Self::Boxes(boxes) => boxes.iter().all(Bounds::is_good),
+            Self::Triangles { corners, .. } => corners.iter().flatten().all(|v| v.is_finite()),
+        }
+    }
 }
 
 /// A copy of a [`Form`].
@@ -487,11 +510,11 @@ pub struct Rays {
     placed: Vec<Placed>,
     /// What the shader knows of each copy.
     rows: Vec<Placing>,
-    /// Of each form in its own coordinates.
+    /// Of each form in its own coordinates. The hardware needs neither these nor what follows.
     bounds: Vec<Bounds>,
     /// Of each copy in the world.
     around: Vec<Bounds>,
-    /// The tree over the copies, which comes first in the buffer. The hardware has its own.
+    /// The tree over the copies, which comes first in the buffer.
     top: Tree,
     /// Its cost when it was made.
     top_cost: f32,
@@ -503,8 +526,8 @@ pub struct Rays {
 }
 
 impl Rays {
-    /// What a device needs for [`Way::Hardware`]. `wgpu` counts it as an experiment, so a program
-    /// can only ask for it with `unsafe` code, or through a library that does.
+    /// What a device needs for [`Way::Hardware`]. A [`GpuContext`] has it on every card that can. `wgpu` counts
+    /// it as an experiment, so a program that makes its own device needs `unsafe` code to ask for it.
     pub const FEATURES: wgpu::Features = wgpu::Features::EXPERIMENTAL_RAY_QUERY;
 
     /// For shaders whose things are all triangles.
@@ -551,8 +574,8 @@ impl Rays {
             faces.extend(next.faces(form));
             grown.push(next);
         }
-        let bounds: Vec<Bounds> = grown.iter().map(|form| form.tree.whole()).collect();
-        let around: Vec<Bounds> = placed.iter().map(|copy| around(copy, &bounds)).collect();
+        let mut bounds: Vec<Bounds> = grown.iter().map(|form| form.tree.whole()).collect();
+        let mut around: Vec<Bounds> = placed.iter().map(|copy| around(copy, &bounds)).collect();
         let rows: Vec<Placing> = placed
             .iter()
             .map(|copy| placing(copy, &grown, copies))
@@ -563,6 +586,7 @@ impl Rays {
             branches.truncate(1);
             order.truncate(1);
             faces.truncate(1);
+            (bounds, around) = (vec![], vec![]);
         } else {
             top = Tree::over(placed, &around);
             branches[..top.branches.len()].copy_from_slice(&top.branches);
@@ -667,9 +691,9 @@ impl Rays {
             write(&mut self.order, first, bytemuck::cast_slice(&order))?;
             let first = first_part * size_of::<Face>();
             write(&mut self.faces, first, bytemuck::cast_slice(&faces))?;
+            self.bounds
+                .extend(grown.iter().map(|form| form.tree.whole()));
         }
-        self.bounds
-            .extend(grown.iter().map(|form| form.tree.whole()));
         self.forms.extend(grown);
         Ok(anew)
     }
@@ -693,8 +717,6 @@ impl Rays {
             ));
         }
         self.placed.resize(copies, Placed::NOWHERE);
-        self.around
-            .resize(copies, around(&Placed::NOWHERE, &self.bounds));
         self.rows = self
             .placed
             .iter()
@@ -710,6 +732,8 @@ impl Rays {
         if let Some(hardware) = &mut self.hardware {
             return hardware.grow(gpu, encoder, &self.placed);
         }
+        self.around
+            .resize(copies, around(&Placed::NOWHERE, &self.bounds));
         // The forms move to make room for the copies.
         let mut shift = |buffer: &mut wgpu::Buffer, by: usize, size: usize| {
             let [from, to] = [by * old * size, by * copies * size].map(|bytes| bytes as u64);
@@ -928,12 +952,21 @@ impl Rays {
         // Look at everything first, so that nothing changes if something is wrong.
         let mut parts = vec![];
         for (number, form) in forms {
-            parts.push(parts_of(form)?);
             let Some(grown) = self.forms.get(*number) else {
                 return wrong("there is no such form");
             };
-            if grown.tree.order.len() != parts[parts.len() - 1].len() {
+            if self.hardware.is_none() {
+                parts.push(parts_of(form)?);
+            } else if !form.is_finite() {
+                return wrong("a form needs parts with finite sizes");
+            }
+            if grown.tree.order.len() != form.parts() {
                 return wrong("a form can't get more or fewer parts");
+            }
+            if let (Form::Triangles { corners, .. }, Some(hardware)) = (form, &self.hardware)
+                && !hardware.has_corners(*number, corners.len())
+            {
+                return wrong("a form has to keep its corners");
             }
             match (form, &grown.triangles) {
                 (Form::Boxes(_), None) => {}
@@ -952,14 +985,15 @@ impl Rays {
             rows.push(placing(copy, &self.forms, self.placed.len())?);
         }
 
+        if let Some(hardware) = &self.hardware {
+            for (number, form) in forms {
+                hardware.write(gpu, encoder, *number, form);
+            }
+        }
         for ((number, form), parts) in forms.iter().zip(&parts) {
             let grown = &mut self.forms[*number];
             grown.tree.refit(parts);
             self.bounds[*number] = grown.tree.whole();
-            if let Some(hardware) = &self.hardware {
-                hardware.write(gpu, encoder, *number, form);
-                continue;
-            }
             let root = 2 * self.placed.len() + grown.root;
             gpu.record_write_at(encoder, &self.branches, root, &grown.tree.branches);
             if grown.triangles.is_some() {
@@ -973,7 +1007,9 @@ impl Rays {
             same &= (copy.kinds != 0) == (self.placed[number].kinds != 0);
             self.placed[number] = *copy;
             self.rows[number] = row;
-            self.around[number] = around(copy, &self.bounds);
+            if self.hardware.is_none() {
+                self.around[number] = around(copy, &self.bounds);
+            }
         }
         if !forms.is_empty() {
             for (copy, bounds) in self.placed.iter().zip(&mut self.around) {
@@ -1043,12 +1079,7 @@ fn parts_of(form: &Form<'_>) -> Result<Vec<Bounds>, GpuError> {
                 GpuError::Unsupported("a triangle has a corner that isn't there".to_owned())
             })?,
     };
-    let good = |part: &Bounds| {
-        (0..3).all(|i| {
-            part.low[i].is_finite() && part.high[i].is_finite() && part.low[i] <= part.high[i]
-        })
-    };
-    if parts.is_empty() || !parts.iter().all(good) {
+    if parts.is_empty() || !parts.iter().all(Bounds::is_good) {
         return Err(GpuError::Unsupported(
             "a form needs parts with finite sizes".to_owned(),
         ));
@@ -1166,6 +1197,11 @@ impl Hardware {
                 wgpu::TlasInstance::new(form, copy.place, *number, copy.kinds)
             });
         }
+    }
+
+    /// Whether a form of triangles has so many corners.
+    fn has_corners(&self, number: usize, corners: usize) -> bool {
+        self.forms[number].sizes[1] as usize == corners
     }
 
     /// New places for the parts of a form.

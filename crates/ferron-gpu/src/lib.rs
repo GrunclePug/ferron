@@ -12,8 +12,6 @@ mod loops;
 mod pace;
 mod prefix_sum;
 mod radix_sort;
-#[cfg(feature = "ray-device")]
-mod ray_device;
 mod rays;
 mod readback;
 mod shader;
@@ -30,8 +28,6 @@ pub use loops::write_out_loops;
 pub use pace::Pace;
 pub use prefix_sum::PrefixSum;
 pub use radix_sort::RadixSort;
-#[cfg(feature = "ray-device")]
-pub use ray_device::on_lavapipe_alone;
 pub use rays::{Bounds, Form, Placed, Rays, Way};
 pub use readback::{read_buffer, read_float_texture, read_mapped, read_rgba8_texture};
 pub use shader::{RANDOM, prelude};

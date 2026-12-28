@@ -56,26 +56,19 @@ fn touch_on(w: Where, wants: u32) -> u32 {
     return claim(here, h, c, wants);
 }
 
-// The cell of a place on a surface, and another one up to half a cell away, so that no edges show.
-fn touch_both(number: u32, at: vec3<f32>, flat: vec3<f32>, kind: u32, dice: vec2<f32>) -> vec2<u32> {
-    let here = where_is(number, at, flat, kind, 0);
-    let own = touch_on(here, 1u);
-    if own == NONE {
-        return vec2(NONE);
+// Of the cells of a place and of one up to half a cell away, the second one, which hides their edges, unless there is a
+// wall between the places. Lines go on beyond their cells.
+fn same_side(here: Where, there: Where, both: vec2<u32>) -> u32 {
+    if any(both == vec2(NONE)) {
+        return both.x;
     }
-    let there = where_is(number, beside(at, flat, here.code, dice), flat, kind, 0);
-    let next = touch_on(there, 16u);
-    if next == NONE {
-        return vec2(own);
-    }
-    // Is there a wall between the places? Lines go on beyond their cells.
     let axis = (here.code >> 8u & 7u) % 3u;
     let step = there.at - here.at;
     let far = vec2<f32>(vec2(step[(axis + 1u) % 3u], step[(axis + 2u) % 3u]));
-    let lines = vec2(cells[own].lines, cells[next].lines);
+    let lines = vec2(cells[both.x].lines, cells[both.y].lines);
     let is_same = is_beyond(lines.x, place_of(here)) == is_beyond(lines.x, place_of(there) + far)
         && is_beyond(lines.y, place_of(there)) == is_beyond(lines.y, place_of(here) - far);
-    return vec2(own, select(own, next, is_same && (there.code == here.code || all(lines == vec2(0u)))));
+    return select(both.x, both.y, is_same && (there.code == here.code || all(lines == vec2(0u))));
 }
 
 // So many places in a cell say where its lines are.

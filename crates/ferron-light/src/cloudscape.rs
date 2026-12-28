@@ -448,7 +448,7 @@ impl LightMap {
             timestamp_writes: None,
         });
         pass.set_pipeline(&self.pipeline);
-        pass.set_bind_group(0, &self.group, &[]);
+        pass.set_bind_group(2, &self.group, &[]);
         stage.bind(&mut pass);
         let groups = scape.map_side.div_ceil(8);
         pass.dispatch_workgroups(groups, groups, 1);

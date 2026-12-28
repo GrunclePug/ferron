@@ -22,10 +22,17 @@
 //!     places compare <folder> <passes> <place> <views ...>
 //!
 //! prints how much `Live` differs from the exact tracer there, and how long its pictures take.
+//!
+//!     places speed <folder> <pictures> <place> <views ...>
+//!
+//! prints how long each step of the light takes, on the clock of the graphics card, and how much noise a single
+//! picture has. With `WALK=1`, for someone who walks and looks around. `WIDE` and `HIGH` are the pixels.
+//! `FOG=60` fills the place with fog that a person sees 60 m through.
 
 mod compare;
 mod film;
 mod samples;
+mod speed;
 mod things;
 mod walks;
 
@@ -33,7 +40,6 @@ use std::path::PathBuf;
 
 use ferron_denoise::dlss::Opening;
 use ferron_denoise::wgpu;
-use ferron_gpu::GpuContext;
 use ferron_light::Way;
 
 type Failed = Box<dyn std::error::Error>;
@@ -62,14 +68,12 @@ fn main() -> Result<(), Failed> {
     }
     let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
     descriptor.backends = wgpu::Backends::VULKAN;
-    let (gpu, dlss) = match Opening::new(descriptor).open(None)? {
-        (gpu, Some(dlss)) => (gpu, Some(dlss)),
-        (gpu, None) => (GpuContext::new_headless_with_rays().unwrap_or(gpu), None),
-    };
+    let (gpu, dlss) = Opening::new(descriptor).open(None)?;
     println!("{} with {:?}", gpu.adapter_info.name, Way::best(&gpu));
     match what.as_str() {
         "surfaces" => samples::write(&gpu, &folder, passes, &names)?,
         "compare" => compare::print(&gpu, passes, &names)?,
+        "speed" => speed::print(&gpu, passes, &names)?,
         "things" => things::write(&gpu, &folder, passes, &names)?,
         "walks" => walks::write(&gpu, dlss.as_ref(), &folder, passes, &names)?,
         other => return Err(format!("there is no {other}").into()),

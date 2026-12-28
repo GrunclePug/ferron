@@ -248,7 +248,8 @@ impl Matter {
     }
 
     /// The same for a lamp with an `area` in square metres that sends out so many lumens. A candle has
-    /// 12 lm, and a light bulb of 9 W has 800.
+    /// 12 lm, and a light bulb of 9 W has 800. A flat lamp close to a wall should be a sheet that shines to one side:
+    /// light from its back would get into the wall around it.
     pub fn lamp(light: Bands, lumens: f32, area: f32) -> Self {
         Self::glowing(light, lumens / (std::f32::consts::PI * area))
     }

@@ -51,17 +51,22 @@ pub fn block_on<F: Future>(future: F) -> F::Output {
     }
 }
 
-/// A device as `wgpu` makes it. That is without ray tracing hardware, which it counts as an experiment
-/// and only gives to `unsafe` code.
+/// A device as `wgpu` makes it.
 pub fn plain_device(
     adapter: &wgpu::Adapter,
     descriptor: &wgpu::DeviceDescriptor<'_>,
 ) -> Result<(wgpu::Device, wgpu::Queue), GpuError> {
-    let descriptor = wgpu::DeviceDescriptor {
-        required_features: descriptor.required_features - Rays::FEATURES,
-        ..descriptor.clone()
-    };
-    Ok(block_on(adapter.request_device(&descriptor))?)
+    Ok(block_on(adapter.request_device(descriptor))?)
+}
+
+/// What `wgpu` wants to see before it gives out ray tracing hardware, which it still counts as an
+/// experiment. This is the only `unsafe` code of ferron.
+#[expect(unsafe_code, reason = "wgpu has no other way to ray tracing hardware")]
+fn experiments() -> wgpu::ExperimentalFeatures {
+    // SAFETY: This only says that one knows that experiments may have mistakes. The only one that ferron asks
+    // for is `Rays::FEATURES`. Its rays are checked against trying every triangle, and its structures are built
+    // from buffers whose sizes and numbers `Rays` has checked.
+    unsafe { wgpu::ExperimentalFeatures::enabled() }
 }
 
 /// Shared GPU device, queue, and adapter capability metadata. Clones share all of it.
@@ -80,8 +85,24 @@ impl GpuContext {
     /// Create a headless Vulkan `wgpu` context.
     ///
     /// When `force_fallback` is `true`, selects the Mesa lavapipe (`llvmpipe`) software
-    /// adapter explicitly and fails if it is not installed.
+    /// adapter explicitly and fails if it is not installed. Its rays go through the tree of
+    /// [`Way::Tree`](crate::Way::Tree), as on a card without hardware for them.
     pub fn new_headless(force_fallback: bool) -> Result<Self, GpuError> {
+        Self::headless(force_fallback, !force_fallback)
+    }
+
+    /// The same, but fail if the device can't have [`Way::Hardware`](crate::Way::Hardware). lavapipe can.
+    pub fn new_headless_with_rays(force_fallback: bool) -> Result<Self, GpuError> {
+        let gpu = Self::headless(force_fallback, true)?;
+        if gpu.device.features().contains(Rays::FEATURES) {
+            Ok(gpu)
+        } else {
+            let name = gpu.adapter_info.name;
+            Err(GpuError::Unsupported(format!("{name} can't trace rays")))
+        }
+    }
+
+    fn headless(force_fallback: bool, rays: bool) -> Result<Self, GpuError> {
         let _guard = GPU_INIT_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
         let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
         desc.backends = wgpu::Backends::VULKAN;
@@ -90,7 +111,7 @@ impl GpuContext {
         // own meanwhile, as tests do. KhronosGroup/Vulkan-Loader#1866 fixed that.
         desc.flags.remove(wgpu::InstanceFlags::DEBUG);
         let instance = wgpu::Instance::new(desc);
-        Self::from_instance(instance, None, force_fallback, plain_device)
+        Self::from_instance(instance, None, force_fallback, rays, plain_device)
     }
 
     /// Create a Vulkan `wgpu` context compatible with an existing window surface.
@@ -103,12 +124,13 @@ impl GpuContext {
         force_fallback: bool,
     ) -> Result<Self, GpuError> {
         let _guard = GPU_INIT_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
-        Self::from_instance(instance, Some(surface), force_fallback, plain_device)
+        let rays = !force_fallback;
+        Self::from_instance(instance, Some(surface), force_fallback, rays, plain_device)
     }
 
     /// The same with a device that `request` makes from the description, for libraries that turn on
     /// more of the driver than `wgpu` does. If the card has ray tracing hardware, the description asks
-    /// for it, and [`plain_device`] leaves it out. Without a `surface` it can't draw to windows.
+    /// for it. Without a `surface` it can't draw to windows.
     pub fn new_with_device(
         instance: wgpu::Instance,
         surface: Option<&wgpu::Surface<'_>>,
@@ -118,7 +140,7 @@ impl GpuContext {
         ) -> Result<(wgpu::Device, wgpu::Queue), GpuError>,
     ) -> Result<Self, GpuError> {
         let _guard = GPU_INIT_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
-        Self::from_instance(instance, surface, false, request)
+        Self::from_instance(instance, surface, false, true, request)
     }
 
     /// Pick the Mesa lavapipe adapter by name, log its Mesa version, and fail if absent.
@@ -154,6 +176,7 @@ impl GpuContext {
         instance: wgpu::Instance,
         compatible_surface: Option<&wgpu::Surface<'_>>,
         force_fallback: bool,
+        rays: bool,
         request: impl FnOnce(
             &wgpu::Adapter,
             &wgpu::DeviceDescriptor<'_>,
@@ -172,15 +195,16 @@ impl GpuContext {
 
         // Timestamps are only used for profiling, rays also work without hardware, and pictures without
         // being packed, so take them if they're there.
-        let required_features = adapter.features()
-            & (wgpu::Features::TIMESTAMP_QUERY
-                | wgpu::Features::TEXTURE_COMPRESSION_BC
-                | Rays::FEATURES);
+        let mut wanted = wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TEXTURE_COMPRESSION_BC;
+        if rays {
+            wanted |= Rays::FEATURES;
+        }
+        let required_features = adapter.features() & wanted;
 
         // Up to 1 GiB, for the rays of a picture in 4K and the contacts of 50,000 bodies.
         const LARGEST: u64 = 1 << 30;
-        // For light in games, which comes with twenty buffers, and pictures in fifteen sizes and formats.
-        const BUFFERS: u32 = 22;
+        // For light in games, which comes with 24 buffers, and pictures in fifteen sizes and formats.
+        const BUFFERS: u32 = 24;
         const PICTURES: u32 = 25;
         let adapter_limits = adapter.limits();
         let required_limits = wgpu::Limits {
@@ -200,17 +224,18 @@ impl GpuContext {
                 .min(8),
             ..Default::default()
         };
-        let required_limits = if required_features.contains(Rays::FEATURES) {
-            Rays::hardware_limits(required_limits)
+        let (required_limits, experimental_features) = if required_features.contains(Rays::FEATURES)
+        {
+            (Rays::hardware_limits(required_limits), experiments())
         } else {
-            required_limits
+            (required_limits, wgpu::ExperimentalFeatures::disabled())
         };
 
         let descriptor = wgpu::DeviceDescriptor {
             label: Some("ferron-device"),
             required_features,
             required_limits,
-            experimental_features: wgpu::ExperimentalFeatures::disabled(),
+            experimental_features,
             memory_hints: wgpu::MemoryHints::Performance,
             trace: wgpu::Trace::Off,
         };

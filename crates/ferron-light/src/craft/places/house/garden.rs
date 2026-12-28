@@ -194,8 +194,7 @@ pub(super) fn garden(site: &mut Site, s: &Skins, seed: u32) -> Result<(), LightE
         site.kit
             .set(s.steel, lathe(&ring, 32, 0.5).placed(out), place)?;
         let lens = disc(0.088, 16).placed(out);
-        // Its back shines into the wall.
-        let area = lens.area() / 2.0;
+        let area = lens.area();
         site.glow(
             &format!("pool lamp {}", i + 1),
             (lens, vec![at(0.0, 0.0, 0.004)], area),
