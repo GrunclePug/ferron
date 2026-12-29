@@ -456,6 +456,58 @@ fn photons_light_haze_around_a_lamp() {
     photons_light_a_hazy_room(&gpu(), "lamp", [48, 48], [48, 512]);
 }
 
+/// Someone who stands still in a foggy room sees the same light for as long as they like. Boards go through many cells in
+/// the air, and how large a part of each is free has to stay right.
+#[test]
+fn fog_stays_as_bright_as_it_was() {
+    let gpu = gpu();
+    let mut world = hazy_room("lamp");
+    let board = Mesh::block(Vec3::new(0.03, 2.6, 0.4), 1.0);
+    for i in 0..12 {
+        let at = Vec3::new(0.3 * i as f32 - 1.7, 1.3, 0.3);
+        world
+            .add(
+                board.clone(),
+                Matter::matte(Bands([0.6; 4])),
+                Affine3A::from_translation(at),
+            )
+            .expect("a block is fine");
+    }
+    let stage = Stage::new(&gpu, &mut world, Way::Tree).expect("the world is fine");
+    let effort = Effort {
+        photons: 1 << 13,
+        coarse: 0.16,
+        ..EFFORT
+    };
+    const SIDE: u32 = 16;
+    let mut live = Live::new(&gpu, &stage, [SIDE; 2], effort).expect("it fits");
+    let eye = Eye::towards(Vec3::new(0.8, 1.6, 2.3), Vec3::new(-0.3, 1.2, -1.0));
+    // The mean light of some pictures, once so many others are gone.
+    let mut picture = 0;
+    let mut light_after = |others: u32| {
+        let mut sum = 0.0;
+        for i in 0..others + 256 {
+            let mut encoder = gpu.device.create_command_encoder(&Default::default());
+            let jitter = [0.754_877_7, 0.569_840_3].map(|v| v * picture as f32);
+            let jitter = jitter.map(|v| v - libm::floorf(v));
+            live.encode(&gpu, &mut encoder, &stage, eye, jitter, 0.01)
+                .expect("the stage is the same");
+            gpu.queue.submit(Some(encoder.finish()));
+            picture += 1;
+            if i >= others {
+                for pixel in read_float_texture(&gpu, live.light()).expect("the device works") {
+                    sum += f64::from(pixel[1]) / f64::from(256 * SIDE * SIDE);
+                }
+            }
+        }
+        sum
+    };
+    let first = light_after(64);
+    let last = light_after(1500);
+    println!("{first} and then {last}");
+    assert!((last / first - 1.0).abs() < 0.1, "{first} and then {last}");
+}
+
 /// Few of the exact paths find the window, so that this takes hundreds of millions of them.
 #[test]
 #[ignore = "needs a graphics card with ray tracing hardware: make card-test"]

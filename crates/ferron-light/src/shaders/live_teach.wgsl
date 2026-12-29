@@ -21,7 +21,6 @@ fn teach(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_inde
             atomicStore(&keys[guide_key(g)], 0u);
             guides[g].trust = 0.0;
             guides[g].knows = 0u;
-            guides[g].lamp_light = 0.0;
             here = LEFT;
         } else if here == SOMEBODY {
             atomicAdd(&wanted[guides_used()], 1u);
@@ -179,8 +178,7 @@ fn teach_lamps(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocatio
         }
     }
     if own == 0u {
-        guides[g].knows = min(knows + 1u, 1000u);
-        guides[g].lamp_light = sum;
+        guides[g].knows = select(0u, min(knows + 1u, 1000u), sum > 0.0);
     }
 }
 

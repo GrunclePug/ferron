@@ -161,7 +161,7 @@ struct Note {
     code: u32,
     towards: vec3<f32>,     // where the light comes from, times its lumens, of all lamps
     brought: f32,           // the same lumens
-    thing: u32,             // or, in the air, `shares` before this picture
+    thing: u32,             // or NONE in the air
     quick_mean: f32,        // the luminance of `quick`, on average over the last 32 pictures or so
     area: f32,
     frames: f32,
@@ -173,11 +173,9 @@ struct Note {
     heaviest: f32,          // the most that one of them brought, faded like `light`
     quiet: f32,             // pictures since the last one
     moving: f32,            // pictures since something that moves sent light here, or below 0 if nothing did
-    // In the air: `From` for the light of the sky, the same before this picture for other cells, and how much of each
-    // band comes from the main direction. On a surface, the last one has the lines of `live_walls.wgsl`, and the one
-    // in the middle the mean direction of the light.
+    // In the air: `From` for the light of the sky, and how much of each band comes from the main direction. On a surface,
+    // the second one has the lines of `live_walls.wgsl`.
     sky_from: vec4<u32>,
-    shown_from: vec2<u32>,
     shares: u32,
     anchor: u32,            // a place that belongs to the cell
 }

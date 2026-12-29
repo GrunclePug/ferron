@@ -6,7 +6,7 @@ use ferron_denoise::dlss::{Colours, Dlss, Quality, RayReconstruction};
 use ferron_denoise::{Denoiser, Frame, halton, wgpu};
 use ferron_gpu::{GpuContext, read_float_texture};
 use ferron_light::craft::places::{Hour, Place, hall, house, street};
-use ferron_light::{Bands, Effort, Eye, Live, Stage, Way};
+use ferron_light::{Bands, Effort, Eye, Haze, Live, Stage, Way, World};
 
 use super::film::{self, Size};
 use super::{Failed, now, since};
@@ -45,6 +45,14 @@ pub fn number(name: &str, usual: u32) -> u32 {
         .ok()
         .and_then(|value| value.parse().ok())
         .unwrap_or(usual)
+}
+
+/// Fills a place with fog, if the environment says how many metres one can see in it.
+pub fn fill(world: &mut World) {
+    let sight = number("FOG", 0);
+    if sight > 0 {
+        world.set_haze(Some(Haze::fog(sight as f32).up_to(20.0, 20.0)));
+    }
 }
 
 /// Prints the mean light in cd/m² in parts of a picture that `MEAN="x,y,wide,high;…"` names: the

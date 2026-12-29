@@ -196,9 +196,13 @@ fn land(c: u32, light: Light, photon: Photon, dice: ptr<function, vec4<u32>>) ->
             if steps[i] > 0u { atomicAdd(&catches[c].was[i], steps[i]); }
         }
     }
-    // Compared with what the cell gets in a picture.
+    return worth_for(c, wants, light * (photon.now + photon.quick));
+}
+
+// How much the light of a photon is worth to a cell, compared with what that gets in a picture.
+fn worth_for(c: u32, wants: u32, light: Light) -> f32 {
     let usual = catches[c].usual;
-    let much = select(1.0, min(bright(light * (photon.now + photon.quick)) / usual, 64.0), usual > 0.0);
+    let much = select(1.0, min(bright(light) / usual, 64.0), usual > 0.0);
     return min(f32(wants), 1000.0) * much * much;
 }
 
@@ -258,14 +262,21 @@ fn light_the_air(start: vec3<f32>, along: vec3<f32>, far: f32, left: Light, bent
                 var c = seek_air(at, j * FINE);
                 var is_plain = turned;
                 if c != NONE && !turned && j == 0u {
-                    let share = share_there(c, light * (photon.now + photon.quick));
-                    if roll(dice).x < ASKS * share {
+                    let all = light * (photon.now + photon.quick);
+                    let share = share_there(c, all);
+                    if roll(dice).x < min(ASKS * share, MOST_ASKS) {
                         cells[c].lines = live.frame;
                     }
                     let own = seek(bent_place(air_of(c)));
-                    let has_own = own != NONE && atomicLoad(&cells[own].wants) != 0u;
-                    is_plain = !has_own && share < 1.0;
-                    c = select(own, c, is_plain);
+                    if own != NONE && atomicLoad(&cells[own].wants) != 0u {
+                        c = own;
+                    } else if share < max(1.0, BUMP * notes[c].frames) {
+                        is_plain = true;
+                    } else {
+                        // It would be a bright spot. More of its kind bring less each.
+                        useful += worth_for(c, atomicLoad(&cells[c].wants), all);
+                        break;
+                    }
                 }
                 useful += land_from(c, light, -along, photon, dice);
                 if c == NONE || is_plain {
@@ -281,6 +292,10 @@ fn light_the_air(start: vec3<f32>, along: vec3<f32>, far: f32, left: Light, bent
 // hundred of all light, that happens three times in `DARK_FOR` pictures. Where it is much less, it goes to the usual
 // cells: nobody could see its shape, and twice as many cells would take a tenth of all time.
 const ASKS = 5.0;
+// Where only a few photons come in so many pictures, they couldn't show any shape either.
+const MOST_ASKS = 0.15;
+// How much brighter a single photon may make a cell that isn't its own.
+const BUMP = 0.05;
 
 // The light of a photon over all that a cell in the air gets in a picture. What is too dark to see counts as more.
 fn share_there(c: u32, light: Light) -> f32 {

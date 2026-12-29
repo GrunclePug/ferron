@@ -384,20 +384,6 @@ fn add_from(note: ptr<function, Note>, along: vec3<f32>, light: Light, dice: vec
     (*note).shares = pack4x8snorm((floor(shares * 127.0 + dice)) / 127.0);
 }
 
-// Let other cells see where the light of the sky comes from.
-fn show_from(note: ptr<function, Note>) {
-    let own = from_of((*note).sky_from);
-    (*note).shown_from = vec2(pack4x8snorm(vec4(own.first, own.second.x)), pack4x8snorm(vec4(own.second.y, own.third)));
-    (*note).thing = (*note).shares;
-}
-
-// The light of the sky that other cells know, as haze sends it on.
-fn turned_shown(c: u32, along: vec3<f32>) -> Light {
-    let a = unpack4x8snorm(notes[c].shown_from.x);
-    let b = unpack4x8snorm(notes[c].shown_from.y);
-    return turned_there(along, From(a.xyz, vec2(a.w, b.x), b.yzw), notes[c].thing);
-}
-
 // The light of a cell that haze sends along `-along`, for all haze on a metre together.
 fn light_in_air(c: u32, along: vec3<f32>) -> Light {
     if c == NONE {
@@ -473,50 +459,41 @@ fn guide_in_air(at: vec3<f32>) -> u32 {
     return guide_for(hash_of(where_in_air(at, 0u, 0u, GUIDE_LARGER)));
 }
 
-// How often to look for lamps from a place in the haze, if a part `all` of the light from there comes from that haze.
-// By day, or far away from them, nobody could see what they send. Then only some rays look, and bring more. No such ray
-// adds more than a part `TOO_DARK` of what looks white.
+// Whether to follow a ray from the haze to a lamp or the Sun that brings the eye so much light if nothing is in its way.
+// By day, nobody could see what a lamp sends. So of the rays that bring less than a part `TOO_DARK` of what looks white,
+// only some count, and those bring just as much. Returns how many each stands for, or 0.
 const TOO_DARK = 0.005;
 
-fn lamps_count(guide: u32, at: vec3<f32>, all: f32) -> f32 {
-    if guide == NONE || guides[guide].knows < 16u {
-        return 1.0;
-    }
-    // Lumens times metres on each cubic metre: see `meet_lamp`. Drops send up to ten times as much ahead as to the
-    // other sides.
-    let size = size_of(where_in_air(at, 0u, 0u, GUIDE_LARGER).code);
-    let light = guides[guide].lamp_light * max(distance(at, live.eye) * live.coarse, 0.01) / (size * size * size);
-    return clamp(all * light * (10.0 * 0.25 / PI) / (TOO_DARK * live.white), 0.125, 1.0);
+fn stands_for(light: Light, dice: f32) -> f32 {
+    let chance = max(max(light.x, light.y), max(light.z, light.w)) / (TOO_DARK * live.white);
+    return select(0.0, 1.0 / min(chance, 1.0), dice < chance);
 }
 
-// Light that comes straight from lamps and the Sun to a place in the haze where it turns a ray along `along`. `all` is the
-// part of it that gets to the eye.
-fn straight_in_air(at: vec3<f32>, along: vec3<f32>, all: f32, dice: ptr<function, vec4<u32>>) -> Light {
+// Light that comes straight from lamps and the Sun to a place in the haze where it turns a ray along `along`, times `left`:
+// the part of it that gets to the eye.
+fn straight_in_air(at: vec3<f32>, along: vec3<f32>, left: Light, dice: ptr<function, vec4<u32>>) -> Light {
     var light = Light(0.0);
     for (var from_there = 0u; from_there < 2u; from_there++) {
         var beam: Beam;
-        var worth = Light(0.0);
+        let turn = roll(dice);
         if from_there == 0u && world.shiners > 0u {
             // One that the guide knows. To choose among four made no picture less noisy.
-            let guide = guide_in_air(at);
-            let chance = lamps_count(guide, at, all);
-            let turn = roll(dice);
-            if turn.y >= chance {
+            beam = from_known_lamp(guide_in_air(at), at, turn.x, dice);
+            if beam.chance <= 0.0 {
                 continue;
-            }
-            beam = from_known_lamp(guide, at, turn.x, dice);
-            if beam.chance > 0.0 {
-                worth = beam.light * haze_sends(dot(along, beam.along), SOFT) / chance;
             }
         } else if from_there == 1u && world.sun_radius > 0.0 {
             beam = from_hazy_sun(at, roll(dice));
-            worth = beam.light * haze_sends(dot(along, beam.along), SOFT);
+        } else {
+            continue;
         }
-        if any(worth > vec4(0.0)) {
-            light += worth * lets_through(at, beam.along, 0.0, IN_AIR, beam, SOFT);
+        let much = left * beam.light * haze_sends(dot(along, beam.along), SOFT);
+        let counts = stands_for(much, turn.y);
+        if counts > 0.0 {
+            light += counts * much * lets_through(at, beam.along, 0.0, IN_AIR, beam, SOFT);
         }
     }
-    return light + fire_in_air(at, along, dice);
+    return light + left * fire_in_air(at, along, dice);
 }
 
 // The same for the light of a fire.

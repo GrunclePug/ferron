@@ -121,19 +121,13 @@ fn haze(@builtin(global_invocation_id) id: vec3<u32>) {
                 * haze_to_eye(dot(veil.along, from_there.beam.along), place.much, place.depth)
                 / (place.chance * f32(PLACES));
         } else if world.shiners > 0u {
-            let there = veil.start + haze_place(veil.start, veil.along, veil.far, turn).far * veil.along;
-            let guide = guide_in_air(there);
-            let all = 1.0 - exp(-dot(haze_depth(veil.start, veil.along, veil.far), haze_mean()));
-            let chance = lamps_count(guide, there, all);
-            if roll(&dice).x >= chance {
-                continue;
-            }
-            from_there = from_lamps(veil, guide, &dice);
-            from_there.light /= chance;
+            let far = haze_place(veil.start, veil.along, veil.far, turn).far;
+            from_there = from_lamps(veil, guide_in_air(veil.start + far * veil.along), &dice);
         }
-        if any(from_there.light > vec4(0.0)) {
+        let counts = stands_for(unpack_light(veil.left) * from_there.light, roll(&dice).x);
+        if counts > 0.0 {
             smoke_pace = 2.0;
-            light += from_there.light * lets_through(from_there.at, from_there.beam.along, 0.0, IN_AIR, from_there.beam, SOFT);
+            light += counts * from_there.light * lets_through(from_there.at, from_there.beam.along, 0.0, IN_AIR, from_there.beam, SOFT);
             smoke_pace = 1.0;
         }
     }
