@@ -9,11 +9,11 @@ struct Settings {
     up: vec3<f32>,
     height: u32,
     ahead: vec3<f32>,
-    most: u32,              // surfaces on a path
+    most: u32,              // surfaces on a path, and turns in haze if `turns` is 0
     spread: f32,            // width of a pixel at a distance of 1
     seed: u32,
     first_row: u32,
-    pad: u32,
+    turns: u32,             // that haze can turn a path on top of that
 }
 
 @group(2) @binding(0) var<uniform> settings: Settings;
@@ -25,10 +25,6 @@ fn weight(chance: f32, other: f32) -> f32 {
     let a = chance * chance;
     return select(a / (a + other * other), 1.0, other <= 0.0 || a > 1e30);
 }
-
-// How often haze can turn a path. White fog takes nothing away, and a part of its light only comes out after
-// hundreds of turns.
-const TURNS = 4096u;
 
 // Paths with little light left end by chance. The others never do: a few that stood for all that ended would
 // count millions of times after a while, and nobody has the time to wait for one of those.
@@ -96,7 +92,7 @@ fn follow(start_at: vec3<f32>, towards: vec3<f32>, dice: ptr<function, vec4<u32>
         }
         if hazy >= 0.0 {
             // Haze sends the light elsewhere.
-            turns = min(turns + 1u, TURNS);
+            turns = min(turns + 1u, settings.turns);
             let at = start + hazy * along;
             var beams = array(from_lamp(at, roll(dice), roll(dice).xy), from_sky(at, roll(dice)), from_sun(at, roll(dice).xy));
             for (var j = 0u; j < 3u; j++) {
