@@ -215,7 +215,7 @@ fn worth_for(c: u32, wants: u32, light: Light) -> f32 {
 }
 
 // The same for cells that learn where it comes from, too.
-fn land_from(c: u32, light: Light, from_there: vec3<f32>, photon: Photon, dice: ptr<function, vec4<u32>>) -> f32 {
+fn land_from(c: u32, light: Light, from_there: vec3<f32>, from_air: bool, photon: Photon, dice: ptr<function, vec4<u32>>) -> f32 {
     if c == NONE {
         return 0.0;
     }
@@ -225,6 +225,15 @@ fn land_from(c: u32, light: Light, from_there: vec3<f32>, photon: Photon, dice: 
         let steps = vec3<i32>(floor(from_there * much + roll(dice).xyz));
         for (var i = 0u; i < 3u; i++) {
             if steps[i] != 0 { atomicAdd(&catches[c].towards[i], steps[i]); }
+        }
+        if from_air {
+            let main = unpack4x8snorm(cells[c].mean).xyz;
+            let cosine = select(1.0, dot(from_there, normalize(main)), any(main != vec3(0.0)));
+            let c2 = cosine * cosine;
+            let orders = vec2<i32>(floor(vec2(1.5 * c2 - 0.5, (2.5 * c2 - 1.5) * cosine) * much + roll(dice).xy));
+            for (var i = 0u; i < 2u; i++) {
+                if orders[i] != 0 { atomicAdd(&catches[c].orders[i], orders[i]); }
+            }
         }
     }
     return useful;
@@ -286,7 +295,7 @@ fn light_the_air(start: vec3<f32>, along: vec3<f32>, far: f32, left: Light, bent
                         break;
                     }
                 }
-                useful += land_from(c, light, -along, photon, dice);
+                useful += land_from(c, light, -along, true, photon, dice);
                 if c == NONE || is_plain {
                     break;
                 }
@@ -580,7 +589,7 @@ fn follow(first_trip: Trip, light: Photon, first_bin: u32, how_far: u32) {
             let look = look_of(spot, -along);
             let whole = left / (1.0 - spot.clear * (1.0 - spot.metal));
             let c = seek_on(where_is(spot.thing, spot.at, spot.flat, kind_of(spot.front, inside), 0));
-            useful += land_from(c, whole * taken(look), -along, photon, &dice);
+            useful += land_from(c, whole * taken(look), -along, false, photon, &dice);
             if !bent && !dull_before && photon.thing != NONE && photon.thing != FROM_FIRE {
                 let g = guide_of(spot.thing, spot.at, spot.flat, spot.front);
                 if g != NONE {
@@ -591,8 +600,8 @@ fn follow(first_trip: Trip, light: Photon, first_bin: u32, how_far: u32) {
                 let kind = FINE | kind_of(spot.front, inside);
                 let small = where_is(spot.thing, spot.at, spot.flat, kind, 0);
                 let large = where_is(spot.thing, spot.at, spot.flat, kind | WIDE, 0);
-                useful += land_from(seek(small), whole, -along, photon, &dice);
-                useful += land_from(seek(large), whole, -along, photon, &dice);
+                useful += land_from(seek(small), whole, -along, false, photon, &dice);
+                useful += land_from(seek(large), whole, -along, false, photon, &dice);
             }
             let lobe = choose_lobe(look, roll(&dice));
             // Normals from pictures and between corners treat light on its way from a lamp otherwise

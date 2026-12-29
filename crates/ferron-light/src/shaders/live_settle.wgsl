@@ -264,10 +264,12 @@ fn climb_on(climb: ptr<function, Climb>) -> bool {
         let lobe = choose_lobe(look, roll(&dice));
         if lobe.base {
             let c = seek_on(where_is(met.thing, met.at, met.flat, kind_of(met.front, (*climb).inside), 0));
-            if c != NONE && notes[c].sky_shown.x >= 0.0 {
-                (*climb).light += left * worth_there(look, c)
-                    / look.chances.y * notes[c].sky_shown;
-                return false;
+            if c != NONE {
+                let shown = bitcast<vec4<f32>>(notes[c].sky_shown);
+                if shown.x >= 0.0 {
+                    (*climb).light += left * worth_there(look, c) / look.chances.y * shown;
+                    return false;
+                }
             }
         }
         left *= lobe.light;
@@ -298,6 +300,7 @@ fn shorten(note: ptr<function, Note>, most: f32) {
         (*note).hits *= share;
         (*note).heaviest *= share;
         (*note).towards *= share;
+        (*note).orders *= share;
         (*note).brought *= share;
     }
     if (*note).rays > most {
@@ -639,6 +642,7 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
             let whole = all_of(light) / all_of(was);
             note.heaviest *= whole;
             note.towards *= whole;
+            note.orders *= whole;
             note.brought *= whole;
             note.quick_light *= bright(light) / bright(was);
             shorten(&note, 16.0);
@@ -737,6 +741,8 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
             f32(atomicExchange(&catches[c].towards[1], 0)),
             f32(atomicExchange(&catches[c].towards[2], 0)),
         );
+        note.orders += part * unit_of(c)
+            * vec2(f32(atomicExchange(&catches[c].orders[0], 0)), f32(atomicExchange(&catches[c].orders[1], 0)));
         note.brought += all_of(light + quick);
     }
     // Light that changes all the time gets a short memory.
@@ -774,16 +780,16 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     shorten(&note, live.most);
 
-    // Rays from other cells may look at this from the next picture on.
-    note.sky_shown = select(vec4(-1.0), note.sky / max(note.rays, 1e-20), note.rays > 0.0);
     if in_air {
         let is_cut = note.area < 0.99 * extent_of(note.code) * note.frames;
         note.anchor = (note.anchor & ~IS_CUT) | select(0u, IS_CUT, is_cut);
     } else {
-        let mean = select(vec3(0.0), note.towards / max(note.brought, 1e-30), note.brought > 0.0);
-        cells[c].mean = pack4x8snorm(vec4(mean, 0.0));
+        // Rays from other cells may look at this from the next picture on.
+        note.sky_shown = bitcast<vec4<u32>>(select(vec4(-1.0), note.sky / max(note.rays, 1e-20), note.rays > 0.0));
         cells[c].lines = note.shares;
     }
+    let mean = select(vec3(0.0), note.towards / max(note.brought, 1e-30), note.brought > 0.0);
+    cells[c].mean = pack4x8snorm(vec4(select(mean, normalize(mean), in_air && any(mean != vec3(0.0))), 0.0));
     cells[c].last = live.frame;
     cells[c].rest = may_rest(note) | select(0u, IS_SOUND, note.area > 0.3 * extent_of(note.code) * note.frames);
     cells[c].light = pack_light(light_in(note));
@@ -819,6 +825,8 @@ fn flush(@builtin(global_invocation_id) id: vec3<u32>) {
         f32(atomicExchange(&catches[c].towards[1], 0)),
         f32(atomicExchange(&catches[c].towards[2], 0)),
     );
+    (*note).orders += unit_of(c)
+        * vec2(f32(atomicExchange(&catches[c].orders[0], 0)), f32(atomicExchange(&catches[c].orders[1], 0)));
     (*note).brought += all_of(light + quick);
     cells[c].rest %= WAITED;
 }
@@ -852,6 +860,7 @@ fn sweep(@builtin(global_invocation_id) id: vec3<u32>) {
             atomicStore(&catches[c].light[i], 0u);
             atomicStore(&catches[c].quick[i], 0u);
             atomicStore(&catches[c].towards[i % 3u], 0);
+            atomicStore(&catches[c].orders[i % 2u], 0);
         }
         atomicStore(&catches[c].hits, 0u);
         atomicStore(&catches[c].heaviest, 0u);

@@ -39,7 +39,7 @@ struct WorldRow {
     fire: [Bands; COLOURS],
 }
 
-const _: () = assert!(size_of::<WorldRow>() == 2192);
+const _: () = assert!(size_of::<WorldRow>() == 2224);
 
 /// How shaders find the world.
 #[derive(Clone)]

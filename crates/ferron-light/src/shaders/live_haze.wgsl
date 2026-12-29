@@ -201,8 +201,8 @@ fn far_light(at: vec3<f32>, along: vec3<f32>, wide: f32) -> Light {
 
 // The same for a ray that began in haze or was turned by it. The sky right around the Sun is so bright and so small that
 // hardly any of them would hit it, and one that did would light its cell for hundreds of pictures. Haze turns light by more
-// than this, so each sees the mean of 16 places on a square of 3°. With a larger one, too much light comes through windows that let
-// the Sun in.
+// than this, so each sees the mean of 16 places on a square of 3°. With a larger one, too much light gets through windows
+// in the Sun.
 fn far_light_wide(at: vec3<f32>, along: vec3<f32>, dice: vec4<f32>) -> Light {
     return sky_around(along, dice.xy) * haze_lets(at, along, FAR, FULL) + mist_light(at, along);
 }
@@ -362,11 +362,28 @@ fn touch_air(at: vec3<f32>, kind: u32, dice: vec3<f32>, place: ptr<function, Whe
 }
 
 // Where the light of a cell in the air comes from, as means over all of it, which stay right with few rays: the
-// direction, and its products xx - 1/3, yy - 1/3, xy, yz and zx.
+// direction, its products xx - 1/3, yy - 1/3, xy, yz and zx, and `Cubes`. Under a sky, the third order says how sharply
+// it ends at the ground. Without it, fog just above the horizon would be a tenth too dark.
 struct From {
     first: vec3<f32>,
-    second: vec2<f32>,
-    third: vec3<f32>,
+    same: vec2<f32>,
+    mixed: vec3<f32>,
+    cubes: Cubes,
+}
+
+// The seven harmonics of the third order in a direction, without their weights.
+struct Cubes {
+    a: vec4<f32>,
+    b: vec3<f32>,
+}
+
+fn cubes_of(v: vec3<f32>) -> Cubes {
+    let q = v * v;
+    let z = 5.0 * q.z - 1.0;
+    return Cubes(
+        vec4(v.y * (3.0 * q.x - q.y), v.x * v.y * v.z, v.y * z, v.z * (z - 2.0)),
+        vec3(v.x * z, v.z * (q.x - q.y), v.x * (q.x - 3.0 * q.y)),
+    );
 }
 
 // What the haze sends along `-along` of such light, for each band.
@@ -375,70 +392,88 @@ fn turned_there(along: vec3<f32>, around: From, shares: u32) -> Light {
     let by_band = unpack4x8snorm(shares);
     let mean = dot(by_band, vec4(0.25));
     let share = select(Light(1.0), clamp(by_band / mean, Light(0.0), Light(2.5)), mean > 0.1);
-    let long = length(around.first);
-    let main = around.first / max(long, 1e-6);
-    let second = clamp(1.5 * squared(main, around), 1e-4, 1.0);
-    // Harmonics up to the fourth order are good for light from a large part of the sky. How the third and fourth
-    // go on after the first two is right for lobes, for even light with a lobe, and between them.
-    let falls = clamp(log(second) / log(clamp(long, 1e-4, 0.9999)), 1.0, 8.0);
-    let third = pow(max(long, 1e-4), pow(falls, 1.58496));
-    let fourth = pow(max(long, 1e-4), falls * falls);
-    let more = vec4(3.0, 5.0, 7.0, 9.0) * mix(world.haze_soft_means, world.smoke_means, select(0.0, smoky, HAS_SMOKE));
-    let c = dot(along, main);
-    let last = more.z * third * (2.5 * c * c - 1.5) * c + more.w * fourth * ((4.375 * c * c - 3.75) * c * c + 0.375);
-    var wide = 1.0 + share * (more.x * dot(along, around.first) + more.y * 1.5 * squared(along, around) + last);
-    // So few orders can go below nothing. Without that there would be too much light, so all of it gets less.
-    let orders = more * vec4(long, second, third, fourth);
-    if orders.x + orders.z > 0.6 {
-        // Legendre's nodes.
-        const NODES = array(-0.9602898565, -0.7966664774, -0.5255324099, -0.1834346425, 0.1834346425, 0.5255324099, 0.7966664774, 0.9602898565);
-        const WORTH = array(0.0506142681, 0.1111905172, 0.1568533229, 0.1813418917, 0.1813418917, 0.1568533229, 0.1111905172, 0.0506142681);
-        var whole = Light(0.0);
-        for (var i = 0u; i < 8u; i++) {
-            let x = NODES[i];
-            let y = x * x;
-            let sum = orders.x * x + orders.y * (1.5 * y - 0.5) + orders.z * (2.5 * y - 1.5) * x
-                + orders.w * ((4.375 * y - 3.75) * y + 0.375);
-            whole += WORTH[i] * max(1.0 + share * sum, Light(0.0));
-        }
-        wide /= max(whole, Light(0.5));
+    let main = axis_of(around);
+    // From the fourth order on, it goes on like a lobe after the two before. Then the light of windows is right, that of
+    // the Sun after one turn or more, and that of a wide sky, which has hardly any more.
+    let second = max(1.5 * squared(main, around), 0.0);
+    let third = clamp(cubed(main, around), 0.0, second);
+    let falls = min(third / max(second, 1e-4), 0.98);
+    var orders = dot(haze_means() * vec3(3.0, 5.0, 7.0),
+        vec3(dot(along, around.first), 1.5 * squared(along, around), cubed(along, around)));
+    if falls > 0.03 {
+        orders += third / (falls * falls * falls) * haze_sends_rest(dot(along, main), falls);
     }
-    // Light through a hole, and around the Sun, is a lobe with the same means, and some that is even.
-    let narrow = clamp(second / max(long, 0.02), 0.02, 0.97);
-    let part = max(smoothstep(0.65, 0.95, narrow), smoothstep(0.35, 0.55, long) * (1.0 - smoothstep(2.1, 2.5, falls)));
-    if part <= 0.0 {
-        return max(wide, Light(0.0)) * (0.25 / PI);
-    }
-    let turned = haze_sends_all(c, narrow, SOFT);
-    let lobe = mix(Light(0.25 / PI), Light(turned), min(share * long / narrow, Light(1.0)));
-    return mix(max(wide, Light(0.0)) * (0.25 / PI), lobe, part);
+    return max(1.0 + share * orders, Light(0.0)) * (0.25 / PI);
+}
+
+// Around which direction the finer orders of such light lie. Its mean direction isn't that: in a layer of fog, more light
+// comes from above than from the side, but the brightest part of it is still close to the Sun. This is one step from there
+// to where the second order is largest, and one for the third.
+fn axis_of(around: From) -> vec3<f32> {
+    let v = around.first / max(length(around.first), 1e-6);
+    let q = v * v;
+    let own = around.same;
+    let m = around.mixed;
+    let second = vec3(dot(vec3(own.x, m.x, m.z), v), dot(vec3(m.x, own.y, m.y), v), dot(vec3(m.z, m.y, -own.x - own.y), v)) + v / 3.0;
+    // How that of `cubed` changes with the direction.
+    let a = around.cubes.a * vec4(0.625, 15.0, 0.375, 0.25);
+    let b = around.cubes.b * vec3(0.375, 3.75, 0.625);
+    let third = a.x * vec3(6.0 * v.x * v.y, 3.0 * (q.x - q.y), 0.0)
+        + a.y * v.yxx * v.zzy
+        + a.z * vec3(-2.0 * v.x * v.y, 4.0 * q.z - q.x - 3.0 * q.y, 8.0 * v.y * v.z)
+        + a.w * vec3(-6.0 * v.x * v.z, -6.0 * v.y * v.z, 6.0 * q.z - 3.0 * (q.x + q.y))
+        + b.x * vec3(4.0 * q.z - 3.0 * q.x - q.y, -2.0 * v.x * v.y, 8.0 * v.x * v.z)
+        + b.y * vec3(2.0 * v.x * v.z, -2.0 * v.y * v.z, q.x - q.y)
+        + b.z * vec3(3.0 * (q.x - q.y), -6.0 * v.x * v.y, 0.0);
+    let both = second / max(length(second), 1e-6) + third / max(length(third), 1e-6);
+    return both / max(length(both), 1e-6);
 }
 
 // The mean of cosine² - 1/3 to a direction.
 fn squared(along: vec3<f32>, around: From) -> f32 {
-    let own = around.second;
-    return dot(along * along, vec3(own, -own.x - own.y)) + 2.0 * dot(along * along.yzx, around.third);
+    let own = around.same;
+    return dot(along * along, vec3(own, -own.x - own.y)) + 2.0 * dot(along * along.yzx, around.mixed);
 }
 
-fn from_of(bits: vec4<u32>) -> From {
+// That of the third polynomial of Legendre.
+fn cubed(along: vec3<f32>, around: From) -> f32 {
+    let there = cubes_of(along);
+    return dot(there.a * vec4(0.625, 15.0, 0.375, 0.25), around.cubes.a)
+        + dot(there.b * vec3(0.375, 3.75, 0.625), around.cubes.b);
+}
+
+fn from_of(bits: vec4<u32>, more: vec4<u32>) -> From {
     let a = unpack2x16float(bits.x);
     let b = unpack2x16float(bits.y);
-    return From(vec3(a, b.x), vec2(b.y, unpack2x16float(bits.z).x), vec3(unpack2x16float(bits.z).y, unpack2x16float(bits.w)));
+    let c = unpack2x16float(bits.z);
+    return From(vec3(a, b.x), vec2(b.y, c.x), vec3(c.y, unpack2x16float(bits.w)),
+        Cubes(vec4(unpack2x16float(more.x), unpack2x16float(more.y)), vec3(unpack2x16float(more.z), unpack2x16float(more.w).x)));
 }
 
-// For light that photons brought to a cell, of which only the first mean is known.
+// For light that photons brought to a cell, which is about the same all around its main direction.
 fn turned_photons(c: u32, along: vec3<f32>) -> f32 {
     let sum = notes[c].towards;
     let long = length(sum);
     if long <= 0.0 {
         return 0.25 / PI;
     }
-    return haze_sends_all(dot(along, sum) / long, min(long / max(notes[c].brought, 1e-20), 1.0), SOFT);
+    let brought = max(notes[c].brought, 1e-20);
+    let first = min(long / brought, 1.0);
+    let second = clamp(notes[c].orders.x / brought, first * first, first);
+    let third = clamp(notes[c].orders.y / brought, 0.0, second);
+    let falls = min(third / max(second, 1e-4), 0.98);
+    let cosine = dot(along, sum) / long;
+    let c2 = cosine * cosine;
+    var orders = dot(haze_means(), vec3(3.0 * cosine * first, (7.5 * c2 - 2.5) * second, (17.5 * c2 - 10.5) * cosine * third));
+    if falls > 0.03 {
+        orders += third / (falls * falls * falls) * haze_sends_rest(cosine, falls);
+    }
+    return max(1.0 + orders, 0.0) * (0.25 / PI);
 }
 
 // For light of the sky in a cell.
 fn turned_sky(c: u32, along: vec3<f32>) -> Light {
-    return turned_there(along, from_of(notes[c].sky_from), notes[c].shares);
+    return turned_there(along, from_of(notes[c].sky_from, notes[c].sky_shown), notes[c].shares);
 }
 
 // For all light of a cell on a ray that haze has turned, as the last picture knew it.
@@ -456,15 +491,19 @@ fn turned_all(c: u32, along: vec3<f32>) -> Light {
 fn add_from(note: ptr<function, Note>, along: vec3<f32>, light: Light, dice: vec4<f32>) {
     (*note).sky += light;
     let all = all_of(light) / max(all_of((*note).sky), 1e-20);
-    let old = from_of((*note).sky_from);
+    let old = from_of((*note).sky_from, (*note).sky_shown);
     let first = mix(old.first, along, all);
-    let second = mix(old.second, along.xy * along.xy - 1.0 / 3.0, all);
-    let third = mix(old.third, along * along.yzx, all);
-    (*note).sky_from = vec4(pack2x16float(first.xy), pack2x16float(vec2(first.z, second.x)),
-        pack2x16float(vec2(second.y, third.x)), pack2x16float(third.yz));
+    let same = mix(old.same, along.xy * along.xy - 1.0 / 3.0, all);
+    let mixed = mix(old.mixed, along * along.yzx, all);
+    (*note).sky_from = vec4(pack2x16float(first.xy), pack2x16float(vec2(first.z, same.x)),
+        pack2x16float(vec2(same.y, mixed.x)), pack2x16float(mixed.yz));
+    let there = cubes_of(along);
+    let a = mix(old.cubes.a, there.a, all);
+    let b = mix(old.cubes.b, there.b, all);
+    (*note).sky_shown = vec4(pack2x16float(a.xy), pack2x16float(a.zw), pack2x16float(b.xy), pack2x16float(vec2(b.z, 0.0)));
     // Rounded up or down by chance, or small steps would get lost.
-    let same = dot(along, first) / max(length(first), 1e-6);
-    let shares = mix(unpack4x8snorm((*note).shares), Light(same), light / max((*note).sky, Light(1e-20)));
+    let ahead = dot(along, first) / max(length(first), 1e-6);
+    let shares = mix(unpack4x8snorm((*note).shares), Light(ahead), light / max((*note).sky, Light(1e-20)));
     (*note).shares = pack4x8snorm((floor(shares * 127.0 + dice)) / 127.0);
 }
 
@@ -496,13 +535,22 @@ fn bent_light_in_air(fine: u32, wide: u32, along: vec3<f32>) -> Light {
 }
 
 // How much of the light from one direction haze sends to an eye, for each metre of a place with so much of it that is so
-// deep in it. What isn't turned much on the way from there still counts. `before` is that of `Veil`.
-fn haze_to_eye(cosine: f32, much: vec2<f32>, depth: vec2<f32>, before: f32) -> Light {
+// deep in it. What isn't turned much on the way from there still counts. `before` is that of `Veil`. `come` is how much
+// haze the light has gone through, in the same metres. Some was turned a little there, too, and so the lobe of what is
+// turned a little here gets wider. Without that, the glow of a lamp 40 m away is a fifth too dark a few degrees from it.
+// The number is fitted to a sum over all turns for drops of 15 µm: `glow_of_lamps` in `haze.rs`.
+fn haze_to_eye(cosine: f32, much: vec2<f32>, depth: vec2<f32>, before: f32, come: f32) -> Light {
+    let sends = world.haze * world.haze_keeps;
     let soft = world.haze_soft * world.haze_soft_keeps * both_lobes(cosine, world.haze_soft_lobes);
-    let whole = world.haze * world.haze_keeps * both_lobes(cosine, world.haze_lobes);
+    // The difference between the lobes of all light and of the soft one. The second ones are the same.
+    let wider = min(1.0 + 0.28 * dot(world.haze - world.haze_soft, vec4(0.25)) * come, 4.0);
+    let all = 1.0 - world.haze_lobes.w;
+    let rest = world.haze_lobes.w / world.haze_soft_lobes.w - world.haze_lobes.w;
+    let less = wider * (1.0 - world.haze_lobes.x);
+    let ahead = all * haze_lobe(cosine, 1.0 - less, 0.0) - rest * haze_lobe(cosine, 1.0 - less * all / rest, 0.0);
     let behind = exp(-world.haze_soft * depth.x);
     let straight = exp(-world.haze * depth.x - (world.haze - world.haze_soft) * before);
-    let fog = much.x * (soft * behind + max(whole - soft, Light(0.0)) * straight);
+    let fog = much.x * (soft * behind + sends * max(ahead, 0.0) * straight);
     if !HAS_SMOKE {
         return fog;
     }

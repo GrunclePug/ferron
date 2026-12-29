@@ -26,7 +26,8 @@ struct World {
     haze_soft: vec4<f32>,
     haze_soft_keeps: vec4<f32>,
     haze_soft_lobes: vec4<f32>,
-    haze_soft_means: vec4<f32>,     // of the first four polynomials of Legendre of the cosine
+    haze_soft_means: vec4<f32>,     // of the first three polynomials of Legendre of the cosine
+    haze_soft_rest: vec4<f32>,      // and of all others: see `Split::rest`
     haze_ground: vec4<f32>,         // how bright the ground at the horizon is under it, over how the sky has it
     haze_bottom: f32,               // below that height, there is none
     pad_a: u32,
@@ -39,6 +40,7 @@ struct World {
     smoke_keeps: array<vec4<f32>, 2>,
     smoke_lobes: array<vec4<f32>, 2>,
     smoke_means: vec4<f32>,
+    smoke_rest: vec4<f32>,
     smoke_x: vec4<f32>,
     smoke_y: vec4<f32>,
     smoke_z: vec4<f32>,

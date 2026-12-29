@@ -22,7 +22,7 @@ const MOST_SHINERS: u32 = 1 << 14;
 /// Cells that share one place in the table, and bytes in `Cell`, `Catch`, `Note` and `Pixel` in `live.wgsl`.
 const SLOTS: u32 = 8;
 const CELL: u32 = 32;
-const CATCH: u32 = 76;
+const CATCH: u32 = 84;
 const NOTE: u32 = 176;
 const PIXEL: u32 = 64;
 /// Bytes in a `Found` in `live.wgsl`.

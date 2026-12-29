@@ -301,38 +301,30 @@ fn haze_sends(cosine: f32, how: u32) -> f32 {
     return sum;
 }
 
-// The mean of the second polynomial of Legendre over cosine² times a lobe of Henyey and Greenstein.
-fn second_of(g: f32) -> f32 {
+// The means of the first three polynomials of Legendre over what the haze at the last place sends, if light that nearly goes
+// straight on counts as if it did.
+fn haze_means() -> vec3<f32> {
+    return mix(world.haze_soft_means, world.smoke_means, select(0.0, smoky, HAS_SMOKE)).xyz;
+}
+
+// What it sends of light that comes from around one direction, from the fourth order of the harmonics on, times 4 PI. The
+// orders of that light fall by the same factor each, as if they began at 1.
+fn haze_sends_rest(cosine: f32, falls: f32) -> f32 {
+    var rest = rest_of(cosine, falls, world.haze_soft_rest);
+    if HAS_SMOKE {
+        rest = mix(rest, rest_of(cosine, falls, world.smoke_rest), smoky);
+    }
+    return rest;
+}
+
+fn rest_of(cosine: f32, falls: f32, rest: vec4<f32>) -> f32 {
+    // The sum of all orders of such a row is the lobe of Henyey and Greenstein.
+    let g = rest.yw * falls;
     let g2 = g * g;
-    return 2.0 / 15.0 + g2 * (11.0 / 21.0 + 12.0 / 35.0 * g2);
-}
-
-// The same for light from many directions around one, spread like the lobe of Henyey and Greenstein with the mean
-// cosine `narrow`. Each order of the harmonics of the result is the product of both. For one more such lobe, that is
-// one again, with both numbers multiplied. For that of Draine, this finds the one with the right first two orders.
-fn haze_sends_all(cosine: f32, narrow: f32, how: u32) -> f32 {
-    var sum = 0.0;
-    if !HAS_SMOKE || smoky < 1.0 {
-        sum = lobes_send_all(cosine, narrow, haze_as(how).lobes);
-    }
-    if HAS_SMOKE && smoky > 0.0 {
-        sum = mix(sum, lobes_send_all(cosine, narrow, smoke_as().lobes), smoky);
-    }
-    return sum;
-}
-
-fn lobes_send_all(cosine: f32, narrow: f32, lobes: vec4<f32>) -> f32 {
-    let whole = 1.0 + lobes.z * (1.0 + 2.0 * lobes.y * lobes.y) / 3.0;
-    let first = narrow * lobes.y * (1.0 + lobes.z * (3.0 + 2.0 * lobes.y * lobes.y) / 5.0) / whole;
-    let second = narrow * narrow * (lobes.y * lobes.y + lobes.z * second_of(lobes.y)) / whole;
-    var g = lobes.y * narrow;
-    var alpha = 0.0;
-    for (var i = 0u; i < 2u; i++) {
-        let g2 = g * g;
-        alpha = clamp((second - g2) / max(second_of(g) - second * (1.0 + 2.0 * g2) / 3.0, 1e-4), 0.0, 1000.0);
-        g = first * (1.0 + alpha * (1.0 + 2.0 * g2) / 3.0) / (1.0 + alpha * (3.0 + 2.0 * g2) / 5.0);
-    }
-    return mix(haze_lobe(cosine, lobes.x * narrow, 0.0), haze_lobe(cosine, g, alpha), lobes.w);
+    let a = 1.0 + g2 - 2.0 * g * cosine;
+    let c2 = cosine * cosine;
+    let first = 1.0 + 3.0 * g * cosine + 2.5 * g2 * (3.0 * c2 - 1.0) + 3.5 * g2 * g * (5.0 * c2 - 3.0) * cosine;
+    return dot(rest.xz, (1.0 - g2) / (a * sqrt(a)) - first);
 }
 
 // The direction in which light goes on.

@@ -65,8 +65,8 @@ fn from_lamps(veil: Veil, guide: u32, dice: ptr<function, vec4<u32>>) -> Lit {
             continue;
         }
         let chance = 0.5 * (even + hazy) * chosen.chance / row.area * d2 / cosine;
-        let value = lamp_glow((*matter).glow, lamp, across, cosine) * haze_to_eye(dot(veil.along, along), thick, depth, veil.before)
-            / chance;
+        let value = lamp_glow((*matter).glow, lamp, across, cosine) / chance
+            * haze_to_eye(dot(veil.along, along), thick, depth, veil.before, thick.x * sqrt(d2));
         let much = max(max(value.x, value.y), max(value.z, value.w));
         sum += much;
         if much > 0.0 && roll(dice).x * sum < much {
@@ -118,7 +118,7 @@ fn haze(@builtin(global_invocation_id) id: vec3<u32>) {
             from_there.at = veil.start + place.far * veil.along;
             from_there.beam = from_hazy_sun_ahead(from_there.at, veil.along, &dice);
             from_there.light = from_there.beam.light
-                * haze_to_eye(dot(veil.along, from_there.beam.along), place.much, place.depth, veil.before)
+                * haze_to_eye(dot(veil.along, from_there.beam.along), place.much, place.depth, veil.before, 0.0)
                 / (place.chance * f32(PLACES));
         } else if world.shiners > 0u {
             let far = haze_place(veil.start, veil.along, veil.far, turn).far;
@@ -137,7 +137,8 @@ fn haze(@builtin(global_invocation_id) id: vec3<u32>) {
         let beam = from_fire(at, roll(&dice));
         if place.chance > 0.0 && beam.chance > 0.0 {
             smoke_pace = 2.0;
-            light += haze_to_eye(dot(veil.along, beam.along), place.much, place.depth, veil.before) / place.chance * beam.light
+            light += haze_to_eye(dot(veil.along, beam.along), place.much, place.depth, veil.before, place.much.x * beam.distance)
+                / place.chance * beam.light
                 * fire_seen(at, beam.along, 0.0, IN_AIR, beam.along, SOFT);
         }
     }
