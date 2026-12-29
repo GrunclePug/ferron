@@ -145,28 +145,48 @@ fn line_at(c: u32, part: vec2<f32>) -> u32 {
     return UNKNOWN;
 }
 
+// How many places are on another side of these lines than what is there says.
+fn wrong_with(lines: u32, found: ptr<function, array<u32, PLACES>>, shift: vec2<f32>) -> u32 {
+    var wrong = 0u;
+    for (var i = 0u; i < PLACES; i++) {
+        let there = (*found)[i];
+        wrong += u32(there != UNKNOWN && (there != 0u) != is_beyond(lines, part_of(i, shift) - 0.5));
+    }
+    return wrong;
+}
+
 // The lines of a cell that has `old` ones, from what is at its places.
 fn lines_from(found: array<u32, PLACES>, old: u32, shift: vec2<f32>) -> u32 {
     // A copy, because the other can't be read at places that aren't known before.
     var there = found;
-    // One line, and another one for what that doesn't explain.
-    var lines = 0u;
-    for (var i = 0u; i < PLACES; i++) {
-        if there[i] != UNKNOWN && there[i] > 0xffu && lines <= 0xffffu && !is_beyond(lines, part_of(i, shift) - 0.5) {
-            lines |= there[i] << select(16u, 0u, lines == 0u);
-        }
+    let hidden = wrong_with(0u, &there, shift);
+    if hidden == 0u && old == 0u {
+        return 0u;
     }
-    // Legs of tables and books hide something, too, but they don't part a cell in two.
-    var wrong = 0u;
-    var wrong_before = 0u;
-    for (var i = 0u; i < PLACES; i++) {
-        if there[i] != UNKNOWN {
-            wrong += u32((there[i] != 0u) != is_beyond(lines, part_of(i, shift) - 0.5));
-            wrong_before += u32((there[i] != 0u) != is_beyond(old, part_of(i, shift) - 0.5));
-        }
-    }
-    if old != 0u && wrong_before <= 2u {
+    if old != 0u && wrong_with(old, &there, shift) <= max(2u, hidden / 2u) {
         return old;
     }
-    return select(0u, lines, wrong == 0u);
+    // The line that explains most, and another one for what that doesn't. The bars of a window and the edges of a stone
+    // hide something, too, and would give other lines.
+    var lines = 0u;
+    var wrong = hidden;
+    for (var number = 0u; number < 2u; number++) {
+        let first = lines;
+        for (var i = 0u; i < PLACES && wrong > 0u; i++) {
+            if there[i] == UNKNOWN || there[i] <= 0xffu {
+                continue;
+            }
+            let more = first | there[i] << (16u * number);
+            let wrong_more = wrong_with(more, &there, shift);
+            if wrong_more < wrong {
+                wrong = wrong_more;
+                lines = more;
+            }
+        }
+        if lines == 0u {
+            break;
+        }
+    }
+    // Legs of tables and books don't part a cell in two.
+    return select(0u, lines, 4u * wrong <= hidden);
 }

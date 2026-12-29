@@ -267,7 +267,8 @@ fn where_in_air(at: vec3<f32>, kind: u32, turn: u32, larger: i32) -> Where {
 fn anchor_of(c: u32) -> vec3<f32> {
     let bits = notes[c].anchor;
     let part = (vec3<f32>(vec3(bits, bits >> 10u, bits >> 20u) & vec3(1023u)) + 0.5) / 1024.0;
-    return (vec3<f32>(notes[c].at) + part) * size_of(notes[c].code) - SHIFTED;
+    let size = size_of(notes[c].code);
+    return (vec3<f32>(notes[c].at) + part) * size - select(GRID * size, SHIFTED, is_in_air(notes[c].code));
 }
 
 fn sees(from_there: vec3<f32>, to: vec3<f32>) -> bool {
