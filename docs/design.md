@@ -1627,6 +1627,10 @@ What it can't do or gets wrong:
 
 **The fog of a whole valley** can't be filled with photons. Beyond the world of a game, haze is the same in each direction, so its light is known without them: by discrete ordinates [499], in the form with one small matrix for each order [500]. The processor solves that in a few milliseconds when the haze or the Sun changes, and writes a table of the light at 12 heights in 1,024 directions. Rays that leave the world end there.
 
+**Fog lies on a ground.** With `Haze::down_to`, there is none below a height, and `World::lowest` is a good one. Beyond the things of a world, the ground then is as bright as the sky shows it under the horizon, but times how much less light gets to it through all of the haze. The table knows that ground, by a second small matrix for each order. Without one, there is haze below for ever. White fog doesn't swallow light, so it shone from there like snow: in fog of 60 m, the light of the sky in the church, whose lawn is only 120 m wide, was 14% too bright. With the lawn as the ground of all the land, it is right within 2%.
+
+**The heights of the table** used to be spread evenly over the world. A house with hills around it is 10 km wide, so there was one height in the clear air above the fog, one deep below the ground, and the rays took a mean of both. Now the heights go by how much haze there is up to them, closer together near its top and near the ground. Between two of them, the light is right within 1% on average for fog, and 2% for smoke.
+
 **Nobody pays for haze that isn't there.** Even asking whether there is any took up to 0.5 ms of a picture, so shaders know nothing of it until a world has some for the first time. Making them takes a driver up to 9 seconds on a device that has never seen them. With `Live::set_waits(false)`, a game goes on without haze until another thread has them ready. The same is true for velvet, thin films and other rare surfaces. An empty haze at the start prepares them.
 
 | Test | Result |
@@ -1634,7 +1638,8 @@ What it can't do or gets wrong:
 | White haze that swallows nothing, over white ground under a sky that is the same everywhere, can't be seen | within 1% for drops of 0.03 to 30 µm (exact), and 2% (live) |
 | How much of a lamp is left behind fog that gets thinner with the height, against a formula (exact) | within 0.3% |
 | The glow around a small lamp, against a sum over the way (exact) | within 3% |
-| Light in a layer of fog that goes on forever, against millions of random walks | within 1% |
+| Light in a layer of fog that goes on forever, over a ground or not, against millions of random walks | within 3% for each direction, and mostly 1% |
+| How much darker the ground is under fog and smoke, against random walks | within 1% |
 | Pictures in the open and in a room, in fog of 60 m and 1 km and in smoke, against the exact tracer (live) | [within 1% in most cases, 3.2% at most](benchmarks.md#lighting-for-games) |
 | The same in fog of 15 m | within 5% |
 | A game that doesn't wait for shaders | the picture goes on without haze, and then has it |
@@ -1646,8 +1651,7 @@ What it can't do or gets wrong:
 * Where the light in thick fog comes from a small window, patches of it are a quarter too bright or too dark for the first 100 pictures, and a tenth after 300.
 * Haze has no shape. [Smoke](#smoke-and-fire-in-games-ferron-light) does.
 * Shadows of clouds with a depth fall on the ground, but not into the fog far away.
-* Below the land around a world, its fog goes on without an end.
-* The table for the haze outside doesn't know that ground. Where a world ends close to what one sees, light from its edge is too bright. In fog of 60 m, the light of the sky in the church, whose lawn is 120 m wide, is 14% too bright, and half of that comes from there.
+* The ground beyond a world is flat, and as bright as the sky shows it, whatever the land in the world is made of. A ray that has gone through so much fog that hardly any light would come straight back ends in the table, also within the world.
 * The exact tracer stops paths after 4,096 turns. In haze that swallows nothing and never ends, that leaves out a little light.
 * A ray that has met something and then turns in fog right next to a lamp is very bright. That happens once in some hundred pictures, and is a flash of a few pixels.
 

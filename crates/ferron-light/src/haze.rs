@@ -9,7 +9,7 @@ use crate::{Bands, HazeKind};
 /// lamps and of the Sun visible, and hide what is far away.
 ///
 /// Up to the height `top`, the haze is the same everywhere. Above, it gets thinner by a factor of e for
-/// each time `fade` metres. There is none inside of glass and water.
+/// each time `fade` metres. There is none below `bottom`, and none inside of glass and water.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Haze {
     /// The part of the light that it sends elsewhere on each metre up to `top`, if it's a small one: its
@@ -24,6 +24,10 @@ pub struct Haze {
     pub top: f32,
     /// How fast it does, in metres.
     pub fade: f32,
+    /// Where the haze ends, in metres: the lowest ground of the land. Beyond the things of a world, the ground is
+    /// there and as bright as the sky shows it below the horizon. Without a number, there is haze below as well,
+    /// for ever, and white fog shines from there like snow.
+    pub bottom: Option<f32>,
 }
 
 impl Default for Haze {
@@ -36,6 +40,9 @@ impl Default for Haze {
 /// meteorological optical range.
 const JUST_SEEN: f32 = 0.05;
 
+/// The bottom of haze that goes on for ever: so far down that no light comes back from there.
+pub(crate) const NOWHERE: f32 = -1e30;
+
 impl Haze {
     /// Fog in which one can see `sight` metres far. Below 1,000 it is called fog, and below 50 it is very
     /// thick.
@@ -46,6 +53,7 @@ impl Haze {
             drops: 15.0,
             top: 20.0,
             fade: 20.0,
+            bottom: None,
         }
     }
 
@@ -60,12 +68,21 @@ impl Haze {
             drops,
             top: 100.0,
             fade: 1000.0 * kind.height() as f32,
+            bottom: None,
         }
     }
 
     /// The same up to another height, above which it gets thinner over `fade` metres.
     pub fn up_to(self, top: f32, fade: f32) -> Self {
         Self { top, fade, ..self }
+    }
+
+    /// The same down to the ground at some height, and not below.
+    pub fn down_to(self, bottom: f32) -> Self {
+        Self {
+            bottom: Some(bottom),
+            ..self
+        }
     }
 
     /// One gram of fresh soot in each cubic metre, as flames make it. It takes most of the light that it meets, and
@@ -96,6 +113,10 @@ impl Haze {
             top: if self.top.is_finite() { self.top } else { 0.0 },
             fade: self.fade.clamp(0.01, 1e5),
             on: (out != [0.0; 4]).into(),
+            bottom: self
+                .bottom
+                .filter(|height| *height > NOWHERE)
+                .unwrap_or(NOWHERE),
             ..HazeRow::default()
         }
         .for_light(&self.split())
@@ -185,6 +206,10 @@ pub(crate) struct HazeRow {
     pub soft_lobes: [f32; 4],
     /// The means of the first four polynomials of Legendre.
     pub soft_means: [f32; 4],
+    /// How bright the ground is under it, over how bright the sky shows it.
+    pub ground: Bands,
+    pub bottom: f32,
+    pub pad: [f32; 3],
 }
 
 impl HazeRow {

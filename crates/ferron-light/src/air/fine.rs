@@ -14,6 +14,7 @@ use super::night::{self, Beyond};
 use super::stars::REACH;
 use super::waves::settle;
 use crate::cloudscape::Bends;
+use crate::mist::Span;
 use crate::{Bands, Sun};
 
 type Four = [f32; 4];
@@ -228,11 +229,10 @@ pub(crate) struct HeavenRow {
     nights: u32,
     /// Whether there is more than the map.
     fine: u32,
-    /// Where the light of far haze begins, its lowest height, and how far apart the heights are.
+    /// Where the light of far haze begins, and its heights.
     pub mist: u32,
-    pub mist_low: f32,
-    pub mist_step: f32,
-    pad: u32,
+    pad: [u32; 3],
+    pub mist_span: Span,
     domes_at: [DomeRow; HeavenRow::DOMES],
     nights_at: [Night; 2],
     faint: Four,
@@ -282,9 +282,8 @@ impl Fine {
             nights: self.night.len().min(2) as u32,
             fine: 1,
             mist: 0,
-            mist_low: 0.0,
-            mist_step: 1.0,
-            pad: 0,
+            pad: [0; 3],
+            mist_span: Span::default(),
             domes_at,
             nights_at,
             faint: self.fixed.faint,

@@ -45,7 +45,7 @@ fn is_far(at: vec3<f32>) -> bool {
     let way = at - live.eye;
     let far = length(way);
     let thin = min(min(world.haze_soft.x, world.haze_soft.y), min(world.haze_soft.z, world.haze_soft.w));
-    return far > 1e-3 && layer_depth(live.eye, way / far, far) * thin > 6.0;
+    return far > 1e-3 && layer_depth(live.eye, way / far, far) * thin > 12.0;
 }
 
 // What haze far away sends along a ray that comes from its middle: see `mist.rs`.
@@ -57,7 +57,12 @@ fn mist_light(at: vec3<f32>, along: vec3<f32>) -> Light {
     const UPS = 32u;
     const AROUNDS = 32u;
     let v = sign(along.y) * sqrt(abs(along.y));
-    let tall = clamp((at.y - heavens.mist_low) / heavens.mist_step, 0.0, f32(TALL) - 1.001);
+    let above = world.haze_fade - haze_sum(at.y - world.haze_top);
+    let whole = log(1.0 + heavens.mist_thick * (heavens.mist_low - heavens.mist_high));
+    let from_high = log(1.0 + heavens.mist_thick.x * max(above - heavens.mist_high, 0.0));
+    let from_low = log(1.0 + heavens.mist_thick.y * max(heavens.mist_low - above, 0.0));
+    let place = (whole.x - from_high + from_low) / max(whole.x + whole.y, 1e-9);
+    let tall = clamp(place * f32(TALL - 1u), 0.0, f32(TALL) - 1.001);
     let up = clamp((v * 0.5 + 0.5) * f32(UPS) - 0.5, 0.0, f32(UPS) - 1.001);
     let around = fract(atan2(along.z, along.x) / (2.0 * PI)) * f32(AROUNDS) + f32(AROUNDS) - 0.5;
     var light = Light(0.0);

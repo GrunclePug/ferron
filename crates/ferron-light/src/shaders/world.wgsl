@@ -27,6 +27,11 @@ struct World {
     haze_soft_keeps: vec4<f32>,
     haze_soft_lobes: vec4<f32>,
     haze_soft_means: vec4<f32>,     // of the first four polynomials of Legendre of the cosine
+    haze_ground: vec4<f32>,         // how bright the ground at the horizon is under it, over how the sky has it
+    haze_bottom: f32,               // below that height, there is none
+    pad_a: u32,
+    pad_b: u32,
+    pad_c: u32,
     // The same for smoke whose cells have 1. It is on a grid: rows of the matrix from the world to its cells, how many
     // there are along each side, and about how much is in the thickest ones, or 0 if there is no smoke.
     // First if light that nearly goes straight on counts as if it did, and then exactly.

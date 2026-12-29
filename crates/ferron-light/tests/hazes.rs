@@ -76,7 +76,7 @@ fn white_haze_vanishes_under_a_white_sky() {
     });
 }
 
-/// What one can just see at `sight` metres, and how haze gets thinner with the height.
+/// What one can just see at `sight` metres, how haze gets thinner with the height, and where it ends.
 #[test]
 fn haze_takes_light_away_as_it_should() {
     let fog = Haze {
@@ -86,28 +86,29 @@ fn haze_takes_light_away_as_it_should() {
         ..Haze::fog(40.0)
     };
     // A bright ball, seen along these ways.
-    let cases = [
-        (
-            "level",
-            Vec3::new(0.0, 1.0, 0.0),
-            Vec3::new(0.0, 1.0, -40.0),
-        ),
-        ("up", Vec3::new(0.0, -10.0, 0.0), Vec3::new(20.0, 50.0, 0.0)),
-        (
-            "down",
-            Vec3::new(5.0, 90.0, 0.0),
-            Vec3::new(20.0, 10.0, 3.0),
-        ),
-        (
-            "above",
-            Vec3::new(0.0, 30.0, 0.0),
-            Vec3::new(30.0, 30.0001, 0.0),
-        ),
-    ];
-    for (name, from, to) in cases {
+    let level = [Vec3::new(0.0, 1.0, 0.0), Vec3::new(0.0, 1.0, -40.0)];
+    let up = [Vec3::new(0.0, -10.0, 0.0), Vec3::new(20.0, 50.0, 0.0)];
+    let down = [Vec3::new(5.0, 90.0, 0.0), Vec3::new(20.0, 10.0, 3.0)];
+    let above = [Vec3::new(0.0, 30.0, 0.0), Vec3::new(30.0, 30.0001, 0.0)];
+    let [low, high] = [Some(-4.0), Some(12.0)];
+    for (name, [from, to], bottom) in [
+        ("level", level, None),
+        ("up", up, None),
+        ("down", down, None),
+        ("above", above, None),
+        ("level over a ground", level, low),
+        ("under the ground", level, high),
+        ("up through the ground", up, low),
+        ("up through a high ground", up, high),
+        ("down to the ground", [down[1], up[0]], low),
+        ("above a high ground", above, high),
+    ] {
         let mut world = World::new();
         small_ball(&mut world, Matter::lamp(Bands::ALL, PI as f32, 1.0), to);
-        world.set_haze(Some(fog.up_to(5.0, 15.0)));
+        world.set_haze(Some(Haze {
+            bottom,
+            ..fog.up_to(5.0, 15.0)
+        }));
         let far = from.distance(to) - 0.1;
         let eye = Eye {
             fov: 0.05 / far,
@@ -120,6 +121,9 @@ fn haze_takes_light_away_as_it_should() {
             .map(|i| {
                 let part = (f64::from(i) + 0.5) / f64::from(steps);
                 let height = f64::from(from.y) + part * f64::from((to - from).normalize().y * far);
+                if bottom.is_some_and(|bottom| height < f64::from(bottom)) {
+                    return 0.0;
+                }
                 libm::exp(-(height - 5.0).max(0.0) / 15.0) * f64::from(far) / f64::from(steps)
             })
             .sum();
@@ -156,6 +160,7 @@ fn haze_glows_around_a_lamp() {
             drops,
             top: 1e4,
             fade: 1.0,
+            bottom: None,
         }));
         // Something black behind it.
         floor(&mut world, -1.0, Matter::matte(Bands::NONE));
@@ -358,12 +363,12 @@ fn photons_know_that_white_haze_vanishes() {
     }
 }
 
-/// Fog under a sky, over a ground that ends. Below there is more fog, which is much darker.
+/// Fog under a sky, over a floor that ends. Below there is more fog, which is much darker, or the ground of the land
+/// after two metres. Something three kilometres away makes the world so large that fog is a thin layer of it.
 #[test]
 fn photons_light_fog_from_above_and_below() {
     let gpu = gpu();
     let mut world = World::new();
-    world.set_sky(Sky::even(Bands([1000.0; 4])));
     let grey = Matter::matte(Bands([0.4; 4]));
     world
         .add(Mesh::floor(Vec2::splat(4.0), 1.0), grey, Affine3A::IDENTITY)
@@ -372,18 +377,31 @@ fn photons_light_fog_from_above_and_below() {
         fov: 0.4,
         ..Eye::towards(Vec3::new(1.7, 1.5, 1.9), Vec3::new(-2.0, 1.5, 0.2))
     };
-    for drops in [0.5, 15.0] {
+    for (drops, bottom, far) in [
+        (0.5, None, false),
+        (15.0, None, false),
+        (15.0, Some(-2.0), false),
+        (15.0, Some(-2.0), true),
+    ] {
+        let below = if bottom.is_some() { 300.0 } else { 1000.0 };
+        world.set_sky(Sky::from_fn(16, |towards| {
+            Bands([if towards.y < 0.0 { below } else { 1000.0 }; 4])
+        }));
+        if far {
+            small_ball(&mut world, grey, Vec3::new(3000.0, 0.0, 0.0));
+        }
         world.set_haze(Some(Haze {
+            bottom,
             takes: Bands([0.004, 0.005, 0.006, 0.008]),
             drops,
             ..Haze::fog(60.0).up_to(20.0, 20.0)
         }));
         let [seen, exact] = both(&gpu, &mut world, eye, [48, 48], [48, 512]);
-        println!("{drops} µm: {seen:?} for {exact:?}");
+        println!("{drops} µm, {bottom:?}, {far}: {seen:?} for {exact:?}");
         for (seen, exact) in seen.iter().zip(exact) {
             assert!(
                 (seen / exact - 1.0).abs() < 0.05,
-                "{drops} µm: {seen} for {exact}"
+                "{drops} µm, {bottom:?}, {far}: {seen} for {exact}"
             );
         }
     }

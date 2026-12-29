@@ -74,11 +74,14 @@ struct Heavens {
     domes: u32,
     nights: u32,
     fine: u32,
-    // The light of haze far away, from its lowest height on.
+    // The light of haze far away, and its heights: see `Span` in `mist.rs`.
     mist: u32,
+    pad_a: u32,
+    pad_b: u32,
+    pad_c: u32,
     mist_low: f32,
-    mist_step: f32,
-    pad: u32,
+    mist_high: f32,
+    mist_thick: vec2<f32>,
     domes_at: array<Dome, 4>,
     nights_at: array<NightRow, 2>,
     faint: vec4<f32>,
@@ -143,12 +146,17 @@ fn heaven(p: vec2<i32>) -> Light {
     return heavens.rows[heavens.map + 2u * pixel_on_sky(p, i32(world.sky_side))];
 }
 
+// Under haze, the ground at the horizon is darker, because less light gets to it.
+fn under_haze(along: vec3<f32>) -> Light {
+    return select(world.haze_ground, Light(1.0), along.y >= 0.0);
+}
+
 fn sky_light(along: vec3<f32>) -> Light {
     let at = on_sky(along) * f32(world.sky_side) - 0.5;
     let low = floor(at);
     let share = at - low;
     let p = vec2<i32>(low);
-    return mix(
+    return under_haze(along) * mix(
         mix(heaven(p), heaven(p + vec2(1, 0)), share.x),
         mix(heaven(p + vec2(0, 1)), heaven(p + vec2(1, 1)), share.x),
         share.y,
@@ -590,7 +598,7 @@ fn sky_seen(start: vec3<f32>, along: vec3<f32>, wide: f32) -> Light {
     if heavens.fine == 0u || wide * f32(world.sky_side) > 1.8 {
         return sky_light(along);
     }
-    return sky_fine(start, along, wide, wide, true);
+    return under_haze(along) * sky_fine(start, along, wide, wide, true);
 }
 
 // The same without the map, for light that has to be exactly right. Only stars become a glow for wide rays, because
@@ -599,7 +607,7 @@ fn sky_exact(start: vec3<f32>, along: vec3<f32>, wide: f32) -> Light {
     if heavens.fine == 0u {
         return sky_light(along);
     }
-    return sky_fine(start, along, min(wide, 0.005), wide, true);
+    return under_haze(along) * sky_fine(start, along, min(wide, 0.005), wide, true);
 }
 
 // How bright the lamp in the sky is in a direction on its disc, over its mean.
