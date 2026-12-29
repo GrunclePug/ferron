@@ -576,6 +576,65 @@ fn photons_light_haze_through_a_window_on_a_card() {
     }
 }
 
+/// Fog of 60 m in the open, seen a few degrees beside what shines through it.
+#[test]
+#[ignore = "needs a graphics card with ray tracing hardware: make card-test"]
+fn light_in_open_fog_is_right_on_a_card() {
+    let gpu = GpuContext::new_headless_with_rays(false).expect("the card has ray queries");
+    let eye = |up: f32, ahead: f32| Eye {
+        fov: 0.12,
+        ..Eye::towards(Vec3::new(0.0, 1.7, 0.0), Vec3::new(0.0, 1.7 + up, -ahead))
+    };
+    let mut low_sun = Sky::even(Bands::NONE);
+    low_sun.sun = Some(Sun {
+        towards: Vec3::new(0.0, 0.18, -1.0),
+        light: Bands([50_000.0; 4]),
+        radius: 0.005,
+    });
+    for (name, eye, sky) in [
+        // Drops turn its light more than once on this way.
+        ("a lamp 40 m away", eye(0.08, 1.0), Sky::even(Bands::NONE)),
+        // It comes through more fog the lower it comes from.
+        ("beside a low Sun", eye(0.08, 1.0), low_sun.clone()),
+        ("the same behind glass", eye(0.08, 1.0), low_sun.clone()),
+        ("away from it", eye(0.5, -1.0), low_sun),
+        // It ends sharply at the ground.
+        (
+            "a sky over dark ground",
+            eye(0.05, 1.0),
+            Sky::from_fn(64, |towards| {
+                Bands([if towards.y < 0.0 { 100.0 } else { 1000.0 }; 4])
+            }),
+        ),
+    ] {
+        let mut world = World::new();
+        world.set_sky(sky);
+        floor(&mut world, 0.0, Matter::matte(Bands([0.1; 4])));
+        if name.contains("lamp") {
+            let mesh = Mesh::ball(0.2, 24);
+            let light = Matter::lamp(Bands::of_heat(2700.0), 8000.0, mesh.area());
+            let at = Affine3A::from_translation(Vec3::new(0.0, 1.7, -40.0));
+            world.add(mesh, light, at).expect("a ball is fine");
+        }
+        if name.contains("glass") {
+            let pane = Mesh::block(Vec3::new(4.0, 3.0, 0.01), 1.0);
+            let at = Affine3A::from_translation(Vec3::new(0.0, 1.5, -8.0));
+            world
+                .add(pane, Matter::glass(), at)
+                .expect("a block is fine");
+        }
+        world.set_haze(Some(Haze::fog(60.0).down_to(0.0)));
+        let [seen, exact] = both(&gpu, &mut world, eye, [96, 4000], [96, 2000]);
+        println!("{name}: {:.3} ({seen:?} for {exact:?})", seen[1] / exact[1]);
+        for (seen, exact) in seen.iter().zip(exact) {
+            assert!(
+                (seen / exact - 1.0).abs() < 0.06,
+                "{name}: {seen} for {exact}"
+            );
+        }
+    }
+}
+
 /// Thick fog mostly shows light that it has turned many times. Mistakes in it must not come back to it larger, or each
 /// run would be as bright as chance has it.
 #[test]
