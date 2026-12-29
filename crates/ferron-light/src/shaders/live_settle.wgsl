@@ -140,6 +140,7 @@ struct Climb {
     hue: u32,
     steps: u32,
     turned: u32,        // how often by haze
+    in_air: bool,       // where it began
     dice: vec4<u32>,
     // What its light is worth for the place where it began, and for its guide.
     worth: Light,
@@ -157,8 +158,9 @@ fn begin_climb(number: u32) -> Climb {
     climb.left = Light(1.0);
     climb.hue = NONE;
     climb.inside = IN_AIR;
+    climb.in_air = is_in_air(code);
     var dice = vec4(atomicLoad(&keys[c]), 96u + (job.cell >> 30u), live.frame, live.seed << 16u);
-    if is_in_air(code) {
+    if climb.in_air {
         climb.start = bitcast<vec3<f32>>(job.light.xyz);
         climb.guide = guide_in_air(climb.start);
         climb.along = guided_way_in_air(climb.guide, roll(&dice));
@@ -219,7 +221,7 @@ fn climb_on(climb: ptr<function, Climb>) -> bool {
             let next = haze_turn(along, SOFT, &dice);
             let leaves = is_far(at);
             if leaves {
-                (*climb).light += left * far_light(at, next, 1.0);
+                (*climb).light += left * far_light_wide(at, next, roll(&dice));
             }
             (*climb).start = at;
             (*climb).along = next;
@@ -239,7 +241,12 @@ fn climb_on(climb: ptr<function, Climb>) -> bool {
         }
     }
     if met.distance < 0.0 {
-        (*climb).light += left * far_light(start + way_out(start, along) * along, along, 1.0);
+        let out = start + way_out(start, along) * along;
+        if has_haze() && ((*climb).turned > 0u || (*climb).in_air) {
+            (*climb).light += left * far_light_wide(out, along, roll(&dice));
+        } else {
+            (*climb).light += left * far_light(out, along, 1.0);
+        }
         return false;
     }
     left *= left_of(met, (*climb).inside);

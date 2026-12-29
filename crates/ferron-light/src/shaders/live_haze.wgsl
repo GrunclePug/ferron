@@ -198,6 +198,14 @@ fn far_light(at: vec3<f32>, along: vec3<f32>, wide: f32) -> Light {
     return light * haze_lets(at, along, FAR, FULL) + mist_light(at, along);
 }
 
+// The same for a ray that began in haze or was turned by it. The sky right around the Sun is so bright and so small that
+// hardly any of them would hit it, and one that did would light its cell for hundreds of pictures. Haze turns light by more
+// than this, so each sees the mean of 16 places on a square of 3°. With a larger one, too much light comes through windows that let
+// the Sun in.
+fn far_light_wide(at: vec3<f32>, along: vec3<f32>, dice: vec4<f32>) -> Light {
+    return sky_around(along, dice.xy) * haze_lets(at, along, FAR, FULL) + mist_light(at, along);
+}
+
 // The same for an eye, with the light around the Sun. For all else that counts as light of the Sun.
 // `ahead` is that of `Glow` for the way from there.
 fn far_light_seen(at: vec3<f32>, along: vec3<f32>, wide: f32, ahead: Light) -> Light {

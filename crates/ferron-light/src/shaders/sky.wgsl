@@ -163,6 +163,20 @@ fn sky_light(along: vec3<f32>) -> Light {
     );
 }
 
+// The mean of 16 places on a square around a direction, a 64th of the map wide.
+fn sky_around(along: vec3<f32>, dice: vec2<f32>) -> Light {
+    let side = f32(world.sky_side);
+    var light = Light(0.0);
+    for (var i = 0u; i < 16u; i++) {
+        let at = on_sky(along) + ((vec2(f32(i % 4u), f32(i / 4u)) + dice) / 4.0 - 0.5) / 64.0;
+        // Over an edge, the way goes back.
+        let from_middle = 1.0 - abs(1.0 - abs(2.0 * at - 1.0));
+        let below = from_middle.x + from_middle.y > 1.0;
+        light += select(Light(1.0), world.haze_ground, below) * heaven(vec2<i32>(floor(at * side)));
+    }
+    return light / 16.0;
+}
+
 fn sky_chance(along: vec3<f32>) -> f32 {
     let side = world.sky_side;
     let p = min(vec2<u32>(on_sky(along) * f32(side)), vec2(side - 1u));
