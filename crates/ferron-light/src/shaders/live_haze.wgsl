@@ -91,6 +91,20 @@ fn halo_at(at: vec3<f32>) -> Halo {
     return Halo(some, clamp((exp(-times * (1.0 - g)) - exp(-times)) / max(some, Light(1e-20)), Light(0.0), Light(g)));
 }
 
+// What fog leaves of light of the Sun that drops have turned to arrive from `along`. It went straight until some
+// place on the way that it arrives on, and each drop there can be the one that turned it. The depth of the whole way
+// grows evenly from one end of these places to the other. There are more drops on a longer way.
+fn fog_leaves(at: vec3<f32>, along: vec3<f32>) -> Light {
+    let straight = layer_depth(at, world.sun_towards, FAR);
+    let turned = layer_depth(at, along, FAR);
+    // From where this way begins, up to the Sun: something if that is on the ground.
+    let before = (world.haze_fade - haze_sum(at.y - world.haze_top + FAR * along.y)) / world.sun_towards.y;
+    let near = world.haze_soft * straight;
+    let far = world.haze_soft * (before + turned);
+    let more = max(abs(far - near), Light(1e-4));
+    return turned / max(straight, 1e-9) * exp(-min(near, far)) * (1.0 - exp(-more)) / more;
+}
+
 // Light of the Sun that drops in the haze far away have turned.
 fn sun_ahead(at: vec3<f32>, along: vec3<f32>) -> Light {
     if world.sun_radius <= 0.0 || world.sun_towards.y <= 1e-3 || world.everywhere == 0u {
@@ -99,27 +113,28 @@ fn sun_ahead(at: vec3<f32>, along: vec3<f32>) -> Light {
     let halo = halo_at(at);
     let cosine = dot(along, world.sun_towards);
     let a = max((1.0 - halo.same) * (1.0 - halo.same) + 2.0 * halo.same * (1.0 - cosine), Light(1e-12));
-    return world.sun * sun_passes(at) * haze_lets(at, world.sun_towards, FAR, SOFT) * halo.some
+    return world.sun * sun_passes(at) * fog_leaves(at, along) * halo.some
         * (1.0 - halo.same * halo.same) / (4.0 * PI * a * sqrt(a));
 }
 
-// How light from a direction of the Sun arrives at a place, by chance: from there, or turned by drops. What haze
-// takes away counts elsewhere.
+// How light from a direction of the Sun arrives at a place, by chance: from there, or turned by drops.
 struct Arrives {
     along: vec3<f32>,
     light: Light,       // times this
+    foggy: bool,        // with what fog leaves of it
 }
 
 fn through_drops(at: vec3<f32>, along: vec3<f32>, dice: vec2<f32>) -> Arrives {
     if !has_haze() || world.sun_towards.y <= 1e-3 {
-        return Arrives(along, Light(1.0));
+        return Arrives(along, Light(1.0), false);
     }
     let halo = halo_at(at);
     let part = dot(halo.some, vec4(0.25));
     if dice.x >= part {
-        return Arrives(along, (1.0 - halo.some) / (1.0 - part));
+        return Arrives(along, (1.0 - halo.some) / (1.0 - part) * exp(-world.haze_soft * layer_depth(at, along, FAR)), true);
     }
-    return Arrives(turned_a_little(along, dot(halo.same, vec4(0.25)), vec2(dice.x / part, dice.y)), halo.some / part);
+    let turned = turned_a_little(along, dot(halo.same, vec4(0.25)), vec2(dice.x / part, dice.y));
+    return Arrives(turned, halo.some / part * fog_leaves(at, turned), true);
 }
 
 // A direction around another one, by the lobe of Henyey and Greenstein.
@@ -145,8 +160,9 @@ fn from_hazy_sun_ahead(at: vec3<f32>, along: vec3<f32>, dice: ptr<function, vec4
     }
     let halo = halo_at(at);
     let part = dot(halo.some, vec4(0.25));
+    beam.foggy = true;
     if first.z >= part {
-        beam.light *= (1.0 - halo.some) / (1.0 - part);
+        beam.light *= (1.0 - halo.some) / (1.0 - part) * exp(-world.haze_soft * layer_depth(at, beam.along, FAR));
         return beam;
     }
     let g = dot(halo.same, vec4(0.25));
@@ -160,6 +176,7 @@ fn from_hazy_sun_ahead(at: vec3<f32>, along: vec3<f32>, dice: ptr<function, vec4
     let by_drops = haze_lobe(dot(towards, beam.along), g, 0.0);
     beam.light *= halo.some / part * by_drops / max(0.5 * (by_drops + haze_sends(dot(towards, along), FULL)), 1e-20);
     beam.along = towards;
+    beam.light *= fog_leaves(at, towards);
     return beam;
 }
 
@@ -168,6 +185,7 @@ fn from_hazy_sun(at: vec3<f32>, dice: vec4<f32>) -> Beam {
     let arrives = through_drops(at, beam.along, dice.zw);
     beam.along = arrives.along;
     beam.light *= arrives.light;
+    beam.foggy = arrives.foggy;
     return beam;
 }
 
