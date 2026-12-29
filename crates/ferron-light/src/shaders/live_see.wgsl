@@ -87,14 +87,16 @@ fn look_on(seen: ptr<function, Glance>, dice: ptr<function, vec4<u32>>, by_chanc
         let fog = world.haze * depth.x;
         let smoke_too = smoke_as().out * depth.y;
         let keeps = (fog * world.haze_keeps + smoke_too * smoke_as().keeps) / max(fog + smoke_too, vec4(1e-20));
-        let from_haze = (*seen).left * keeps * (1.0 - lets);
+        // What the haze before this one turned a little still comes from here.
+        let left = (*seen).left * (1.0 + (*seen).ahead);
+        let from_haze = left * keeps * (1.0 - lets);
         (*seen).hidden += from_haze;
         if by_chance {
             let much = all_of(from_haze);
             (*seen).veil_all += much;
             if roll(dice).x * (*seen).veil_all < much {
                 (*seen).veil_here = much;
-                (*seen).veil = Veil(start + hazy_way.x * along, hazy_way.y - hazy_way.x, along, 0.0, pack_light((*seen).left), NONE, NONE, NONE, array(0u, 0u, 0u));
+                (*seen).veil = Veil(start + hazy_way.x * along, hazy_way.y - hazy_way.x, along, 0.0, pack_light(left), NONE, NONE, NONE, (*seen).hazy, array(0u, 0u));
             }
         }
         (*seen).left *= lets;

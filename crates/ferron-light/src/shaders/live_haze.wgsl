@@ -12,7 +12,8 @@ struct Veil {
     cell: u32,
     fine: u32,              // for light that glass and mirrors bring together
     wide: u32,
-    pad: array<u32, 3>,
+    before: f32,            // metres of the thickest fog between the eye and `start`, behind glass or in a mirror
+    pad: array<u32, 2>,
 }
 
 // What haze does to the whole pixel.
@@ -494,12 +495,13 @@ fn bent_light_in_air(fine: u32, wide: u32, along: vec3<f32>) -> Light {
 }
 
 // How much of the light from one direction haze sends to an eye, for each metre of a place with so much of it that is so
-// deep in it. What isn't turned much on the way from there still counts.
-fn haze_to_eye(cosine: f32, much: vec2<f32>, depth: vec2<f32>) -> Light {
+// deep in it. What isn't turned much on the way from there still counts. `before` is that of `Veil`.
+fn haze_to_eye(cosine: f32, much: vec2<f32>, depth: vec2<f32>, before: f32) -> Light {
     let soft = world.haze_soft * world.haze_soft_keeps * both_lobes(cosine, world.haze_soft_lobes);
     let whole = world.haze * world.haze_keeps * both_lobes(cosine, world.haze_lobes);
     let behind = exp(-world.haze_soft * depth.x);
-    let fog = much.x * (soft * behind + max(whole - soft, Light(0.0)) * exp(-world.haze * depth.x));
+    let straight = exp(-world.haze * depth.x - (world.haze - world.haze_soft) * before);
+    let fog = much.x * (soft * behind + max(whole - soft, Light(0.0)) * straight);
     if !HAS_SMOKE {
         return fog;
     }
