@@ -1331,6 +1331,17 @@ When the Sun gets ten times as bright within two seconds, this is how much light
 
 The graphics card takes as long as before. The processor takes 0.1 to 0.3 ms more for a picture, and works on the next one while the card is busy. A new sky in fog, every two seconds, takes it 2.2 ms instead of 5.9 ms, because four threads share the work.
 
+**Version 0.42.0 has no bright dots when a thin cloud is in front of the Sun,** because the light right around the Sun counts as light of the Sun ([why](design.md#the-sky-ferron-light)). In a small scene with two walls and a ground, whose Sun shines through a layer of clouds with a depth of 1.5, 71% of that light doesn't come from the disc itself (`cargo test -p ferron-light look_tests -- --nocapture`). The table is from `make card-test` on an RTX 4080 (29 December 2026), and its rows for 0.41.0 are from a copy of this version without that change. A dot is a pixel with more than eight times the light it should have, in a picture of 64x48 pixels without a denoiser:
+
+| Air | Version | Light over that of the exact tracer | Blocks of 16x16 pixels | Dots in a picture |
+| --- | --- | ---: | ---: | ---: |
+| Clear | 0.41.0 | 0.997 | -1.9% to +1.6% | 11.3 |
+| | 0.42.0 | 1.000 | -0.4% to +0.4% | 0.07 |
+| Fog, 60 m | 0.41.0 | 0.970 | -9.0% to -0.6% | 3.3 |
+| | 0.42.0 | 1.020 | -2.4% to +4.6% | 0.17 |
+
+On the `terrace` with clouds on 40% of the sky, ten moments between 14:00 and 14:16 had 92 small bright dots on a part of the wall with version 0.41.0, 45 of them in one picture. Now they have 15, and no picture has more than 5. Whole pictures take as long as before on the graphics card, and about 0.1 ms longer on the processor.
+
 **Without a limit for single rays**, pictures flicker about as much as with one. This is how much a pixel of the finished picture changes from one picture to the next on average, for an eye that rests, measured once with a copy of version 0.34.0 that has the limit of 0.33.0:
 
 | View | DLSS, with the limit | Without | ferron's network, with the limit | Without |
@@ -1352,12 +1363,12 @@ The graphics card takes as long as before. The processor takes 0.1 to 0.3 ms mor
 
 | Work | Time | 1 in 100 takes longer than |
 | --- | ---: | ---: |
-| `Air::new`: other air, on 32 threads | 385 ms | |
-| The same on 4 threads | 1,060 ms | |
-| `Air::sky` by day | 0.10 ms | 0.10 ms |
-| at dusk | 0.24 ms | 0.26 ms |
-| at night, with the Moon and stars | 0.29 ms | 0.30 ms |
-| by day with clouds | 0.82 ms | 0.87 ms |
+| `Air::new`: other air, on 32 threads | 368 ms | |
+| The same on 4 threads | 1,017 ms | |
+| `Air::sky` by day | 0.17 ms | 0.19 ms |
+| at dusk | 0.23 ms | 0.25 ms |
+| at night, with the Moon and stars | 0.38 ms | 0.40 ms |
+| by day with clouds | 0.84 ms | 0.90 ms |
 
 **The sky for each pixel.** What an RTX 4080 needs for a picture with 1920x1080 pixels that all see the sky at full detail, by `make light-sky-speed`. Doing nothing takes 0.018 ms of it, and reading the map instead 0.037 ms:
 
