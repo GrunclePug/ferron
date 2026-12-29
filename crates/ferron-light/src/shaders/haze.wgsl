@@ -202,6 +202,15 @@ fn way_of_haze(start: vec3<f32>, along: vec3<f32>, far: f32) -> vec2<f32> {
     return vec2(way.from_there, max(way.to, way.from_there));
 }
 
+// The same for a place: whether there can be haze.
+fn may_have_haze(at: vec3<f32>) -> bool {
+    if world.everywhere != 0u && (has_smoke() || at.y >= world.haze_bottom) {
+        return true;
+    }
+    let place = into_smoke(at);
+    return has_smoke() && all(place >= vec3(0.0)) && all(place <= world.smoke_cells);
+}
+
 // Fog counts in two ways. FULL is what an eye sees. SOFT is for its light on other things: what large drops
 // turn by a degree or two counts as if it went straight on. For smoke, `smoke_full` says that.
 const FULL = 0u;

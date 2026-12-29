@@ -441,8 +441,9 @@ fn probe_at(c: u32, i: u32, before: f32, dice: ptr<function, vec4<u32>>, found: 
     if is_in_air(note.code) {
         // How much of the cell sees the place that wanted it.
         let part = fract(shift.xyz + turn * vec3(0.8191725134, 0.6710436067, 0.5497004779));
-        let at = (vec3<f32>(note.at) - GRID + part) * size_of(note.code);
-        if !sees(anchor_of(c), at) {
+        let at = (vec3<f32>(note.at) + part) * size_of(note.code) - SHIFTED;
+        // Photons bring nothing to places without haze, nor to those outside of the ball around everything.
+        if distance(at, live.middle) > live.radius || !may_have_haze(at) || !sees(anchor_of(c), at) {
             return 0.0;
         }
         *found = bitcast<vec3<u32>>(at);

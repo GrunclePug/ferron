@@ -402,6 +402,32 @@ fn chance_to_go_on(left: Light, bright_first: f32, steps: u32) -> f32 {
     return min(max(max(left.x, left.y), max(left.z, left.w)) / bright_first * 1.5, select(1.0, 0.9, steps >= 15u));
 }
 
+// Follow a photon that leaves the ball around everything through the haze out there. Returns whether that turns it back.
+fn comes_back(start: ptr<function, vec3<f32>>, along: ptr<function, vec3<f32>>, left: ptr<function, Light>,
+    bright_first: f32, dice: ptr<function, vec4<u32>>) -> bool {
+    var at = *start + way_out(*start, *along) * *along;
+    for (var turned = 0u; turned < 64u; turned++) {
+        // The way to the ball, if it is ahead.
+        let to = at - live.middle;
+        let b = dot(to, *along);
+        let d = b * b - dot(to, to) + live.radius * live.radius;
+        let back = select(FAR, max(-b - sqrt(max(d, 0.0)), 0.0), turned > 0u && d > 0.0 && b < 0.0);
+        let far = meet_haze(at, *along, back, SOFT, left, roll(dice));
+        if far < 0.0 {
+            *start = at + (back + 1e-4 * live.radius) * *along;
+            return back < FAR;
+        }
+        at += far * *along;
+        *along = haze_turn(*along, SOFT, dice);
+        let go_on = chance_to_go_on(*left, bright_first, turned);
+        if roll(dice).x >= go_on {
+            return false;
+        }
+        *left /= go_on;
+    }
+    return false;
+}
+
 fn beside_of(spot: Spot, along: vec3<f32>) -> vec3<f32> {
     return off(spot.at, spot.flat * select(-1.0, 1.0, dot(along, spot.flat) > 0.0), spot.skin);
 }
@@ -509,6 +535,11 @@ fn follow(first_trip: Trip, light: Photon, first_bin: u32, how_far: u32) {
             }
         }
         if spot.distance < 0.0 {
+            // The table of the haze out there knows the light of the Sun already.
+            if hazy_way > 0.0 && photon.thing != NONE && comes_back(&start, &along, &left, bright_first, &dice) {
+                dull_before = true;
+                ended = false;
+            }
             continue;
         }
         left *= left_of(spot, inside);

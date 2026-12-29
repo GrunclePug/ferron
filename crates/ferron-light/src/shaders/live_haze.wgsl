@@ -209,27 +209,46 @@ fn far_light_seen(at: vec3<f32>, along: vec3<f32>, wide: f32, ahead: Light) -> L
         + (1.0 + ahead) * (mist_light(at, along) + sun_ahead(at, along));
 }
 
-// A cell in the air for a place. `turn` is 0 or 1: a wall can go through a cell, and then each side has
-// its own.
-fn where_in_air(at: vec3<f32>, kind: u32, turn: u32, larger: i32) -> Where {
-    let more = AIR_LARGER + larger - select(0, WIDE_LARGER_IN_AIR, (kind & (FINE | WIDE)) == FINE);
+// In metres, so that walls at round numbers don't lie between two cells of any size.
+const SHIFTED = vec3(0.3819660, 0.2763932, 0.4270510);
+
+// How large cells in the air are at a place, as a power of two.
+fn level_in_air(at: vec3<f32>, more: i32, smoke_counts: bool) -> i32 {
     let size = max(distance(at, live.eye) * live.coarse, 0.01);
     // Less than a tenth of the way between two drops, or cells would mix up light from above and below. Far away
     // there is more fog in front of them, and they can be larger.
     let mean = haze_mean();
     let dense = max(mean.x, 1e-6);
-    var level = i32(ceil(log2(size)));
+    let level = i32(ceil(log2(size)));
     var longest = i32(floor(log2(0.1 / dense * exp(min(0.5 * mean.x * distance(at, live.eye), 20.0)))));
-    if has_smoke() {
+    if smoke_counts && has_smoke() {
         let place = into_smoke(at);
         if all(place >= vec3(0.0)) && all(place <= world.smoke_cells) {
             // Thick smoke is like a surface, and its cells don't have to be smaller than those of one.
             longest = max(min(longest, i32(floor(log2(0.1 / (mean.x + mean.y * world.smoke_most + 1e-6))))), level);
         }
     }
-    level = clamp(min(level + more, longest), -60, 60) + 64;
-    let place = at / size_of(u32(level)) + GRID;
-    let low = floor(place);
+    return clamp(min(level + more, longest), -60, 60);
+}
+
+// A cell in the air for a place. `turn` is 0 or 1: a wall can go through a cell, and then each side has
+// its own. Large cells are made of whole smaller ones, and a place gets the largest one that isn't too large for its own
+// middle. So all places in a cell belong to it. If each place chose by its own distance, then where larger ones begin,
+// some would have too little light, because others get a part of it.
+fn where_in_air(at: vec3<f32>, kind: u32, turn: u32, larger: i32) -> Where {
+    let more = AIR_LARGER + larger - select(0, WIDE_LARGER_IN_AIR, (kind & (FINE | WIDE)) == FINE);
+    // From one place in a cell to another, that changes by one at most, but for smoke.
+    var level = level_in_air(at, more, false) + 66;
+    var place: vec3<f32>;
+    var low: vec3<f32>;
+    for (var i = 0u; i < 16u; i++) {
+        place = (at + SHIFTED) / size_of(u32(level));
+        low = floor(place);
+        if level_in_air((low + 0.5) * size_of(u32(level)) - SHIFTED, more, true) + 64 >= level {
+            break;
+        }
+        level--;
+    }
     let part = vec3<u32>(clamp((place - low) * 1024.0, vec3(0.0), vec3(1023.0)));
     return Where(vec3<i32>(low), u32(level) | turn << 8u | kind | AIR, NONE,
         0x80000000u | part.x | part.y << 10u | part.z << 20u);
@@ -239,7 +258,7 @@ fn where_in_air(at: vec3<f32>, kind: u32, turn: u32, larger: i32) -> Where {
 fn anchor_of(c: u32) -> vec3<f32> {
     let bits = notes[c].anchor;
     let part = (vec3<f32>(vec3(bits, bits >> 10u, bits >> 20u) & vec3(1023u)) + 0.5) / 1024.0;
-    return (vec3<f32>(notes[c].at) - GRID + part) * size_of(notes[c].code);
+    return (vec3<f32>(notes[c].at) + part) * size_of(notes[c].code) - SHIFTED;
 }
 
 fn sees(from_there: vec3<f32>, to: vec3<f32>) -> bool {
