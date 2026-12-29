@@ -413,8 +413,9 @@ impl Mist {
         }
     }
 
-    /// The light at some heights, given by the metres of the thickest haze above them, by directions up and around. It doesn't have the light that comes straight
-    /// through, or that goes on nearly straight: a ray works those out itself.
+    /// The light at some heights, given by the metres of the thickest haze above them, by directions up and around.
+    /// It doesn't have the light that comes straight through, or that goes on nearly straight: a ray works those out
+    /// itself.
     ///
     /// Also returns how bright the ground is under the haze, over how bright the sky shows it: by as much, less
     /// light gets there.
