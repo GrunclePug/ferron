@@ -15,7 +15,7 @@ use crate::crowd::{
 use crate::haze::{HazeRow, Kept};
 use crate::matter::{Matter, MatterPictures, MatterRow, Special, tables};
 use crate::mesh::Mesh;
-use crate::mist::{self, Mist};
+use crate::mist::Mist;
 use crate::picture::{Layers, STACKS};
 use crate::smoke::{self, COLOURS, Cells, Grid, Smoke, SmokeRow, colours};
 use crate::world::{CornerRow, World};
@@ -39,7 +39,7 @@ struct WorldRow {
     fire: [Bands; COLOURS],
 }
 
-const _: () = assert!(size_of::<WorldRow>() == 2160);
+const _: () = assert!(size_of::<WorldRow>() == 2224);
 
 /// How shaders find the world.
 #[derive(Clone)]
@@ -121,8 +121,10 @@ pub struct Stage {
     sky_tables: Option<(Arc<Fixed>, usize)>,
     /// Clouds with a depth, if there are any, and the light of the sky with them.
     clouds: Option<(Cloudscape, Option<LightMap>)>,
-    /// The light of haze far away, if there is some, with its lowest height and how far apart they are.
+    /// The light of haze far away, if there is some, with its lowest and highest place.
     mist: Option<(Mist, f32, f32)>,
+    /// How bright the ground at the horizon is under it, over how bright the sky shows it.
+    ground: Bands,
     /// What the haze and the smoke are like.
     kinds: [Kept; 2],
     /// The cells of the smoke, if there is some.
@@ -331,6 +333,7 @@ impl Stage {
             sky_tables: None,
             clouds: None,
             mist: None,
+            ground: Bands::ALL,
             kinds: Default::default(),
             smoke: None,
             smoke_ball: None,
@@ -438,6 +441,7 @@ impl Stage {
             smoke.row(kind.row(&smoke.kind))
         });
         haze.everywhere = haze.on;
+        haze.ground = self.ground;
         haze.on |= u32::from(smoke.most > 0.0);
         let sun = world.sky.sun;
         let row = WorldRow {
@@ -502,22 +506,23 @@ impl Stage {
         let fog = &mut self.kinds[0];
         let Some(haze) = world.haze.as_ref().filter(|haze| fog.row(haze).on != 0) else {
             self.mist = None;
+            self.ground = Bands::ALL;
             return false;
         };
         let (middle, radius) = self.ball();
         let radius = radius.max(0.01);
-        let (low, step) = (middle.y - radius, 2.0 * radius / (mist::TALL - 1) as f32);
+        let (low, high) = (middle.y - radius, middle.y + radius);
         match &mut self.mist {
-            Some((mist, had, by)) if mist.is_for(haze) => {
+            Some((mist, had_low, had_high)) if mist.is_for(haze) => {
                 // Where things move, the edge of the world does so, too.
-                let is_close = (*had - low).abs() < 0.1 * radius && (*by / step - 1.0).abs() < 0.1;
+                let is_close = (*had_low - low).abs().max((*had_high - high).abs()) < 0.1 * radius;
                 if !is_close {
-                    (*had, *by) = (low, step);
+                    (*had_low, *had_high) = (low, high);
                 }
                 !is_close
             }
             _ => {
-                self.mist = Some((Mist::new(haze), low, step));
+                self.mist = Some((Mist::new(haze), low, high));
                 true
             }
         }
@@ -625,11 +630,12 @@ impl Stage {
             rows.extend(more);
         }
         head.map = first as u32;
-        if let Some((mist, low, step)) = &self.mist {
-            let heights: [f32; mist::TALL] = std::array::from_fn(|i| low + i as f32 * step);
+        if let Some((mist, low, high)) = &self.mist {
             head.mist = (first + rows.len()) as u32;
-            (head.mist_low, head.mist_step) = (*low, *step);
-            rows.extend(mist.light(&world.sky, &heights));
+            head.mist_span = mist.span(*low, *high);
+            let (light, ground) = mist.light(&world.sky, &head.mist_span.all());
+            rows.extend(light);
+            self.ground = ground;
         }
         let bytes = ((HEAD + first + rows.len()) * 16) as u64;
         let anew = gpu.make_room(encoder, &mut self.buffers.heavens, bytes)?;

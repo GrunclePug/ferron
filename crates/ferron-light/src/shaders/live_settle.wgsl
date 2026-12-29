@@ -140,6 +140,7 @@ struct Climb {
     hue: u32,
     steps: u32,
     turned: u32,        // how often by haze
+    in_air: bool,       // where it began
     dice: vec4<u32>,
     // What its light is worth for the place where it began, and for its guide.
     worth: Light,
@@ -147,6 +148,9 @@ struct Climb {
     guide: u32,
     job: u32,
 }
+
+// The part of the rays from the air that go where haze sends most of the light to the eye from.
+const AHEAD = 0.5;
 
 fn begin_climb(number: u32) -> Climb {
     let job = jobs[number];
@@ -157,12 +161,22 @@ fn begin_climb(number: u32) -> Climb {
     climb.left = Light(1.0);
     climb.hue = NONE;
     climb.inside = IN_AIR;
+    climb.in_air = is_in_air(code);
     var dice = vec4(atomicLoad(&keys[c]), 96u + (job.cell >> 30u), live.frame, live.seed << 16u);
-    if is_in_air(code) {
+    if climb.in_air {
         climb.start = bitcast<vec3<f32>>(job.light.xyz);
         climb.guide = guide_in_air(climb.start);
-        climb.along = guided_way_in_air(climb.guide, roll(&dice));
-        let chance = guided_chance_in_air(climb.guide, climb.along);
+        // What comes from behind the cell, as the eye sees it, goes nearly straight on to the eye, and can count 60 times as
+        // much as what comes from the side.
+        let view = normalize(climb.start - live.eye + vec3(0.0, 0.0, 1e-6));
+        let same = 0.9 * select(world.smoke_means.x, world.haze_soft_means.x, world.everywhere != 0u);
+        let turn = roll(&dice);
+        if turn.x < AHEAD {
+            climb.along = turned_a_little(view, same, turn.yz);
+        } else {
+            climb.along = guided_way_in_air(climb.guide, roll(&dice));
+        }
+        let chance = mix(guided_chance_in_air(climb.guide, climb.along), haze_lobe(dot(view, climb.along), same, 0.0), AHEAD);
         climb.worth = Light(1.0 / chance);
         climb.lesson = 1.0 / sqrt(chance);
     } else {
@@ -219,7 +233,7 @@ fn climb_on(climb: ptr<function, Climb>) -> bool {
             let next = haze_turn(along, SOFT, &dice);
             let leaves = is_far(at);
             if leaves {
-                (*climb).light += left * far_light(at, next, 1.0);
+                (*climb).light += left * far_light_wide(at, next, roll(&dice));
             }
             (*climb).start = at;
             (*climb).along = next;
@@ -239,7 +253,12 @@ fn climb_on(climb: ptr<function, Climb>) -> bool {
         }
     }
     if met.distance < 0.0 {
-        (*climb).light += left * far_light(start + way_out(start, along) * along, along, 1.0);
+        let out = start + way_out(start, along) * along;
+        if has_haze() && ((*climb).turned > 0u || (*climb).in_air) {
+            (*climb).light += left * far_light_wide(out, along, roll(&dice));
+        } else {
+            (*climb).light += left * far_light(out, along, 1.0);
+        }
         return false;
     }
     left *= left_of(met, (*climb).inside);
@@ -257,10 +276,12 @@ fn climb_on(climb: ptr<function, Climb>) -> bool {
         let lobe = choose_lobe(look, roll(&dice));
         if lobe.base {
             let c = seek_on(where_is(met.thing, met.at, met.flat, kind_of(met.front, (*climb).inside), 0));
-            if c != NONE && notes[c].sky_shown.x >= 0.0 {
-                (*climb).light += left * worth_there(look, c)
-                    / look.chances.y * notes[c].sky_shown;
-                return false;
+            if c != NONE {
+                let shown = bitcast<vec4<f32>>(notes[c].sky_shown);
+                if shown.x >= 0.0 {
+                    (*climb).light += left * worth_there(look, c) / look.chances.y * shown;
+                    return false;
+                }
             }
         }
         left *= lobe.light;
@@ -291,6 +312,7 @@ fn shorten(note: ptr<function, Note>, most: f32) {
         (*note).hits *= share;
         (*note).heaviest *= share;
         (*note).towards *= share;
+        (*note).orders *= share;
         (*note).brought *= share;
     }
     if (*note).rays > most {
@@ -441,8 +463,9 @@ fn probe_at(c: u32, i: u32, before: f32, dice: ptr<function, vec4<u32>>, found: 
     if is_in_air(note.code) {
         // How much of the cell sees the place that wanted it.
         let part = fract(shift.xyz + turn * vec3(0.8191725134, 0.6710436067, 0.5497004779));
-        let at = (vec3<f32>(note.at) - GRID + part) * size_of(note.code);
-        if !sees(anchor_of(c), at) {
+        let at = (vec3<f32>(note.at) + part) * size_of(note.code) - SHIFTED;
+        // Photons bring nothing to places without haze, nor to those outside of the ball around everything.
+        if distance(at, live.middle) > live.radius || !may_have_haze(at) || !sees(anchor_of(c), at) {
             return 0.0;
         }
         *found = bitcast<vec3<u32>>(at);
@@ -631,6 +654,7 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
             let whole = all_of(light) / all_of(was);
             note.heaviest *= whole;
             note.towards *= whole;
+            note.orders *= whole;
             note.brought *= whole;
             note.quick_light *= bright(light) / bright(was);
             shorten(&note, 16.0);
@@ -729,6 +753,8 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
             f32(atomicExchange(&catches[c].towards[1], 0)),
             f32(atomicExchange(&catches[c].towards[2], 0)),
         );
+        note.orders += part * unit_of(c)
+            * vec2(f32(atomicExchange(&catches[c].orders[0], 0)), f32(atomicExchange(&catches[c].orders[1], 0)));
         note.brought += all_of(light + quick);
     }
     // Light that changes all the time gets a short memory.
@@ -766,16 +792,16 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     shorten(&note, live.most);
 
-    // Rays from other cells may look at this from the next picture on.
-    note.sky_shown = select(vec4(-1.0), note.sky / max(note.rays, 1e-20), note.rays > 0.0);
     if in_air {
         let is_cut = note.area < 0.99 * extent_of(note.code) * note.frames;
         note.anchor = (note.anchor & ~IS_CUT) | select(0u, IS_CUT, is_cut);
     } else {
-        let mean = select(vec3(0.0), note.towards / max(note.brought, 1e-30), note.brought > 0.0);
-        cells[c].mean = pack4x8snorm(vec4(mean, 0.0));
+        // Rays from other cells may look at this from the next picture on.
+        note.sky_shown = bitcast<vec4<u32>>(select(vec4(-1.0), note.sky / max(note.rays, 1e-20), note.rays > 0.0));
         cells[c].lines = note.shares;
     }
+    let mean = select(vec3(0.0), note.towards / max(note.brought, 1e-30), note.brought > 0.0);
+    cells[c].mean = pack4x8snorm(vec4(select(mean, normalize(mean), in_air && any(mean != vec3(0.0))), 0.0));
     cells[c].last = live.frame;
     cells[c].rest = may_rest(note) | select(0u, IS_SOUND, note.area > 0.3 * extent_of(note.code) * note.frames);
     cells[c].light = pack_light(light_in(note));
@@ -811,6 +837,8 @@ fn flush(@builtin(global_invocation_id) id: vec3<u32>) {
         f32(atomicExchange(&catches[c].towards[1], 0)),
         f32(atomicExchange(&catches[c].towards[2], 0)),
     );
+    (*note).orders += unit_of(c)
+        * vec2(f32(atomicExchange(&catches[c].orders[0], 0)), f32(atomicExchange(&catches[c].orders[1], 0)));
     (*note).brought += all_of(light + quick);
     cells[c].rest %= WAITED;
 }
@@ -844,6 +872,7 @@ fn sweep(@builtin(global_invocation_id) id: vec3<u32>) {
             atomicStore(&catches[c].light[i], 0u);
             atomicStore(&catches[c].quick[i], 0u);
             atomicStore(&catches[c].towards[i % 3u], 0);
+            atomicStore(&catches[c].orders[i % 2u], 0);
         }
         atomicStore(&catches[c].hits, 0u);
         atomicStore(&catches[c].heaviest, 0u);

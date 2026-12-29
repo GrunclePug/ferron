@@ -363,6 +363,19 @@ impl World {
         self.smoke.as_ref()
     }
 
+    /// The height of the lowest point of all things, which is a good [`Haze::bottom`] if the world has a ground. It
+    /// looks at every corner, so ask once and not for each picture.
+    pub fn lowest(&self) -> Option<f32> {
+        self.things()
+            .flat_map(|(_, thing)| {
+                let points = &self.mesh(thing.mesh).points;
+                points
+                    .iter()
+                    .map(|point| thing.place.transform_point3(*point).y)
+            })
+            .min_by(f32::total_cmp)
+    }
+
     /// What is in the air.
     pub fn haze(&self) -> Option<&Haze> {
         self.haze.as_ref()

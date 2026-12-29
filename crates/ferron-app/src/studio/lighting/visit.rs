@@ -219,6 +219,8 @@ pub struct Visit {
     new_air: Worker<Air>,
     /// What the sky was made for.
     sky: Option<Weather>,
+    /// The height of the lowest ground.
+    lowest: Option<f32>,
     /// How the parts were at first, and how they will be.
     first: Vec<f32>,
     goals: Vec<f32>,
@@ -330,6 +332,7 @@ impl Visit {
             air,
             new_air: Worker::default(),
             sky: None,
+            lowest: place.world.lowest(),
             goals: first.clone(),
             first,
             torch: None,
@@ -396,7 +399,10 @@ impl Visit {
     pub fn follow_sky(&mut self) {
         let now = self.weather;
         let ground = self.place.eye.at.y - 1.6;
-        let haze = now.fog.haze(now.sight, ground);
+        let haze = now.fog.haze(now.sight, ground).map(|haze| Haze {
+            bottom: self.lowest,
+            ..haze
+        });
         if self.place.world.haze() != haze.as_ref() {
             self.place.world.set_haze(haze);
             self.changes += 1;

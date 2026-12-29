@@ -107,9 +107,10 @@ fn main() -> Result<(), Problem> {
 /// The light in the picture of a game over what there should be.
 fn compare(gpu: &GpuContext, place: &Place, haze: Haze) -> Result<f64, Problem> {
     let (mut world, eye) = build(place)?;
-    // Real fog takes a little light away for good.
+    // Real fog takes a little light away for good, and lies on the ground.
     world.set_haze(Some(Haze {
         takes: haze.takes + Bands([0.004; 4]),
+        bottom: world.lowest(),
         ..haze
     }));
     let stage = Stage::new(gpu, &mut world, Way::best(gpu))?;

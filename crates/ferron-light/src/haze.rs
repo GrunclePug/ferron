@@ -9,7 +9,7 @@ use crate::{Bands, HazeKind};
 /// lamps and of the Sun visible, and hide what is far away.
 ///
 /// Up to the height `top`, the haze is the same everywhere. Above, it gets thinner by a factor of e for
-/// each time `fade` metres. There is none inside of glass and water.
+/// each time `fade` metres. There is none below `bottom`, and none inside of glass and water.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Haze {
     /// The part of the light that it sends elsewhere on each metre up to `top`, if it's a small one: its
@@ -24,6 +24,10 @@ pub struct Haze {
     pub top: f32,
     /// How fast it does, in metres.
     pub fade: f32,
+    /// Where the haze ends, in metres: the lowest ground of the land. Beyond the things of a world, the ground is
+    /// there and as bright as the sky shows it below the horizon. Without a number, there is haze below as well,
+    /// for ever, and white fog shines from there like snow.
+    pub bottom: Option<f32>,
 }
 
 impl Default for Haze {
@@ -36,6 +40,9 @@ impl Default for Haze {
 /// meteorological optical range.
 const JUST_SEEN: f32 = 0.05;
 
+/// The bottom of haze that goes on for ever: so far down that no light comes back from there.
+pub(crate) const NOWHERE: f32 = -1e30;
+
 impl Haze {
     /// Fog in which one can see `sight` metres far. Below 1,000 it is called fog, and below 50 it is very
     /// thick.
@@ -46,6 +53,7 @@ impl Haze {
             drops: 15.0,
             top: 20.0,
             fade: 20.0,
+            bottom: None,
         }
     }
 
@@ -60,12 +68,21 @@ impl Haze {
             drops,
             top: 100.0,
             fade: 1000.0 * kind.height() as f32,
+            bottom: None,
         }
     }
 
     /// The same up to another height, above which it gets thinner over `fade` metres.
     pub fn up_to(self, top: f32, fade: f32) -> Self {
         Self { top, fade, ..self }
+    }
+
+    /// The same down to the ground at some height, and not below.
+    pub fn down_to(self, bottom: f32) -> Self {
+        Self {
+            bottom: Some(bottom),
+            ..self
+        }
     }
 
     /// One gram of fresh soot in each cubic metre, as flames make it. It takes most of the light that it meets, and
@@ -96,6 +113,10 @@ impl Haze {
             top: if self.top.is_finite() { self.top } else { 0.0 },
             fade: self.fade.clamp(0.01, 1e5),
             on: (out != [0.0; 4]).into(),
+            bottom: self
+                .bottom
+                .filter(|height| *height > NOWHERE)
+                .unwrap_or(NOWHERE),
             ..HazeRow::default()
         }
         .for_light(&self.split())
@@ -160,6 +181,22 @@ impl Split {
         all
     }
 
+    /// The means from the fourth polynomial of Legendre on, as the sum of two rows of numbers that each fall by the
+    /// same factor: how much of each there is, as if it began with the first one, and the factor. For the first lobe
+    /// that is exact, and the second one falls nearly like that.
+    pub fn rest(&self) -> [f64; 4] {
+        let [first, _, _, part] = self.lobes;
+        let all = self.moments::<7>();
+        let second = |l: i32| all[l as usize] - (1.0 - part) * libm::pow(first, f64::from(l));
+        let (much, falls) = (second(4), libm::sqrt((second(6) / second(4)).max(0.0)));
+        if much > 1e-6 && falls > 1e-2 {
+            let falls = falls.min(0.98);
+            [1.0 - part, first, much / libm::pow(falls, 4.0), falls]
+        } else {
+            [1.0 - part, first, 0.0, 0.0]
+        }
+    }
+
     /// The part for each steradian in a direction.
     pub fn sends(&self, cosine: f64) -> f64 {
         sends(self.lobes, cosine)
@@ -183,8 +220,14 @@ pub(crate) struct HazeRow {
     pub soft: Bands,
     pub soft_keeps: Bands,
     pub soft_lobes: [f32; 4],
-    /// The means of the first four polynomials of Legendre.
+    /// The means of the first three polynomials of Legendre, and nothing.
     pub soft_means: [f32; 4],
+    /// [`Split::rest`].
+    pub soft_rest: [f32; 4],
+    /// How bright the ground is under it, over how bright the sky shows it.
+    pub ground: Bands,
+    pub bottom: f32,
+    pub pad: [f32; 3],
 }
 
 impl HazeRow {
@@ -198,12 +241,13 @@ impl HazeRow {
             (Bands(out), Bands(keeps))
         };
         let (soft, soft_keeps) = less(split.ahead);
-        let [_, means @ ..] = split.moments::<5>();
+        let [_, first, second, third] = split.moments::<4>();
         Self {
             soft,
             soft_keeps,
             soft_lobes: split.lobes.map(|v| v as f32),
-            soft_means: means.map(|v| v as f32),
+            soft_means: [first, second, third, 0.0].map(|v| v as f32),
+            soft_rest: split.rest().map(|v| v as f32),
             ..self
         }
     }
@@ -309,4 +353,82 @@ fn lobe(cosine: f64, g: f64, alpha: f64) -> f64 {
     let a = 1.0 + g * g - 2.0 * g * cosine;
     (1.0 - g * g) / (4.0 * std::f64::consts::PI * a * a.sqrt()) * (1.0 + alpha * cosine * cosine)
         / (1.0 + alpha * (1.0 + 2.0 * g * g) / 3.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Cells in the air know three orders of the light in them. What haze does to all others is the sum of two lobes.
+    #[test]
+    fn the_rest_is_two_lobes() {
+        for drops in [0.05, 0.3, 1.0, 4.0, 15.0, 40.0] {
+            let haze = Haze {
+                drops,
+                ..Haze::fog(60.0)
+            };
+            let all = haze.split().moments::<10>();
+            let [much, falls, much_too, falls_too] = haze.split().rest();
+            for (l, exact) in all.iter().enumerate().skip(4) {
+                let l_f = l as f64;
+                let rest = much * libm::pow(falls, l_f) + much_too * libm::pow(falls_too, l_f);
+                assert!(
+                    (rest - exact).abs() < 0.02,
+                    "{drops} µm, order {l}: {rest} for {exact}"
+                );
+            }
+        }
+    }
+
+    /// `haze_to_eye` in `live_haze.wgsl` only knows the last time that drops turned the light of a lamp a little, with a
+    /// lobe that gets wider the more fog there is before. This is the sum over any number of times, as for small angles:
+    /// a turn on a part of the way from the lamp to the eye moves the light by that part of its angle.
+    #[test]
+    fn glow_of_lamps() {
+        const STEPS: u32 = 60;
+        let haze = Haze::fog(60.0);
+        let [first, _, _, part] = lobes(f64::from(haze.drops));
+        let split = haze.split();
+        let all = 1.0 - part;
+        let rest = all - split.ahead;
+        let turns = f64::from(haze.sends.0[0]) * split.ahead;
+        // How much of an order is left after one time, for a lobe that is so much wider.
+        let once = |l: f64, wider: f64| {
+            let less = wider * (1.0 - first);
+            (all * libm::pow(1.0 - less, l) - rest * libm::pow(1.0 - less * all / rest, l))
+                / split.ahead
+        };
+        // At 6°, most light in this fog comes from larger turns, so this part may be further off there.
+        for far in [20.0, 40.0] {
+            for (degrees, most) in [(1.5, 0.05), (3.0, 0.05), (6.0, 0.3)] {
+                let [mut exact, mut now, mut narrow] = [0.0; 3];
+                for l in 0..3000 {
+                    let l = f64::from(l) + 0.5;
+                    let [mut every, mut last, mut last_narrow] = [0.0; 3];
+                    for i in 0..STEPS {
+                        let place = (f64::from(i) + 0.5) / f64::from(STEPS);
+                        let [before, after] = [place, 1.0 - place].map(|part| part * far * turns);
+                        every += once(l * place, 1.0);
+                        last += once(l * place, 1.0 + 0.28 * before) * libm::exp(-after);
+                        last_narrow += once(l * place, 1.0) * libm::exp(-after);
+                    }
+                    let much = turns * far;
+                    let steps = f64::from(STEPS);
+                    // Where light goes that was turned, and no edge at the last order.
+                    let worth = l
+                        * libm::j0(l * f64::to_radians(degrees))
+                        * libm::exp(-libm::pow(l / 1200.0, 2.0));
+                    exact += worth * libm::exp(-much) * (libm::exp(much * every / steps) - 1.0);
+                    now += worth * much * last / steps;
+                    narrow += worth * much * last_narrow / steps;
+                }
+                println!(
+                    "{far} m, {degrees}°: {:.3}, and {:.3} with one lobe",
+                    now / exact,
+                    narrow / exact
+                );
+                assert!((now / exact - 1.0).abs() < most, "{far} m, {degrees}°");
+            }
+        }
+    }
 }

@@ -138,6 +138,7 @@ struct Catch {
     hits: atomic<u32>,      // photons, and maybe FROM_MOVING
     heaviest: atomic<u32>,  // the most lumens that one of them brought, as the bits of an f32
     towards: array<atomic<i32>, 3>, // where light came from that glass and mirrors sent, times its lumens
+    orders: array<atomic<i32>, 2>,  // the same for `orders` of `Note`
     usual: f32,             // the luminous flux of a picture
     unit: f32,              // see `unit_of`
 }
@@ -156,7 +157,9 @@ struct Note {
     light: vec4<f32>,       // lumens on it, from lamps that rest
     quick: vec4<f32>,       // lux, from the others
     sky: vec4<f32>,         // lux, over `rays`
-    sky_shown: vec4<f32>,   // the mean before this picture, for other cells, or below 0
+    // On a surface, the bits of the mean before this picture, for other cells, or below 0. In the air, the third order
+    // of `From`.
+    sky_shown: vec4<u32>,
     at: vec3<i32>,
     code: u32,
     towards: vec3<f32>,     // where the light comes from, times its lumens, of all lamps
@@ -178,6 +181,8 @@ struct Note {
     sky_from: vec4<u32>,
     shares: u32,
     anchor: u32,            // a place that belongs to the cell
+    // In the air, the second and third polynomial of Legendre around the main direction, times lumens as `towards`.
+    orders: vec2<f32>,
 }
 
 const FROM_MOVING = 0x80000000u;
@@ -439,7 +444,7 @@ fn claim(w: Where, h: vec2<u32>, old: u32, wants: u32) -> u32 {
                 note.at = w.at;
                 note.code = w.code;
                 note.thing = w.thing;
-                note.sky_shown = vec4(-1.0);
+                note.sky_shown = bitcast<vec4<u32>>(vec4(-1.0));
                 note.moving = -1.0;
                 notes[c] = note;
                 cells[c].last = live.frame;

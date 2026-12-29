@@ -18,9 +18,10 @@ fn has_haze() -> bool {
     return HAS_HAZE && world.hazy != 0u;
 }
 
-// How much haze there is over a height, counted from the place where it begins to get thinner.
+// How much haze there is up to a height, counted from the place where it begins to get thinner.
 fn haze_sum(height: f32) -> f32 {
-    return min(height, 0.0) + world.haze_fade * (1.0 - exp(-max(height, 0.0) / world.haze_fade));
+    let up = max(height, world.haze_bottom - world.haze_top);
+    return min(up, 0.0) + world.haze_fade * (1.0 - exp(-max(up, 0.0) / world.haze_fade));
 }
 
 fn layer_depth(start: vec3<f32>, along: vec3<f32>, far: f32) -> f32 {
@@ -30,7 +31,7 @@ fn layer_depth(start: vec3<f32>, along: vec3<f32>, far: f32) -> f32 {
     let height = start.y - world.haze_top;
     let up = along.y * far;
     if abs(up) < 1e-3 * world.haze_fade {
-        return far * exp(-max(height + 0.5 * up, 0.0) / world.haze_fade);
+        return far * layer_at(start + 0.5 * far * along);
     }
     return (haze_sum(height + up) - haze_sum(height)) / along.y;
 }
@@ -43,10 +44,10 @@ fn layer_far(start: vec3<f32>, along: vec3<f32>, depth: f32) -> f32 {
     let height = start.y - world.haze_top;
     let straight = depth * exp(max(height, 0.0) / world.haze_fade);
     if abs(along.y * straight) < 1e-3 * world.haze_fade {
-        return straight;
+        return select(2.0 * FAR, straight, start.y >= world.haze_bottom);
     }
     let sum = haze_sum(height) + depth * along.y;
-    if sum >= world.haze_fade {
+    if sum >= world.haze_fade || sum < haze_sum(world.haze_bottom - world.haze_top) {
         return 2.0 * FAR;
     }
     let end = select(-world.haze_fade * log(1.0 - sum / world.haze_fade), sum, sum < 0.0);
@@ -164,7 +165,8 @@ fn haze_far(start: vec3<f32>, along: vec3<f32>, depth: f32, worth: vec2<f32>) ->
 }
 
 fn layer_at(at: vec3<f32>) -> f32 {
-    return select(0.0, exp(-max(at.y - world.haze_top, 0.0) / world.haze_fade), world.everywhere != 0u);
+    return select(0.0, exp(-max(at.y - world.haze_top, 0.0) / world.haze_fade),
+        world.everywhere != 0u && at.y >= world.haze_bottom);
 }
 
 // How much there is at a place.
@@ -182,13 +184,31 @@ fn haze_at(at: vec3<f32>) -> vec2<f32> {
 // The part of a ray on which there is haze: from where, and to where.
 fn way_of_haze(start: vec3<f32>, along: vec3<f32>, far: f32) -> vec2<f32> {
     if world.everywhere != 0u {
-        return vec2(0.0, far);
+        let end = start.y + far * along.y;
+        let low = world.haze_bottom;
+        if has_smoke() || (start.y >= low && end >= low) {
+            return vec2(0.0, far);
+        }
+        if start.y < low && end < low {
+            return vec2(0.0);
+        }
+        let there = clamp((low - start.y) / along.y, 0.0, far);
+        return select(vec2(there, far), vec2(0.0, there), start.y >= low);
     }
     if !has_smoke() {
         return vec2(0.0);
     }
     let way = through_smoke(start, along, far);
     return vec2(way.from_there, max(way.to, way.from_there));
+}
+
+// The same for a place: whether there can be haze.
+fn may_have_haze(at: vec3<f32>) -> bool {
+    if world.everywhere != 0u && (has_smoke() || at.y >= world.haze_bottom) {
+        return true;
+    }
+    let place = into_smoke(at);
+    return has_smoke() && all(place >= vec3(0.0)) && all(place <= world.smoke_cells);
 }
 
 // Fog counts in two ways. FULL is what an eye sees. SOFT is for its light on other things: what large drops
@@ -281,38 +301,30 @@ fn haze_sends(cosine: f32, how: u32) -> f32 {
     return sum;
 }
 
-// The mean of the second polynomial of Legendre over cosine² times a lobe of Henyey and Greenstein.
-fn second_of(g: f32) -> f32 {
+// The means of the first three polynomials of Legendre over what the haze at the last place sends, if light that nearly goes
+// straight on counts as if it did.
+fn haze_means() -> vec3<f32> {
+    return mix(world.haze_soft_means, world.smoke_means, select(0.0, smoky, HAS_SMOKE)).xyz;
+}
+
+// What it sends of light that comes from around one direction, from the fourth order of the harmonics on, times 4 PI. The
+// orders of that light fall by the same factor each, as if they began at 1.
+fn haze_sends_rest(cosine: f32, falls: f32) -> f32 {
+    var rest = rest_of(cosine, falls, world.haze_soft_rest);
+    if HAS_SMOKE {
+        rest = mix(rest, rest_of(cosine, falls, world.smoke_rest), smoky);
+    }
+    return rest;
+}
+
+fn rest_of(cosine: f32, falls: f32, rest: vec4<f32>) -> f32 {
+    // The sum of all orders of such a row is the lobe of Henyey and Greenstein.
+    let g = rest.yw * falls;
     let g2 = g * g;
-    return 2.0 / 15.0 + g2 * (11.0 / 21.0 + 12.0 / 35.0 * g2);
-}
-
-// The same for light from many directions around one, spread like the lobe of Henyey and Greenstein with the mean
-// cosine `narrow`. Each order of the harmonics of the result is the product of both. For one more such lobe, that is
-// one again, with both numbers multiplied. For that of Draine, this finds the one with the right first two orders.
-fn haze_sends_all(cosine: f32, narrow: f32, how: u32) -> f32 {
-    var sum = 0.0;
-    if !HAS_SMOKE || smoky < 1.0 {
-        sum = lobes_send_all(cosine, narrow, haze_as(how).lobes);
-    }
-    if HAS_SMOKE && smoky > 0.0 {
-        sum = mix(sum, lobes_send_all(cosine, narrow, smoke_as().lobes), smoky);
-    }
-    return sum;
-}
-
-fn lobes_send_all(cosine: f32, narrow: f32, lobes: vec4<f32>) -> f32 {
-    let whole = 1.0 + lobes.z * (1.0 + 2.0 * lobes.y * lobes.y) / 3.0;
-    let first = narrow * lobes.y * (1.0 + lobes.z * (3.0 + 2.0 * lobes.y * lobes.y) / 5.0) / whole;
-    let second = narrow * narrow * (lobes.y * lobes.y + lobes.z * second_of(lobes.y)) / whole;
-    var g = lobes.y * narrow;
-    var alpha = 0.0;
-    for (var i = 0u; i < 2u; i++) {
-        let g2 = g * g;
-        alpha = clamp((second - g2) / max(second_of(g) - second * (1.0 + 2.0 * g2) / 3.0, 1e-4), 0.0, 1000.0);
-        g = first * (1.0 + alpha * (1.0 + 2.0 * g2) / 3.0) / (1.0 + alpha * (3.0 + 2.0 * g2) / 5.0);
-    }
-    return mix(haze_lobe(cosine, lobes.x * narrow, 0.0), haze_lobe(cosine, g, alpha), lobes.w);
+    let a = 1.0 + g2 - 2.0 * g * cosine;
+    let c2 = cosine * cosine;
+    let first = 1.0 + 3.0 * g * cosine + 2.5 * g2 * (3.0 * c2 - 1.0) + 3.5 * g2 * g * (5.0 * c2 - 3.0) * cosine;
+    return dot(rest.xz, (1.0 - g2) / (a * sqrt(a)) - first);
 }
 
 // The direction in which light goes on.

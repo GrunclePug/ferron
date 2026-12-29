@@ -45,6 +45,7 @@ struct Beam {
     distance: f32,
     light: Light,           // for a surface that faces it, over the chance to choose it
     chance: f32,            // over directions
+    foggy: bool,            // `light` is what fog has left of it
 }
 
 // Choose a thing that shines by its lumens.
@@ -191,7 +192,9 @@ fn lets_through(at: vec3<f32>, flat: vec3<f32>, skin: f32, inside: vec2<u32>, be
     }
     var left = deep(inside.x, beam.distance);
     if inside.x == NONE {
-        left = haze_lets(start, along, most, how);
+        var depth = haze_depth(start, along, most);
+        depth.x = select(depth.x, 0.0, beam.foggy);
+        left = left_behind(depth, how);
     }
     if world.sheets == 0u {
         return left;

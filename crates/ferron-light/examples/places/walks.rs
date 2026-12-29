@@ -51,7 +51,11 @@ pub fn number(name: &str, usual: u32) -> u32 {
 pub fn fill(world: &mut World) {
     let sight = number("FOG", 0);
     if sight > 0 {
-        world.set_haze(Some(Haze::fog(sight as f32).up_to(20.0, 20.0)));
+        let fog = Haze::fog(sight as f32).up_to(20.0, 20.0);
+        world.set_haze(Some(Haze {
+            bottom: world.lowest(),
+            ..fog
+        }));
     }
 }
 

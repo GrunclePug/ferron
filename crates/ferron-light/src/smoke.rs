@@ -81,6 +81,7 @@ impl Smoke {
             keeps: [kind.soft_keeps, kind.keeps],
             lobes: [kind.soft_lobes, kind.lobes],
             means: kind.soft_means,
+            rest: kind.soft_rest,
             x: Vec3::from(x).extend(into.translation.x),
             y: Vec3::from(y).extend(into.translation.y),
             z: Vec3::from(z).extend(into.translation.z),
@@ -132,8 +133,9 @@ pub(crate) struct SmokeRow {
     pub out: [Bands; 2],
     pub keeps: [Bands; 2],
     pub lobes: [[f32; 4]; 2],
-    /// The means of the first four polynomials of Legendre for the first ones.
+    /// For the first ones, `soft_means` and `soft_rest` of [`HazeRow`].
     pub means: [f32; 4],
+    pub rest: [f32; 4],
     /// From the world to cells, as rows.
     pub x: Vec4,
     pub y: Vec4,

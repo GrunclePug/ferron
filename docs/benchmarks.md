@@ -1185,16 +1185,16 @@ Rooms at 960x540, whose walls, lamps and glass each test something. The light is
 | `soft`: marble, skin and wax | 0.9997 | 0.3% | 6.9% | 3.1 ms |
 | `evening` with a camp fire (`FIRE=0,0,0.5`) | 1.0035 | 2.9% | 8.5% | 4.8 ms |
 
-**In fog and smoke**, the light of the whole picture in the live way, as a part of that of the exact tracer. The number after the kind of fog says how far one can see. `make light-haze` prints it, here in version 0.39.0 on 28 December 2026:
+**In fog and smoke**, the light of the whole picture in the live way, as a part of that of the exact tracer. The number after the kind of fog says how far one can see. `make light-haze` prints it, here in version 0.40.0 on 29 December 2026, with a ground under it:
 
 | Light | Fog, 15 m | Fog, 60 m | Fog, 1 km | Smoke, 60 m |
 | --- | ---: | ---: | ---: | ---: |
-| In the open, light of the sky | 1.021 | 1.004 | 0.999 | 1.003 |
-| In the open, only the Sun | 1.050 | 1.005 | 0.996 | 1.005 |
-| A room with a small window, light of the sky | 0.989 | 1.000 | 1.002 | 1.000 |
-| The room, only the Sun | 1.030 | 0.968 | 1.001 | 0.998 |
-| The room, a lamp | 1.000 | 1.001 | 1.000 | 0.998 |
-| The room, the Sun through a glass ball | 1.028 | 0.974 | 1.010 | 0.998 |
+| In the open, light of the sky | 1.009 | 1.002 | 1.000 | 1.001 |
+| In the open, only the Sun | 0.991 | 1.009 | 0.996 | 1.001 |
+| A room with a small window, light of the sky | 1.004 | 1.001 | 1.000 | 1.003 |
+| The room, only the Sun | 1.037 | 0.979 | 1.002 | 0.996 |
+| The room, a lamp | 1.013 | 1.004 | 1.001 | 1.002 |
+| The room, the Sun through a glass ball | 1.033 | 0.989 | 1.011 | 0.996 |
 
 **Whole pictures of the studio** at 2560x1440, with everything: physics of loose things, light for 1280x720 pixels, DLSS, the eye, and the window. `ferron lighting view --scene house --view living --hour 14.2 --width 2560 --height 1440 --headless <folder> --frames 300 --times` prints them, here once for a camera that rests, and once for one that walks and looks around (with a script for `--input`). The slow ones are the slowest 5%. In these runs, the graphics card waits for the processor. In a window, both work at the same time, so the card alone decides how many pictures there are in a second:
 
@@ -1288,6 +1288,31 @@ A wall that only gets light from a paper lamp 10 cm wide, 1 m away, shows the mo
 | Street, `bar`, 21:00 | 15.8 ms | 14.9 ms | 15.4 ms | 13.4 ms | 12.0 ms |
 
 The noise stays the same within 3% in all of the five places where it was measured, and a walk through the foggy street has 12 flashes in 482 pictures, and had 13. The foggy sky over the terrace had about 25 bright dots in each picture in 0.38.0, and has none now. Before, light in fog grew while someone stood still: by 21% on the street within 40 seconds, and up to twice in places. Now it stays the same (`cargo test -p ferron-light --test hazes fog_stays`).
+
+**Version 0.40.0 has more accurate light in fog.** The fog lies on a ground, and cells in the air know better from where their light comes ([how](design.md#haze-in-games-ferron-light)). This is the light of `Live` against the exact tracer of the same version, on the whole and for the middle one and nine of ten blocks of 60x60 pixels (`FOG=60 PICTURES=500 target/release/examples/places compare target/places 512 day terrace`, 29 December 2026):
+
+| View | 0.39.0 | Middle block | 9 of 10 | 0.40.0 | Middle block | 9 of 10 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `terrace` in fog, 15 m | +2.6% | 4.0% | 13.0% | +1.8% | 3.1% | 9.2% |
+| `terrace` in fog, 60 m | -2.0% | 3.7% | 9.2% | +0.7% | 2.1% | 7.0% |
+| `nave` in fog, 60 m | +4.7% | 14.5% | 32.9% | +2.0% | 9.8% | 24.3% |
+| `street` in fog, 60 m | -4.8% | 7.3% | 18.3% | -5.6% | 6.5% | 18.0% |
+| `nave` in clear air | +1.6% | 2.3% | 6.0% | +1.5% | 2.3% | 5.3% |
+
+The exact light of the nave in fog is still off by 7% in the middle block itself, with 1,024 paths for each pixel. It also changed: in 0.39.0, the fog went on below the ground for ever, and the nave had 132 cd/m² on average. With a ground, it has 95.
+
+That takes up to 0.4 ms of a picture, at 2560x1440 with DLSS and at rest. In clear air, nothing changes:
+
+| Place in fog, 60 m | 0.39.0 | 0.40.0 | Slow ones | The card alone |
+| --- | ---: | ---: | ---: | ---: |
+| House, `living`, 14:12 | 12.0 ms | 12.4 ms | 12.7 ms | 10.1 ms |
+| House, `kitchen`, 21:30 | 14.0 ms | 14.3 ms | 14.7 ms | 11.9 ms |
+| House, `terrace`, 16:36 | 13.9 ms | 13.9 ms | 14.4 ms | 11.6 ms |
+| Church, `nave`, 10:36 | 11.6 ms | 11.8 ms | 11.9 ms | 10.4 ms |
+| Church, `south`, 10:36 | 10.8 ms | 10.8 ms | 11.0 ms | 9.5 ms |
+| Street, `street`, 21:00 | 13.2 ms | 13.5 ms | 14.0 ms | 12.1 ms |
+| Street, `puddle`, 21:00 | 12.7 ms | 13.0 ms | 13.2 ms | 11.5 ms |
+| Street, `bar`, 21:00 | 14.9 ms | 15.1 ms | 15.5 ms | 13.7 ms |
 
 **Without a limit for single rays**, pictures flicker about as much as with one. This is how much a pixel of the finished picture changes from one picture to the next on average, for an eye that rests, measured once with a copy of version 0.34.0 that has the limit of 0.33.0:
 

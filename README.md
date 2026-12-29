@@ -1070,7 +1070,7 @@ let look = Look { light: denoiser.picture(), matte: Some(live.diffuse()), fov: e
 sight.encode(&gpu, &mut encoder, look, (&view, [1920, 1080]));
 ```
 
-[`examples/first.rs`](crates/ferron-light/examples/first.rs) is all of it, and runs without a window. `World` also takes [glTF files](docs/design.md#worlds-from-files-ferron-light), and `world.set_haze(Some(Haze::fog(60.0)))` fills the air with fog. `set_smoke` takes smoke with a shape, which shines if it is hot, also from [a simulation on the same card](docs/design.md#smoke-and-fire-in-games-ferron-light). With `live.set_waits(false)`, a game never stands still while a driver translates shaders for something new.
+[`examples/first.rs`](crates/ferron-light/examples/first.rs) is all of it, and runs without a window. `World` also takes [glTF files](docs/design.md#worlds-from-files-ferron-light), and `world.set_haze(Some(Haze::fog(60.0).down_to(0.0)))` fills the air with fog down to a ground at that height. `set_smoke` takes smoke with a shape, which shines if it is hot, also from [a simulation on the same card](docs/design.md#smoke-and-fire-in-games-ferron-light). With `live.set_waits(false)`, a game never stands still while a driver translates shaders for something new.
 
 Particles need no GPU. With the feature `gpu`, the light that they make is followed until a sensor sees it. Lengths are in metres, energies in MeV and times in ns:
 

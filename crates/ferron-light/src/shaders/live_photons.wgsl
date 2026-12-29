@@ -133,9 +133,17 @@ fn from_the_sun(bin: u32, dice: ptr<function, vec4<u32>>) -> Photon {
         // Drops turn some of the light so much that it comes from the side.
         let arrives = through_drops(here, beam.along, roll(dice).xy);
         photon.along = -arrives.along;
-        photon.start = here + way_out(here, arrives.along) * arrives.along;
-        photon.light *= arrives.light * max(dot(arrives.along, world.sun_towards), 0.0)
-            * haze_lets(photon.start, arrives.along, FAR, SOFT);
+        let out = way_out(here, arrives.along);
+        photon.start = here + out * arrives.along;
+        photon.light *= arrives.light * max(dot(arrives.along, world.sun_towards), 0.0);
+        var before = haze_depth(photon.start, arrives.along, FAR);
+        if arrives.foggy {
+            // Fog takes its part of the photon again on the way from the start to here.
+            let again = min(layer_depth(here, arrives.along, out), layer_depth(here, world.sun_towards, FAR));
+            photon.light *= exp(world.haze_soft * again);
+            before.x = 0.0;
+        }
+        photon.light *= left_behind(before, SOFT);
     }
     set_parts(&photon, live.sun_now, live.sun_was, live.sun_quick);
     return photon;
@@ -207,7 +215,7 @@ fn worth_for(c: u32, wants: u32, light: Light) -> f32 {
 }
 
 // The same for cells that learn where it comes from, too.
-fn land_from(c: u32, light: Light, from_there: vec3<f32>, photon: Photon, dice: ptr<function, vec4<u32>>) -> f32 {
+fn land_from(c: u32, light: Light, from_there: vec3<f32>, from_air: bool, photon: Photon, dice: ptr<function, vec4<u32>>) -> f32 {
     if c == NONE {
         return 0.0;
     }
@@ -217,6 +225,15 @@ fn land_from(c: u32, light: Light, from_there: vec3<f32>, photon: Photon, dice: 
         let steps = vec3<i32>(floor(from_there * much + roll(dice).xyz));
         for (var i = 0u; i < 3u; i++) {
             if steps[i] != 0 { atomicAdd(&catches[c].towards[i], steps[i]); }
+        }
+        if from_air {
+            let main = unpack4x8snorm(cells[c].mean).xyz;
+            let cosine = select(1.0, dot(from_there, normalize(main)), any(main != vec3(0.0)));
+            let c2 = cosine * cosine;
+            let orders = vec2<i32>(floor(vec2(1.5 * c2 - 0.5, (2.5 * c2 - 1.5) * cosine) * much + roll(dice).xy));
+            for (var i = 0u; i < 2u; i++) {
+                if orders[i] != 0 { atomicAdd(&catches[c].orders[i], orders[i]); }
+            }
         }
     }
     return useful;
@@ -278,7 +295,7 @@ fn light_the_air(start: vec3<f32>, along: vec3<f32>, far: f32, left: Light, bent
                         break;
                     }
                 }
-                useful += land_from(c, light, -along, photon, dice);
+                useful += land_from(c, light, -along, true, photon, dice);
                 if c == NONE || is_plain {
                     break;
                 }
@@ -394,6 +411,32 @@ fn chance_to_go_on(left: Light, bright_first: f32, steps: u32) -> f32 {
     return min(max(max(left.x, left.y), max(left.z, left.w)) / bright_first * 1.5, select(1.0, 0.9, steps >= 15u));
 }
 
+// Follow a photon that leaves the ball around everything through the haze out there. Returns whether that turns it back.
+fn comes_back(start: ptr<function, vec3<f32>>, along: ptr<function, vec3<f32>>, left: ptr<function, Light>,
+    bright_first: f32, dice: ptr<function, vec4<u32>>) -> bool {
+    var at = *start + way_out(*start, *along) * *along;
+    for (var turned = 0u; turned < 64u; turned++) {
+        // The way to the ball, if it is ahead.
+        let to = at - live.middle;
+        let b = dot(to, *along);
+        let d = b * b - dot(to, to) + live.radius * live.radius;
+        let back = select(FAR, max(-b - sqrt(max(d, 0.0)), 0.0), turned > 0u && d > 0.0 && b < 0.0);
+        let far = meet_haze(at, *along, back, SOFT, left, roll(dice));
+        if far < 0.0 {
+            *start = at + (back + 1e-4 * live.radius) * *along;
+            return back < FAR;
+        }
+        at += far * *along;
+        *along = haze_turn(*along, SOFT, dice);
+        let go_on = chance_to_go_on(*left, bright_first, turned);
+        if roll(dice).x >= go_on {
+            return false;
+        }
+        *left /= go_on;
+    }
+    return false;
+}
+
 fn beside_of(spot: Spot, along: vec3<f32>) -> vec3<f32> {
     return off(spot.at, spot.flat * select(-1.0, 1.0, dot(along, spot.flat) > 0.0), spot.skin);
 }
@@ -501,6 +544,11 @@ fn follow(first_trip: Trip, light: Photon, first_bin: u32, how_far: u32) {
             }
         }
         if spot.distance < 0.0 {
+            // The table of the haze out there knows the light of the Sun already.
+            if hazy_way > 0.0 && photon.thing != NONE && comes_back(&start, &along, &left, bright_first, &dice) {
+                dull_before = true;
+                ended = false;
+            }
             continue;
         }
         left *= left_of(spot, inside);
@@ -541,7 +589,7 @@ fn follow(first_trip: Trip, light: Photon, first_bin: u32, how_far: u32) {
             let look = look_of(spot, -along);
             let whole = left / (1.0 - spot.clear * (1.0 - spot.metal));
             let c = seek_on(where_is(spot.thing, spot.at, spot.flat, kind_of(spot.front, inside), 0));
-            useful += land_from(c, whole * taken(look), -along, photon, &dice);
+            useful += land_from(c, whole * taken(look), -along, false, photon, &dice);
             if !bent && !dull_before && photon.thing != NONE && photon.thing != FROM_FIRE {
                 let g = guide_of(spot.thing, spot.at, spot.flat, spot.front);
                 if g != NONE {
@@ -552,8 +600,8 @@ fn follow(first_trip: Trip, light: Photon, first_bin: u32, how_far: u32) {
                 let kind = FINE | kind_of(spot.front, inside);
                 let small = where_is(spot.thing, spot.at, spot.flat, kind, 0);
                 let large = where_is(spot.thing, spot.at, spot.flat, kind | WIDE, 0);
-                useful += land_from(seek(small), whole, -along, photon, &dice);
-                useful += land_from(seek(large), whole, -along, photon, &dice);
+                useful += land_from(seek(small), whole, -along, false, photon, &dice);
+                useful += land_from(seek(large), whole, -along, false, photon, &dice);
             }
             let lobe = choose_lobe(look, roll(&dice));
             // Normals from pictures and between corners treat light on its way from a lamp otherwise

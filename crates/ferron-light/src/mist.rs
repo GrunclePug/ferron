@@ -4,16 +4,20 @@
 //! Photons of a game only fly near what is in it. So the rest is worked out here, for haze that is the same in
 //! each direction: with discrete ordinates (Chandrasekhar 1950), whose equations have the solution
 //! `sum of c * exp(-k * depth)` for each order of the angle around (Stamnes and others 1988). Below, the haze
-//! goes on without an end. That needs one small matrix for each order and band, and no steps.
+//! ends at a ground that the sky shows under the horizon, or it goes on without an end. Light that comes from
+//! below does the same as light from above, upside down. So that needs two small matrices for each order and
+//! band, and no steps.
 //!
 //! Depths are metres of the thickest haze that light goes through straight down, times what is lost on a metre.
 
 use std::f64::consts::PI;
 
+use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
 
+use crate::Bands;
 use crate::air::{between, gauss, square};
-use crate::haze::{Haze, HazeRow, Split};
+use crate::haze::{Haze, HazeRow, NOWHERE, Split};
 use crate::world::Sky;
 
 /// Directions from above, and as many from below.
@@ -25,6 +29,9 @@ pub(crate) const TALL: usize = 12;
 pub(crate) const UPS: usize = 32;
 pub(crate) const AROUNDS: usize = 32;
 
+/// How much closer together heights are near the ground and the top.
+const CLOSER: f64 = 30.0;
+
 type Square<const M: usize> = [[f64; M]; M];
 
 /// Parts of light that fade away with the depth in the same way, for one order of the angle around.
@@ -33,8 +40,13 @@ struct Mode {
     fades: [f64; N],
     /// What of each goes up or down, spread over the harmonics.
     parts: [[f64; ORDERS]; N],
-    /// From the light that comes from above to how much there is of each.
-    amounts: Square<N>,
+    /// From the light that comes from above and below, to how much there is of each and of the same upside down:
+    /// half of the sum of both, and half of the difference.
+    sums: Square<N>,
+    differences: Square<N>,
+    /// What goes down in each, and what goes up.
+    ahead: Square<N>,
+    back: Square<N>,
     /// For the light of the Sun: one minus what is sent on, for the sum and the difference of both sides.
     even: Square<N>,
     odd: Square<N>,
@@ -50,6 +62,8 @@ struct Band {
     /// Part of the light by the order of the harmonics.
     moments: [f64; ORDERS],
     modes: Vec<Mode>,
+    /// The depth down to the ground.
+    whole_depth: f64,
 }
 
 /// Haze, ready for any sky.
@@ -152,13 +166,19 @@ fn from_above(fades: f64, steep: f64, depth: f64) -> f64 {
     steep * depth * libm::exp(-fades.min(steep) * depth) * part
 }
 
-/// The same from below, where the haze never ends.
-fn from_below(fades: f64, steep: f64, depth: f64) -> f64 {
-    libm::exp(-fades * depth) / (1.0 + fades / steep)
+/// The same from below, where the haze goes on for so much more depth.
+fn from_below(fades: f64, steep: f64, depth: f64, more: f64) -> f64 {
+    libm::exp(-fades * depth) * -libm::expm1(-(fades + steep) * more) / (1.0 + fades / steep)
 }
 
 impl Mode {
-    fn new(m: usize, keeps: f64, moments: &[f64; ORDERS], nodes: &[(f64, f64)]) -> Self {
+    fn new(
+        m: usize,
+        keeps: f64,
+        moments: &[f64; ORDERS],
+        nodes: &[(f64, f64)],
+        whole_depth: f64,
+    ) -> Self {
         let shapes: Vec<[f64; ORDERS]> = nodes.iter().map(|(up, _)| legendre(m, *up)).collect();
         // What is left once the part that is sent on is taken off, for sums and differences of both sides.
         let rest = |side: usize| -> Square<N> {
@@ -198,7 +218,9 @@ impl Mode {
         });
         let (squares, turned) = axes(both);
         let fades = squares.map(|v| v.max(1e-14).sqrt());
-        let mut from_top = [[0.0; N]; N];
+        // What goes down in each, and what goes up.
+        let mut ahead = [[0.0; N]; N];
+        let mut back = [[0.0; N]; N];
         let mut parts = [[0.0; ORDERS]; N];
         for n in 0..N {
             let times =
@@ -212,17 +234,29 @@ impl Mode {
                 let scale = 1.0 / (most * nodes[i].1.sqrt());
                 sum[i] *= scale;
                 difference[i] *= scale;
-                from_top[i][n] = (sum[i] + difference[i]) / 2.0;
+                ahead[i][n] = (sum[i] + difference[i]) / 2.0;
+                back[i][n] = (sum[i] - difference[i]) / 2.0;
             }
             parts[n] = spread(m, keeps, moments, nodes, &shapes, &sum, &difference);
         }
-        let columns: Square<N> =
-            std::array::from_fn(|i| solve(from_top, std::array::from_fn(|j| f64::from(i == j))));
-        let amounts = std::array::from_fn(|j| std::array::from_fn(|i| columns[i][j]));
+        // At the top, all that goes down comes from the sky, and at the ground, all that goes up comes from there.
+        let amounts = |sign: f64| -> Square<N> {
+            let both = std::array::from_fn(|i| {
+                std::array::from_fn(|n| {
+                    ahead[i][n] + sign * back[i][n] * libm::exp(-fades[n] * whole_depth)
+                })
+            });
+            let columns: Square<N> =
+                std::array::from_fn(|i| solve(both, std::array::from_fn(|j| f64::from(i == j))));
+            std::array::from_fn(|j| std::array::from_fn(|i| columns[i][j] / 2.0))
+        };
         Self {
             fades,
             parts,
-            amounts,
+            ahead,
+            back,
+            sums: amounts(1.0),
+            differences: amounts(-1.0),
             even,
             odd,
         }
@@ -253,8 +287,69 @@ fn spread(
     })
 }
 
+/// The metres of the thickest haze above a height, if it had no end below.
+fn above(row: &HazeRow, height: f64) -> f64 {
+    let (top, fade) = (f64::from(row.top), f64::from(row.fade));
+    if height < top {
+        top - height + fade
+    } else {
+        fade * libm::exp((top - height) / fade)
+    }
+}
+
+/// The height of the ground, or minus infinity if there is none.
+fn bottom_of(row: &HazeRow) -> f64 {
+    if row.bottom > NOWHERE {
+        f64::from(row.bottom)
+    } else {
+        f64::NEG_INFINITY
+    }
+}
+
 /// Light by bands as the table has it.
 type Row = [f32; 4];
+
+/// The heights that the table has. The light changes most near the top of the haze and near the ground, so they are
+/// closer together there: evenly along `ln(1 + depth from the lowest) - ln(1 + depth from the highest)`, without the
+/// first one if there is no ground.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
+pub(crate) struct Span {
+    /// The metres of the thickest haze above the lowest one, and above the highest one.
+    pub low: f32,
+    pub high: f32,
+    /// How much a metre of it counts here near the highest one, and near the lowest one.
+    pub thick: [f32; 2],
+}
+
+impl Span {
+    /// Where a height is among them, from 0 to 1, by the metres above it. As `mist_light` in `live_haze.wgsl`.
+    fn place(&self, above: f64) -> f64 {
+        let (low, high) = (f64::from(self.low), f64::from(self.high));
+        let log =
+            |end: usize, metres: f64| libm::log1p(f64::from(self.thick[end]) * metres.max(0.0));
+        let whole = log(0, low - high);
+        (whole - log(0, above - high) + log(1, low - above))
+            / (whole + log(1, low - high)).max(1e-9)
+    }
+
+    /// The metres above each of them.
+    pub fn all(&self) -> [f64; TALL] {
+        std::array::from_fn(|i| {
+            let wanted = i as f64 / (TALL - 1) as f64;
+            let (mut high, mut low) = (f64::from(self.high), f64::from(self.low));
+            for _ in 0..60 {
+                let middle = 0.5 * (high + low);
+                if self.place(middle) > wanted {
+                    high = middle;
+                } else {
+                    low = middle;
+                }
+            }
+            0.5 * (high + low)
+        })
+    }
+}
 
 impl Mist {
     pub fn new(haze: &Haze) -> Self {
@@ -268,14 +363,16 @@ impl Mist {
             let out = whole * (1.0 - keeps * split.ahead);
             // White haze without an end gives everything back after an endless time.
             let keeps = (keeps * (1.0 - split.ahead) / (1.0 - keeps * split.ahead)).min(1.0 - 1e-9);
+            let whole_depth = out * above(&row, bottom_of(&row));
             Band {
                 out,
                 whole,
                 keeps,
                 moments,
                 modes: (0..ORDERS)
-                    .map(|m| Mode::new(m, keeps, &moments, &nodes))
+                    .map(|m| Mode::new(m, keeps, &moments, &nodes, whole_depth))
                     .collect(),
+                whole_depth,
             }
         });
         Self {
@@ -290,19 +387,39 @@ impl Mist {
         self.haze == *haze
     }
 
+    /// The metres of the thickest haze below a height with so many above it, down to the ground.
+    fn below(&self, over: f64) -> f64 {
+        (above(&self.row, bottom_of(&self.row)) - over).max(0.0)
+    }
+
     /// The metres of the thickest haze above a height.
-    fn above(&self, height: f64) -> f64 {
-        let (top, fade) = (f64::from(self.row.top), f64::from(self.row.fade));
-        if height < top {
-            top - height + fade
+    fn over(&self, height: f32) -> f64 {
+        above(&self.row, f64::from(height).max(bottom_of(&self.row)))
+    }
+
+    /// For a table that is good between two heights.
+    pub fn span(&self, low: f32, high: f32) -> Span {
+        let out = self.bands.iter().map(|band| band.out).sum::<f64>() / 4.0;
+        // So deep, haze without a ground is as bright as further down.
+        let (deep, near_ground) = if self.row.bottom > NOWHERE {
+            (f64::INFINITY, CLOSER)
         } else {
-            fade * libm::exp((top - height) / fade)
+            (40.0 / out, 0.0)
+        };
+        Span {
+            low: self.over(low).min(self.over(high) + deep) as f32,
+            high: self.over(high) as f32,
+            thick: [CLOSER, near_ground].map(|v| (v * out) as f32),
         }
     }
 
-    /// The light at some heights, by directions up and around. It doesn't have the light that comes straight
-    /// through, or that goes on nearly straight: a ray works those out itself.
-    pub fn light(&self, sky: &Sky, heights: &[f32]) -> Vec<Row> {
+    /// The light at some heights, given by the metres of the thickest haze above them, by directions up and around.
+    /// It doesn't have the light that comes straight through, or that goes on nearly straight: a ray works those out
+    /// itself.
+    ///
+    /// Also returns how bright the ground is under the haze, over how bright the sky shows it: by as much, less
+    /// light gets there.
+    pub fn light(&self, sky: &Sky, heights: &[f64]) -> (Vec<Row>, Bands) {
         let nodes = gauss(N);
         let map = |towards: Vec3| {
             between(square(towards), sky.side as i32, |x, y| {
@@ -317,28 +434,30 @@ impl Mist {
             let towards = sun.towards.normalize_or_zero().as_dvec3();
             (sun.light.0.map(f64::from), towards)
         });
-        // The light of the sky by rings, for each order of the angle around.
+        // The light of the sky by rings, for each order of the angle around, and that of the ground.
         const TRIES: usize = 4;
         const STEPS: usize = 64;
-        let mut rings = vec![[[[0.0_f64; 2]; 4]; ORDERS]; N];
+        let mut rings = vec![[[[[0.0_f64; 2]; 4]; ORDERS]; N]; 2];
         let mut low = 0.0;
         for (i, (_, weight)) in nodes.iter().enumerate() {
             for a in 0..STEPS {
                 let turn = 2.0 * PI * (a as f64 + 0.5) / STEPS as f64;
-                let mut light = [0.0_f64; 4];
-                for t in 0..TRIES {
-                    let up = low + weight * (t as f64 + 0.5) / TRIES as f64;
-                    let there = map(direction(up, turn));
-                    for band in 0..4 {
-                        light[band] += f64::from(there[band]) / (TRIES * STEPS) as f64;
+                for (side, rings) in [1.0, -1.0].into_iter().zip(&mut rings) {
+                    let mut light = [0.0_f64; 4];
+                    for t in 0..TRIES {
+                        let up = low + weight * (t as f64 + 0.5) / TRIES as f64;
+                        let there = map(direction(side * up, turn));
+                        for band in 0..4 {
+                            light[band] += f64::from(there[band]) / (TRIES * STEPS) as f64;
+                        }
                     }
-                }
-                for (m, bands) in rings[i].iter_mut().enumerate() {
-                    let (sin, cos) = libm::sincos(m as f64 * turn);
-                    let scale = if m == 0 { 1.0 } else { 2.0 };
-                    for (parts, light) in bands.iter_mut().zip(light) {
-                        parts[0] += scale * cos * light;
-                        parts[1] += scale * sin * light;
+                    for (m, bands) in rings[i].iter_mut().enumerate() {
+                        let (sin, cos) = libm::sincos(m as f64 * turn);
+                        let scale = if m == 0 { 1.0 } else { 2.0 };
+                        for (parts, light) in bands.iter_mut().zip(light) {
+                            parts[0] += scale * cos * light;
+                            parts[1] += scale * sin * light;
+                        }
                     }
                 }
             }
@@ -373,66 +492,108 @@ impl Mist {
             .collect();
 
         let mut rows = vec![[0.0_f32; 4]; heights.len() * UPS * AROUNDS];
+        let mut dark = [1.0_f32; 4];
         for (band, known) in self.bands.iter().enumerate() {
+            let from_sun = sun.map(|(light, towards)| (light[band], towards.y));
+            let part = known.ground(&nodes, from_sun, |side, i| rings[side][i][0][band][0]);
+            dark[band] = part as f32;
             // With the harmonics of each direction, for each order around: the light that fades, and the Sun's.
-            let steep_sun = sun.map(|(_, towards)| self.steep(known, 1.0 / towards.y));
+            let steep_sun = sun.map(|(_, towards)| known.steep(1.0 / towards.y));
             let mut parts = vec![];
             for (m, mode) in known.modes.iter().enumerate() {
-                let mut top: [[f64; 2]; N] = std::array::from_fn(|i| rings[i][m][band]);
+                let [mut top, mut ground] = [0, 1].map(|side| -> [[f64; 2]; N] {
+                    std::array::from_fn(|i| rings[side][i][m][band])
+                });
+                if known.whole_depth == f64::INFINITY {
+                    // There is none.
+                    ground = [[0.0; 2]; N];
+                }
+                ground = ground.map(|light| light.map(|v| v * part));
                 let mut twice = [[0.0; ORDERS]; 2];
                 if let (Some((light, towards)), Some(steep)) = (sun, steep_sun) {
                     let turn = m as f64 * libm::atan2(towards.z, towards.x);
                     let (sin, cos) = libm::sincos(turn);
-                    let (down, by_order) = known.of_sun(m, mode, &nodes, steep, towards.y);
+                    let ([down, up], by_order) = known.of_sun(m, mode, &nodes, steep, towards.y);
+                    let left = libm::exp(-steep * known.whole_depth);
                     for (side, wave) in [cos, sin].into_iter().enumerate() {
                         for i in 0..N {
                             top[i][side] -= light[band] * wave * down[i];
+                            ground[i][side] -= light[band] * wave * up[i] * left;
                         }
                         twice[side] = by_order.map(|v| v * light[band] * wave);
                     }
                 }
-                let amounts: [[f64; 2]; N] = std::array::from_fn(|n| {
-                    [0, 1].map(|side| (0..N).map(|i| mode.amounts[n][i] * top[i][side]).sum())
+                // Those that begin at the top, and those that begin at the ground.
+                let amounts: [[[f64; 2]; N]; 2] = [1.0, -1.0].map(|sign| {
+                    std::array::from_fn(|n| {
+                        [0, 1].map(|side| {
+                            (0..N)
+                                .map(|i| {
+                                    let (a, b) = (top[i][side], ground[i][side]);
+                                    mode.sums[n][i] * (a + b)
+                                        + sign * mode.differences[n][i] * (a - b)
+                                })
+                                .sum()
+                        })
+                    })
                 });
                 parts.push((amounts, twice));
             }
             for (r, up) in ups.iter().enumerate() {
                 let steep = 1.0 / up.abs();
-                let way = if *up > 0.0 { from_above } else { from_below };
+                // Of light that fades from the top on.
+                let way = |fades: f64, [over, under]: [f64; 2]| {
+                    if *up > 0.0 {
+                        from_above(fades, steep, over)
+                    } else {
+                        from_below(fades, steep, over, under)
+                    }
+                };
+                // Of light that fades from the ground on.
+                let way_up = |fades: f64, [over, under]: [f64; 2]| {
+                    if under == f64::INFINITY {
+                        0.0
+                    } else if *up > 0.0 {
+                        from_below(fades, steep, under, over)
+                    } else {
+                        from_above(fades, steep, under)
+                    }
+                };
                 // By height and order around.
                 let mut sums = vec![[[0.0_f64; 2]; ORDERS]; heights.len()];
                 for (m, mode) in known.modes.iter().enumerate() {
-                    let shape = legendre(m, *up);
-                    let sent: [f64; N] = std::array::from_fn(|n| dot(&mode.parts[n], &shape));
-                    let (amounts, twice) = &parts[m];
+                    let [shape, turned] = [legendre(m, *up), legendre(m, -*up)];
+                    let [sent, sent_up]: [[f64; N]; 2] = [&shape, &turned]
+                        .map(|shape| std::array::from_fn(|n| dot(&mode.parts[n], shape)));
+                    let ([amounts, amounts_up], twice) = &parts[m];
                     let from_sun = [dot(&twice[0], &shape), dot(&twice[1], &shape)];
                     for (sum, height) in sums.iter_mut().zip(heights) {
-                        let depth = known.out * self.above(f64::from(*height));
+                        let depths = [*height, self.below(*height)].map(|v| known.out * v);
                         for n in 0..N {
-                            let much = sent[n] * way(mode.fades[n], steep, depth);
-                            sum[m][0] += amounts[n][0] * much;
-                            sum[m][1] += amounts[n][1] * much;
+                            let much = sent[n] * way(mode.fades[n], depths);
+                            let much_up = sent_up[n] * way_up(mode.fades[n], depths);
+                            for side in 0..2 {
+                                sum[m][side] +=
+                                    amounts[n][side] * much + amounts_up[n][side] * much_up;
+                            }
                         }
                         if let Some(fades) = steep_sun {
-                            let much = way(fades, steep, depth);
+                            let much = way(fades, depths);
                             sum[m][0] += from_sun[0] * much;
                             sum[m][1] += from_sun[1] * much;
                         }
                     }
                 }
                 for (h, height) in heights.iter().enumerate() {
-                    let metres = self.above(f64::from(*height));
-                    let depth = known.out * metres;
-                    // What only turned a little, on its way from the sky.
-                    let turned = if *up > 0.0 {
-                        libm::exp(-steep * depth) - libm::exp(-steep * known.whole * metres)
-                    } else {
-                        0.0
-                    };
+                    let metres = [*height, self.below(*height)];
+                    let depths = metres.map(|v| known.out * v);
+                    // What only turned a little, on its way from the sky or the ground.
+                    let to_there = usize::from(*up < 0.0);
+                    let turned = (libm::exp(-steep * depths[to_there])
+                        - libm::exp(-steep * known.whole * metres[to_there]))
+                        * if *up > 0.0 { 1.0 } else { part };
                     let once = steep_sun.map_or(0.0, |fades| {
-                        known.keeps
-                            * sun.map_or(0.0, |(light, _)| light[band])
-                            * way(fades, steep, depth)
+                        known.keeps * sun.map_or(0.0, |(light, _)| light[band]) * way(fades, depths)
                     });
                     for a in 0..AROUNDS {
                         let mut light = 0.0;
@@ -447,23 +608,88 @@ impl Mist {
                 }
             }
         }
-        rows
+        (rows, Bands(dark))
+    }
+}
+
+impl Band {
+    /// How bright the ground is under all of this haze, over how bright it is without. The light from the Sun and
+    /// the height of it are of the Sun, and `light` is that of the sky (0) and the ground (1) by nodes.
+    fn ground(
+        &self,
+        nodes: &[(f64, f64)],
+        sun: Option<(f64, f64)>,
+        light: impl Fn(usize, usize) -> f64,
+    ) -> f64 {
+        if self.whole_depth == f64::INFINITY {
+            return 1.0;
+        }
+        let mode = &self.modes[0];
+        let falls = |down: &dyn Fn(usize) -> f64| -> f64 {
+            (0..N)
+                .map(|i| 2.0 * PI * nodes[i].1 * nodes[i].0 * down(i))
+                .sum()
+        };
+        // What goes down at the ground, if so much comes in from above and below.
+        let arrives = |top: [f64; N], ground: [f64; N]| -> f64 {
+            let by = |sign: f64| -> [f64; N] {
+                std::array::from_fn(|n| {
+                    (0..N)
+                        .map(|i| {
+                            mode.sums[n][i] * (top[i] + ground[i])
+                                + sign * mode.differences[n][i] * (top[i] - ground[i])
+                        })
+                        .sum()
+                })
+            };
+            let (from_top, from_ground) = (by(1.0), by(-1.0));
+            falls(&|i| {
+                (0..N)
+                    .map(|n| {
+                        mode.ahead[i][n]
+                            * libm::exp(-mode.fades[n] * self.whole_depth)
+                            * from_top[n]
+                            + mode.back[i][n] * from_ground[n]
+                    })
+                    .sum()
+            })
+        };
+        let mut clear = falls(&|i| light(0, i));
+        let mut top: [f64; N] = std::array::from_fn(|i| light(0, i));
+        let mut ground = [0.0; N];
+        let mut under = 0.0;
+        if let Some((shines, up)) = sun {
+            let steep = self.steep(1.0 / up);
+            let ([down, back], _) = self.of_sun(0, mode, nodes, steep, up);
+            let left = shines * libm::exp(-steep * self.whole_depth);
+            for i in 0..N {
+                top[i] -= shines * down[i];
+                ground[i] -= left * back[i];
+            }
+            clear += shines * up;
+            under = left * up + left * falls(&|i| down[i]);
+        }
+        under += arrives(top, ground);
+        // The ground lights the haze, and that the ground.
+        let again = arrives([0.0; N], std::array::from_fn(|i| light(1, i)));
+        if clear - again <= 0.0 {
+            return 1.0;
+        }
+        (under / (clear - again)).clamp(0.0, 1.0)
     }
 
     /// How steeply the Sun shines, but never as something that fades just like that.
-    fn steep(&self, band: &Band, steep: f64) -> f64 {
-        let same = band
+    fn steep(&self, steep: f64) -> f64 {
+        let same = self
             .modes
             .iter()
             .flat_map(|mode| mode.fades)
             .any(|fades| (fades / steep - 1.0).abs() < 1e-5);
         if same { steep * 1.0001 } else { steep }
     }
-}
 
-impl Band {
     /// Light that the haze has turned, from a Sun of 1 that fades like `exp(-steep * depth)`: what goes down in
-    /// the nodes, and what is sent on after that by harmonics. The first turn isn't in the second.
+    /// the nodes, what goes up, and what is sent on after that by harmonics. The first turn isn't in the last one.
     fn of_sun(
         &self,
         m: usize,
@@ -471,7 +697,7 @@ impl Band {
         nodes: &[(f64, f64)],
         steep: f64,
         up: f64,
-    ) -> ([f64; N], [f64; ORDERS]) {
+    ) -> ([[f64; N]; 2], [f64; ORDERS]) {
         let shapes: Vec<[f64; ORDERS]> = nodes.iter().map(|(up, _)| legendre(m, *up)).collect();
         let own = legendre(m, up);
         let scale = self.keeps / (4.0 * PI) * if m == 0 { 1.0 } else { 2.0 };
@@ -500,7 +726,7 @@ impl Band {
         let sum = std::array::from_fn(|i| both[i] / nodes[i].1.sqrt());
         let difference = std::array::from_fn(|i| both[N + i] / nodes[i].1.sqrt());
         (
-            std::array::from_fn(|i| (sum[i] + difference[i]) / 2.0),
+            [1.0, -1.0].map(|sign| std::array::from_fn(|i| (sum[i] + sign * difference[i]) / 2.0)),
             spread(
                 m,
                 self.keeps,
@@ -533,8 +759,8 @@ fn direction(up: f64, turn: f64) -> Vec3 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::HazeKind;
     use crate::world::Sun;
-    use crate::{Bands, HazeKind};
 
     /// Numbers that look random (SplitMix64).
     struct Dice(u64);
@@ -578,8 +804,16 @@ mod tests {
         (x * flat * cos + y * flat * sin + along * cosine).normalize()
     }
 
-    /// The light from a direction, without what comes straight from the Sun or the sky, by random walks.
-    fn walks(haze: &Haze, sky: &Sky, height: f64, from: Vec3, count: usize) -> f64 {
+    /// The mean light from some directions, without what comes straight from the Sun or the sky, by random walks.
+    /// The ground is `dark` times as bright as the sky shows it.
+    fn walks(
+        haze: &Haze,
+        sky: &Sky,
+        dark: f64,
+        height: f64,
+        count: usize,
+        from: impl Fn(&mut Dice) -> Vec3,
+    ) -> f64 {
         let row = haze.row();
         let lobes = crate::haze::lobes(f64::from(haze.drops));
         let (out, keeps) = (f64::from(row.out.0[1]), f64::from(row.keeps.0[1]));
@@ -589,16 +823,18 @@ mod tests {
         let mut dice = Dice(7);
         let mut sum = 0.0;
         for _ in 0..count {
-            let mut along = from.as_dvec3();
+            let mut along = from(&mut dice).as_dvec3();
             // Metres of the thickest haze above.
-            let mut above = mist.above(height);
+            let mut above = mist.over(height as f32);
+            let whole = above + mist.below(above);
             let mut left = 1.0;
             for i in 0..2000 {
                 let far = -libm::log(1.0 - dice.roll()) / out;
                 above -= far * along.y;
-                if above <= 0.0 {
+                if above <= 0.0 || above >= whole {
                     if i > 0 {
-                        sum += left * f64::from(sky.light_from(along.as_vec3()).0[1]);
+                        let part = if along.y < 0.0 { dark } else { 1.0 };
+                        sum += left * part * f64::from(sky.light_from(along.as_vec3()).0[1]);
                     }
                     break;
                 }
@@ -636,8 +872,7 @@ mod tests {
             sends: Bands([0.05; 4]),
             takes: Bands([0.01; 4]),
             drops: 0.5,
-            top: 10.0,
-            fade: 10.0,
+            ..Haze::fog(40.0).up_to(10.0, 10.0)
         };
         // Drops of 15 µm agree, too, but need millions of walks because they send so much light ahead.
         let fog = Haze {
@@ -655,14 +890,18 @@ mod tests {
             ("thin", thin),
             ("smoke", smoke),
             ("fog", fog),
+            ("thin over a ground", thin.down_to(-1.0)),
+            ("smoke over a ground", smoke.down_to(-1.0)),
+            ("fog over a ground", fog.down_to(-5.0)),
         ] {
             let mist = Mist::new(&haze);
             for height in [0.0_f32, 25.0] {
-                let table = mist.light(&sky, &[height]);
+                let (table, dark) = mist.light(&sky, &[mist.over(height)]);
+                let dark = f64::from(dark.0[1]);
                 for (r, a) in [(4, 3), (12, 20), (17, 9), (22, 28), (30, 10)] {
                     let up = up_of(r);
                     let from = direction(up, 2.0 * PI * (a as f64 + 0.5) / AROUNDS as f64);
-                    let truth = walks(&haze, &sky, f64::from(height), from, 200_000);
+                    let truth = walks(&haze, &sky, dark, f64::from(height), 200_000, |_| from);
                     let mut found = f64::from(table[r * AROUNDS + a][1]);
                     if up > 0.0 {
                         // What came from the sky and only turned a little is a part of it.
@@ -677,15 +916,113 @@ mod tests {
         }
     }
 
+    /// Between two heights of the table, a shader takes the mean of both.
+    #[test]
+    fn heights_are_close_enough_together() {
+        let sky = sky();
+        let dust = Haze::of(HazeKind::City, 60.0).up_to(20.0, 20.0);
+        let fog = |sight| Haze::fog(sight).up_to(20.0, 20.0);
+        for (name, haze) in [
+            ("15 m", fog(15.0)),
+            ("60 m", fog(60.0)),
+            ("1 km", fog(1000.0)),
+            ("smoke", dust),
+            ("15 m over a ground", fog(15.0).down_to(-50.0)),
+            ("60 m over a ground", fog(60.0).down_to(-50.0)),
+            ("60 m over a close ground", fog(60.0).down_to(-1.0)),
+            ("smoke over a ground", dust.down_to(-1.0)),
+        ] {
+            let mist = Mist::new(&haze);
+            for radius in [20.0, 200.0, 5000.0] {
+                let span = mist.span(-radius, radius);
+                let table = mist.light(&sky, &span.all()).0;
+                let (mut worst, mut sum, mut count) = (0.0_f64, 0.0, 0.0);
+                let heights = [-1.0_f32, 0.0, 2.0, 5.0, 10.0, 15.0, 19.0];
+                let truth = mist.light(&sky, &heights.map(|height| mist.over(height))).0;
+                let whole = truth.iter().map(|l| f64::from(l[1])).sum::<f64>() / truth.len() as f64;
+                for (h, height) in heights.into_iter().enumerate() {
+                    let at = span.place(mist.over(height)).clamp(0.0, 1.0) * (TALL - 1) as f64;
+                    let i = (at as usize).min(TALL - 2);
+                    let share = at - i as f64;
+                    for k in 0..UPS * AROUNDS {
+                        let light = |i: usize| f64::from(table[i * UPS * AROUNDS + k][1]);
+                        let found = light(i) * (1.0 - share) + light(i + 1) * share;
+                        let right = f64::from(truth[h * UPS * AROUNDS + k][1]);
+                        let off = (found - right).abs() / whole;
+                        worst = worst.max(off);
+                        sum += off;
+                        count += 1.0;
+                    }
+                }
+                let mean = sum / count;
+                println!("{name}, {radius} m: {mean:.4}, {worst:.3}");
+                assert!(
+                    mean < 0.03 && worst < 0.5,
+                    "{name}, {radius} m: {mean} {worst}"
+                );
+            }
+        }
+    }
+
+    /// The ground gets what the haze lets through and what it turns, and some of that light came from the ground.
+    #[test]
+    fn haze_darkens_the_ground_as_random_walks_say() {
+        let sky = sky();
+        let sun = sky.sun.expect("it shines");
+        let up = f64::from(sun.towards.normalize().y);
+        let shines = f64::from(sun.light.0[1]) * up;
+        let any =
+            |dice: &mut Dice| direction(libm::sqrt(1.0 - dice.roll()), 2.0 * PI * dice.roll());
+        for (sends, takes, drops, sight) in [
+            (0.05, 0.01, 0.5, "smoke"),
+            (0.05, 0.0, 4.0, "fog"),
+            (0.004, 0.0, 4.0, "thin fog"),
+            (0.4, 0.0, 4.0, "thick fog"),
+        ] {
+            let haze = Haze {
+                sends: Bands([sends; 4]),
+                takes: Bands([takes; 4]),
+                drops,
+                ..Haze::fog(40.0).up_to(10.0, 10.0).down_to(-1.0)
+            };
+            let mist = Mist::new(&haze);
+            let dark = f64::from(mist.light(&sky, &[mist.over(0.0)]).1.0[1]);
+            let depth = f64::from(haze.row().out.0[1]) * mist.over(-1.0);
+            let mut dice = Dice(3);
+            let (mut clear, mut straight) = (0.0, 0.0);
+            let count = 200_000;
+            for _ in 0..count {
+                let from = any(&mut dice);
+                let light = PI / f64::from(count) * f64::from(sky.light_from(from).0[1]);
+                clear += light;
+                straight += light * libm::exp(-depth / f64::from(from.y));
+            }
+            clear += shines;
+            straight += shines * libm::exp(-depth / up);
+            let turned = PI * walks(&haze, &sky, dark, -1.0, count as usize, any);
+            let truth = (straight + turned) / clear;
+            println!("{sight}: {dark:.4} for {truth:.4}");
+            assert!(
+                (dark / truth - 1.0).abs() < 0.02,
+                "{sight}: {dark} for {truth}"
+            );
+        }
+    }
+
     /// White haze under a white sky is as white from everywhere.
     #[test]
     fn white_haze_far_away_vanishes_under_a_white_sky() {
         let mist = Mist::new(&Haze::fog(30.0));
         let sky = Sky::even(Bands::ALL);
-        for (r, row) in mist.light(&sky, &[5.0]).chunks(AROUNDS).enumerate() {
+        for (r, row) in mist
+            .light(&sky, &[mist.over(5.0)])
+            .0
+            .chunks(AROUNDS)
+            .enumerate()
+        {
             let up = up_of(r);
             let straight = if up > 0.0 {
-                libm::exp(-mist.bands[0].whole * mist.above(5.0) / up)
+                libm::exp(-mist.bands[0].whole * mist.over(5.0) / up)
             } else {
                 0.0
             };
