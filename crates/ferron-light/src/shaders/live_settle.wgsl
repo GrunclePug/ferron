@@ -427,11 +427,17 @@ fn look_for_walls(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invoca
 fn probe_at(c: u32, i: u32, before: f32, dice: ptr<function, vec4<u32>>, found: ptr<function, vec3<u32>>) -> f32 {
     let note = notes[c];
     let name = atomicLoad(&keys[c]);
-    // Places that fill the cell evenly, going on from picture to picture (Roberts 2018). `probes` can't count them,
-    // because it stops where a cell has to notice changes: from then on, it would always be the same place.
+    // Places that fill the cell evenly, going on from picture to picture (Roberts 2018).
     let shift = vec4<f32>(hash(vec4(name, 5u, 0u, live.seed)) >> vec4(8u)) * 0x1p-24;
-    let pictures = turn_of(c) / ((cells[c].rest & 3u) + 1u);
-    let turn = f32((name + pictures + i * select(4099u, 1u, note.frames == 0.0)) % 65536u);
+    var next = u32(note.probes) + i;
+    if is_in_air(note.code) || moves(things[note.thing]) {
+        // Here `probes` stops, because the cell has to notice changes, and it would always be the same place. So pictures
+        // count. The first one has the places before it, so that none comes twice. If a picture has two, the other one
+        // goes on somewhere else.
+        let pictures = turn_of(c) / ((cells[c].rest & 3u) + 1u);
+        next = pictures + select(4099u * i, 65536u - i, note.frames == 0.0);
+    }
+    let turn = f32((name + next) % 65536u);
     if is_in_air(note.code) {
         // How much of the cell sees the place that wanted it.
         let part = fract(shift.xyz + turn * vec3(0.8191725134, 0.6710436067, 0.5497004779));

@@ -1194,7 +1194,7 @@ Rooms at 960x540, whose walls, lamps and glass each test something. The light is
 | A room with a small window, light of the sky | 0.989 | 1.001 | 1.002 | 1.001 |
 | The room, only the Sun | 1.026 | 0.968 | 1.001 | 0.996 |
 | The room, a lamp | 1.000 | 1.001 | 1.000 | 0.998 |
-| The room, the Sun through a glass ball | 1.026 | 0.973 | 1.009 | 0.994 |
+| The room, the Sun through a glass ball | 1.026 | 0.973 | 1.009 | 0.995 |
 
 **Whole pictures of the studio** at 2560x1440, with everything: physics of loose things, light for 1280x720 pixels, DLSS, the eye, and the window. `ferron lighting view --scene house --view living --hour 14.2 --width 2560 --height 1440 --headless <folder> --frames 300 --times` prints them, here once for a camera that rests, and once for one that walks and looks around (with a script for `--input`). The slow ones are the slowest 5%. In these runs, the graphics card waits for the processor. In a window, both work at the same time, so the card alone decides how many pictures there are in a second:
 
