@@ -243,9 +243,10 @@ fn smoke_and_fog_can_be_at_the_same_place() {
         ..Eye::towards(Vec3::new(1.6, 1.4, 1.7), Vec3::new(-0.3, 1.0, 0.0))
     };
     let want = exact(&gpu, &stage, eye, 48, 128);
-    let seen = live(&gpu, &stage, eye, 48, 64);
+    // A ray that fog turns right beside the lamp brings much, so the mean of 64 pictures is off by up to 11% by chance.
+    let seen = live(&gpu, &stage, eye, 48, 256);
     println!("{seen} for {want}, {}", seen / want);
-    assert!((seen / want - 1.0).abs() < 0.05, "{seen} for {want}");
+    assert!((seen / want - 1.0).abs() < 0.06, "{seen} for {want}");
 }
 
 /// Smoke from a buffer on the graphics card, such as that of a simulation, is the same smoke.
