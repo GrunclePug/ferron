@@ -29,7 +29,7 @@ pub use clouds::Clouds;
 pub(crate) use clouds::Layer;
 pub(crate) use dome::Spread;
 pub(crate) use face::plains;
-pub(crate) use fine::{Fine, Fixed, HeavenRow};
+pub(crate) use fine::{Fine, Fixed, HeavenRow, Tables};
 pub(crate) use haze::Drops;
 pub use haze::HazeKind;
 pub(crate) use night::{between, square};

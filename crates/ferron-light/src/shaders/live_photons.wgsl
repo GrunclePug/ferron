@@ -198,7 +198,12 @@ fn land(c: u32, light: Light, photon: Photon, dice: ptr<function, vec4<u32>>) ->
             if steps[i] > 0u { atomicAdd(&catches[c].quick[i], steps[i]); }
         }
     }
-    if (live.cut & LAMPS_CHANGED) != 0u && any(photon.was > vec4(0.0)) {
+    if (live.cut & LAMPS_CHANGED) == 0u {
+        if photon.thing == NONE && any(photon.now > vec4(0.0)) {
+            let all = steps_of(Light(all_of(light * photon.now)), unit, dice).x;
+            if all > 0u { atomicAdd(&catches[c].was[0], all); }
+        }
+    } else if any(photon.was > vec4(0.0)) {
         let steps = steps_of(light * photon.was, unit, dice);
         for (var i = 0u; i < 4u; i++) {
             if steps[i] > 0u { atomicAdd(&catches[c].was[i], steps[i]); }

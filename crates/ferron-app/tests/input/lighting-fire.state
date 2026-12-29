@@ -70,7 +70,7 @@ show_inspector: true
 walks: true
 picture: Choices { raw: false, way: Live, mouse: 0.0022, glare: true, night: true, brighter: 0.0 }
 eye: [-1.900, 1.600, 1.400] looks [-0.674, -0.278, -0.685]
-time: day 297 hour 21.0003 after 1.350 s, 1 times as fast
+time: day 297 hour 21.0004 after 1.350 s, 1 times as fast
 clouds: 0.150 fog: None up to 100.0 m
 hands: torch false holds false balls 1
 camp fire: no room
@@ -92,7 +92,7 @@ show_inspector: true
 walks: true
 picture: Choices { raw: false, way: Live, mouse: 0.0022, glare: true, night: true, brighter: 0.0 }
 eye: [-1.900, 1.600, 1.400] looks [0.960, -0.278, -0.041]
-time: day 297 hour 21.0004 after 1.650 s, 1 times as fast
+time: day 297 hour 21.0005 after 1.650 s, 1 times as fast
 clouds: 0.150 fog: None up to 100.0 m
 hands: torch false holds false balls 1
 camp fire: at [0.964, 0.000, 1.200] inside, 72 cells high, for 0.250 s

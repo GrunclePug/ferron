@@ -6,7 +6,7 @@ use bytemuck::{Pod, Zeroable};
 use ferron_gpu::{GpuContext, GpuError, GpuTimers, Later, PrefixSum};
 use glam::Vec3;
 
-use crate::crowd::{LAMP_GONE, SKY_CHANGED, ShinerRow};
+use crate::crowd::{LAMP_GONE, Level, SKY_CHANGED, ShinerRow};
 use crate::layout::{Kind, layout};
 use crate::stage::WorldLayouts;
 use crate::{Bands, Eye, LightError, Stage};
@@ -23,7 +23,7 @@ const MOST_SHINERS: u32 = 1 << 14;
 const SLOTS: u32 = 8;
 const CELL: u32 = 32;
 const CATCH: u32 = 84;
-const NOTE: u32 = 176;
+const NOTE: u32 = 192;
 const PIXEL: u32 = 64;
 /// Bytes in a `Found` in `live.wgsl`.
 const FOUND: u32 = 48;
@@ -128,17 +128,56 @@ struct Settings {
     white: f32,
     any_quick: u32,
     sun_quick: u32,
-    pad_a: u32,
+    sunny: f32,
     sun_most: Bands,
     sun_now: Bands,
     sun_was: Bands,
     fire: u32,
     fire_quick: u32,
     fire_was: f32,
-    pad_b: u32,
+    pad: u32,
+    /// One picture ago, two pictures ago and so on.
+    since: [Since; AGO],
 }
 
-const _: () = assert!(size_of::<Settings>() == 304);
+const _: () = assert!(size_of::<Settings>() == 304 + 16 * AGO);
+
+/// Fog has cells that a picture only wants now and then. They have to know how the light changed since they last knew it,
+/// and get lost after 120 pictures.
+const AGO: usize = 128;
+
+/// `Since` in `live.wgsl`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
+struct Since {
+    sky: f32,
+    sun: f32,
+    photons: f32,
+    stays: f32,
+}
+
+fn since(before: &Level, now: &Level) -> Since {
+    let gain = |before: f32, now: f32| {
+        if before > 0.0 {
+            (now / before).min(1e4)
+        } else {
+            1.0
+        }
+    };
+    // What wasn't there before is new, and so is light from another place in the sky.
+    let whole = if now.whole > before.whole {
+        before.whole / now.whole
+    } else {
+        1.0
+    };
+    let elsewhere = libm::exp(-4.0 * (now.shifted - before.shifted)) as f32;
+    Since {
+        sky: gain(before.sky, now.sky),
+        sun: gain(before.sun, now.sun),
+        photons: libm::exp(now.sunnier - before.sunnier) as f32,
+        stays: whole * elsewhere,
+    }
+}
 
 /// The bindings of the keys of cells, and of their copy.
 const KEYS: u32 = 21;
@@ -192,6 +231,8 @@ pub struct Live {
     updates: Option<u64>,
     /// What `Stage::turns` said, and pictures since then.
     calm: (u64, u32),
+    /// How bright the sky was in the last pictures, the latest one first.
+    levels: [Level; AGO],
     /// Of the stage, for which the pipelines are.
     version: u32,
     source: String,
@@ -918,6 +959,7 @@ impl Live {
             before: None,
             updates: None,
             calm: (0, 0),
+            levels: [stage.level(); AGO],
             version: stage.version(),
             source,
             pipelines,
@@ -1214,6 +1256,8 @@ impl Live {
         self.wanted.encode(gpu, encoder, &self.buffers.wanted, 0, 1);
         self.frame += 1;
         self.updates = Some(stage.updates());
+        self.levels.rotate_right(1);
+        self.levels[0] = stage.level();
         self.before = Some((eye, eye.axes(width as f32 / height as f32)));
         Ok(())
     }
@@ -1228,6 +1272,7 @@ impl Live {
         bins: u32,
     ) -> Settings {
         let shines = stage.sun_shines();
+        let level = stage.level();
         let remember = self.effort.remember.clamp(1, 1 << 16);
         let [width, height] = self.size;
         let axes = eye.axes(width as f32 / height as f32);
@@ -1300,14 +1345,15 @@ impl Live {
             white: 1.0 / exposure.max(1e-12),
             any_quick: stage.any_quick(),
             sun_quick: shines.quick,
-            pad_a: 0,
+            sunny: level.sunny,
             sun_most: shines.most,
             sun_now: shines.now,
             sun_was: shines.was,
             fire: fire.is_some().into(),
             fire_quick: fire.map_or(0, |fire| fire.quick()),
             fire_was: fire.map_or(0.0, |fire| f32::from(u8::from(fire.had))),
-            pad_b: 0,
+            pad: 0,
+            since: self.levels.map(|before| since(&before, &level)),
         }
     }
 
@@ -1397,5 +1443,41 @@ impl Live {
     pub fn cells(&self, gpu: &GpuContext) -> Result<u32, GpuError> {
         let count: Vec<u32> = ferron_gpu::read_buffer(gpu, &self.buffers.wanted, 1)?;
         Ok(count[0])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cells_know_how_the_sky_changed() {
+        let level = |sky: f32, sun: f32| Level {
+            sky,
+            sun,
+            whole: sky + 0.25 * sun,
+            ..Level::NONE
+        };
+        let now = Level {
+            sunnier: libm::log(3.0),
+            ..level(200.0, 400.0)
+        };
+        let same = since(&now, &now);
+        assert_eq!([same.sky, same.sun, same.photons, same.stays], [1.0; 4]);
+        // Twice as bright a sky and four times the Sun: half of what one knew still counts, or what is new gets late.
+        let brighter = since(&level(100.0, 100.0), &now);
+        assert_eq!([brighter.sky, brighter.sun], [2.0, 4.0]);
+        assert!((brighter.photons - 3.0).abs() < 1e-5);
+        assert!((brighter.stays - 125.0 / 300.0).abs() < 1e-6);
+        // Less light is not a reason to forget. Another place of it is.
+        assert_eq!(since(&level(900.0, 900.0), &now).stays, 1.0);
+        let turned = Level {
+            shifted: 0.5,
+            ..now
+        };
+        assert!((since(&now, &turned).stays - 0.135_335).abs() < 1e-5);
+        // One can't scale light that wasn't there.
+        let dawn = since(&Level::NONE, &now);
+        assert_eq!([dawn.sky, dawn.sun, dawn.stays], [1.0, 1.0, 0.0]);
     }
 }

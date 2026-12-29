@@ -1,0 +1,164 @@
+//! Light while the sky goes over into another one.
+
+use std::sync::Arc;
+
+use ferron_gpu::{GpuContext, read_float_texture};
+use ferron_light::{Bands, Effort, Eye, Haze, Live, Matter, Mesh, Sky, Stage, Sun, Way, World};
+use glam::{Affine3A, Vec2, Vec3};
+
+const SIZE: [u32; 2] = [64, 48];
+const EFFORT: Effort = Effort {
+    photons: 1 << 14,
+    coarse: 0.04,
+    fine: 0.25,
+    remember: 64,
+    cells: 1 << 16,
+    learned: 0.8,
+};
+
+/// Pictures from one sky to the other.
+const LONG: u32 = 120;
+
+/// The Sun comes out of a cloud, and the west gets brighter.
+fn ends() -> [Arc<Sky>; 2] {
+    [(6_000.0, 0.0), (60_000.0, 500.0)].map(|(sun, west)| {
+        let mut sky = Sky::from_fn(16, |along| {
+            let light = 900.0 + 400.0 * along.y + west * (-along.x).max(0.0);
+            Bands([0.8, 0.9, 1.0, 1.2]) * light
+        });
+        sky.sun = Some(Sun {
+            towards: Vec3::new(0.5, 0.8, 0.3),
+            light: Bands([1.1, 1.0, 1.0, 0.8]) * sun,
+            radius: 0.005,
+        });
+        Arc::new(sky)
+    })
+}
+
+/// Some pictures. `shares` says for each how far the sky is on its way from one to the other, and whether it counts.
+/// Returns the light in each block of 16x16 pixels, over all pictures that count.
+fn play(
+    gpu: &GpuContext,
+    way: Way,
+    make: fn() -> (World, Eye),
+    ends: &[Arc<Sky>; 2],
+    shares: &[(f32, bool)],
+) -> Vec<f64> {
+    let (mut world, eye) = make();
+    world.set_sky_between(&ends[0], &ends[1], shares[0].0);
+    let mut stage = Stage::new(gpu, &mut world, way).expect("the world is fine");
+    let mut live = Live::new(gpu, &stage, SIZE, EFFORT).expect("it fits");
+    let mut blocks = vec![0.0; (SIZE[0] * SIZE[1] / 256) as usize];
+    for (frame, (share, counts)) in shares.iter().enumerate() {
+        world.set_sky_between(&ends[0], &ends[1], *share);
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        stage
+            .update(gpu, &mut encoder, &mut world)
+            .expect("there is enough room");
+        let jitter = [0.754_877_7, 0.569_840_3].map(|v| v * frame as f32);
+        let jitter = jitter.map(|v| v - libm::floorf(v));
+        live.encode(gpu, &mut encoder, &stage, eye, jitter, 0.001)
+            .expect("the stage is the same");
+        gpu.queue.submit(Some(encoder.finish()));
+        if *counts {
+            let seen = read_float_texture(gpu, live.light()).expect("the device works");
+            for (i, pixel) in (0..).zip(&seen) {
+                let (x, y) = (i % SIZE[0] / 16, i / SIZE[0] / 16);
+                blocks[(y * SIZE[0] / 16 + x) as usize] += f64::from(pixel[1]);
+            }
+        }
+    }
+    let count = shares.iter().filter(|(_, counts)| *counts).count() as f64;
+    blocks.iter().map(|sum| sum / (256.0 * count)).collect()
+}
+
+/// A yard in fog, with a wall that keeps the Sun away from a part of it.
+fn yard() -> (World, Eye) {
+    let mut world = World::new();
+    let mut add = |mesh, light: f32, at| {
+        let matter = Matter::matte(Bands([light; 4]));
+        world
+            .add(mesh, matter, Affine3A::from_translation(at))
+            .expect("it is fine");
+    };
+    add(Mesh::floor(Vec2::splat(20.0), 1.0), 0.4, Vec3::ZERO);
+    let wall = Mesh::block(Vec3::new(0.3, 3.0, 8.0), 1.0);
+    add(wall, 0.6, Vec3::new(2.0, 1.5, 0.0));
+    world.set_haze(Some(Haze::fog(20.0)));
+    let eye = Eye::towards(Vec3::new(-2.0, 1.6, 5.0), Vec3::new(1.0, 1.2, 0.0));
+    (world, eye)
+}
+
+/// A room with a hole in its roof. The eye looks at a corner where the Sun never shines.
+fn room() -> (World, Eye) {
+    let mut world = World::new();
+    for (size, at) in [
+        ([5.0, 0.2, 5.0], [0.0, -0.1, 0.0]),
+        ([5.0, 2.6, 0.2], [0.0, 1.3, -2.5]),
+        ([5.0, 2.6, 0.2], [0.0, 1.3, 2.5]),
+        ([0.2, 2.6, 5.0], [-2.5, 1.3, 0.0]),
+        ([0.2, 2.6, 5.0], [2.5, 1.3, 0.0]),
+        ([5.0, 0.2, 2.0], [0.0, 2.7, -1.5]),
+        ([5.0, 0.2, 2.0], [0.0, 2.7, 1.5]),
+        ([2.0, 0.2, 1.0], [-1.5, 2.7, 0.0]),
+        ([2.0, 0.2, 1.0], [1.5, 2.7, 0.0]),
+    ] {
+        let mesh = Mesh::block(size.into(), 1.0);
+        let matter = Matter::matte(Bands([0.6; 4]));
+        world
+            .add(mesh, matter, Affine3A::from_translation(at.into()))
+            .expect("it is fine");
+    }
+    let eye = Eye::towards(Vec3::new(-1.0, 1.4, 1.5), Vec3::new(1.5, 1.8, -2.0));
+    (world, eye)
+}
+
+/// The Sun gets ten times as bright within two seconds, or as dark again. A picture in between has to look as if the sky
+/// had always been like that. `from` and `share` say where the sky begins, and which picture it is. The last numbers are
+/// pictures to wait, and to look at.
+fn keeps_up(
+    gpu: &GpuContext,
+    way: Way,
+    make: fn() -> (World, Eye),
+    [from, share]: [f32; 2],
+    [wait, count]: [usize; 2],
+) {
+    let mut moving = vec![(from, false); wait];
+    for i in 1..=LONG {
+        let part = i as f32 / LONG as f32;
+        let now = if from == 0.0 { part } else { 1.0 - part };
+        let off = (now - share) * (1.0 - 2.0 * from);
+        if off < 0.0501 {
+            moving.push((now, off > -0.0501));
+        }
+    }
+    let mut still = vec![(share, false); wait];
+    still.extend(vec![(share, true); count]);
+    let ends = ends();
+    let [seen, want] = [&moving, &still].map(|shares| play(gpu, way, make, &ends, shares));
+    let whole = seen.iter().sum::<f64>() / want.iter().sum::<f64>();
+    let mut off: Vec<f64> = (seen.iter().zip(&want)).map(|(a, b)| a / b - 1.0).collect();
+    off.sort_by(f64::total_cmp);
+    let [least, most] = [off[0], off[off.len() - 1]];
+    println!("from {from} at {share}: {whole:.3}, blocks {least:+.3} to {most:+.3}");
+    assert!((whole - 1.0).abs() < 0.06, "light is late: {whole}");
+    assert!(least > -0.2 && most < 0.2);
+}
+
+#[test]
+fn light_keeps_up_with_the_sky() {
+    let gpu = GpuContext::new_headless(true).expect("lavapipe is installed");
+    keeps_up(&gpu, Way::Tree, yard, [0.0, 0.5], [60, 40]);
+    keeps_up(&gpu, Way::Tree, room, [1.0, 0.1], [60, 40]);
+}
+
+#[test]
+#[ignore = "needs a graphics card with ray tracing hardware: make card-test"]
+fn light_keeps_up_with_the_sky_on_a_card() {
+    let gpu = GpuContext::new_headless_with_rays(false).expect("the card has ray queries");
+    for make in [yard, room] {
+        for from in [[0.0, 0.5], [0.0, 0.9], [1.0, 0.5], [1.0, 0.1]] {
+            keeps_up(&gpu, Way::Hardware, make, from, [120, 120]);
+        }
+    }
+}

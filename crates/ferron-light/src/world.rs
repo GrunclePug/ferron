@@ -93,6 +93,48 @@ impl Sky {
         }
     }
 
+    /// What it looks like on its way to another sky, for a `share` from 0 to 1. This is for a short time: clouds that
+    /// go by, or the Sun that comes out. If the two are very different, like those of two worlds, light still goes
+    /// over evenly, but what one sees of the sky itself changes at once in the middle.
+    pub fn mix(&self, other: &Self, share: f32) -> Self {
+        let share = share.clamp(0.0, 1.0);
+        let near = if share < 0.5 { self } else { other };
+        let mix = |a: Bands, b: Bands| a * (1.0 - share) + b * share;
+        let pixels = if self.side == other.side {
+            (self.pixels.iter().zip(&other.pixels))
+                .map(|(a, b)| mix(*a, *b))
+                .collect()
+        } else {
+            near.pixels.clone()
+        };
+        let dark = |sun: Sun| Sun {
+            light: Bands::NONE,
+            ..sun
+        };
+        let sun = match (self.sun, other.sun) {
+            (None, None) => None,
+            (a, b) => a.or(b).zip(b.or(a)).map(|(first, last)| {
+                let a = a.unwrap_or(dark(first));
+                let b = b.unwrap_or(dark(last));
+                Sun {
+                    towards: (a.towards.normalize_or_zero())
+                        .lerp(b.towards.normalize_or_zero(), share),
+                    light: mix(a.light, b.light),
+                    radius: a.radius + (b.radius - a.radius) * share,
+                }
+            }),
+        };
+        let fine = (self.fine.as_ref().zip(other.fine.as_ref()))
+            .and_then(|(a, b)| a.mix(b, share))
+            .or_else(|| near.fine.clone());
+        Self {
+            pixels,
+            side: near.side,
+            sun,
+            fine,
+        }
+    }
+
     /// Luminance in cd/m² from a direction, without the disc of the [`Sun`]. A sky from [`Air`](crate::Air) has it
     /// for every direction by itself, with small clouds, but without single stars. Others are mixed between their
     /// pixels.
@@ -181,6 +223,8 @@ pub struct World {
     /// Numbers of things that were taken away.
     free: Vec<u32>,
     pub(crate) sky: Sky,
+    /// Between which two it is, if it changes little by little, and how far.
+    pub(crate) between: Option<([Arc<Sky>; 2], f32)>,
     pub(crate) haze: Option<Haze>,
     pub(crate) smoke: Option<Smoke>,
     pub(crate) changes: Changes,
@@ -332,6 +376,15 @@ impl World {
             self.sky = sky;
             self.changes.sky = true;
         }
+        self.between = None;
+    }
+
+    /// Change what is all around little by little: it is as far on its way from one sky to another as `share` says, from
+    /// 0 to 1. Clouds that pass change the light all the time, and one can't afford a new [`Sky`] for each picture. So
+    /// make one for every few seconds, and go from one to the next.
+    pub fn set_sky_between(&mut self, from: &Arc<Sky>, to: &Arc<Sky>, share: f32) {
+        self.set_sky(from.mix(to, share));
+        self.between = Some(([from.clone(), to.clone()], share.clamp(0.0, 1.0)));
     }
 
     /// What is all around.
@@ -473,6 +526,35 @@ mod tests {
         for (x, y) in [(0.1, 0.9), (0.7, 0.3), (0.99, 0.5), (0.0, 0.0)] {
             assert!((Sky::direction(x, y).length() - 1.0).abs() < 1e-5);
         }
+    }
+
+    #[test]
+    fn a_sky_goes_over_into_another_one() {
+        let day = {
+            let mut sky = Sky::from_fn(4, |d| Bands([3.0 + d.x; 4]));
+            sky.sun = Some(Sun {
+                towards: Vec3::Y,
+                light: Bands([100.0; 4]),
+                radius: 0.005,
+            });
+            sky
+        };
+        let night = Sky::from_fn(4, |d| Bands([1.0 + d.z; 4]));
+        for (share, sun) in [(0.0, 100.0), (0.25, 75.0), (1.0, 0.0), (2.0, 0.0)] {
+            let sky = day.mix(&night, share);
+            let share = share.min(1.0);
+            for ((mixed, a), b) in sky.pixels.iter().zip(&day.pixels).zip(&night.pixels) {
+                let want = a.0[0] * (1.0 - share) + b.0[0] * share;
+                assert!((mixed.0[0] - want).abs() < 1e-5);
+            }
+            let there = sky.sun.expect("one of them has a Sun");
+            assert_eq!((there.light.0[0], there.towards), (sun, Vec3::Y));
+        }
+        assert!(night.mix(&night, 0.5).sun.is_none());
+        // One can't mix maps of another size.
+        let small = Sky::even(Bands::ALL);
+        assert_eq!(day.mix(&small, 0.4).pixels, day.pixels);
+        assert_eq!(day.mix(&small, 0.6).pixels, small.pixels);
     }
 
     #[test]

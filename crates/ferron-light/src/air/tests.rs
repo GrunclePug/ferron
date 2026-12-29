@@ -299,6 +299,54 @@ fn clouds_dim_the_day() {
     }
 }
 
+/// Clouds that go by for two seconds are nearly the same, whether one mixes two skies or makes one for the middle.
+#[test]
+fn a_mixed_sky_is_like_the_one_in_between() {
+    let air = Air::new(AirKind {
+        side: 32,
+        ..AirKind::default()
+    });
+    let place = Place {
+        north: 47.5,
+        east: 11.0,
+    };
+    let sky = |seconds: f32| {
+        let clouds = Clouds {
+            drift: glam::Vec2::new(8.0, 1.5) * seconds,
+            age: seconds / 1800.0,
+            ..Clouds::default()
+        };
+        let moment = Moment::at(&place, 1_759_752_000.0 + f64::from(seconds));
+        air.sky_with(&moment, 0.0, Some(&clouds))
+    };
+    let [first, middle, last] = [0.0, 1.0, 2.0].map(sky);
+    let mixed = first.mix(&last, 0.5);
+    assert!(mixed.fine.is_some());
+    // What one sees of it, and the map that lights things.
+    let off = |a: &Sky, b: &Sky| {
+        let (mut seen, mut map, mut all) = (0.0, 0.0, [0.0; 2]);
+        for i in 0..4096 {
+            let along = Sky::direction((i % 64) as f32 / 63.0, (i / 64) as f32 / 63.0);
+            let along = Vec3::new(along.x, along.y.abs().max(0.1), along.z);
+            let [x, y] = [a, b].map(|sky| sky.light_from(along).luminance());
+            seen += (x - y).abs();
+            all[0] += y;
+        }
+        for (x, y) in a.pixels.iter().zip(&b.pixels) {
+            map += (x.luminance() - y.luminance()).abs();
+            all[1] += y.luminance();
+        }
+        [seen / all[0], map / all[1]]
+    };
+    let (between, moved) = (off(&mixed, &middle), off(&first, &middle));
+    println!("{between:?} off in between, {moved:?} after a second");
+    for i in 0..2 {
+        assert!(between[i] < 0.2 * moved[i] && between[i] < 0.002);
+    }
+    let [a, b] = [&mixed, &middle].map(|sky| sky.sun.expect("it is day").light.luminance());
+    assert!((a / b - 1.0).abs() < 0.02, "{a} and {b} lx");
+}
+
 /// The same sky, however many threads work on it.
 #[test]
 fn threads_change_nothing() {

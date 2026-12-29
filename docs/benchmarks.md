@@ -1314,6 +1314,23 @@ That takes up to 0.4 ms of a picture, at 2560x1440 with DLSS and at rest. In cle
 | Street, `puddle`, 21:00 | 12.7 ms | 13.0 ms | 13.2 ms | 11.5 ms |
 | Street, `bar`, 21:00 | 14.9 ms | 15.1 ms | 15.5 ms | 13.7 ms |
 
+**Version 0.41.0 has light that glides with the sky.** Before, it jumped every two seconds, and all cells in fog began anew when the Sun came out of a cloud ([how it works now](design.md#lighting-for-games-ferron-light)). This is how much blocks of 80x80 pixels differ between runs with other random numbers, 15 pictures after the Sun came out, on the `terrace` at 16:36 in fog of 15 m, at 2560x1440 with DLSS on an RTX 4080 (29 December 2026, a copy that takes the seed from outside):
+
+| Version | On average | 99 of 100 are too bright by less than | The brightest one |
+| --- | ---: | ---: | ---: |
+| 0.39.0, 6 runs | 10.8% | 42% | 2.6 times |
+| 0.40.0, 9 runs | 10.8% | 40% | 2.8 times |
+| 0.41.0, 8 runs | 2.9% | 8% | 1.2 times |
+
+When the Sun gets ten times as bright within two seconds, this is how much light a picture on the way has, over the same picture after it has stood still (`make card-test`):
+
+| Place | Halfway up | Nearly up | Halfway down | Nearly down |
+| --- | ---: | ---: | ---: | ---: |
+| A yard in fog, 20 m | 0.988 | 0.956 | 1.024 | 1.018 |
+| A room with a hole in its roof | 1.002 | 0.988 | 1.012 | 0.997 |
+
+The graphics card takes as long as before. The processor takes 0.1 to 0.3 ms more for a picture, and works on the next one while the card is busy. A new sky in fog, every two seconds, takes it 2.2 ms instead of 5.9 ms, because four threads share the work.
+
 **Without a limit for single rays**, pictures flicker about as much as with one. This is how much a pixel of the finished picture changes from one picture to the next on average, for an eye that rests, measured once with a copy of version 0.34.0 that has the limit of 0.33.0:
 
 | View | DLSS, with the limit | Without | ferron's network, with the limit | Without |
