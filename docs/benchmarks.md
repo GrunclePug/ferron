@@ -1287,7 +1287,7 @@ A wall that only gets light from a paper lamp 10 cm wide, 1 m away, shows the mo
 | Street, `puddle`, 21:00 | 13.4 ms | 12.7 ms | 13.2 ms | 11.2 ms | 9.8 ms |
 | Street, `bar`, 21:00 | 15.8 ms | 14.9 ms | 15.4 ms | 13.4 ms | 12.0 ms |
 
-The noise stays the same within 3% in all of the five places where it was measured, and a walk through the foggy street has 12 flashes in 482 pictures, and had 13. The foggy sky over the terrace had 42 bright dots in a picture in 0.38.0, which twinkled as one moved, and has none now. Before, light in fog grew while someone stood still: by 21% on the street within 40 seconds, and up to twice in places. Now it stays the same (`cargo test -p ferron-light --test hazes fog_stays`).
+The noise stays the same within 3% in all of the five places where it was measured, and a walk through the foggy street has 12 flashes in 482 pictures, and had 13. The foggy sky over the terrace had about 25 bright dots in each picture in 0.38.0, and has none now. Before, light in fog grew while someone stood still: by 21% on the street within 40 seconds, and up to twice in places. Now it stays the same (`cargo test -p ferron-light --test hazes fog_stays`).
 
 **Without a limit for single rays**, pictures flicker about as much as with one. This is how much a pixel of the finished picture changes from one picture to the next on average, for an eye that rests, measured once with a copy of version 0.34.0 that has the limit of 0.33.0:
 
