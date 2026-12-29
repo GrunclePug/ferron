@@ -116,7 +116,7 @@ fn haze(@builtin(global_invocation_id) id: vec3<u32>) {
                 continue;
             }
             from_there.at = veil.start + place.far * veil.along;
-            from_there.beam = from_hazy_sun(from_there.at, roll(&dice));
+            from_there.beam = from_hazy_sun_ahead(from_there.at, veil.along, &dice);
             from_there.light = from_there.beam.light
                 * haze_to_eye(dot(veil.along, from_there.beam.along), place.much, place.depth)
                 / (place.chance * f32(PLACES));

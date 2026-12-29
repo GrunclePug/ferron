@@ -114,16 +114,48 @@ fn through_drops(at: vec3<f32>, along: vec3<f32>, dice: vec2<f32>) -> Arrives {
     if dice.x >= part {
         return Arrives(along, (1.0 - halo.some) / (1.0 - part));
     }
-    let g = dot(halo.same, vec4(0.25));
-    let next = dice.x / part;
-    var cosine = 2.0 * next - 1.0;
+    return Arrives(turned_a_little(along, dot(halo.same, vec4(0.25)), vec2(dice.x / part, dice.y)), halo.some / part);
+}
+
+// A direction around another one, by the lobe of Henyey and Greenstein.
+fn turned_a_little(along: vec3<f32>, g: f32, dice: vec2<f32>) -> vec3<f32> {
+    var cosine = 2.0 * dice.x - 1.0;
     if g > 1e-3 {
-        let t = (1.0 - g * g) / (1.0 - g + 2.0 * g * next);
+        let t = (1.0 - g * g) / (1.0 - g + 2.0 * g * dice.x);
         cosine = clamp((1.0 + g * g - t * t) / (2.0 * g), -1.0, 1.0);
     }
     let out = sqrt(max(1.0 - cosine * cosine, 0.0));
     let turn = 2.0 * PI * dice.y;
-    return Arrives(normalize(frame(along) * vec3(out * cos(turn), out * sin(turn), cosine)), halo.some / part);
+    return normalize(frame(along) * vec3(out * cos(turn), out * sin(turn), cosine));
+}
+
+// The same for a place in front of an eye that looks along `along`. Large drops send most light nearly straight on, and a
+// direction of the Sun that happens to be the one of the eye would be a thousand times brighter than others. So half of
+// those that drops have turned are chosen by where the eye would see most, and both count together (Veach 1997).
+fn from_hazy_sun_ahead(at: vec3<f32>, along: vec3<f32>, dice: ptr<function, vec4<u32>>) -> Beam {
+    let first = roll(dice);
+    var beam = from_sun(at, first.xy);
+    if world.everywhere == 0u || world.sun_towards.y <= 1e-3 {
+        return beam;
+    }
+    let halo = halo_at(at);
+    let part = dot(halo.some, vec4(0.25));
+    if first.z >= part {
+        beam.light *= (1.0 - halo.some) / (1.0 - part);
+        return beam;
+    }
+    let g = dot(halo.same, vec4(0.25));
+    let next = 2.0 * first.z / part;
+    var towards: vec3<f32>;
+    if next < 1.0 {
+        towards = turned_a_little(beam.along, g, vec2(next, first.w));
+    } else {
+        towards = haze_turn(along, FULL, dice);
+    }
+    let by_drops = haze_lobe(dot(towards, beam.along), g, 0.0);
+    beam.light *= halo.some / part * by_drops / max(0.5 * (by_drops + haze_sends(dot(towards, along), FULL)), 1e-20);
+    beam.along = towards;
+    return beam;
 }
 
 fn from_hazy_sun(at: vec3<f32>, dice: vec4<f32>) -> Beam {
