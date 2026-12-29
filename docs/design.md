@@ -1627,7 +1627,7 @@ What it can't do or gets wrong:
 
 **Rays go where they count.** Fog sends light nearly straight on, so what comes from behind a cell, as the eye sees it, can count 60 times as much as what comes from the side. When rays went there only by chance, each one that did was a white spot of half a metre that took a hundred pictures to fade. So half of the rays of a cell in the air go around that direction, and the others where the cell's guide knows light, or anywhere. Both kinds count together [278]. That halves the blotches in a church in fog of 15 m, and takes no time. It also makes the light more right, because what cells know about directions counts wrong when it comes from a few rays: on the other side of a low Sun, fog was 13% too bright, and now it is 2%.
 
-**The sky next to the Sun** is thousands of times as bright as elsewhere, but only one or two degrees wide. In a church, 8% of all light of the sky comes from there. Hardly any of the rays that fog turns would find it, and one that does would light its cell for hundreds of pictures. So for these rays, each direction of the sky is the mean of a square of 3°, which is less than fog turns them by.
+**The sky next to the Sun** counts as light of the Sun ([why and how](#the-sky-ferron-light)), so hardly any ray finds a place that is much brighter than the rest of the sky. But a Sun close to the horizon still has its glow in the sky, and so do pictures of a sky that a game brings. In fog, a ray that found such a place would light its cell for hundreds of pictures. So for these rays, each direction of the sky is the mean of a square of 3°, which is less than fog turns them by.
 
 **Fog must not look at itself.** A ray that a cell in the air sends out could end at another cell that already knows its light, as on surfaces. But where fog turns light many times, whatever one cell got wrong comes back to it from its neighbours, and larger, because it counts most in just the direction from which it came. In fog of 15 m, pictures of the same place were 1% too dark in one run and 14% too bright in the next, with patches that stayed for hundreds of pictures. Leaving out such rays, or trusting them less, makes fog up to 50% too dark, for the same reason. So all rays go on until they find the sky or a surface. Eight runs are now within 0.5% of their mean. This hardly takes longer, because most rays are out of the fog after a few turns anyway.
 
@@ -1704,7 +1704,7 @@ What it can't do or gets wrong:
 
 ### The sky (`ferron-light`)
 
-`Air` follows sunlight through the air of a round Earth once, for every height of the Sun, and keeps tables. A game then gets the `Sky` with its `Sun` for any moment by mixing them, in a tenth to a quarter of a millisecond. Nothing is painted: the blue of noon, the red Sun, the blue hour and the dark of a night without the Moon follow from what the air is made of.
+`Air` follows sunlight through the air of a round Earth once, for every height of the Sun, and keeps tables. A game then gets the `Sky` with its `Sun` for any moment by mixing them, in 0.2 to 0.4 milliseconds, or 0.8 with clouds. Nothing is painted: the blue of noon, the red Sun, the blue hour and the dark of a night without the Moon follow from what the air is made of.
 
 **What is in the air.** Molecules by the U.S. Standard Atmosphere [537], which scatter as in Bodhaine and others [538]. Ozone by its measured cross-section [539] and its measured height [540]. Haze as OPAC describes it [541]: mixtures of small balls of soot, dust, salt and droplets, for the country, the city, the sea and the desert. What each ball does with light follows from the formulas of Mie [542], so the glow around the Sun has the shape that real haze gives it. A thin veil of acid lies 20 km up. The ground sends light back, too.
 
@@ -1727,13 +1727,15 @@ Newer work agrees with parts of it: haze by the formulas of Mie, computed in adv
 
 **Clouds** are a flat layer at one height that covers a part of the sky, or [heaps with a depth](#clouds-with-a-depth-ferron-light). Its lumps have the sizes of real ones, down to a pixel. Each piece is a flat slab of drops, and how much light a slab lets through and sends back is worked out once for light that is scattered as often as it likes, by adding and doubling [552]. Light that was scattered once keeps the exact glow of the drops, so thin edges shine around the Sun. Clouds take light from the Sun, light the ground, and get light back from it.
 
-**Two ways to look at it.** The map says how much light comes from where, so the world is lit by it, and photons and rays that go anywhere choose their directions from it. A ray that sees less than a pixel of the map (from the eye, through glass, off a smooth mirror) works out the sky in the shader instead, from the tables that the map was made of: 42 heights by 24 directions with eight numbers each (32 KB) for each lamp, and the glow of haze and drops over the angle from the Sun. The exact tracer does so for all of its rays. A mean over the pixels of the map gives the same light:
+**Light right around the Sun** is a part of the sky for the eye, but not for surfaces. Drops send most light on by one or two degrees only. So behind the thin edge of a cloud, less than a third of the light comes straight from the Sun, and the rest from up to 5° around it, where the sky is thousands of times as bright as elsewhere. That place is so small that hardly any ray found it by chance, and each one that did was a bright dot on a wall: 11 of them in a picture of 64x48 pixels. It does the same as a wide and soft Sun, so that is what it is now. What the sky is brighter within 5° than at 5° counts as light of the Sun, as 16 rings around it with the same amount of light each. Photons and rays to the Sun choose between the disc and these rings, and a ray that meets a ring by chance counts together with them [278]. No light is lost and none counts twice: the picture has 1.000 times the light of the exact tracer, with less than one dot in ten pictures (`tests/skies.rs`). Shadows get as soft behind a thin cloud as they are in reality. When the Sun is lower than 5°, the rings end at the horizon, and below 1.1° there are none.
+
+**Two ways to look at it.** The map says how much light comes from where, without what counts as light of the Sun. The world is lit by it, and photons and rays that go anywhere choose their directions from it. A ray that sees less than a pixel of the map (from the eye, through glass, off a smooth mirror) works out the sky in the shader instead, from the tables that the map was made of: 42 heights by 24 directions with eight numbers each (32 KB) for each lamp, and the glow of haze and drops over the angle from the Sun. The exact tracer does so for all of its rays. A mean over the pixels of the map gives the same light as such rays, but for the light right around the Sun:
 
 | Sky | The map against a mean of what one sees | A single pixel, on average |
 | --- | ---: | ---: |
-| Noon, low Sun, dusk, full Moon, from a mountain | -0.21% to -0.03% | 0.12% to 0.18% |
+| Noon, low Sun, dusk, full Moon, from a mountain | -0.20% to -0.03% | 0.12% to 0.18% |
 | A night with stars and no Moon | -0.31% | 2.2% |
-| Clouds by day, as a grey sky, red ones, and at night | -0.04% to +1.6% | 2.5% to 3.2% |
+| Clouds by day, as a grey sky, red ones, and at night | -0.76% to +1.2% | 2.5% to 3.2% |
 
 What a ray sees is a mean over its own width, so nothing flickers when the camera moves:
 
@@ -1759,15 +1761,17 @@ What a ray sees is a mean over its own width, so nothing flickers when the camer
 | Clouds lose no light | what goes through and what comes back add up to all of it within 1%, and match van de Hulst's tables [552] in the third digit |
 | Night without the Moon | 0.00098 lux |
 
-**What it can't do.** Light isn't polarised. Water vapour and oxygen take no light, which is little of what one sees, because their bands lie in the red. Rays from the eye aren't bent, only those of the Sun. There is one lamp in the sky, the Sun or the Moon. The other one is there to see, but lights nothing. Photons of the live picture leave the Sun evenly from all of its disc. Stars don't twinkle, and the live picture smooths away the faintest ones. There are no eclipses. Light of the zodiac close to the Sun is a guess. The flat layer of clouds has a guess for its sides, one Sun for the whole world, and no shadows of single clouds on the ground. The eye has to be below the clouds. At medium angles from the Sun, random walks find up to 29% less light in thin clouds than its tables have.
+**What it can't do.** Light isn't polarised. Water vapour and oxygen take no light, which is little of what one sees, because their bands lie in the red. Rays from the eye aren't bent, only those of the Sun. There is one lamp in the sky, the Sun or the Moon. The other one is there to see, but lights nothing. Stars don't twinkle, and the live picture smooths away the faintest ones. There are no eclipses. Light of the zodiac close to the Sun is a guess. The flat layer of clouds has a guess for its sides, one Sun for the whole world, and no shadows of single clouds on the ground. The eye has to be below the clouds. At medium angles from the Sun, random walks find up to 29% less light in thin clouds than its tables have.
 
 **How good a map of the sky is.** `Sky` is a square map. Light on the ground is the same within 0.1% with 65, 129 or 257 pixels on a side, so 65 are enough to light a world. They aren't enough to look at. The mean errors against the tables themselves, with the Sun at 5° (a map always has an odd side, because its folds then go through the middles of pixels):
 
 | Side | 0.5° over the horizon | 1° | 2° | 4° | 8° | 0.5° from the Sun |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 65 | 21% | 17% | 13% | 8.2% | 2.1% | 51% |
-| 129 | 21% | 12% | 3.9% | 1.3% | 0.3% | 34% |
-| 257 | 14% | 3.3% | 0.3% | 0.3% | 0.1% | 12% |
+| 65 | 22% | 18% | 13% | 8.0% | 2.0% | 4.0% |
+| 129 | 21% | 12% | 4.1% | 1.3% | 0.2% | 2.8% |
+| 257 | 14% | 3.3% | 0.3% | 0.3% | 0.1% | 4.4% |
+
+The last column was 51%, 34% and 12% while the map also had the light that counts as light of the Sun now.
 
 So the picture and smooth mirrors don't use it. What they do costs 0.04 ms to 0.27 ms for 1920x1080 pixels that all see the sky, on an RTX 4080 (see [the numbers](benchmarks.md#the-sky)).
 

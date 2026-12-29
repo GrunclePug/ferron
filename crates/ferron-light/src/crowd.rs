@@ -414,7 +414,7 @@ impl Crowd {
 
     /// What the Sun does in this picture. `sky` is the light of the sky on flat ground.
     pub fn shine_sun(&mut self, world: &World, sky: f32) -> Shines {
-        let sun = world.sky.sun;
+        let sun = world.sky.sunlight();
         let place = Affine3A::from_translation(sun.map_or(Vec3::ZERO, |sun| sun.towards));
         let light = sun.map_or(Bands::NONE, |sun| sun.light);
         if let Some(old) = &mut self.sun {

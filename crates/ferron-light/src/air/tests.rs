@@ -54,7 +54,7 @@ fn look_up(sky: &Sky, towards: Vec3) -> Bands {
     row(y) * (1.0 - t) + row(y + 1) * t
 }
 
-/// Light on flat ground in lux from the sky and from the Sun.
+/// Light on flat ground in lux from the sky and from the disc of the Sun.
 fn on_ground(sky: &Sky) -> (Bands, Bands) {
     let wide = 4.0 * PI / (sky.side * sky.side) as f32;
     let place = |i: usize| (i as f32 + 0.5) / sky.side as f32;
@@ -63,6 +63,9 @@ fn on_ground(sky: &Sky) -> (Bands, Bands) {
         let side = sky.side as usize;
         let up = Sky::direction(place(i % side), place(i / side)).y;
         sum += *light * (up.max(0.0) * wide);
+    }
+    if let Some((aureole, sun)) = sky.aureole.zip(sky.sun) {
+        sum += aureole.light * sun.towards.y.max(0.0);
     }
     let sun = sky
         .sun
@@ -657,7 +660,13 @@ fn report_map() {
     for sun in [50.0_f32, 5.0, -5.0] {
         let moment = sun_at(sun);
         let exact_sky = airs[0].sky(&moment, 0.0);
-        let exact = |towards: Vec3| exact_sky.light_from(towards);
+        // The map doesn't have the light right around the Sun.
+        let exact = |towards: Vec3| {
+            let fine = exact_sky.fine.as_ref().expect("it comes from the air");
+            let glare = (exact_sky.aureole)
+                .map_or(Bands::NONE, |aureole| fine.glare(towards, aureole.reach));
+            exact_sky.light_from(towards) + glare * -1.0
+        };
         for air in &airs {
             let sky = air.sky(&moment, 0.0);
             let off = |towards: &dyn Fn(f32) -> Vec3| {

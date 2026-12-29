@@ -489,7 +489,7 @@ impl Mist {
     /// light gets there.
     #[cfg(test)]
     pub fn light(&self, sky: &Sky, heights: &[f64]) -> (Vec<Row>, Bands) {
-        self.light_of(sky, &rings_of(sky), sky.sun, heights)
+        self.light_of(sky, &rings_of(sky), sky.sunlight(), heights)
     }
 
     /// The same for a sky with another Sun, or without any.
@@ -685,7 +685,7 @@ pub(crate) struct Far {
 impl Far {
     pub fn new(mist: &Mist, sky: &Sky, heights: &[f64; TALL]) -> Self {
         let rings = rings_of(sky);
-        let (rows, ground) = mist.light_of(sky, &rings, sky.sun, heights);
+        let (rows, ground) = mist.light_of(sky, &rings, sky.sunlight(), heights);
         let mean = |rows: &[Row]| {
             let of = |(r, row): (usize, &Row)| {
                 // Rows of directions are closer together near the horizon.

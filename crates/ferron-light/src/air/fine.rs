@@ -7,6 +7,7 @@ use std::sync::Arc;
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat3, Vec2, Vec3};
 
+use super::aureole::Aureole;
 use super::clouds::{Layer, LayerRow, Slab};
 use super::dome::{Mixed, Spread, row_of};
 use super::face::{self, Face};
@@ -144,6 +145,8 @@ pub(crate) struct Lit {
     pub dip: f32,
     pub scale: Four,
     pub mixed: Mixed,
+    /// Whether the light right around it counts as light of the lamp in the sky.
+    pub is_lamp: bool,
 }
 
 /// The faint light of a night for one height.
@@ -199,7 +202,9 @@ struct DomeRow {
     dip: f32,
     scale: Four,
     first: u32,
-    pad: [u32; 3],
+    /// 1 if the light right around it is an [`Aureole`].
+    is_lamp: u32,
+    pad: [u32; 2],
 }
 
 /// `Disc` in `sky.wgsl`.
@@ -227,7 +232,10 @@ pub(crate) struct HeavenRow {
     fine: u32,
     /// Where the light of far haze begins, and its heights.
     pub mist: u32,
-    pad: [u32; 3],
+    /// How far the [`Aureole`] goes, or 0 if there is none, and its part of the light of the lamp.
+    reach: f32,
+    glare: f32,
+    pad: u32,
     pub mist_span: Span,
     domes_at: [DomeRow; HeavenRow::DOMES],
     nights_at: [Night; 2],
@@ -239,6 +247,8 @@ pub(crate) struct HeavenRow {
     veil: u32,
     lamp: Face,
     other: DiscRow,
+    aureole: Bands,
+    rings: [Four; 4],
     layer: LayerRow,
 }
 
@@ -249,8 +259,13 @@ impl HeavenRow {
 
 impl Fine {
     /// What the shader has to know, and the rows that change with the moment. They begin at the row `first`, after those
-    /// of `tables`.
-    pub fn rows(&self, tables: Tables, first: usize) -> (HeavenRow, Vec<Four>) {
+    /// of `tables`. The aureole comes with the light of the lamp.
+    pub fn rows(
+        &self,
+        tables: Tables,
+        first: usize,
+        aureole: Option<(Aureole, Bands)>,
+    ) -> (HeavenRow, Vec<Four>) {
         let mut rows = Vec::new();
         let mut domes_at = [DomeRow::default(); HeavenRow::DOMES];
         for (dome, lit) in domes_at.iter_mut().zip(&self.lit) {
@@ -259,7 +274,8 @@ impl Fine {
                 dip: lit.dip,
                 scale: lit.scale,
                 first: (first + rows.len()) as u32,
-                pad: [0; 3],
+                is_lamp: u32::from(lit.is_lamp),
+                pad: [0; 2],
             };
             rows.extend(bytemuck::cast_slice(lit.mixed.table.as_slice()));
         }
@@ -279,7 +295,9 @@ impl Fine {
             nights: self.night.len().min(2) as u32,
             fine: 1,
             mist: 0,
-            pad: [0; 3],
+            reach: aureole.map_or(0.0, |(aureole, _)| aureole.reach),
+            glare: aureole.map_or(0.0, |(aureole, lamp)| aureole.share(lamp)),
+            pad: 0,
             mist_span: Span::default(),
             domes_at,
             nights_at,
@@ -298,6 +316,10 @@ impl Fine {
                     radius: moon.radius,
                     face,
                 }),
+            aureole: aureole.map_or(Bands::NONE, |(aureole, _)| aureole.light),
+            rings: aureole.map_or_else(Default::default, |(aureole, _)| {
+                bytemuck::cast(aureole.rings)
+            }),
             layer,
         };
         (row, rows)
@@ -329,6 +351,7 @@ impl Fine {
                     .map(|(a, b)| std::array::from_fn(|i| mix(a[i], b[i])))
                     .collect(),
             },
+            is_lamp: a.is_lamp && b.is_lamp,
         });
         let night = self.night.iter().zip(&other.night).map(|(a, b)| {
             (a.veil == b.veil).then(|| Night {
@@ -367,8 +390,9 @@ impl Fine {
         })
     }
 
-    /// Light of the clear sky without stars and discs.
-    fn clear(&self, towards: Vec3, wide: f32) -> Four {
+    /// Light of the clear sky without stars and discs. The light of haze right around the lamp is no brighter than at
+    /// the cosine `edge`.
+    fn clear(&self, towards: Vec3, wide: f32, edge: f32) -> Four {
         let mut found = [0.0; 4];
         let up = libm::asinf(towards.y.clamp(-1.0, 1.0));
         for lit in &self.lit {
@@ -377,7 +401,8 @@ impl Fine {
             let turn =
                 libm::atan2f(towards.x, towards.z) - libm::atan2f(lit.source.x, lit.source.z);
             let parts = lit.mixed.at(&rows, PI - (turn.abs() - PI).abs());
-            let haze = self.fixed.haze.at(towards.dot(lit.source));
+            let edge = if lit.is_lamp { edge } else { 1.0 };
+            let haze = self.fixed.haze.at(towards.dot(lit.source).min(edge));
             for (band, found) in found.iter_mut().enumerate() {
                 *found += (parts[band] + parts[band + 4] * haze) * lit.scale[band];
             }
@@ -408,10 +433,35 @@ impl Fine {
         })
     }
 
+    /// How much brighter it is in a direction near the lamp than if light went on from haze and drops as at the angle
+    /// `reach`, in cd/m².
+    pub fn glare(&self, towards: Vec3, reach: f32) -> Bands {
+        // Directions of [`Aureole::new`] are so far apart.
+        const WIDE: f32 = 0.012;
+        let edge = libm::cosf(reach);
+        let up = libm::asinf(towards.y.clamp(-1.0, 1.0));
+        let veil = &self.fixed.veils[self.veil];
+        let over = up + veil.dip;
+        let depths = veil.at(over);
+        let [whole, dimmed] = [1.0, edge].map(|edge| {
+            let clear = self.clear(towards, WIDE, edge);
+            // The graphics card knows how bright clouds with a depth are.
+            let Some(layer) = self.layer.as_ref().filter(|it| it.clouds.tall <= 0.0) else {
+                return clear;
+            };
+            let glow = self.fixed.drops.at(towards.dot(layer.source).min(edge));
+            let slab = &self.fixed.slab;
+            (layer.cover(slab, clear, depths, over, towards, WIDE, glow)).0
+        });
+        Bands(std::array::from_fn(|band| {
+            (whole[band] - dimmed[band]).max(0.0)
+        }))
+    }
+
     /// Light from a direction in cd/m², but for the disc of the lamp. `wide` is how wide the ray is in radians:
     /// what is smaller than that is a mean.
     pub fn light(&self, towards: Vec3, wide: f32) -> Bands {
-        let mut found = self.clear(towards, wide);
+        let mut found = self.clear(towards, wide, 1.0);
         let up = libm::asinf(towards.y.clamp(-1.0, 1.0));
         let veil = &self.fixed.veils[self.veil];
         let over = up + veil.dip;
