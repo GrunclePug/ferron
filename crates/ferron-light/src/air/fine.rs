@@ -83,7 +83,7 @@ pub(crate) struct Fixed {
 /// Where each table begins in the rows of the graphics card.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
-struct Tables {
+pub(crate) struct Tables {
     haze: u32,
     drops: u32,
     slab: u32,
@@ -105,11 +105,7 @@ fn packed(numbers: impl IntoIterator<Item = f32>) -> Vec<Four> {
 
 impl Fixed {
     /// All rows that stay the same, which come first.
-    pub fn rows(&self) -> Vec<Four> {
-        self.tables().1
-    }
-
-    fn tables(&self) -> (Tables, Vec<Four>) {
+    pub fn tables(&self) -> (Tables, Vec<Four>) {
         let mut rows = Vec::new();
         let mut put = |more: Vec<Four>| {
             let first = rows.len() as u32;
@@ -252,8 +248,9 @@ impl HeavenRow {
 }
 
 impl Fine {
-    /// What the shader has to know, and the rows that change with the moment. They begin at the row `first`.
-    pub fn rows(&self, first: usize) -> (HeavenRow, Vec<Four>) {
+    /// What the shader has to know, and the rows that change with the moment. They begin at the row `first`, after those
+    /// of `tables`.
+    pub fn rows(&self, tables: Tables, first: usize) -> (HeavenRow, Vec<Four>) {
         let mut rows = Vec::new();
         let mut domes_at = [DomeRow::default(); HeavenRow::DOMES];
         for (dome, lit) in domes_at.iter_mut().zip(&self.lit) {
@@ -276,7 +273,7 @@ impl Fine {
             row
         });
         let row = HeavenRow {
-            tables: self.fixed.tables().0,
+            tables,
             map: 0,
             domes: self.lit.len().min(HeavenRow::DOMES) as u32,
             nights: self.night.len().min(2) as u32,
@@ -304,6 +301,70 @@ impl Fine {
             layer,
         };
         (row, rows)
+    }
+
+    /// What it is like on the way to another one, unless they have different parts.
+    pub fn mix(&self, other: &Self, share: f32) -> Option<Self> {
+        let alike = Arc::ptr_eq(&self.fixed, &other.fixed)
+            && self.veil == other.veil
+            && self.lit.len() == other.lit.len()
+            && self.night.len() == other.night.len()
+            && self.other.is_some() == other.other.is_some();
+        if !alike {
+            return None;
+        }
+        let mix = |a: f32, b: f32| a + (b - a) * share;
+        let four = |a: Four, b: Four| std::array::from_fn(|i| mix(a[i], b[i]));
+        let layer = match (&self.layer, &other.layer) {
+            (None, None) => None,
+            (Some(a), Some(b)) => Some(a.mix(b, share)?),
+            _ => return None,
+        };
+        let lit = self.lit.iter().zip(&other.lit).map(|(a, b)| Lit {
+            source: a.source.lerp(b.source, share),
+            dip: mix(a.dip, b.dip),
+            scale: four(a.scale, b.scale),
+            mixed: Mixed {
+                table: (a.mixed.table.iter().zip(&b.mixed.table))
+                    .map(|(a, b)| std::array::from_fn(|i| mix(a[i], b[i])))
+                    .collect(),
+            },
+        });
+        let night = self.night.iter().zip(&other.night).map(|(a, b)| {
+            (a.veil == b.veil).then(|| Night {
+                even: four(a.even, b.even),
+                share: mix(a.share, b.share),
+                dip: mix(a.dip, b.dip),
+                bend: mix(a.bend, b.bend),
+                veil: a.veil,
+            })
+        });
+        let moon = (self.other.zip(other.other)).map(|((a, face), (b, to))| {
+            let light = Bands(four(a.light.0, b.light.0));
+            let towards = a.towards.lerp(b.towards, share);
+            Some((
+                Sun {
+                    light,
+                    towards,
+                    ..a
+                },
+                face.mix(&to, share)?,
+            ))
+        });
+        Some(Self {
+            fixed: self.fixed.clone(),
+            lit: lit.collect(),
+            veil: self.veil,
+            night: night.collect::<Option<_>>()?,
+            to_stars: self.to_stars + (other.to_stars - self.to_stars) * share,
+            sun_there: self.sun_there.lerp(other.sun_there, share),
+            lamp: self.lamp.mix(&other.lamp, share)?,
+            other: match moon {
+                Some(moon) => Some(moon?),
+                None => None,
+            },
+            layer,
+        })
     }
 
     /// Light of the clear sky without stars and discs.

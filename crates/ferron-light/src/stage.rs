@@ -6,19 +6,20 @@ use bytemuck::{Pod, Zeroable};
 use ferron_gpu::{Form, GpuContext, GpuError, Placed, Rays, Way};
 use glam::Vec3;
 
-use crate::air::{Fixed, HeavenRow, plains};
+use crate::air::{Fixed, HeavenRow, Tables, plains};
 use crate::bands::{TO_XYZ, hues, unseen};
 use crate::cloudscape::{Cloudscape, LightMap, deep};
 use crate::crowd::{
-    CALM, Crowd, LAMP_GONE, LAMPS_CHANGED, News, Part, SKY_CHANGED, ShinerRow, Shines, alias_table,
+    CALM, Crowd, LAMP_GONE, LAMPS_CHANGED, Level, News, Part, SKY_CHANGED, ShinerRow, Shines,
+    alias_table,
 };
 use crate::haze::{HazeRow, Kept};
 use crate::matter::{Matter, MatterPictures, MatterRow, Special, tables};
 use crate::mesh::Mesh;
-use crate::mist::Mist;
+use crate::mist::{Far, Mist};
 use crate::picture::{Layers, STACKS};
 use crate::smoke::{self, COLOURS, Cells, Grid, Smoke, SmokeRow, colours};
-use crate::world::{CornerRow, World};
+use crate::world::{CornerRow, Sky, World};
 use crate::{Bands, LightError, daylight};
 
 /// `World` in `world.wgsl`.
@@ -115,14 +116,17 @@ pub struct Stage {
     moving: bool,
     /// How often anything else than the light of lamps has changed.
     turns: u64,
-    /// The mean luminance of the sky.
-    sky_light: f32,
-    /// Tables of the sky that the graphics card has, and how many rows they are.
-    sky_tables: Option<(Arc<Fixed>, usize)>,
+    /// The sky without the Sun as of the last update, and how bright it is.
+    sky: Vec<Bands>,
+    level: Level,
+    /// Tables of the sky that the graphics card has, where each of them begins, and how many rows they are.
+    sky_tables: Option<(Arc<Fixed>, Tables, usize)>,
     /// Clouds with a depth, if there are any, and the light of the sky with them.
     clouds: Option<(Cloudscape, Option<LightMap>)>,
     /// The light of haze far away, if there is some, with its lowest and highest place.
     mist: Option<(Mist, f32, f32)>,
+    /// That light for both ends, while the sky goes over from one to another.
+    ends: Vec<(Arc<Sky>, Far)>,
     /// How bright the ground at the horizon is under it, over how bright the sky shows it.
     ground: Bands,
     /// What the haze and the smoke are like.
@@ -296,7 +300,7 @@ impl Stage {
         }
         world.changes.sky = true;
         world.changes.smoke = true;
-        let sun_shines = crowd.shine_sun(world);
+        let sun_shines = crowd.shine_sun(world, 0.0);
         let mut stage = Self {
             way,
             rays,
@@ -329,10 +333,12 @@ impl Stage {
             changed: 0,
             moving: false,
             turns: 0,
-            sky_light: f32::NAN,
+            sky: vec![],
+            level: Level::NONE,
             sky_tables: None,
             clouds: None,
             mist: None,
+            ends: vec![],
             ground: Bands::ALL,
             kinds: Default::default(),
             smoke: None,
@@ -417,9 +423,13 @@ impl Stage {
         }
         anew |= self.write_crowd(gpu, encoder, news)?;
 
-        self.sun_shines = self.crowd.shine_sun(world);
+        let sky = std::f32::consts::PI * self.level.sky;
+        self.sun_shines = self.crowd.shine_sun(world, sky);
         self.changed = self.crowd.changed;
         let mist = self.follow_haze(world);
+        if mist {
+            self.ends.clear();
+        }
         if changes.sky || mist {
             anew |= self.bring_sky(gpu, encoder, world)?;
             if !self.sky_is_close(world) {
@@ -427,6 +437,7 @@ impl Stage {
             }
             is_calm &= self.changed & SKY_CHANGED == 0 && self.sun_is_close(world);
         }
+        self.level.sunnier = self.crowd.sunnier;
         self.turns += u64::from(!is_calm);
         if self.fire.had && !self.fire.burns {
             self.changed |= LAMP_GONE;
@@ -612,20 +623,21 @@ impl Stage {
         let fine = world.sky.fine.as_ref();
         let mut fixed_rows = None;
         match (fine, &self.sky_tables) {
-            (Some(fine), Some((old, _))) if Arc::ptr_eq(old, &fine.fixed) => {}
+            (Some(fine), Some((old, ..))) if Arc::ptr_eq(old, &fine.fixed) => {}
             (Some(fine), _) => {
-                let rows = fine.fixed.rows();
-                self.sky_tables = Some((fine.fixed.clone(), rows.len()));
+                let (tables, rows) = fine.fixed.tables();
+                self.sky_tables = Some((fine.fixed.clone(), tables, rows.len()));
                 fixed_rows = Some(rows);
             }
             (None, _) => {}
         }
         // A sky without tables leaves those of another one where they are.
-        let first = self.sky_tables.as_ref().map_or(0, |(_, count)| *count);
+        let (tables, first) = (self.sky_tables.as_ref())
+            .map_or_else(Default::default, |(_, tables, count)| (*tables, *count));
         let mut rows = map_rows(world);
         let mut head = HeavenRow::default();
         if let Some(fine) = fine {
-            let (row, more) = fine.rows(first + rows.len());
+            let (row, more) = fine.rows(tables, first + rows.len());
             head = row;
             rows.extend(more);
         }
@@ -633,9 +645,25 @@ impl Stage {
         if let Some((mist, low, high)) = &self.mist {
             head.mist = (first + rows.len()) as u32;
             head.mist_span = mist.span(*low, *high);
-            let (light, ground) = mist.light(&world.sky, &head.mist_span.all());
-            rows.extend(light);
-            self.ground = ground;
+            let heights = head.mist_span.all();
+            let far = if let Some((ends, share)) = &world.between {
+                let is_end = |sky: &Arc<Sky>| ends.iter().any(|end| Arc::ptr_eq(end, sky));
+                self.ends.retain(|(sky, _)| is_end(sky));
+                let [from, to] = ends.each_ref().map(|end| {
+                    let at = self.ends.iter().position(|(sky, _)| Arc::ptr_eq(end, sky));
+                    at.unwrap_or_else(|| {
+                        self.ends.push((end.clone(), Far::new(mist, end, &heights)));
+                        self.ends.len() - 1
+                    })
+                });
+                self.ends[from].1.mix(&self.ends[to].1, *share)
+            } else {
+                self.ends.clear();
+                Far::new(mist, &world.sky, &heights)
+            };
+            rows.extend(&far.rows);
+            self.ground = far.ground;
+            self.level.sunny = far.sunny();
         }
         let bytes = ((HEAD + first + rows.len()) * 16) as u64;
         let anew = gpu.make_room(encoder, &mut self.buffers.heavens, bytes)?;
@@ -844,18 +872,40 @@ impl Stage {
         &self.crowd.shiners
     }
 
-    /// Whether the light of the sky is about as strong as when this was asked before.
+    /// See how bright the sky is. Returns whether it is about the same as when this was asked before.
     fn sky_is_close(&mut self, world: &World) -> bool {
         let sky = &world.sky;
-        let mut mean =
-            sky.pixels.iter().map(|p| p.luminance()).sum::<f32>() / sky.pixels.len() as f32;
+        let of = |pixels: &[Bands]| pixels.iter().map(|p| p.luminance()).sum::<f32>();
+        let mean = of(&sky.pixels) / sky.pixels.len() as f32;
+        let sun = sky.sun.map_or(0.0, |sun| sun.light.luminance());
+        let mut whole = mean;
         if let Some(sun) = sky.sun.filter(|_| self.mist.is_some()) {
             // Far haze sends it to all sides.
-            mean += sun.light.luminance() * sun.towards.normalize_or_zero().y.max(0.0)
+            whole += sun.light.luminance() * sun.towards.normalize_or_zero().y.max(0.0)
                 / std::f32::consts::PI;
         }
-        let old = std::mem::replace(&mut self.sky_light, mean);
-        old.is_nan() || (old - mean).abs() <= 0.1 * old.max(mean)
+        let old = self.level;
+        let shifted = if self.sky.len() == sky.pixels.len() && mean > 0.0 && old.sky > 0.0 {
+            // Half of it, because what is gone from one place is at another one.
+            let of_old = mean / old.sky;
+            let gone = |(old, new): (&Bands, &Bands)| {
+                f64::from((new.luminance() - of_old * old.luminance()).abs())
+            };
+            self.sky.iter().zip(&sky.pixels).map(gone).sum::<f64>()
+                / (2.0 * f64::from(mean) * sky.pixels.len() as f64)
+        } else {
+            f64::from(u8::from(mean > 0.0 || old.sky > 0.0))
+        };
+        let is_first = self.sky.is_empty();
+        self.sky.clone_from(&sky.pixels);
+        self.level = Level {
+            sky: mean,
+            sun,
+            whole,
+            shifted: old.shifted + shifted,
+            ..old
+        };
+        is_first || (shifted < 0.1 && (old.whole - whole).abs() <= 0.25 * old.whole.max(whole))
     }
 
     /// Whether the Sun moved no further since the last update than it does in four seconds, and is about as bright.
@@ -901,7 +951,12 @@ impl Stage {
 
     /// The mean luminance of the sky, with what far haze sends on of the Sun's light.
     pub(crate) fn sky_light(&self) -> f32 {
-        self.sky_light
+        self.level.whole
+    }
+
+    /// How bright the sky and the Sun are.
+    pub(crate) fn level(&self) -> Level {
+        self.level
     }
 
     /// Whether anything bends or mirrors light, so that it can come together.

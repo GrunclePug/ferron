@@ -35,6 +35,27 @@ pub(crate) struct Face {
 
 const _: () = assert!(size_of::<Face>() == 96);
 
+impl Face {
+    /// What it is like on the way to another one, unless that is another disc.
+    pub fn mix(&self, other: &Self, share: f32) -> Option<Self> {
+        let mix = |a: f32, b: f32| a + (b - a) * share;
+        let four = |a: [f32; 4], b: [f32; 4]| std::array::from_fn(|i| mix(a[i], b[i]));
+        (self.kind == other.kind).then(|| Self {
+            rim: four(self.rim, other.rim),
+            slope: four(self.slope, other.slope),
+            scale: four(self.scale, other.scale),
+            from: self.from.lerp(other.from, share),
+            earth: mix(self.earth, other.earth),
+            middle: mix(self.middle, other.middle),
+            flat: mix(self.flat, other.flat),
+            cut: mix(self.cut, other.cut),
+            kind: self.kind,
+            north: self.north.lerp(other.north, share),
+            pad: Vec2::ZERO,
+        })
+    }
+}
+
 /// What the air does to a disc on its way to the eye.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Shape {

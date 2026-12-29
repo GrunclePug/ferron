@@ -121,6 +121,34 @@ impl Shines {
     }
 }
 
+/// How bright the sky and the Sun are in a picture, compared with others.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Level {
+    /// The mean luminance of the sky without the Sun.
+    pub sky: f32,
+    /// The light of the Sun on a surface that faces it.
+    pub sun: f32,
+    /// The mean luminance of a sky that has the light of the Sun, too, if there is haze. That sends it to all sides.
+    pub whole: f32,
+    /// The part of the light in far haze that comes from the Sun.
+    pub sunny: f32,
+    /// How much of the light of the sky has ever gone to another place in it, over all of its light.
+    pub shifted: f64,
+    /// The natural logarithm of how much brighter the Sun ever got, a little at a time.
+    pub sunnier: f64,
+}
+
+impl Level {
+    pub const NONE: Self = Self {
+        sky: 0.0,
+        sun: 0.0,
+        whole: 0.0,
+        sunny: 0.0,
+        shifted: 0.0,
+        sunnier: 0.0,
+    };
+}
+
 /// What has changed, as in `live.wgsl`.
 pub(crate) const LAMPS_CHANGED: u32 = 1;
 pub(crate) const SKY_CHANGED: u32 = 2;
@@ -265,6 +293,8 @@ pub(crate) struct Crowd {
     /// What lamps did, by the number of their thing.
     shone: BTreeMap<u32, Shone>,
     sun: Option<Shone>,
+    /// The natural logarithm of how much brighter it ever got, a little at a time.
+    pub sunnier: f64,
     /// What has changed since the last picture: see `cut` in `live.wgsl`.
     pub changed: u32,
     /// A ball around everything.
@@ -382,11 +412,28 @@ impl Crowd {
             .all(|lamp| lamp.calm > CALM && lights(lamp.light))
     }
 
-    /// What the Sun does in this picture.
-    pub fn shine_sun(&mut self, world: &World) -> Shines {
+    /// What the Sun does in this picture. `sky` is the light of the sky on flat ground.
+    pub fn shine_sun(&mut self, world: &World, sky: f32) -> Shines {
         let sun = world.sky.sun;
         let place = Affine3A::from_translation(sun.map_or(Vec3::ZERO, |sun| sun.towards));
         let light = sun.map_or(Bands::NONE, |sun| sun.light);
+        if let Some(old) = &mut self.sun {
+            if !(lights(old.light) && lights(light)) {
+                // It is behind a thick cloud, and didn't move.
+                old.place = place;
+            }
+            // Where a cloud goes by, it changes a little in each picture. Cells follow that by themselves.
+            let [before, now] = [old.light, light].map(|light| light.luminance());
+            let little = 0.25 * before.min(now) + 0.05 * sky;
+            let gently =
+                !old.quick && old.place.abs_diff_eq(place, 2e-4) && (before - now).abs() <= little;
+            if gently {
+                if before > 0.0 && now > 0.0 {
+                    self.sunnier += libm::log(f64::from(now / before));
+                }
+                old.light = light;
+            }
+        }
         let (state, shines) = shines_now(self.sun, light, place, 0);
         self.sun = Some(state);
         if shines.changes() {

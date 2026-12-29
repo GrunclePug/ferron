@@ -14,8 +14,10 @@ struct Find {
 // A ray to the sky.
 struct Job {
     light: vec4<u32>,   // first the place where it starts, then the light as the bits of f32
-    towards: vec3<f32>,
+    towards: u32,       // by `pack_direction`
+    sunny: f32,         // the part of the light that comes from the Sun
     cell: u32,          // and in the highest two bits, which ray of it this is
+    pad: u32,
 }
 
 @group(2) @binding(19) var<storage, read_write> finds: array<Find>;
@@ -137,6 +139,7 @@ struct Climb {
     inside: vec2<u32>,
     left: Light,
     light: Light,       // that it found on its way
+    sunny: f32,         // of which so much comes from the Sun, for all bands together
     hue: u32,
     steps: u32,
     turned: u32,        // how often by haze
@@ -199,16 +202,24 @@ fn begin_climb(number: u32) -> Climb {
         }
     }
     climb.dice = dice;
-    jobs[number].towards = climb.along;
+    jobs[number].towards = pack_direction(climb.along);
     return climb;
 }
 
 fn end_climb(climb: ptr<function, Climb>) {
     if (*climb).guide != NONE && (*climb).lesson > 0.0 {
         var dice = (*climb).dice;
-        teach_guide((*climb).guide, way_of(jobs[(*climb).job].towards), bright((*climb).light) * (*climb).lesson, roll(&dice).x);
+        teach_guide((*climb).guide, way_of(unpack_direction(jobs[(*climb).job].towards)), bright((*climb).light) * (*climb).lesson, roll(&dice).x);
     }
     jobs[(*climb).job].light = bitcast<vec4<u32>>((*climb).light * (*climb).worth);
+    jobs[(*climb).job].sunny = (*climb).sunny / max(all_of((*climb).light), 1e-30);
+}
+
+// Add what it finds beyond the world. `left` is what gets from there to its start.
+fn see_far(climb: ptr<function, Climb>, left: Light, at: vec3<f32>, along: vec3<f32>, dice: vec4<f32>) {
+    let mist = left * mist_light(at, along);
+    (*climb).light += left * far_light_wide(at, along, dice) + mist;
+    (*climb).sunny += live.sunny * all_of(mist);
 }
 
 // Follow it to the next thing, or to where haze turns it. Returns whether it goes on.
@@ -233,7 +244,7 @@ fn climb_on(climb: ptr<function, Climb>) -> bool {
             let next = haze_turn(along, SOFT, &dice);
             let leaves = is_far(at);
             if leaves {
-                (*climb).light += left * far_light_wide(at, next, roll(&dice));
+                see_far(climb, left, at, next, roll(&dice));
             }
             (*climb).start = at;
             (*climb).along = next;
@@ -244,8 +255,10 @@ fn climb_on(climb: ptr<function, Climb>) -> bool {
                 // thick fog.
                 let sun = from_hazy_sun(at, roll(&dice));
                 (*climb).dice = dice;
-                (*climb).light += left * sun.light * haze_sends(dot(along, sun.along), SOFT)
+                let more = left * sun.light * haze_sends(dot(along, sun.along), SOFT)
                     * lets_through(at, sun.along, 0.0, IN_AIR, sun, SOFT);
+                (*climb).light += more;
+                (*climb).sunny += all_of(more);
             } else {
                 (*climb).dice = dice;
             }
@@ -255,7 +268,7 @@ fn climb_on(climb: ptr<function, Climb>) -> bool {
     if met.distance < 0.0 {
         let out = start + way_out(start, along) * along;
         if has_haze() && ((*climb).turned > 0u || (*climb).in_air) {
-            (*climb).light += left * far_light_wide(out, along, roll(&dice));
+            see_far(climb, left, out, along, roll(&dice));
         } else {
             (*climb).light += left * far_light(out, along, 1.0);
         }
@@ -279,7 +292,9 @@ fn climb_on(climb: ptr<function, Climb>) -> bool {
             if c != NONE {
                 let shown = bitcast<vec4<f32>>(notes[c].sky_shown);
                 if shown.x >= 0.0 {
-                    (*climb).light += left * worth_there(look, c) / look.chances.y * shown;
+                    let more = left * worth_there(look, c) / look.chances.y * shown;
+                    (*climb).light += more;
+                    (*climb).sunny += notes[c].sunny.x * all_of(more);
                     return false;
                 }
             }
@@ -321,6 +336,37 @@ fn shorten(note: ptr<function, Note>, most: f32) {
     }
 }
 
+// The Sun and the sky are brighter or darker now than when this was settled, so long ago in pictures. If each cell only
+// waited for new light, all of them would be late while a cloud goes by, and if they began anew, they would be noisy.
+fn follow_the_sky(note: ptr<function, Note>, ago: u32) {
+    let since = live.since[clamp(ago, 1u, AGO) - 1u];
+    let rays = mix(since.sky, since.sun, (*note).sunny.x);
+    (*note).sky *= rays;
+    let part = select(0.0, (*note).sunny.x * since.sun / rays, rays > 0.0);
+    var stays = since.stays;
+    if is_in_air((*note).code) {
+        // It also knows where the light comes from. That is somewhere else now.
+        stays *= exp(-2.0 * abs(part - (*note).sunny.x));
+    }
+    (*note).sunny.x = part;
+    let left = max(stays, min(4.0 / max((*note).rays, 1.0), 1.0));
+    (*note).sky *= left;
+    (*note).rays *= left;
+
+    let photons = 1.0 + (*note).sunny.y * (since.photons - 1.0);
+    if photons == 1.0 {
+        return;
+    }
+    (*note).light *= photons;
+    (*note).heaviest *= photons;
+    (*note).towards *= photons;
+    (*note).orders *= photons;
+    (*note).brought *= photons;
+    (*note).quick_light *= photons;
+    (*note).noise *= photons * photons;
+    (*note).sunny.y *= select(0.0, since.photons / photons, photons > 0.0);
+}
+
 // Whether this is the part of a cell on a surface that is beyond its lines. It gets them from the other part.
 fn is_other_side(code: u32) -> bool {
     return (code & (FINE | TURN)) == TURN && !is_in_air(code);
@@ -358,12 +404,18 @@ fn part_cell(c: u32, lines: u32) {
     notes[c] = note;
 }
 
+// Whether the light of the sky or the Sun changes so fast that one could see cells lag that rest.
+fn is_changing() -> bool {
+    let since = live.since[0];
+    return any(abs(vec3(since.sky, since.sun, since.photons) - 1.0) > vec3(0.01));
+}
+
 // Whether a cell can rest in this picture, because one more changes little of what it knows. Its photons wait for the
 // next one, so that none gets lost. It is most of the work of `settle` to read and write the notes.
 fn rests(c: u32) -> bool {
     let rest = cells[c].rest;
     let most = rest & 3u;
-    if rest / WAITED >= most || turn_of(c) % (most + 1u) == 0u || live.cut != 0u {
+    if rest / WAITED >= most || turn_of(c) % (most + 1u) == 0u || live.cut != 0u || is_changing() {
         return false;
     }
     return (rest & IS_BEYOND) == 0u || atomicLoad(&cells[c].anchor) == cells[c].lines;
@@ -522,7 +574,7 @@ fn probe(@builtin(global_invocation_id) id: vec3<u32>) {
         let first = atomicAdd(&wanted[jobs_count()], rays);
         if first + rays <= arrayLength(&jobs) {
             for (var ray = 0u; ray < rays; ray++) {
-                jobs[first + ray] = Job(vec4(found, 0u), vec3(0.0), c | ray << 30u);
+                jobs[first + ray] = Job(vec4(found, 0u), 0u, 0.0, c | ray << 30u, 0u);
             }
             find.rays = rays;
             find.first = first;
@@ -588,7 +640,7 @@ fn probe_new(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_
                         }
                     }
                 }
-                jobs[first + ray] = Job(vec4(places[own][j], 0u), vec3(0.0), c | ray << 30u);
+                jobs[first + ray] = Job(vec4(places[own][j], 0u), 0u, 0.0, c | ray << 30u, 0u);
             }
             find.rays = rays;
             find.first = first;
@@ -635,6 +687,7 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     // Whether the photons of this picture didn't know yet that a wall goes through this cell.
     var is_mixed = !in_air && (note.code & (FINE | TURN)) == 0u && cells[c].lines != note.shares;
     let is_new = note.frames == 0.0;
+    follow_the_sky(&note, waited(c) + live.frame - cells[c].last);
 
     // One that nobody has asked for, for a while, may be wrong by now.
     shorten(&note, max(live.most - f32(live.frame - cells[c].last), 8.0));
@@ -740,6 +793,20 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
         note.quick_light = bright(light) / pictures;
         note.noise = square(bright(light) / pictures / max(area, 1e-20));
     }
+    if (live.cut & LAMPS_CHANGED) == 0u {
+        // What waited is from up to three pictures ago, and the Sun shines more or less now.
+        var sunlight = part * take_was(c, 0u);
+        var brighter = 1.0;
+        let late = min(waited(c), 3u);
+        for (var i = 0u; i < late; i++) {
+            brighter += live.since[i].photons;
+        }
+        brighter /= 1.0 + f32(late);
+        let sunny = min(sunlight / max(all_of(light), 1e-20), 1.0);
+        light *= 1.0 + sunny * (brighter - 1.0);
+        sunlight *= brighter;
+        note.sunny.y = clamp((note.sunny.y * all_of(note.light) + sunlight) / max(all_of(note.light + light), 1e-20), 0.0, 1.0);
+    }
     note.light += light;
     note.frames += pictures;
     note.area = area * note.frames;
@@ -779,13 +846,15 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
         for (var i = 0u; i < find.rays; i++) {
             let job = jobs[find.first + i];
             let sky = much * bitcast<vec4<f32>>(job.light);
+            let towards = unpack_direction(job.towards);
+            note.sunny.x = mix(note.sunny.x, job.sunny, all_of(sky) / max(all_of(note.sky + sky), 1e-20));
             if in_air {
-                add_from(&note, job.towards, sky, roll(&dice));
+                add_from(&note, towards, sky, roll(&dice));
                 continue;
             }
             note.sky += sky;
             let lumens = all_of(sky) * area * pictures / f32(find.rays);
-            note.towards += lumens * job.towards;
+            note.towards += lumens * towards;
             note.brought += lumens;
         }
         note.rays += much * f32(find.rays);
@@ -826,7 +895,9 @@ fn flush(@builtin(global_invocation_id) id: vec3<u32>) {
     let quick = vec4(take_quick(c, 0u), take_quick(c, 1u), take_quick(c, 2u), take_quick(c, 3u));
     let more = f32(waited(c));
     let hits = f32(atomicExchange(&catches[c].hits, 0u) & ~FROM_MOVING);
+    let sunlight = (*note).sunny.y * all_of((*note).light) + take_was(c, 0u);
     (*note).light += light;
+    (*note).sunny.y = clamp(sunlight / max(all_of((*note).light), 1e-20), 0.0, 1.0);
     (*note).area *= ((*note).frames + more) / (*note).frames;
     (*note).frames += more;
     (*note).hits += hits;
@@ -871,6 +942,7 @@ fn sweep(@builtin(global_invocation_id) id: vec3<u32>) {
         for (var i = 0u; i < 4u; i++) {
             atomicStore(&catches[c].light[i], 0u);
             atomicStore(&catches[c].quick[i], 0u);
+            atomicStore(&catches[c].was[i], 0u);
             atomicStore(&catches[c].towards[i % 3u], 0);
             atomicStore(&catches[c].orders[i % 2u], 0);
         }

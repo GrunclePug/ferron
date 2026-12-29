@@ -41,14 +41,26 @@ struct Live {
     white: f32,             // the luminance that looks white
     any_quick: u32,         // whether lamps move or flicker (1), and whether other things move (2)
     sun_quick: u32,         // the same as `quick` of a lamp, for the Sun
-    pad_a: u32,
+    sunny: f32,             // the part of the light in far haze that comes from the Sun
     sun_most: vec4<f32>,
     sun_now: vec4<f32>,
     sun_was: vec4<f32>,
     fire: u32,              // whether there is one, which has the last bins
     fire_quick: u32,        // the same as `quick` of a lamp, for that
     fire_was: f32,          // 1 if it burned in the picture before, or 0
+    pad: u32,
+    since: array<Since, AGO>,   // one picture ago, two pictures ago and so on
 }
+
+// How much brighter the sky and the Sun are than in a picture before.
+struct Since {
+    sky: f32,
+    sun: f32,
+    photons: f32,           // the Sun for its photons: 1 while they bring what it had before, too
+    stays: f32,             // how much what cells knew then about the sky still counts
+}
+// Nothing remembers a cell for longer that no picture wants.
+const AGO = 128u;
 
 // Lamps that rest have another light, the sky has, or a lamp is gone.
 const LAMPS_CHANGED = 1u;
@@ -131,7 +143,8 @@ const WAITED = 16u;
 // What photons bring to a cell.
 struct Catch {
     // Lumens on it in this picture and those for which it rested, in steps of `unit_of`: from lamps that rest, from those
-    // that move or flicker, and from the first ones as they were in the picture before.
+    // that move or flicker, and from the first ones as they were in the picture before. In a picture without LAMPS_CHANGED,
+    // the first number of the last ones is all light of the Sun among the first ones.
     light: array<atomic<u32>, 4>,
     quick: array<atomic<u32>, 4>,
     was: array<atomic<u32>, 4>,
@@ -183,6 +196,9 @@ struct Note {
     anchor: u32,            // a place that belongs to the cell
     // In the air, the second and third polynomial of Legendre around the main direction, times lumens as `towards`.
     orders: vec2<f32>,
+    // The parts of `sky` and of `light` that come from the Sun.
+    sunny: vec2<f32>,
+    pad: vec2<u32>,
 }
 
 const FROM_MOVING = 0x80000000u;

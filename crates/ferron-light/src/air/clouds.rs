@@ -31,7 +31,8 @@ pub struct Clouds {
     /// How tall a cloud of that depth is, in metres. At 0 they are a flat layer, which costs nearly nothing. Heaps of
     /// clouds on a fine day have 300 to 1000.
     pub tall: f32,
-    /// How far the wind has moved them, in metres to the east and to the south.
+    /// How far the wind has moved them, in metres to the east and to the south. From about ten million metres on, `f32`
+    /// has steps that one can see.
     pub drift: Vec2,
     /// Clouds with another number have another shape, and between numbers one becomes the other. One that grows by
     /// 1 in half an hour looks natural.
@@ -585,6 +586,31 @@ impl Layer {
             dimmer: std::array::from_fn(|band| {
                 (ground[band] / (direct[band] + sky[band]).max(1e-20)).min(1.5)
             }),
+        })
+    }
+
+    /// What it is like on the way to another one, unless that has other clouds.
+    pub fn mix(&self, other: &Self, share: f32) -> Option<Self> {
+        let mix = |a: f32, b: f32| a + (b - a) * share;
+        let four = |a: [f32; 4], b: [f32; 4]| std::array::from_fn(|i| mix(a[i], b[i]));
+        let clouds = Clouds {
+            drift: self.clouds.drift.lerp(other.clouds.drift, share),
+            age: mix(self.clouds.age, other.clouds.age),
+            ..self.clouds
+        };
+        let there = Clouds {
+            drift: clouds.drift,
+            age: clouds.age,
+            ..other.clouds
+        };
+        (clouds == there).then(|| Self {
+            clouds,
+            source: self.source.lerp(other.source, share),
+            beams: std::array::from_fn(|i| four(self.beams[i], other.beams[i])),
+            even_above: four(self.even_above, other.even_above),
+            even_below: four(self.even_below, other.even_below),
+            dimmer: four(self.dimmer, other.dimmer),
+            ..self.clone()
         })
     }
 

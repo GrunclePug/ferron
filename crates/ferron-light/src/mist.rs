@@ -18,7 +18,7 @@ use glam::Vec3;
 use crate::Bands;
 use crate::air::{between, gauss, square};
 use crate::haze::{Haze, HazeRow, NOWHERE, Split};
-use crate::world::Sky;
+use crate::world::{Sky, Sun};
 
 /// Directions from above, and as many from below.
 const N: usize = 8;
@@ -351,6 +351,74 @@ impl Span {
     }
 }
 
+/// The light of the map of a sky in one direction.
+fn map_of(sky: &Sky, towards: Vec3) -> Row {
+    between(square(towards), sky.side as i32, |x, y| {
+        sky.pixels[y * sky.side as usize + x].0
+    })
+}
+
+/// The light of a sky on a ring around straight up, for each order of the angle around, by bands.
+type Ring = [[[f64; 2]; 4]; ORDERS];
+
+/// The rings of a sky for all nodes, and those of the ground.
+fn rings_of(sky: &Sky) -> [Vec<Ring>; 2] {
+    const TRIES: usize = 4;
+    const STEPS: usize = 64;
+    let ring = |side: f64, low: f64, weight: f64| {
+        let mut ring: Ring = [[[0.0; 2]; 4]; ORDERS];
+        for a in 0..STEPS {
+            let turn = 2.0 * PI * (a as f64 + 0.5) / STEPS as f64;
+            let mut light = [0.0_f64; 4];
+            for t in 0..TRIES {
+                let up = low + weight * (t as f64 + 0.5) / TRIES as f64;
+                let there = map_of(sky, direction(side * up, turn));
+                for band in 0..4 {
+                    light[band] += f64::from(there[band]) / (TRIES * STEPS) as f64;
+                }
+            }
+            for (m, bands) in ring.iter_mut().enumerate() {
+                let (sin, cos) = libm::sincos(m as f64 * turn);
+                let scale = if m == 0 { 1.0 } else { 2.0 };
+                for (parts, light) in bands.iter_mut().zip(light) {
+                    parts[0] += scale * cos * light;
+                    parts[1] += scale * sin * light;
+                }
+            }
+        }
+        ring
+    };
+    let mut low = 0.0;
+    let nodes: Vec<[f64; 2]> = (gauss(N).iter())
+        .map(|(_, weight)| {
+            let from = low;
+            low += weight;
+            [from, *weight]
+        })
+        .collect();
+    // Pictures wait for this.
+    std::thread::scope(|scope| {
+        let ring = &ring;
+        [1.0, -1.0]
+            .map(|side| {
+                let work = |some: &[[f64; 2]]| {
+                    let some = some.to_vec();
+                    scope.spawn(move || -> Vec<Ring> {
+                        some.iter()
+                            .map(|[low, weight]| ring(side, *low, *weight))
+                            .collect()
+                    })
+                };
+                nodes.chunks(N.div_ceil(3)).map(work).collect::<Vec<_>>()
+            })
+            .map(|work| {
+                (work.into_iter())
+                    .flat_map(|work| work.join().expect("nothing in it can fail"))
+                    .collect()
+            })
+    })
+}
+
 impl Mist {
     pub fn new(haze: &Haze) -> Self {
         let row = haze.row();
@@ -419,51 +487,26 @@ impl Mist {
     ///
     /// Also returns how bright the ground is under the haze, over how bright the sky shows it: by as much, less
     /// light gets there.
+    #[cfg(test)]
     pub fn light(&self, sky: &Sky, heights: &[f64]) -> (Vec<Row>, Bands) {
+        self.light_of(sky, &rings_of(sky), sky.sun, heights)
+    }
+
+    /// The same for a sky with another Sun, or without any.
+    fn light_of(
+        &self,
+        sky: &Sky,
+        rings: &[Vec<Ring>; 2],
+        sun: Option<Sun>,
+        heights: &[f64],
+    ) -> (Vec<Row>, Bands) {
         let nodes = gauss(N);
-        let map = |towards: Vec3| {
-            between(square(towards), sky.side as i32, |x, y| {
-                sky.pixels[y * sky.side as usize + x].0
-            })
-        };
-        // The Sun, if it is up: the light on a surface that faces it, its height, and the angle around.
-        let sun = sky
-            .sun
-            .filter(|sun| sun.towards.normalize_or_zero().y > 1e-3);
+        // If it is up: the light on a surface that faces it, its height, and the angle around.
+        let sun = sun.filter(|sun| sun.towards.normalize_or_zero().y > 1e-3);
         let sun = sun.map(|sun| {
             let towards = sun.towards.normalize_or_zero().as_dvec3();
             (sun.light.0.map(f64::from), towards)
         });
-        // The light of the sky by rings, for each order of the angle around, and that of the ground.
-        const TRIES: usize = 4;
-        const STEPS: usize = 64;
-        let mut rings = vec![[[[[0.0_f64; 2]; 4]; ORDERS]; N]; 2];
-        let mut low = 0.0;
-        for (i, (_, weight)) in nodes.iter().enumerate() {
-            for a in 0..STEPS {
-                let turn = 2.0 * PI * (a as f64 + 0.5) / STEPS as f64;
-                for (side, rings) in [1.0, -1.0].into_iter().zip(&mut rings) {
-                    let mut light = [0.0_f64; 4];
-                    for t in 0..TRIES {
-                        let up = low + weight * (t as f64 + 0.5) / TRIES as f64;
-                        let there = map(direction(side * up, turn));
-                        for band in 0..4 {
-                            light[band] += f64::from(there[band]) / (TRIES * STEPS) as f64;
-                        }
-                    }
-                    for (m, bands) in rings[i].iter_mut().enumerate() {
-                        let (sin, cos) = libm::sincos(m as f64 * turn);
-                        let scale = if m == 0 { 1.0 } else { 2.0 };
-                        for (parts, light) in bands.iter_mut().zip(light) {
-                            parts[0] += scale * cos * light;
-                            parts[1] += scale * sin * light;
-                        }
-                    }
-                }
-            }
-            low += weight;
-        }
-
         let ups: [f64; UPS] = std::array::from_fn(up_of);
         let turns: [f64; AROUNDS] =
             std::array::from_fn(|a| 2.0 * PI * (a as f64 + 0.5) / AROUNDS as f64);
@@ -477,7 +520,7 @@ impl Mist {
             .collect();
         let sky_there: Vec<[f32; 4]> = ups
             .iter()
-            .flat_map(|up| turns.iter().map(|turn| map(direction(*up, *turn))))
+            .flat_map(|up| turns.iter().map(|turn| map_of(sky, direction(*up, *turn))))
             .collect();
         let lobe_there: Vec<f64> = ups
             .iter()
@@ -491,12 +534,11 @@ impl Mist {
             })
             .collect();
 
-        let mut rows = vec![[0.0_f32; 4]; heights.len() * UPS * AROUNDS];
-        let mut dark = [1.0_f32; 4];
-        for (band, known) in self.bands.iter().enumerate() {
+        // How bright the ground is, and the light at each height, up and around.
+        let of_band = |band: usize, known: &Band| {
+            let mut lights = vec![0.0_f32; heights.len() * UPS * AROUNDS];
             let from_sun = sun.map(|(light, towards)| (light[band], towards.y));
             let part = known.ground(&nodes, from_sun, |side, i| rings[side][i][0][band][0]);
-            dark[band] = part as f32;
             // With the harmonics of each direction, for each order around: the light that fades, and the Sun's.
             let steep_sun = sun.map(|(_, towards)| known.steep(1.0 / towards.y));
             let mut parts = vec![];
@@ -603,12 +645,87 @@ impl Mist {
                         }
                         light += once * lobe_there[r * AROUNDS + a]
                             + turned * f64::from(sky_there[r * AROUNDS + a][band]);
-                        rows[(h * UPS + r) * AROUNDS + a][band] = light.max(0.0) as f32;
+                        lights[(h * UPS + r) * AROUNDS + a] = light.max(0.0) as f32;
                     }
                 }
             }
-        }
+            (part as f32, lights)
+        };
+        let mut rows = vec![[0.0_f32; 4]; heights.len() * UPS * AROUNDS];
+        let mut dark = [1.0_f32; 4];
+        // This takes a few milliseconds, and pictures wait for it.
+        std::thread::scope(|scope| {
+            let of_band = &of_band;
+            let work: Vec<_> = (self.bands.iter().enumerate())
+                .map(|(band, known)| scope.spawn(move || of_band(band, known)))
+                .collect();
+            for (band, work) in work.into_iter().enumerate() {
+                let (part, lights) = work.join().expect("nothing in it can fail");
+                dark[band] = part;
+                for (row, light) in rows.iter_mut().zip(lights) {
+                    row[band] = light;
+                }
+            }
+        });
         (rows, Bands(dark))
+    }
+}
+
+/// The light of far haze under one sky, or under one on its way to another.
+#[derive(Clone, Debug)]
+pub(crate) struct Far {
+    /// From [`Mist::light`].
+    pub rows: Vec<Row>,
+    pub ground: Bands,
+    /// The mean luminance from all sides in the middle, and what of that comes from the Sun.
+    all: f32,
+    by_sun: f32,
+}
+
+impl Far {
+    pub fn new(mist: &Mist, sky: &Sky, heights: &[f64; TALL]) -> Self {
+        let rings = rings_of(sky);
+        let (rows, ground) = mist.light_of(sky, &rings, sky.sun, heights);
+        let mean = |rows: &[Row]| {
+            let of = |(r, row): (usize, &Row)| {
+                // Rows of directions are closer together near the horizon.
+                let wide = up_of(r / AROUNDS).abs().sqrt() as f32;
+                wide * Bands(*row).luminance()
+            };
+            rows.iter().enumerate().map(of).sum::<f32>()
+        };
+        let all = mean(&rows[TALL / 2 * UPS * AROUNDS..][..UPS * AROUNDS]);
+        let by_sun = if sky.sun.is_some() {
+            let height = &heights[TALL / 2..=TALL / 2];
+            all - mean(&mist.light_of(sky, &rings, None, height).0)
+        } else {
+            0.0
+        };
+        Self {
+            rows,
+            ground,
+            all,
+            by_sun: by_sun.max(0.0),
+        }
+    }
+
+    /// Light goes over from one sky to another as evenly as these do.
+    pub fn mix(&self, other: &Self, share: f32) -> Self {
+        let mix = |a: f32, b: f32| a + (b - a) * share;
+        let row = |a: &Row, b: &Row| std::array::from_fn(|i| mix(a[i], b[i]));
+        Self {
+            rows: (self.rows.iter().zip(&other.rows))
+                .map(|(a, b)| row(a, b))
+                .collect(),
+            ground: Bands(row(&self.ground.0, &other.ground.0)),
+            all: mix(self.all, other.all),
+            by_sun: mix(self.by_sun, other.by_sun),
+        }
+    }
+
+    /// The part of its light that comes from the Sun.
+    pub fn sunny(&self) -> f32 {
+        self.by_sun / self.all.max(1e-30)
     }
 }
 
@@ -760,7 +877,6 @@ fn direction(up: f64, turn: f64) -> Vec3 {
 mod tests {
     use super::*;
     use crate::HazeKind;
-    use crate::world::Sun;
 
     /// Numbers that look random (SplitMix64).
     struct Dice(u64);
@@ -862,6 +978,31 @@ mod tests {
             radius: 0.005,
         });
         sky
+    }
+
+    #[test]
+    fn far_haze_goes_over_with_the_sky() {
+        let mist = Mist::new(&Haze::fog(40.0).down_to(-5.0));
+        let heights = mist.span(-5.0, 20.0).all();
+        let day = sky();
+        let dull = Sky::from_fn(32, |towards| Bands([300.0 + 200.0 * towards.z; 4]));
+        let far = |sky: &Sky| Far::new(&mist, sky, &heights);
+        let (a, b) = (far(&day), far(&dull));
+        let (mixed, real) = (a.mix(&b, 0.3), far(&day.mix(&dull, 0.3)));
+        for (x, y) in mixed.rows.iter().zip(&real.rows) {
+            // The ground has the light of the map times how much gets there, and both of them change.
+            assert!((x[1] - y[1]).abs() <= 1e-2 * y[1], "{x:?} and {y:?}");
+        }
+        // What the Sun brings is what is missing without it.
+        let sunny = [&a, &mixed, &real, &b].map(Far::sunny);
+        println!("{sunny:?} of the light comes from the Sun");
+        assert!((sunny[1] / sunny[2] - 1.0).abs() < 5e-3 && sunny[3] == 0.0);
+        let dark = Sky {
+            sun: day.sun,
+            ..Sky::from_fn(32, |_| Bands::NONE)
+        };
+        assert!((far(&dark).sunny() - 1.0).abs() < 1e-6);
+        assert!((0.3..0.95).contains(&sunny[0]) && sunny[1] < sunny[0]);
     }
 
     #[test]
