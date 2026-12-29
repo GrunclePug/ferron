@@ -1635,19 +1635,19 @@ What it can't do or gets wrong:
 | How much of a lamp is left behind fog that gets thinner with the height, against a formula (exact) | within 0.3% |
 | The glow around a small lamp, against a sum over the way (exact) | within 3% |
 | Light in a layer of fog that goes on forever, against millions of random walks | within 1% |
-| Pictures in the open and in a room, in fog of 60 m and 1 km and in smoke, against the exact tracer (live) | [within 1.1% in most cases, 2.9% at most](benchmarks.md#lighting-for-games) |
-| The same in fog of 15 m | within 5%, and 6.5% for a lamp |
+| Pictures in the open and in a room, in fog of 60 m and 1 km and in smoke, against the exact tracer (live) | [within 1% in most cases, 3.2% at most](benchmarks.md#lighting-for-games) |
+| The same in fog of 15 m | within 5% |
 | A game that doesn't wait for shaders | the picture goes on without haze, and then has it |
 
 What it can't do or gets wrong:
 
 * In smoke so dark that it swallows a third of the light it meets, what comes from the side or below, where it is faintest, can be 10% to 25% too bright.
-* In fog of 15 m in the Sun, light in the open is 4% too bright, because what turns little counts as not turned.
+* In fog of 15 m in the Sun, light in the open is 5% too bright, because what turns little counts as not turned.
 * Where the light in thick fog comes from a small window, patches of it are a quarter too bright or too dark for the first 100 pictures, and a tenth after 300.
 * Haze has no shape. [Smoke](#smoke-and-fire-in-games-ferron-light) does.
 * Shadows of clouds with a depth fall on the ground, but not into the fog far away.
 * Below the land around a world, its fog goes on without an end.
-* The table for the haze outside doesn't know that ground. Where a world ends close to what one sees, light from its edge is too bright. In the church, whose lawn is 120 m wide, it brings 5% to 10% too much light of the sky through the windows.
+* The table for the haze outside doesn't know that ground. Where a world ends close to what one sees, light from its edge is too bright. In fog of 60 m, the light of the sky in the church, whose lawn is 120 m wide, is 14% too bright, and half of that comes from there.
 * The exact tracer stops paths after 4,096 turns. In haze that swallows nothing and never ends, that leaves out a little light.
 * A ray that has met something and then turns in fog right next to a lamp is very bright. That happens once in some hundred pictures, and is a flash of a few pixels.
 
