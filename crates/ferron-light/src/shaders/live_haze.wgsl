@@ -114,7 +114,7 @@ fn sun_ahead(at: vec3<f32>, along: vec3<f32>) -> Light {
     let halo = halo_at(at);
     let cosine = dot(along, world.sun_towards);
     let a = max((1.0 - halo.same) * (1.0 - halo.same) + 2.0 * halo.same * (1.0 - cosine), Light(1e-12));
-    return world.sun * sun_passes(at) * fog_leaves(at, along) * halo.some
+    return (world.sun + heavens.aureole) * sun_passes(at) * fog_leaves(at, along) * halo.some
         * (1.0 - halo.same * halo.same) / (4.0 * PI * a * sqrt(a));
 }
 
@@ -155,7 +155,7 @@ fn turned_a_little(along: vec3<f32>, g: f32, dice: vec2<f32>) -> vec3<f32> {
 // those that drops have turned are chosen by where the eye would see most, and both count together (Veach 1997).
 fn from_hazy_sun_ahead(at: vec3<f32>, along: vec3<f32>, dice: ptr<function, vec4<u32>>) -> Beam {
     let first = roll(dice);
-    var beam = from_sun(at, first.xy);
+    var beam = from_bright_sun(at, first.xy);
     if world.everywhere == 0u || world.sun_towards.y <= 1e-3 {
         return beam;
     }
@@ -182,7 +182,7 @@ fn from_hazy_sun_ahead(at: vec3<f32>, along: vec3<f32>, dice: ptr<function, vec4
 }
 
 fn from_hazy_sun(at: vec3<f32>, dice: vec4<f32>) -> Beam {
-    var beam = from_sun(at, dice.xy);
+    var beam = from_bright_sun(at, dice.xy);
     let arrives = through_drops(at, beam.along, dice.zw);
     beam.along = arrives.along;
     beam.light *= arrives.light;
@@ -190,7 +190,7 @@ fn from_hazy_sun(at: vec3<f32>, dice: vec4<f32>) -> Beam {
     return beam;
 }
 
-// Light from the sky through all haze that is far away, and from that haze.
+// Light from the sky without the aureole through all haze that is far away, and from that haze.
 fn far_light(at: vec3<f32>, along: vec3<f32>, wide: f32) -> Light {
     let light = sky_seen(at, along, wide);
     if !has_haze() {
@@ -210,7 +210,7 @@ fn far_light_wide(at: vec3<f32>, along: vec3<f32>, dice: vec4<f32>) -> Light {
 // The same for an eye, with the light around the Sun. For all else that counts as light of the Sun.
 // `ahead` is that of `Glow` for the way from there.
 fn far_light_seen(at: vec3<f32>, along: vec3<f32>, wide: f32, ahead: Light) -> Light {
-    let light = sky_seen(at, along, wide);
+    let light = sky_seen_whole(at, along, wide);
     if !has_haze() {
         return light;
     }

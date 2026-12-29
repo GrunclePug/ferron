@@ -5,6 +5,7 @@
 //! the Sun in every frame. How it works and how right it is stands in `docs/design.md`.
 
 mod almanac;
+mod aureole;
 mod clouds;
 mod dome;
 mod face;
@@ -25,6 +26,7 @@ use std::sync::Arc;
 use glam::Vec3;
 
 pub use almanac::{Moment, Moon, Place};
+pub(crate) use aureole::Aureole;
 pub use clouds::Clouds;
 pub(crate) use clouds::Layer;
 pub(crate) use dome::Spread;
@@ -354,6 +356,7 @@ impl Air {
                     dip: level.dome.dip,
                     scale: scale.map(|scale| scale * share),
                     mixed: level.dome.mix(libm::asinf(source.y.clamp(-1.0, 1.0))),
+                    is_lamp: false,
                 };
                 self.add_lit(level, &lamp, &mut pixels);
                 lit.push(lamp);
@@ -395,7 +398,6 @@ impl Air {
             Layer::new(self, clouds, &self.levels[i], &pixels, source, scale)
         });
         if let Some(layer) = &layer {
-            self.cover(layer, &self.levels[i], &mut pixels);
             lamp = lamp.and_then(|(sun, face)| {
                 // Those with a depth leave another part at each place, which the graphics card knows.
                 let flat = layer.clouds.tall <= 0.0;
@@ -404,21 +406,42 @@ impl Air {
                 (left >= 1e-5).then_some((Sun { light, ..sun }, face))
             });
         }
+        // The light right around the lamp counts as light of the lamp, so the map doesn't have it.
+        let shining = if by_moon {
+            moment.moon.map_or(Vec3::Y, |moon| moon.towards)
+        } else {
+            moment.sun
+        };
+        let over = libm::asinf(shining.y.clamp(-1.0, 1.0)) + self.levels[i].veil.dip;
+        let reach = lamp.and_then(|_| aureole::reach(over));
+        if let Some(reach) = reach {
+            for lit in lit.iter_mut().filter(|lit| lit.source == shining) {
+                lit.is_lamp = true;
+                self.dim(&self.levels[i], lit, reach, &mut pixels);
+            }
+        }
+        if let Some(layer) = &layer {
+            self.cover(layer, &self.levels[i], reach, &mut pixels);
+        }
+        let fine = Fine {
+            fixed: self.fixed.clone(),
+            lit,
+            veil: i,
+            night,
+            to_stars: moment.stars.transpose(),
+            sun_there: moment.stars.transpose() * moment.sun,
+            lamp: lamp.map_or_else(Face::default, |(_, face)| face),
+            other,
+            layer,
+        };
         Sky {
             pixels: pixels.into_iter().map(settle).collect(),
             side: self.kind.side.max(1),
             sun: lamp.map(|(sun, _)| sun),
-            fine: Some(Fine {
-                fixed: self.fixed.clone(),
-                lit,
-                veil: i,
-                night,
-                to_stars: moment.stars.transpose(),
-                sun_there: moment.stars.transpose() * moment.sun,
-                lamp: lamp.map_or_else(Face::default, |(_, face)| face),
-                other,
-                layer,
+            aureole: (lamp.zip(reach)).and_then(|((sun, _), reach)| {
+                Aureole::new(sun.towards, reach, |towards| fine.glare(towards, reach))
             }),
+            fine: Some(fine),
         }
     }
 
@@ -466,6 +489,44 @@ impl Air {
                 *light += (parts[band] + parts[band + 4] * haze) * lit.scale[band];
             }
         }
+    }
+
+    /// Take the light of haze from the map that counts as light of the lamp.
+    fn dim(&self, level: &Level, lit: &Lit, reach: f32, pixels: &mut [[f32; 4]]) {
+        let glow = &self.fixed.haze;
+        let edge = glow.at(libm::cosf(reach));
+        let around = libm::atan2f(lit.source.x, lit.source.z);
+        for (i, (light, pixel)) in pixels.iter_mut().zip(&level.pixels).enumerate() {
+            if pixel.towards.dot(lit.source) < NEAR {
+                continue;
+            }
+            const N: usize = 10;
+            let mut more = 0.0;
+            for look in self.looks(i, N) {
+                more += (glow.at(look.dot(lit.source)) - edge).max(0.0) / (N * N) as f32;
+            }
+            let turn = PI - ((pixel.around - around).abs() - PI).abs();
+            let (first, count) = pixel.rows;
+            let rows = &level.rows[first as usize..][..count as usize];
+            let parts = lit.mixed.at(rows, turn);
+            for (band, light) in light.iter_mut().enumerate() {
+                *light -= parts[band + 4] * more * lit.scale[band];
+            }
+        }
+    }
+
+    /// Directions that are spread evenly over a pixel of the map.
+    fn looks(&self, pixel: usize, near: usize) -> impl Iterator<Item = Vec3> {
+        let side = self.kind.side.max(1) as usize;
+        let place = move |i: usize, part: usize| {
+            (i as f32 + (part as f32 + 0.5) / near as f32) / side as f32
+        };
+        (0..near * near).map(move |part| {
+            Sky::direction(
+                place(pixel % side, part % near),
+                place(pixel / side, part / near),
+            )
+        })
     }
 
     /// Add the light that is there without Sun and Moon. Returns how much of it comes from everywhere evenly.
@@ -516,9 +577,10 @@ impl Air {
         even
     }
 
-    /// Put clouds in front of the map.
-    fn cover(&self, layer: &Layer, level: &Level, pixels: &mut [[f32; 4]]) {
+    /// Put clouds in front of the map. Within `reach`, they are as bright as at its edge.
+    fn cover(&self, layer: &Layer, level: &Level, reach: Option<f32>, pixels: &mut [[f32; 4]]) {
         let side = self.kind.side as usize;
+        let edge = reach.map_or(1.0, libm::cosf);
         for (i, (light, pixel)) in pixels.iter_mut().zip(&level.pixels).enumerate() {
             if pixel.over <= 0.0 {
                 *light = layer.on_ground(*light);
@@ -528,35 +590,34 @@ impl Air {
             // can be brighter than the whole rest of the sky, so pixels there get this many on each side. With twice as
             // many, the light of the whole sky changes by 0.15%.
             let near = match pixel.towards.dot(layer.source) {
-                0.998.. => 10,
-                0.99.. => 4,
+                0.998.. if reach.is_none() => 10,
+                NEAR.. => 4,
                 _ => 1,
             };
             let share = 1.0 / (near * near) as f32;
-            let place = |i: usize, part: usize| {
-                (i as f32 + (part as f32 + 0.5) / near as f32) / side as f32
-            };
             let (mut cloud, mut left) = ([0.0; 4], 0.0);
-            for part in 0..near * near {
-                let (look, spread) = if near > 1 {
-                    let look =
-                        Sky::direction(place(i % side, part % near), place(i / side, part / near));
-                    (look, &self.fixed.drops)
-                } else {
-                    (pixel.towards, &self.cloud_spread)
-                };
-                let glow = spread.at(look.dot(layer.source));
+            let mut add = |look: Vec3, spread: &Spread| {
+                let glow = spread.at(look.dot(layer.source).min(edge));
                 let wide = 3.5 / (side * near) as f32;
                 let (found, passes) = layer.look(&self.fixed.slab, look, wide, glow);
                 for (cloud, found) in cloud.iter_mut().zip(found) {
                     *cloud += found * share;
                 }
                 left += passes * share;
+            };
+            if near > 1 {
+                self.looks(i, near)
+                    .for_each(|look| add(look, &self.fixed.drops));
+            } else {
+                add(pixel.towards, &self.cloud_spread);
             }
             *light = layer.behind_air(*light, [pixel.air, pixel.haze], cloud, left);
         }
     }
 }
+
+/// The cosine of how far from the Sun pixels of the map need more than one look: 8°.
+const NEAR: f32 = 0.99;
 
 /// How bright moonlight is above the air, over sunlight at its mean distance.
 fn moonlight(moon: &Moon, sun_far: f32) -> f32 {

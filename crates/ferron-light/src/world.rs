@@ -6,7 +6,7 @@ use std::sync::Arc;
 use bytemuck::{Pod, Zeroable};
 use glam::{Affine3A, Vec3, Vec4};
 
-use crate::air::{Fine, between, square};
+use crate::air::{Aureole, Fine, between, square};
 use crate::picture::Shown;
 use crate::{Bands, Haze, LightError, Matter, Mesh, Picture, Smoke};
 
@@ -56,8 +56,11 @@ pub struct Sky {
     /// many as each other.
     pub(crate) pixels: Vec<Bands>,
     pub(crate) side: u32,
-    /// The Sun, if it is up.
+    /// The Sun, if it is up. This is the light of its disc: thin clouds turn up to all of it by a few degrees, and
+    /// surfaces get that light as well.
     pub sun: Option<Sun>,
+    /// Light right around the Sun, which the pixels don't have.
+    pub(crate) aureole: Option<Aureole>,
     /// The same sky without pixels, for looking at it.
     pub(crate) fine: Option<Fine>,
 }
@@ -75,6 +78,7 @@ impl Sky {
             pixels: vec![light],
             side: 1,
             sun: None,
+            aureole: None,
             fine: None,
         }
     }
@@ -89,6 +93,7 @@ impl Sky {
                 .collect(),
             side,
             sun: None,
+            aureole: None,
             fine: None,
         }
     }
@@ -131,8 +136,18 @@ impl Sky {
             pixels,
             side: near.side,
             sun,
+            aureole: Aureole::mix(self.aureole, other.aureole, share),
             fine,
         }
+    }
+
+    /// The Sun with the light right around it, which does the same as its own.
+    pub(crate) fn sunlight(&self) -> Option<Sun> {
+        let more = self.aureole.map_or(Bands::NONE, |aureole| aureole.light);
+        self.sun.map(|sun| Sun {
+            light: sun.light + more,
+            ..sun
+        })
     }
 
     /// Luminance in cd/m² from a direction, without the disc of the [`Sun`]. A sky from [`Air`](crate::Air) has it

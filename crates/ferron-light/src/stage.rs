@@ -6,7 +6,7 @@ use bytemuck::{Pod, Zeroable};
 use ferron_gpu::{Form, GpuContext, GpuError, Placed, Rays, Way};
 use glam::Vec3;
 
-use crate::air::{Fixed, HeavenRow, Tables, plains};
+use crate::air::{Fixed, HeavenRow, Tables, plains, square};
 use crate::bands::{TO_XYZ, hues, unseen};
 use crate::cloudscape::{Cloudscape, LightMap, deep};
 use crate::crowd::{
@@ -637,7 +637,9 @@ impl Stage {
         let mut rows = map_rows(world);
         let mut head = HeavenRow::default();
         if let Some(fine) = fine {
-            let (row, more) = fine.rows(tables, first + rows.len());
+            let aureole = world.sky.aureole.zip(world.sky.sun);
+            let aureole = aureole.map(|(aureole, sun)| (aureole, sun.light));
+            let (row, more) = fine.rows(tables, first + rows.len(), aureole);
             head = row;
             rows.extend(more);
         }
@@ -877,9 +879,9 @@ impl Stage {
         let sky = &world.sky;
         let of = |pixels: &[Bands]| pixels.iter().map(|p| p.luminance()).sum::<f32>();
         let mean = of(&sky.pixels) / sky.pixels.len() as f32;
-        let sun = sky.sun.map_or(0.0, |sun| sun.light.luminance());
+        let sun = sky.sunlight().map_or(0.0, |sun| sun.light.luminance());
         let mut whole = mean;
-        if let Some(sun) = sky.sun.filter(|_| self.mist.is_some()) {
+        if let Some(sun) = sky.sunlight().filter(|_| self.mist.is_some()) {
             // Far haze sends it to all sides.
             whole += sun.light.luminance() * sun.towards.normalize_or_zero().y.max(0.0)
                 / std::f32::consts::PI;
@@ -1009,15 +1011,26 @@ impl Stage {
 fn map_rows(world: &World) -> Vec<[f32; 4]> {
     let sky = &world.sky;
     // Every direction has some chance, because the light between two pixels isn't that of either.
-    let bright: Vec<f64> = sky
+    let mut bright: Vec<f64> = sky
         .pixels
         .iter()
         .map(|p| f64::from(p.luminance().max(0.0)))
         .collect();
     let mean = bright.iter().sum::<f64>() / bright.len() as f64;
+    let solid = 4.0 * std::f64::consts::PI / bright.len() as f64;
+    // Those who choose directions from the map find light right around the Sun there, too.
+    if let Some((aureole, sun)) = sky.aureole.zip(sky.sun) {
+        let towards = sun.towards.normalize_or(Vec3::Y);
+        let looks: Vec<Vec3> = aureole.looks(towards).collect();
+        let more = f64::from(aureole.light.luminance()) / looks.len() as f64 / solid;
+        for look in looks {
+            let [x, y] = square(look).map(|at| (at * sky.side as f32) as u32);
+            let last = sky.side - 1;
+            bright[(y.min(last) * sky.side + x.min(last)) as usize] += more;
+        }
+    }
     let weights: Vec<f64> = bright.iter().map(|b| b + 0.1 * mean).collect();
     let sum: f64 = weights.iter().sum();
-    let solid = 4.0 * std::f64::consts::PI / weights.len() as f64;
     sky.pixels
         .iter()
         .zip(&weights)

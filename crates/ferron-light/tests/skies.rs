@@ -1,9 +1,12 @@
-//! Light while the sky goes over into another one.
+//! Light of the sky and the Sun while they change, and through thin clouds.
 
 use std::sync::Arc;
 
 use ferron_gpu::{GpuContext, read_float_texture};
-use ferron_light::{Bands, Effort, Eye, Haze, Live, Matter, Mesh, Sky, Stage, Sun, Way, World};
+use ferron_light::{
+    Air, AirKind, Bands, Clouds, Effort, Eye, Haze, Live, Matter, Mesh, Moment, Reference, Sky,
+    Stage, Sun, Way, World,
+};
 use glam::{Affine3A, Vec2, Vec3};
 
 const SIZE: [u32; 2] = [64, 48];
@@ -161,4 +164,107 @@ fn light_keeps_up_with_the_sky_on_a_card() {
             keeps_up(&gpu, Way::Hardware, make, from, [120, 120]);
         }
     }
+}
+
+/// Two walls and a ground in the light of the Sun behind a thin cloud, which sends half of it on by a degree or two.
+fn behind_a_cloud(haze: Option<Haze>) -> (World, Eye) {
+    let air = Air::new(AirKind::default());
+    let clouds = Clouds {
+        cover: 1.0,
+        depth: 1.5,
+        ..Clouds::default()
+    };
+    let mut world = World::new();
+    world.set_sky(air.sky_with(&Moment::sun_at(0.6, 1.0), 0.0, Some(&clouds)));
+    world.set_haze(haze);
+    let sun = world.sky().sun.expect("it is day").towards;
+    // The Sun is behind the eye, and one wall stands in the light of the other.
+    let flat = Vec3::new(sun.x, 0.0, sun.z).normalize();
+    let mut add = |mesh, light: f32, place| {
+        let matter = Matter::matte(Bands([light; 4]));
+        world.add(mesh, matter, place).expect("it is fine");
+    };
+    let turned = Affine3A::from_rotation_y(libm::atan2f(flat.x, flat.z));
+    add(Mesh::floor(Vec2::splat(30.0), 1.0), 0.3, Affine3A::IDENTITY);
+    let wall = Mesh::block(Vec3::new(6.0, 4.0, 0.2), 1.0);
+    let at = Affine3A::from_translation(Vec3::new(0.0, 2.0, -3.0));
+    add(wall, 0.6, turned * at);
+    let post = Mesh::block(Vec3::new(0.5, 2.5, 0.5), 1.0);
+    let at = Affine3A::from_translation(Vec3::new(-0.8, 1.25, 0.0));
+    add(post, 0.6, turned * at);
+    let eye = Eye::towards(6.0 * flat + Vec3::Y * 1.6, Vec3::Y * 1.2);
+    (world, eye)
+}
+
+/// The sky next to the Sun is thousands of times as bright as elsewhere then. Light is as exact paths say, and no pixel
+/// is a bright dot because one of its rays found that place.
+fn thin_clouds_make_no_dots(
+    gpu: &GpuContext,
+    way: Way,
+    haze: Option<Haze>,
+    pictures: usize,
+    passes: u32,
+) {
+    let (mut world, eye) = behind_a_cloud(haze);
+    let mut stage = Stage::new(gpu, &mut world, way).expect("the world is fine");
+    let mut exact = Reference::new(gpu, &stage, SIZE, eye, 1).expect("it fits");
+    exact.run(gpu, &stage, passes).expect("the device works");
+    let exact: Vec<f64> = (exact.read(gpu).expect("the device works").iter())
+        .map(|pixel| f64::from(pixel.luminance()))
+        .collect();
+    let mut live = Live::new(gpu, &stage, SIZE, EFFORT).expect("it fits");
+    let mut sums = vec![0.0; exact.len()];
+    let mut dots = 0;
+    for frame in 0..60 + pictures {
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        stage
+            .update(gpu, &mut encoder, &mut world)
+            .expect("there is enough room");
+        let jitter = [0.754_877_7, 0.569_840_3].map(|v| v * frame as f32);
+        let jitter = jitter.map(|v| v - libm::floorf(v));
+        live.encode(gpu, &mut encoder, &stage, eye, jitter, 0.001)
+            .expect("the stage is the same");
+        gpu.queue.submit(Some(encoder.finish()));
+        if frame >= 60 {
+            let seen = read_float_texture(gpu, live.light()).expect("the device works");
+            for ((sum, seen), want) in sums.iter_mut().zip(&seen).zip(&exact) {
+                *sum += f64::from(seen[1]) / pictures as f64;
+                dots += u32::from(f64::from(seen[1]) > 8.0 * want);
+            }
+        }
+    }
+    let blocks = |light: &[f64]| {
+        let mut blocks = vec![0.0; (SIZE[0] * SIZE[1] / 256) as usize];
+        for (i, light) in (0..).zip(light) {
+            let (x, y) = (i % SIZE[0] / 16, i / SIZE[0] / 16);
+            blocks[(y * SIZE[0] / 16 + x) as usize] += light / 256.0;
+        }
+        blocks
+    };
+    let whole = sums.iter().sum::<f64>() / exact.iter().sum::<f64>();
+    let mut off: Vec<f64> = (blocks(&sums).iter().zip(blocks(&exact)))
+        .map(|(a, b)| a / b - 1.0)
+        .collect();
+    off.sort_by(f64::total_cmp);
+    let [least, most] = [off[0], off[off.len() - 1]];
+    println!(
+        "{whole:.3} of the exact light, blocks {least:+.3} to {most:+.3}, {:.2} dots in a picture",
+        f64::from(dots) / pictures as f64
+    );
+    assert!((whole - 1.0).abs() < 0.05 && least > -0.12 && most < 0.12);
+    assert!(f64::from(dots) < 0.5 * pictures as f64);
+}
+
+#[test]
+fn light_through_thin_clouds_is_right() {
+    let gpu = GpuContext::new_headless(true).expect("lavapipe is installed");
+    thin_clouds_make_no_dots(&gpu, Way::Tree, None, 60, 64);
+}
+
+#[test]
+#[ignore = "needs a graphics card with ray tracing hardware: make card-test"]
+fn light_through_thin_clouds_is_right_on_a_card() {
+    let gpu = GpuContext::new_headless_with_rays(false).expect("the card has ray queries");
+    thin_clouds_make_no_dots(&gpu, Way::Hardware, None, 400, 1024);
+    thin_clouds_make_no_dots(&gpu, Way::Hardware, Some(Haze::fog(60.0)), 400, 1024);
 }

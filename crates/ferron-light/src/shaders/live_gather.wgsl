@@ -384,9 +384,12 @@ fn follow(number: u32, flight: ptr<function, Flight>, asked: ptr<function, Asked
     if met.distance < 0.0 {
         let end = start + way_out(start, along) * along;
         ray += left * far_light(end, along, (*flight).wide_sky);
-        let sun = sun_seen(end, along) * haze_lets(end, along, FAR, SOFT);
-        if counts > 0.0 && any(sun > vec4(0.0)) {
-            ray += left * sun * select(1.0, weigh(chance, 1.0 / sun_share()), shares);
+        if counts > 0.0 {
+            let sun = bright_sun(along);
+            if any(sun.light > vec4(0.0)) {
+                ray += left * sun.light * sun_passes(end) * haze_lets(end, along, FAR, SOFT)
+                    * select(1.0, weigh(chance, sun.chance), shares);
+            }
         }
         add_ray(number, ray);
         return false;

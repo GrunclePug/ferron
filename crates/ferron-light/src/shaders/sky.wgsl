@@ -29,9 +29,10 @@ struct Dome {
     dip: f32,
     scale: vec4<f32>,
     first: u32,
+    // 1 if the light right around the lamp counts as light of the lamp.
+    is_lamp: u32,
     pad_a: u32,
     pad_b: u32,
-    pad_c: u32,
 }
 
 struct NightRow {
@@ -76,9 +77,10 @@ struct Heavens {
     fine: u32,
     // The light of haze far away, and its heights: see `Span` in `mist.rs`.
     mist: u32,
-    pad_a: u32,
-    pad_b: u32,
-    pad_c: u32,
+    // How far the light right around the Sun goes, or 0 if there is none, and its part of all light of the Sun.
+    reach: f32,
+    glare: f32,
+    pad: u32,
     mist_low: f32,
     mist_high: f32,
     mist_thick: vec2<f32>,
@@ -92,6 +94,9 @@ struct Heavens {
     veil: u32,
     lamp: DiscFace,
     other: Disc,
+    // See `air/aureole.rs`.
+    aureole: vec4<f32>,
+    rings: array<vec4<f32>, 4>,
     layer: Layer,
     rows: array<vec4<f32>>,
 }
@@ -208,8 +213,8 @@ fn glow_at(first: u32, angle: f32) -> f32 {
     return mix(heavens.rows[first + i / 4u][i % 4u], heavens.rows[first + j / 4u][j % 4u], at - f32(i));
 }
 
-// The light of a dome, at an angle over the flat horizon.
-fn dome_light(dome: Dome, along: vec3<f32>, up: f32) -> Light {
+// The light of a dome, at an angle over the flat horizon. Right around its lamp, it is as bright as at the angle `reach`.
+fn dome_light(dome: Dome, along: vec3<f32>, up: f32, reach: f32) -> Light {
     const AROUND = 24u;
     let half = PI / 2.0;
     let over = up + dome.dip;
@@ -236,7 +241,8 @@ fn dome_light(dome: Dome, along: vec3<f32>, up: f32) -> Light {
         mix(heavens.rows[next + 1u], heavens.rows[next + 3u], share.x),
         share.y,
     );
-    return (rest + haze * glow_at(heavens.haze, angle_between(along, dome.source))) * dome.scale;
+    let angle = max(angle_between(along, dome.source), select(0.0, reach, dome.is_lamp == 1u));
+    return (rest + haze * glow_at(heavens.haze, angle)) * dome.scale;
 }
 
 // How deep the air is in a direction: molecules with ozone, and haze.
@@ -456,7 +462,7 @@ struct Covered {
     left: f32,
 }
 
-fn cover_sky(start: vec3<f32>, clear: Light, along: vec3<f32>, over: f32, depths: Depths, wide: f32) -> Covered {
+fn cover_sky(start: vec3<f32>, clear: Light, along: vec3<f32>, over: f32, depths: Depths, wide: f32, reach: f32) -> Covered {
     let layer = heavens.layer;
     const SIDES = 0.1;
     if over <= 0.0 {
@@ -489,7 +495,8 @@ fn cover_sky(start: vec3<f32>, clear: Light, along: vec3<f32>, over: f32, depths
         if cloud.x > 0.0 {
             let slope = max(abs(beam_up), SIDES);
             let seen = slab_seen(cloud.y, up, slope);
-            let once = slab_once(cloud.y, up, slope) * glow_at(heavens.drops, angle_between(along, layer.source));
+            let once = slab_once(cloud.y, up, slope)
+                * glow_at(heavens.drops, max(angle_between(along, layer.source), reach));
             let above = clamp((beam_up + SIDES) / (2.0 * SIDES), 0.0, 1.0);
             let lit = beam * (above * (seen.through + once) + (1.0 - above) * seen.returns);
             left = 1.0 - cloud.x * (1.0 - seen.behind);
@@ -561,12 +568,13 @@ fn settle_bands(light: Light) -> Light {
 }
 
 // The sky in one direction, but for the disc of its lamp. A ray that is wider than `wide` sees less of clouds, and
-// one wider than `wide_stars` a glow instead of stars, both in radians. Without `discs`, the other disc is missing, too.
-fn sky_fine(start: vec3<f32>, along: vec3<f32>, wide: f32, wide_stars: f32, discs: bool) -> Light {
+// one wider than `wide_stars` a glow instead of stars, both in radians. Closer to the lamp than `reach`, it is as bright as
+// there: that is 0, or `heavens.reach` without the aureole. Without `discs`, the other disc is missing, too.
+fn sky_fine(start: vec3<f32>, along: vec3<f32>, wide: f32, wide_stars: f32, reach: f32, discs: bool) -> Light {
     var light = Light(0.0);
     let up = asin(clamp(along.y, -1.0, 1.0));
     for (var i = 0u; i < heavens.domes; i++) {
-        light += dome_light(heavens.domes_at[i], along, up);
+        light += dome_light(heavens.domes_at[i], along, up, reach);
     }
     let there = vec3(
         dot(heavens.to_stars[0].xyz, along),
@@ -587,7 +595,7 @@ fn sky_fine(start: vec3<f32>, along: vec3<f32>, wide: f32, wide_stars: f32, disc
     }
     var left = 1.0;
     if has_clouds {
-        let covered = cover_sky(start, light, along, over, depths, wide);
+        let covered = cover_sky(start, light, along, over, depths, wide, reach);
         light = covered.light;
         left = covered.left;
     }
@@ -606,13 +614,21 @@ fn sky_fine(start: vec3<f32>, along: vec3<f32>, wide: f32, wide_stars: f32, disc
     return settle_bands(light);
 }
 
-// The same for a ray of some width: every detail for narrow ones, and the map for those that see more than a
-// pixel of it.
+// The same without the aureole, for a ray of some width: every detail for narrow ones, and the map for those that see
+// more than a pixel of it.
 fn sky_seen(start: vec3<f32>, along: vec3<f32>, wide: f32) -> Light {
     if heavens.fine == 0u || wide * f32(world.sky_side) > 1.8 {
         return sky_light(along);
     }
-    return under_haze(along) * sky_fine(start, along, wide, wide, true);
+    return under_haze(along) * sky_fine(start, along, wide, wide, heavens.reach, true);
+}
+
+// With the aureole.
+fn sky_seen_whole(start: vec3<f32>, along: vec3<f32>, wide: f32) -> Light {
+    if heavens.fine == 0u || wide * f32(world.sky_side) > 1.8 {
+        return sky_light(along) + aureole_seen(along) * sun_passes(start);
+    }
+    return under_haze(along) * sky_fine(start, along, wide, wide, 0.0, true);
 }
 
 // The same without the map, for light that has to be exactly right. Only stars become a glow for wide rays, because
@@ -621,7 +637,7 @@ fn sky_exact(start: vec3<f32>, along: vec3<f32>, wide: f32) -> Light {
     if heavens.fine == 0u {
         return sky_light(along);
     }
-    return under_haze(along) * sky_fine(start, along, min(wide, 0.005), wide, true);
+    return under_haze(along) * sky_fine(start, along, min(wide, 0.005), wide, 0.0, true);
 }
 
 // How bright the lamp in the sky is in a direction on its disc, over its mean.
@@ -638,4 +654,63 @@ fn sun_seen(start: vec3<f32>, along: vec3<f32>) -> Light {
         return Light(0.0);
     }
     return world.sun / sun_share() * sun_face(along) * sun_passes(start);
+}
+
+// The aureole is the light right around the Sun that haze and thin clouds turned by a few degrees at most. The sky there is
+// up to thousands of times as bright as elsewhere, and rays that find it by chance would be bright dots. So it counts as
+// light of the Sun. It has 16 rings with the same amount of light each: see `air/aureole.rs`.
+
+// 1 minus the cosine of the angle between two directions, also if it is small.
+fn apart(a: vec3<f32>, b: vec3<f32>) -> f32 {
+    let way = a - b;
+    return 0.5 * dot(way, way);
+}
+
+// Where a ring begins, as 1 minus the cosine of the angle from the middle of the Sun.
+fn ring_from(ring: u32) -> f32 {
+    if ring == 0u {
+        return 0.0;
+    }
+    return heavens.rings[(ring - 1u) / 4u][(ring - 1u) % 4u];
+}
+
+// The part of its light that comes from a direction, for a steradian.
+fn aureole_part(along: vec3<f32>) -> f32 {
+    let far = apart(along, world.sun_towards);
+    if heavens.reach <= 0.0 || far >= heavens.rings[3].w {
+        return 0.0;
+    }
+    var ring = 0u;
+    for (var round = 0u; round < 4u; round++) {
+        let step = 8u >> round;
+        if far >= ring_from(ring + step) {
+            ring += step;
+        }
+    }
+    return 1.0 / (32.0 * PI * max(ring_from(ring + 1u) - ring_from(ring), 1e-12));
+}
+
+fn aureole_seen(along: vec3<f32>) -> Light {
+    return heavens.aureole * aureole_part(along);
+}
+
+// The luminance of the Sun with its aureole in a direction, before clouds with a depth take a part, and the chance for a
+// steradian that `from_bright_sun` chooses it.
+struct BrightSun {
+    light: Light,
+    chance: f32,
+}
+
+fn bright_sun(along: vec3<f32>) -> BrightSun {
+    var sun: BrightSun;
+    if world.sun_radius > 0.0 && apart(along, world.sun_towards) < 2.0 * square(sin(0.5 * world.sun_radius)) {
+        sun.light = world.sun / sun_share() * sun_face(along);
+        sun.chance = 1.0 / sun_share();
+    }
+    if heavens.reach > 0.0 {
+        let part = aureole_part(along);
+        sun.light += heavens.aureole * part;
+        sun.chance = mix(sun.chance, part, heavens.glare);
+    }
+    return sun;
 }

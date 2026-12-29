@@ -145,6 +145,31 @@ fn from_sun(at: vec3<f32>, dice: vec2<f32>) -> Beam {
     return beam;
 }
 
+// The same from its disc or its aureole.
+fn from_bright_sun(at: vec3<f32>, dice: vec2<f32>) -> Beam {
+    if world.sun_radius <= 0.0 || heavens.reach <= 0.0 {
+        return from_sun(at, dice);
+    }
+    var beam: Beam;
+    beam.distance = FAR;
+    if dice.x < heavens.glare {
+        let place = dice.x / heavens.glare * 16.0;
+        let ring = min(u32(place), 15u);
+        let far = mix(ring_from(ring), ring_from(ring + 1u), fract(place));
+        let out = sqrt(far * (2.0 - far));
+        let turn = 2.0 * PI * dice.y;
+        beam.along = frame(world.sun_towards) * vec3(out * cos(turn), out * sin(turn), 1.0 - far);
+    } else {
+        beam.along = from_sun(at, vec2((dice.x - heavens.glare) / (1.0 - heavens.glare), dice.y)).along;
+    }
+    let sun = bright_sun(beam.along);
+    if sun.chance > 0.0 {
+        beam.light = sun.light / sun.chance * sun_passes(at);
+        beam.chance = sun.chance;
+    }
+    return beam;
+}
+
 // Light from the sky, more often from where it is bright.
 fn from_sky(at: vec3<f32>, dice: vec4<f32>) -> Beam {
     var beam: Beam;

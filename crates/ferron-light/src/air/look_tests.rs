@@ -58,7 +58,62 @@ fn air() -> Air {
     })
 }
 
-/// A pixel of the map is the mean of what one sees there.
+/// Light right around the Sun that counts as light of the Sun is all of what the map doesn't have, and it is as far from
+/// the Sun as what one sees.
+#[test]
+fn light_around_the_sun_is_light_of_the_sun() {
+    let air = air();
+    let thin = Clouds {
+        cover: 1.0,
+        depth: 1.5,
+        ..Clouds::default()
+    };
+    let mut skies = skies(&air);
+    // The one of `tests/skies.rs`.
+    skies.push((
+        "thin",
+        air.sky_with(&Moment::sun_at(0.6, 1.0), 0.0, Some(&thin)),
+    ));
+    for (name, sky) in skies {
+        let fine = sky.fine.as_ref().expect("it comes from the air");
+        let Some((aureole, sun)) = sky.aureole.zip(sky.sun) else {
+            println!("{name}: none");
+            assert!(["dusk", "stars", "red clouds"].contains(&name), "{name}");
+            continue;
+        };
+        let (x, y) = sun.towards.any_orthonormal_pair();
+        // Many more directions than it was made from, and how much light each quarter of its rings has.
+        let (mut all, mut quarters) = (Bands::NONE, [0.0; 4]);
+        const OUT: usize = 240;
+        const AROUND: usize = 60;
+        for i in 0..OUT * AROUND {
+            let angle = aureole.reach * ((i / AROUND) as f32 + 0.5) / OUT as f32;
+            let (sin, cos) = libm::sincosf(angle);
+            let (up, side) = libm::sincosf(2.0 * PI * (i % AROUND) as f32 / AROUND as f32);
+            let towards = sun.towards * cos + (x * side + y * up) * sin;
+            let solid = sin * aureole.reach / OUT as f32 * 2.0 * PI / AROUND as f32;
+            let light = fine.glare(towards, aureole.reach) * solid;
+            all += light;
+            let ring = aureole.rings.partition_point(|edge| *edge < 1.0 - cos);
+            quarters[(ring / 4).min(3)] += light.luminance();
+        }
+        let whole = aureole.light.luminance() / all.luminance() - 1.0;
+        let quarters = quarters.map(|part| part / all.luminance());
+        println!(
+            "{name}: {:.1} lx, {:.1} % of all light of the Sun, {:+.2} % off, quarters {quarters:.3?}",
+            aureole.light.luminance(),
+            100.0 * aureole.share(sun.light),
+            100.0 * whole
+        );
+        assert!(whole.abs() < 0.03, "{name}");
+        assert!(
+            quarters.iter().all(|part| (part - 0.25).abs() < 0.02),
+            "{name}"
+        );
+    }
+}
+
+/// A pixel of the map is the mean of what one sees there, but for the light right around the Sun.
 #[test]
 fn the_map_is_the_mean_of_what_one_sees() {
     let air = air();
@@ -78,7 +133,11 @@ fn the_map_is_the_mean_of_what_one_sees() {
                 let towards =
                     Sky::direction(place(i % side, part % PARTS), place(i / side, part / PARTS));
                 // Half as wide as the looks are apart. Stars are in both as a glow.
-                mean += fine.light(towards, 0.008) * (1.0 / (PARTS * PARTS) as f32);
+                let mut light = fine.light(towards, 0.008);
+                if let Some(aureole) = sky.aureole {
+                    light += fine.glare(towards, aureole.reach) * -1.0;
+                }
+                mean += light * (1.0 / (PARTS * PARTS) as f32);
             }
             let (found, want) = (sky.pixels[i as usize].luminance(), mean.luminance());
             let part = (found / want - 1.0).abs();
@@ -134,11 +193,17 @@ fn look(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     var light = Light(0.0);
     if settings.kind < 2u {
-        light = sky_fine(vec3(0.0), along, settings.wide, settings.wide, true) + sun_seen(vec3(0.0), along);
+        light = sky_fine(vec3(0.0), along, settings.wide, settings.wide, 0.0, true) + sun_seen(vec3(0.0), along);
     } else if settings.kind == 2u {
         light = sky_light(along);
     } else if settings.kind == 3u {
         light = vec4(along, 1.0);
+    } else if settings.kind == 5u {
+        // Even the few that choose the light around it are spread evenly (Roberts 2018).
+        let number = id.y * settings.width + id.x;
+        let dice = (f32(number) + 0.5) / f32(settings.width * settings.height);
+        let beam = from_bright_sun(vec3(0.0), vec2(dice, f32(number * 2654435769u) * 0x1p-32));
+        light = vec4(beam.light.y, 1.0 / beam.chance, apart(beam.along, world.sun_towards), 0.0);
     } else {
         light = Light(sun_passes(vec3(20000.0 * at.x - 10000.0, 0.0, 20000.0 * at.y - 10000.0)));
     }
@@ -258,6 +323,41 @@ fn the_card_sees_the_same_sky() {
             println!("{name}, {wide} wide: {off:.6} off, at most {worst:?}");
             assert!(off < 2e-3, "{name}");
         }
+    }
+}
+
+/// The chance to choose a direction of the Sun and the light around it is what the shader says, and all of them together
+/// bring all of the light.
+#[test]
+fn directions_of_the_sun_have_the_right_chance() {
+    let air = air();
+    let size = [1024, 1024];
+    let gpu = GpuContext::new_headless(true).expect("lavapipe is installed");
+    let mut looks = Looks::new(gpu, size);
+    for (name, sky) in skies(&air) {
+        let Some(sun) = sky.sunlight() else {
+            continue;
+        };
+        looks.run(&sky, size, 0.0, 5);
+        let found: Vec<Bands> =
+            read_buffer(&looks.gpu, &looks.out, (size[0] * size[1]) as usize).expect("it works");
+        let mean =
+            |of: &dyn Fn(&Bands) -> f64| found.iter().map(of).sum::<f64>() / found.len() as f64;
+        let light = mean(&|row| f64::from(row.0[0])) / f64::from(sun.light.0[1]);
+        // One over the chance has the size of the place where they are as its mean.
+        let edge = sky.aureole.map_or(0.0, |aureole| aureole.rings[15]);
+        let edge = edge.max(1.0 - libm::cosf(sun.radius));
+        let place =
+            mean(&|row| f64::from(row.0[1])) / (2.0 * std::f64::consts::PI * f64::from(edge));
+        let far = found.iter().map(|row| row.0[2]).fold(0.0, f32::max);
+        println!(
+            "{name}: {light:.4} of the light, {place:.4} of the place, up to {far} for {edge}"
+        );
+        assert!(
+            (light - 1.0).abs() < 0.01 && (place - 1.0).abs() < 0.02,
+            "{name}"
+        );
+        assert!(far < 1.01 * edge + 1e-6, "{name}");
     }
 }
 
