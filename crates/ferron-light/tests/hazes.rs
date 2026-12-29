@@ -268,7 +268,6 @@ fn both(
     }
     let [side, passes] = exact;
     let mut picture = Reference::new(gpu, &stage, [side; 2], eye, 1).expect("it fits");
-    picture.set_most(1000);
     picture.run(gpu, &stage, passes).expect("the device works");
     let mut exact = [0.0_f64; 3];
     for pixel in picture.read(gpu).expect("the device works") {
@@ -454,6 +453,99 @@ fn photons_light_a_hazy_room(gpu: &GpuContext, name: &str, live: [u32; 2], exact
 #[test]
 fn photons_light_haze_around_a_lamp() {
     photons_light_a_hazy_room(&gpu(), "lamp", [48, 48], [48, 512]);
+}
+
+/// Someone who stands still in a foggy room sees the same light for as long as they like. Boards go through many cells in
+/// the air, and how large a part of each is free has to stay right.
+#[test]
+fn fog_stays_as_bright_as_it_was() {
+    let gpu = gpu();
+    let mut world = hazy_room("lamp");
+    let board = Mesh::block(Vec3::new(0.03, 2.6, 0.4), 1.0);
+    for i in 0..12 {
+        let at = Vec3::new(0.3 * i as f32 - 1.7, 1.3, 0.3);
+        world
+            .add(
+                board.clone(),
+                Matter::matte(Bands([0.6; 4])),
+                Affine3A::from_translation(at),
+            )
+            .expect("a block is fine");
+    }
+    let stage = Stage::new(&gpu, &mut world, Way::Tree).expect("the world is fine");
+    let effort = Effort {
+        photons: 1 << 13,
+        coarse: 0.16,
+        ..EFFORT
+    };
+    const SIDE: u32 = 16;
+    let mut live = Live::new(&gpu, &stage, [SIDE; 2], effort).expect("it fits");
+    let eye = Eye::towards(Vec3::new(0.8, 1.6, 2.3), Vec3::new(-0.3, 1.2, -1.0));
+    // The mean light of some pictures, once so many others are gone.
+    let mut picture = 0;
+    let mut light_after = |others: u32| {
+        let mut sum = 0.0;
+        for i in 0..others + 256 {
+            let mut encoder = gpu.device.create_command_encoder(&Default::default());
+            let jitter = [0.754_877_7, 0.569_840_3].map(|v| v * picture as f32);
+            let jitter = jitter.map(|v| v - libm::floorf(v));
+            live.encode(&gpu, &mut encoder, &stage, eye, jitter, 0.01)
+                .expect("the stage is the same");
+            gpu.queue.submit(Some(encoder.finish()));
+            picture += 1;
+            if i >= others {
+                for pixel in read_float_texture(&gpu, live.light()).expect("the device works") {
+                    sum += f64::from(pixel[1]) / f64::from(256 * SIDE * SIDE);
+                }
+            }
+        }
+        sum
+    };
+    let first = light_after(64);
+    let last = light_after(1500);
+    println!("{first} and then {last}");
+    assert!((last / first - 1.0).abs() < 0.1, "{first} and then {last}");
+}
+
+/// Large drops send most of the light of the Sun ahead, and some of it only a few degrees aside. A pixel that finds such
+/// light by a lucky ray must not be a bright dot. New cells in the air can still have about 30 times the usual light, but
+/// what comes from the Sun had 260 times as much.
+#[test]
+fn the_sun_makes_no_bright_dots_in_fog() {
+    let gpu = gpu();
+    let mut world = World::new();
+    let grey = Matter::matte(Bands([0.3; 4]));
+    floor(&mut world, 0.0, grey);
+    let mut sky = Sky::even(Bands([1000.0; 4]));
+    // Just outside of the picture.
+    sky.sun = Some(Sun {
+        towards: Vec3::new(0.0, 0.55, -1.0),
+        light: Bands([50_000.0; 4]),
+        radius: 0.005,
+    });
+    world.set_sky(sky);
+    world.set_haze(Some(Haze::fog(200.0)));
+    let eye = Eye {
+        fov: 0.5,
+        ..Eye::towards(Vec3::new(0.0, 1.7, 0.0), Vec3::new(0.0, 1.8, -1.0))
+    };
+    let stage = Stage::new(&gpu, &mut world, Way::Tree).expect("the world is fine");
+    let mut live = Live::new(&gpu, &stage, [48; 2], EFFORT).expect("it fits");
+    let mut most: f32 = 0.0;
+    for frame in 0..128 {
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        live.encode(&gpu, &mut encoder, &stage, eye, [0.5; 2], 0.0001)
+            .expect("the stage is the same");
+        gpu.queue.submit(Some(encoder.finish()));
+        if frame >= 32 {
+            let seen = read_float_texture(&gpu, live.light()).expect("the device works");
+            let mut light: Vec<f32> = seen.iter().map(|pixel| pixel[1]).collect();
+            light.sort_by(f32::total_cmp);
+            most = most.max(light[light.len() - 1] / light[light.len() / 2]);
+        }
+    }
+    println!("the brightest pixel has {most} times the light of a usual one");
+    assert!(most < 60.0, "{most}");
 }
 
 /// Few of the exact paths find the window, so that this takes hundreds of millions of them.

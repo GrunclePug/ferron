@@ -5,7 +5,7 @@ use ferron_gpu::{GpuContext, read_float_texture};
 use ferron_light::{Effort, Eye, Live, Reference, Stage, Way};
 
 use super::film::Size;
-use super::walks::{chosen, number};
+use super::walks::{chosen, fill, number};
 use super::{Failed, now, since};
 
 /// The picture that games would let `Live` count.
@@ -92,6 +92,7 @@ pub fn print(gpu: &GpuContext, passes: u32, names: &[String]) -> Result<(), Fail
     );
     println!("| --- | ---: | ---: | ---: | ---: | ---: | ---: |");
     let mut place = make(1)?;
+    fill(&mut place.world);
     let stage = Stage::new(gpu, &mut place.world, Way::best(gpu))?;
     let some = place.views.iter().any(|(view, _)| is_named(view));
     for (view, eye) in &place.views {

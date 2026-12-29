@@ -42,7 +42,6 @@ fn live(gpu: &GpuContext, stage: &Stage, eye: Eye, side: u32, frames: u32) -> f6
 /// The same by the exact tracer.
 fn exact(gpu: &GpuContext, stage: &Stage, eye: Eye, side: u32, passes: u32) -> f64 {
     let mut picture = Reference::new(gpu, stage, [side; 2], eye, 1).expect("it fits");
-    picture.set_most(1000);
     picture.run(gpu, stage, passes).expect("the device works");
     let pixels = picture.read(gpu).expect("the device works");
     let sum: f64 = pixels.iter().map(|p| f64::from(p.luminance())).sum();

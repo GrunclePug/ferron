@@ -22,7 +22,7 @@ struct Settings {
     spread: f32,
     seed: u32,
     first_row: u32,
-    pad: u32,
+    turns: u32,
 }
 
 const _: () = assert!(size_of::<Settings>() == 80);
@@ -43,7 +43,9 @@ pub struct Reference {
     eye: Eye,
     passes: u32,
     seed: u32,
+    /// Surfaces on a path, and turns in haze on top of that.
     most: u32,
+    turns: u32,
 }
 
 impl Reference {
@@ -109,12 +111,16 @@ impl Reference {
             passes: 0,
             seed,
             most: 64,
+            // White fog takes nothing away, and a part of its light only comes out after hundreds of turns.
+            turns: 4096,
         })
     }
 
-    /// End paths after so many surfaces. 64 to begin with.
+    /// End paths after so many surfaces and turns in haze together. Without this, they end after 64 surfaces or 4,096
+    /// turns.
     pub fn set_most(&mut self, most: u32) {
         self.most = most;
+        self.turns = 0;
     }
 
     /// Record a pass over some rows of the picture. A pass is whole after the last row.
@@ -184,7 +190,7 @@ impl Reference {
                 spread: self.eye.spread(height),
                 seed: self.seed,
                 first_row: rows.start,
-                pad: 0,
+                turns: self.turns,
             }],
         );
         let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {

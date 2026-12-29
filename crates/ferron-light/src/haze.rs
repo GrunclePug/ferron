@@ -209,6 +209,20 @@ impl HazeRow {
     }
 }
 
+/// What the graphics card gets of some haze, for as long as it stays the same. Working it out in each picture would
+/// take longer than everything else that the processor does for the light.
+#[derive(Default)]
+pub(crate) struct Kept(Option<(Haze, HazeRow)>);
+
+impl Kept {
+    pub fn row(&mut self, haze: &Haze) -> HazeRow {
+        match self.0 {
+            Some((old, row)) if old == *haze => row,
+            _ => self.0.insert((*haze, haze.row())).1,
+        }
+    }
+}
+
 /// The part of the light that is lost on each metre, if one can see so far.
 fn per_metre(sight: f32) -> f32 {
     -libm::logf(JUST_SEEN) / sight.max(0.01)

@@ -114,16 +114,48 @@ fn through_drops(at: vec3<f32>, along: vec3<f32>, dice: vec2<f32>) -> Arrives {
     if dice.x >= part {
         return Arrives(along, (1.0 - halo.some) / (1.0 - part));
     }
-    let g = dot(halo.same, vec4(0.25));
-    let next = dice.x / part;
-    var cosine = 2.0 * next - 1.0;
+    return Arrives(turned_a_little(along, dot(halo.same, vec4(0.25)), vec2(dice.x / part, dice.y)), halo.some / part);
+}
+
+// A direction around another one, by the lobe of Henyey and Greenstein.
+fn turned_a_little(along: vec3<f32>, g: f32, dice: vec2<f32>) -> vec3<f32> {
+    var cosine = 2.0 * dice.x - 1.0;
     if g > 1e-3 {
-        let t = (1.0 - g * g) / (1.0 - g + 2.0 * g * next);
+        let t = (1.0 - g * g) / (1.0 - g + 2.0 * g * dice.x);
         cosine = clamp((1.0 + g * g - t * t) / (2.0 * g), -1.0, 1.0);
     }
     let out = sqrt(max(1.0 - cosine * cosine, 0.0));
     let turn = 2.0 * PI * dice.y;
-    return Arrives(normalize(frame(along) * vec3(out * cos(turn), out * sin(turn), cosine)), halo.some / part);
+    return normalize(frame(along) * vec3(out * cos(turn), out * sin(turn), cosine));
+}
+
+// The same for a place in front of an eye that looks along `along`. Large drops send most light nearly straight on, and a
+// direction of the Sun that happens to be the one of the eye would be a thousand times brighter than others. So half of
+// those that drops have turned are chosen by where the eye would see most, and both count together (Veach 1997).
+fn from_hazy_sun_ahead(at: vec3<f32>, along: vec3<f32>, dice: ptr<function, vec4<u32>>) -> Beam {
+    let first = roll(dice);
+    var beam = from_sun(at, first.xy);
+    if world.everywhere == 0u || world.sun_towards.y <= 1e-3 {
+        return beam;
+    }
+    let halo = halo_at(at);
+    let part = dot(halo.some, vec4(0.25));
+    if first.z >= part {
+        beam.light *= (1.0 - halo.some) / (1.0 - part);
+        return beam;
+    }
+    let g = dot(halo.same, vec4(0.25));
+    let next = 2.0 * first.z / part;
+    var towards: vec3<f32>;
+    if next < 1.0 {
+        towards = turned_a_little(beam.along, g, vec2(next, first.w));
+    } else {
+        towards = haze_turn(along, FULL, dice);
+    }
+    let by_drops = haze_lobe(dot(towards, beam.along), g, 0.0);
+    beam.light *= halo.some / part * by_drops / max(0.5 * (by_drops + haze_sends(dot(towards, along), FULL)), 1e-20);
+    beam.along = towards;
+    return beam;
 }
 
 fn from_hazy_sun(at: vec3<f32>, dice: vec4<f32>) -> Beam {
@@ -212,12 +244,12 @@ fn seek_air(at: vec3<f32>, kind: u32) -> u32 {
     return NONE;
 }
 
-// Most of the air never gets light that glass and mirrors bring together. So there are only cells for it where some came
-// in one of so many pictures, or where all is new. In the air, `lines` is the last picture when it did.
+// Most of the air gets hardly any light that glass and mirrors bring together. So there are only cells for it where some
+// asked for them in one of so many pictures: see `ASKS`. In the air, `lines` is the last picture when it did.
 const DARK_FOR = 64u;
 
 fn may_be_bent(c: u32) -> bool {
-    return live.caustics != 0u && c != NONE && (notes[c].frames < 16.0 || live.frame - cells[c].lines < DARK_FOR);
+    return live.caustics != 0u && c != NONE && cells[c].lines != 0u && live.frame - cells[c].lines < DARK_FOR;
 }
 
 // The place of a cell in the air. While cells get made, another thread may not have written it yet, so only the steps
@@ -384,20 +416,6 @@ fn add_from(note: ptr<function, Note>, along: vec3<f32>, light: Light, dice: vec
     (*note).shares = pack4x8snorm((floor(shares * 127.0 + dice)) / 127.0);
 }
 
-// Let other cells see where the light of the sky comes from.
-fn show_from(note: ptr<function, Note>) {
-    let own = from_of((*note).sky_from);
-    (*note).shown_from = vec2(pack4x8snorm(vec4(own.first, own.second.x)), pack4x8snorm(vec4(own.second.y, own.third)));
-    (*note).thing = (*note).shares;
-}
-
-// The light of the sky that other cells know, as haze sends it on.
-fn turned_shown(c: u32, along: vec3<f32>) -> Light {
-    let a = unpack4x8snorm(notes[c].shown_from.x);
-    let b = unpack4x8snorm(notes[c].shown_from.y);
-    return turned_there(along, From(a.xyz, vec2(a.w, b.x), b.yzw), notes[c].thing);
-}
-
 // The light of a cell that haze sends along `-along`, for all haze on a metre together.
 fn light_in_air(c: u32, along: vec3<f32>) -> Light {
     if c == NONE {
@@ -473,27 +491,41 @@ fn guide_in_air(at: vec3<f32>) -> u32 {
     return guide_for(hash_of(where_in_air(at, 0u, 0u, GUIDE_LARGER)));
 }
 
-// Light that comes straight from lamps and the Sun to a place in the haze where it turns a ray along `along`.
-fn straight_in_air(at: vec3<f32>, along: vec3<f32>, guide: u32, dice: ptr<function, vec4<u32>>) -> Light {
+// Whether to follow a ray from the haze to a lamp or the Sun that brings the eye so much light if nothing is in its way.
+// By day, nobody could see what a lamp sends. So of the rays that bring less than a part `TOO_DARK` of what looks white,
+// only some count, and those bring just as much. Returns how many each stands for, or 0.
+const TOO_DARK = 0.005;
+
+fn stands_for(light: Light, dice: f32) -> f32 {
+    let chance = max(max(light.x, light.y), max(light.z, light.w)) / (TOO_DARK * live.white);
+    return select(0.0, 1.0 / min(chance, 1.0), dice < chance);
+}
+
+// Light that comes straight from lamps and the Sun to a place in the haze where it turns a ray along `along`, times `left`:
+// the part of it that gets to the eye.
+fn straight_in_air(at: vec3<f32>, along: vec3<f32>, left: Light, dice: ptr<function, vec4<u32>>) -> Light {
     var light = Light(0.0);
     for (var from_there = 0u; from_there < 2u; from_there++) {
         var beam: Beam;
-        var worth = Light(0.0);
+        let turn = roll(dice);
         if from_there == 0u && world.shiners > 0u {
             // One that the guide knows. To choose among four made no picture less noisy.
-            beam = from_known_lamp(guide, at, roll(dice).x, dice);
-            if beam.chance > 0.0 {
-                worth = beam.light * haze_sends(dot(along, beam.along), SOFT);
+            beam = from_known_lamp(guide_in_air(at), at, turn.x, dice);
+            if beam.chance <= 0.0 {
+                continue;
             }
         } else if from_there == 1u && world.sun_radius > 0.0 {
             beam = from_hazy_sun(at, roll(dice));
-            worth = beam.light * haze_sends(dot(along, beam.along), SOFT);
+        } else {
+            continue;
         }
-        if any(worth > vec4(0.0)) {
-            light += worth * lets_through(at, beam.along, 0.0, IN_AIR, beam, SOFT);
+        let much = left * beam.light * haze_sends(dot(along, beam.along), SOFT);
+        let counts = stands_for(much, turn.y);
+        if counts > 0.0 {
+            light += counts * much * lets_through(at, beam.along, 0.0, IN_AIR, beam, SOFT);
         }
     }
-    return light + fire_in_air(at, along, dice);
+    return light + left * fire_in_air(at, along, dice);
 }
 
 // The same for the light of a fire.

@@ -12,7 +12,7 @@ use crate::cloudscape::{Cloudscape, LightMap, deep};
 use crate::crowd::{
     CALM, Crowd, LAMP_GONE, LAMPS_CHANGED, News, Part, SKY_CHANGED, ShinerRow, Shines, alias_table,
 };
-use crate::haze::{Haze, HazeRow};
+use crate::haze::{HazeRow, Kept};
 use crate::matter::{Matter, MatterPictures, MatterRow, Special, tables};
 use crate::mesh::Mesh;
 use crate::mist::{self, Mist};
@@ -123,6 +123,8 @@ pub struct Stage {
     clouds: Option<(Cloudscape, Option<LightMap>)>,
     /// The light of haze far away, if there is some, with its lowest height and how far apart they are.
     mist: Option<(Mist, f32, f32)>,
+    /// What the haze and the smoke are like.
+    kinds: [Kept; 2],
     /// The cells of the smoke, if there is some.
     smoke: Option<Grid>,
     /// A ball around it.
@@ -329,6 +331,7 @@ impl Stage {
             sky_tables: None,
             clouds: None,
             mist: None,
+            kinds: Default::default(),
             smoke: None,
             smoke_ball: None,
             fire: Fire::default(),
@@ -429,8 +432,11 @@ impl Stage {
             // It changes how much light there is everywhere.
             self.changed |= SKY_CHANGED | LAMP_GONE;
         }
-        let mut haze = world.haze.as_ref().map(Haze::row).unwrap_or_default();
-        let smoke = world.smoke.as_ref().map(Smoke::row).unwrap_or_default();
+        let [fog, kind] = &mut self.kinds;
+        let mut haze = (world.haze.as_ref()).map_or(HazeRow::default(), |haze| fog.row(haze));
+        let smoke = (world.smoke.as_ref()).map_or(SmokeRow::default(), |smoke| {
+            smoke.row(kind.row(&smoke.kind))
+        });
         haze.everywhere = haze.on;
         haze.on |= u32::from(smoke.most > 0.0);
         let sun = world.sky.sun;
@@ -493,7 +499,8 @@ impl Stage {
 
     /// Get ready for the light of haze that is far away. Returns whether its light has to be worked out again.
     fn follow_haze(&mut self, world: &World) -> bool {
-        let Some(haze) = world.haze.as_ref().filter(|haze| haze.row().on != 0) else {
+        let fog = &mut self.kinds[0];
+        let Some(haze) = world.haze.as_ref().filter(|haze| fog.row(haze).on != 0) else {
             self.mist = None;
             return false;
         };

@@ -197,11 +197,6 @@ fn end_climb(climb: ptr<function, Climb>) {
     jobs[(*climb).job].light = bitcast<vec4<u32>>((*climb).light * (*climb).worth);
 }
 
-// How often a ray ends at a cell in the air that already knows its light. If all did, thick fog would mostly look at
-// itself: whatever a cell got wrong would come back to it from its neighbours, larger each time, and stay as a bright
-// patch for hundreds of pictures. Those that go on find the sky instead.
-const ENDS = 0.25;
-
 // Follow it to the next thing, or to where haze turns it. Returns whether it goes on.
 fn climb_on(climb: ptr<function, Climb>) -> bool {
     if (*climb).worth.x + (*climb).worth.y + (*climb).worth.z + (*climb).worth.w <= 0.0
@@ -219,13 +214,10 @@ fn climb_on(climb: ptr<function, Climb>) -> bool {
         let far = meet_haze(start, along, way_in_haze(met, (*climb).inside, way_out(start, along)), SOFT, &left, roll(&dice));
         if far >= 0.0 {
             let at = start + far * along;
-            let c = seek_air(at, 0u);
-            let ends = c != NONE && notes[c].sky_shown.x >= 0.0 && roll(&dice).x < ENDS;
-            if ends {
-                (*climb).light += left * notes[c].sky_shown * turned_shown(c, along);
-            }
+            // It doesn't end at a cell in the air that knows its light already. That saves hardly any time, and whatever a
+            // cell got wrong would come back to it from its neighbours.
             let next = haze_turn(along, SOFT, &dice);
-            let leaves = !ends && is_far(at);
+            let leaves = is_far(at);
             if leaves {
                 (*climb).light += left * far_light(at, next, 1.0);
             }
@@ -243,7 +235,7 @@ fn climb_on(climb: ptr<function, Climb>) -> bool {
             } else {
                 (*climb).dice = dice;
             }
-            return !ends && !leaves;
+            return !leaves;
         }
     }
     if met.distance < 0.0 {
@@ -339,7 +331,6 @@ fn part_cell(c: u32, lines: u32) {
     note.anchor = old.anchor;
     // Others still look at the old ones.
     note.sky_shown = old.sky_shown;
-    note.shown_from = old.shown_from;
     note.moving = -1.0;
     note.shares = lines;
     notes[c] = note;
@@ -438,7 +429,15 @@ fn probe_at(c: u32, i: u32, before: f32, dice: ptr<function, vec4<u32>>, found: 
     let name = atomicLoad(&keys[c]);
     // Places that fill the cell evenly, going on from picture to picture (Roberts 2018).
     let shift = vec4<f32>(hash(vec4(name, 5u, 0u, live.seed)) >> vec4(8u)) * 0x1p-24;
-    let turn = f32((u32(note.probes) + i + name) % 65536u);
+    var next = u32(note.probes) + i;
+    if is_in_air(note.code) || moves(things[note.thing]) {
+        // Here `probes` stops, because the cell has to notice changes, and it would always be the same place. So pictures
+        // count. The first one has the places before it, so that none comes twice. If a picture has two, the other one
+        // goes on somewhere else.
+        let pictures = turn_of(c) / ((cells[c].rest & 3u) + 1u);
+        next = pictures + select(4099u * i, 65536u - i, note.frames == 0.0);
+    }
+    let turn = f32((name + next) % 65536u);
     if is_in_air(note.code) {
         // How much of the cell sees the place that wanted it.
         let part = fract(shift.xyz + turn * vec3(0.8191725134, 0.6710436067, 0.5497004779));
@@ -770,9 +769,6 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     // Rays from other cells may look at this from the next picture on.
     note.sky_shown = select(vec4(-1.0), note.sky / max(note.rays, 1e-20), note.rays > 0.0);
     if in_air {
-        if note.rays > 0.0 {
-            show_from(&note);
-        }
         let is_cut = note.area < 0.99 * extent_of(note.code) * note.frames;
         note.anchor = (note.anchor & ~IS_CUT) | select(0u, IS_CUT, is_cut);
     } else {
@@ -832,8 +828,7 @@ fn sweep(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
     atomicStore(&keys[c], 0u);
-    let thing = select(notes[c].thing, NONE, is_in_air(notes[c].code));
-    let home = hash_of(Where(notes[c].at, notes[c].code, thing, 0u)).x;
+    let home = hash_of(Where(notes[c].at, notes[c].code, notes[c].thing, 0u)).x;
     if home != c / SLOTS * SLOTS {
         atomicSub(&keys[away_from(home)], 1u);
     }

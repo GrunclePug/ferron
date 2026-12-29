@@ -127,7 +127,6 @@ fn compare(gpu: &GpuContext, place: &Place, haze: Haze) -> Result<f64, Problem> 
         }
     }
     let mut picture = Reference::new(gpu, &stage, EXACT, eye, 1)?;
-    picture.set_most(1000);
     // Few paths from the eye find the way out of a room.
     picture.run(gpu, &stage, if place.room { 12_000 } else { 1_000 })?;
     let right = picture.read(gpu)?;

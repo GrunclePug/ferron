@@ -1616,13 +1616,14 @@ What it can't do or gets wrong:
 
 **The steps of a picture** go on as before, and each knows haze:
 
-* **Haze** comes after what one sees. On the way of each pixel's ray, two places get a shadow ray to the Sun, and one gets a ray to a lamp. That one is the best of four, half of them chosen by how much haze is before them, and half by how close they are to the lamp [146]. Three places and the best of eight took 0.5 ms more and made no picture less noisy. All other light there comes from a cell in the air.
+* **Haze** comes after what one sees. On the way of each pixel's ray, one place gets a shadow ray to the Sun, and one gets a ray to a lamp. That one is the best of four, half of them chosen by how much haze is before them, and half by how close they are to the lamp [146]. More places and the best of eight took longer and made no picture less noisy. By day, nobody could see what a lamp sends through fog. So of the rays that would bring less than 0.5% of what looks white, only some are followed, and each of those brings 0.5%. Large drops turn a part of the light of the Sun by a few degrees, so a ray to the Sun gets such a direction by chance. If that was just the one of the eye, where drops send a thousand times more light than elsewhere, the pixel was a bright dot, and the sky over the terrace had dozens. So half of those directions are chosen by where the eye would see most, and both kinds count together [278]. All other light there comes from a cell in the air.
 * **Photons** meet haze on their way, and turn or go on. On each piece of their way they leave light in cells of the air: lumens times metres, which over the volume of a cell is the light in it. This is the estimate by the length of paths [498], and it has far less noise than counting where they turn.
-* **Cells in the air** are four times as wide as those on surfaces, but no wider than a tenth of the way between two drops that matter, because light from above and below would mix in them. Far away behind fog they can be wider. A cell that a wall cuts belongs to the side from which it was asked for, so light doesn't leak through walls.
+* **Cells in the air** are four times as wide as those on surfaces, but no wider than a tenth of the way between two drops that matter, because light from above and below would mix in them. Far away behind fog they can be wider. A cell that a wall cuts belongs to the side from which it was asked for, so light doesn't leak through walls. How much of such a cell is free, two short rays find out in each picture, always to other places in it.
+* **Light through glass and off mirrors** gets smaller cells of its own at the same places, as on surfaces, so that beams stay sharp. By day, nearly all fog around a house gets a little of it from some window, and it had a second cell everywhere that nobody could tell from the first. So a photon only asks for one by chance, and more often the larger its part of all light there is. All others count in the large cell. That took 1.8 ms less for the terrace of the house in fog of 60 m.
 
 **A cell knows from where its light comes.** Fog looks brighter towards the Sun than away from it, and a mean over all directions would lose that. A table of directions for each cell would cost too much, so it keeps eight numbers: the mean direction, and the means of its products. Haze sends that on by its own harmonics up to the fourth order. The third and fourth come from the first two, by a rule that is exact for a lobe and for even light with a lobe. For light through a hole or around the Sun, it counts as a lobe. That brought the worst cases from 12% to 20% off to 2% to 6%.
 
-**Fog must not look at itself.** A ray that a cell in the air sends out may end at another cell that already knows its light, as on surfaces. But where fog turns light many times, whatever one cell got wrong comes back to it from its neighbours, and larger, because it counts most in just the direction from which it came. Single rays then brought hundreds of times more than the sky has. In fog of 15 m, pictures of the same place were 1% too dark in one run and 14% too bright in the next, with patches that stayed for hundreds of pictures. Leaving out such rays, or trusting them less, makes fog up to 50% too dark, for the same reason. So three of four rays go on, and find the sky. Eight runs are now within 2% of each other instead of 12%, for up to 1.8 ms of a picture in fog of 12 m, and up to 1 ms in fog of 60 m.
+**Fog must not look at itself.** A ray that a cell in the air sends out could end at another cell that already knows its light, as on surfaces. But where fog turns light many times, whatever one cell got wrong comes back to it from its neighbours, and larger, because it counts most in just the direction from which it came. In fog of 15 m, pictures of the same place were 1% too dark in one run and 14% too bright in the next, with patches that stayed for hundreds of pictures. Leaving out such rays, or trusting them less, makes fog up to 50% too dark, for the same reason. So all rays go on until they find the sky or a surface. Eight runs are now within 0.5% of their mean. This hardly takes longer, because most rays are out of the fog after a few turns anyway.
 
 **The fog of a whole valley** can't be filled with photons. Beyond the world of a game, haze is the same in each direction, so its light is known without them: by discrete ordinates [499], in the form with one small matrix for each order [500]. The processor solves that in a few milliseconds when the haze or the Sun changes, and writes a table of the light at 12 heights in 1,024 directions. Rays that leave the world end there.
 
@@ -1634,19 +1635,21 @@ What it can't do or gets wrong:
 | How much of a lamp is left behind fog that gets thinner with the height, against a formula (exact) | within 0.3% |
 | The glow around a small lamp, against a sum over the way (exact) | within 3% |
 | Light in a layer of fog that goes on forever, against millions of random walks | within 1% |
-| Pictures in the open and in a room, in fog of 60 m and 1 km and in smoke, against the exact tracer (live) | [within 1.1% in most cases, 2.9% at most](benchmarks.md#lighting-for-games) |
-| The same in fog of 15 m | within 5%, and 6.5% for a lamp |
+| Pictures in the open and in a room, in fog of 60 m and 1 km and in smoke, against the exact tracer (live) | [within 1% in most cases, 3.2% at most](benchmarks.md#lighting-for-games) |
+| The same in fog of 15 m | within 5% |
 | A game that doesn't wait for shaders | the picture goes on without haze, and then has it |
 
 What it can't do or gets wrong:
 
 * In smoke so dark that it swallows a third of the light it meets, what comes from the side or below, where it is faintest, can be 10% to 25% too bright.
-* In fog of 15 m in the Sun, light in the open is 4% too bright, because what turns little counts as not turned.
+* In fog of 15 m in the Sun, light in the open is 5% too bright, because what turns little counts as not turned.
 * Where the light in thick fog comes from a small window, patches of it are a quarter too bright or too dark for the first 100 pictures, and a tenth after 300.
 * Haze has no shape. [Smoke](#smoke-and-fire-in-games-ferron-light) does.
 * Shadows of clouds with a depth fall on the ground, but not into the fog far away.
 * Below the land around a world, its fog goes on without an end.
-* The exact tracer stops paths after 1,000 turns. In thick haze that swallows nothing, that leaves out a little light, so all tests have some that does.
+* The table for the haze outside doesn't know that ground. Where a world ends close to what one sees, light from its edge is too bright. In fog of 60 m, the light of the sky in the church, whose lawn is 120 m wide, is 14% too bright, and half of that comes from there.
+* The exact tracer stops paths after 4,096 turns. In haze that swallows nothing and never ends, that leaves out a little light.
+* A ray that has met something and then turns in fog right next to a lamp is very bright. That happens once in some hundred pictures, and is a flash of a few pixels.
 
 ### Smoke and fire in games (`ferron-light`)
 

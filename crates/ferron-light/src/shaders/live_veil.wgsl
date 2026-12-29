@@ -102,8 +102,9 @@ fn haze(@builtin(global_invocation_id) id: vec3<u32>) {
     smoke_pace = 1.0;
     let turn = turn_for(id.xy);
     var light = Light(0.0);
-    // Places in the light of the Sun, and one on a lamp.
-    const PLACES = 2u;
+    // A place in the light of the Sun, and one on a lamp. Two in the light of the Sun make no picture less noisy that
+    // one can measure.
+    const PLACES = 1u;
     for (var i = 0u; i < PLACES + 1u; i++) {
         var from_there: Lit;
         if i < PLACES {
@@ -115,7 +116,7 @@ fn haze(@builtin(global_invocation_id) id: vec3<u32>) {
                 continue;
             }
             from_there.at = veil.start + place.far * veil.along;
-            from_there.beam = from_hazy_sun(from_there.at, roll(&dice));
+            from_there.beam = from_hazy_sun_ahead(from_there.at, veil.along, &dice);
             from_there.light = from_there.beam.light
                 * haze_to_eye(dot(veil.along, from_there.beam.along), place.much, place.depth)
                 / (place.chance * f32(PLACES));
@@ -123,9 +124,10 @@ fn haze(@builtin(global_invocation_id) id: vec3<u32>) {
             let far = haze_place(veil.start, veil.along, veil.far, turn).far;
             from_there = from_lamps(veil, guide_in_air(veil.start + far * veil.along), &dice);
         }
-        if any(from_there.light > vec4(0.0)) {
+        let counts = stands_for(unpack_light(veil.left) * from_there.light, roll(&dice).x);
+        if counts > 0.0 {
             smoke_pace = 2.0;
-            light += from_there.light * lets_through(from_there.at, from_there.beam.along, 0.0, IN_AIR, from_there.beam, SOFT);
+            light += counts * from_there.light * lets_through(from_there.at, from_there.beam.along, 0.0, IN_AIR, from_there.beam, SOFT);
             smoke_pace = 1.0;
         }
     }
