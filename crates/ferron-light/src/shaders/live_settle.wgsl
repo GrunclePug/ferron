@@ -149,6 +149,9 @@ struct Climb {
     job: u32,
 }
 
+// The part of the rays from the air that go where haze sends most of the light to the eye from.
+const AHEAD = 0.5;
+
 fn begin_climb(number: u32) -> Climb {
     let job = jobs[number];
     let c = job.cell & 0x3fffffffu;
@@ -163,8 +166,17 @@ fn begin_climb(number: u32) -> Climb {
     if climb.in_air {
         climb.start = bitcast<vec3<f32>>(job.light.xyz);
         climb.guide = guide_in_air(climb.start);
-        climb.along = guided_way_in_air(climb.guide, roll(&dice));
-        let chance = guided_chance_in_air(climb.guide, climb.along);
+        // What comes from behind the cell, as the eye sees it, goes nearly straight on to the eye, and can count 60 times as
+        // much as what comes from the side.
+        let view = normalize(climb.start - live.eye + vec3(0.0, 0.0, 1e-6));
+        let same = 0.9 * select(world.smoke_means.x, world.haze_soft_means.x, world.everywhere != 0u);
+        let turn = roll(&dice);
+        if turn.x < AHEAD {
+            climb.along = turned_a_little(view, same, turn.yz);
+        } else {
+            climb.along = guided_way_in_air(climb.guide, roll(&dice));
+        }
+        let chance = mix(guided_chance_in_air(climb.guide, climb.along), haze_lobe(dot(view, climb.along), same, 0.0), AHEAD);
         climb.worth = Light(1.0 / chance);
         climb.lesson = 1.0 / sqrt(chance);
     } else {
