@@ -512,12 +512,13 @@ impl Simulation for Lighting {
         let Some((visit, _)) = self.here.as_deref_mut() else {
             return;
         };
-        if self.now.way == Method::Exact {
+        let went = if self.now.way == Method::Exact {
             // Everything stands still, but one can look around and change the time.
-            visit.follow_sky();
-            return;
-        }
-        if let Err(problem) = visit.step(dt, wants) {
+            visit.follow_sky()
+        } else {
+            visit.step(dt, wants)
+        };
+        if let Err(problem) = went {
             self.problem = Some(format!("{problem:#}"));
             self.here = None;
         }

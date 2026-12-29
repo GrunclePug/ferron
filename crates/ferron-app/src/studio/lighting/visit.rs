@@ -1,13 +1,14 @@
 //! A visit to a place: everything in it that moves, without the pictures of it.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use ferron_light::craft::places::{Hour, Kind, Place, hall, house, room, street};
 use ferron_light::glam::{Affine3A, Mat3A, Vec2, Vec3};
 use ferron_light::{
     Air, AirKind, Bands, Clouds, Eye, Haze, HazeKind, Matter, MatterId, Mesh, MeshId, Metal, Model,
-    Moment, Motion, Placed, Reading, Thing, ThingId, World,
+    Moment, Motion, Placed, Reading, Sky, Thing, ThingId, World,
 };
 
 use super::super::worker::Worker;
@@ -147,6 +148,8 @@ pub struct Weather {
     /// The day of the year from 1, and the hour of the day.
     pub day: u32,
     pub hour: f32,
+    /// Seconds that are too few to change the hour. Without them, time would go slower or faster.
+    rest: f64,
     /// How many seconds of the day go by in one second.
     pub speed: f32,
     /// The part of the sky with clouds.
@@ -163,6 +166,7 @@ impl Weather {
         Self {
             day: DAY,
             hour,
+            rest: 0.0,
             speed: 1.0,
             cover: 0.15,
             haze: HazeKind::Usual,
@@ -174,7 +178,7 @@ impl Weather {
 
     /// Seconds since 1970, in universal time.
     fn seconds(&self) -> f64 {
-        YEAR + f64::from(self.day - 1) * 86_400.0 + f64::from(self.hour) * 3600.0 - AHEAD
+        YEAR + f64::from(self.day - 1) * 86_400.0 + self.of_day() - AHEAD
     }
 
     fn air(&self) -> AirKind {
@@ -185,12 +189,19 @@ impl Weather {
         }
     }
 
+    /// Seconds since midnight.
+    fn of_day(&self) -> f64 {
+        f64::from(self.hour) * 3600.0 + self.rest
+    }
+
     fn pass(&mut self, dt: f32) {
-        self.hour += dt * self.speed / 3600.0;
-        while self.hour >= 24.0 {
-            self.hour -= 24.0;
+        let mut now = self.of_day() + f64::from(dt * self.speed);
+        while now >= 86_400.0 {
+            now -= 86_400.0;
             self.day = self.day % 365 + 1;
         }
+        self.hour = (now / 3600.0) as f32;
+        self.rest = now - f64::from(self.hour) * 3600.0;
     }
 }
 
@@ -208,6 +219,91 @@ const TORCH: [(f32, f32); 2] = [(0.72, 260.0), (0.28, 14.0)];
 /// Lumens.
 const TORCH_LIGHT: f32 = 500.0;
 
+/// Clouds that drift by.
+#[derive(Clone, Copy)]
+struct Wind {
+    /// The part of the sky with clouds.
+    cover: f32,
+    /// From when on they drift, in seconds since 1970.
+    since: f64,
+}
+
+impl Wind {
+    /// Clouds are at the same place at the same time of each day, but they have another shape. If they had drifted for
+    /// a whole year, a single `f32` would only know their place to 16 metres, and they would look like blocks.
+    fn new(seconds: f64, cover: f32) -> Self {
+        let days = libm::floor((seconds - YEAR + AHEAD) / 86_400.0);
+        Self {
+            cover,
+            since: YEAR - AHEAD + days * 86_400.0,
+        }
+    }
+
+    fn clouds(&self, seconds: f64) -> Clouds {
+        let hours = (seconds - self.since) / 3600.0;
+        let day = (self.since - YEAR + AHEAD) / 86_400.0;
+        Clouds {
+            cover: self.cover,
+            // Eight metres per second from the west.
+            drift: Vec2::new((28_800.0 * hours) as f32, (5_000.0 * hours) as f32),
+            age: (2.0 * (hours + 24.0 * day.rem_euclid(7.0))) as f32,
+            ..Clouds::default()
+        }
+    }
+
+    fn sky(&self, air: &Air, seconds: f64) -> Sky {
+        let clouds = (self.cover > 0.0).then(|| self.clouds(seconds));
+        air.sky_with(&Moment::at(&HERE, seconds), 0.0, clouds.as_ref())
+    }
+}
+
+/// The sky goes over from one moment to the next one. In between, light and clouds change in each picture.
+struct Glide {
+    /// When the first one is, in seconds since 1970.
+    since: f64,
+    clouds: Wind,
+    from: Arc<Sky>,
+    to: Option<Arc<Sky>>,
+    /// The one after that.
+    next: Worker<Sky>,
+}
+
+impl Glide {
+    /// Seconds from one to the next. The Sun moves by its own width in two minutes, and clouds by 16 metres in this time.
+    const LONG: f64 = 2.0;
+
+    fn new(since: f64, cover: f32, air: &Air) -> Self {
+        let clouds = Wind::new(since, cover);
+        Self {
+            since,
+            clouds,
+            from: Arc::new(clouds.sky(air, since)),
+            to: None,
+            next: Worker::default(),
+        }
+    }
+
+    /// Go on to a moment. Returns whether it is one of the next few seconds.
+    fn go_to(&mut self, now: f64, air: &Arc<Air>) -> Result<bool> {
+        if !(0.0..2.0 * Self::LONG).contains(&(now - self.since)) {
+            return Ok(false);
+        }
+        while self.to.is_none() || now - self.since >= Self::LONG {
+            if let Some(to) = self.to.take() {
+                self.from = to;
+                self.since += Self::LONG;
+            }
+            // Another thread has had two seconds for it, unless this is the first time.
+            let [to, after] = [1.0, 2.0].map(|times| self.since + times * Self::LONG);
+            let ready = self.next.take(true)?;
+            self.to = Some(Arc::new(ready.unwrap_or_else(|| self.clouds.sky(air, to))));
+            let (air, clouds) = (air.clone(), self.clouds);
+            self.next = Worker::new(move || Ok(clouds.sky(&air, after)));
+        }
+        Ok(true)
+    }
+}
+
 /// Someone in a place.
 pub struct Visit {
     pub place: Place,
@@ -215,10 +311,9 @@ pub struct Visit {
     pub weather: Weather,
     pub ball: Ball,
     solids: Solids,
-    air: Air,
+    air: Arc<Air>,
     new_air: Worker<Air>,
-    /// What the sky was made for.
-    sky: Option<Weather>,
+    glide: Option<Glide>,
     /// The height of the lowest ground.
     lowest: Option<f32>,
     /// How the parts were at first, and how they will be.
@@ -329,9 +424,9 @@ impl Visit {
             person,
             weather,
             ball: Ball::Glowing,
-            air,
+            air: Arc::new(air),
             new_air: Worker::default(),
-            sky: None,
+            glide: None,
             lowest: place.world.lowest(),
             goals: first.clone(),
             first,
@@ -349,7 +444,7 @@ impl Visit {
             changes: 0,
             place,
         };
-        visit.follow_sky();
+        visit.follow_sky()?;
         Ok(visit)
     }
 
@@ -385,8 +480,8 @@ impl Visit {
     /// Make the air anew if it should be another one. If it is `patient`, it waits.
     pub fn follow_air(&mut self, patient: bool) -> Result<()> {
         if let Some(air) = self.new_air.take(patient)? {
-            self.air = air;
-            self.sky = None;
+            self.air = Arc::new(air);
+            self.glide = None;
         }
         let wanted = self.weather.air();
         if *self.air.kind() != wanted && !self.new_air.is_busy() {
@@ -395,8 +490,8 @@ impl Visit {
         Ok(())
     }
 
-    /// Bring the sky to the time, unless nobody could see a difference, and fill the air with fog.
-    pub fn follow_sky(&mut self) {
+    /// Bring the sky to the time, and fill the air with fog.
+    pub fn follow_sky(&mut self) -> Result<()> {
         let now = self.weather;
         let ground = self.place.eye.at.y - 1.6;
         let haze = now.fog.haze(now.sight, ground).map(|haze| Haze {
@@ -407,34 +502,35 @@ impl Visit {
             self.place.world.set_haze(haze);
             self.changes += 1;
         }
-        if let Some(before) = self.sky {
-            // The Sun moves by its own width in two minutes.
-            let gone = now.seconds() - before.seconds();
-            if before.cover == now.cover && (0.0..2.0).contains(&gone) {
-                return;
+        let seconds = now.seconds();
+        let world = &mut self.place.world;
+        match &mut self.glide {
+            Some(glide) if glide.clouds.cover == now.cover => {
+                if glide.since == seconds && glide.to.is_none() {
+                    // Time stands still.
+                    return Ok(());
+                }
+                if glide.go_to(seconds, &self.air)?
+                    && let Some(to) = &glide.to
+                {
+                    let share = (seconds - glide.since) / Glide::LONG;
+                    world.set_sky_between(&glide.from, to, share as f32);
+                    return Ok(());
+                }
             }
+            _ => {}
         }
-        self.sky = Some(now);
+        let glide = Glide::new(seconds, now.cover, &self.air);
+        world.set_sky((*glide.from).clone());
+        self.glide = Some(glide);
         self.changes += 1;
-        let moment = Moment::at(&HERE, now.seconds());
-        let hours = (now.seconds() - YEAR) as f32 / 3600.0;
-        let clouds = Clouds {
-            cover: now.cover,
-            // Eight metres per second from the west.
-            drift: Vec2::new(28_800.0, 5_000.0) * hours,
-            age: 2.0 * hours,
-            ..Clouds::default()
-        };
-        let clouds = (now.cover > 0.0).then_some(&clouds);
-        self.place
-            .world
-            .set_sky(self.air.sky_with(&moment, 0.0, clouds));
+        Ok(())
     }
 
     /// Let time pass.
     pub fn step(&mut self, dt: f32, wants: Wants) -> Result<()> {
         self.weather.pass(dt);
-        self.follow_sky();
+        self.follow_sky()?;
         self.owed += dt;
         let count = (self.owed / STEP) as u32;
         self.owed -= count as f32 * STEP;
@@ -735,5 +831,71 @@ impl Visit {
             lines.push(format!("{name}: at {at:.3}"));
         }
         lines
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_minute_has_sixty_seconds() {
+        for hour in [0.1, 12.0, 23.995] {
+            let mut weather = Weather::new(hour);
+            let before = weather.seconds();
+            for _ in 0..3600 {
+                weather.pass(1.0 / 60.0);
+            }
+            let gone = weather.seconds() - before;
+            assert!((gone - 60.0).abs() < 1e-3, "{gone} s from {hour} on");
+        }
+    }
+
+    /// Everything in the sky moves a little in each picture. It jumped every two seconds before.
+    #[test]
+    fn the_sky_glides() {
+        let air = Arc::new(Air::new(AirKind {
+            side: 16,
+            ..AirKind::default()
+        }));
+        // The edge of a cloud comes by.
+        let start = Weather::new(14.0).seconds();
+        let mut glide = Glide::new(start, 0.4, &air);
+        let mut last: Option<Sky> = None;
+        let (mut low, mut high, mut most) = (f32::MAX, 0.0_f32, 0.0_f32);
+        for i in 0..600 {
+            let now = start + f64::from(i) / 60.0;
+            assert!(glide.go_to(now, &air).unwrap());
+            let to = glide.to.as_ref().unwrap();
+            let sky = glide
+                .from
+                .mix(to, ((now - glide.since) / Glide::LONG) as f32);
+            let light = |sky: &Sky| sky.sun.map_or(0.0, |sun| sun.light.luminance());
+            if let Some(last) = &last {
+                most = most.max((light(&sky) - light(last)).abs());
+            }
+            low = low.min(light(&sky));
+            high = high.max(light(&sky));
+            last = Some(sky);
+        }
+        println!("the Sun has {low} to {high} lx, and changes by up to {most} in a picture");
+        assert!(high > 1.05 * low && most < 0.011 * high);
+        assert!(!glide.go_to(start - 60.0, &air).unwrap(), "back in time");
+        assert!(!glide.go_to(start + 60.0, &air).unwrap(), "a leap ahead");
+    }
+
+    /// Small clouds are a few metres wide, and move by 13 cm in a picture.
+    #[test]
+    fn clouds_know_their_place() {
+        for day in [1, 200, 365] {
+            let seconds = Weather {
+                day,
+                ..Weather::new(23.9)
+            }
+            .seconds();
+            let wind = Wind::new(seconds, 0.4);
+            let gone = wind.clouds(seconds + 1.0 / 60.0).drift.x - wind.clouds(seconds).drift.x;
+            assert!((gone - 0.133).abs() < 0.07, "{gone} m on day {day}");
+        }
     }
 }
