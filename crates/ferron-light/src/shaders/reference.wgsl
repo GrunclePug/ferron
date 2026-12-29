@@ -26,12 +26,17 @@ fn weight(chance: f32, other: f32) -> f32 {
     return select(a / (a + other * other), 1.0, other <= 0.0 || a > 1e30);
 }
 
-// Paths with little light left end by chance.
+// How often haze can turn a path. White fog takes nothing away, and a part of its light only comes out after
+// hundreds of turns.
+const TURNS = 4096u;
+
+// Paths with little light left end by chance. The others never do: a few that stood for all that ended would
+// count millions of times after a while, and nobody has the time to wait for one of those.
 fn goes_on(step: u32, left: ptr<function, Light>, dice: f32) -> bool {
     if step <= 3u {
         return true;
     }
-    let go_on = min(max(max((*left).x, (*left).y), max((*left).z, (*left).w)), 0.95);
+    let go_on = min(max(max((*left).x, (*left).y), max((*left).z, (*left).w)), 1.0);
     *left /= max(go_on, 1e-30);
     return dice < go_on;
 }
@@ -77,7 +82,8 @@ fn follow(start_at: vec3<f32>, towards: vec3<f32>, dice: ptr<function, vec4<u32>
     var fire_other = 0.0;
     var hue = NONE;
     var cone = 0.0;
-    for (var i = 0u; i < settings.most; i++) {
+    var turns = 0u;
+    for (var i = 0u; i < settings.most + turns; i++) {
         var spot = find(start, along, cone, settings.spread);
         var hazy = -1.0;
         if has_haze() {
@@ -90,6 +96,7 @@ fn follow(start_at: vec3<f32>, towards: vec3<f32>, dice: ptr<function, vec4<u32>
         }
         if hazy >= 0.0 {
             // Haze sends the light elsewhere.
+            turns = min(turns + 1u, TURNS);
             let at = start + hazy * along;
             var beams = array(from_lamp(at, roll(dice), roll(dice).xy), from_sky(at, roll(dice)), from_sun(at, roll(dice).xy));
             for (var j = 0u; j < 3u; j++) {
