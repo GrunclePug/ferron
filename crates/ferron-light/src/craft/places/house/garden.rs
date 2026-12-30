@@ -685,6 +685,19 @@ fn outdoors(site: &mut Site, s: &Skins, dice: &mut Dice, seed: u32) -> Result<()
             Vec3::new(pole.x + 0.15, y + 2.6, pole.z + 0.15),
         );
     }
+    for hook in hooks {
+        // An eye of iron holds the cable away from the wall.
+        let wall = Vec3::new(hook.x, hook.y, 5.34);
+        wires.add(s.iron, tube(&[wall, hook], |_| 0.004, 8));
+        wires.add(
+            s.iron,
+            ring(0.012, 0.003, 16, 8).placed(at(hook.x, hook.y, hook.z + 0.012)),
+        );
+        wires.add(
+            s.iron,
+            rounded(Vec3::new(0.05, 0.05, 0.02), 0.004).at(hook.x, hook.y, 5.35),
+        );
+    }
     let mut lights = vec![];
     for (from, to) in [
         (hooks[0], poles[0]),
