@@ -431,6 +431,11 @@ pub enum Pot {
 /// A plant for a [`flowerpot`], from the earth at the origin up. The first mesh is its stems, which are
 /// closed, and the second one its leaves.
 pub fn potted(kind: Pot, seed: u32) -> (Mesh, Mesh) {
+    potted_beside(kind, seed, Vec3::INFINITY)
+}
+
+/// The same next to walls, which are so far away towards x and z. There, the fans of a palm grow up instead of to the side.
+pub fn potted_beside(kind: Pot, seed: u32, room: Vec3) -> (Mesh, Mesh) {
     let mut dice = Dice::new(seed);
     let mut wood = vec![];
     let mut mesh = Mesh::default();
@@ -569,7 +574,12 @@ pub fn potted(kind: Pot, seed: u32) -> (Mesh, Mesh) {
                 let (sin, cos) = libm::sincosf(i as f32 * 2.4 + dice.about(0.3));
                 let out = Vec3::new(sin, 0.0, cos);
                 let high = dice.within(0.7, 1.35);
-                let reach = dice.within(0.25, 0.7);
+                // From the end of a stem, its leaves go on for 0.3 m.
+                let free = |room: f32, out: f32| (room - 0.3) / (1.25 * out.max(1e-3));
+                let reach = dice
+                    .within(0.25, 0.7)
+                    .min(free(room.x, out.x))
+                    .min(free(room.z, out.z));
                 let path: Vec<Vec3> = curve(
                     &[
                         out * 0.02 - Vec3::Y * 0.02,

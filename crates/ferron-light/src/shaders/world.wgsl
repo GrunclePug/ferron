@@ -143,6 +143,7 @@ const SOLID = 1u;       // light can't get through
 const SHEET = 2u;       // clear sheets, and those with holes
 const CLEAR = 4u;       // glass and water, which bend light
 const ALL_KINDS = 7u;
+const LAMP = 8u;        // what shines, in addition
 
 // A picture in bands. `wide` is how much of it the ray covers, as a power of two.
 fn colour_at(picture: u32, place: vec2<f32>, wide: f32) -> Light {

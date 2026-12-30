@@ -27,6 +27,46 @@ struct Glance {
     hazy: f32,              // metres of the thickest fog
     ahead: Light,           // like that of `Glow`
     hidden: Light,          // part of the light that comes from haze instead, if all had the same light
+    turns: u32,             // how often glass has sent it back
+    is_glint: bool,         // whether it only looks for lamps that glass mirrors: see `glint`
+    skips_lamps: bool,      // whether such a look finds the lamps on its way
+    lamps: Light,           // what it found
+    glints: f32,            // how bright all of that together was
+    least: f32,             // the least chance to go back from the first pane
+    pane: f32,              // 1 if it went through that, -1 if it went back, and 0 without one
+}
+
+// A pane mirrors a few hundredths of the light, so only some looks go back from it. If one of those met a lamp, the pixel was
+// as bright as the lamp itself, and else there was nothing: its image in a window was a cloud of blinking dots. So where a
+// look goes through glass, another one goes back from it in any case, and counts for as much as the glass sends back. It is
+// only for lamps, so it starts only if there is one where a pane would mirror it, which a ray that sees nothing else finds
+// out in no time.
+struct Glint {
+    start: vec3<f32>,
+    along: vec3<f32>,
+    left: Light,            // black if there is none
+    inside: vec2<u32>,
+    hue: u32,
+    spread: f32,
+    width: f32,
+    steps: u32,
+}
+var<private> glint: Glint;
+
+fn look_of_glint() -> Glance {
+    var look: Glance;
+    look.start = glint.start;
+    look.along = glint.along;
+    look.left = glint.left;
+    look.inside = glint.inside;
+    look.hue = glint.hue;
+    look.spread = glint.spread;
+    look.width = glint.width;
+    look.steps = glint.steps;
+    look.turns = 1u;
+    look.is_glint = true;
+    look.sun_found = true;
+    return look;
 }
 
 // How much the normal turns on the way over a triangle, in radians for each metre. Above 0 if the ray meets
@@ -114,7 +154,11 @@ fn look_on(seen: ptr<function, Glance>, dice: ptr<function, vec4<u32>>, by_chanc
     (*seen).far += spot.distance;
     (*seen).width += spread * spot.distance;
     (*seen).left *= left_of(spot, (*seen).inside);
-    (*seen).light += (*seen).left * spot.glow;
+    if (*seen).is_glint {
+        (*seen).lamps += (*seen).left * spot.glow;
+    } else if !(*seen).skips_lamps {
+        (*seen).light += (*seen).left * spot.glow;
+    }
     let glass = spot.clear * (1.0 - spot.metal);
     var chance = roll(dice);
     if !by_chance {
@@ -147,7 +191,37 @@ fn look_on(seen: ptr<function, Glance>, dice: ptr<function, vec4<u32>>, by_chanc
             (*seen).hue = 32u;
         }
         var hue = (*seen).hue;
-        let way = scatter_clear(spot, -along, &hue, QUICK, rolled);
+        let at_pane = by_chance && (*seen).turns == 0u && (*seen).steps < 2u;
+        // A thick one has two sides.
+        let least = select(0.0, select(0.5, 1.0, matter.thin == 1u) * (*seen).least, at_pane);
+        let way = scatter_clear(spot, -along, &hue, QUICK, least, rolled);
+        let goes_back = dot(way.along, spot.flat) > 0.0;
+        if at_pane {
+            (*seen).pane = select(1.0, -1.0, goes_back);
+        }
+        if goes_back {
+            (*seen).skips_lamps = false;
+            if (*seen).is_glint {
+                return ENDS;
+            }
+        }
+        if by_chance && way.smooth_way && (*seen).turns == 0u {
+            let back = reflect(along, spot.normal);
+            let from_there = off(spot.at, spot.flat, spot.skin);
+            let up = dot(back, spot.flat);
+            // Out of the other side, if it is even.
+            var out = back;
+            if matter.thin == 0u && !spot.front {
+                let aside = (back - up * spot.flat) * matter.bend;
+                out = aside + sqrt(max(1.0 - dot(aside, aside), 0.0)) * spot.flat;
+            }
+            if up > 0.0 && anything_met_of(LAMP, from_there, out, 0.0, FAR) {
+                (*seen).skips_lamps = goes_back;
+                glint = Glint(from_there, back, (*seen).left * way.back, (*seen).inside, (*seen).hue, spread + 2.0 * turn,
+                    (*seen).width, (*seen).steps + 1u);
+            }
+        }
+        (*seen).turns += select(0u, 1u, goes_back);
         (*seen).hue = hue;
         (*seen).left *= way.light;
         if !way.likely || !way.smooth_way || matter.thin == 0u && matter.spread > 0.0 {
@@ -162,6 +236,10 @@ fn look_on(seen: ptr<function, Glance>, dice: ptr<function, vec4<u32>>, by_chanc
         (*seen).along = way.along;
         (*seen).inside = inside_after(spot, way.along, (*seen).inside);
     } else {
+        (*seen).skips_lamps = false;
+        if (*seen).is_glint {
+            return ENDS;
+        }
         spread += 2.0 * turn;
         let shown = mirrored(look, chance.y);
         (*seen).along = shown.along;
@@ -179,7 +257,7 @@ fn look_on(seen: ptr<function, Glance>, dice: ptr<function, vec4<u32>>, by_chanc
     let next = (*seen).along;
     let outwards = spot.flat * select(-1.0, 1.0, dot(next, spot.flat) > 0.0);
     (*seen).start = off(spot.at, outwards, spot.skin);
-    if by_chance && world.sun_radius > 0.0 && (dot(next, spot.flat) > 0.0) == spot.front && matter.thin == 0u {
+    if by_chance && !(*seen).is_glint && world.sun_radius > 0.0 && (dot(next, spot.flat) > 0.0) == spot.front && matter.thin == 0u {
         // The circle with the same area as the square of the pixel.
         let radius = min(sqrt(square(world.sun_radius) + square(spread * 0.5642)), 1.5);
         if dot(next, world.sun_towards) > cos(radius) {
@@ -233,6 +311,20 @@ fn note_pixel(number: u32, seen: Glance) {
         veils[number] = veil;
     }
     pixels[number] = pixel;
+    panes[number] = vec2(seen.pane, select(seen.glints, 0.0, has_haze()));
+}
+
+// How much of the light in this part of the picture came from what panes mirror, a few pictures ago. A dark window mirrors
+// a few hundredths of the light of a street, and that can still be most of what one sees there. So looks go back from it as
+// often as that. Up to half of them do.
+fn least_back(at: vec2<u32>) -> f32 {
+    let tiles = pane_tiles();
+    var sum = vec2(0.0);
+    for (var i = 0u; i < 9u; i++) {
+        let tile = vec2<u32>(clamp(vec2<i32>(at / PANE) + vec2(i32(i % 3u), i32(i / 3u)) - 1, vec2(0), vec2<i32>(tiles) - 1));
+        sum += panes[live.width * live.height + tile.y * tiles.x + tile.x];
+    }
+    return min(select(0.0, sum.y / (sum.x + sum.y), sum.y > 0.0), 0.5);
 }
 
 // What a denoiser wants to know.
@@ -311,6 +403,8 @@ fn see_on() {
     var at = vec2(0u);
     var dice = vec4(0u);
     var seen: Glance;
+    var waits: Glance;
+    var waits_on = false;
     var goes_on = false;
     for (var round = 0u; round < ROUNDS; round++) {
         if !goes_on {
@@ -320,8 +414,22 @@ fn see_on() {
             at = vec2(number % live.width, number / live.width);
             dice = dice_for(at);
             seen = look_from_eye(towards_pixel(at));
+            seen.least = least_back(at);
         }
+        glint.left = Light(0.0);
         goes_on = look_on(&seen, &dice, true, false) == GOES_ON;
+        if any(glint.left > vec4(0.0)) {
+            waits = seen;
+            waits_on = goes_on;
+            seen = look_of_glint();
+            goes_on = true;
+        } else if !goes_on && seen.is_glint {
+            let lamps = seen.lamps;
+            seen = waits;
+            seen.light += lamps;
+            seen.glints += bright(lamps);
+            goes_on = waits_on;
+        }
         if !goes_on {
             note_pixel(number, seen);
             if seen.likely {

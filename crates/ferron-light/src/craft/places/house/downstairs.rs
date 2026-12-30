@@ -300,16 +300,16 @@ pub(super) fn living(site: &mut Site, s: &Skins, _: &Gaps, seed: u32) -> Result<
     )?;
     site.kit.build(
         flowerpot(0.19, 0.34, s.terracotta, s.earth),
-        at(0.50, 0.0, 4.50),
+        at(0.42, 0.0, 4.42),
     )?;
     plant(
         site,
         s.stem,
         s.leaves,
-        potted(Pot::Palm, seed ^ 3),
-        at(0.50, 0.32, 4.50),
+        potted_beside(Pot::Palm, seed ^ 3, Vec3::new(0.48, 0.0, 0.58)),
+        at(0.42, 0.32, 4.42),
     )?;
-    site.solid(Vec3::new(0.3, 0.0, 4.3), Vec3::new(0.7, 1.0, 4.7));
+    site.solid(Vec3::new(0.22, 0.0, 4.22), Vec3::new(0.62, 1.0, 4.62));
     site.kit.build(
         framed(Vec2::new(0.8, 1.0), 0.03, s.walnut, s.shapes),
         turned(0.9, 1.65, 1.25, -90.0),

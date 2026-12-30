@@ -1342,6 +1342,41 @@ The graphics card takes as long as before. The processor takes 0.1 to 0.3 ms mor
 
 On the `terrace` with clouds on 40% of the sky, ten moments between 14:00 and 14:16 had 92 small bright dots on a part of the wall with version 0.41.0, 45 of them in one picture. Now they have 15, and no picture has more than 5. Whole pictures take as long as before on the graphics card, and about 0.1 ms longer on the processor.
 
+**Version 0.43.0 blinks less, and is a bit faster.** Walks through the places had patches of light that came and went, dots at lamps, and lamps that flashed in fog ([what caused it](design.md#lighting-for-games-ferron-light), and [in fog](design.md#haze-in-games-ferron-light)). These walks have 480 pictures at 2560x1440 with DLSS. Six of them go the same way with other random numbers, and each is compared with the median of the other five of the same version, as the mean over all six. Both numbers are per picture. A dot is a place where the picture, made smaller to 640x360, is suddenly brighter by at least 40 of 255 than it should be, within an even area, and wasn't in the picture before. A patch is a group of blocks of 16x16 pixels of that size whose brightness jumps by at least 3 of 255 from one picture to the next, and shouldn't. 29 December 2026, on the RTX 4080, measured with a copy that takes the seed from outside:
+
+| Walk | Dots in a picture | Patches in a picture |
+| --- | ---: | ---: |
+| House, `living`, by day | 1.65 → 0.20 | 2.13 → 1.79 |
+| The same at 21:30 | 0.01 → 0.03 | 1.13 → 1.18 |
+| The same by day in fog | 0.58 → 0.20 | 3.47 → 2.43 |
+| Garden with clouds | 0.20 → 0.08 | 0.98 → 0.66 |
+| Its sky | 0.08 → 0.01 | 0.15 → 0.10 |
+| Terrace in fog | 0.61 → 0.18 | 2.51 → 2.07 |
+| Church | 0.06 → 0.02 | 0.31 → 0.16 |
+| Church in fog | 0.28 → 0.04 | 2.06 → 0.61 |
+| Street at night | 0.06 → 0.10 | 2.29 → 2.11 |
+| The same in fog | 0.29 → 0.26 | 3.73 → 1.24 |
+| Bar behind windows | 0.42 → 0.48 | 11.40 → 11.26 |
+
+The bar still has as many as before. Its patches are the shine of a hundred bottles, and its dots are images of lamps in them ([what is left](design.md#lighting-for-games-ferron-light)). In the room and the street at night there were few dots before, and now there are 0.02 and 0.04 more in a picture.
+
+The bounced light takes less time at the same noise, because a ray from a place where no lamp is bright enough to notice doesn't ask for six of them any more, because rays that hardly bring anything stop, and because matte light and rough shine share their rays. First 0.42.0 and then 0.43.0, each taken twice in turns, and the shorter time counts. Fog is 60 m. For the last column, 95 of 100 pictures in fog are faster than that. 30 December 2026:
+
+| Place | Bounced light | All light | Whole picture | In fog: all light | Whole picture | Slow ones |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| House, `living`, 14:12 | 3.24 → 2.91 ms | 5.9 → 5.4 ms | 10.7 → 10.3 ms | 7.7 → 7.4 ms | 12.7 → 12.4 ms | 13.4 → 12.9 ms |
+| House, `kitchen`, 21:30 | 3.35 → 3.24 ms | 6.5 → 6.4 ms | 11.4 → 11.3 ms | 9.2 → 9.7 ms | 14.1 → 14.6 ms | 15.6 → 15.1 ms |
+| House, `terrace`, 16:36 | 3.04 → 2.75 ms | 6.3 → 5.9 ms | 11.1 → 10.9 ms | 9.1 → 8.8 ms | 14.0 → 14.0 ms | 14.6 → 14.3 ms |
+| Church, `nave`, 10:36 | 3.66 → 3.04 ms | 6.4 → 5.7 ms | 9.8 → 9.0 ms | 8.5 → 7.8 ms | 12.1 → 11.3 ms | 12.7 → 11.6 ms |
+| Church, `south`, 10:36 | 3.19 → 2.70 ms | 5.6 → 4.9 ms | 9.0 → 8.3 ms | 7.5 → 6.9 ms | 11.1 → 10.5 ms | 11.7 → 10.7 ms |
+| Street, `street`, 21:00 | 4.41 → 3.69 ms | 7.2 → 6.5 ms | 10.7 → 10.0 ms | 10.3 → 10.2 ms | 14.0 → 13.9 ms | 15.4 → 14.2 ms |
+| Street, `puddle`, 21:00 | 3.91 → 3.47 ms | 6.6 → 6.2 ms | 10.0 → 9.7 ms | 9.7 → 9.8 ms | 13.3 → 13.5 ms | 14.6 → 13.8 ms |
+| Street, `bar`, 21:00 | 5.46 → 4.12 ms | 8.8 → 7.7 ms | 12.3 → 11.3 ms | 12.0 → 11.8 ms | 15.7 → 15.6 ms | 17.6 → 15.9 ms |
+
+The bounced light takes 3 to 25% less time. In fog, a part of that goes to the lists of lamps, and the kitchen at night takes 0.5 ms longer than before.
+
+While the eye walks, a part of it goes to cells that are new, where rays look further, and in the bar to windows that always show their lamps. In the second half of the walks above, whole pictures take 11.1 → 10.7 ms in `living`, 12.9 → 12.9 ms there in fog, 12.3 → 12.5 ms in the bar, and about 15 ms in the foggy street, as before. In all of them, 95 of 100 are ready within 15.8 ms.
+
 **Without a limit for single rays**, pictures flicker about as much as with one. This is how much a pixel of the finished picture changes from one picture to the next on average, for an eye that rests, measured once with a copy of version 0.34.0 that has the limit of 0.33.0:
 
 | View | DLSS, with the limit | Without | ferron's network, with the limit | Without |
@@ -1527,22 +1562,24 @@ The places of the feature `craft`, whose parts are described in [the design](des
 
 Pictures of one of the 67 surfaces take between 11 ms and 1.1 s with all threads, and 0.1 s for the middle one.
 
-**The light of a game against the exact one**, at 960x540 with an eye that rests, version 0.34.0. "On the whole" compares the mean light of the picture. Then the picture is cut into blocks of 60x60 pixels, and the table has the difference of the middle one, and of the one that is worse than 9 of 10, as the median over all views. The exact picture has 1,024 paths for each pixel, or 2,048 at night. Its own noise is in these numbers, too: below 0.7% by day, and up to 3% at night. The time is for the light of a picture, without making it clear, and slow pictures are the slowest 5% (`PICTURES=600 target/release/examples/places compare target/places 1024 day`, and for the times `PICTURES=100` and 1 instead of 1024):
+**The light of a game against the exact one**, at 960x540 with an eye that rests, version 0.43.0. "On the whole" compares the mean light of the picture. Then the picture is cut into blocks of 60x60 pixels, and the table has the difference of the middle one, and of the one that is worse than 9 of 10, as the median over all views. The exact picture has 512 paths for each pixel. Its own noise is in these numbers, too: up to 0.8% by day and in the evening, 3.8% in the street, and 4.9% in the house at night. The time is for the light of a picture, without making it clear, and slow pictures are the slowest 5 of the first 100. 29 and 30 December 2026 (`PICTURES=600 target/release/examples/places compare target/places 512 day`, and for the times `PICTURES=100` and 1 instead of 512):
 
 | Place | Views | Furthest off on the whole | Middle block | Block worse than 9 of 10 | `Live` | Slow pictures |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
-| House by day | 18 | +2.4% (stove) | 1.9% | 4.2% | 5.0 ms | 5.6 ms |
-| House at sunset | 18 | +3.0% (stove) | 1.9% | 4.2% | 5.0 ms | 5.7 ms |
-| House at night | 18 | +4.4% (front) | 1.6% | 5.0% | 5.0 ms | 5.7 ms |
-| Street | 19 | -2.0% (puddle) | 1.9% | 7.2% | 5.4 ms | 6.1 ms |
-| Church by day | 17 | +2.6% (choir) | 2.4% | 5.1% | 5.1 ms | 6.1 ms |
-| Church in the evening | 17 | -6.6% (stalls) | 2.3% | 6.0% | 5.3 ms | 6.3 ms |
-| Church at night | 17 | -2.1% (nave) | 2.1% | 6.3% | 5.5 ms | 6.3 ms |
+| House by day | 18 | -4.0% (kitchen) | 1.1% | 3.7% | 4.9 ms | 7.3 ms |
+| House at sunset | 18 | +2.0% (gallery) | 1.5% | 4.2% | 5.0 ms | 7.6 ms |
+| House at night | 18 | +2.4% (front) | 2.7% | 7.8% | 5.4 ms | 7.4 ms |
+| Street | 19 | -2.4% (puddle) | 2.0% | 8.3% | 5.5 ms | 7.9 ms |
+| Church by day | 17 | +2.5% (choir) | 2.2% | 4.6% | 5.1 ms | 7.8 ms |
+| Church in the evening | 17 | -7.3% (stalls) | 1.6% | 4.8% | 5.3 ms | 8.4 ms |
+| Church at night | 17 | -1.4% (stalls) | 3.4% | 10.3% | 5.6 ms | 8.5 ms |
 
-Of the 124 views, 117 are within 2% of the exact light on the whole, and 123 within 5%. In version 0.32.0 these were 92 and 115, because a limit against sparks cut up to 12% of the light [where a lamp is in view](design.md#lighting-for-games-ferron-light), and the light took 10.7 to 14.3 ms. These are the furthest off:
+Of the 124 views, 116 are within 2% of the exact light on the whole, and 123 within 5%. In version 0.42.0, these were 107 and 122 with the same exact pictures. On average, a view is off by 0.84%, and was by 1.08%. The slow pictures are those right after the start, when cells know little and rays look further instead of trusting them. The first 30 take 2 to 3 ms longer than the later ones (0.42.0: 1 ms).
 
-* **The choir of the church in the evening** (-6.6% at the stalls), where the low Sun comes through windows of uneven, coloured glass and shines on a polished floor. A cell knows only the mean direction of such light, so the shine on the floor has the wrong shape. Most blocks of this picture are within 2%.
-* **The front of the house at night** (+4.4%). The exact picture still has 3.1% of noise there, because its paths seldom find the lamp in the lantern at the door. Over whole walls, both agree within that noise.
+These are the furthest off:
+
+* **The choir of the church in the evening** (-7.3% at the stalls), where the low Sun comes through windows of uneven, coloured glass and shines on a polished floor. A cell knows only the mean direction of such light, so the shine on the floor has the wrong shape. Most blocks of this picture are within 2%.
+* **The kitchen by day** (-4.0%, and -3.1% in version 0.42.0).
 
 The comparison reads every fifth picture. With every fourth one, the same thin wires of bulbs fell between the pixels each time, and the light at night looked up to 10% too weak.
 

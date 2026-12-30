@@ -17,6 +17,7 @@ use crate::{Bands, Thing};
 const SOLID: u8 = 1;
 const SHEET: u8 = 2;
 const CLEAR: u8 = 4;
+const LAMP: u8 = 8;
 
 /// `Thing` in `world.wgsl`.
 #[repr(C)]
@@ -367,8 +368,8 @@ impl Crowd {
             self.known[at] = Some(Known {
                 middle,
                 radius,
-                is_sheet: kinds == SHEET,
-                is_deep: kinds == CLEAR && matter.deep != Bands::NONE,
+                is_sheet: kinds & SHEET != 0,
+                is_deep: kinds & CLEAR != 0 && matter.deep != Bands::NONE,
                 bends: bends(matter),
             });
             news.placed.push((
@@ -632,13 +633,14 @@ fn there(world: &World, number: u32) -> Option<Thing> {
 /// Which rays look for a thing made of this.
 fn kinds(matter: &Matter) -> u8 {
     let clear = matter.clear > 0.0 && matter.metal < 1.0;
-    if matter.cut > 0.0 || matter.sheer.is_some() || clear && matter.thin {
+    let kind = if matter.cut > 0.0 || matter.sheer.is_some() || clear && matter.thin {
         SHEET
     } else if clear {
         CLEAR
     } else {
         SOLID
-    }
+    };
+    kind | if matter.glow == Bands::NONE { 0 } else { LAMP }
 }
 
 /// Whether something made of this can bring light together.
