@@ -85,6 +85,16 @@ struct Pixel {
     worth: vec2<u32>,       // what a guide learns from the light of the ray
 }
 
+// Of each pixel, 1 if one sees something through a pane there, -1 if it is what the pane mirrors, and 0 without one, with how
+// bright all lamps are that the look for them found. After those comes how much light came to blocks of 8x8 pixels through
+// panes and off them.
+@group(2) @binding(29) var<storage, read_write> panes: array<vec2<f32>>;
+const PANE = 8u;
+
+fn pane_tiles() -> vec2<u32> {
+    return (vec2(live.width, live.height) + PANE - 1u) / PANE;
+}
+
 // What the ray from there has found.
 struct Found {
     ray: vec2<u32>,         // light that it found itself
@@ -138,7 +148,8 @@ struct Cell {
 
 const IS_BEYOND = 4u;       // the part of a cell on a surface beyond its lines
 const IS_SOUND = 8u;        // there is enough surface in it to believe it
-const WAITED = 16u;
+const IS_SURE = 16u;        // enough photons have come, or none that could change much
+const WAITED = 32u;
 
 // What photons bring to a cell.
 struct Catch {
@@ -195,6 +206,7 @@ struct Note {
     shares: u32,
     anchor: u32,            // a place that belongs to the cell
     // In the air, the second and third polynomial of Legendre around the main direction, times lumens as `towards`.
+    // On a surface, the first one has the lumens that came by shine of SHARP or more. Those aren't in `towards`.
     orders: vec2<f32>,
     // The parts of `sky` and of `light` that come from the Sun.
     sunny: vec2<f32>,
@@ -231,9 +243,11 @@ const SLOTS = 8u;
 // Where the grid of cells begins, in cells. Walls and floors are at round numbers, and shouldn't be on
 // the border between two.
 const GRID = vec3(0.3819660, 0.2763932, 0.4270510);
-// Photons follow the shine of smoother things than this from the lamps to where it falls. For rougher
-// ones, rays from the eye find the lamps.
+// For pixels, the shine of smoother things than this counts as a mirror. For rougher ones, they look for lamps.
 const SHARP = 0.3;
+// Photons follow the shine of smoother things than this from the lamps to where it falls. For what a matte surface sees,
+// rougher shine is as good as matte.
+const EVEN = 0.5;
 const HAZY = 0.15;
 
 fn hash(p: vec4<u32>) -> vec4<u32> {
@@ -546,15 +560,17 @@ fn fills_small(wide: u32) -> bool {
     return part * live.most > LEAST || any(notes[wide].quick > vec4(0.0)) && part * 3.0 > LEAST;
 }
 
-// How much to believe a large cell: not at all where a single photon brought its light, which would be a
-// bright spot that comes and goes, and all of it from a few on (in the spirit of Zirr and others 2018).
+// How much to believe a large cell: all of it from a few photons on (in the spirit of Zirr and others 2018). A single one
+// would be a bright spot that comes and goes, so of its light only so much counts that nobody would notice.
 fn trust(c: u32) -> f32 {
     if c == NONE {
         return 0.0;
     }
-    return smoothstep(1.0, TRUSTED, equal_photons(c) * max(notes[c].frames, 1.0));
+    let hidden = NOT_NOTICED * PI * live.white / max(all_of(light_at_rest(c)), 1e-20);
+    return max(smoothstep(1.0, TRUSTED, equal_photons(c) * max(notes[c].frames, 1.0)), min(hidden, 1.0));
 }
 const TRUSTED = 6.0;
+const NOT_NOTICED = 0.1; // times what looks white, on something white
 
 // The part of a small cell's light to show. Where it is much brighter than the large one around it, a focus
 // does that, with many photons, or one heavy photon by chance.
@@ -585,12 +601,12 @@ fn bent_light_from(look: Look, fine: u32, wide: u32) -> Light {
     let share = small_share(fine, wide);
     var light = Light(0.0);
     if any(share > vec3(0.0)) && fine != NONE {
-        let worth = bent_worth(look, fine);
+        let worth = bent_worth(look, fine, true);
         light += (share.x * sharp(fine, wide) * light_at_rest(fine) + share.z * notes[fine].quick)
             * (worth.matte + worth.shine + worth.coat);
     }
     if any(share < vec3(1.0)) {
-        let worth = bent_worth(look, wide);
+        let worth = bent_worth(look, wide, true);
         light += ((1.0 - share.x) * trust(wide) * light_at_rest(wide) + (1.0 - share.y) * notes[wide].quick)
             * (worth.matte + worth.shine + worth.coat);
     }
@@ -606,7 +622,9 @@ struct Worth {
     coat: Light,        // the same for varnish
 }
 
-fn bent_worth(look: Look, c: u32) -> Worth {
+// Rays that leave the shine of what the eye sees look for lamps on rough shiny things themselves, because one mean
+// direction can't say what it shows of those. So `finds` leaves out that part.
+fn bent_worth(look: Look, c: u32, finds: bool) -> Worth {
     var worth: Worth;
     worth.matte = dull(look);
     let hazy = is_hazy(look);
@@ -620,24 +638,28 @@ fn bent_worth(look: Look, c: u32) -> Worth {
     if c == NONE {
         return worth;
     }
+    let brought = max(notes[c].brought, 1e-20);
+    let shown = select(1.0, saturate(1.0 - notes[c].orders.x / brought), finds);
+    worth.shine *= shown;
+    worth.coat *= shown;
     let sum = length(notes[c].towards);
-    let same = min(sum / max(notes[c].brought, 1e-20), 0.99999);
-    if same < 0.05 {
+    if sum < 0.05 * brought {
         return worth;
     }
     let along = notes[c].towards / sum;
     let straight = max(dot(look.flat, along), 0.05);
-    worth.matte = mix(worth.matte, dull_of(look, along).light / straight, same);
+    worth.matte = mix(worth.matte, dull_of(look, along).light / straight, min(sum / brought, 1.0));
     if hazy || hazy_coat {
         // The sharpness of a von Mises-Fisher distribution with this mean (Banerjee and others 2005). A
         // facet turns half as much as the light.
+        let same = min(sum / max(shown * brought, 1e-20), 0.99999);
         let sharp = same * (3.0 - same * same) / (1.0 - same * same);
         let parts = shines_of(wider(look, 0.5 / sharp), along);
         if hazy {
-            worth.shine = parts.shine / straight;
+            worth.shine = shown * parts.shine / straight;
         }
         if hazy_coat {
-            worth.coat = parts.coat / straight;
+            worth.coat = shown * parts.coat / straight;
         }
     }
     return worth;
@@ -690,6 +712,28 @@ fn worth_from(look: Look, mean: vec3<f32>) -> Light {
     return mix(dull(look), dull_of(look, along).light / max(dot(look.flat, along), 0.05), one);
 }
 
+// Whether the shine and that of varnish are so rough that they count as a part of the matte light, where neither a pixel nor
+// a mirror shows them. It must not depend on the direction, because rays and photons have to agree about it.
+fn is_even(look: Look) -> vec2<bool> {
+    if any(look.matte < 0.1 * look.straight) {
+        return vec2(false);
+    }
+    return vec2(look.rough, look.coat.alpha) >= vec2(EVEN, EVEN * EVEN);
+}
+
+// Counts such shine as matte. Returns how much brighter that makes the matte light.
+fn even_out(look: ptr<function, Look>) -> Light {
+    let even = is_even(*look);
+    let chances = (*look).chances;
+    if !any((vec2(chances.x, chances.w) > vec2(0.0)) & even) || chances.y <= 0.0 {
+        return Light(1.0);
+    }
+    let more = select(Light(0.0), (*look).kept, even.x) + select(0.0, (*look).coat.kept, even.y);
+    let moved = select(vec2(0.0), chances.xw, even);
+    (*look).chances = chances + vec4(-moved.x, moved.x + moved.y, 0.0, -moved.y);
+    return 1.0 + more / max((*look).dull, Light(1e-6));
+}
+
 // Whether shine is so rough that cells know enough about light that glass and mirrors bring together.
 // Rays from there would find a lamp behind them too seldom.
 fn is_hazy(look: Look) -> bool {
@@ -702,6 +746,10 @@ fn is_coat_hazy(look: Look) -> bool {
 
 fn is_sound(c: u32) -> bool {
     return c != NONE && (cells[c].rest & IS_SOUND) != 0u;
+}
+
+fn is_sure(c: u32) -> bool {
+    return c != NONE && (cells[c].rest & IS_SURE) != 0u;
 }
 
 // What a surface sends to the eye of the light that its cell took in, without its shine.

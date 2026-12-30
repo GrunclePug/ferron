@@ -279,7 +279,7 @@ fn climb_on(climb: ptr<function, Climb>) -> bool {
     var next: vec3<f32>;
     if what.x < met.clear * (1.0 - met.metal) {
         var hue = (*climb).hue;
-        let way = scatter_clear(met, -along, &hue, QUICK, roll(&dice));
+        let way = scatter_clear(met, -along, &hue, QUICK, 0.0, roll(&dice));
         left *= way.light;
         next = way.along;
         (*climb).hue = hue;
@@ -312,10 +312,30 @@ fn climb_on(climb: ptr<function, Climb>) -> bool {
 // How many pictures light counts for that is from both sides of a wall.
 const MIXED = 0.001;
 
+// How many photons as heavy as the heaviest one would bring all light that a cell knows.
+fn equal_photons_of(note: Note) -> f32 {
+    return min(all_of(note.light + note.quick * note.area) / max(note.heaviest, 1e-20), note.hits);
+}
+
+// Lumens of a photon that a cell shows as this many times what looks white.
+fn bright_photon(note: Note, much: f32) -> f32 {
+    return much * 4.0 * PI * live.white * note.area;
+}
+
+// The part of the light of photons that a cell shows. If one of them brought most of it, all rays that end there would be
+// flashes. So that one counts for less, unless there are others like it (in the spirit of Zirr and others 2018).
+fn believed(note: Note) -> f32 {
+    let kept = max(smoothstep(1.0, TRUSTED, equal_photons_of(note)) * note.heaviest, bright_photon(note, 5.0));
+    return 1.0 - saturate((note.heaviest - kept) / max(all_of(note.light + note.quick * note.area), 1e-20));
+}
+
 // All light on a cell.
 fn light_in(note: Note) -> Light {
-    let area = max(note.area, 0.02 * extent_of(note.code) * note.frames);
-    return select(Light(0.0), note.light / area, note.frames > 0.0) + note.quick + note.sky / max(note.rays, 1.0);
+    // Where probes hardly met anything, photons did, so there is more than that.
+    let least = clamp(2.0 / max(note.probes, 1.0), 0.02, 0.3);
+    let area = max(note.area, least * extent_of(note.code) * note.frames);
+    return believed(note) * (select(Light(0.0), note.light / area, note.frames > 0.0) + note.quick)
+        + note.sky / max(note.rays, 1.0);
 }
 
 fn shorten(note: ptr<function, Note>, most: f32) {
@@ -435,6 +455,14 @@ fn may_rest(note: Note) -> u32 {
     }
     // The next power of two is the period.
     return select(1u, 3u, note.frames >= 32.0) | select(0u, IS_BEYOND, is_other_side(note.code));
+}
+
+// Whether one more photon as heavy as the heaviest one would change little, compared with what it knows or what looks
+// white.
+fn is_sure_of(note: Note) -> bool {
+    let share = note.area / max(extent_of(note.code) * note.frames, 1e-20);
+    return share > 0.1 && share * note.probes >= 4.0
+        && (equal_photons_of(note) >= TRUSTED || note.frames >= 16.0 && note.heaviest < bright_photon(note, 0.3));
 }
 
 // A list of cells at work, and one of those that look for walls, so that they look side by side. If they did it in
@@ -583,6 +611,82 @@ fn probe(@builtin(global_invocation_id) id: vec3<u32>) {
     finds[id.x] = find;
 }
 
+// What a new cell takes over from others counts as so many pictures: from the larger one that was there before it, or from
+// a smaller one or one next to it, which know less about its place.
+const FROM_LARGER = 32.0;
+const FROM_OTHERS = 8.0;
+
+// A cell of the same kind for a place in this one, by so many powers of two larger. `at` is the place in metres along the
+// axes of the thing or the world, and `step` goes to other cells of that size.
+fn cell_like(c: u32, at: vec3<f32>, larger: i32, step: vec3<i32>) -> u32 {
+    let note = &notes[c];
+    let in_air = is_in_air((*note).code);
+    // Without the bit for the other side of a wall.
+    let kind = (*note).code & ~(0xffu | select(TURN, 0x100u, in_air));
+    let code = kind | u32(i32((*note).code & 0xffu) + larger);
+    let place = select(at / size_of(code) + GRID, (at + SHIFTED) / size_of(code), in_air);
+    let there = Where(vec3<i32>(floor(place)) + step, code, (*note).thing, anchor_bits(place));
+    if !in_air {
+        return seek_on(there);
+    }
+    // Where a wall goes through it, the part on this side.
+    for (var turn = 0u; turn < 2u; turn++) {
+        let other = seek(Where(there.at, code | turn << 8u, NONE, there.anchor));
+        if other == NONE || !is_cut(other) || sees(at, anchor_of(other)) {
+            return other;
+        }
+    }
+    return NONE;
+}
+
+fn knows_enough(c: u32) -> bool {
+    return c != NONE && notes[c].frames >= 4.0 && notes[c].area > 0.0 && live.frame - cells[c].last < 8u;
+}
+
+// While the eye comes closer, smaller cells take the place of larger ones all the time. If each began with nothing, a few
+// rays and photons would say how bright it is, and fog would be full of spots that come and go. So a new cell begins with
+// what others know. `settle` does the rest, and until then `frames` is below 0, so that no other one takes this for more.
+fn take_over(c: u32) {
+    if is_other_side(notes[c].code) {
+        // It doesn't know a place on its side.
+        return;
+    }
+    let at = anchor_of(c);
+    var from_there = NONE;
+    // The larger one, a smaller one, and in the air those next to it.
+    let others = select(2u, 8u, is_in_air(notes[c].code));
+    for (var i = 0u; i < others; i++) {
+        var step = vec3(0);
+        if i > 1u {
+            step[i % 3u] = select(-1, 1, i > 4u);
+        }
+        from_there = cell_like(c, at, select(select(0, -1, i == 1u), 1, i == 0u), step);
+        if knows_enough(from_there) {
+            break;
+        }
+        from_there = NONE;
+    }
+    if from_there == NONE {
+        return;
+    }
+    let is_larger = (notes[from_there].code & 0xffu) > (notes[c].code & 0xffu);
+    var note = notes[from_there];
+    shorten(&note, select(FROM_OTHERS, FROM_LARGER, is_larger));
+    let own = &notes[c];
+    note.at = (*own).at;
+    note.code = (*own).code;
+    note.anchor = (*own).anchor;
+    if !is_in_air(note.code) {
+        note.shares = (*own).shares;
+    }
+    note.probes = 0.0;
+    note.quiet = 0.0;
+    note.area /= note.frames;
+    note.frames = -note.frames;
+    notes[c] = note;
+    cells[c].last = cells[from_there].last - waited(from_there);
+}
+
 // A new cell needs so many probes to find some surface: then, light by area is right on average. Each has its thread.
 const PROBES = 16u;
 const RAYS = 4u;
@@ -616,6 +720,9 @@ fn probe_new(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_
     var area = 0.0;
     for (var j = 0u; j < PROBES; j++) {
         area += areas[own][j];
+    }
+    if area > 0.0 {
+        take_over(c);
     }
     var find = Find(area / f32(PROBES), PROBES, 0u, 0u);
     let rays = atomicLoad(&wanted[rays_for_new()]);
@@ -682,6 +789,20 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     var light = vec4(take_light(c, 0u), take_light(c, 1u), take_light(c, 2u), take_light(c, 3u));
     let in_air = is_in_air(note.code);
     atomicStore(&cells[c].anchor, 0u);
+    // From another cell, for the surface or the air that is in this one.
+    let took_over = note.frames < 0.0;
+    if took_over {
+        let part = find.area / note.area;
+        note.frames = -note.frames;
+        note.light *= part;
+        note.towards *= part;
+        note.orders *= part;
+        note.brought *= part;
+        note.hits *= part;
+        note.quick_light *= part;
+        note.noise /= max(part, 1e-3);
+        note.area = find.area * note.frames;
+    }
     // So many bring their light.
     let pictures = 1.0 + f32(waited(c));
     // Whether the photons of this picture didn't know yet that a wall goes through this cell.
@@ -753,13 +874,22 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     note.probes += f32(find.probes);
     let area = mix(known, find.area, f32(find.probes) / note.probes);
     var quick = vec4(take_quick(c, 0u), take_quick(c, 1u), take_quick(c, 2u), take_quick(c, 3u));
-    is_mixed = is_mixed || in_air && is_new && area < 0.99 * extent_of(note.code);
+    is_mixed = is_mixed || in_air && (is_new || took_over) && area < 0.99 * extent_of(note.code);
     // Then their light is that of all of it.
-    let part = select(1.0, area / extent_of(note.code), is_mixed);
+    var part = select(1.0, area / extent_of(note.code), is_mixed);
     light *= part;
     quick *= part;
-    let hits = f32(raw_hits & ~FROM_MOVING);
-    let heaviest = bitcast<f32>(atomicExchange(&catches[c].heaviest, 0u));
+    var hits = f32(raw_hits & ~FROM_MOVING);
+    var heaviest = bitcast<f32>(atomicExchange(&catches[c].heaviest, 0u));
+    if is_mixed && took_over {
+        // What it knows from before is better.
+        is_mixed = false;
+        part = 0.0;
+        hits = 0.0;
+        heaviest = 0.0;
+        light = note.light / note.frames * pictures;
+        quick = note.quick * area * pictures;
+    }
     // Small cells have a large one that says it.
     if (note.code & (FINE | WIDE)) != FINE {
         let equal = min(all_of(note.light + light + quick) / max(max(note.heaviest, heaviest), 1e-20), note.hits + hits);
@@ -872,7 +1002,8 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     let mean = select(vec3(0.0), note.towards / max(note.brought, 1e-30), note.brought > 0.0);
     cells[c].mean = pack4x8snorm(vec4(select(mean, normalize(mean), in_air && any(mean != vec3(0.0))), 0.0));
     cells[c].last = live.frame;
-    cells[c].rest = may_rest(note) | select(0u, IS_SOUND, note.area > 0.3 * extent_of(note.code) * note.frames);
+    cells[c].rest = may_rest(note) | select(0u, IS_SOUND, note.area > 0.3 * extent_of(note.code) * note.frames)
+        | select(0u, IS_SURE, is_sure_of(note));
     cells[c].light = pack_light(light_in(note));
     catches[c].usual = (bright(note.light) + bright(note.quick) * note.area) / max(note.frames, 0.001);
     catches[c].unit = unit_for(note.code, catches[c].usual);

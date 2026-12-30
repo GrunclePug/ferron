@@ -507,12 +507,28 @@ fn add_from(note: ptr<function, Note>, along: vec3<f32>, light: Light, dice: vec
     (*note).shares = pack4x8snorm((floor(shares * 127.0 + dice)) / 127.0);
 }
 
+// The part of the light of photons that a cell in the air shows. A new one that a single photon has found would have the
+// colour of that one, and coloured clouds would come and go in the light of a stained window. So as long as there are
+// few, the heaviest counts for no more than nobody would notice.
+fn believed_in_air(c: u32, turned: f32) -> f32 {
+    let note = &notes[c];
+    let all = max(all_of((*note).light + (*note).quick * (*note).area), 1e-20);
+    let heaviest = (*note).heaviest;
+    let equal = min(all / max(heaviest, 1e-20), (*note).hits);
+    if equal >= TRUSTED {
+        return 1.0;
+    }
+    let kept = max(smoothstep(1.0, TRUSTED, equal) * heaviest, NOT_NOTICED * live.white * (*note).area / max(turned, 1e-3));
+    return 1.0 - saturate((heaviest - kept) / all);
+}
+
 // The light of a cell that haze sends along `-along`, for all haze on a metre together.
 fn light_in_air(c: u32, along: vec3<f32>) -> Light {
     if c == NONE {
         return Light(0.0);
     }
-    var light = (light_at_rest(c) + notes[c].quick) * turned_photons(c, along);
+    let turned = turned_photons(c, along);
+    var light = (light_at_rest(c) + notes[c].quick) * turned * believed_in_air(c, turned);
     if notes[c].rays > 0.0 {
         light += notes[c].sky / notes[c].rays * turned_sky(c, along);
     }
@@ -589,7 +605,7 @@ fn haze_mean() -> vec2<f32> {
 
 // The guide for lamps at a place in the air.
 fn guide_in_air(at: vec3<f32>) -> u32 {
-    return guide_for(hash_of(where_in_air(at, 0u, 0u, GUIDE_LARGER)));
+    return guide_for(where_in_air(at, 0u, 0u, GUIDE_LARGER));
 }
 
 // Whether to follow a ray from the haze to a lamp or the Sun that brings the eye so much light if nothing is in its way.
@@ -602,17 +618,40 @@ fn stands_for(light: Light, dice: f32) -> f32 {
     return select(0.0, 1.0 / min(chance, 1.0), dice < chance);
 }
 
+// Right next to a lamp, light is so strong that a ray which fog happens to turn there would be a flash. So where fog turns
+// light much closer to its lamp than to the surface where it goes from there, photons bring it, with what glass and mirrors
+// bring together. `turned_after` is how far it went before, and `gone` after that.
+const NEXT_TO_LAMP = 0.2;
+
+fn is_near_lamp(turned_after: f32, gone: f32) -> bool {
+    return turned_after > 0.0 && turned_after < NEXT_TO_LAMP * gone;
+}
+
+// A ray from a place in the haze goes to a random place on a lamp, and light gets stronger with the square of how close
+// they are. A millimetre from the lamp, a single ray would bring thousands of times what looks white. So within this
+// distance of a place that shines, the cells in the air know its straight light: all photons begin there.
+fn beside_lamp(shiner: u32) -> f32 {
+    return BESIDE * sqrt(shiners[shiner].area);
+}
+const BESIDE = 1.0;
+
 // Light that comes straight from lamps and the Sun to a place in the haze where it turns a ray along `along`, times `left`:
-// the part of it that gets to the eye.
-fn straight_in_air(at: vec3<f32>, along: vec3<f32>, left: Light, dice: ptr<function, vec4<u32>>) -> Light {
+// the part of it that gets to the eye. The ray came from a surface so far away that gets the rest from photons, or 0.
+fn straight_in_air(at: vec3<f32>, along: vec3<f32>, gone: f32, left: Light, dice: ptr<function, vec4<u32>>) -> Light {
     var light = Light(0.0);
     for (var from_there = 0u; from_there < 2u; from_there++) {
         var beam: Beam;
         let turn = roll(dice);
         if from_there == 0u && world.shiners > 0u {
             // One that the guide knows. To choose among four made no picture less noisy.
-            beam = from_known_lamp(guide_in_air(at), at, turn.x, dice);
-            if beam.chance <= 0.0 {
+            let first = roll(dice);
+            let second = roll(dice);
+            let chosen = choose_shiner(guide_in_air(at), vec2(turn.x, first.x));
+            if chosen.shiner == NONE {
+                continue;
+            }
+            beam = from_shiner(chosen.shiner, chosen.chance, at, vec2(first.w, second.x), second.yz);
+            if beam.chance <= 0.0 || beam.distance < beside_lamp(chosen.shiner) || is_near_lamp(beam.distance, gone) {
                 continue;
             }
         } else if from_there == 1u && world.sun_radius > 0.0 {

@@ -19,8 +19,11 @@ const HIT = 64.0;               // times `live.unit`
 struct Guide {
     last: u32,                          // the picture that used it
     trust: f32,                         // pictures that it learned from, or 0 before it can be used
-    knows: u32,                         // whether it knows any lamps
-    pad: u32,
+    knows: u32,                         // pictures that it learned about lamps from, or 0 if it knows none
+    // Where it is, as `Where` has it. `code` is 0 until something uses it.
+    thing: u32,
+    at: vec3<i32>,
+    code: u32,
     found: array<atomic<u32>, WAYS>,    // in this picture
     mean: array<f32, WAYS>,
     // Chance of this way and those before, and the last one of each 16. Rays read four at a time, because a graphics
@@ -38,6 +41,8 @@ struct Guide {
     told_chance: array<vec4<f32>, 8>,
     told_up_to: array<vec4<f32>, 8>,
     told_rows_up_to: array<vec4<f32>, 2>,
+    lit: f32,                           // how bright they make something white there, over what looks white
+    taught: u32,                        // the last picture that it learned from
 }
 
 @group(2) @binding(14) var<storage, read_write> guides: array<Guide>;
@@ -85,14 +90,20 @@ fn seek_guide(h: vec2<u32>) -> u32 {
 // took a place at once, the first ones would get them, and those are others in each run. So all ask for one of the free
 // places, and `teach` gives it to the one with the largest key.
 fn guide_at(number: u32, at: vec3<f32>, flat: vec3<f32>, front: bool) -> u32 {
-    return guide_for(hash_of(where_is(number, at, flat, face_of(front), GUIDE_LARGER)));
+    return guide_for(where_is(number, at, flat, face_of(front), GUIDE_LARGER));
 }
 
-fn guide_for(h: vec2<u32>) -> u32 {
+fn guide_for(w: Where) -> u32 {
+    let h = hash_of(w);
     let old = seek_guide(h);
     if old != NONE {
         if guides[old].last != live.frame {
             guides[old].last = live.frame;
+            if guides[old].code == 0u {
+                guides[old].thing = w.thing;
+                guides[old].at = w.at;
+                guides[old].code = w.code;
+            }
         }
         return old;
     }
@@ -192,9 +203,12 @@ fn aimed_way(g: u32, at: vec3<f32>, normal: vec3<f32>, dice: vec4<f32>) -> vec3<
         i += below(spots[g].up_to[four], left / share);
     }
     i = min(i, SPOTS - 1u);
-    let cone = cone_to(spots[g].told[i / 4u][i % 4u], at);
-    let cosine = 1.0 - dice.y * cone.wide;
-    let turn = 2.0 * PI * dice.z;
+    return way_in(cone_to(spots[g].told[i / 4u][i % 4u], at), dice.yz);
+}
+
+fn way_in(cone: Cone, dice: vec2<f32>) -> vec3<f32> {
+    let cosine = 1.0 - dice.x * cone.wide;
+    let turn = 2.0 * PI * dice.y;
     let out = sqrt(max(1.0 - cosine * cosine, 0.0));
     return frame(cone.along) * vec3(cos(turn) * out, sin(turn) * out, cosine);
 }
@@ -268,6 +282,12 @@ fn meet_lamp(g: u32, thing: u32, much: f32, dice: f32) {
 fn knows_lamps(g: u32) -> bool {
     return g != NONE && guides[g].knows != 0u;
 }
+
+// How many lamps to choose one from. Where they bring little, such as by day, more would only take time.
+fn tries_for(g: u32, most: u32) -> u32 {
+    return select(most, 1u, knows_lamps(g) && guides[g].lit < DIM);
+}
+const DIM = 0.005;
 
 // Chance to choose a thing that shines.
 fn shiner_chance(g: u32, shiner: u32) -> f32 {

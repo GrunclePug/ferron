@@ -655,6 +655,7 @@ struct Way {
     chance: f32,        // of this direction, or 0 if there was no other
     smooth_way: bool,   // whether a mirror or glass sent it there, so that it still is a beam
     likely: bool,       // for glass: whether most of the light goes this way
+    back: Light,        // and how much of it a smooth one sends back
 }
 
 fn scatter(look: Look, dice: vec4<f32>) -> Way {
@@ -733,8 +734,8 @@ const QUICK = 2u;
 const TOGETHER = vec2(0.010, 0.016);
 
 // Glass and water. What one sees gets brighter in glass, because the beams are narrower there, but there
-// isn't more light, so photons don't.
-fn scatter_clear(spot: Spot, eye: vec3<f32>, hue: ptr<function, u32>, asks: u32, dice: vec4<f32>) -> Way {
+// isn't more light, so photons don't. `least` is the least chance to go back from glass that sends back anything at all.
+fn scatter_clear(spot: Spot, eye: vec3<f32>, hue: ptr<function, u32>, asks: u32, least: f32, dice: vec4<f32>) -> Way {
     let matter = matters[spot.matter];
     var way: Way;
     way.smooth_way = true;
@@ -752,9 +753,11 @@ fn scatter_clear(spot: Spot, eye: vec3<f32>, hue: ptr<function, u32>, asks: u32,
     let cosine = max(dot(half, eye), 1e-4);
     if matter.thin == 1u {
         let part = sheet_back(spot, cosine);
-        let back = chance_of(part);
+        let much = chance_of(part);
+        let back = select(much, max(much, least), much > 0.0);
+        way.back = part;
         let mirrored = reflect(-eye, half);
-        way.likely = (dice.x < back) == (back > 0.5);
+        way.likely = (dice.x < back) == (much > 0.5);
         if dice.x < back {
             way.along = mirrored;
             way.light = part / back;
@@ -774,8 +777,10 @@ fn scatter_clear(spot: Spot, eye: vec3<f32>, hue: ptr<function, u32>, asks: u32,
         let outer = select(sqrt(1.0 - (1.0 - cosine * cosine) * square(matter.bend)), cosine, spot.front);
         part = film_shine(spot.film, matter.film_bend, Light(matter.bend), outer);
     }
-    let back = chance_of(part);
-    way.likely = (dice.x < back) == (back > 0.5);
+    let much = chance_of(part);
+    let back = select(much, max(much, least), much > 0.0);
+    way.back = part;
+    way.likely = (dice.x < back) == (much > 0.5);
     if dice.x < back {
         way.along = reflect(-eye, half);
         way.light = part / back;

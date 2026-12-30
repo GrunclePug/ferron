@@ -4,34 +4,59 @@
 
 @group(2) @binding(22) var<storage, read_write> founds: array<Found>;
 
+var<workgroup> by_panes: array<vec2<f32>, 64>;
+
 @compute @workgroup_size(8, 8)
-fn shade(@builtin(global_invocation_id) id: vec3<u32>) {
-    if id.x >= live.width || id.y >= live.height {
-        return;
+fn shade(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocation_index) own: u32,
+    @builtin(workgroup_id) group: vec3<u32>) {
+    by_panes[own] = vec2(0.0);
+    if id.x < live.width && id.y < live.height {
+        let light = light_of_pixel(id.xy);
+        let pane = panes[id.y * live.width + id.x];
+        by_panes[own] = max(bright(light) - pane.y, 0.0) * vec2(max(pane.x, 0.0), max(-pane.x, 0.0));
+        finish(id.xy, light);
     }
-    let pixel = pixels[id.y * live.width + id.x];
+    workgroupBarrier();
+    if own == 0u {
+        var sum = vec2(0.0);
+        for (var i = 0u; i < 64u; i++) {
+            sum += by_panes[i];
+        }
+        let tile = live.width * live.height + group.y * pane_tiles().x + group.x;
+        panes[tile] = mix(panes[tile], sum, 0.125);
+    }
+}
+
+fn light_of_pixel(at: vec2<u32>) -> Light {
+    let pixel = pixels[at.y * live.width + at.x];
     var light = unpack_light(pixel.light);
-    if pixel.thing != NONE {
-        let from_ray = founds[id.y * live.width + id.x];
-        let cell = select(from_ray.plain, from_ray.cell, is_sound(from_ray.cell));
-        var found = unpack_light(from_ray.ray) + unpack_light(from_ray.share) * light_on(cell);
-        if pixel.lesson != NONE {
-            var dice = vec4(id.xy, live.frame, (live.seed << 16u) + 3000u);
-            learn_from(pixel.lesson, bright(found * unpack_light(pixel.worth)), from_ray.spot, roll(&dice));
-        }
-        if pixel.fine != NONE || pixel.wide != NONE {
-            let along = unpack_direction(pixel.along);
-            let spot = look_at(Met(0.0, pixel.thing, pixel.part, pixel.across), along, pixel.cone);
-            let look = look_of(spot, -along);
-            light += unpack_light(pixel.left) * bent_light_from(look, pixel.fine, pixel.wide);
-        }
-        if from_ray.mirrored_fine != NONE || from_ray.mirrored_wide != NONE {
-            found += unpack_light(from_ray.mirrored) * bent_light_on(from_ray.mirrored_fine, from_ray.mirrored_wide);
-        }
-        light += found;
+    if pixel.thing == NONE {
+        return light;
     }
+    let from_ray = founds[at.y * live.width + at.x];
+    let cell = select(from_ray.plain, from_ray.cell, is_sound(from_ray.cell));
+    var found = unpack_light(from_ray.ray) + unpack_light(from_ray.share) * light_on(cell);
+    if pixel.lesson != NONE {
+        var dice = vec4(at, live.frame, (live.seed << 16u) + 3000u);
+        learn_from(pixel.lesson, bright(found * unpack_light(pixel.worth)), from_ray.spot, roll(&dice));
+    }
+    if pixel.fine != NONE || pixel.wide != NONE {
+        let along = unpack_direction(pixel.along);
+        let spot = look_at(Met(0.0, pixel.thing, pixel.part, pixel.across), along, pixel.cone);
+        let look = look_of(spot, -along);
+        light += unpack_light(pixel.left) * bent_light_from(look, pixel.fine, pixel.wide);
+    }
+    if from_ray.mirrored_fine != NONE || from_ray.mirrored_wide != NONE {
+        found += unpack_light(from_ray.mirrored) * bent_light_on(from_ray.mirrored_fine, from_ray.mirrored_wide);
+    }
+    light += found;
+    return light;
+}
+
+fn finish(at: vec2<u32>, all: Light) {
+    var light = all;
     if has_haze() {
-        let number = id.y * live.width + id.x;
+        let number = at.y * live.width + at.x;
         let veil = veils[number];
         glows[number].turned = pack_light(light * unpack_light(glows[number].ahead));
         light += unpack_light(glows[number].known);
@@ -44,7 +69,7 @@ fn shade(@builtin(global_invocation_id) id: vec3<u32>) {
         glows[number].known = pack_light(light);
         return;
     }
-    write_light(id.xy, light);
+    write_light(at, light);
 }
 
 fn write_light(at: vec2<u32>, light: Light) {

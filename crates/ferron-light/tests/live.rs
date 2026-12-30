@@ -346,6 +346,169 @@ fn rays_find_a_small_bright_thing_from_everywhere() {
     assert!(noise < 8.0, "{noise}");
 }
 
+/// A plate behind a lamp is hundreds of times as bright as the painted wall that it lights, which doesn't see the lamp
+/// itself. Few rays leave the wall by its shine, so each stands for many. If only those counted what the shine shows of
+/// the plate, a pixel would be a white dot now and then.
+#[test]
+fn shine_shows_a_bright_plate_without_dots() {
+    let place = |x: f32, y: f32, z: f32| Affine3A::from_translation(Vec3::new(x, y, z));
+    let paint = Matter::glossy(Bands([0.5; 4]), 0.25);
+    let white = Matter::matte(Bands([0.8; 4]));
+    let bulb = Mesh::ball(0.005, 12);
+    let lamp = Matter::lamp(Bands::ALL, 1000.0, bulb.area());
+    let mut world = World::new();
+    for (mesh, matter, place) in [
+        (Mesh::wall(Vec2::splat(4.0), 1.0), paint, Affine3A::IDENTITY),
+        (
+            Mesh::block(Vec3::new(0.1, 0.1, 0.01), 1.0),
+            white,
+            place(0.0, 0.0, 1.005),
+        ),
+        (bulb, lamp, place(0.0, 0.0, 0.95)),
+        // Between the lamp and what the eye sees of the wall.
+        (
+            Mesh::block(Vec3::new(0.04, 0.04, 0.002), 1.0),
+            white,
+            place(0.0, 0.0, 0.93),
+        ),
+    ] {
+        world.add(mesh, matter, place).expect("it is fine");
+    }
+    let gpu = gpu();
+    let stage = Stage::new(&gpu, &mut world, Way::Tree).expect("it fits");
+    let few = Effort {
+        photons: 1 << 13,
+        ..EFFORT
+    };
+    let mut live = Live::new(&gpu, &stage, [32, 32], few).expect("it fits");
+    let eye = Eye {
+        fov: 0.15,
+        ..Eye::towards(Vec3::new(1.7, 0.0, 0.3), Vec3::X * 0.7)
+    };
+    let mut lights = vec![];
+    for picture in 0..160 {
+        let light = next(&gpu, &mut live, &stage, eye);
+        if picture >= 64 {
+            lights.extend(light.iter().map(|p| f64::from(p[1])));
+        }
+    }
+    let whole = lights.iter().sum::<f64>() / lights.len() as f64;
+    let squares = lights.iter().map(|v| (v / whole - 1.0) * (v / whole - 1.0));
+    let noise = (squares.sum::<f64>() / lights.len() as f64).sqrt();
+    println!("light {whole}, noise {noise}");
+    // 7.4 to 9.2 when a direction only counted by the chance of the part that chose it.
+    assert!(noise < 6.0, "{noise}");
+}
+
+/// A pane sends a twelfth of the light back. Each pixel has to show the lamp in it in each picture, and not in one of
+/// twelve as bright as the lamp itself.
+#[test]
+fn a_pane_shows_a_lamp_in_every_picture() {
+    const SIDE: usize = 32;
+    let place = |z: f32| Affine3A::from_translation(Vec3::Z * z);
+    let pane = Matter {
+        thin: true,
+        ..Matter::glass()
+    };
+    let ball = Mesh::ball(0.3, 32);
+    let lamp = Matter {
+        bend: 1.0,
+        ..Matter::lamp(Bands::ALL, 1000.0, ball.area())
+    };
+    let bright = 1000.0 / (PI * f64::from(ball.area())) * f64::from(Bands::ALL.luminance());
+    let mut world = World::new();
+    for (mesh, matter, place) in [
+        (Mesh::wall(Vec2::splat(4.0), 1.0), pane, place(0.0)),
+        (
+            Mesh::wall(Vec2::splat(4.0), 1.0),
+            Matter::matte(Bands::NONE),
+            place(-1.0),
+        ),
+        (ball, lamp, place(3.0)),
+    ] {
+        world.add(mesh, matter, place).expect("it is fine");
+    }
+    let gpu = gpu();
+    let stage = Stage::new(&gpu, &mut world, Way::Tree).expect("it fits");
+    let mut live = Live::new(&gpu, &stage, [SIDE as u32; 2], EFFORT).expect("it fits");
+    // It is 4.5 m away in the pane, and so wide that it fills the picture.
+    let eye = Eye {
+        fov: 0.05,
+        ..Eye::towards(Vec3::Z * 1.5, Vec3::ZERO)
+    };
+    let once = (1.517_f64 - 1.0) / (1.517 + 1.0);
+    let once = once * once;
+    let want = bright * 2.0 * once / (1.0 + once);
+    for _ in 0..4 {
+        for pixel in next(&gpu, &mut live, &stage, eye) {
+            let found = f64::from(pixel[1]);
+            assert!((found / want - 1.0).abs() < 0.02, "{found} for {want}");
+        }
+    }
+}
+
+/// What a pane mirrors is all that one sees in a dark window. If only one look in twelve went back from it, one pixel in
+/// twelve would show all of the light.
+#[test]
+fn a_dark_window_shows_what_is_before_it() {
+    const SIDE: usize = 32;
+    // Enough for the light of the wall to count in the picture.
+    const LUMENS: f32 = 100_000.0;
+    let place = |x: f32, z: f32| Affine3A::from_translation(Vec3::new(x, 0.0, z));
+    let pane = Matter {
+        thin: true,
+        ..Matter::glass()
+    };
+    let bulb = Mesh::ball(0.02, 16);
+    let lamp = Matter {
+        bend: 1.0,
+        ..Matter::lamp(Bands::ALL, LUMENS, bulb.area())
+    };
+    let black = Matter::matte(Bands::NONE);
+    let grey = Matter::matte(Bands([0.2; 4]));
+    // The front of a wall is towards `z`.
+    let behind = place(0.0, 3.0) * Affine3A::from_rotation_y(std::f32::consts::PI);
+    let mut world = World::new();
+    for (mesh, matter, place) in [
+        (Mesh::wall(Vec2::splat(4.0), 1.0), pane, place(0.0, 0.0)),
+        (Mesh::wall(Vec2::splat(4.0), 1.0), black, place(0.0, -1.0)),
+        (Mesh::wall(Vec2::splat(4.0), 1.0), grey, behind),
+        (bulb, lamp, place(1.5, 2.5)),
+    ] {
+        world.add(mesh, matter, place).expect("it is fine");
+    }
+    let gpu = gpu();
+    let stage = Stage::new(&gpu, &mut world, Way::Tree).expect("it fits");
+    let mut live = Live::new(&gpu, &stage, [SIDE as u32; 2], EFFORT).expect("it fits");
+    let eye = Eye {
+        fov: 0.05,
+        ..Eye::towards(Vec3::Z * 1.5, Vec3::ZERO)
+    };
+    let mut lights = vec![];
+    for picture in 0..96 {
+        let light = next(&gpu, &mut live, &stage, eye);
+        if picture >= 32 {
+            lights.extend(light.iter().map(|p| f64::from(p[1])));
+        }
+    }
+    let once = (1.517_f64 - 1.0) / (1.517 + 1.0);
+    let once = once * once;
+    let back = 2.0 * once / (1.0 + once);
+    // The lamp, and its image in the pane.
+    let lux = [(0.5_f64, 1.0), (5.5, back)].map(|(z, part)| {
+        let far = (1.5 * 1.5 + z * z).sqrt();
+        f64::from(LUMENS) * part / (4.0 * PI) * z / (far * far * far)
+    });
+    let want = (lux[0] + lux[1]) * 0.2 / PI * back * f64::from(Bands::ALL.luminance());
+    let whole = lights.iter().sum::<f64>() / lights.len() as f64;
+    let squares = lights.iter().map(|v| (v / whole - 1.0) * (v / whole - 1.0));
+    let noise = (squares.sum::<f64>() / lights.len() as f64).sqrt();
+    println!("light {whole} for {want}, noise {noise}");
+    assert!((whole / want - 1.0).abs() < 0.03, "{whole} for {want}");
+    // 4 by chance alone.
+    assert!(noise < 1.5, "{noise}");
+}
+
 /// Two rooms on one floor, under one ceiling, with a thin wall between them that goes right through the
 /// cells. The lamp is in one of them, so the other one is dark.
 #[test]
@@ -531,6 +694,146 @@ fn light_through_glass_that_moves_is_there_at_once() {
     assert!((moving / rest - 1.0).abs() < 0.1, "{moving} for {rest}");
 }
 
+/// A room whose lamp only lights what the eye sees by way of the ceiling and the walls.
+fn plain_room() -> World {
+    let mut world = World::new();
+    let place = |x: f32, y: f32, z: f32| Affine3A::from_translation(Vec3::new(x, y, z));
+    let half = Matter::matte(Bands([0.6; 4]));
+    let bulb = Mesh::ball(0.05, 12);
+    let lamp = Matter::lamp(Bands::ALL, 800.0, bulb.area());
+    for (mesh, matter, place) in [
+        (
+            Mesh::block(Vec3::new(4.0, 2.5, 5.0), 1.0).inside_out(),
+            half,
+            place(0.0, 1.25, 0.0),
+        ),
+        // The lamp is behind this for all that the eye sees.
+        (
+            Mesh::block(Vec3::new(1.2, 0.1, 1.2), 1.0),
+            half,
+            place(-0.8, 1.9, -0.8),
+        ),
+        (
+            Mesh::block(Vec3::new(0.6, 0.8, 0.6), 1.0),
+            half,
+            place(-1.0, 0.4, -1.4),
+        ),
+        (
+            Mesh::block(Vec3::new(0.4, 1.2, 0.4), 1.0),
+            half,
+            place(0.2, 0.6, -1.8),
+        ),
+        (bulb, lamp, place(-0.8, 2.1, -0.8)),
+    ] {
+        world.add(mesh, matter, place).expect("it is fine");
+    }
+    world
+}
+
+/// How far a part of the picture gets away from what it is on average around that time, while the eye goes through a room.
+/// The parts are 16 pixels wide, and each result is a share of the light of the whole picture: the largest one, and the mean of
+/// all squares, without its root taken.
+fn blinks(world: &mut World, effort: Effort) -> [f64; 2] {
+    const SIZE: [u32; 2] = [128, 96];
+    const PICTURES: usize = 160;
+    const AROUND: usize = 6;
+    let gpu = gpu();
+    let stage = Stage::new(&gpu, world, Way::Tree).expect("it fits");
+    let mut live = Live::new(&gpu, &stage, SIZE, effort).expect("it fits");
+    let mut parts: Vec<Vec<f64>> = vec![];
+    let mut whole = 0.0;
+    for picture in 0..PICTURES {
+        let gone = picture as f32 / PICTURES as f32;
+        let at = Vec3::new(0.9, 1.4, 0.9 - 1.1 * gone);
+        let eye = Eye::towards(at, at + Vec3::new(-0.6 - 0.3 * gone, -0.2, -1.0));
+        let light = next(&gpu, &mut live, &stage, eye);
+        whole += mean(&light) / PICTURES as f64;
+        let [across, down] = SIZE.map(|v| v / 16);
+        let mut now = vec![0.0; (across * down) as usize];
+        for (i, pixel) in light.iter().enumerate() {
+            let (x, y) = (i as u32 % SIZE[0] / 16, i as u32 / SIZE[0] / 16);
+            now[(y * across + x) as usize] += f64::from(pixel[1]) / 256.0;
+        }
+        parts.push(now);
+    }
+    let mut largest: f64 = 0.0;
+    let mut squares = vec![];
+    for i in 16 + AROUND..PICTURES - AROUND {
+        for part in 0..parts[i].len() {
+            let around = &parts[i - AROUND..=i + AROUND];
+            let usual = around.iter().map(|all| all[part]).sum::<f64>() / around.len() as f64;
+            let off = (parts[i][part] - usual) / whole;
+            largest = largest.max(off.abs());
+            squares.push(off * off);
+        }
+    }
+    [largest, squares.iter().sum::<f64>() / squares.len() as f64]
+}
+
+/// Smaller cells take the place of larger ones all the time while the eye comes closer. If each began with nothing, a few
+/// rays and photons would say how bright it is, and fog would blink.
+#[test]
+fn fog_does_not_blink_while_the_eye_moves() {
+    let few = Effort {
+        photons: 1 << 10,
+        ..EFFORT
+    };
+    let mut world = plain_room();
+    world.set_haze(Some(Haze::fog(12.0)));
+    let [largest, squares] = blinks(&mut world, few);
+    println!("{largest}, {squares}");
+    // 4.9 and 0.0136 when each cell began with nothing, and a heavy photon counted as much as any.
+    assert!(largest < 2.5, "{largest}");
+    assert!(squares < 0.008, "{squares}");
+}
+
+/// The same after a jump, in clear air. Parts of the first picture have to be about as bright as they are later.
+#[test]
+fn new_cells_know_what_others_knew() {
+    const SIDE: usize = 128;
+    const PART: usize = 32;
+    let mut world = plain_room();
+    let gpu = gpu();
+    let stage = Stage::new(&gpu, &mut world, Way::Tree).expect("it fits");
+    let few = Effort {
+        photons: 1 << 8,
+        ..EFFORT
+    };
+    let mut live = Live::new(&gpu, &stage, [SIDE as u32; 2], few).expect("it fits");
+    let to = Vec3::new(0.5, 0.0, -1.0);
+    let far = Vec3::new(0.9, 2.0, 1.6);
+    let mut parts = |eye: Eye, pictures: u32| {
+        let mut sums = [0.0; (SIDE / PART) * (SIDE / PART)];
+        for _ in 0..pictures {
+            for (i, pixel) in next(&gpu, &mut live, &stage, eye).iter().enumerate() {
+                let (x, y) = (i % SIDE / PART, i / SIDE / PART);
+                sums[y * (SIDE / PART) + x] += f64::from(pixel[1]) / f64::from(pictures);
+            }
+        }
+        sums
+    };
+    let mut squares = 0.0;
+    let mut share = 1.0;
+    for jump in 0..5 {
+        let eye = Eye::towards(to + share * (far - to), to);
+        let first = parts(eye, 1);
+        parts(eye, 48);
+        let usual = parts(eye, 48);
+        // At first, it knows nothing at all.
+        if jump > 0 {
+            for (first, usual) in first.iter().zip(usual) {
+                let off = first / usual - 1.0;
+                squares += off * off / (4 * SIDE / PART * SIDE / PART) as f64;
+            }
+        }
+        share *= 0.7;
+    }
+    let off = squares.sqrt();
+    println!("parts of the first picture are off by {off}");
+    // 0.097 when each cell began with nothing.
+    assert!(off < 0.06, "{off}");
+}
+
 /// Threads and tables on the graphics card do things in any order. That mustn't change the picture.
 #[test]
 fn every_run_is_the_same() {
@@ -546,17 +849,28 @@ fn every_run_in_fog_is_the_same() {
 /// More than a guide can know, so some have to stay out.
 #[test]
 fn every_run_with_many_lamps_is_the_same() {
+    all_runs_are_the_same(many_lamps);
+}
+
+/// Each part of the picture has a list of lamps then, too.
+#[test]
+fn every_run_with_many_lamps_in_fog_is_the_same() {
     all_runs_are_the_same(|world| {
-        let bulb = Mesh::ball(0.02, 8);
-        let light = Matter::lamp(Bands::ALL, 20.0, bulb.area());
-        for i in 0..100_u8 {
-            let [x, z] = [i % 10, i / 10].map(|v| 0.2 * (f32::from(v) - 4.5));
-            let place = Affine3A::from_translation(Vec3::new(x, 1.8, z));
-            world
-                .add(bulb.clone(), light, place)
-                .expect("a ball is fine");
-        }
+        many_lamps(world);
+        world.set_haze(Some(Haze::fog(12.0)));
     });
+}
+
+fn many_lamps(world: &mut World) {
+    let bulb = Mesh::ball(0.02, 8);
+    let light = Matter::lamp(Bands::ALL, 20.0, bulb.area());
+    for i in 0..100_u8 {
+        let [x, z] = [i % 10, i / 10].map(|v| 0.2 * (f32::from(v) - 4.5));
+        let place = Affine3A::from_translation(Vec3::new(x, 1.8, z));
+        world
+            .add(bulb.clone(), light, place)
+            .expect("a ball is fine");
+    }
 }
 
 fn all_runs_are_the_same(change: impl Fn(&mut World)) {
