@@ -674,11 +674,8 @@ fn a_tube_behind_a_wall_takes_no_rays_from_the_fog() {
     assert!(with[2] < 2.0 * without[2], "{} and {}", with[2], without[2]);
 }
 
-/// Fog behind the coloured window of a dark hall is much brighter than the fog in front of it. A pixel looks at one of
-/// both, and that has to be the one that brings the light.
-#[test]
-fn fog_shines_through_the_window_of_a_dark_hall() {
-    let gpu = gpu();
+/// A dark hall in fog with a coloured window at its end, 20 m away, and fog in bright light behind that.
+fn dark_hall() -> World {
     let mut world = World::new();
     let black = Matter::matte(Bands::NONE);
     let place = |x: f32, y: f32| Affine3A::from_translation(Vec3::new(x, y, -10.0));
@@ -716,35 +713,87 @@ fn fog_shines_through_the_window_of_a_dark_hall() {
     }
     world.set_sky(Sky::even(Bands([1000.0; 4])));
     world.set_haze(Some(Haze::fog(40.0)));
-    let eye = Eye {
-        fov: 0.05,
-        ..Eye::towards(-Vec3::Z, -20.0 * Vec3::Z)
-    };
+    world
+}
+
+const DOWN_THE_HALL: Eye = Eye {
+    fov: 0.05,
+    at: Vec3::NEG_Z,
+    ahead: Vec3::NEG_Z,
+    up: Vec3::Y,
+};
+
+/// The light of each pixel in the next picture.
+fn next(gpu: &GpuContext, live: &mut Live, stage: &Stage, eye: Eye) -> Vec<f64> {
+    let mut encoder = gpu.device.create_command_encoder(&Default::default());
+    live.encode(gpu, &mut encoder, stage, eye, [0.5; 2], 0.01)
+        .expect("the stage is the same");
+    gpu.queue.submit(Some(encoder.finish()));
+    let seen = read_float_texture(gpu, live.light()).expect("the device works");
+    seen.iter().map(|pixel| f64::from(pixel[1])).collect()
+}
+
+/// The mean of the light, and how far pixels are off from that on average, as a part of it.
+fn mean_and_noise(lights: &[f64]) -> [f64; 2] {
+    let whole = lights.iter().sum::<f64>() / lights.len() as f64;
+    let squares = lights.iter().map(|v| (v / whole - 1.0) * (v / whole - 1.0));
+    [whole, (squares.sum::<f64>() / lights.len() as f64).sqrt()]
+}
+
+/// Fog behind the coloured window of a dark hall is much brighter than the fog in front of it. A pixel looks at one of
+/// both, and that has to be the one that brings the light.
+#[test]
+fn fog_shines_through_the_window_of_a_dark_hall() {
+    let gpu = gpu();
+    let mut world = dark_hall();
+    let eye = DOWN_THE_HALL;
     let stage = Stage::new(&gpu, &mut world, Way::Tree).expect("the world is fine");
     let mut live = Live::new(&gpu, &stage, [32; 2], EFFORT).expect("it fits");
     let mut lights = vec![];
     for frame in 0..160 {
-        let mut encoder = gpu.device.create_command_encoder(&Default::default());
-        live.encode(&gpu, &mut encoder, &stage, eye, [0.5; 2], 0.01)
-            .expect("the stage is the same");
-        gpu.queue.submit(Some(encoder.finish()));
+        let light = next(&gpu, &mut live, &stage, eye);
         if frame >= 64 {
-            let seen = read_float_texture(&gpu, live.light()).expect("the device works");
-            lights.extend(seen.iter().map(|pixel| f64::from(pixel[1])));
+            lights.extend(light);
         }
     }
     let mut picture = Reference::new(&gpu, &stage, [32; 2], eye, 1).expect("it fits");
     picture.run(&gpu, &stage, 1000).expect("the device works");
     let exact = picture.read(&gpu).expect("the device works");
     let exact = exact.iter().map(|p| f64::from(p.to_xyz()[1])).sum::<f64>() / exact.len() as f64;
-    let whole = lights.iter().sum::<f64>() / lights.len() as f64;
-    let squares = lights.iter().map(|v| (v / whole - 1.0) * (v / whole - 1.0));
-    let noise = (squares.sum::<f64>() / lights.len() as f64).sqrt();
+    let [whole, noise] = mean_and_noise(&lights);
     println!("light {whole} for {exact}, noise {noise}");
     // Cells are as wide as a tenth of the window here, so it isn't exact.
     assert!((whole / exact - 1.0).abs() < 0.1, "{whole} for {exact}");
     // 1.74 when both counted the same.
     assert!(noise < 1.0, "{noise}");
+}
+
+/// While the eye comes closer, smaller cells take the place of larger ones in the fog behind the window. In the first
+/// picture, none of them were there yet, and the fog seemed to be dark. So hardly any pixel looked at it, and the window was
+/// black for a picture.
+#[test]
+fn a_window_does_not_go_out_while_the_eye_moves() {
+    let gpu = gpu();
+    let mut world = dark_hall();
+    let stage = Stage::new(&gpu, &mut world, Way::Tree).expect("the world is fine");
+    let mut live = Live::new(&gpu, &stage, [32; 2], EFFORT).expect("it fits");
+    let mut worst = 0.0_f64;
+    for frame in 0..256_u16 {
+        let walked = 0.08 * f32::from(frame.saturating_sub(64));
+        let eye = Eye {
+            at: Vec3::NEG_Z * (1.0 + walked),
+            ..DOWN_THE_HALL
+        };
+        let light = next(&gpu, &mut live, &stage, eye);
+        if frame >= 64 {
+            let [whole, noise] = mean_and_noise(&light);
+            if noise > worst {
+                println!("after {walked} m: light {whole}, noise {noise}");
+            }
+            worst = worst.max(noise);
+        }
+    }
+    assert!(worst < 1.5, "{worst}");
 }
 
 /// Outside of a dark hall, the Sun shines on fog. Rays of cells in the hall that fog turned outside to look right past the

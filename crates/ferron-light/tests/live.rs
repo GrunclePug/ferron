@@ -447,6 +447,38 @@ fn a_pane_shows_a_lamp_in_every_picture() {
     }
 }
 
+/// A candle in a thick glass is there in every picture. Something that denoises has to know that none of its light is noise,
+/// or it takes the small bright flame for some.
+#[test]
+fn a_lamp_behind_thick_glass_is_no_noise() {
+    let ball = Mesh::ball(0.3, 32);
+    let lamp = Matter::lamp(Bands::ALL, 1000.0, ball.area());
+    let block = Mesh::block(Vec3::new(4.0, 4.0, 0.05), 1.0);
+    let place = |z: f32| Affine3A::from_translation(Vec3::Z * z);
+    let mut world = World::new();
+    world.add(ball, lamp, place(0.0)).expect("it is fine");
+    let glass = world.add(block, Matter::glass(), place(1.0));
+    glass.expect("it is fine");
+    let gpu = gpu();
+    let stage = Stage::new(&gpu, &mut world, Way::Tree).expect("it fits");
+    let mut live = Live::new(&gpu, &stage, [32; 2], EFFORT).expect("it fits");
+    // It fills the picture.
+    let eye = Eye {
+        fov: 0.05,
+        ..Eye::towards(Vec3::Z * 3.0, Vec3::ZERO)
+    };
+    let pixels = (0..8).flat_map(|_| next(&gpu, &mut live, &stage, eye));
+    // One look in twelve goes back from the glass, and may call itself noise.
+    let lit = pixels.filter(|p| p[1] > 1.0).collect::<Vec<_>>();
+    let noise = lit.iter().filter(|p| p[3] > 0.01).count();
+    println!(
+        "{} pixels with light, {noise} of them maybe noise",
+        lit.len()
+    );
+    assert!(lit.len() > 7000, "{}", lit.len());
+    assert!(noise * 20 < lit.len(), "{noise} of {}", lit.len());
+}
+
 /// What a pane mirrors is all that one sees in a dark window. If only one look in twelve went back from it, one pixel in
 /// twelve would show all of the light.
 #[test]
