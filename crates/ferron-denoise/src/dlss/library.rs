@@ -27,6 +27,12 @@ const SHADER: &str = concat!(
 /// Pixels on each side of a group in `shaders/dlss.wgsl`.
 const SIDE: u32 = 8;
 
+/// Pixels on each side of a tile there.
+const TILE: u32 = 16;
+
+/// And of a part of one.
+const PART: u32 = 4;
+
 /// `Settings` in `shaders/dlss.wgsl`.
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -34,9 +40,14 @@ struct Settings {
     there: [[f32; 4]; 3],
     back: [[f32; 4]; 3],
     surfaces: [[f32; 4]; 3],
+    knows_noise: u32,
+    _pad: [u32; 3],
 }
 
-const _: () = assert!(size_of::<Settings>() == 144);
+const _: () = {
+    assert!(size_of::<Settings>() == 160);
+    assert!(std::mem::offset_of!(Settings, knows_noise) == 144);
+};
 
 /// A matrix by rows.
 type Matrix = [[f32; 3]; 3];
@@ -138,7 +149,7 @@ impl Opening {
     }
 }
 
-/// NVIDIA's library at work on a device. Clones share it.
+/// NVIDIA's library at work on a device. Clones share it. A program can only have one device with it at a time.
 #[derive(Clone)]
 pub struct Dlss {
     sdk: Arc<Mutex<DlssSdk>>,
@@ -159,13 +170,23 @@ fn mode(quality: Quality) -> DlssPerfQualityMode {
 pub struct RayReconstruction {
     colours: Colours,
     dlss: DlssRayReconstruction,
+    collect: wgpu::ComputePipeline,
     prepare: wgpu::ComputePipeline,
     finish: wgpu::ComputePipeline,
     settings: wgpu::Buffer,
+    /// The light without sparks, and then with what tiles give back of them.
+    even: wgpu::Texture,
     light: wgpu::Texture,
     diffuse: wgpu::Texture,
     specular: wgpu::Texture,
-    depth: wgpu::Texture,
+    /// What each tile gives back, how often there is something to give, and what DLSS wants to know
+    /// besides, of this picture and of the one before. They take turns.
+    sparks: [wgpu::Texture; 2],
+    often: [wgpu::Texture; 2],
+    depth: [wgpu::Texture; 2],
+    calm: [wgpu::Texture; 2],
+    /// In place of what is from the picture before, if there is none.
+    nothing: wgpu::Texture,
     made: wgpu::Texture,
     picture: wgpu::Texture,
     /// Whether the next picture has none before it.
@@ -221,9 +242,12 @@ impl RayReconstruction {
             })
         };
         let half = wgpu::TextureFormat::Rgba16Float;
+        let number = wgpu::TextureFormat::R32Float;
+        let twice = |label, format, size| [(); 2].map(|()| texture(label, format, size));
         let new = Self {
             colours,
             dlss,
+            collect: gpu.compute_pipeline(SHADER, "collect"),
             prepare: gpu.compute_pipeline(SHADER, "prepare"),
             finish: gpu.compute_pipeline(SHADER, "finish"),
             settings: gpu.device.create_buffer(&wgpu::BufferDescriptor {
@@ -232,10 +256,19 @@ impl RayReconstruction {
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             }),
+            even: texture("dlss-even", half, input),
             light: texture("dlss-light", half, input),
             diffuse: texture("dlss-diffuse", half, input),
             specular: texture("dlss-specular", half, input),
-            depth: texture("dlss-depth", wgpu::TextureFormat::R32Float, input),
+            sparks: twice("dlss-sparks", half, input.map(|side| side.div_ceil(TILE))),
+            often: twice(
+                "dlss-often",
+                wgpu::TextureFormat::Rgba32Float,
+                input.map(|side| side.div_ceil(PART)),
+            ),
+            depth: twice("dlss-depth", number, input),
+            calm: twice("dlss-calm", number, input),
+            nothing: texture("dlss-nothing", half, [1, 1]),
             made: texture("dlss-made", half, output),
             picture: texture("dlss-picture", half, output),
             fresh: true,
@@ -249,7 +282,7 @@ impl RayReconstruction {
             &mut encoder,
             &new.finish,
             &[(1, &view(&new.picture)), (5, &view(&new.made))],
-            output,
+            output.map(|side| side.div_ceil(SIDE)),
         );
         gpu.queue.submit([encoder.finish()]);
         Ok(new)
@@ -298,34 +331,84 @@ impl RayReconstruction {
                 there: columns(there, frame.exposure),
                 back: columns(back, frame.exposure.recip()),
                 surfaces: columns(&FROM_REC709, 1.0),
+                knows_noise: u32::from(frame.knows_noise),
+                _pad: [0; 3],
             }],
         );
+        for turns in [
+            &mut self.sparks,
+            &mut self.often,
+            &mut self.depth,
+            &mut self.calm,
+        ] {
+            turns.swap(0, 1);
+        }
         let view = |texture: &wgpu::Texture| texture.create_view(&Default::default());
-        let [light, diffuse, specular, depth, made, picture] = [
+        let [even, light, diffuse, specular, made, picture] = [
+            &self.even,
             &self.light,
             &self.diffuse,
             &self.specular,
-            &self.depth,
             &self.made,
             &self.picture,
         ]
         .map(view);
+        let [sparks, often, depth, calm] = [
+            &self.sparks[0],
+            &self.often[0],
+            &self.depth[0],
+            &self.calm[0],
+        ]
+        .map(view);
+        let before = [
+            &self.made,
+            &self.sparks[1],
+            &self.often[1],
+            &self.depth[1],
+            &self.calm[1],
+        ];
+        let [old_made, old_sparks, old_often, old_depth, old_calm] =
+            before.map(|texture| view(if self.fresh { &self.nothing } else { texture }));
         let [input, output] = self.sizes();
+        self.pass(
+            gpu,
+            encoder,
+            &self.collect,
+            &[
+                (1, frame.light),
+                (2, frame.diffuse),
+                (3, frame.specular),
+                (4, frame.motion),
+                (8, &depth),
+                (10, &old_made),
+                (11, &old_sparks),
+                (14, &even),
+                (15, &sparks),
+                (18, &often),
+                (19, &old_often),
+            ],
+            input.map(|side| side.div_ceil(TILE)),
+        );
         self.pass(
             gpu,
             encoder,
             &self.prepare,
             &[
-                (1, frame.light),
                 (2, frame.diffuse),
                 (3, frame.specular),
                 (4, frame.motion),
                 (5, &light),
                 (6, &diffuse),
                 (7, &specular),
-                (8, &depth),
+                (9, &calm),
+                (10, &old_made),
+                (12, &old_depth),
+                (13, &old_calm),
+                (16, &even),
+                (17, &sparks),
+                (20, &often),
             ],
-            input,
+            input.map(|side| side.div_ceil(SIDE)),
         );
         let commands = self.dlss.render(
             DlssRayReconstructionRenderParameters {
@@ -343,7 +426,7 @@ impl RayReconstruction {
                 color_before_transparency: None,
                 screen_space_subsurface_scattering_guide: None,
                 depth_of_field_guide: None,
-                responsivity_mask: None,
+                responsivity_mask: Some(&calm),
                 alpha: None,
                 dlss_output_alpha: None,
                 dlss_output: &made,
@@ -372,7 +455,7 @@ impl RayReconstruction {
             encoder,
             &self.finish,
             &[(1, &made), (5, &picture)],
-            output,
+            output.map(|side| side.div_ceil(SIDE)),
         );
         Ok(())
     }
@@ -383,7 +466,7 @@ impl RayReconstruction {
         encoder: &mut wgpu::CommandEncoder,
         pipeline: &wgpu::ComputePipeline,
         textures: &[(u32, &wgpu::TextureView)],
-        size: [u32; 2],
+        groups: [u32; 2],
     ) {
         let mut entries = vec![wgpu::BindGroupEntry {
             binding: 0,
@@ -408,7 +491,7 @@ impl RayReconstruction {
         });
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &group, &[]);
-        pass.dispatch_workgroups(size[0].div_ceil(SIDE), size[1].div_ceil(SIDE), 1);
+        pass.dispatch_workgroups(groups[0], groups[1], 1);
     }
 }
 

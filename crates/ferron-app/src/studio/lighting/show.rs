@@ -237,6 +237,7 @@ impl Show {
         let view = |texture: &wgpu::Texture| texture.create_view(&Default::default());
         let frame = Frame {
             light: &view(self.live.light()),
+            knows_noise: true,
             diffuse: &view(self.live.diffuse()),
             specular: &view(self.live.specular()),
             normal: &view(self.live.normal()),

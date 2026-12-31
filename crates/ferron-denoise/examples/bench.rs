@@ -76,6 +76,7 @@ fn time(
             let [light, diffuse, specular, normal, motion] = &views;
             let frame = Frame {
                 light,
+                knows_noise: false,
                 diffuse,
                 specular,
                 normal,

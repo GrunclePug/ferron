@@ -22,6 +22,7 @@
 //! let mut encoder = gpu.device.create_command_encoder(&Default::default());
 //! denoiser.encode(&gpu, &mut encoder, &Frame {
 //!     light: &view(&light),
+//!     knows_noise: false,
 //!     diffuse: &view(&diffuse),
 //!     specular: &view(&specular),
 //!     normal: &view(&normal),

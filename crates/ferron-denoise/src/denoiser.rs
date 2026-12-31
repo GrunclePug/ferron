@@ -46,6 +46,10 @@ const _: () = {
 pub struct Frame<'a> {
     /// The noisy light, linear.
     pub light: &'a wgpu::TextureView,
+    /// Whether the alpha of `light` is the part of it that may be noise, from 0 to 1. A lamp that one sees, or its
+    /// image in a mirror, is there in every picture. DLSS mustn't take that for a ray that found something
+    /// very bright by chance.
+    pub knows_noise: bool,
     /// Part of the light that a matte surface reflects.
     pub diffuse: &'a wgpu::TextureView,
     /// The same for metals, mirrors and glossy coats, at the angle at which one looks and averaged

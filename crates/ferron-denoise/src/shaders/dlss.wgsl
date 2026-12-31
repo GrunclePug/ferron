@@ -6,6 +6,8 @@ struct Settings {
     back: mat3x3<f32>,
     // From the colours of surfaces to ACEScg.
     surfaces: mat3x3<f32>,
+    // Whether the alpha of the light is the part of it that may be noise.
+    knows_noise: u32,
 }
 
 @group(0) @binding(0) var<uniform> settings: Settings;
@@ -17,25 +19,349 @@ struct Settings {
 @group(0) @binding(6) var diffuse_out: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(7) var specular_out: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(8) var depth_out: texture_storage_2d<r32float, write>;
+@group(0) @binding(9) var calm_out: texture_storage_2d<r32float, write>;
+// Of the picture before, or a single 0 if there is none: what DLSS made, the light of its sparks, the depth, and how calm
+// it was.
+@group(0) @binding(10) var old_made: texture_2d<f32>;
+@group(0) @binding(11) var old_sparks: texture_2d<f32>;
+@group(0) @binding(12) var old_depth: texture_2d<f32>;
+@group(0) @binding(13) var old_calm: texture_2d<f32>;
+// The light without sparks, with the part of all that may be noise, and that of the sparks of each tile.
+@group(0) @binding(14) var even_out: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(15) var sparks_out: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(16) var even: texture_2d<f32>;
+@group(0) @binding(17) var sparks: texture_2d<f32>;
+// Which part of the pixels were sparks around a place, for each part of a tile, for how many pictures it was in view, and
+// which part of what its tile has to give is usual there.
+@group(0) @binding(18) var often_out: texture_storage_2d<rgba32float, write>;
+@group(0) @binding(19) var old_often: texture_2d<f32>;
+@group(0) @binding(20) var often: texture_2d<f32>;
 
 // Depth of the sky.
 const FAR: f32 = 65504.0;
 
+fn depth_at(pixel: vec2<i32>) -> f32 {
+    return min(textureLoad(motion_in, pixel, 0).z, FAR);
+}
+
+fn most_of(light: vec3<f32>) -> f32 {
+    return max(max(light.r, light.g), light.b);
+}
+
+// The light of a pixel, and which part of it may be noise. 1 looks white.
+fn light_at(pixel: vec2<i32>) -> vec4<f32> {
+    let last = vec2<i32>(textureDimensions(light_in)) - 1;
+    let here = textureLoad(light_in, clamp(pixel, vec2(0), last), 0);
+    return vec4(settings.there * sound(here.rgb), select(1.0, clamp(here.a, 0.0, 1.0), settings.knows_noise == 1u));
+}
+
+fn noise_at(pixel: vec2<i32>) -> vec3<f32> {
+    let light = light_at(pixel);
+    return light.rgb * light.a;
+}
+
+// Sparks
+//
+// Now and then, a ray finds something far brighter than most others from there do, such as the board right behind a neon
+// tube. DLSS mostly ignores a single pixel like that. But fog blurs what is behind it, and hands what a single ray has found
+// to up to five others. DLSS makes a dot of light out of them that is gone in the next picture. So no colour of a pixel may
+// be more than a few times as bright as it was around there in the last picture that DLSS made. There is no limit if many
+// pixels next to it are about as bright, because then it is something to see. The light may also know which part of it is
+// there in every picture, such as a neon tube in a window pane, which is only a pixel wide. That part has no limit, or its
+// tile would glow around it.
+//
+// The light that this takes away is real. Without it, a dark street would lose the light of its lamps on the wet road. So
+// each tile of the picture gives it back to its pixels, spread over some pictures. Most of it goes to what was bright in
+// the last picture, and to where most sparks come from.
+//
+// Some light comes by few pixels all the time, though, such as that of a window that a ray hardly ever finds the way
+// through. DLSS makes a clear window of it if one pixel in 20 has it, and tiles would only put a glow around it. So the
+// limit holds where sparks are rare.
+
+const TILE: u32 = 16u;          // as in `dlss/library.rs`
+const PART: u32 = 4u;           // of a tile, also there
+const LONELY: f32 = 4.0;        // times what was there
+const NEARLY: f32 = 0.25;       // as bright as it
+const MANY: u32 = 8u;           // of the 24 around it, as at a lamp that comes out from behind a wall
+const DARKEST: f32 = 0.05;      // that is a limit, times what looks white
+// What a tile gives back of a pixel, times what looks white. A single ray can bring thousands of times that, and to spread
+// it would make the whole tile flash. It is less than one part in a hundred of the light.
+const GIVEN: f32 = 30.0;
+// Over how many pictures. With 32, the light went too far astray while the eye moves, because each picture blurs the tiles.
+const SPREAD: f32 = 8.0;
+// The most that a pixel gets of that in a picture, times what it had in the last one, if its tile usually has less to give.
+// A single coloured ray made a blue spot on a yellow wall, or a glow on a black one, that took ten pictures to fade.
+const GIFT: f32 = 0.5;
+// What a single picture brings counts as usual up to so many times what was. So a single spark isn't usual, but light that
+// always comes by few pixels soon is. Without that, a place with such light would stay dark. It is at least the first of
+// these, and grows faster up to the second one, which one hardly sees, and where the place is new.
+const UNUSUAL: f32 = 4.0;
+const FASTER: f32 = 16.0;
+const USUAL = vec2(0.0005, 0.02);
+const NEW: f32 = 12.0;          // pictures
+const COUNTED: f32 = 32.0;      // pictures for how many pixels were sparks
+// What part of the pixels may be sparks: the limit holds up to the first one, and there is none from the second one on.
+const OFTEN = vec2(0.03, 0.06);
+const FIRST: f32 = 4.0;         // pictures that a new place seems to have had so many already
+
+// Where a pixel was in the picture before, in its own pixels.
+fn place_before(pixel: vec2<i32>) -> vec2<f32> {
+    return vec2<f32>(pixel) + 0.5 + textureLoad(motion_in, pixel, 0).xy;
+}
+
+// The same for the middle of a tile. Even half a pixel beside it, light would crawl from tile to tile.
+fn tile_before(corner: vec2<u32>, wide: u32) -> vec2<f32> {
+    let middle = corner + wide / 2u;
+    let pixel = vec2<i32>(min(middle, textureDimensions(motion_in) - 1u));
+    return vec2<f32>(middle) + textureLoad(motion_in, pixel, 0).xy;
+}
+
+// Whether there is a picture before, and it shows that place.
+fn is_known(place: vec2<f32>) -> bool {
+    return textureDimensions(old_made).x > 1u && all(place >= vec2(0.0)) && all(place < vec2<f32>(textureDimensions(motion_in)));
+}
+
+// Where that is in the picture that DLSS made.
+fn made_at(place: vec2<f32>) -> vec2<i32> {
+    return vec2<i32>(place * vec2<f32>(textureDimensions(old_made)) / vec2<f32>(textureDimensions(motion_in)));
+}
+
+// The most that a pixel may have, if there is a limit.
+fn limit_at(pixel: vec2<i32>, light: vec3<f32>, place: vec2<f32>) -> vec3<f32> {
+    if most_of(light) <= DARKEST || !is_known(place) {
+        return light;
+    }
+    let last = vec2<i32>(textureDimensions(old_made)) - 1;
+    let at = made_at(place);
+    var usual = vec3(0.0);
+    for (var i = 0; i < 9; i++) {
+        let to = 2 * vec2(i % 3 - 1, i / 3 - 1);
+        usual = max(usual, textureLoad(old_made, clamp(at + to, vec2(0), last), 0).rgb);
+    }
+    let limit = max(LONELY * usual, vec3(DARKEST));
+    let over = most_of(light / limit);
+    if over <= 1.0 {
+        return light;
+    }
+    var others = 0u;
+    for (var i = 0; i < 25; i++) {
+        let to = vec2(i % 5 - 2, i / 5 - 2);
+        if any(to != vec2(0)) && most_of(noise_at(pixel + to) / limit) > NEARLY * over {
+            others += 1u;
+        }
+    }
+    return select(min(light, limit), light, others >= MANY);
+}
+
+// The four tiles around a place in pixels, by how much each counts there.
+struct Around {
+    low: vec2<i32>,
+    share: vec2<f32>,
+    is_seen: bool,      // or it is far outside of the picture
+}
+
+fn around(tiles: texture_2d<f32>, wide: u32, place: vec2<f32>) -> Around {
+    let at = place / f32(wide) - 0.5;
+    let low = floor(at);
+    let is_seen = all(at >= vec2(-1.0)) && all(at <= vec2<f32>(textureDimensions(tiles)));
+    return Around(vec2<i32>(low), at - low, is_seen);
+}
+
+fn weight_of(there: Around, i: i32) -> f32 {
+    let weight = select(1.0 - there.share, there.share, vec2(i & 1, i >> 1u) == vec2(1));
+    return select(0.0, weight.x * weight.y, there.is_seen);
+}
+
+fn tile_of(tiles: texture_2d<f32>, there: Around, i: i32) -> vec4<f32> {
+    let last = vec2<i32>(textureDimensions(tiles)) - 1;
+    return textureLoad(tiles, clamp(there.low + vec2(i & 1, i >> 1u), vec2(0), last), 0);
+}
+
+// Which part of the pixels around a place in pixels were sparks, for how many pictures it was in view, and which part
+// of what tiles have to give is usual there.
+fn often_at(tiles: texture_2d<f32>, place: vec2<f32>) -> vec3<f32> {
+    let there = around(tiles, PART, place);
+    var sum = vec3(0.0);
+    for (var i = 0; i < 4; i++) {
+        sum += weight_of(there, i) * tile_of(tiles, there, i).xyz;
+    }
+    return sum;
+}
+
+// What tiles give back around a place in pixels: the mean for a pixel, and how many shares it has on average.
+fn sparks_at(tiles: texture_2d<f32>, place: vec2<f32>) -> vec4<f32> {
+    let there = around(tiles, TILE, place);
+    var sum = vec4(0.0);
+    for (var i = 0; i < 4; i++) {
+        sum += weight_of(there, i) * tile_of(tiles, there, i);
+    }
+    return sum;
+}
+
+// How much of the limit there is at a place, if it is new, or so many of its pixels were sparks.
+fn limited(often: vec3<f32>) -> f32 {
+    return 1.0 - smoothstep(OFTEN.x, OFTEN.y, select(often.x, OFTEN.y, often.y == 0.0));
+}
+
+// How many shares a pixel gets of the light of its tile. It gets more if it was brighter in the picture before, or a black
+// thing would glow in front of a white wall. But a lamp mustn't get all that belongs to the wall next to it, so that counts
+// up to what a surface can show in bright light, and only the part of it that may be noise. And it gets more where more
+// sparks come from, because the wall around a bright window has none of its light.
+fn shares_of(pixel: vec2<i32>, place: vec2<f32>, often: vec3<f32>, noise: f32) -> f32 {
+    const LEAST = 0.02;
+    const BRIGHT = 10.0;
+    const RARELY = 0.002;
+    let shows = dot(textureLoad(diffuse_in, pixel, 0).rgb + textureLoad(specular_in, pixel, 0).rgb, vec3(1.0 / 3.0)) + LEAST;
+    var bright = shows;
+    if is_known(place) {
+        let last = vec2<i32>(textureDimensions(old_made)) - 1;
+        let old = clean(textureLoad(old_made, clamp(made_at(place), vec2(0), last), 0).rgb);
+        bright = clamp(noise * dot(old, vec3(1.0 / 3.0)), 1e-3, max(BRIGHT * shows, 0.5));
+    }
+    return bright * (1.0 + often.x / RARELY);
+}
+
+// What each pixel of a tile gives, and whether it is a spark. And which part of the limit it has, and that times its
+// shares.
+var<workgroup> given: array<vec4<f32>, 256>;
+var<workgroup> gets: array<vec2<f32>, 256>;
+// Which part of what the tile has to give is usual there.
+var<workgroup> usual: f32;
+
+@compute @workgroup_size(16, 16)
+fn collect(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocation_id) own: vec3<u32>,
+    @builtin(workgroup_id) tile: vec3<u32>, @builtin(local_invocation_index) number: u32) {
+    let size = textureDimensions(light_in);
+    given[number] = vec4(0.0);
+    gets[number] = vec2(0.0);
+    if all(id.xy < size) {
+        let pixel = vec2<i32>(id.xy);
+        let all = light_at(pixel);
+        let light = all.rgb * all.a;
+        let place = place_before(pixel);
+        let limit = limit_at(pixel, light, place);
+        let often = often_at(old_often, place);
+        let part = limited(often);
+        gets[number] = part * vec2(1.0, shares_of(pixel, place, often, all.a));
+        var rest = light;
+        if any(limit < light) {
+            rest = mix(light, limit, part);
+            let most = light * min(GIVEN / most_of(light), 1.0);
+            given[number] = vec4(max(most - limit, vec3(0.0)) * part, 1.0);
+        }
+        textureStore(even_out, pixel, vec4(clean(all.rgb - light + rest), all.a));
+        // A shader can write to no more than four textures on every device, and `prepare` has those.
+        textureStore(depth_out, pixel, vec4(depth_at(pixel)));
+    }
+    workgroupBarrier();
+    if number == 0u {
+        var sum = vec3(0.0);
+        var all = vec2(0.0);
+        for (var i = 0u; i < TILE * TILE; i++) {
+            sum += given[i].rgb;
+            all += gets[i];
+        }
+        let place = tile_before(tile.xy * TILE, TILE);
+        let shares = all.y / max(all.x, 1e-3);
+        // While the eye moves, a tile takes over something of those next to it. That is by how many shares each has, or
+        // the light of a bright one would end up on the dark road beside it.
+        let there = around(old_sparks, TILE, place);
+        var before = vec3(0.0);
+        for (var i = 0; i < 4; i++) {
+            let old = tile_of(old_sparks, there, i);
+            before += weight_of(there, i) * old.rgb * min(shares / max(old.a, 1e-6), 2.0);
+        }
+        // For each pixel that has a limit. So nothing is lost or counts twice while that changes.
+        const LEAST = 8.0;
+        let mean = sum / max(all.x, LEAST);
+        let old = often_at(old_often, place);
+        let pictures = clamp(old.y - FIRST, 1.0, SPREAD);
+        let gives = clean(mix(before, mean, 1.0 / pictures));
+        textureStore(sparks_out, tile.xy, vec4(gives, shares));
+        let was = old.z * most_of(before);
+        let faster = FASTER * max(was, USUAL.x);
+        let most = select(max(UNUSUAL * was, min(faster, USUAL.y)), faster, old.y < NEW);
+        let now = mix(was, min(most_of(mean), most), 1.0 / pictures);
+        usual = min(now / max(most_of(gives), 1e-6), 1.0);
+    }
+    workgroupBarrier();
+    let corner = tile.xy * TILE + own.xy * PART;
+    if all(own.xy < vec2(TILE / PART)) && all(corner < size) {
+        var count = 0.0;
+        for (var i = 0u; i < PART * PART; i++) {
+            let at = own.xy * PART + vec2(i % PART, i / PART);
+            count += given[at.y * TILE + at.x].w;
+        }
+        let place = tile_before(corner, PART);
+        // Where nobody knows what was there, nothing is a spark, so that picture doesn't count.
+        var often = vec3(OFTEN.y, FIRST, usual);
+        if is_known(place) {
+            let before = often_at(old_often, place);
+            often.y = min(before.y + 1.0, COUNTED);
+            often.x = mix(before.x, count / f32(PART * PART), 1.0 / often.y);
+        }
+        textureStore(often_out, corner / PART, vec4(often, 0.0));
+    }
+}
+
+// How little DLSS follows what changes in a pixel, from 0 for as it likes to -1, which is as low as NVIDIA's guide goes.
+// While the eye moves, it follows noise, and patches flicker. But where something has just moved away, such as a lamp in
+// front of a wall, it has to forget that at once, or the lamp gets a tail. So places begin at 0, and get calmer from
+// picture to picture as long as nothing in front of them moves away.
+fn calm_at(pixel: vec2<i32>, depth: f32) -> f32 {
+    const CALMER = 0.0625;
+    const SIDE = 5;
+    // The sky has clouds, and nothing tells how those move.
+    if depth == FAR {
+        return 0.0;
+    }
+    let motion = textureLoad(motion_in, pixel, 0);
+    let last = vec2<i32>(textureDimensions(motion_in)) - 1;
+    let at = vec2<i32>(floor(vec2<f32>(pixel) + 0.5 + motion.xy));
+    if any(at < vec2(0)) || any(at > last) {
+        return 0.0;
+    }
+    // The nearest thing around it now and before.
+    var now = depth;
+    var before = FAR;
+    for (var i = 0; i < SIDE * SIDE; i++) {
+        let to = vec2(i % SIDE, i / SIDE) - SIDE / 2;
+        now = min(now, textureLoad(motion_in, clamp(pixel + to, vec2(0), last), 0).z);
+        before = min(before, textureLoad(old_depth, clamp(at + to, vec2(0), last), 0).x);
+    }
+    if before < 0.95 * (now + motion.w) || before > 1.05 * (depth + motion.w) {
+        return 0.0;
+    }
+    return max(textureLoad(old_calm, at, 0).x - CALMER, -1.0);
+}
+
 @compute @workgroup_size(8, 8)
 fn prepare(@builtin(global_invocation_id) id: vec3<u32>) {
-    let pixel = id.xy;
-    if any(pixel >= textureDimensions(light_in)) {
+    if any(id.xy >= textureDimensions(motion_in)) {
         return;
     }
-    let light = settings.there * sound(textureLoad(light_in, pixel, 0).rgb);
-    let depth = min(textureLoad(motion_in, pixel, 0).z, FAR);
+    let pixel = vec2<i32>(id.xy);
+    let middle = vec2<f32>(pixel) + 0.5;
+    let often_there = often_at(often, middle);
+    let back = sparks_at(sparks, middle);
+    let known = textureLoad(even, pixel, 0);
+    let place = place_before(pixel);
+    let shares = shares_of(pixel, place, often_there, known.a);
+    var gift = back.rgb * limited(often_there) * shares / max(back.a, 1e-6);
+    if is_known(place) {
+        let last = vec2<i32>(textureDimensions(old_made)) - 1;
+        let most = GIFT * clean(textureLoad(old_made, clamp(made_at(place), vec2(0), last), 0).rgb);
+        gift = min(gift, max(most, often_there.z * gift));
+    }
+    let light = known.rgb + gift;
+    let depth = depth_at(pixel);
     // NVIDIA's guide asks for grey where there is only sky.
     let diffuse = select(textureLoad(diffuse_in, pixel, 0).rgb, vec3(0.5), depth == FAR);
     let specular = textureLoad(specular_in, pixel, 0).rgb;
     textureStore(light_out, pixel, vec4(clean(light), 1.0));
     textureStore(diffuse_out, pixel, vec4(settings.surfaces * diffuse, 1.0));
     textureStore(specular_out, pixel, vec4(settings.surfaces * specular, 1.0));
-    textureStore(depth_out, pixel, vec4(depth));
+    textureStore(calm_out, pixel, vec4(calm_at(pixel, depth)));
 }
 
 @compute @workgroup_size(8, 8)

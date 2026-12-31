@@ -389,6 +389,7 @@ impl Film {
         let view = |texture: &wgpu::Texture| texture.create_view(&Default::default());
         let frame = Frame {
             light: &view(self.film.light()),
+            knows_noise: false,
             diffuse: &view(self.guides.diffuse()),
             specular: &view(self.guides.specular()),
             normal: &view(self.guides.normal()),

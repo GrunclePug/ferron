@@ -85,10 +85,15 @@ struct Pixel {
     worth: vec2<u32>,       // what a guide learns from the light of the ray
 }
 
-// Of each pixel, 1 if one sees something through a pane there, -1 if it is what the pane mirrors, and 0 without one, with how
-// bright all lamps are that the look for them found. After those comes how much light came to blocks of 8x8 pixels through
-// panes and off them.
-@group(2) @binding(29) var<storage, read_write> panes: array<vec2<f32>>;
+// What the eye has found in each pixel. After those comes how much light came to blocks of 8x8 pixels through panes and off
+// them, in `way` and `glints`.
+struct Pane {
+    way: f32,               // 1 if one sees something through a pane, -1 if it is what the pane mirrors, and 0 without one
+    glints: f32,            // how bright all lamps are together that the look for those in the pane found
+    sure: f32,              // how bright the light is that the eye finds there in every picture, such as that of a lamp
+}
+
+@group(2) @binding(29) var<storage, read_write> panes: array<Pane>;
 const PANE = 8u;
 
 fn pane_tiles() -> vec2<u32> {
@@ -210,7 +215,8 @@ struct Note {
     orders: vec2<f32>,
     // The parts of `sky` and of `light` that come from the Sun.
     sunny: vec2<f32>,
-    pad: vec2<u32>,
+    heaviest_ray: f32,      // the most that one ray brought, faded like `sky`
+    pad: u32,
 }
 
 const FROM_MOVING = 0x80000000u;
@@ -570,7 +576,7 @@ fn trust(c: u32) -> f32 {
     return max(smoothstep(1.0, TRUSTED, equal_photons(c) * max(notes[c].frames, 1.0)), min(hidden, 1.0));
 }
 const TRUSTED = 6.0;
-const NOT_NOTICED = 0.1; // times what looks white, on something white
+const NOT_NOTICED = 0.04; // times what looks white, on something white
 
 // The part of a small cell's light to show. Where it is much brighter than the large one around it, a focus
 // does that, with many photons, or one heavy photon by chance.
@@ -652,7 +658,9 @@ fn bent_worth(look: Look, c: u32, finds: bool) -> Worth {
     if hazy || hazy_coat {
         // The sharpness of a von Mises-Fisher distribution with this mean (Banerjee and others 2005). A
         // facet turns half as much as the light.
-        let same = min(sum / max(shown * brought, 1e-20), 0.99999);
+        // One photon has one direction, and that says nothing about how sharp the light is: a wet road made a bright spot of it.
+        let equal = equal_photons(c) * max(notes[c].frames, 1.0);
+        let same = min(sum / max(shown * brought, 1e-20), min(equal / (equal + 1.0), 0.99999));
         let sharp = same * (3.0 - same * same) / (1.0 - same * same);
         let parts = shines_of(wider(look, 0.5 / sharp), along);
         if hazy {

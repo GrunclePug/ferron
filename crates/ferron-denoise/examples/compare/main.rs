@@ -90,6 +90,7 @@ impl Cleaner {
         let guides = live.guides();
         let frame = Frame {
             light: &view(live.light()),
+            knows_noise: false,
             diffuse: &view(guides.diffuse()),
             specular: &view(guides.specular()),
             normal: &view(guides.normal()),

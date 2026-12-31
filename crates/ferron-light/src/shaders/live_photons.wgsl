@@ -615,7 +615,7 @@ fn follow(first_trip: Trip, light: Photon, first_bin: u32, how_far: u32) {
             let left_there = left;
             let hue_there = hue;
             let chosen = roll(&dice);
-            let way = scatter_clear(spot, -along, &hue, PHOTON, 0.0, chosen);
+            let way = scatter_clear(spot, -along, &hue, PHOTON, 0.0, 0.0, chosen);
             if !(matters[spot.matter].thin == 1u && spot.rough < MIRROR && dot(way.along, along) > 0.9999) {
                 bent = true;
                 turned_after = 0.0;
@@ -627,7 +627,7 @@ fn follow(first_trip: Trip, light: Photon, first_bin: u32, how_far: u32) {
                 // that they land next to each other.
                 for (var i = 0u; i < 4u; i++) {
                     var own = (hue + 16u * i) % 64u;
-                    let its_way = scatter_clear(spot, -along, &own, PHOTON, 0.0, chosen);
+                    let its_way = scatter_clear(spot, -along, &own, PHOTON, 0.0, 0.0, chosen);
                     let has = left_there * world.parts[own] * 0.25 * its_way.light;
                     let go_on = chance_to_go_on(has, bright_first, steps);
                     if what.w < go_on {

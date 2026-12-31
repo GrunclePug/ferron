@@ -98,6 +98,16 @@ fn look_from_eye(towards: vec3<f32>) -> Glance {
     return look;
 }
 
+// How bright the haze on a way is, roughly, as far as cells know. Behind the coloured window of a dark church, fog in the
+// Sun is a hundred times as bright as the fog in front of it. When a look chose one of both by how much the eye gets of
+// them if they are the same, one pixel in 20 had all of the light of the window.
+fn glow_about(start: vec3<f32>, along: vec3<f32>, far: f32) -> f32 {
+    const LEAST = 0.05;
+    let place = haze_place(start, along, far, 0.5);
+    let known = light_in_air(seek(where_in_air(start + place.far * along, 0u, 0u, 0)), along);
+    return max(bright(known), LEAST * live.white);
+}
+
 const GOES_ON = 0u;
 const ENDS = 1u;
 const AT_GLASS = 2u;
@@ -132,7 +142,7 @@ fn look_on(seen: ptr<function, Glance>, dice: ptr<function, vec4<u32>>, by_chanc
         let from_haze = left * keeps * (1.0 - lets);
         (*seen).hidden += from_haze;
         if by_chance {
-            let much = all_of(from_haze);
+            let much = all_of(from_haze) * glow_about(start, along, far);
             (*seen).veil_all += much;
             if roll(dice).x * (*seen).veil_all < much {
                 (*seen).veil_here = much;
@@ -194,7 +204,7 @@ fn look_on(seen: ptr<function, Glance>, dice: ptr<function, vec4<u32>>, by_chanc
         let at_pane = by_chance && (*seen).turns == 0u && (*seen).steps < 2u;
         // A thick one has two sides.
         let least = select(0.0, select(0.5, 1.0, matter.thin == 1u) * (*seen).least, at_pane);
-        let way = scatter_clear(spot, -along, &hue, QUICK, least, rolled);
+        let way = scatter_clear(spot, -along, &hue, QUICK, 0.0, least, rolled);
         let goes_back = dot(way.along, spot.flat) > 0.0;
         if at_pane {
             (*seen).pane = select(1.0, -1.0, goes_back);
@@ -311,7 +321,9 @@ fn note_pixel(number: u32, seen: Glance) {
         veils[number] = veil;
     }
     pixels[number] = pixel;
-    panes[number] = vec2(seen.pane, select(seen.glints, 0.0, has_haze()));
+    // Light that comes by a way that a look only takes now and then isn't sure.
+    let sure = select(seen.glints, bright(seen.light), seen.likely);
+    panes[number] = Pane(seen.pane, select(seen.glints, 0.0, has_haze()), sure);
 }
 
 // How much of the light in this part of the picture came from what panes mirror, a few pictures ago. A dark window mirrors
@@ -322,7 +334,8 @@ fn least_back(at: vec2<u32>) -> f32 {
     var sum = vec2(0.0);
     for (var i = 0u; i < 9u; i++) {
         let tile = vec2<u32>(clamp(vec2<i32>(at / PANE) + vec2(i32(i % 3u), i32(i / 3u)) - 1, vec2(0), vec2<i32>(tiles) - 1));
-        sum += panes[live.width * live.height + tile.y * tiles.x + tile.x];
+        let pane = panes[live.width * live.height + tile.y * tiles.x + tile.x];
+        sum += vec2(pane.way, pane.glints);
     }
     return min(select(0.0, sum.y / (sum.x + sum.y), sum.y > 0.0), 0.5);
 }

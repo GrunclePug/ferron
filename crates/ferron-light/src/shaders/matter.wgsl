@@ -731,11 +731,17 @@ const EXACT = 1u;
 const QUICK = 2u;
 // Unless a picture has to be exact, all colours go the same way as long as they would part by less than the
 // first angle in radians, and never from the second one on.
+//
+// A ray from something matte or rough stands for light from many directions, and the place that it goes to is blurred by so
+// many radians. Where each colour ends up in there makes no difference to their sum. If such a ray still went on with one
+// colour, that would be four times as bright, so single rays made green and blue spots.
 const TOGETHER = vec2(0.010, 0.016);
 
 // Glass and water. What one sees gets brighter in glass, because the beams are narrower there, but there
-// isn't more light, so photons don't. `least` is the least chance to go back from glass that sends back anything at all.
-fn scatter_clear(spot: Spot, eye: vec3<f32>, hue: ptr<function, u32>, asks: u32, least: f32, dice: vec4<f32>) -> Way {
+// isn't more light, so photons don't. `blur` is how wide the light is spread for which the ray stands, and `least` is the
+// least chance to go back from glass that sends back anything at all.
+fn scatter_clear(spot: Spot, eye: vec3<f32>, hue: ptr<function, u32>, asks: u32, blur: f32, least: f32,
+    dice: vec4<f32>) -> Way {
     let matter = matters[spot.matter];
     var way: Way;
     way.smooth_way = true;
@@ -798,7 +804,7 @@ fn scatter_clear(spot: Spot, eye: vec3<f32>, hue: ptr<function, u32>, asks: u32,
                 let sine = (1.0 - cosine * cosine) / (ratio * ratio);
                 let wide = matter.spread * (world.hues[0].x - world.hues[15].w);
                 let part = wide / bend * sqrt(sine / max(1.0 - sine, 1e-4));
-                let chance = clamp((part - TOGETHER.x) / (TOGETHER.y - TOGETHER.x), 0.0, 1.0);
+                let chance = clamp((part - blur - TOGETHER.x) / (TOGETHER.y - TOGETHER.x), 0.0, 1.0);
                 again = select(-1.0, again / max(chance, 1e-6), again < chance);
             }
             if *hue == NONE && again >= 0.0 {

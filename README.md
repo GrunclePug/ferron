@@ -929,6 +929,7 @@ loop {
     let guides = live.guides();
     denoiser.encode(&gpu, &mut encoder, &Frame {
         light: &view(live.light()),
+        knows_noise: false,
         diffuse: &view(guides.diffuse()),
         specular: &view(guides.specular()),
         normal: &view(guides.normal()),
