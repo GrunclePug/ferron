@@ -1415,6 +1415,14 @@ It also costs a bit of time. First 0.43.0 and then 0.44.0, each taken twice in t
 
 In fog, the bar is now right at the limit for 60 pictures a second. The time goes to many small steps, most of it to the looks through glass and to the light that places take from the cells around them.
 
+**Version 0.44.1 has no windows that go out for a picture.** Two faults came with 0.44.0. In the foggy church, parts of the windows behind the altar were dark for a single picture while the eye walked towards them, at three moments in eight seconds. And candles in cups of glass had no flames in fog, only a glow ([why](design.md#lighting-for-games-ferron-light)). The counts above can't show either, because they only see what the runs of a version differ in, and this was the same in all of them.
+
+So there is one more count now. It compares the means of all three runs of two versions on the same walk, so that all that moves cancels out. A blink is a group of blocks of 16x16 pixels where that difference is off by 6 of 255 or more for one to four pictures, and is as before after that. In the church in fog, there are 7 between 0.44.0 and 0.44.1 where 0.44.0 is the one that changes, with up to 54 of 255, and one where 0.44.1 is, with 6 of 255. We looked at the largest ones between 0.43.0 and 0.44.1 in all seven walks. None of them is a blink: they are edges and stained glass that pass by, which one version shows more clearly, or the Sun that goes behind a cloud.
+
+At night in fog, what the brightest pixels at the rack with the candles bring to DLSS was 2.56 times what looks white in 0.43.0, 0.21 times in 0.44.0, and is 2.53 times now, as a mean over the place around the rack. The counts of the table above are about the same as in 0.44.0: at most 0.9 in a second lower, and 0.3 higher for patches in the church in fog.
+
+It takes about as long as 0.44.0. In the eight places above, clear and in fog, and each taken twice in turns, the difference is between -0.5 and +0.1 ms. The bar in fog is still at the limit, with 16.9 ms.
+
 **Without a limit for single rays**, pictures flicker about as much as with one. This is how much a pixel of the finished picture changes from one picture to the next on average, for an eye that rests, measured once with a copy of version 0.34.0 that has the limit of 0.33.0:
 
 | View | DLSS, with the limit | Without | ferron's network, with the limit | Without |
