@@ -20,10 +20,12 @@ struct Glance {
     width: f32,             // below 0 behind a focus
     bent: bool,             // whether there was glass or a mirror
     likely: bool,           // whether the way with the most light would have been the same
+    is_sure: bool,          // the same, but glass may part colours on it as long as all of them stay together
     sun_found: bool,
     veil: Veil,             // one of the ways through haze, more often one with much of it
     veil_all: f32,
     veil_here: f32,         // how much of all is in the chosen one
+    veil_known: bool,       // whether both count how bright the haze is there
     hazy: f32,              // metres of the thickest fog
     ahead: Light,           // like that of `Glow`
     hidden: Light,          // part of the light that comes from haze instead, if all had the same light
@@ -95,17 +97,49 @@ fn look_from_eye(towards: vec3<f32>) -> Glance {
     look.hue = NONE;
     look.spread = live.spread;
     look.likely = true;
+    look.is_sure = true;
     return look;
 }
 
-// How bright the haze on a way is, roughly, as far as cells know. Behind the coloured window of a dark church, fog in the
-// Sun is a hundred times as bright as the fog in front of it. When a look chose one of both by how much the eye gets of
+// How bright the haze on a way is, roughly, or 0 if no cell knows that. Behind the coloured window of a dark church, fog in
+// the Sun is a hundred times as bright as the fog in front of it. When a look chose one of both by how much the eye gets of
 // them if they are the same, one pixel in 20 had all of the light of the window.
-fn glow_about(start: vec3<f32>, along: vec3<f32>, far: f32) -> f32 {
+//
+// While the eye moves, cells of another size take over there. In the first picture, nobody has asked for them yet, and only
+// the ones before them know. Without those, such fog seemed to be dark, and a part of the window was black for a picture.
+fn glow_about(veil: Veil) -> f32 {
     const LEAST = 0.05;
-    let place = haze_place(start, along, far, 0.5);
-    let known = light_in_air(seek(where_in_air(start + place.far * along, 0u, 0u, 0)), along);
-    return max(bright(known), LEAST * live.white);
+    let at = veil.start + haze_place(veil.start, veil.along, veil.far, 0.5).far * veil.along;
+    let there = where_in_air(at, 0u, 0u, 0);
+    for (var i = 0u; i < 3u; i++) {
+        let code = u32(i32(there.code) + select(select(0, 1, i == 1u), -1, i == 2u));
+        let c = seek(Where(vec3<i32>(floor((at + SHIFTED) / size_of(code))), code, NONE, 0x80000000u));
+        if c != NONE && notes[c].frames > 0.0 {
+            return max(bright(light_in_air(c, veil.along)), LEAST * live.white);
+        }
+    }
+    return 0.0;
+}
+
+// Take one of the ways through haze so far, or this one. How bright they are only matters if there is more than one.
+fn choose_veil(seen: ptr<function, Glance>, veil: Veil, from_haze: f32, chance: f32) {
+    var much = from_haze;
+    if (*seen).veil_all > 0.0 {
+        if !(*seen).veil_known {
+            let glow = max(glow_about((*seen).veil), 1e-6 * live.white);
+            (*seen).veil_all *= glow;
+            (*seen).veil_here *= glow;
+            (*seen).veil_known = true;
+        }
+        // Where nobody knows, half of the looks go there.
+        let glow = glow_about(veil);
+        much = select((*seen).veil_all, much * glow, glow > 0.0);
+    }
+    (*seen).veil_all += much;
+    if chance * (*seen).veil_all < much {
+        (*seen).veil_here = much;
+        (*seen).veil = veil;
+    }
 }
 
 const GOES_ON = 0u;
@@ -142,12 +176,8 @@ fn look_on(seen: ptr<function, Glance>, dice: ptr<function, vec4<u32>>, by_chanc
         let from_haze = left * keeps * (1.0 - lets);
         (*seen).hidden += from_haze;
         if by_chance {
-            let much = all_of(from_haze) * glow_about(start, along, far);
-            (*seen).veil_all += much;
-            if roll(dice).x * (*seen).veil_all < much {
-                (*seen).veil_here = much;
-                (*seen).veil = Veil(start + hazy_way.x * along, hazy_way.y - hazy_way.x, along, 0.0, pack_light(left), NONE, NONE, NONE, (*seen).hazy, array(0u, 0u));
-            }
+            let veil = Veil(start + hazy_way.x * along, hazy_way.y - hazy_way.x, along, 0.0, pack_light(left), NONE, NONE, NONE, (*seen).hazy, array(0u, 0u));
+            choose_veil(seen, veil, all_of(from_haze), roll(dice).x);
         }
         (*seen).left *= lets;
         (*seen).hazy += depth.x;
@@ -177,6 +207,7 @@ fn look_on(seen: ptr<function, Glance>, dice: ptr<function, vec4<u32>>, by_chanc
     let is_glass = chance.x < glass;
     if is_glass != (glass > 0.5) {
         (*seen).likely = false;
+        (*seen).is_sure = false;
     }
     var look: Look;
     if !is_glass {
@@ -234,7 +265,9 @@ fn look_on(seen: ptr<function, Glance>, dice: ptr<function, vec4<u32>>, by_chanc
         (*seen).turns += select(0u, 1u, goes_back);
         (*seen).hue = hue;
         (*seen).left *= way.light;
-        if !way.likely || !way.smooth_way || matter.thin == 0u && matter.spread > 0.0 {
+        let is_sure = way.likely && way.smooth_way;
+        (*seen).is_sure = (*seen).is_sure && is_sure && hue == NONE;
+        if !is_sure || matter.thin == 0u && matter.spread > 0.0 {
             (*seen).likely = false;
         }
         if dot(way.along, spot.flat) > 0.0 {
@@ -256,6 +289,7 @@ fn look_on(seen: ptr<function, Glance>, dice: ptr<function, vec4<u32>>, by_chanc
         (*seen).left *= shown.light;
         if look.tilt.is_on {
             (*seen).likely = false;
+            (*seen).is_sure = false;
         }
     }
     (*seen).spread = spread;
@@ -321,8 +355,8 @@ fn note_pixel(number: u32, seen: Glance) {
         veils[number] = veil;
     }
     pixels[number] = pixel;
-    // Light that comes by a way that a look only takes now and then isn't sure.
-    let sure = select(seen.glints, bright(seen.light), seen.likely);
+    // Light that comes by a way that a look only takes now and then isn't sure. That of a candle in a thick glass is.
+    let sure = select(seen.glints, bright(seen.light), seen.is_sure);
     panes[number] = Pane(seen.pane, select(seen.glints, 0.0, has_haze()), sure);
 }
 
