@@ -1,6 +1,8 @@
 //! What DLSS makes of simple pictures. Needs an RTX card, so it only runs with the feature `dlss`:
 //! `make dlss-test`.
 
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
 use ferron_core::Rng;
 use ferron_denoise::dlss::{Colours, Dlss, Opening, Quality, RayReconstruction};
 use ferron_denoise::{Frame, halton};
@@ -10,13 +12,19 @@ const OUTPUT: [u32; 2] = [640, 360];
 /// How bright the wall is where it is bright.
 const BRIGHT: f32 = 0.6;
 
-fn open() -> (GpuContext, Dlss) {
+/// NVIDIA's library knows a single device in a program. With two at a time, it fails or waits forever, so each test has it
+/// for itself until it ends.
+static ALONE: Mutex<()> = Mutex::new(());
+
+fn open() -> (MutexGuard<'static, ()>, GpuContext, Dlss) {
+    let alone = ALONE.lock().unwrap_or_else(PoisonError::into_inner);
     let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
     descriptor.backends = wgpu::Backends::VULKAN;
     let (gpu, dlss) = Opening::new(descriptor)
         .open(None)
         .expect("a graphics card");
-    (gpu, dlss.expect("an RTX card, and DLSS_SDK is set"))
+    let dlss = dlss.expect("an RTX card, and DLSS_SDK is set");
+    (alone, gpu, dlss)
 }
 
 fn texture(
@@ -56,12 +64,26 @@ fn texture(
     texture.create_view(&Default::default())
 }
 
-/// A wall with a bright half and a dark one. One pixel in four gets light, four times too much, and
-/// it is another one in each picture.
+/// A wall with a bright half and a dark one. Only some pixels get light, so many times too much, and
+/// they are others in each picture.
 struct Wall {
     gpu: GpuContext,
     clear: RayReconstruction,
     pictures: u32,
+    /// The part of them that gets light.
+    lit: f32,
+    /// How much a single pixel in the middle of the dark half gets besides, and how much of that five
+    /// others around it do.
+    spark: f32,
+    shared: f32,
+    /// By how many pixels the wall goes to the left in each picture. It looks the same, apart from its middle.
+    moves: f32,
+    /// How bright the image of a neon tube is that glides over the dark half, and whether DLSS hears that it is no noise.
+    tube: f32,
+    knows: bool,
+    /// Whether the bright half is a window. Then it shows nothing of the light on it, and all pixels
+    /// of the dark half get light.
+    window: bool,
 }
 
 impl Wall {
@@ -80,18 +102,46 @@ impl Wall {
                 BRIGHT / 6.0
             }
         };
+        let glides = i64::from(input[0] * 5 / 8 + self.pictures % (input[0] / 4));
         let light = texture(gpu, input, |at| {
-            let chance = if rng.next_f32() < 0.25 { 4.0 } else { 0.0 };
-            let light = bright * colour(at) * chance;
-            [light, light, light, 1.0]
+            let is_dark = colour(at) < BRIGHT;
+            let lit = if self.window && is_dark {
+                1.0
+            } else {
+                self.lit
+            };
+            let is_lit = rng.next_f32() < lit;
+            let mut light = bright * colour(at) * if is_lit { lit.recip() } else { 0.0 };
+            let [x, y] = [0, 1].map(|i| i64::from(at[i]));
+            match [x - i64::from(input[0] * 3 / 4), y - i64::from(input[1] / 2)] {
+                [0, 0] => light += self.spark,
+                [-1, 1] | [0, 1] | [-1, -2] | [1, -1] | [2, 0] => light += self.spark * self.shared,
+                _ => {}
+            }
+            let sure = if [x, y / 12] == [glides, i64::from(input[1] / 24)] {
+                self.tube
+            } else {
+                0.0
+            };
+            [
+                light + sure,
+                light + sure,
+                light + sure,
+                light / (light + sure).max(1e-9),
+            ]
         });
-        let diffuse = texture(gpu, input, |at| [colour(at), colour(at), colour(at), 1.0]);
+        let diffuse = texture(gpu, input, |at| {
+            let is_glass = self.window && colour(at) == BRIGHT;
+            let shown = if is_glass { 0.0 } else { colour(at) };
+            [shown, shown, shown, 1.0]
+        });
         let specular = texture(gpu, input, |_| [0.0; 4]);
         let normal = texture(gpu, input, |_| [0.0, 0.0, 1.0, 1.0]);
-        let motion = texture(gpu, input, |_| [0.0, 0.0, 5.0, 0.0]);
+        let motion = texture(gpu, input, |_| [self.moves, 0.0, 5.0, 0.0]);
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         let frame = Frame {
             light: &light,
+            knows_noise: self.knows,
             diffuse: &diffuse,
             specular: &specular,
             normal: &normal,
@@ -122,7 +172,7 @@ fn off(picture: &[[f32; 4]], bright: f32) -> f32 {
 /// is. After a cut, nothing is left of what was there before.
 #[test]
 fn a_wall_in_noisy_light_gets_clear() {
-    let (gpu, dlss) = open();
+    let (_alone, gpu, dlss) = open();
     for (index, quality) in Quality::ALL.into_iter().enumerate() {
         let colours = [Colours::Rec709, Colours::Xyz][index % 2];
         let clear =
@@ -138,6 +188,13 @@ fn a_wall_in_noisy_light_gets_clear() {
             gpu: gpu.clone(),
             clear,
             pictures: 0,
+            lit: 0.25,
+            spark: 0.0,
+            shared: 0.0,
+            moves: 0.0,
+            tube: 0.0,
+            knows: false,
+            window: false,
         };
         for bright in [1.0, 1000.0] {
             wall.clear.cut();
@@ -155,4 +212,184 @@ fn a_wall_in_noisy_light_gets_clear() {
         println!("{quality:?}: {brightest:.4} in the dark after a cut");
         assert!(brightest < 0.01);
     }
+}
+
+/// A ray that finds something very bright by chance is a dot in the noisy picture, but not in the
+/// clear one. The light of many of them isn't lost.
+#[test]
+fn sparks_leave_no_dots_and_keep_their_light() {
+    let (_alone, gpu, dlss) = open();
+    let wall = |lit: f32| Wall {
+        gpu: gpu.clone(),
+        clear: RayReconstruction::new(&gpu, &dlss, Colours::Rec709, Quality::Half, OUTPUT)
+            .expect("DLSS starts"),
+        pictures: 0,
+        lit,
+        spark: 0.0,
+        shared: 0.0,
+        moves: 0.0,
+        tube: 0.0,
+        knows: false,
+        window: false,
+    };
+    // The most in the middle of the dark half.
+    let most = |picture: &[[f32; 4]]| {
+        let mut most = 0.0_f32;
+        for y in OUTPUT[1] / 2 - 20..OUTPUT[1] / 2 + 20 {
+            for x in OUTPUT[0] * 3 / 4 - 20..OUTPUT[0] * 3 / 4 + 20 {
+                most = most.max(picture[(y * OUTPUT[0] + x) as usize][1]);
+            }
+        }
+        most
+    };
+    // On an even wall that goes by. DLSS sees noise by itself, and hardly shows any on what rests.
+    let mut dark = wall(1.0);
+    dark.moves = 2.5;
+    // Fog hands the light of a pixel to some others. DLSS alone makes a dot of 2 to 17 out of those, and one of up to
+    // 0.8 if they may be 10 times as bright as the wall.
+    for (spark, shared, limit) in [
+        (1.0, 0.0, 0.12),
+        (30.0, 0.0, 0.12),
+        (1000.0, 0.0, 0.12),
+        (4.0, 0.1, 0.45),
+        (30.0, 0.1, 0.45),
+        (4.0, 1.0, 0.45),
+    ] {
+        dark.spark = 0.0;
+        for _ in 0..24 {
+            dark.next(1.0);
+        }
+        dark.spark = spark;
+        dark.shared = shared;
+        let after = most(&dark.next(1.0));
+        println!("{after:.3} with a spark of {spark}, {shared} of it shared");
+        assert!(after < limit, "{after} with {spark}, {shared} of it shared");
+    }
+    // Only few pixels have all of the light.
+    for lit in [0.02, 0.05, 0.1] {
+        let mut rare = wall(lit);
+        let mut sum = [0.0; 2];
+        for picture in 0..96 {
+            let light = rare.next(1.0);
+            if picture >= 64 {
+                for (index, pixel) in (0..).zip(&light) {
+                    sum[usize::from(2 * (index % OUTPUT[0]) >= OUTPUT[0])] += pixel[1];
+                }
+            }
+        }
+        let halves = (32 * OUTPUT[0] * OUTPUT[1] / 2) as f32;
+        let parts = [sum[0] / halves / BRIGHT, sum[1] / halves / BRIGHT * 6.0];
+        println!("{parts:?} of the light, from {lit} of the pixels");
+        assert!(
+            parts.iter().all(|part| (part - 1.0).abs() < 0.1),
+            "{parts:?}"
+        );
+    }
+}
+
+/// Hardly any ray finds the way through some windows, such as those of a dark church in fog. But some do in every
+/// picture, so that is no reason to put the light on the wall around it.
+#[test]
+fn a_window_that_few_rays_find_puts_no_light_on_the_wall() {
+    let (_alone, gpu, dlss) = open();
+    for lit in [0.03, 0.05, 0.1] {
+        let mut wall = Wall {
+            gpu: gpu.clone(),
+            clear: RayReconstruction::new(&gpu, &dlss, Colours::Rec709, Quality::Half, OUTPUT)
+                .expect("DLSS starts"),
+            pictures: 0,
+            lit,
+            spark: 0.0,
+            shared: 0.0,
+            moves: 0.0,
+            tube: 0.0,
+            knows: false,
+            window: true,
+        };
+        // Columns of 16 pixels, from the edge into the window and onto the wall.
+        let mut sums = [[0.0; 4]; 2];
+        for picture in 0..128 {
+            let light = wall.next(1.0);
+            if picture >= 64 {
+                for (index, pixel) in (0..).zip(&light) {
+                    let x = index % OUTPUT[0];
+                    let side = usize::from(2 * x >= OUTPUT[0]);
+                    let far = if side == 1 {
+                        x - OUTPUT[0] / 2
+                    } else {
+                        OUTPUT[0] / 2 - 1 - x
+                    } / 16;
+                    if far < 4 {
+                        sums[side][far as usize] += pixel[1];
+                    }
+                }
+            }
+        }
+        let pixels = (64 * 16 * OUTPUT[1]) as f32;
+        let window = sums[0].map(|sum| sum / pixels / BRIGHT);
+        let dark = sums[1].map(|sum| sum / pixels / BRIGHT * 6.0);
+        println!("from {lit} of the pixels: {window:?} of the window, {dark:?} of the wall");
+        // DLSS alone blurs its edge: 0.68 at 3%.
+        assert!(window[0] > 0.7 && window[1] > 0.9, "{window:?}");
+        assert!(
+            window[2..].iter().all(|part| (part - 1.0).abs() < 0.12),
+            "{window:?}"
+        );
+        // 5.4 at 3% when each pixel of a tile got as much as the others.
+        assert!(dark[0] < 1.6, "{dark:?}");
+        assert!(
+            dark[1..].iter().all(|part| (part - 1.0).abs() < 0.02),
+            "{dark:?}"
+        );
+    }
+}
+
+/// The image of a neon tube in a window pane is a pixel wide, and moves over the pane. It isn't noise, so it doesn't light
+/// up what is around it.
+#[test]
+fn the_image_of_a_lamp_has_no_halo() {
+    let (_alone, gpu, dlss) = open();
+    // The light beside the tube, as a part of that of the wall, and that of the tube.
+    let [with, without] = [true, false].map(|knows| {
+        let mut wall = Wall {
+            gpu: gpu.clone(),
+            clear: RayReconstruction::new(&gpu, &dlss, Colours::Rec709, Quality::Half, OUTPUT)
+                .expect("DLSS starts"),
+            pictures: 0,
+            lit: 0.5,
+            spark: 0.0,
+            shared: 0.0,
+            moves: 0.0,
+            tube: 20.0,
+            knows,
+            window: false,
+        };
+        let mut sums = [0.0; 2];
+        for picture in 0..32 {
+            let light = wall.next(1.0);
+            if picture < 8 {
+                continue;
+            }
+            let tube = 2 * (OUTPUT[0] / 2 * 5 / 8 + picture);
+            for y in OUTPUT[1] / 2 - 8..OUTPUT[1] / 2 + 8 {
+                for x in tube - 32..tube + 32 {
+                    let far = x.abs_diff(tube);
+                    let pixel = light[(y * OUTPUT[0] + x) as usize][1];
+                    if far > 12 {
+                        sums[0] += pixel / (BRIGHT / 6.0) / (24.0 * 16.0 * 39.0);
+                    } else if far < 6 {
+                        sums[1] += pixel / 20.0 / (24.0 * 16.0 * 2.0);
+                    }
+                }
+            }
+        }
+        sums
+    });
+    println!("{with:?} with what the light knows, and {without:?} without");
+    assert!((with[0] - 1.0).abs() < 0.05, "{with:?}");
+    // The tube glides without a motion that DLSS is told, so it shows only a part of it.
+    assert!(
+        with[1] > 0.3 && without[0] > 2.0,
+        "{with:?} instead of {without:?}"
+    );
 }

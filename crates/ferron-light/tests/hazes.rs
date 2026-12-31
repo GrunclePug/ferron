@@ -254,13 +254,25 @@ fn both(
 ) -> [[f32; 3]; 2] {
     let stage = Stage::new(gpu, world, Way::Tree).expect("the world is fine");
     let mut live = Live::new(gpu, &stage, [side; 2], EFFORT).expect("it fits");
+    let [wide, passes] = exact;
+    let mut picture = Reference::new(gpu, &stage, [wide; 2], eye, 1).expect("it fits");
+    picture.run(gpu, &stage, passes).expect("the device works");
+    let mut exact = [0.0_f64; 3];
+    for pixel in picture.read(gpu).expect("the device works") {
+        let [x, y, z] = pixel.to_xyz();
+        for (sum, v) in exact.iter_mut().zip([x / 0.95047, y, z / 1.08883]) {
+            *sum += f64::from(v) / f64::from(wide * wide);
+        }
+    }
+    // As an eye does that has got used to it, or `Live` takes bright fog for a lamp.
+    let exposure = (0.18 / exact[1]) as f32;
     // In 64 bits, because 16 million small numbers get lost in a sum of 32.
     let mut sum = [0.0_f64; 3];
     for frame in 0..32 + frames {
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         let jitter = [0.754_877_7, 0.569_840_3].map(|v| v * frame as f32);
         let jitter = jitter.map(|v| v - libm::floorf(v));
-        live.encode(gpu, &mut encoder, &stage, eye, jitter, 0.01)
+        live.encode(gpu, &mut encoder, &stage, eye, jitter, exposure)
             .expect("the stage is the same");
         gpu.queue.submit(Some(encoder.finish()));
         if frame >= 32 {
@@ -269,16 +281,6 @@ fn both(
                     sum[i] += f64::from(pixel[i]) / f64::from(side * side * frames);
                 }
             }
-        }
-    }
-    let [side, passes] = exact;
-    let mut picture = Reference::new(gpu, &stage, [side; 2], eye, 1).expect("it fits");
-    picture.run(gpu, &stage, passes).expect("the device works");
-    let mut exact = [0.0_f64; 3];
-    for pixel in picture.read(gpu).expect("the device works") {
-        let [x, y, z] = pixel.to_xyz();
-        for (sum, v) in exact.iter_mut().zip([x / 0.95047, y, z / 1.08883]) {
-            *sum += f64::from(v) / f64::from(side * side);
         }
     }
     [sum, exact].map(|all| all.map(|v| v as f32))
@@ -566,34 +568,10 @@ fn the_sun_makes_no_bright_dots_in_fog() {
     assert!(most < 60.0, "{most}");
 }
 
-/// A small lamp right beside what a pixel sees lights the fog there more than all others do. But most places on the way of
-/// the pixel's ray are closer to those. Chosen by one of these places, the small one would come once in thousands of
-/// pictures, and then as a flash.
-#[test]
-fn a_lamp_beside_the_view_does_not_flash_in_fog() {
+/// The light of many small pictures, what it should be, how far pixels are from it, and what the brightest one has. The last
+/// two are over the light.
+fn noise_in_fog(mut world: World, eye: Eye) -> [f64; 4] {
     let gpu = gpu();
-    let mut world = World::new();
-    floor(&mut world, -2.0, Matter::matte(Bands([0.1; 4])));
-    let small = Mesh::ball(0.02, 12);
-    let large = Mesh::ball(0.2, 12);
-    let dim = Matter::lamp(Bands::ALL, 60.0, small.area());
-    let bright = Matter::lamp(Bands::ALL, 2000.0, large.area());
-    let mut lamp = |mesh: &Mesh, matter, at| {
-        world
-            .add(mesh.clone(), matter, Affine3A::from_translation(at))
-            .expect("a ball is fine");
-    };
-    lamp(&small, dim, Vec3::new(0.35, 0.0, -3.0));
-    for i in 0..8_u8 {
-        let far = -8.0 - 4.0 * f32::from(i);
-        lamp(&large, bright, Vec3::new(4.0, 1.0, far));
-        lamp(&large, bright, Vec3::new(-4.0, 1.0, far));
-    }
-    world.set_haze(Some(Haze::fog(60.0)));
-    let eye = Eye {
-        fov: 0.2,
-        ..Eye::towards(Vec3::ZERO, -Vec3::Z)
-    };
     let stage = Stage::new(&gpu, &mut world, Way::Tree).expect("the world is fine");
     let mut live = Live::new(&gpu, &stage, [48; 2], EFFORT).expect("it fits");
     let mut sum = 0.0;
@@ -617,12 +595,244 @@ fn a_lamp_beside_the_view_does_not_flash_in_fog() {
     let exact = picture.read(&gpu).expect("the device works");
     let exact = exact.iter().map(|p| f64::from(p.to_xyz()[1])).sum::<f64>() / exact.len() as f64;
     let noise = (squares / (sum * sum) - 1.0).sqrt();
-    let most = f64::from(most) / sum;
+    [sum, exact, noise, f64::from(most) / sum]
+}
+
+/// A small lamp right beside what a pixel sees lights the fog there more than all others do. But most places on the way of
+/// the pixel's ray are closer to those. Chosen by one of these places, the small one would come once in thousands of
+/// pictures, and then as a flash.
+#[test]
+fn a_lamp_beside_the_view_does_not_flash_in_fog() {
+    let mut world = World::new();
+    floor(&mut world, -2.0, Matter::matte(Bands([0.1; 4])));
+    let small = Mesh::ball(0.02, 12);
+    let large = Mesh::ball(0.2, 12);
+    let dim = Matter::lamp(Bands::ALL, 60.0, small.area());
+    let bright = Matter::lamp(Bands::ALL, 2000.0, large.area());
+    let mut lamp = |mesh: &Mesh, matter, at| {
+        world
+            .add(mesh.clone(), matter, Affine3A::from_translation(at))
+            .expect("a ball is fine");
+    };
+    lamp(&small, dim, Vec3::new(0.35, 0.0, -3.0));
+    for i in 0..8_u8 {
+        let far = -8.0 - 4.0 * f32::from(i);
+        lamp(&large, bright, Vec3::new(4.0, 1.0, far));
+        lamp(&large, bright, Vec3::new(-4.0, 1.0, far));
+    }
+    world.set_haze(Some(Haze::fog(60.0)));
+    let eye = Eye {
+        fov: 0.2,
+        ..Eye::towards(Vec3::ZERO, -Vec3::Z)
+    };
+    let [sum, exact, noise, most] = noise_in_fog(world, eye);
     println!("light {sum} for {exact}, noise {noise}, the brightest pixel {most}");
     assert!((sum / exact - 1.0).abs() < 0.05, "{sum} for {exact}");
     // 8.5 and 3300 when a place on the way chose the lamp.
     assert!(noise < 2.0, "{noise}");
     assert!(most < 200.0, "{most}");
+}
+
+/// The eye looks at a dark wall, and right behind that is a long tube, which also shines on the fog beside the way of the
+/// eye. As a guess, it is by far the brightest lamp there. But it brings hardly any light, and rays have to go to the lamp
+/// that does.
+#[test]
+fn a_tube_behind_a_wall_takes_no_rays_from_the_fog() {
+    let ball = Mesh::ball(0.02, 12);
+    let tube = Mesh::block(Vec3::new(0.02, 5.0, 0.02), 1.0);
+    let lamp = Matter::lamp(Bands::ALL, 500.0, ball.area());
+    let neon = Matter::lamp(Bands::ALL, 3000.0, tube.area());
+    let all = [
+        (ball, lamp, Vec3::new(0.6, 0.0, -2.0)),
+        (
+            Mesh::block(Vec3::new(3.0, 3.0, 0.4), 1.0),
+            Matter::matte(Bands::NONE),
+            Vec3::new(0.0, 0.0, -6.0),
+        ),
+        (tube, neon, Vec3::new(0.0, 0.5, -8.0)),
+    ];
+    let eye = Eye {
+        fov: 0.2,
+        ..Eye::towards(Vec3::ZERO, -Vec3::Z)
+    };
+    let [without, with] = [2, 3].map(|count| {
+        let mut world = World::new();
+        for (mesh, matter, at) in &all[..count] {
+            world
+                .add(mesh.clone(), *matter, Affine3A::from_translation(*at))
+                .expect("the shape is fine");
+        }
+        world.set_haze(Some(Haze::fog(60.0)));
+        noise_in_fog(world, eye)
+    });
+    println!(
+        "light, exact light, noise and brightest pixel: {without:?} without the tube, {with:?} with it"
+    );
+    for [sum, exact, ..] in [without, with] {
+        assert!((sum / exact - 1.0).abs() < 0.1, "{sum} for {exact}");
+    }
+    assert!(with[2] < 2.0 * without[2], "{} and {}", with[2], without[2]);
+}
+
+/// Fog behind the coloured window of a dark hall is much brighter than the fog in front of it. A pixel looks at one of
+/// both, and that has to be the one that brings the light.
+#[test]
+fn fog_shines_through_the_window_of_a_dark_hall() {
+    let gpu = gpu();
+    let mut world = World::new();
+    let black = Matter::matte(Bands::NONE);
+    let place = |x: f32, y: f32| Affine3A::from_translation(Vec3::new(x, y, -10.0));
+    let pane = Matter {
+        colour: Bands([0.2; 4]),
+        thin: true,
+        ..Matter::glass()
+    };
+    let window = Affine3A::from_translation(Vec3::new(0.0, 0.0, -20.0));
+    for (mesh, matter, place) in [
+        (
+            Mesh::block(Vec3::new(4.0, 0.5, 20.0), 1.0),
+            black,
+            place(0.0, 1.25),
+        ),
+        (
+            Mesh::block(Vec3::new(4.0, 0.5, 20.0), 1.0),
+            black,
+            place(0.0, -1.25),
+        ),
+        (
+            Mesh::block(Vec3::new(0.5, 3.0, 20.0), 1.0),
+            black,
+            place(1.25, 0.0),
+        ),
+        (
+            Mesh::block(Vec3::new(0.5, 3.0, 20.0), 1.0),
+            black,
+            place(-1.25, 0.0),
+        ),
+        (Mesh::wall(Vec2::splat(2.0), 1.0), black, Affine3A::IDENTITY),
+        (Mesh::wall(Vec2::splat(2.0), 1.0), pane, window),
+    ] {
+        world.add(mesh, matter, place).expect("it is fine");
+    }
+    world.set_sky(Sky::even(Bands([1000.0; 4])));
+    world.set_haze(Some(Haze::fog(40.0)));
+    let eye = Eye {
+        fov: 0.05,
+        ..Eye::towards(-Vec3::Z, -20.0 * Vec3::Z)
+    };
+    let stage = Stage::new(&gpu, &mut world, Way::Tree).expect("the world is fine");
+    let mut live = Live::new(&gpu, &stage, [32; 2], EFFORT).expect("it fits");
+    let mut lights = vec![];
+    for frame in 0..160 {
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        live.encode(&gpu, &mut encoder, &stage, eye, [0.5; 2], 0.01)
+            .expect("the stage is the same");
+        gpu.queue.submit(Some(encoder.finish()));
+        if frame >= 64 {
+            let seen = read_float_texture(&gpu, live.light()).expect("the device works");
+            lights.extend(seen.iter().map(|pixel| f64::from(pixel[1])));
+        }
+    }
+    let mut picture = Reference::new(&gpu, &stage, [32; 2], eye, 1).expect("it fits");
+    picture.run(&gpu, &stage, 1000).expect("the device works");
+    let exact = picture.read(&gpu).expect("the device works");
+    let exact = exact.iter().map(|p| f64::from(p.to_xyz()[1])).sum::<f64>() / exact.len() as f64;
+    let whole = lights.iter().sum::<f64>() / lights.len() as f64;
+    let squares = lights.iter().map(|v| (v / whole - 1.0) * (v / whole - 1.0));
+    let noise = (squares.sum::<f64>() / lights.len() as f64).sqrt();
+    println!("light {whole} for {exact}, noise {noise}");
+    // Cells are as wide as a tenth of the window here, so it isn't exact.
+    assert!((whole / exact - 1.0).abs() < 0.1, "{whole} for {exact}");
+    // 1.74 when both counted the same.
+    assert!(noise < 1.0, "{noise}");
+}
+
+/// Outside of a dark hall, the Sun shines on fog. Rays of cells in the hall that fog turned outside to look right past the
+/// Sun found 45 times as much as others there, and their cells glowed for a hundred pictures. So the fog in the hall looked
+/// different in every run.
+#[test]
+#[ignore = "needs a graphics card with ray tracing hardware: make card-test"]
+fn fog_in_a_hall_does_not_glow_by_chance_on_a_card() {
+    const SIDE: u32 = 64;
+    let gpu = GpuContext::new_headless_with_rays(false).expect("the card has ray queries");
+    let mut world = World::new();
+    let grey = Matter::matte(Bands([0.3; 4]));
+    for (size, at) in [
+        ([5.0, 0.5, 20.0], [0.0, -0.25, 0.0]),
+        ([5.0, 0.5, 20.0], [0.0, 4.25, 0.0]),
+        ([0.5, 5.0, 20.0], [2.25, 2.0, 0.0]),
+        ([0.5, 5.0, 20.0], [-2.25, 2.0, 0.0]),
+        ([5.0, 5.0, 0.5], [0.0, 2.0, 10.0]),
+    ] {
+        let wall = Mesh::block(size.into(), 1.0);
+        world
+            .add(wall, grey, Affine3A::from_translation(at.into()))
+            .expect("a block is fine");
+    }
+    let mut sky = Sky::even(Bands([1000.0; 4]));
+    sky.sun = Some(Sun {
+        towards: Vec3::new(0.5, 0.8, 0.3),
+        light: Bands([80_000.0; 4]),
+        radius: 0.005,
+    });
+    world.set_sky(sky);
+    world.set_haze(Some(Haze::fog(40.0)));
+    let eye = Eye {
+        fov: 0.9,
+        ..Eye::towards(Vec3::new(0.0, 1.7, -4.0), Vec3::new(0.3, 1.7, 9.0))
+    };
+    let stage = Stage::new(&gpu, &mut world, Way::Hardware).expect("the world is fine");
+    let effort = Effort {
+        photons: 1 << 17,
+        coarse: 0.05,
+        fine: 0.25,
+        remember: 64,
+        cells: 1 << 19,
+        learned: 0.8,
+    };
+    // Of blocks of 4x4 pixels.
+    let count = (SIDE * SIDE / 16) as usize;
+    let runs: Vec<Vec<f64>> = (0..4)
+        .map(|seed| {
+            let mut live = Live::new(&gpu, &stage, [SIDE; 2], effort).expect("it fits");
+            live.set_seed(seed);
+            let mut blocks = vec![0.0; count];
+            for frame in 0..264 {
+                let mut encoder = gpu.device.create_command_encoder(&Default::default());
+                live.encode(&gpu, &mut encoder, &stage, eye, [0.5; 2], 0.01)
+                    .expect("the stage is the same");
+                gpu.queue.submit(Some(encoder.finish()));
+                if frame >= 200 {
+                    let seen = read_float_texture(&gpu, live.light()).expect("the device works");
+                    for (i, pixel) in (0..).zip(&seen) {
+                        let block = i / (4 * SIDE) * SIDE / 4 + i % SIDE / 4;
+                        blocks[block as usize] += f64::from(pixel[1]) / 1024.0;
+                    }
+                }
+            }
+            blocks
+        })
+        .collect();
+    let mut squares = 0.0;
+    let mut most: f64 = 0.0;
+    for i in 0..count {
+        let mean = runs.iter().map(|run| run[i]).sum::<f64>() / 4.0;
+        for run in &runs {
+            let off = run[i] / mean - 1.0;
+            squares += off * off / (3 * count) as f64;
+            most = most.max(off);
+        }
+    }
+    let mut picture = Reference::new(&gpu, &stage, [SIDE; 2], eye, 1).expect("it fits");
+    picture.run(&gpu, &stage, 4000).expect("the device works");
+    let exact = picture.read(&gpu).expect("the device works");
+    let exact = exact.iter().map(|p| f64::from(p.to_xyz()[1])).sum::<f64>() / exact.len() as f64;
+    let light = runs.iter().flatten().sum::<f64>() / (4 * count) as f64;
+    let noise = squares.sqrt();
+    println!("light {light:.1} for {exact:.1}, runs differ by {noise:.3}, at most {most:.3}");
+    assert!((light / exact - 1.0).abs() < 0.06, "{light} for {exact}");
+    // 0.07 when all rays counted fully.
+    assert!(noise < 0.06, "{noise}");
 }
 
 /// Few of the exact paths find the window, so that this takes hundreds of millions of them.
