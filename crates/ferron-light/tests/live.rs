@@ -509,6 +509,62 @@ fn a_dark_window_shows_what_is_before_it() {
     assert!(noise < 1.5, "{noise}");
 }
 
+/// A floor in the light of a white plate behind a thick block of glass. The glass parts the colours, but over a floor that is
+/// lit from everywhere on the plate they add up to white again. No pixel may get only one of them from its ray.
+#[test]
+fn a_floor_before_thick_glass_has_no_coloured_pixels() {
+    let gpu = gpu();
+    let mut world = World::new();
+    let plate = Mesh::block(Vec3::new(3.0, 2.0, 0.1), 1.0);
+    let glow = Matter::lamp(Bands::ALL, 3000.0, plate.area());
+    for (mesh, matter, at) in [
+        (
+            Mesh::block(Vec3::new(8.0, 0.2, 8.0), 1.0),
+            Matter::matte(Bands([0.8; 4])),
+            Vec3::new(0.0, -0.1, 0.0),
+        ),
+        (plate, glow, Vec3::new(0.0, 1.0, -2.0)),
+        (
+            Mesh::block(Vec3::new(3.4, 2.0, 0.5), 1.0),
+            Matter::glass(),
+            Vec3::new(0.0, 1.001, -1.4),
+        ),
+    ] {
+        world
+            .add(mesh, matter, Affine3A::from_translation(at))
+            .expect("the shape is fine");
+    }
+    let stage = Stage::new(&gpu, &mut world, Way::Tree).expect("it fits");
+    let mut live = Live::new(&gpu, &stage, [40, 40], EFFORT).expect("it fits");
+    let eye = Eye {
+        fov: 0.5,
+        ..Eye::towards(Vec3::new(0.0, 1.5, 2.5), Vec3::new(0.0, -1.0, -1.8))
+    };
+    let mut all = [0.0; 3];
+    let mut kept = Vec::new();
+    for picture in 0..32 {
+        let light = next(&gpu, &mut live, &stage, eye);
+        if picture >= 16 {
+            for pixel in &light {
+                for (sum, value) in all.iter_mut().zip(pixel) {
+                    *sum += f64::from(*value);
+                }
+            }
+            kept.extend(light);
+        }
+    }
+    let usual = all[1] / kept.len() as f64;
+    let coloured = kept.iter().map(|pixel| {
+        let [x, y, z] = [0, 1, 2].map(|i| f64::from(pixel[i]) * all[1] / all[i]);
+        (x.max(y).max(z) - x.min(y).min(z)) / usual
+    });
+    let squares: f64 = coloured.clone().map(|part| part * part).sum();
+    let colours = (squares / kept.len() as f64).sqrt();
+    let most = coloured.fold(0.0, f64::max);
+    println!("colours differ by {colours} of the light, at most by {most}, light {usual}");
+    assert!(colours < 0.05 && most < 1.0, "{colours} and {most}");
+}
+
 /// Two rooms on one floor, under one ceiling, with a thin wall between them that goes right through the
 /// cells. The lamp is in one of them, so the other one is dark.
 #[test]
@@ -632,6 +688,72 @@ fn light_follows_what_changes() {
     let after = several(&stage, 4);
     println!("{after} in a box");
     assert!(after < 0.01 * lit, "{after} of {lit} stays without a lamp");
+}
+
+/// One lamp gets a hundred times as bright, while another one lights most of the room. In a single picture, some places get
+/// only photons of the first one, and those don't say how much more light there is in all. After that, the other one goes
+/// down to a tenth.
+#[test]
+fn a_lamp_does_not_change_what_another_one_lights() {
+    let mut world = World::new();
+    let paint = Matter::matte(Bands([0.6; 4]));
+    let walls = Mesh::block(Vec3::new(5.0, 2.6, 4.0), 1.0).inside_out();
+    world
+        .add(walls, paint, Affine3A::IDENTITY)
+        .expect("it is fine");
+    let bulb = Mesh::ball(0.03, 12);
+    let area = bulb.area();
+    let glow = |lumens: f32| Matter::lamp(Bands::ALL, lumens, area);
+    let [main, other] = [
+        (1_000.0, Vec3::new(1.9, 0.6, -1.6)),
+        (1.0, Vec3::new(-2.0, -0.9, 1.5)),
+    ]
+    .map(|(lumens, at)| {
+        world
+            .add(bulb.clone(), glow(lumens), Affine3A::from_translation(at))
+            .expect("it is fine")
+    });
+    let gpu = gpu();
+    let mut stage = Stage::new(&gpu, &mut world, Way::Tree).expect("it fits");
+    let effort = Effort {
+        photons: 1 << 10,
+        coarse: 0.1,
+        ..EFFORT
+    };
+    let mut live = Live::new(&gpu, &stage, SIZE, effort).expect("it fits");
+    let eye = Eye::towards(Vec3::new(-0.5, 0.2, 1.0), Vec3::new(1.2, -0.2, -2.0));
+    // The stage counts for how long a lamp has been the same.
+    let mut several = |world: &mut World, count: usize| {
+        let mut sum = vec![0.0; (SIZE[0] * SIZE[1]) as usize];
+        for _ in 0..count {
+            let mut encoder = gpu.device.create_command_encoder(&Default::default());
+            stage
+                .update(&gpu, &mut encoder, world)
+                .expect("the device works");
+            gpu.queue.submit(Some(encoder.finish()));
+            for (all, pixel) in sum.iter_mut().zip(next(&gpu, &mut live, &stage, eye)) {
+                *all += f64::from(pixel[1]) / count as f64;
+            }
+        }
+        tiles(&sum)
+    };
+    several(&mut world, 80);
+    for (lamp, lumens, most_off) in [(other, 100.0, 0.15), (main, 100.0, 0.3)] {
+        let id = world.thing(lamp).expect("it is there").matter;
+        world.set_matter(id, glow(lumens));
+        let first = several(&mut world, 8);
+        several(&mut world, 60);
+        let want = several(&mut world, 60);
+        let whole = first.iter().sum::<f64>() / want.iter().sum::<f64>();
+        let off: Vec<f64> = first.iter().zip(&want).map(|(a, b)| a / b - 1.0).collect();
+        let [least, most] = [f64::min, f64::max].map(|which| off.iter().copied().fold(0.0, which));
+        println!("{whole:.3} of the light, pieces off by {least:+.3} to {most:+.3}");
+        assert!(whole > 0.95 && whole < 1.0 + most_off, "{whole}");
+        assert!(
+            least > -most_off && most < 2.0 * most_off,
+            "{least} to {most}"
+        );
+    }
 }
 
 /// The bright spot under a glass ball goes along when the ball moves, and is as bright as at rest.

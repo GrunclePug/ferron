@@ -49,6 +49,10 @@ const TO_RGB = mat3x3<f32>(3.2404542, -0.969266, 0.0556434, -1.5371385, 1.876010
 
 // The most that denoisers hold, in cd/m².
 const HELD = 65504.0;
+// From which part of that on a denoised pixel is one that was cut. That is 20 times what looks white, within these bounds.
+// Lamps smaller than a pixel aren't as bright as they are. Nor is a white wall in the Sun, which has half of it.
+const NEARLY = vec2(0.05, 0.8);
+const LAMPS = 20.0;
 // About as many seconds as an eye sums light in the dark (Bloch's law).
 const SUMMED = 0.1;
 // The glare holds numbers of 16 bits, and what is far brighter than white has to fit.
@@ -160,6 +164,10 @@ fn adapt() {
 
 // Light that is brighter than what a screen can show, from the picture. All other light spreads in the
 // eyes of those who look at the screen. What a denoiser has cut off comes from the light before it.
+//
+// Only lamps and what mirrors them are that bright. But by day, a ray that found the Sun by chance can bring as much to a
+// single pixel, too. The denoiser knows that this is noise, and its picture is dark there. So light comes from before it
+// only where its picture is about as bright as it can be. Without that, all of those rays were white dots.
 @compute @workgroup_size(8, 8)
 fn begin(@builtin(global_invocation_id) id: vec3<u32>) {
     let size = textureDimensions(into);
@@ -170,10 +178,13 @@ fn begin(@builtin(global_invocation_id) id: vec3<u32>) {
     let from_here = vec2<i32>(id.xy * sight.size / size);
     let to = max(vec2<i32>((id.xy + 1u) * sight.size / size), from_here + 1);
     var sum = vec3(0.0);
+    var brightest = 0.0;
     var count = 0.0;
     for (var y = from_here.y; y < to.y; y++) {
         for (var x = from_here.x; x < to.x; x++) {
-            let xyz = seen(textureLoad(light, min(vec2(x, y), last), 0)) / used.white;
+            let here = textureLoad(light, min(vec2(x, y), last), 0);
+            brightest = max(brightest, max(max(here.x, here.y), here.z));
+            let xyz = seen(here) / used.white;
             sum += xyz * max(1.0 - SHOWN / max(xyz.y, 1e-6), 0.0);
             count += 1.0;
         }
@@ -190,6 +201,7 @@ fn begin(@builtin(global_invocation_id) id: vec3<u32>) {
         }
     }
     let area = (end - first).x * (end - first).y;
+    more *= smoothstep(0.75, 1.0, brightest / (HELD * clamp(LAMPS * used.white / HELD, NEARLY.x, NEARLY.y)));
     sum = (sum + more / (f32(area) * used.white)) / GLARE;
     let glow = usual((vec2<f32>(id.xy) + 0.5) / vec2<f32>(size), sum);
     let most = max(max(glow.x, glow.y), max(glow.z, 1e-9));

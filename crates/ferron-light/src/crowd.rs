@@ -423,14 +423,13 @@ impl Crowd {
                 // It is behind a thick cloud, and didn't move.
                 old.place = place;
             }
-            // Where a cloud goes by, it changes a little in each picture. Cells follow that by themselves.
+            // Where a cloud goes by, or hides it, cells follow by themselves: they know how much of their light is from
+            // the Sun. Only when it comes back from nothing, they can't, unless that is little.
             let [before, now] = [old.light, light].map(|light| light.luminance());
-            let little = 0.25 * before.min(now) + 0.05 * sky;
-            let gently =
-                !old.quick && old.place.abs_diff_eq(place, 2e-4) && (before - now).abs() <= little;
-            if gently {
-                if before > 0.0 && now > 0.0 {
-                    self.sunnier += libm::log(f64::from(now / before));
+            let follows = before > 1e-4 * now || now <= 0.05 * sky;
+            if !old.quick && follows && old.place.abs_diff_eq(place, 2e-4) {
+                if before > 0.0 {
+                    self.sunnier += libm::log(f64::from(now / before).max(1e-12));
                 }
                 old.light = light;
             }

@@ -78,6 +78,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             &mut encoder,
             &Frame {
                 light: &view(live.light()),
+                knows_noise: true,
                 diffuse: &view(live.diffuse()),
                 specular: &view(live.specular()),
                 normal: &view(live.normal()),

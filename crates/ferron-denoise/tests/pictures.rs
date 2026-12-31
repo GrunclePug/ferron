@@ -95,6 +95,7 @@ impl<'a> Wall<'a> {
             encoder,
             &Frame {
                 light: &light,
+                knows_noise: false,
                 diffuse: &diffuse,
                 specular: &specular,
                 normal: &normal,

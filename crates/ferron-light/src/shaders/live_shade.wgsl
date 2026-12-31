@@ -13,7 +13,7 @@ fn shade(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocation
     if id.x < live.width && id.y < live.height {
         let light = light_of_pixel(id.xy);
         let pane = panes[id.y * live.width + id.x];
-        by_panes[own] = max(bright(light) - pane.y, 0.0) * vec2(max(pane.x, 0.0), max(-pane.x, 0.0));
+        by_panes[own] = max(bright(light) - pane.glints, 0.0) * vec2(max(pane.way, 0.0), max(-pane.way, 0.0));
         finish(id.xy, light);
     }
     workgroupBarrier();
@@ -23,7 +23,9 @@ fn shade(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocation
             sum += by_panes[i];
         }
         let tile = live.width * live.height + group.y * pane_tiles().x + group.x;
-        panes[tile] = mix(panes[tile], sum, 0.125);
+        let before = panes[tile];
+        let now = mix(vec2(before.way, before.glints), sum, 0.125);
+        panes[tile] = Pane(now.x, now.y, 0.0);
     }
 }
 
@@ -75,7 +77,9 @@ fn finish(at: vec2<u32>, all: Light) {
 fn write_light(at: vec2<u32>, light: Light) {
     // Each part is 1 for white light with a luminance of 1 cd/m².
     let seen = vec3(dot(light, SEEN_X) / 0.95047, dot(light, SEEN_Y), dot(light, SEEN_Z) / 1.08883);
-    textureStore(light_out, at, vec4(max(seen, vec3(0.0)), 1.0));
+    // And which part of it may be noise.
+    let sure = panes[at.y * live.width + at.x].sure;
+    textureStore(light_out, at, vec4(max(seen, vec3(0.0)), 1.0 - clamp(sure / max(bright(light), 1e-20), 0.0, 1.0)));
 }
 
 // Large drops turn half of the light by a degree or two. So part of the light of a surface comes from where the

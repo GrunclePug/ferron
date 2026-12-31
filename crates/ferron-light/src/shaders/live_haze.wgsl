@@ -320,9 +320,10 @@ fn plain_place(bent: Where) -> Where {
     return Where(bent.at, bent.code & ~(FINE | WIDE), NONE, 0x80000000u);
 }
 
-// The cell of a place in the air, which gets made if there is none. Then another one up to half a cell away,
-// so that no edges show, if nothing is between them. In one loop, because each call with a ray in it is
-// as long as all of it for the drivers. `place` is that of the cell.
+// The cell of a place in the air, which gets made if there is none. Then another one up to a whole cell away, if nothing is
+// between them. So no edges show, and no cell on its own: a single ray that finds a red window full of sunlight makes its
+// cell red for a hundred pictures. From even further away, too much light would get to dark places. In one loop, because each
+// call with a ray in it is as long as all of it for the drivers. `place` is that of the cell.
 fn touch_air(at: vec3<f32>, kind: u32, dice: vec3<f32>, place: ptr<function, Where>) -> u32 {
     var own = NONE;
     var is_found = false;
@@ -333,7 +334,7 @@ fn touch_air(at: vec3<f32>, kind: u32, dice: vec3<f32>, place: ptr<function, Whe
         var there = where_in_air(at, kind, min(i, 1u), 0);
         var c: u32;
         if i == 2u {
-            there = where_in_air(at + (dice - 0.5) * size_of((*place).code), kind, 0u, 0);
+            there = where_in_air(at + (2.0 * dice - 1.0) * size_of((*place).code), kind, 0u, 0);
             c = seek(there);
             if c == NONE || c == own || notes[c].frames == 0.0 {
                 break;
@@ -522,6 +523,17 @@ fn believed_in_air(c: u32, turned: f32) -> f32 {
     return 1.0 - saturate((heaviest - kept) / all);
 }
 
+// The same for the light that its rays found. One in thousands of them goes where nobody expects light, and then finds a window
+// in the Sun: its cell was a lamp for a hundred pictures. So alone, it makes a metre of haze at most an eighth as bright as
+// what looks white. Less would take too much light, because rays like that bring a part of all.
+fn believed_rays(c: u32, turned: f32) -> f32 {
+    let all = max(all_of(notes[c].sky), 1e-20);
+    let heaviest = notes[c].heaviest_ray;
+    let least = 4.0 * 0.125 * live.white * notes[c].rays / max(turned, 1e-3);
+    let kept = max(smoothstep(1.0, TRUSTED, all / max(heaviest, 1e-20)) * heaviest, least);
+    return 1.0 - saturate((heaviest - kept) / all);
+}
+
 // The light of a cell that haze sends along `-along`, for all haze on a metre together.
 fn light_in_air(c: u32, along: vec3<f32>) -> Light {
     if c == NONE {
@@ -530,7 +542,8 @@ fn light_in_air(c: u32, along: vec3<f32>) -> Light {
     let turned = turned_photons(c, along);
     var light = (light_at_rest(c) + notes[c].quick) * turned * believed_in_air(c, turned);
     if notes[c].rays > 0.0 {
-        light += notes[c].sky / notes[c].rays * turned_sky(c, along);
+        let there = turned_sky(c, along);
+        light += believed_rays(c, dot(there, vec4(0.25))) * notes[c].sky / notes[c].rays * there;
     }
     return light;
 }

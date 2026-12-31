@@ -220,6 +220,7 @@ impl ClearView {
         let view = |texture: &wgpu::Texture| texture.create_view(&Default::default());
         let frame = Frame {
             light: &view(self.live.light()),
+            knows_noise: false,
             diffuse: &view(guides.diffuse()),
             specular: &view(guides.specular()),
             normal: &view(guides.normal()),

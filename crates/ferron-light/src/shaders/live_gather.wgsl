@@ -492,7 +492,7 @@ fn follow(number: u32, flight: ptr<function, Flight>, asked: ptr<function, Asked
     add_ray(number, ray);
     let what = roll(&dice);
     if what.x < met.clear * (1.0 - met.metal) {
-        let way = scatter_clear(met, -along, &hue, QUICK, 0.0, roll(&dice));
+        let way = scatter_clear(met, -along, &hue, QUICK, select((*flight).wide_sky, 1.0, stepped), 0.0, roll(&dice));
         left *= way.light;
         if !(matters[met.matter].thin == 1u && met.rough < MIRROR && dot(way.along, along) > 0.9999) {
             bent = true;

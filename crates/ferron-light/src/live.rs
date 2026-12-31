@@ -193,6 +193,8 @@ const CATCHES: u32 = 27;
 const FOUNDS: u32 = 22;
 /// What panes let through and mirror, for `see` and `shade`.
 const PANES: u32 = 29;
+/// The bytes of a `Pane`.
+const PANE: u32 = 12;
 
 /// What photons use of the bindings in `live.wgsl` and `live_guide.wgsl`.
 const PHOTONS: [u32; 9] = [0, 2, 3, 5, 6, 14, OLD_KEYS, CATCHES, SPOTS];
@@ -457,6 +459,7 @@ impl Layouts {
                 (GLOWS, Kind::Write),
                 (18, Kind::Write),
                 (PANES, Kind::Write),
+                (OLD_KEYS, Kind::Read),
             ]),
             haze: guided(&[(15, Kind::Write), (GLOWS, Kind::Write)]),
             count: with(&[(12, Kind::Write)]),
@@ -677,7 +680,12 @@ impl Buffers {
         let pixels = u64::from(width) * u64::from(height);
         let blocks = u64::from(width.div_ceil(8)) * u64::from(height.div_ceil(8));
         let none = wgpu::BufferUsages::empty();
-        Self::storage(gpu, "light-panes", (pixels + blocks) * 8, none)
+        Self::storage(
+            gpu,
+            "light-panes",
+            (pixels + blocks) * u64::from(PANE),
+            none,
+        )
     }
 
     /// What rays need on their way from each pixel.
@@ -935,7 +943,7 @@ impl Groups {
                 [
                     entries(&pictures),
                     veils.clone(),
-                    vec![rays[2].clone(), panes.clone()],
+                    vec![rays[2].clone(), panes.clone(), keys[1].clone()],
                 ]
                 .concat(),
             ),
@@ -1440,7 +1448,8 @@ impl Live {
         self.frame
     }
 
-    /// The light of each pixel in CIE X, Y and Z. Each part is 1 for white light with 1 cd/m².
+    /// The light of each pixel in CIE X, Y and Z. Each part is 1 for white light with 1 cd/m². The alpha is the part
+    /// of it that may be noise. The rest is there in every picture, such as that of a lamp or its image in a pane.
     pub fn light(&self) -> &wgpu::Texture {
         &self.textures.light
     }

@@ -144,6 +144,7 @@ struct Climb {
     steps: u32,
     turned: u32,        // how often by haze
     in_air: bool,       // where it began
+    in_sun: bool,       // where haze turned it first, if nothing was on the way there
     dice: vec4<u32>,
     // What its light is worth for the place where it began, and for its guide.
     worth: Light,
@@ -215,11 +216,32 @@ fn end_climb(climb: ptr<function, Climb>) {
     jobs[(*climb).job].sunny = (*climb).sunny / max(all_of((*climb).light), 1e-30);
 }
 
+// How much light of the Sun haze sends back along a ray, if that is a rare find or not.
+//
+// Haze sends most light nearly straight on. So a ray that by chance has been turned to look right past the Sun finds 45 times
+// as much as others there. In open haze, each ray meets the Sun at every turn, and that is simply what it looks like around
+// the Sun. But few rays from a dark hall get out of a window. A single one like that was most of the light that its cell
+// knew, and it glowed for a hundred pictures. So for a ray that began in the shade, the Sun is as blurred as if haze had
+// turned its light once more, by a lobe with the same mean cosine. From everywhere, that made haze beside a low Sun 15% too
+// dark.
+fn sends_sun(cosine: f32, is_rare: bool) -> f32 {
+    if !is_rare {
+        return haze_sends(cosine, SOFT);
+    }
+    let same = haze_means().x;
+    return haze_lobe(cosine, same * same, 0.0);
+}
+
 // Add what it finds beyond the world. `left` is what gets from there to its start.
 fn see_far(climb: ptr<function, Climb>, left: Light, at: vec3<f32>, along: vec3<f32>, dice: vec4<f32>) {
     let mist = left * mist_light(at, along);
     (*climb).light += left * far_light_wide(at, along, dice) + mist;
     (*climb).sunny += live.sunny * all_of(mist);
+}
+
+// How the light of the sky has changed since a cell was settled.
+fn since_last(c: u32) -> Since {
+    return live.since[clamp(waited(c) + live.frame - cells[c].last, 1u, AGO) - 1u];
 }
 
 // Follow it to the next thing, or to where haze turns it. Returns whether it goes on.
@@ -255,8 +277,12 @@ fn climb_on(climb: ptr<function, Climb>) -> bool {
                 // thick fog.
                 let sun = from_hazy_sun(at, roll(&dice));
                 (*climb).dice = dice;
-                let more = left * sun.light * haze_sends(dot(along, sun.along), SOFT)
+                let is_first = (*climb).turned == 1u;
+                let more = left * sun.light * sends_sun(dot(along, sun.along), !is_first && !(*climb).in_sun)
                     * lets_through(at, sun.along, 0.0, IN_AIR, sun, SOFT);
+                if is_first {
+                    (*climb).in_sun = (*climb).steps == 1u && all_of(more) > 0.0;
+                }
                 (*climb).light += more;
                 (*climb).sunny += all_of(more);
             } else {
@@ -279,7 +305,7 @@ fn climb_on(climb: ptr<function, Climb>) -> bool {
     var next: vec3<f32>;
     if what.x < met.clear * (1.0 - met.metal) {
         var hue = (*climb).hue;
-        let way = scatter_clear(met, -along, &hue, QUICK, 0.0, roll(&dice));
+        let way = scatter_clear(met, -along, &hue, QUICK, 1.0, 0.0, roll(&dice));
         left *= way.light;
         next = way.along;
         (*climb).hue = hue;
@@ -292,9 +318,12 @@ fn climb_on(climb: ptr<function, Climb>) -> bool {
             if c != NONE {
                 let shown = bitcast<vec4<f32>>(notes[c].sky_shown);
                 if shown.x >= 0.0 {
-                    let more = left * worth_there(look, c) / look.chances.y * shown;
-                    (*climb).light += more;
-                    (*climb).sunny += notes[c].sunny.x * all_of(more);
+                    // It doesn't know yet how the sky has changed.
+                    let since = since_last(c);
+                    let sunny = notes[c].sunny.x;
+                    let same = left * worth_there(look, c) / look.chances.y * shown;
+                    (*climb).light += mix(since.sky, since.sun, sunny) * same;
+                    (*climb).sunny += sunny * since.sun * all_of(same);
                     return false;
                 }
             }
@@ -352,16 +381,17 @@ fn shorten(note: ptr<function, Note>, most: f32) {
     }
     if (*note).rays > most {
         (*note).sky *= most / (*note).rays;
+        (*note).heaviest_ray *= most / (*note).rays;
         (*note).rays = most;
     }
 }
 
 // The Sun and the sky are brighter or darker now than when this was settled, so long ago in pictures. If each cell only
 // waited for new light, all of them would be late while a cloud goes by, and if they began anew, they would be noisy.
-fn follow_the_sky(note: ptr<function, Note>, ago: u32) {
-    let since = live.since[clamp(ago, 1u, AGO) - 1u];
+fn follow_the_sky(note: ptr<function, Note>, since: Since) {
     let rays = mix(since.sky, since.sun, (*note).sunny.x);
     (*note).sky *= rays;
+    (*note).heaviest_ray *= rays;
     let part = select(0.0, (*note).sunny.x * since.sun / rays, rays > 0.0);
     var stays = since.stays;
     if is_in_air((*note).code) {
@@ -371,8 +401,13 @@ fn follow_the_sky(note: ptr<function, Note>, ago: u32) {
     (*note).sunny.x = part;
     let left = max(stays, min(4.0 / max((*note).rays, 1.0), 1.0));
     (*note).sky *= left;
+    (*note).heaviest_ray *= left;
     (*note).rays *= left;
 
+    if since.photons > 1.25 && (*note).hits < 20.0 * since.photons {
+        // It can't be sure how much of its light that is.
+        shorten(note, 16.0);
+    }
     let photons = 1.0 + (*note).sunny.y * (since.photons - 1.0);
     if photons == 1.0 {
         return;
@@ -424,9 +459,10 @@ fn part_cell(c: u32, lines: u32) {
     notes[c] = note;
 }
 
-// Whether the light of the sky or the Sun changes so fast that one could see cells lag that rest.
-fn is_changing() -> bool {
-    let since = live.since[0];
+// Whether the light of the sky or the Sun has changed so much that one could see cells lag that rest. One may be from
+// before a cloud came, if nothing wanted it since then.
+fn is_late(c: u32) -> bool {
+    let since = since_last(c);
     return any(abs(vec3(since.sky, since.sun, since.photons) - 1.0) > vec3(0.01));
 }
 
@@ -435,7 +471,7 @@ fn is_changing() -> bool {
 fn rests(c: u32) -> bool {
     let rest = cells[c].rest;
     let most = rest & 3u;
-    if rest / WAITED >= most || turn_of(c) % (most + 1u) == 0u || live.cut != 0u || is_changing() {
+    if rest / WAITED >= most || turn_of(c) % (most + 1u) == 0u || live.cut != 0u || is_late(c) {
         return false;
     }
     return (rest & IS_BEYOND) == 0u || atomicLoad(&cells[c].anchor) == cells[c].lines;
@@ -808,7 +844,7 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     // Whether the photons of this picture didn't know yet that a wall goes through this cell.
     var is_mixed = !in_air && (note.code & (FINE | TURN)) == 0u && cells[c].lines != note.shares;
     let is_new = note.frames == 0.0;
-    follow_the_sky(&note, waited(c) + live.frame - cells[c].last);
+    follow_the_sky(&note, since_last(c));
 
     // One that nobody has asked for, for a while, may be wrong by now.
     shorten(&note, max(live.most - f32(live.frame - cells[c].last), 8.0));
@@ -817,25 +853,35 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
         shorten(&note, 3.0);
     }
     if (live.cut & LAMPS_CHANGED) != 0u {
-        // Each photon brought the light that its lamp has now, and what it had before. The part by which
-        // that changed is less noisy than either (Schied and others 2018 use this for pictures).
+        // Each photon brought the light that its lamp has now, and what it had before. The part by which that changed is
+        // less noisy than either (Schied and others 2018 use this for pictures).
         let was = vec4(take_was(c, 0u), take_was(c, 1u), take_was(c, 2u), take_was(c, 3u));
-        if all(was <= vec4(0.0)) {
-            shorten(&note, select(1.0, 4.0, all(light <= vec4(0.0))));
+        if all(light + was <= vec4(0.0)) {
+            shorten(&note, 4.0);
         } else if any(abs(light - was) > 0.02 * was) {
-            let change = select(Light(1.0), light / was, was > vec4(0.0));
-            note.light *= change;
-            let whole = all_of(light) / all_of(was);
+            let old = all_of(note.light);
+            let photon = 1.0 / max(equal_photons_of(note), 1e-6);
+            // But in one picture, all photons here may be from the lamp that changed, while others light this place, too.
+            // Then they were less before than what usually comes. The rest is what a few others would bring, and didn't
+            // change. Light that vanishes can't do as much harm as light that wasn't there.
+            let more = all_of(light) > all_of(was);
+            let same = clamp(old / max(note.frames, 1.0) - all_of(was), 0.0, select(1.0, 4.0, more) * photon * old);
+            let whole = (all_of(light) + same) / max(all_of(was) + same, 1e-20);
+            // Bands of which nothing came change as the others do.
+            let usual = photon * note.light;
+            note.light *= (light + whole * usual) / max(was + usual, vec4(1e-20));
             note.heaviest *= whole;
             note.towards *= whole;
             note.orders *= whole;
             note.brought *= whole;
-            note.quick_light *= bright(light) / bright(was);
-            shorten(&note, 16.0);
+            note.quick_light *= whole;
+            // If there is much more light now, it hardly knows that.
+            shorten(&note, clamp(16.0 / max(whole, 1e-3), 1.0, 16.0));
         }
     }
     if (live.cut & SKY_CHANGED) != 0u && note.rays > 2.0 {
         note.sky *= 2.0 / note.rays;
+        note.heaviest_ray *= 2.0 / note.rays;
         note.rays = 2.0;
     }
     if (live.cut & LAMP_GONE) != 0u {
@@ -926,12 +972,12 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     if (live.cut & LAMPS_CHANGED) == 0u {
         // What waited is from up to three pictures ago, and the Sun shines more or less now.
         var sunlight = part * take_was(c, 0u);
-        var brighter = 1.0;
+        var then = 1.0;
         let late = min(waited(c), 3u);
         for (var i = 0u; i < late; i++) {
-            brighter += live.since[i].photons;
+            then += 1.0 / max(live.since[i].photons, 1e-6);
         }
-        brighter /= 1.0 + f32(late);
+        let brighter = (1.0 + f32(late)) / then;
         let sunny = min(sunlight / max(all_of(light), 1e-20), 1.0);
         light *= 1.0 + sunny * (brighter - 1.0);
         sunlight *= brighter;
@@ -977,6 +1023,7 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
             let job = jobs[find.first + i];
             let sky = much * bitcast<vec4<f32>>(job.light);
             let towards = unpack_direction(job.towards);
+            note.heaviest_ray = max(note.heaviest_ray, all_of(sky));
             note.sunny.x = mix(note.sunny.x, job.sunny, all_of(sky) / max(all_of(note.sky + sky), 1e-20));
             if in_air {
                 add_from(&note, towards, sky, roll(&dice));

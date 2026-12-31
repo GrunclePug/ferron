@@ -6,6 +6,7 @@ struct Lit {
     at: vec3<f32>,
     beam: Beam,
     light: Light,       // that goes on to the eye
+    slot: u32,          // of its lamp in the list of the tile, or NONE
 }
 
 // Lamps by how much each makes the haze glow in a part of the picture.
@@ -14,18 +15,44 @@ struct Lit {
 // most places on that ray. Chosen by those, it would come once in thousands of pictures, and then thousands of times too
 // bright. So each tile of the picture has a list of its own, in a guide after those of places. The guides around a few
 // places on its rays say which lamps shine there. All others count less, because they may be behind something.
+//
+// That is only a guess. A long tube right behind a car seems hundreds of times as bright as all others when the eye looks
+// past it, because some of it may be on the way. Then nearly all rays went there for hardly any light, and the tile was a
+// dark square until the eye had gone on. So a tile also counts the light that its rays brought from each lamp, and that is
+// what a lamp counts by. All guesses together get no more than a third of the rays.
 const TILES = vec2(40u, 23u);           // at most, and pixels on a side at least, as in `live.rs`
 const TILE = 16u;
 const TURN_BY_DAY = 4u;                 // where lamps are too dark to notice, a list stays for so many pictures
 const FADES = 0.8;                      // what is left of a lamp in the next picture if no guide says that it shines there
 const HIDDEN = 0.1;                     // how much one counts of which nobody knows that it shines there
 const LOOKED_AT = 1024u;                // lamps that a tile looks at in each picture, besides those of guides
+const FORGETS = 0.8;                    // what is left in the next picture of what a tile counted
+const GUESSED = 8.0;                    // rays to a lamp that a guess counts as much as
+const MAYBE = 0.5;                      // how much all guesses can count, against what rays brought
+const BELIEVED = 0.02;                  // when a ray chooses from a few lamps, at least so much of the light comes through
+const COUNTS = 4u;                      // one pixel in so many counts what its ray brings
+const BROUGHT = 4096.0;                 // steps in what looks white
 const GLOWS = 128u;                     // places for names in each of two rows, so that most of them find one
 
 const NAMED = 2u * GLOWS;
 var<workgroup> glowing: array<atomic<u32>, NAMED>;
 var<workgroup> named: atomic<u32>;
 var<workgroup> all_named: u32;
+// By the place of a name in `glowing`: what its rays brought and what it is as a guess. And where each name was there.
+var<workgroup> rated: array<vec2<f32>, NAMED>;
+var<workgroup> places: array<u32, NAMED>;
+var<workgroup> trusted: f32;
+
+// What a tile counted for a lamp. The numbers get smaller from picture to picture.
+struct Tally {
+    rays: f32,
+    through: f32,       // the part of their light that came through, summed up
+    brought: f32,       // in cd/m² for each pixel, summed up over pictures
+    pictures: f32,
+}
+
+var<workgroup> old_names: array<u32, LAMPS>;
+var<workgroup> tallies: array<Tally, LAMPS>;
 
 fn tiles() -> vec2<u32> {
     return min((vec2(live.width, live.height) + TILE - 1u) / TILE, TILES);
@@ -86,7 +113,38 @@ fn glow_of(shiner: u32, start: vec3<f32>, along: vec3<f32>, far: f32, depths: ve
     return bright(row.light) / (16.0 * PI * PI * beside * far) * lets * (ahead + soft);
 }
 
-// Names, plus 1, with the logarithm of how bright they are before them.
+// Guides of tiles have no directions to know. They have these numbers there for each lamp: how much of its light comes
+// through as far as they know, how bright it was as a guess, and its tally.
+fn note_of(slot: u32, i: u32) -> u32 {
+    return LAMPS * i + slot;
+}
+const THROUGH = 0u;
+const GUESS = 1u;
+const TALLY = 2u;
+
+// Where a lamp is in the list of a tile, or NONE.
+fn slot_of(tile: u32, shiner: u32) -> u32 {
+    let thing = shiners[shiner].thing;
+    for (var i = 0u; i < LAMP_TRIES; i++) {
+        let slot = lamp_slot(thing, i);
+        if guides[tile].told[slot / 4u][slot % 4u] == thing + 1u {
+            return slot;
+        }
+    }
+    return NONE;
+}
+
+fn tally_of(name: u32) -> Tally {
+    for (var i = 0u; i < LAMP_TRIES; i++) {
+        let slot = lamp_slot(name - 1u, i);
+        if old_names[slot] == name {
+            return tallies[slot];
+        }
+    }
+    return Tally();
+}
+
+// Names, plus 1, with the logarithm of how bright they are as a guess before them.
 fn note_glow(name: u32, much: f32) {
     // From a part of 2^-14 of what looks white.
     let steps = u32(clamp(much / live.white * 0x1p14, 0.0, 5e8)) + 1u;
@@ -94,6 +152,16 @@ fn note_glow(name: u32, much: f32) {
     let mixed = name * 0x9e3779b1u;
     atomicMax(&glowing[mixed >> 25u], note);
     atomicMax(&glowing[GLOWS + (mixed >> 18u & (GLOWS - 1u))], note);
+}
+
+// In cd/m². Only for names that found a place.
+fn guess_of(name: u32) -> f32 {
+    let mixed = name * 0x9e3779b1u;
+    var note = atomicLoad(&glowing[mixed >> 25u]);
+    if (note & 0xffffffu) != name {
+        note = atomicLoad(&glowing[GLOWS + (mixed >> 18u & (GLOWS - 1u))]);
+    }
+    return from_short_log(note >> 24u) * live.white * 0x1p-14;
 }
 
 @compute @workgroup_size(32)
@@ -105,8 +173,20 @@ fn find_glows(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation
         return;
     }
     let name = guides[g].told[own / 4u][own % 4u];
+    let pictures = clamp(live.frame - guides[g].taught, 1u, TURN_BY_DAY);
+    let new_rays = atomicExchange(&guides[g].wishes[own], 0u);
+    let new_through = atomicExchange(&guides[g].hits[own], 0u);
+    let new_brought = atomicExchange(&guides[g].found[own], 0u);
+    old_names[own] = 0u;
     if name != 0u && live.cut == 0u && things[name - 1u].shiner != NONE {
-        note_glow(name, FADES * guides[g].lamp_mean[own]);
+        let pixels = f32(live.width * live.height) / f32(tiles().x * tiles().y * COUNTS);
+        old_names[own] = name;
+        tallies[own] = Tally(
+            FORGETS * guides[g].mean[note_of(own, TALLY)] + f32(new_rays),
+            FORGETS * guides[g].mean[note_of(own, TALLY + 1u)] + f32(new_through) / 255.0,
+            FORGETS * guides[g].mean[note_of(own, TALLY + 2u)] + f32(new_brought) / (BROUGHT * pixels) * live.white,
+            FORGETS * guides[g].mean[note_of(own, TALLY + 3u)] + f32(pictures));
+        note_glow(name, FADES * guides[g].mean[note_of(own, GUESS)]);
     }
     var dice = vec4(number, own, live.frame, (live.seed << 16u) + 1900u);
     let turn = roll(&dice);
@@ -147,20 +227,48 @@ fn find_glows(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation
         let i = own + round * LAMPS;
         let note = atomicLoad(&glowing[i]);
         let name = note & 0xffffffu;
+        rated[i] = vec2(0.0);
         if name == 0u || i >= GLOWS && atomicLoad(&glowing[name * 0x9e3779b1u >> 25u]) == note {
             continue;
         }
         let slot = atomicAdd(&named, 1u);
         names[slot] = name;
-        means[slot] = from_short_log(note >> 24u) * live.white * 0x1p-14;
+        places[slot] = i;
+        let tally = tally_of(name);
+        let share = tally.rays / (tally.rays + GUESSED);
+        rated[i] = vec2(share * tally.brought / max(tally.pictures, 1.0), (1.0 - share) * guess_of(name));
     }
     workgroupBarrier();
     if own == 0u {
         all_named = atomicLoad(&named);
+        // Names come in another order in each run, but not their places.
+        var sum = vec2(0.0);
+        for (var i = 0u; i < NAMED; i++) {
+            sum += rated[i];
+        }
+        trusted = select(1.0, min(MAYBE * sum.x / max(sum.y, 1e-20), 1.0), sum.x > 0.0);
     }
     let count = workgroupUniformLoad(&all_named);
+    let trust = workgroupUniformLoad(&trusted);
+    for (var round = 0u; round < NAMED / LAMPS; round++) {
+        let i = own + round * LAMPS;
+        if i < count {
+            means[i] = dot(rated[places[i]], vec2(1.0, trust));
+        }
+    }
+    workgroupBarrier();
     let sum = tell_lamps(g, own, count);
+    if names[own] != 0u {
+        let tally = tally_of(names[own]);
+        guides[g].mean[note_of(own, THROUGH)] = (tally.through + GUESSED * trust) / (tally.rays + GUESSED);
+        guides[g].mean[note_of(own, GUESS)] = guess_of(names[own]);
+        guides[g].mean[note_of(own, TALLY)] = tally.rays;
+        guides[g].mean[note_of(own, TALLY + 1u)] = tally.through;
+        guides[g].mean[note_of(own, TALLY + 2u)] = tally.brought;
+        guides[g].mean[note_of(own, TALLY + 3u)] = tally.pictures;
+    }
     if own == 0u {
+        guides[g].taught = live.frame;
         guides[g].knows = select(0u, 1u, sum > 0.0);
         guides[g].lit = sum / live.white;
     }
@@ -250,13 +358,14 @@ fn from_lamps(veil: Veil, tile: u32, ahead: f32, dice: ptr<function, vec4<u32>>)
     let depths = haze_depth(veil.start, veil.along, veil.far);
     let whole = dot(depths, mean);
     var best: Lit;
+    best.slot = NONE;
     if whole <= 0.0 {
         return best;
     }
     let is_thin = whole < 1e-3;
     let all = 1.0 - exp(-whole);
     let lobes = lobes_there(depths);
-    var bright_best = 0.0;
+    var worth_best = 0.0;
     var sum = 0.0;
     let turn = roll(dice);
     for (var i = 0u; i < tries; i++) {
@@ -302,17 +411,23 @@ fn from_lamps(veil: Veil, tile: u32, ahead: f32, dice: ptr<function, vec4<u32>>)
         }
         let value = lamp_glow((*matter).glow, lamp, across, cosine) / chance
             * haze_to_eye(turned, thick, depth, veil.before, thick.x * sqrt(d2));
-        let much = max(max(value.x, value.y), max(value.z, value.w));
-        sum += much;
-        if much > 0.0 && roll(dice).x * sum < much {
+        let slot = slot_of(tile, chosen.shiner);
+        var through = HIDDEN;
+        if slot != NONE {
+            through = max(guides[tile].mean[note_of(slot, THROUGH)], BELIEVED);
+        }
+        let worth = through * max(max(value.x, value.y), max(value.z, value.w));
+        sum += worth;
+        if worth > 0.0 && roll(dice).x * sum < worth {
             best.beam.along = along;
             best.beam.distance = sqrt(d2);
             best.at = at;
             best.light = value;
-            bright_best = much;
+            best.slot = slot;
+            worth_best = worth;
         }
     }
-    best.light *= sum / (f32(tries) * max(bright_best, 1e-30));
+    best.light *= sum / (f32(tries) * max(worth_best, 1e-30));
     return best;
 }
 
@@ -376,6 +491,7 @@ fn haze(@builtin(global_invocation_id) id: vec3<u32>) {
     const PLACES = 1u;
     for (var i = 0u; i < PLACES + 1u; i++) {
         var from_there: Lit;
+        from_there.slot = NONE;
         if i < PLACES {
             if world.sun_radius <= 0.0 {
                 continue;
@@ -400,8 +516,17 @@ fn haze(@builtin(global_invocation_id) id: vec3<u32>) {
         let counts = stands_for(unpack_light(veil.left) * from_there.light, roll(&dice).x);
         if counts > 0.0 {
             smoke_pace = 2.0;
-            light += counts * from_there.light * lets_through(from_there.at, from_there.beam.along, 0.0, IN_AIR, from_there.beam, SOFT);
+            let through = lets_through(from_there.at, from_there.beam.along, 0.0, IN_AIR, from_there.beam, SOFT);
+            let brought = counts * from_there.light * through;
+            light += brought;
             smoke_pace = 1.0;
+            if from_there.slot != NONE && (id.x + 2u * id.y + live.frame) % COUNTS == 0u {
+                let g = tile_of(id.xy);
+                let much = min(bright(unpack_light(veil.left) * brought) / live.white, 16.0);
+                atomicAdd(&guides[g].wishes[from_there.slot], 1u);
+                atomicAdd(&guides[g].hits[from_there.slot], u32(255.0 * min(dot(through, vec4(0.25)), 1.0) + 0.5));
+                atomicAdd(&guides[g].found[from_there.slot], u32(BROUGHT * much + roll(&dice).x));
+            }
         }
     }
     if has_fire() {

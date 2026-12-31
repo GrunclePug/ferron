@@ -19,7 +19,7 @@ const EFFORT: Effort = Effort {
     learned: 0.8,
 };
 
-/// Pictures from one sky to the other.
+/// Pictures from one sky to the other, unless a cloud is faster.
 const LONG: u32 = 120;
 
 /// The Sun comes out of a cloud, and the west gets brighter.
@@ -116,24 +116,29 @@ fn room() -> (World, Eye) {
     (world, eye)
 }
 
-/// The Sun gets ten times as bright within two seconds, or as dark again. A picture in between has to look as if the sky
-/// had always been like that. `from` and `share` say where the sky begins, and which picture it is. The last numbers are
-/// pictures to wait, and to look at.
+/// The Sun gets ten times as bright within so many pictures, or as dark again. A picture in between, or the first ones after
+/// that, have to look as if the sky had always been like that. `from` and `share` say where the sky begins, and which
+/// picture it is. The last numbers are pictures to wait, and to look at.
 fn keeps_up(
     gpu: &GpuContext,
     way: Way,
     make: fn() -> (World, Eye),
+    long: u32,
     [from, share]: [f32; 2],
     [wait, count]: [usize; 2],
 ) {
     let mut moving = vec![(from, false); wait];
-    for i in 1..=LONG {
-        let part = i as f32 / LONG as f32;
+    for i in 1..=long {
+        let part = i as f32 / long as f32;
         let now = if from == 0.0 { part } else { 1.0 - part };
         let off = (now - share) * (1.0 - 2.0 * from);
         if off < 0.0501 {
-            moving.push((now, off > -0.0501));
+            // After a jump, a picture still shows what cells knew before it.
+            moving.push((now, off > -0.0501 && long == LONG));
         }
+    }
+    if long < LONG {
+        moving.extend([(share, true); 12]);
     }
     let mut still = vec![(share, false); wait];
     still.extend(vec![(share, true); count]);
@@ -151,8 +156,10 @@ fn keeps_up(
 #[test]
 fn light_keeps_up_with_the_sky() {
     let gpu = GpuContext::new_headless(true).expect("lavapipe is installed");
-    keeps_up(&gpu, Way::Tree, yard, [0.0, 0.5], [60, 40]);
-    keeps_up(&gpu, Way::Tree, room, [1.0, 0.1], [60, 40]);
+    keeps_up(&gpu, Way::Tree, yard, LONG, [0.0, 0.5], [60, 40]);
+    keeps_up(&gpu, Way::Tree, room, LONG, [1.0, 0.1], [60, 40]);
+    // In a single picture.
+    keeps_up(&gpu, Way::Tree, room, 1, [0.0, 1.0], [60, 40]);
 }
 
 #[test]
@@ -161,8 +168,12 @@ fn light_keeps_up_with_the_sky_on_a_card() {
     let gpu = GpuContext::new_headless_with_rays(false).expect("the card has ray queries");
     for make in [yard, room] {
         for from in [[0.0, 0.5], [0.0, 0.9], [1.0, 0.5], [1.0, 0.1]] {
-            keeps_up(&gpu, Way::Hardware, make, from, [120, 120]);
+            keeps_up(&gpu, Way::Hardware, make, LONG, from, [120, 120]);
         }
+    }
+    // In a single picture. Fog is 10% off for a second then.
+    for from in [[0.0, 1.0], [1.0, 0.0]] {
+        keeps_up(&gpu, Way::Hardware, room, 1, from, [120, 120]);
     }
 }
 

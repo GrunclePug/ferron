@@ -167,6 +167,7 @@ fn matches_the_model_that_it_comes_from() {
             &mut encoder,
             &Frame {
                 light,
+                knows_noise: false,
                 diffuse,
                 specular,
                 normal,

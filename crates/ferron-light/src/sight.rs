@@ -839,6 +839,42 @@ mod tests {
         assert!(looks[2][0][1] + 40 < looks[0][0][1], "{looks:?}");
     }
 
+    /// A ray that found the Sun by chance is noise. The denoiser has removed it, and it doesn't come back as a glow.
+    #[test]
+    fn noise_does_not_glow() {
+        let gpu = GpuContext::new_headless(true).expect("lavapipe is installed");
+        // In a room, and in the Sun, where a white wall is half as bright as what a denoiser holds.
+        for (white, wall, cleaned) in [(1_000.0, 100.0, 300.0), (40_000.0, 30_000.0, 35_000.0)] {
+            let lit = |spark: f32| {
+                let light = move |x: u32, y: u32| {
+                    let much = if (x, y) == (48, 32) { spark } else { wall };
+                    [0.95047, 1.0, 1.08883].map(|v| v * much)
+                };
+                light_of(&gpu, light)
+            };
+            let [noisy, clean] = [1e9, cleaned].map(lit);
+            let kind = SightKind {
+                white: Some(white),
+                ..SightKind::default()
+            };
+            let [without, with] = [None, Some(&noisy)].map(|uncut| {
+                let mut sight = Sight::new(&gpu, kind, wgpu::TextureFormat::Rgba8UnormSrgb);
+                let look = Look {
+                    light: &clean,
+                    uncut,
+                    motion: None,
+                    matte: None,
+                    fov: 1.0,
+                    dt: 0.1,
+                };
+                let picture = see(&gpu, &mut sight, look, 1);
+                [48, 50, 54].map(|x| picture[(32 * SIZE[0] + x) as usize][1])
+            });
+            println!("{without:?} {with:?}");
+            assert_eq!(without, with, "a wall of {wall}");
+        }
+    }
+
     /// The glow around a lamp moves with it, and goes away with it.
     #[test]
     fn glows_go_with_their_lamps() {
