@@ -225,6 +225,7 @@ impl ClearView {
             specular: &view(guides.specular()),
             normal: &view(guides.normal()),
             motion: &view(guides.motion()),
+            mirrored_motion: None,
             jitter: self.live.jitter(),
             exposure: look.exposure,
         };

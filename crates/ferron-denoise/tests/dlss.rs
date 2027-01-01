@@ -146,6 +146,7 @@ impl Wall {
             specular: &specular,
             normal: &normal,
             motion: &motion,
+            mirrored_motion: None,
             jitter,
             exposure: if bright > 0.0 { bright.recip() } else { 1.0 },
         };
@@ -392,4 +393,74 @@ fn the_image_of_a_lamp_has_no_halo() {
         with[1] > 0.3 && without[0] > 1.5,
         "{with:?} instead of {without:?}"
     );
+}
+
+/// A pane mirrors a neon sign, which glides over the wall behind the pane. It stays readable if DLSS hears how it moves.
+#[test]
+fn a_sign_in_a_pane_stays_readable() {
+    let (_alone, gpu, dlss) = open();
+    // In pixels of what comes in: from one stroke of the letters to the next, how wide one is, and how far all of it
+    // moves in a picture.
+    const APART: f32 = 4.0;
+    const WIDE: f32 = 1.5;
+    const MOVES: f32 = 1.3;
+    const SIGN: f32 = 4.0;
+    const WALL: f32 = 0.05;
+    // How much of the contrast of the strokes is left in the end.
+    let [with, without] = [true, false].map(|hears| {
+        let mut clear = RayReconstruction::new(&gpu, &dlss, Colours::Rec709, Quality::Half, OUTPUT)
+            .expect("DLSS starts");
+        let [input, _] = clear.sizes();
+        let mut left = 0.0;
+        for picture in 0..40 {
+            let jitter = halton(picture);
+            let gone = MOVES * picture as f32;
+            let light = texture(&gpu, input, |[x, _]| {
+                let at = (x as f32 + jitter[0] - gone).rem_euclid(APART);
+                let all = WALL + if at < WIDE { SIGN } else { 0.0 };
+                [all, all, all, WALL / all]
+            });
+            let same = |value: [f32; 4]| texture(&gpu, input, |_| value);
+            let [diffuse, specular] = [0.1, 0.04].map(|part| same([part, part, part, 1.0]));
+            let normal = same([0.0, 0.0, 1.0, 0.05]);
+            let motion = same([0.0, 0.0, 5.0, 0.0]);
+            let mirrored = same([-MOVES, 0.0, 0.0, 0.0]);
+            let mut encoder = gpu.device.create_command_encoder(&Default::default());
+            let frame = Frame {
+                light: &light,
+                knows_noise: true,
+                diffuse: &diffuse,
+                specular: &specular,
+                normal: &normal,
+                motion: &motion,
+                mirrored_motion: hears.then_some(&mirrored),
+                jitter,
+                exposure: 1.0,
+            };
+            clear
+                .run(&gpu, &mut encoder, &frame)
+                .expect("DLSS makes a picture");
+            gpu.queue.submit(Some(encoder.finish()));
+            if picture < 30 {
+                continue;
+            }
+            let shown = read_float_texture(&gpu, clear.picture()).expect("reads it");
+            let row = (OUTPUT[1] / 2 * OUTPUT[0]) as usize;
+            let mut sums = [0.0; 4];
+            for (x, pixel) in (0..).zip(&shown[row..row + OUTPUT[0] as usize]) {
+                let at = ((x as f32 + 0.5) / 2.0 - gone).rem_euclid(APART);
+                // The middle of a stroke, and of what is between two.
+                for (i, middle) in [WIDE / 2.0, (WIDE + APART) / 2.0].into_iter().enumerate() {
+                    if (at - middle).abs() < 0.5 {
+                        sums[2 * i] += pixel[1];
+                        sums[2 * i + 1] += 1.0;
+                    }
+                }
+            }
+            left += (sums[0] / sums[1] - sums[2] / sums[3]) / SIGN / 10.0;
+        }
+        left
+    });
+    println!("{with:.2} of the contrast, and {without:.2} without the motion");
+    assert!(with > 0.9 && without < 0.8, "{with} and {without}");
 }

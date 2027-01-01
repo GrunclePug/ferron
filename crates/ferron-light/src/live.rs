@@ -197,7 +197,7 @@ const FOUNDS: u32 = 22;
 /// What panes let through and mirror, for `see` and `shade`.
 const PANES: u32 = 29;
 /// The bytes of a `Pane`.
-const PANE: u32 = 12;
+const PANE: u32 = 64;
 
 /// What photons use of the bindings in `live.wgsl` and `live_guide.wgsl`.
 const PHOTONS: [u32; 9] = [0, 2, 3, 5, 6, 14, OLD_KEYS, CATCHES, SPOTS];
@@ -377,6 +377,7 @@ struct Textures {
     specular: wgpu::Texture,
     normal: wgpu::Texture,
     motion: wgpu::Texture,
+    image: wgpu::Texture,
 }
 
 struct Groups {
@@ -475,6 +476,8 @@ impl Layouts {
                 (GLOWS, Kind::Write),
                 (FOUNDS, Kind::Write),
                 (PANES, Kind::Write),
+                (11, Kind::Picture(Rgba32Float)),
+                (30, Kind::Picture(Rgba16Float)),
             ]),
         }
     }
@@ -681,16 +684,16 @@ impl Buffers {
             .map(|(label, bytes)| Self::storage(gpu, label, count * u64::from(bytes), none))
     }
 
-    fn panes(gpu: &GpuContext, [width, height]: [u32; 2]) -> wgpu::Buffer {
+    /// For each pixel and for each block of 8x8 of them.
+    fn panes_bytes([width, height]: [u32; 2]) -> u64 {
         let pixels = u64::from(width) * u64::from(height);
         let blocks = u64::from(width.div_ceil(8)) * u64::from(height.div_ceil(8));
+        (pixels + blocks) * u64::from(PANE)
+    }
+
+    fn panes(gpu: &GpuContext, size: [u32; 2]) -> wgpu::Buffer {
         let none = wgpu::BufferUsages::empty();
-        Self::storage(
-            gpu,
-            "light-panes",
-            (pixels + blocks) * u64::from(PANE),
-            none,
-        )
+        Self::storage(gpu, "light-panes", Self::panes_bytes(size), none)
     }
 
     /// What rays need on their way from each pixel.
@@ -813,6 +816,7 @@ impl Textures {
             specular: make("light-specular", Rgba16Float),
             normal: make("light-normal", Rgba16Float),
             motion: make("light-motion", Rgba32Float),
+            image: make("light-image", Rgba16Float),
         }
     }
 }
@@ -826,7 +830,11 @@ impl Groups {
             (10, view(&textures.normal)),
             (11, view(&textures.motion)),
         ];
-        let light = [(13, view(&textures.light))];
+        let light = [
+            (11, view(&textures.motion)),
+            (13, view(&textures.light)),
+            (30, view(&textures.image)),
+        ];
         let keys =
             [(KEYS, &buffers.keys), (OLD_KEYS, &buffers.old_keys)].map(|(binding, buffer)| {
                 wgpu::BindGroupEntry {
@@ -984,6 +992,7 @@ impl Live {
         let cells = u64::from(effort.cells.min(MOST_CELLS).next_power_of_two()) * u64::from(NOTE);
         let limits = Stage::required_limits();
         let largest = pixels
+            .max(Buffers::panes_bytes(size))
             .max(cells)
             .max(limits.max_storage_buffer_binding_size);
         wgpu::Limits {
@@ -1482,6 +1491,12 @@ impl Live {
     /// Where each place was in the picture before, for a denoiser.
     pub fn motion(&self) -> &wgpu::Texture {
         &self.textures.motion
+    }
+
+    /// The same for what panes mirror, which moves another way than what is behind them. Elsewhere, it is as in
+    /// [`motion`](Self::motion). The third number is which part of the light around there is mirrored by a pane.
+    pub fn mirrored_motion(&self) -> &wgpu::Texture {
+        &self.textures.image
     }
 
     /// Measure how long each step takes, if the device can.

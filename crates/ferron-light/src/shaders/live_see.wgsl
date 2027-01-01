@@ -101,6 +101,26 @@ fn look_from_eye(towards: vec3<f32>) -> Glance {
     return look;
 }
 
+// What last sent a look back: a pane, or the first mirror of metal. It is small, because rays have to remember it.
+struct Mirror {
+    kind: u32,
+    what: vec4<u32>,    // as in `Pane`
+    far: f32,           // from the eye
+}
+var<private> mirror: Mirror;
+
+fn note_mirror(kind: u32, spot: Spot) {
+    let what = vec4(spot.thing, spot.part, pack2x16unorm(spot.across), pack_direction(spot.normal));
+    mirror = Mirror(kind, what, distance(spot.at, live.eye));
+}
+
+// `shade` finds out how the image of this thing moved, which is `far` behind the mirror. All pixels do the same there.
+fn note_image(number: u32, shown: Spot, far: f32) {
+    panes[number].mirror = mirror.what;
+    panes[number].shown = vec4(select(NONE, shown.thing, shown.distance >= 0.0), shown.part, pack2x16unorm(shown.across),
+        bitcast<u32>(far));
+}
+
 // How bright the haze on a way is, roughly, or 0 if no cell knows that. Behind the coloured window of a dark church, fog in
 // the Sun is a hundred times as bright as the fog in front of it. When a look chose one of both by how much the eye gets of
 // them if they are the same, one pixel in 20 had all of the light of the window.
@@ -240,6 +260,9 @@ fn look_on(seen: ptr<function, Glance>, dice: ptr<function, vec4<u32>>, by_chanc
         if at_pane {
             (*seen).pane = select(1.0, -1.0, goes_back);
         }
+        if by_chance && (*seen).turns == 0u && mirror.kind != A_METAL {
+            note_mirror(A_PANE, spot);
+        }
         if goes_back {
             (*seen).skips_lamps = false;
             if (*seen).is_glint {
@@ -283,6 +306,9 @@ fn look_on(seen: ptr<function, Glance>, dice: ptr<function, vec4<u32>>, by_chanc
         if (*seen).is_glint {
             return ENDS;
         }
+        if (*seen).turns == 0u && mirror.kind != A_METAL {
+            note_mirror(A_METAL, spot);
+        }
         spread += 2.0 * turn;
         let shown = mirrored(look, chance.y);
         (*seen).along = shown.along;
@@ -319,19 +345,12 @@ fn as_seen(part: Light) -> vec3<f32> {
     return clamp(to_colour(part * DAYLIGHT), vec3(0.0), vec3(1.0));
 }
 
-// Where a direction or a place is in the picture of a camera, in pixels, and how deep.
-fn on_picture(p: vec3<f32>, right: vec3<f32>, up: vec3<f32>, ahead: vec3<f32>) -> vec3<f32> {
-    let depth = dot(p, ahead);
-    let at = vec2(dot(p, right) / dot(right, right), -dot(p, up) / dot(up, up)) / max(depth, 1e-6);
-    return vec3((at * 0.5 + 0.5) * vec2(f32(live.width), f32(live.height)), depth);
-}
-
 fn towards_pixel(at: vec2<u32>) -> vec3<f32> {
     let place = (vec2<f32>(at) + live.jitter) / vec2(f32(live.width), f32(live.height)) * 2.0 - 1.0;
     return normalize(live.ahead + place.x * live.right - place.y * live.up);
 }
 
-fn note_pixel(number: u32, seen: Glance) {
+fn note_pixel(number: u32, seen: Glance, kind: u32) {
     var pixel: Pixel;
     pixel.thing = NONE;
     pixel.light = pack_light(seen.light);
@@ -357,7 +376,10 @@ fn note_pixel(number: u32, seen: Glance) {
     pixels[number] = pixel;
     // Light that comes by a way that a look only takes now and then isn't sure. That of a candle in a thick glass is.
     let sure = select(seen.glints, bright(seen.light), seen.is_sure);
-    panes[number] = Pane(seen.pane, select(seen.glints, 0.0, has_haze()), sure);
+    panes[number].way = seen.pane;
+    panes[number].glints = select(seen.glints, 0.0, has_haze());
+    panes[number].sure = sure;
+    panes[number].kind = kind;
 }
 
 // How much of the light in this part of the picture came from what panes mirror, a few pictures ago. A dark window mirrors
@@ -400,17 +422,24 @@ fn draw_guides(at: vec2<u32>, steady: Glance) {
     }
     let now_at = on_picture(place, live.right, live.up, live.ahead);
     let old_at = on_picture(before + moves, live.old_right, live.old_up, live.old_ahead);
+    let moved = old_at.xy - now_at.xy;
     // Whether it rests, up to half a pixel.
     let rests = distance(old_at.xy, on_picture(before, live.old_right, live.old_up, live.old_ahead).xy) < 0.5;
     textureStore(diffuse_out, at, vec4(diffuse, select(0.0, 1.0, rests)));
     textureStore(specular_out, at, vec4(specular, 1.0));
     textureStore(normal_out, at, normal);
     let far = select(0.0, 1.0, steady.spot.distance >= 0.0);
-    textureStore(motion_out, at, vec4(
-        old_at.xy - now_at.xy,
-        mix(1e5, now_at.z, far),
-        (old_at.z - now_at.z) * far,
-    ));
+    let deep = mix(1e5, now_at.z, far);
+    let deeper = (old_at.z - now_at.z) * far;
+    textureStore(motion_out, at, vec4(moved, deep, deeper));
+    let number = at.y * live.width + at.x;
+    panes[number].moved = pack2x16float(moved);
+    if steady.bent && mirror.kind == A_METAL {
+        note_image(number, steady.spot, steady.far - mirror.far);
+        panes[number].kind = A_METAL;
+        panes[number].deep = deep;
+        panes[number].deeper = deeper;
+    }
 }
 
 fn dice_for(at: vec2<u32>) -> vec4<u32> {
@@ -431,7 +460,7 @@ fn see(@builtin(global_invocation_id) id: vec3<u32>) {
         put(QUESTIONS, number);
         return;
     }
-    note_pixel(number, seen);
+    note_pixel(number, seen, NO_MIRROR);
     draw_guides(id.xy, seen);
 }
 
@@ -453,6 +482,7 @@ fn see_on() {
     var waits: Glance;
     var waits_on = false;
     var goes_on = false;
+    var kind = NO_MIRROR;
     for (var round = 0u; round < ROUNDS; round++) {
         if !goes_on {
             if !take_next(QUESTIONS, count, &number) {
@@ -462,9 +492,16 @@ fn see_on() {
             dice = dice_for(at);
             seen = look_from_eye(towards_pixel(at));
             seen.least = least_back(at);
+            mirror.kind = NO_MIRROR;
+            kind = NO_MIRROR;
         }
         glint.left = Light(0.0);
         goes_on = look_on(&seen, &dice, true, false) == GOES_ON;
+        if !goes_on && kind == NO_MIRROR && mirror.kind == A_PANE
+            && select(seen.pane < 0.0, any(seen.lamps > vec4(0.0)), seen.is_glint) {
+            note_image(number, seen.spot, seen.far - select(mirror.far, 0.0, seen.is_glint));
+            kind = A_PANE;
+        }
         if any(glint.left > vec4(0.0)) {
             waits = seen;
             waits_on = goes_on;
@@ -478,7 +515,7 @@ fn see_on() {
             goes_on = waits_on;
         }
         if !goes_on {
-            note_pixel(number, seen);
+            note_pixel(number, seen, kind);
             if seen.likely {
                 draw_guides(at, seen);
             } else {
@@ -512,6 +549,7 @@ fn see_likely() {
             }
             at = vec2(number % live.width, number / live.width);
             seen = look_from_eye(towards_pixel(at));
+            mirror.kind = NO_MIRROR;
         }
         goes_on = look_on(&seen, &dice, false, false) == GOES_ON;
         if !goes_on {

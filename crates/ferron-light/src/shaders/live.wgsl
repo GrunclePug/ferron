@@ -91,7 +91,17 @@ struct Pane {
     way: f32,               // 1 if one sees something through a pane, -1 if it is what the pane mirrors, and 0 without one
     glints: f32,            // how bright all lamps are together that the look for those in the pane found
     sure: f32,              // how bright the light is that the eye finds there in every picture, such as that of a lamp
+    moved: u32,             // how everything else than images moved on the picture, as two `f16`
+    mirror: vec4<u32>,      // the mirror that made an image: its thing and triangle, where on that, and its normal
+    shown: vec4<u32>,       // what it shows, in the same way, or NONE for the sky, and how far that is from it, as bits
+    kind: u32,              // which kind of mirror it is, or NO_MIRROR if the two above and below don't count
+    deep: f32,              // what `motion_out` has to say about metal besides its motion
+    deeper: f32,
 }
+
+const NO_MIRROR = 0u;
+const A_PANE = 1u;
+const A_METAL = 2u;
 
 @group(2) @binding(29) var<storage, read_write> panes: array<Pane>;
 const PANE = 8u;
@@ -851,4 +861,11 @@ fn choose_lobe(look: Look, dice: vec4<f32>) -> Lobe {
         lobe.light = part.light / lobe.chance;
     }
     return lobe;
+}
+
+// Where a direction or a place, as seen from an eye, is on its picture, in pixels, and how deep.
+fn on_picture(p: vec3<f32>, right: vec3<f32>, up: vec3<f32>, ahead: vec3<f32>) -> vec3<f32> {
+    let depth = dot(p, ahead);
+    let at = vec2(dot(p, right) / dot(right, right), -dot(p, up) / dot(up, up)) / max(depth, 1e-6);
+    return vec3((at * 0.5 + 0.5) * vec2(f32(live.width), f32(live.height)), depth);
 }

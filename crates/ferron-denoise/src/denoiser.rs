@@ -61,6 +61,9 @@ pub struct Frame<'a> {
     /// pixels to the right and down, without the jitter. In `z` the depth along the direction of
     /// the camera, and in `w` how much deeper the place was before. Needs 32 bits for each.
     pub motion: &'a wgpu::TextureView,
+    /// The first two of these for what a pane of glass mirrors, if that is known. It moves
+    /// another way than what is behind the glass. Only DLSS uses it.
+    pub mirrored_motion: Option<&'a wgpu::TextureView>,
     /// Where in its pixel the light was gathered, from `[0, 0]` at the upper left to `[1, 1]`. It
     /// should be somewhere else in each picture: see [`halton`].
     pub jitter: [f32; 2],

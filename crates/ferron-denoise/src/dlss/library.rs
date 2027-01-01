@@ -434,7 +434,7 @@ impl RayReconstruction {
                 depth: &depth,
                 motion_vectors: frame.motion,
                 specular_guide: DlssRayReconstructionSpecularGuide::SpecularMotionVectors(
-                    frame.motion,
+                    frame.mirrored_motion.unwrap_or(frame.motion),
                 ),
                 transparency_overlay: None,
                 color_before_transparency: None,
@@ -597,6 +597,7 @@ mod tests {
             specular: &specular,
             normal: &normal,
             motion: &motion,
+            mirrored_motion: None,
             jitter: [0.5; 2],
             exposure: 1.0,
         };

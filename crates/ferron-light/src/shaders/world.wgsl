@@ -235,6 +235,14 @@ fn placed_before(thing: Thing, v: vec3<f32>) -> vec3<f32> {
     return vec3(dot(thing.old_x, p), dot(thing.old_y, p), dot(thing.old_z, p));
 }
 
+// Where a spot is, by its triangle.
+fn spot_now(spot: Spot) -> vec3<f32> {
+    let thing = things[spot.thing];
+    let i = corners_of(thing, spot.part);
+    let share = vec3(1.0 - spot.across.x - spot.across.y, spot.across);
+    return placed(thing, share.x * corners[i.x].at + share.y * corners[i.y].at + share.z * corners[i.z].at);
+}
+
 // Where a spot was in the picture before.
 fn spot_before(spot: Spot) -> vec3<f32> {
     let thing = things[spot.thing];

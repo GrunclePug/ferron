@@ -394,6 +394,7 @@ impl Film {
             specular: &view(self.guides.specular()),
             normal: &view(self.guides.normal()),
             motion: &view(self.guides.motion()),
+            mirrored_motion: None,
             jitter: [0.5; 2],
             exposure: look.exposure,
         };

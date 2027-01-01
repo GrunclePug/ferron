@@ -35,6 +35,10 @@ struct Used {
 @group(0) @binding(8) var uncut: texture_2d<f32>;   // the light before a denoiser, or something dark
 @group(0) @binding(9) var motion: texture_2d<f32>;  // where each of its pixels was in the picture before, or one pixel
 @group(0) @binding(10) var old: texture_2d<f32>;    // the finest level of the glare in the picture before
+@group(0) @binding(11) var mirrored: texture_2d<f32>; // as `motion`, of what a pane mirrors, and how much that is
+// The part of the finest level that panes mirror, which moves another way than the rest, and that of the picture before.
+@group(0) @binding(12) var into_mirrored: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(13) var old_mirrored: texture_2d<f32>;
 
 // Bins go from 2^-20 cd/m², which is the darkest night, to 2^32, which is more than the Sun.
 const BINS = 128u;
@@ -204,13 +208,16 @@ fn begin(@builtin(global_invocation_id) id: vec3<u32>) {
     more *= smoothstep(0.75, 1.0, brightest / (HELD * clamp(LAMPS * used.white / HELD, NEARLY.x, NEARLY.y)));
     sum = (sum + more / (f32(area) * used.white)) / GLARE;
     let glow = usual((vec2<f32>(id.xy) + 0.5) / vec2<f32>(size), sum);
-    let most = max(max(glow.x, glow.y), max(glow.z, 1e-9));
-    textureStore(into, id.xy, vec4(glow.xyz * min(6e4 / most, 1.0), glow.w));
+    let most = max(max(glow.all.x, glow.all.y), max(glow.all.z, 1e-9));
+    textureStore(into, id.xy, vec4(glow.all.xyz * min(6e4 / most, 1.0), glow.all.w));
+    textureStore(into_mirrored, id.xy, vec4(glow.mirrored * min(6e4 / most, 1.0), 0.0));
 }
 
 // What is up to two pixels away.
 struct Around {
     step: vec2<f32>,    // to where the nearest place was in the picture before
+    image: vec2<f32>,   // and to where what a pane there mirrors was
+    part: f32,          // which part of the light that is
     now: f32,           // its depth
     before: f32,        // the smallest depth in the picture before
     rest: bool,         // whether nothing there moves by itself
@@ -221,13 +228,21 @@ fn look_around(place: vec2<f32>) -> Around {
     let pixels = vec2<i32>(textureDimensions(motion));
     let ratio = vec2<f32>(textureDimensions(matte)) / vec2<f32>(pixels);
     let middle = vec2<i32>(place * vec2<f32>(pixels));
-    var around = Around(vec2(0.0), 6e4, 6e4, true);
+    let knows_images = all(textureDimensions(mirrored) == textureDimensions(motion));
+    var around = Around(vec2(0.0), vec2(0.0), 0.0, 6e4, 6e4, true);
     for (var i = 0; i < 9; i++) {
         let p = clamp(middle + 2 * vec2(i % 3, i / 3) - 2, vec2(0), pixels - 1);
         let moved = textureLoad(motion, p, 0);
-        if moved.z < around.now {
+        let image = select(vec4(moved.xy, 0.0, 0.0), textureLoad(mirrored, p, 0), knows_images);
+        let is_nearer = moved.z < around.now;
+        if is_nearer {
             around.step = moved.xy;
             around.now = moved.z;
+        }
+        // Where no look has found what the pane mirrors this time, its glow goes on as it was.
+        if image.z > around.part || (is_nearer && around.part == 0.0) {
+            around.image = image.xy;
+            around.part = image.z;
         }
         around.before = min(around.before, moved.z + moved.w);
         around.rest &= textureLoad(matte, vec2<i32>((vec2<f32>(p) + 0.5) * ratio), 0).w > 0.5;
@@ -235,34 +250,58 @@ fn look_around(place: vec2<f32>) -> Around {
     return around;
 }
 
+// Where the same thing was in the picture before, if it was so many pixels from here, and 1 if it was there.
+fn place_before(place: vec2<f32>, step: vec2<f32>, depth: f32) -> vec3<f32> {
+    let from_there = place + step / vec2<f32>(textureDimensions(motion));
+    if any(from_there < vec2(0.0)) || any(from_there >= vec2(1.0)) {
+        return vec3(0.0);
+    }
+    // What comes out from behind a lamp doesn't glow like that. A new texture holds nothing but zeros.
+    let was = textureLoad(old, vec2<u32>(from_there * vec2<f32>(textureDimensions(old))), 0).w;
+    return vec3(from_there, select(1.0, 0.0, was == 0.0 || abs(was - depth) > 0.1 * depth));
+}
+
+struct Glow {
+    all: vec4<f32>,
+    mirrored: vec3<f32>,
+}
+
 // Curved mirrors and glass show a lamp in much less than a pixel, and only few looks meet it: all of its light in one
 // picture and nothing in the next ones. The mean of the last ones is as bright, but doesn't flash. The last part of
 // this is for the next picture: how deep the place is, plus 1, or 0 if something there moves by itself.
-fn usual(place: vec2<f32>, sum: vec3<f32>) -> vec4<f32> {
-    let pixels = textureDimensions(motion);
-    if all(pixels == vec2(1u)) {
-        return vec4(sum, 0.0);
+//
+// The image of a lamp glides over a pane, and its glow would stay behind on the glass as a trail. But a lamp behind the
+// pane doesn't move like that. So what panes mirror has a mean of its own.
+fn usual(place: vec2<f32>, sum: vec3<f32>) -> Glow {
+    if all(textureDimensions(motion) == vec2(1u)) {
+        return Glow(vec4(sum, 0.0), vec3(0.0));
     }
     let around = look_around(place);
     // Something that moves by itself takes its glow with it.
     if !around.rest {
-        return vec4(sum, 0.0);
+        return Glow(vec4(sum, 0.0), vec3(0.0));
     }
-    let now = vec4(sum, 1.0 + around.now);
+    var image = sum * around.part;
+    if sight.fresh == 1u {
+        return Glow(vec4(sum, 1.0 + around.now), image);
+    }
+    var rest = sum - image;
     // Without time, this is the same picture once more.
     let is_same = sight.dt <= 0.0;
-    let from_there = place + select(around.step, vec2(0.0), is_same) / vec2<f32>(pixels);
-    if sight.fresh == 1u || any(from_there < vec2(0.0)) || any(from_there >= vec2(1.0)) {
-        return now;
-    }
-    // What comes out from behind a lamp doesn't glow like that. A new texture holds nothing but zeros.
-    let was = textureLoad(old, vec2<u32>(from_there * vec2<f32>(textureDimensions(old))), 0).w;
     let depth = 1.0 + select(around.before, around.now, is_same);
-    if was == 0.0 || abs(was - depth) > 0.1 * depth {
-        return now;
+    let lasts = exp(-sight.dt / SUMMED);
+    let white = used.old_white / used.white;
+    let before = place_before(place, select(around.step, vec2(0.0), is_same), depth);
+    if before.z == 1.0 {
+        let all = textureSampleLevel(old, smooth_sampler, before.xy, 0.0).xyz;
+        let other = textureSampleLevel(old_mirrored, smooth_sampler, before.xy, 0.0).xyz;
+        rest = mix(rest, max(all - other, vec3(0.0)) * white, lasts);
     }
-    let before = textureSampleLevel(old, smooth_sampler, from_there, 0.0).xyz * (used.old_white / used.white);
-    return vec4(mix(sum, before, exp(-sight.dt / SUMMED)), now.w);
+    let there = place_before(place, select(around.image, vec2(0.0), is_same), depth);
+    if there.z == 1.0 {
+        image = mix(image, textureSampleLevel(old_mirrored, smooth_sampler, there.xy, 0.0).xyz * white, lasts);
+    }
+    return Glow(vec4(rest + image, 1.0 + around.now), image);
 }
 
 // Half as many pixels in both directions.

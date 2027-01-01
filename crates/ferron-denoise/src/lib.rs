@@ -27,6 +27,7 @@
 //!     specular: &view(&specular),
 //!     normal: &view(&normal),
 //!     motion: &view(&motion),
+//!     mirrored_motion: None,
 //!     jitter: [0.5, 0.5],
 //!     exposure: 1.0,
 //! });

@@ -158,6 +158,7 @@ fn live(
             specular: &view(live.specular()),
             normal: &view(live.normal()),
             motion: &view(live.motion()),
+            mirrored_motion: Some(&view(live.mirrored_motion())),
             jitter,
             exposure: 1.0 / seen,
         };

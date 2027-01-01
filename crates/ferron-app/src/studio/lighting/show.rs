@@ -170,6 +170,7 @@ impl Show {
                     light: picture,
                     uncut: self.is_cleaned.then(|| self.live.light()),
                     motion: self.is_cleaned.then(|| self.live.motion()),
+                    mirrored_motion: self.is_cleaned.then(|| self.live.mirrored_motion()),
                     matte: Some(self.live.diffuse()),
                     fov: eye.fov,
                     dt,
@@ -242,6 +243,7 @@ impl Show {
             specular: &view(self.live.specular()),
             normal: &view(self.live.normal()),
             motion: &view(self.live.motion()),
+            mirrored_motion: Some(&view(self.live.mirrored_motion())),
             jitter,
             exposure,
         };
