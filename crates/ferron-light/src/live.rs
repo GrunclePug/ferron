@@ -140,7 +140,7 @@ struct Settings {
     fire: u32,
     fire_quick: u32,
     fire_was: f32,
-    pad: u32,
+    arrived: u32,
     /// One picture ago, two pictures ago and so on.
     since: [Since; AGO],
 }
@@ -150,6 +150,9 @@ const _: () = assert!(size_of::<Settings>() == 304 + 16 * AGO);
 /// Fog has cells that a picture only wants now and then. They have to know how the light changed since they last knew it,
 /// and get lost after 120 pictures.
 const AGO: usize = 128;
+
+/// Metres from one picture to the next. Nothing flies that fast, so the eye is somewhere else.
+const JUMP: f32 = 2.0;
 
 /// `Since` in `live.wgsl`.
 #[repr(C)]
@@ -240,6 +243,8 @@ pub struct Live {
     updates: Option<u64>,
     /// What `Stage::turns` said, and pictures since then.
     calm: (u64, u32),
+    /// The picture in which the eye came here from elsewhere, or the sky became another one.
+    arrived: u32,
     /// How bright the sky was in the last pictures, the latest one first.
     levels: [Level; AGO],
     /// Of the stage, for which the pipelines are.
@@ -1022,6 +1027,7 @@ impl Live {
             before: None,
             updates: None,
             calm: (0, 0),
+            arrived: 0,
             levels: [stage.level(); AGO],
             version: stage.version(),
             source,
@@ -1147,7 +1153,11 @@ impl Live {
         let shiners = (stage.shiners().len() as u32).min(MOST_SHINERS);
         let fire = if stage.fire().is_some() { FIRE_BINS } else { 0 };
         let bins = shiners * SHINER_BINS + SUN_BINS + fire;
-        let settings = self.settings(stage, eye, jitter, exposure, shiners, bins);
+        let mut settings = self.settings(stage, eye, jitter, exposure, shiners, bins);
+        if settings.old_eye.distance(eye.at) > JUMP || settings.cut & SKY_CHANGED != 0 {
+            self.arrived = self.frame;
+            settings.arrived = self.frame;
+        }
         gpu.record_write(encoder, &self.buffers.settings, &[settings]);
         encoder.clear_buffer(&self.buffers.wanted, 0, Some(4));
         encoder.clear_buffer(&self.buffers.lists, 0, Some(u64::from(LISTS) * 4));
@@ -1428,7 +1438,7 @@ impl Live {
             fire: fire.is_some().into(),
             fire_quick: fire.map_or(0, |fire| fire.quick()),
             fire_was: fire.map_or(0.0, |fire| f32::from(u8::from(fire.had))),
-            pad: 0,
+            arrived: self.arrived,
             since: self.levels.map(|before| since(&before, &level)),
         }
     }
@@ -1525,7 +1535,224 @@ impl Live {
 
 #[cfg(test)]
 mod tests {
+    use glam::{Affine3A, Vec2};
+
     use super::*;
+    use crate::{Bands, Matter, Mesh, Sky, Way, World};
+
+    /// What a cell on a surface knows, from `Note` and `Cell` in `live.wgsl`, in all bands.
+    struct Known {
+        frames: f32,
+        /// What all photons brought, and what one of them did.
+        lamps: f32,
+        one_photon: f32,
+        /// How often photons landed on it.
+        hits: f32,
+        rays: f32,
+        /// What all of its rays to the sky found, and what one of them did.
+        sky: f32,
+        one_ray: f32,
+        /// The light that others see.
+        light: f32,
+    }
+
+    /// The cells that the last picture wanted.
+    fn known(gpu: &GpuContext, live: &Live) -> Vec<Known> {
+        const NOTE: usize = 48;
+        const CELL: usize = 8;
+        let count = live.effort.cells as usize;
+        let notes: Vec<u32> =
+            ferron_gpu::read_buffer(gpu, &live.buffers.notes, count * NOTE).expect("it works");
+        let cells: Vec<u32> =
+            ferron_gpu::read_buffer(gpu, &live.buffers.cells, count * CELL).expect("it works");
+        notes
+            .as_chunks::<NOTE>()
+            .0
+            .iter()
+            .zip(cells.as_chunks::<CELL>().0)
+            .filter_map(|(note, cell)| {
+                let number = |i: usize| f32::from_bits(note[i]);
+                let in_the_air = note[24] == u32::MAX;
+                let [area, frames, rays] = [26, 27, 28].map(number);
+                if in_the_air || frames <= 0.0 || cell[6] + 1 != live.frames() {
+                    return None;
+                }
+                // As `unpack_light` does it.
+                let power = cell[2] >> 28 | (cell[3] >> 28) << 4;
+                let parts = [cell[2], cell[2] >> 14, cell[3], cell[3] >> 14];
+                let steps: u32 = parts.iter().map(|part| part & 0x3fff).sum();
+                Some(Known {
+                    frames,
+                    lamps: (0..4).map(number).sum::<f32>() / area,
+                    one_photon: number(33) / area,
+                    hits: number(32),
+                    rays,
+                    sky: (8..12).map(number).sum(),
+                    one_ray: number(46),
+                    light: libm::ldexpf(steps as f32, power as i32 - 14 - 126),
+                })
+            })
+            .collect()
+    }
+
+    /// Lights a few places in a world while the eye moves, and returns what cells knew in all pictures from `first` on.
+    fn walk(
+        world: &mut World,
+        exposure: f32,
+        eyes: &[(Vec3, Vec3)],
+        first: u32,
+        photons: u32,
+    ) -> Vec<Known> {
+        let gpu = GpuContext::new_headless(true).expect("lavapipe is installed");
+        let stage = Stage::new(&gpu, world, Way::Tree).expect("it fits");
+        let effort = Effort {
+            photons,
+            coarse: 0.04,
+            fine: 0.25,
+            remember: 64,
+            cells: 1 << 14,
+            learned: 0.8,
+        };
+        let mut live = Live::new(&gpu, &stage, [64; 2], effort).expect("it fits");
+        let mut all = Vec::new();
+        for (at, ahead) in eyes {
+            let mut encoder = gpu.device.create_command_encoder(&Default::default());
+            let eye = Eye::towards(*at, *at + *ahead);
+            live.encode(&gpu, &mut encoder, &stage, eye, [0.5; 2], exposure)
+                .expect("the stage is the same");
+            gpu.queue.submit(Some(encoder.finish()));
+            if live.frames() > first {
+                all.extend(known(&gpu, &live));
+            }
+        }
+        all
+    }
+
+    /// Under an even sky, each ray from a floor finds as much as any other one. While the eye walks, new cells begin with a
+    /// small part of their surface. A ray from there counted for the whole cell, like up to 25 others.
+    #[test]
+    fn no_ray_counts_like_many_others() {
+        let mut world = World::new();
+        let floor = Affine3A::from_rotation_x(-std::f32::consts::FRAC_PI_2);
+        let wall = Affine3A::from_translation(Vec3::new(0.0, 0.0, -6.0));
+        for (size, place) in [(40.0, floor), (20.0, wall)] {
+            let half = Matter::matte(Bands([0.5; 4]));
+            world
+                .add(Mesh::wall(Vec2::splat(size), 1.0), half, place)
+                .expect("it is fine");
+        }
+        world.set_sky(Sky::even(Bands([100.0; 4])));
+        let eyes: Vec<_> = (0..60_u8)
+            .map(|step| {
+                let at = Vec3::new(0.0, 1.5, -0.04 * f32::from(step));
+                (at, Vec3::new(0.0, -0.8, -1.0))
+            })
+            .collect();
+        let known = walk(&mut world, 0.01, &eyes, 0, 1 << 10);
+        let usual = 4.0 * 100.0 * std::f32::consts::PI;
+        let most = known.iter().map(|k| k.one_ray).fold(0.0, f32::max) / usual;
+        assert!((0.9..8.0).contains(&most), "{most}");
+    }
+
+    /// Walks along a hall with a small window, and returns what cells knew. Before that, the eye rests until it isn't new there.
+    fn walk_in_a_hall(world: &mut World, white: f32) -> Vec<Known> {
+        // A floor, a ceiling, both ends, a wall, and another one around a window.
+        for (size, at) in [
+            ([4.0, 0.2, 16.0], [0.0, -0.1, -6.0]),
+            ([4.0, 0.2, 16.0], [0.0, 3.1, -6.0]),
+            ([4.0, 3.0, 0.2], [0.0, 1.5, 2.1]),
+            ([4.0, 3.0, 0.2], [0.0, 1.5, -14.1]),
+            ([0.2, 3.0, 16.0], [-2.1, 1.5, -6.0]),
+            ([0.2, 2.2, 16.0], [2.1, 1.1, -6.0]),
+            ([0.2, 0.6, 16.0], [2.1, 2.7, -6.0]),
+            ([0.2, 0.2, 7.9], [2.1, 2.3, -1.95]),
+            ([0.2, 0.2, 7.9], [2.1, 2.3, -10.05]),
+        ] {
+            let half = Matter::matte(Bands([0.6; 4]));
+            let place = Affine3A::from_translation(Vec3::from(at));
+            world
+                .add(Mesh::block(Vec3::from(size), 1.0), half, place)
+                .expect("it is fine");
+        }
+        let eyes: Vec<_> = (0..168_u8)
+            .map(|step| {
+                let at = Vec3::new(-0.5, 1.5, 1.0 - 0.1 * f32::from(step.saturating_sub(128)));
+                (at, Vec3::new(-0.3, -1.0, -1.0))
+            })
+            .collect();
+        walk(world, 1.0 / white, &eyes, 128, 1 << 10)
+    }
+
+    /// A few rays from the floor of a hall find its small window. If one of the first rays of a new cell did, the cell was as
+    /// bright as a lamp.
+    #[test]
+    fn a_new_cell_does_not_believe_a_single_ray() {
+        let mut world = World::new();
+        world.set_sky(Sky::even(Bands([1000.0; 4])));
+        let white = 5.0;
+        // What a cell shows of one ray that brought most of its light, compared to white.
+        let shown: Vec<f32> = walk_in_a_hall(&mut world, white)
+            .iter()
+            .filter(|k| k.rays < 16.0 && k.one_ray > 0.9 * k.sky && k.one_ray > white * k.rays)
+            .map(|k| (k.light - (k.sky - k.one_ray) / k.rays) / white)
+            .collect();
+        assert!(shown.len() > 50, "{}", shown.len());
+        let most = shown.iter().copied().fold(0.0, f32::max);
+        assert!(most < 3.0, "{most}");
+    }
+
+    /// The same for a photon from a lamp behind the window. And a small cell that takes over from a larger one doesn't think
+    /// that a photon brought more than all of its light, or it would be dark.
+    #[test]
+    fn a_new_cell_does_not_believe_a_single_photon() {
+        let mut world = World::new();
+        let bulb = Mesh::ball(0.05, 12);
+        let lamp = Matter::lamp(Bands::ALL, 1e5, bulb.area());
+        let place = Affine3A::from_translation(Vec3::new(4.0, 2.6, -6.0));
+        world.add(bulb, lamp, place).expect("it is fine");
+        let white = 5.0;
+        let known = walk_in_a_hall(&mut world, white);
+        let shown: Vec<f32> = known
+            .iter()
+            .filter(|k| k.frames < 32.0 && k.one_photon > 0.9 * k.lamps && k.one_photon > white)
+            .map(|k| (k.light - (k.lamps - k.one_photon)) / white)
+            .collect();
+        assert!(shown.len() > 50, "{}", shown.len());
+        let most = shown.iter().copied().fold(0.0, f32::max);
+        assert!(most < 1.0, "{most}");
+        let over = known.iter().filter(|k| k.one_photon > 1.01 * k.lamps);
+        assert_eq!(over.count(), 0);
+    }
+
+    /// Between two white walls, a photon goes to and fro and lands on the same cell again. For that cell, it is still a single
+    /// one, or a curtain with folds would believe it.
+    #[test]
+    fn a_photon_that_comes_back_is_still_one() {
+        let mut world = World::new();
+        let white = Matter::matte(Bands([0.95; 4]));
+        for side in [-1.0, 1.0] {
+            let place = Affine3A::from_translation(Vec3::new(0.08 * side, 1.0, -2.0));
+            world
+                .add(Mesh::block(Vec3::new(0.1, 2.0, 4.0), 1.0), white, place)
+                .expect("it is fine");
+        }
+        let bulb = Mesh::ball(0.02, 12);
+        let lamp = Matter::lamp(Bands::ALL, 1e3, bulb.area());
+        let place = Affine3A::from_translation(Vec3::new(0.0, 1.0, -3.9));
+        world.add(bulb, lamp, place).expect("it is fine");
+        let eyes = [(Vec3::new(0.0, 1.0, -0.1), Vec3::NEG_Z); 8];
+        // So few that hardly any two meet.
+        let known = walk(&mut world, 0.01, &eyes, 0, 16);
+        // The part of all light of a cell that it believes to be from one photon.
+        let parts: Vec<f32> = known
+            .iter()
+            .filter(|k| k.hits > 1.0 && k.lamps > 0.0 && k.lamps.is_finite())
+            .map(|k| k.one_photon / k.lamps)
+            .collect();
+        let mean = parts.iter().sum::<f32>() / parts.len() as f32;
+        // It would be 0.42 if each time counted for itself.
+        assert!(parts.len() > 50 && mean > 0.55, "{mean}");
+    }
 
     #[test]
     fn cells_know_how_the_sky_changed() {

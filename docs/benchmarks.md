@@ -1423,7 +1423,28 @@ At night in fog, what the brightest pixels at the rack with the candles bring to
 
 It takes about as long as 0.44.0. In the eight places above, clear and in fog, and each taken twice in turns, the difference is between -0.5 and +0.1 ms. The bar in fog is still at the limit, with 16.9 ms.
 
-**Without a limit for single rays**, pictures flicker about as much as with one. This is how much a pixel of the finished picture changes from one picture to the next on average, for an eye that rests, measured once with a copy of version 0.34.0 that has the limit of 0.33.0:
+**Version 0.44.2 has no strong coloured patches on the walls and curtains of the living room any more.** While one walked through the living room, a green or yellow patch stood on a white curtain for up to a second, or a pale one on a wall, in some runs and always elsewhere. Single photons and rays made them, and there were several ways to do that ([why](design.md#lighting-for-games-ferron-light)). A coloured spot is a group of blocks of 16x16 pixels whose colour changes within six pictures in only one of three runs, by this many of 255 or more. Each number is per second and from 24 seconds, so a fifth of it is chance. First 0.44.1 and then 0.44.2, 31 December 2026:
+
+| Walk | Coloured spots of 5 | Of 8 | Patches | Sparkles | Light |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| House, `living`, by day | 2.33 → 1.88 | 0.42 → 0.58 | 10.3 → 9.0 | 3.5 → 2.9 | 1.001 |
+| The same at 21:30 | 1.58 → 1.21 | 0.29 → 0.25 | 6.7 → 7.0 | 2.2 → 2.5 | 1.002 |
+| Garden with clouds | 0.21 → 0.33 | 0.04 → 0.00 | 1.2 → 1.4 | 0.3 → 0.4 | 1.001 |
+| Its sky | 0.29 → 0.21 | 0.04 → 0.00 | 1.0 → 1.0 | 0.5 → 0.5 | |
+| Church in fog | 1.25 → 0.83 | 0.38 → 0.04 | 10.0 → 7.8 | 1.9 → 2.2 | 0.999 |
+| Street at night | 2.83 → 3.54 | 0.96 → 1.33 | 23.8 → 23.2 | 23.1 → 24.5 | 1.003 |
+| The same in fog | 3.67 → 2.58 | 1.33 → 0.54 | 11.8 → 9.3 | 10.2 → 10.4 | 0.998 |
+| All | 12.2 → 10.6 | 3.5 → 2.7 | 64.7 → 58.7 | 41.7 → 43.4 | |
+
+So the numbers only change a bit. Strong spots got rarer in fog and no rarer in the clear street, and there aren't fewer sparkles. Most of what they count is at the edges of the picture, where something has just come into view, and in the pool, in the lampshade, and in car paint and glass of the street. We looked at the 24 strongest coloured spots in the living room and at the 10 to 12 strongest in the other six walks. In 0.44.1, the strongest in the living room were patches on the curtain and on the wall. Now none of them is. Two reddish glints on dark brick in the street are left, pale blobs on the lampshade, and at dusk faint tints on door frames, by up to 6 of 255. We didn't look at the weaker spots one by one.
+
+**The air in fog is as bright while one walks as when one rests.** When the eye stops in the street in fog, the light that goes into DLSS is 1.00 of what it is after resting. It was 0.99 on the whole, and 0.95 where the fog is most of the picture.
+
+Believing less costs a bit of light. In the 124 views that we compare with the exact tracer for an eye that rests, pictures are 0.2% darker than in 0.44.1, and off by 1.12% on average instead of 1.06%. The church loses most, up to 1.1% in its aisle.
+
+It takes as long as 0.44.1. In the eight places above, clear and in fog, and each taken twice in turns, the difference is between -0.3 and +0.1 ms. The bar in fog still takes 16.9 ms.
+
+**Without a limit for single rays**, pictures flicker about as much as with one. (Since 0.44.2 there is one again, but only for the first rays of a cell, because the eye sees the spots that a mean doesn't show.) This is how much a pixel of the finished picture changes from one picture to the next on average, for an eye that rests, measured once with a copy of version 0.34.0 that has the limit of 0.33.0:
 
 | View | DLSS, with the limit | Without | ferron's network, with the limit | Without |
 | --- | ---: | ---: | ---: | ---: |

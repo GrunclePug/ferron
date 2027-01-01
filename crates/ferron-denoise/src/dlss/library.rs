@@ -497,13 +497,16 @@ impl RayReconstruction {
 
 #[cfg(test)]
 mod tests {
+    use ferron_gpu::read_float_texture;
+
     use super::*;
+
+    fn times(matrix: [[f32; 3]; 3], colour: [f32; 3]) -> [f32; 3] {
+        matrix.map(|row| row.iter().zip(colour).map(|(a, b)| a * b).sum())
+    }
 
     #[test]
     fn colours_come_back() {
-        let times = |matrix: [[f32; 3]; 3], colour: [f32; 3]| {
-            matrix.map(|row| row.iter().zip(colour).map(|(a, b)| a * b).sum::<f32>())
-        };
         let near = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-5);
         for (there, back) in [(FROM_REC709, TO_REC709), (FROM_XYZ, TO_XYZ)] {
             assert!(near(times(there, [1.0; 3]), [1.0; 3]), "white stays white");
@@ -514,5 +517,110 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// The light of each pixel.
+    type Light = fn([u32; 2]) -> [f32; 3];
+
+    /// The blue in what DLSS gets of a tile, as a part of its red, after these pictures.
+    fn blue_of(gpu: &GpuContext, clear: &mut RayReconstruction, pictures: &[Light]) -> f32 {
+        let size = clear.sizes()[0];
+        let extent = wgpu::Extent3d {
+            width: size[0],
+            height: size[1],
+            depth_or_array_layers: 1,
+        };
+        let texture = |pixel: Light| {
+            let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: None,
+                size: extent,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba32Float,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            let numbers: Vec<f32> = (0..size[0] * size[1])
+                .flat_map(|index| {
+                    let [red, green, blue] = pixel([index % size[0], index / size[0]]);
+                    [red, green, blue, 1.0]
+                })
+                .collect();
+            gpu.queue.write_texture(
+                texture.as_image_copy(),
+                bytemuck::cast_slice(&numbers),
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(16 * size[0]),
+                    rows_per_image: None,
+                },
+                extent,
+            );
+            texture.create_view(&Default::default())
+        };
+        let [diffuse, specular] = [texture(|_| [0.3; 3]), texture(|_| [0.0; 3])];
+        let normal = texture(|_| [0.0, 0.0, 1.0]);
+        let motion = texture(|_| [0.0, 0.0, 5.0]);
+        for &picture in pictures {
+            let mut encoder = gpu.device.create_command_encoder(&Default::default());
+            let frame = Frame {
+                light: &texture(picture),
+                knows_noise: false,
+                diffuse: &diffuse,
+                specular: &specular,
+                normal: &normal,
+                motion: &motion,
+                jitter: [0.5; 2],
+                exposure: 1.0,
+            };
+            clear
+                .run(gpu, &mut encoder, &frame)
+                .expect("DLSS makes a picture");
+            gpu.queue.submit([encoder.finish()]);
+        }
+        let mut sum = [0.0; 3];
+        let light = read_float_texture(gpu, &clear.light).expect("reads it");
+        for (index, pixel) in (0..).zip(light) {
+            if [index % size[0] / TILE, index / size[0] / TILE] == [2, 2] {
+                sum = [0, 1, 2].map(|i| sum[i] + pixel[i]);
+            }
+        }
+        let [red, _, blue] = times(TO_REC709, sum);
+        blue / red
+    }
+
+    /// What is too bright for DLSS gets darker, but keeps its colour, even where the picture before had
+    /// less blue. And a single blue ray doesn't turn the tile around it blue.
+    #[test]
+    fn sparks_keep_their_colour_to_themselves() {
+        let descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
+        let (gpu, dlss) = Opening::new(descriptor)
+            .open(None)
+            .expect("a graphics card");
+        let dlss = dlss.expect("an RTX card, and DLSS_SDK is set");
+        let mut clear =
+            RayReconstruction::new(&gpu, &dlss, Colours::Rec709, Quality::Half, [256; 2])
+                .expect("DLSS starts");
+        let yellow: Light = |_| [0.2, 0.16, 0.02];
+        // One pixel in 64 has most of the light, and so many times as much.
+        let warm: Light = |[x, y]| {
+            let light = if x % 8 == 3 && y % 8 == 3 { 52.0 } else { 0.2 };
+            [0.2, 0.16, 0.1].map(|colour| colour * light)
+        };
+        let mut pictures = vec![yellow; 16];
+        pictures.push(warm);
+        let after = blue_of(&gpu, &mut clear, &pictures);
+        println!("{after:.3} blue after a yellow picture, in light with 0.5");
+        assert!((after - 0.5).abs() < 0.01, "{after}");
+
+        let dim: Light = |_| [0.05, 0.04, 0.025];
+        let spark: Light = |at| [0.05, 0.04, if at == [40, 40] { 30.0 } else { 0.025 }];
+        let mut pictures = vec![dim; 24];
+        pictures.extend([spark, dim]);
+        clear.cut();
+        let beside = blue_of(&gpu, &mut clear, &pictures);
+        println!("{beside:.3} blue around a blue ray, in light with 0.5");
+        assert!((beside - 0.5).abs() < 0.03, "{beside}");
     }
 }

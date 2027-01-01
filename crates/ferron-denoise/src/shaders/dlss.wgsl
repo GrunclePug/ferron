@@ -65,14 +65,16 @@ fn noise_at(pixel: vec2<i32>) -> vec3<f32> {
 // Now and then, a ray finds something far brighter than most others from there do, such as the board right behind a neon
 // tube. DLSS mostly ignores a single pixel like that. But fog blurs what is behind it, and hands what a single ray has found
 // to up to five others. DLSS makes a dot of light out of them that is gone in the next picture. So no colour of a pixel may
-// be more than a few times as bright as it was around there in the last picture that DLSS made. There is no limit if many
-// pixels next to it are about as bright, because then it is something to see. The light may also know which part of it is
-// there in every picture, such as a neon tube in a window pane, which is only a pixel wide. That part has no limit, or its
-// tile would glow around it.
+// be more than a few times as bright as it was around there in the last picture that DLSS made. If one is, all of them get
+// darker by the same factor. When only that one did, a place that lacked blue by chance lost more blue than others in the
+// next picture, and so it stayed yellow for a second. There is no limit if many pixels next to it are about as bright,
+// because then it is something to see. The light may also know which part of it is there in every picture, such as a neon
+// tube in a window pane, which is only a pixel wide. That part has no limit, or its tile would glow around it.
 //
 // The light that this takes away is real. Without it, a dark street would lose the light of its lamps on the wet road. So
 // each tile of the picture gives it back to its pixels, spread over some pictures. Most of it goes to what was bright in
-// the last picture, and to where most sparks come from.
+// the last picture, and to where most sparks come from. But a tile only gives what is usual there, and not what a single ray
+// brought: that made a blue spot on a yellow wall, or a glow on a black one, which took ten pictures to fade.
 //
 // Some light comes by few pixels all the time, though, such as that of a window that a ray hardly ever finds the way
 // through. DLSS makes a clear window of it if one pixel in 20 has it, and tiles would only put a glow around it. So the
@@ -89,9 +91,6 @@ const DARKEST: f32 = 0.05;      // that is a limit, times what looks white
 const GIVEN: f32 = 30.0;
 // Over how many pictures. With 32, the light went too far astray while the eye moves, because each picture blurs the tiles.
 const SPREAD: f32 = 8.0;
-// The most that a pixel gets of that in a picture, times what it had in the last one, if its tile usually has less to give.
-// A single coloured ray made a blue spot on a yellow wall, or a glow on a black one, that took ten pictures to fade.
-const GIFT: f32 = 0.5;
 // What a single picture brings counts as usual up to so many times what was. So a single spark isn't usual, but light that
 // always comes by few pixels soon is. Without that, a place with such light would stay dark. It is at least the first of
 // these, and grows faster up to the second one, which one hardly sees, and where the place is new.
@@ -150,7 +149,7 @@ fn limit_at(pixel: vec2<i32>, light: vec3<f32>, place: vec2<f32>) -> vec3<f32> {
             others += 1u;
         }
     }
-    return select(min(light, limit), light, others >= MANY);
+    return select(light / over, light, others >= MANY);
 }
 
 // The four tiles around a place in pixels, by how much each counts there.
@@ -163,7 +162,9 @@ struct Around {
 fn around(tiles: texture_2d<f32>, wide: u32, place: vec2<f32>) -> Around {
     let at = place / f32(wide) - 0.5;
     let low = floor(at);
-    let is_seen = all(at >= vec2(-1.0)) && all(at <= vec2<f32>(textureDimensions(tiles)));
+    // The edge of the picture cuts through tiles, so the middle of one may be beyond it.
+    const BEYOND = f32(TILE / 2u);
+    let is_seen = all(place >= vec2(-BEYOND)) && all(place <= vec2<f32>(textureDimensions(motion_in)) + BEYOND);
     return Around(vec2<i32>(low), at - low, is_seen);
 }
 
@@ -281,8 +282,13 @@ fn collect(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocati
         let was = old.z * most_of(before);
         let faster = FASTER * max(was, USUAL.x);
         let most = select(max(UNUSUAL * was, min(faster, USUAL.y)), faster, old.y < NEW);
-        let now = mix(was, min(most_of(mean), most), 1.0 / pictures);
+        let brought = most_of(mean);
+        let now = mix(was, min(brought, most), 1.0 / pictures);
         usual = min(now / max(most_of(gives), 1e-6), 1.0);
+        // In a new place, what two pictures in a row bring is usual, too, or it would be too dark at first.
+        if old.y < NEW {
+            usual = max(usual, min(brought, most_of(before)) / max(max(brought, most_of(before)), 1e-6));
+        }
     }
     workgroupBarrier();
     let corner = tile.xy * TILE + own.xy * PART;
@@ -349,9 +355,7 @@ fn prepare(@builtin(global_invocation_id) id: vec3<u32>) {
     let shares = shares_of(pixel, place, often_there, known.a);
     var gift = back.rgb * limited(often_there) * shares / max(back.a, 1e-6);
     if is_known(place) {
-        let last = vec2<i32>(textureDimensions(old_made)) - 1;
-        let most = GIFT * clean(textureLoad(old_made, clamp(made_at(place), vec2(0), last), 0).rgb);
-        gift = min(gift, max(most, often_there.z * gift));
+        gift *= often_there.z;
     }
     let light = known.rgb + gift;
     let depth = depth_at(pixel);
