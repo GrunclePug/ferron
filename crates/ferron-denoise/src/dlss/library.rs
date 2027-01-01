@@ -497,9 +497,14 @@ impl RayReconstruction {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{Mutex, MutexGuard, PoisonError};
+
     use ferron_gpu::read_float_texture;
 
     use super::*;
+
+    /// Two tests that use DLSS at the same time wait for each other for good.
+    static ALONE: Mutex<()> = Mutex::new(());
 
     fn times(matrix: [[f32; 3]; 3], colour: [f32; 3]) -> [f32; 3] {
         matrix.map(|row| row.iter().zip(colour).map(|(a, b)| a * b).sum())
@@ -522,15 +527,23 @@ mod tests {
     /// The light of each pixel.
     type Light = fn([u32; 2]) -> [f32; 3];
 
-    /// The blue in what DLSS gets of a tile, as a part of its red, after these pictures.
-    fn blue_of(gpu: &GpuContext, clear: &mut RayReconstruction, pictures: &[Light]) -> f32 {
+    /// What DLSS gets after these pictures.
+    fn show(gpu: &GpuContext, clear: &mut RayReconstruction, pictures: &[Light]) -> Vec<[f32; 4]> {
+        for picture in pictures {
+            next(gpu, clear, picture);
+        }
+        read_float_texture(gpu, &clear.light).expect("reads it")
+    }
+
+    /// Lets DLSS make one more picture, of a wall that rests.
+    fn next(gpu: &GpuContext, clear: &mut RayReconstruction, light: impl Fn([u32; 2]) -> [f32; 3]) {
         let size = clear.sizes()[0];
         let extent = wgpu::Extent3d {
             width: size[0],
             height: size[1],
             depth_or_array_layers: 1,
         };
-        let texture = |pixel: Light| {
+        let texture = |pixel: &dyn Fn([u32; 2]) -> [f32; 3]| {
             let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
                 label: None,
                 size: extent,
@@ -559,29 +572,31 @@ mod tests {
             );
             texture.create_view(&Default::default())
         };
-        let [diffuse, specular] = [texture(|_| [0.3; 3]), texture(|_| [0.0; 3])];
-        let normal = texture(|_| [0.0, 0.0, 1.0]);
-        let motion = texture(|_| [0.0, 0.0, 5.0]);
-        for &picture in pictures {
-            let mut encoder = gpu.device.create_command_encoder(&Default::default());
-            let frame = Frame {
-                light: &texture(picture),
-                knows_noise: false,
-                diffuse: &diffuse,
-                specular: &specular,
-                normal: &normal,
-                motion: &motion,
-                jitter: [0.5; 2],
-                exposure: 1.0,
-            };
-            clear
-                .run(gpu, &mut encoder, &frame)
-                .expect("DLSS makes a picture");
-            gpu.queue.submit([encoder.finish()]);
-        }
+        let [diffuse, specular] = [texture(&|_| [0.3; 3]), texture(&|_| [0.0; 3])];
+        let normal = texture(&|_| [0.0, 0.0, 1.0]);
+        let motion = texture(&|_| [0.0, 0.0, 5.0]);
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        let frame = Frame {
+            light: &texture(&light),
+            knows_noise: false,
+            diffuse: &diffuse,
+            specular: &specular,
+            normal: &normal,
+            motion: &motion,
+            jitter: [0.5; 2],
+            exposure: 1.0,
+        };
+        clear
+            .run(gpu, &mut encoder, &frame)
+            .expect("DLSS makes a picture");
+        gpu.queue.submit([encoder.finish()]);
+    }
+
+    /// The blue in what DLSS gets of a tile, as a part of its red, after these pictures.
+    fn blue_of(gpu: &GpuContext, clear: &mut RayReconstruction, pictures: &[Light]) -> f32 {
+        let size = clear.sizes()[0];
         let mut sum = [0.0; 3];
-        let light = read_float_texture(gpu, &clear.light).expect("reads it");
-        for (index, pixel) in (0..).zip(light) {
+        for (index, pixel) in (0..).zip(show(gpu, clear, pictures)) {
             if [index % size[0] / TILE, index / size[0] / TILE] == [2, 2] {
                 sum = [0, 1, 2].map(|i| sum[i] + pixel[i]);
             }
@@ -590,18 +605,23 @@ mod tests {
         blue / red
     }
 
-    /// What is too bright for DLSS gets darker, but keeps its colour, even where the picture before had
-    /// less blue. And a single blue ray doesn't turn the tile around it blue.
-    #[test]
-    fn sparks_keep_their_colour_to_themselves() {
+    fn start() -> (MutexGuard<'static, ()>, GpuContext, RayReconstruction) {
+        let alone = ALONE.lock().unwrap_or_else(PoisonError::into_inner);
         let descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
         let (gpu, dlss) = Opening::new(descriptor)
             .open(None)
             .expect("a graphics card");
         let dlss = dlss.expect("an RTX card, and DLSS_SDK is set");
-        let mut clear =
-            RayReconstruction::new(&gpu, &dlss, Colours::Rec709, Quality::Half, [256; 2])
-                .expect("DLSS starts");
+        let clear = RayReconstruction::new(&gpu, &dlss, Colours::Rec709, Quality::Half, [256; 2])
+            .expect("DLSS starts");
+        (alone, gpu, clear)
+    }
+
+    /// What is too bright for DLSS gets darker, but keeps its colour, even where the picture before had
+    /// less blue. And a single blue ray doesn't turn the tile around it blue.
+    #[test]
+    fn sparks_keep_their_colour_to_themselves() {
+        let (_alone, gpu, mut clear) = start();
         let yellow: Light = |_| [0.2, 0.16, 0.02];
         // One pixel in 64 has most of the light, and so many times as much.
         let warm: Light = |[x, y]| {
@@ -622,5 +642,111 @@ mod tests {
         let beside = blue_of(&gpu, &mut clear, &pictures);
         println!("{beside:.3} blue around a blue ray, in light with 0.5");
         assert!((beside - 0.5).abs() < 0.03, "{beside}");
+    }
+
+    /// A ray from a dark wall finds a lamp, right beside the next tile. That tile doesn't glow for some pictures, and
+    /// neither does the pixel itself, even if the wall has just come into view, or other rays often find something, too.
+    #[test]
+    fn a_spark_on_a_dark_wall_leaves_no_glow() {
+        // Of 64 pixels, MANY have more light than the others, in this column of 8.
+        fn lit<const MANY: u32, const COLUMN: u32>([x, y]: [u32; 2]) -> [f32; 3] {
+            let more = x % 8 == COLUMN && y % 8 < MANY;
+            [if more { 0.1 } else { 0.005 }; 3]
+        }
+        fn spark<const MANY: u32>(at: [u32; 2]) -> [f32; 3] {
+            if at == [47, 40] {
+                [18.0; 3]
+            } else {
+                lit::<MANY, 0>(at)
+            }
+        }
+        let (_alone, gpu, mut clear) = start();
+        let still: [Light; 4] = [lit::<1, 3>; 4];
+        let moving: [Light; 4] = [lit::<3, 1>, lit::<3, 4>, lit::<3, 2>, lit::<3, 5>];
+        let cases: [(usize, [Light; 4], Light); 4] = [
+            (2, [lit::<0, 0>; 4], spark::<0>),
+            (24, [lit::<0, 0>; 4], spark::<0>),
+            (24, still, spark::<1>),
+            (40, moving, spark::<3>),
+        ];
+        for (known, walls, spark) in cases {
+            clear.cut();
+            let before: Vec<Light> = walls.into_iter().cycle().take(known).collect();
+            show(&gpu, &mut clear, &before);
+            let mut most = [0.0_f32; 2];
+            for picture in [spark, walls[0], walls[1], walls[2]] {
+                let wide = clear.sizes()[0][0];
+                for (index, [red, ..]) in (0..).zip(show(&gpu, &mut clear, &[picture])) {
+                    let at = [index % wide, index / wide];
+                    if at == [47, 40] || picture(at)[0] < 0.01 {
+                        let other = usize::from(at[0] >= 48);
+                        most[other] = most[other].max(red);
+                    }
+                }
+            }
+            println!("{most:.4?} at most with a spark after {known} pictures of a wall with 0.005");
+            // Up to 18 and 0.013 when new places had no limit, when it ended where others find something, and when the next
+            // tile took all that its neighbour didn't want.
+            assert!(most[0] < 1.0 && most[1] < 0.01, "{most:?} after {known}");
+        }
+    }
+
+    /// A wall with this much light. This part of the pixels has as much again for all of them, others in every picture.
+    fn sparkling(wall: f32, sparks: f32, lit: f64, picture: u32, [x, y]: [u32; 2]) -> [f32; 3] {
+        let mut chance = (x ^ (y << 10) ^ (picture << 20)).wrapping_mul(0x9E37_79B1);
+        for factor in [0x2C1B_3C6D, 0x297A_2D39] {
+            chance = (chance ^ (chance >> 15)).wrapping_mul(factor);
+        }
+        let chance = f64::from(chance ^ (chance >> 16)) / f64::from(u32::MAX);
+        [wall + if chance < lit {
+            sparks / lit as f32
+        } else {
+            0.0
+        }; 3]
+    }
+
+    /// How bright what DLSS gets is on average.
+    fn mean(gpu: &GpuContext, clear: &RayReconstruction) -> f32 {
+        let light = read_float_texture(gpu, &clear.light).expect("reads it");
+        light.iter().map(|[red, ..]| red).sum::<f32>() / light.len() as f32
+    }
+
+    /// Few pixels have all of the light, and others in every picture. After a cut, that light is there at once, neither dark
+    /// until the tiles know it nor too bright while they learn.
+    #[test]
+    fn rare_light_is_there_right_after_a_cut() {
+        let (_alone, gpu, mut clear) = start();
+        for lit in [0.02, 0.05] {
+            clear.cut();
+            let mut parts = Vec::new();
+            for picture in 0..32_u32 {
+                next(&gpu, &mut clear, |at| sparkling(0.0, 0.5, lit, picture, at));
+                parts.push(mean(&gpu, &clear) / 0.5);
+            }
+            println!("{parts:.2?} of the light from {lit} of the pixels after a cut");
+            // From 0.05 to 2.85 when the limit was there at once and light grew with the shares.
+            assert!(
+                parts.iter().all(|part| (0.55..1.2).contains(part)),
+                "{parts:?}"
+            );
+            let late = parts[16..].iter().sum::<f32>() / 16.0;
+            assert!((late - 1.0).abs() < 0.1, "{late}");
+        }
+    }
+
+    /// What tiles give back fades, however long nothing moves.
+    #[test]
+    fn light_of_tiles_never_grows() {
+        let (_alone, gpu, mut clear) = start();
+        for picture in 0..600_u32 {
+            next(&gpu, &mut clear, |at| {
+                sparkling(0.05, 0.005, 0.0002, picture, at)
+            });
+            if picture % 50 == 49 {
+                let light = mean(&gpu, &clear);
+                println!("{light:.4} after {picture} pictures, of 0.055");
+                assert!((0.045..0.06).contains(&light), "{light} after {picture}");
+            }
+        }
     }
 }

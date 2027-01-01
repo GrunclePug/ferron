@@ -1423,6 +1423,25 @@ At night in fog, what the brightest pixels at the rack with the candles bring to
 
 It takes about as long as 0.44.0. In the eight places above, clear and in fog, and each taken twice in turns, the difference is between -0.5 and +0.1 ms. The bar in fog is still at the limit, with 16.9 ms.
 
+**Version 0.44.3 has fewer sparkles and no glows that come out of nowhere in the street at night.** In 0.44.2, an orange glow stood on the black wall of an alley for six pictures, and a yellow dot on a shop front. Both came from the step that takes single bright rays away before DLSS gets the light ([why](design.md#lighting-for-games-ferron-light)). Sparkles are pixels that are much brighter than before and after in only one of three runs. Blinks are blocks of 16x16 pixels that jump in all three runs at once, compared with the other version on the same walk. First 0.44.2 and then 0.44.3, 1 January 2027, each from 24 seconds:
+
+| Walk | Sparkles a second | By 60 of 255 or more, in all | Coloured spots of 5 a second | Patches a second |
+| --- | ---: | ---: | ---: | ---: |
+| House, `living`, by day | 2.9 → 2.8 | 0 → 1 | 1.88 → 1.88 | 9.0 → 9.5 |
+| The same at 21:30 | 2.5 → 1.4 | 4 → 3 | 1.21 → 1.21 | 7.0 → 7.3 |
+| Garden with clouds | 0.4 → 0.3 | 0 → 0 | 0.33 → 0.17 | 1.4 → 1.6 |
+| Its sky | 0.5 → 0.2 | 0 → 0 | 0.21 → 0.21 | 1.0 → 1.0 |
+| Church in fog | 2.6 → 2.5 | 7 → 5 | 0.58 → 0.50 | 8.2 → 7.7 |
+| Street at night | 23.7 → 18.1 | 49 → 23 | 3.38 → 3.58 | 22.3 → 21.5 |
+| The same in fog | 10.3 → 9.4 | 17 → 16 | 2.92 → 2.46 | 9.8 → 9.8 |
+| All | 42.9 → 34.7 | 77 → 48 | 10.5 → 10.0 | 58.7 → 58.4 |
+
+There were 113 blinks in the street and now are 54, and 13 and now 6 in fog. We looked at 28 strong sparkles of the street. Nearly all of them are glints on chrome and polished frames, which the other runs show weaker or a few pictures later. Coloured spots and patches are as frequent as before, because those come from the light itself. In the church in fog, a floor cell gets a third of its light from a single ray that has met one of the coloured windows.
+
+It costs a bit of light where a place has just come into view. After a quick turn, the street in fog is 3% darker than in 0.44.2 at first, 2% after 24 pictures and 1% after 300. In the church in fog and in the living room, it is up to 1% at first and less than 0.1% at rest. A room in fog is 2 to 3% darker for the first 24 pictures after a start.
+
+It takes as long as 0.44.2. In the eight places above, clear and in fog, and each taken twice in turns, the difference is between -0.2 and +0.3 ms. A walk through the street in fog takes either 14.7 or 16.0 ms, by chance for each start of the program and with both versions. We don't know yet why.
+
 **Version 0.44.2 has no strong coloured patches on the walls and curtains of the living room any more.** While one walked through the living room, a green or yellow patch stood on a white curtain for up to a second, or a pale one on a wall, in some runs and always elsewhere. Single photons and rays made them, and there were several ways to do that ([why](design.md#lighting-for-games-ferron-light)). A coloured spot is a group of blocks of 16x16 pixels whose colour changes within six pictures in only one of three runs, by this many of 255 or more. Each number is per second and from 24 seconds, so a fifth of it is chance. First 0.44.1 and then 0.44.2, 31 December 2026:
 
 | Walk | Coloured spots of 5 | Of 8 | Patches | Sparkles | Light |
@@ -1442,7 +1461,7 @@ So the numbers only change a bit. Strong spots got rarer in fog and no rarer in 
 
 Believing less costs a bit of light. In the 124 views that we compare with the exact tracer for an eye that rests, pictures are 0.2% darker than in 0.44.1, and off by 1.12% on average instead of 1.06%. The church loses most, up to 1.1% in its aisle.
 
-It takes as long as 0.44.1. In the eight places above, clear and in fog, and each taken twice in turns, the difference is between -0.3 and +0.1 ms. The bar in fog still takes 16.9 ms.
+For an eye that rests, it takes as long as 0.44.1. In the eight places above, clear and in fog, and each taken twice in turns, the difference is between -0.3 and +0.1 ms. The bar in fog still takes 16.9 ms. While one walks through the street in fog, it takes 0.3 ms longer, 15.2 instead of 14.9 ms (the mean of eight walks each).
 
 **Without a limit for single rays**, pictures flicker about as much as with one. (Since 0.44.2 there is one again, but only for the first rays of a cell, because the eye sees the spots that a mean doesn't show.) This is how much a pixel of the finished picture changes from one picture to the next on average, for an eye that rests, measured once with a copy of version 0.34.0 that has the limit of 0.33.0:
 
