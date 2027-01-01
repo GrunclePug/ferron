@@ -57,6 +57,10 @@ pub struct Look<'a> {
     /// light in the dark. Without it, a lamp that a curved mirror shows in much less than a pixel flashes: only few
     /// pictures meet it.
     pub motion: Option<&'a wgpu::Texture>,
+    /// The same for what panes mirror ([`Live::mirrored_motion`](crate::Live::mirrored_motion)), in as many pixels as
+    /// `motion`, and which part of the light that is. Without it, a lamp whose image glides over a pane leaves a trail
+    /// on it.
+    pub mirrored_motion: Option<&'a wgpu::Texture>,
     /// The colour of matte surfaces ([`Live::diffuse`](crate::Live::diffuse)), in any number of pixels, with 0 in
     /// the last part for what moves by itself and 1 for all else. With it, the eye gets used to the colour of the
     /// light that falls on things, and lamps that move leave no trail. Without it, a lawn looks grey after a while.
@@ -93,6 +97,8 @@ struct Glow {
     of: [u32; 2],
     /// All levels, for this picture and for the one before if that is of use.
     spread: Vec<wgpu::Texture>,
+    /// What of the finest level is the light that panes mirror, for the same pictures.
+    mirrored: Vec<wgpu::Texture>,
     /// All levels but the finest together.
     joined: wgpu::Texture,
 }
@@ -231,6 +237,12 @@ impl Sight {
             picture(8, compute, false),
             picture(9, compute, false),
             picture(10, compute, true),
+            picture(11, compute, false),
+            wgpu::BindGroupLayoutEntry {
+                binding: 12,
+                ..into
+            },
+            picture(13, compute, true),
         ]);
         let shows = [
             layout(&[
@@ -463,9 +475,13 @@ impl Sight {
                 spread: (0..pictures)
                     .map(|_| texture(level_size(size, 0), levels))
                     .collect(),
+                mirrored: (0..pictures)
+                    .map(|_| texture(level_size(size, 0), 1))
+                    .collect(),
                 joined: texture(level_size(size, 1), 1),
             });
         glow.spread.reverse();
+        glow.mirrored.reverse();
         let spread = &glow.spread[0];
         let steps: Vec<_> = (0..levels as u32)
             .map(|level| {
@@ -477,15 +493,19 @@ impl Sight {
             })
             .collect();
         let old = glow.spread.get(1).unwrap_or(&self.blank);
-        let [whole, all, old] =
-            [spread, &glow.joined, old].map(|glow| glow.create_view(&Default::default()));
+        let old_mirrored = glow.mirrored.get(1).unwrap_or(&self.blank);
+        let [whole, all, old, mirrors, old_mirrored] =
+            [spread, &glow.joined, old, &glow.mirrored[0], old_mirrored]
+                .map(|glow| glow.create_view(&Default::default()));
         let light = light.create_view(&Default::default());
         let matte = look.matte.unwrap_or(&self.blank);
         let matte = matte.create_view(&Default::default());
         let uncut = look.uncut.unwrap_or(&self.blank);
         let uncut = uncut.create_view(&Default::default());
         let motion = look.motion.unwrap_or(&self.blank);
-        let motion = motion.create_view(&Default::default());
+        let mirrored = look.mirrored_motion.unwrap_or(&self.blank);
+        let [motion, mirrored] =
+            [motion, mirrored].map(|motion| motion.create_view(&Default::default()));
         let group = |layout, entries: &[(u32, wgpu::BindingResource<'_>)]| {
             let entries: Vec<_> = entries
                 .iter()
@@ -537,6 +557,9 @@ impl Sight {
                     (8, picture(&uncut)),
                     (9, picture(&motion)),
                     (10, picture(&old)),
+                    (11, picture(&mirrored)),
+                    (12, picture(&mirrors)),
+                    (13, picture(&old_mirrored)),
                 ],
             );
             pass.set_bind_group(0, &makes, &[]);
@@ -669,6 +692,7 @@ mod tests {
             light: &light,
             uncut: None,
             motion: None,
+            mirrored_motion: None,
             matte: None,
             fov: 1.0,
             dt: 0.1,
@@ -820,6 +844,7 @@ mod tests {
                 light,
                 uncut,
                 motion: None,
+                mirrored_motion: None,
                 matte: None,
                 fov: 1.0,
                 dt: 0.1,
@@ -863,6 +888,7 @@ mod tests {
                     light: &clean,
                     uncut,
                     motion: None,
+                    mirrored_motion: None,
                     matte: None,
                     fov: 1.0,
                     dt: 0.1,
@@ -899,6 +925,7 @@ mod tests {
                         light: &light,
                         uncut: None,
                         motion,
+                        mirrored_motion: None,
                         matte: None,
                         fov: 1.0,
                         dt,
@@ -949,6 +976,7 @@ mod tests {
                     light: &light,
                     uncut: None,
                     motion: knows_motion.then_some(&motion),
+                    mirrored_motion: None,
                     matte: Some(&matte),
                     fov: 1.0,
                     dt: 1.0 / 60.0,
@@ -967,6 +995,98 @@ mod tests {
         }
         // The lamp glows.
         assert!(right[58] > 40, "{right:?}");
+    }
+
+    /// The image of a lamp that glides over a pane leaves no trail on it, and neither does a lamp behind a pane that
+    /// mirrors something else. Both glow as much as without any memory.
+    #[test]
+    fn lamps_leave_no_trail_on_panes() {
+        const STEP: u32 = 6;
+        let gpu = GpuContext::new_headless(true).expect("lavapipe is installed");
+        // How far the thing in the pane and the image on it move in each picture, and which part of the light is the image.
+        // Or nothing, to forget all light at once.
+        let watch = |moves: Option<[f32; 3]>| {
+            let kind = SightKind {
+                white: Some(1_000.0),
+                ..SightKind::default()
+            };
+            let mut sight = Sight::new(&gpu, kind, wgpu::TextureFormat::Rgba8UnormSrgb);
+            let motions = moves.map(|[behind, image, part]| {
+                [[-behind, 0.0, 8.0, 0.0], [-image, 0.0, part, 0.0]]
+                    .map(|moves| numbers(&gpu, |_, _| moves))
+            });
+            let [motion, mirrored_motion] = [0, 1].map(|i| motions.as_ref().map(|all| &all[i]));
+            let mut picture = Vec::new();
+            for at in (20..=68).step_by(STEP as usize) {
+                let light = light_of(&gpu, |x, y| {
+                    let is_lamp = x.abs_diff(at) < 6 && y.abs_diff(32) < 6;
+                    [0.95047, 1.0, 1.08883].map(|v| v * if is_lamp { 1e5 } else { 0.01 })
+                });
+                let look = Look {
+                    light: &light,
+                    uncut: None,
+                    motion,
+                    mirrored_motion,
+                    matte: None,
+                    fov: 1.0,
+                    dt: 1.0 / 60.0,
+                };
+                picture = see(&gpu, &mut sight, look, 1);
+            }
+            (0..SIZE[0])
+                .map(|x| i32::from(picture[(32 * SIZE[0] + x) as usize][1]))
+                .collect::<Vec<_>>()
+        };
+        let right = watch(None);
+        let off = |moves| {
+            let now = watch(Some(moves));
+            let all = now.iter().zip(&right).map(|(a, b)| (a - b).abs());
+            all.max().expect("the picture has pixels")
+        };
+        let step = STEP as f32;
+        let [mirrored, behind, unknown] =
+            [[0.0, step, 1.0], [step, 0.0, 0.0], [0.0, 0.0, 0.0]].map(off);
+        println!("mirrored {mirrored}, behind {behind}, without its motion {unknown}");
+        assert!(mirrored <= 4 && behind <= 4, "{mirrored} {behind}");
+        assert!(unknown > 60, "{unknown}");
+    }
+
+    /// Only some looks go back from a pane, so now and then nobody knows that a lamp there is an image. It glows all the
+    /// same.
+    #[test]
+    fn images_glow_while_nobody_finds_them() {
+        let gpu = GpuContext::new_headless(true).expect("lavapipe is installed");
+        let light = light_of(&gpu, |x, y| {
+            let is_lamp = x.abs_diff(48) < 6 && y.abs_diff(32) < 6;
+            [0.95047, 1.0, 1.08883].map(|v| v * if is_lamp { 1e5 } else { 0.01 })
+        });
+        let motion = numbers(&gpu, |_, _| [0.0, 0.0, 8.0, 0.0]);
+        let images = [1.0, 0.0].map(|part| numbers(&gpu, |_, _| [0.0, 0.0, part, 0.0]));
+        let kind = SightKind {
+            white: Some(1_000.0),
+            ..SightKind::default()
+        };
+        let mut sight = Sight::new(&gpu, kind, wgpu::TextureFormat::Rgba8UnormSrgb);
+        let glows: Vec<u8> = (0..12)
+            .map(|picture| {
+                let look = Look {
+                    light: &light,
+                    uncut: None,
+                    motion: Some(&motion),
+                    mirrored_motion: Some(&images[usize::from(picture % 3 > 0)]),
+                    matte: None,
+                    fov: 1.0,
+                    dt: 1.0 / 60.0,
+                };
+                see(&gpu, &mut sight, look, 1)[(32 * SIZE[0] + 58) as usize][1]
+            })
+            .collect();
+        println!("{glows:?}");
+        assert!(glows[0] > 40, "{glows:?}");
+        assert!(
+            glows.iter().all(|glow| glow.abs_diff(glows[0]) <= 2),
+            "{glows:?}"
+        );
     }
 
     /// A lamp that a curved mirror shows in every fifth picture glows a fifth as bright all the time.
@@ -995,6 +1115,7 @@ mod tests {
                         light: lights[picture % lights.len()],
                         uncut: None,
                         motion,
+                        mirrored_motion: None,
                         matte: None,
                         fov: 1.0,
                         dt: 1.0 / 60.0,

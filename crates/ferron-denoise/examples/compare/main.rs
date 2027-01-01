@@ -95,6 +95,7 @@ impl Cleaner {
             specular: &view(guides.specular()),
             normal: &view(guides.normal()),
             motion: &view(guides.motion()),
+            mirrored_motion: None,
             jitter: live.jitter(),
             exposure,
         };

@@ -100,6 +100,7 @@ impl<'a> Wall<'a> {
                 specular: &specular,
                 normal: &normal,
                 motion: &motion,
+                mirrored_motion: None,
                 jitter,
                 exposure: 1.0,
             },

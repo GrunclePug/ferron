@@ -81,6 +81,7 @@ fn time(
                 specular,
                 normal,
                 motion,
+                mirrored_motion: None,
                 jitter: halton(number),
                 exposure: 1.0,
             };

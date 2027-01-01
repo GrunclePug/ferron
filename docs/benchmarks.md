@@ -1423,6 +1423,23 @@ At night in fog, what the brightest pixels at the rack with the candles bring to
 
 It takes about as long as 0.44.0. In the eight places above, clear and in fog, and each taken twice in turns, the difference is between -0.5 and +0.1 ms. The bar in fog is still at the limit, with 16.9 ms.
 
+**In version 0.45.0, what windows and chrome mirror stays sharp while one walks past, and lamps in them leave no trail.** DLSS and the eye used to hear only how the glass moves, and not how the image in it does ([how it works](design.md#lighting-for-games-ferron-light)). On the street at night, the mirrored sign of the pharmacy was a white bar for up to 30 pictures in two of three runs with 0.44.4, and can be read in all three now. The image of a lamp in the side window of the red car had a tail up to as long as two lamps, and now has none. Each lamp in a shop window had a second, pale one that stuck to the door frame, which is gone. The chrome around the windows of the car is a clean edge instead of a row of dots.
+
+Sparkles in the seven walks, first 0.44.4 and then 0.45.0, 1 January 2027, counted as for 0.44.3 below. Without the street, the differences are chance, and a part of those on the street may be, too: an earlier build of 0.45.0 had 18.1 there.
+
+| Walk | Sparkles a second | By 60 of 255 or more, in all | Coloured spots of 5 a second | Patches a second |
+| --- | ---: | ---: | ---: | ---: |
+| House, `living`, by day | 2.6 → 2.4 | 2 → 2 | 1.46 → 1.25 | 8.8 → 8.9 |
+| The same at 21:30 | 1.8 → 2.0 | 6 → 7 | 1.21 → 1.29 | 7.2 → 7.2 |
+| Garden with clouds | 0.4 → 0.3 | 0 → 0 | 0.17 → 0.08 | 1.5 → 1.3 |
+| Its sky | 0.6 → 0.3 | 0 → 0 | 0.25 → 0.21 | 1.1 → 0.7 |
+| Church in fog | 2.5 → 2.5 | 3 → 1 | 0.54 → 0.54 | 8.9 → 7.3 |
+| Street at night | 20.0 → 16.4 | 33 → 23 | 3.42 → 3.21 | 22.2 → 23.1 |
+| The same in fog | 10.1 → 8.6 | 19 → 16 | 2.75 → 3.00 | 8.8 → 8.1 |
+| All | 38.0 → 32.5 | 63 → 49 | 9.8 → 9.6 | 58.4 → 56.6 |
+
+This costs 0.1 ms of a whole picture, as a mean of the eight places above in the clear and in fog, each taken twice in turns with 0.44.4. In the clear it is 0.3 ms at most, and in fog 0.4 ms. Along the street it is 0.1 ms in the clear (11.3 ms) and 0.4 ms in fog (16.1 ms). The bar in fog now takes 17.3 ms instead of 16.9, so it is the only one of these places without 60 pictures a second.
+
 **Version 0.44.4 has no green spots around neon signs any more, and their light on wet roads is there from the start.** Both faults were new in 0.44.3, and its counts below didn't show them ([why](design.md#lighting-for-games-ferron-light)). Behind the thick glass of a bus stop and at the bar, bright green spots stood around the signs, most of them in the first 20 pictures after a start, and some were still there after 15 seconds. And after a start, the red shine of a neon sign on the wet road took about four seconds to get bright. This is how bright its red is at the bus stop, as it is in the finished picture, of 255:
 
 | Picture after a start | 3 | 10 | 20 | 60 | 240 |

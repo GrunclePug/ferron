@@ -1067,7 +1067,15 @@ world.move_thing(ball, Affine3A::from_translation(Vec3::new(x, 0.15, 0.0)));
 stage.update(&gpu, &mut encoder, &mut world)?;
 live.encode(&gpu, &mut encoder, &stage, eye, jitter, exposure)?;
 // `ferron-denoise` makes a clear picture of 1920x1080 from it, and then:
-let look = Look { light: denoiser.picture(), matte: Some(live.diffuse()), fov: eye.fov, dt };
+let look = Look {
+    light: denoiser.picture(),
+    uncut: Some(live.light()),
+    motion: Some(live.motion()),
+    mirrored_motion: Some(live.mirrored_motion()),
+    matte: Some(live.diffuse()),
+    fov: eye.fov,
+    dt,
+};
 sight.encode(&gpu, &mut encoder, look, (&view, [1920, 1080]));
 ```
 

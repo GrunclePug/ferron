@@ -172,6 +172,7 @@ fn matches_the_model_that_it_comes_from() {
                 specular,
                 normal,
                 motion,
+                mirrored_motion: None,
                 jitter: halton(number as u32),
                 exposure: EXPOSURE,
             },
