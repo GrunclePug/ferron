@@ -48,7 +48,7 @@ struct Live {
     fire: u32,              // whether there is one, which has the last bins
     fire_quick: u32,        // the same as `quick` of a lamp, for that
     fire_was: f32,          // 1 if it burned in the picture before, or 0
-    pad: u32,
+    arrived: u32,           // the picture in which the eye jumped here, or the sky became another one
     since: array<Since, AGO>,   // one picture ago, two pictures ago and so on
 }
 
@@ -216,7 +216,7 @@ struct Note {
     // The parts of `sky` and of `light` that come from the Sun.
     sunny: vec2<f32>,
     heaviest_ray: f32,      // the most that one ray brought, faded like `sky`
-    pad: u32,
+    alike: f32,             // how many photons were about as heavy as the heaviest one
 }
 
 const FROM_MOVING = 0x80000000u;
@@ -573,10 +573,24 @@ fn trust(c: u32) -> f32 {
         return 0.0;
     }
     let hidden = NOT_NOTICED * PI * live.white / max(all_of(light_at_rest(c)), 1e-20);
-    return max(smoothstep(1.0, TRUSTED, equal_photons(c) * max(notes[c].frames, 1.0)), min(hidden, 1.0));
+    return max(trust_in_shine(c), min(hidden, 1.0));
+}
+
+// The same for what something smooth shows of it. There, a single photon from behind a window was a glint on a painted wall.
+fn trust_in_shine(c: u32) -> f32 {
+    return smoothstep(1.0, TRUSTED, equal_photons(c) * max(notes[c].frames, 1.0));
 }
 const TRUSTED = 6.0;
 const NOT_NOTICED = 0.04; // times what looks white, on something white
+
+// The part to show of `all` light of a cell if the heaviest photons or rays, so many that were `alike`, brought `heaviest` each:
+// no more than `most` of theirs, unless there are enough of them.
+fn believed_of(all: f32, heaviest: f32, alike: f32, most: f32) -> f32 {
+    // Glass parts colours, so some of it may have gone elsewhere.
+    let heavy = min(alike * heaviest, all);
+    let kept = max(smoothstep(1.0, TRUSTED, all / max(heaviest, 1e-20)) * heavy, most);
+    return 1.0 - saturate((heavy - kept) / all);
+}
 
 // The part of a small cell's light to show. Where it is much brighter than the large one around it, a focus
 // does that, with many photons, or one heavy photon by chance.
@@ -613,8 +627,9 @@ fn bent_light_from(look: Look, fine: u32, wide: u32) -> Light {
     }
     if any(share < vec3(1.0)) {
         let worth = bent_worth(look, wide, true);
-        light += ((1.0 - share.x) * trust(wide) * light_at_rest(wide) + (1.0 - share.y) * notes[wide].quick)
-            * (worth.matte + worth.shine + worth.coat);
+        let shine = worth.shine + worth.coat;
+        light += (1.0 - share.x) * (trust(wide) * worth.matte + trust_in_shine(wide) * shine) * light_at_rest(wide)
+            + (1.0 - share.y) * (worth.matte + shine) * notes[wide].quick;
     }
     return light;
 }

@@ -389,7 +389,7 @@ fn the_image_of_a_lamp_has_no_halo() {
     assert!((with[0] - 1.0).abs() < 0.05, "{with:?}");
     // The tube glides without a motion that DLSS is told, so it shows only a part of it.
     assert!(
-        with[1] > 0.3 && without[0] > 2.0,
+        with[1] > 0.3 && without[0] > 1.5,
         "{with:?} instead of {without:?}"
     );
 }

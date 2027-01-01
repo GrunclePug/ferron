@@ -514,13 +514,7 @@ fn add_from(note: ptr<function, Note>, along: vec3<f32>, light: Light, dice: vec
 fn believed_in_air(c: u32, turned: f32) -> f32 {
     let note = &notes[c];
     let all = max(all_of((*note).light + (*note).quick * (*note).area), 1e-20);
-    let heaviest = (*note).heaviest;
-    let equal = min(all / max(heaviest, 1e-20), (*note).hits);
-    if equal >= TRUSTED {
-        return 1.0;
-    }
-    let kept = max(smoothstep(1.0, TRUSTED, equal) * heaviest, NOT_NOTICED * live.white * (*note).area / max(turned, 1e-3));
-    return 1.0 - saturate((heaviest - kept) / all);
+    return believed_of(all, (*note).heaviest, (*note).alike, NOT_NOTICED * live.white * (*note).area / max(turned, 1e-3));
 }
 
 // The same for the light that its rays found. One in thousands of them goes where nobody expects light, and then finds a window
@@ -528,10 +522,7 @@ fn believed_in_air(c: u32, turned: f32) -> f32 {
 // what looks white. Less would take too much light, because rays like that bring a part of all.
 fn believed_rays(c: u32, turned: f32) -> f32 {
     let all = max(all_of(notes[c].sky), 1e-20);
-    let heaviest = notes[c].heaviest_ray;
-    let least = 4.0 * 0.125 * live.white * notes[c].rays / max(turned, 1e-3);
-    let kept = max(smoothstep(1.0, TRUSTED, all / max(heaviest, 1e-20)) * heaviest, least);
-    return 1.0 - saturate((heaviest - kept) / all);
+    return believed_of(all, notes[c].heaviest_ray, 1.0, 4.0 * 0.125 * live.white * notes[c].rays / max(turned, 1e-3));
 }
 
 // The light of a cell that haze sends along `-along`, for all haze on a metre together.

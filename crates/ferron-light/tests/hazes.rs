@@ -802,6 +802,8 @@ fn a_window_does_not_go_out_while_the_eye_moves() {
 #[test]
 #[ignore = "needs a graphics card with ray tracing hardware: make card-test"]
 fn fog_in_a_hall_does_not_glow_by_chance_on_a_card() {
+    // Sets of four runs say anything from 0.044 to 0.064.
+    const RUNS: u32 = 16;
     const SIDE: u32 = 64;
     let gpu = GpuContext::new_headless_with_rays(false).expect("the card has ray queries");
     let mut world = World::new();
@@ -841,7 +843,7 @@ fn fog_in_a_hall_does_not_glow_by_chance_on_a_card() {
     };
     // Of blocks of 4x4 pixels.
     let count = (SIDE * SIDE / 16) as usize;
-    let runs: Vec<Vec<f64>> = (0..4)
+    let runs: Vec<Vec<f64>> = (0..RUNS)
         .map(|seed| {
             let mut live = Live::new(&gpu, &stage, [SIDE; 2], effort).expect("it fits");
             live.set_seed(seed);
@@ -865,10 +867,10 @@ fn fog_in_a_hall_does_not_glow_by_chance_on_a_card() {
     let mut squares = 0.0;
     let mut most: f64 = 0.0;
     for i in 0..count {
-        let mean = runs.iter().map(|run| run[i]).sum::<f64>() / 4.0;
+        let mean = runs.iter().map(|run| run[i]).sum::<f64>() / f64::from(RUNS);
         for run in &runs {
             let off = run[i] / mean - 1.0;
-            squares += off * off / (3 * count) as f64;
+            squares += off * off / ((RUNS as usize - 1) * count) as f64;
             most = most.max(off);
         }
     }
@@ -876,11 +878,11 @@ fn fog_in_a_hall_does_not_glow_by_chance_on_a_card() {
     picture.run(&gpu, &stage, 4000).expect("the device works");
     let exact = picture.read(&gpu).expect("the device works");
     let exact = exact.iter().map(|p| f64::from(p.to_xyz()[1])).sum::<f64>() / exact.len() as f64;
-    let light = runs.iter().flatten().sum::<f64>() / (4 * count) as f64;
+    let light = runs.iter().flatten().sum::<f64>() / (RUNS as usize * count) as f64;
     let noise = squares.sqrt();
     println!("light {light:.1} for {exact:.1}, runs differ by {noise:.3}, at most {most:.3}");
     assert!((light / exact - 1.0).abs() < 0.06, "{light} for {exact}");
-    // 0.07 when all rays counted fully.
+    // 0.052, and 0.064 when all rays count fully.
     assert!(noise < 0.06, "{noise}");
 }
 

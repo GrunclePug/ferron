@@ -174,8 +174,28 @@ fn steps_of(light: Light, unit: f32, dice: ptr<function, vec4<u32>>) -> vec4<u32
     return vec4<u32>(min(light / unit, vec4(1e9)) + roll(dice));
 }
 
+// The last cells that the photon has lit on its way, and how many lumens it brought to each. Between the folds of a curtain it
+// meets the same one twice or more, and for that cell it's still only one photon.
+var<private> lit: array<u32, 4>;
+var<private> lit_by: array<f32, 4>;
+var<private> lit_count: u32;
+
+// All that the photon has brought to a cell, with this.
+fn with_before(c: u32, light: f32) -> f32 {
+    for (var i = 0u; i < min(lit_count, 4u); i++) {
+        if lit[i] == c {
+            lit_by[i] += light;
+            return lit_by[i];
+        }
+    }
+    lit[lit_count % 4u] = c;
+    lit_by[lit_count % 4u] = light;
+    lit_count += 1u;
+    return light;
+}
+
 // Add the light of a photon to a cell. Returns how much it was worth there.
-fn land(c: u32, light: Light, photon: Photon, dice: ptr<function, vec4<u32>>) -> f32 {
+fn land(c: u32, light: Light, from_air: bool, photon: Photon, dice: ptr<function, vec4<u32>>) -> f32 {
     let wants = atomicLoad(&cells[c].wants);
     if wants == 0u {
         return 0.0;
@@ -186,7 +206,11 @@ fn land(c: u32, light: Light, photon: Photon, dice: ptr<function, vec4<u32>>) ->
         atomicOr(&catches[c].hits, FROM_MOVING);
     }
     // Whole numbers that belong to floats above 0 are in the same order.
-    atomicMax(&catches[c].heaviest, bitcast<u32>(photon.alike * all_of(light * (photon.now + photon.quick))));
+    var all = photon.alike * all_of(light * (photon.now + photon.quick));
+    if !from_air {
+        all = with_before(c, all);
+    }
+    atomicMax(&catches[c].heaviest, bitcast<u32>(all));
     if any(photon.now > vec4(0.0)) {
         let steps = steps_of(light * photon.now, unit, dice);
         for (var i = 0u; i < 4u; i++) {
@@ -226,7 +250,7 @@ fn land_from(c: u32, light: Light, from_there: vec3<f32>, from_air: bool, was_ro
     if c == NONE {
         return 0.0;
     }
-    let useful = land(c, light, photon, dice);
+    let useful = land(c, light, from_air, photon, dice);
     if useful > 0.0 {
         let much = min(all_of(light * (photon.now + photon.quick)) / unit_of(c), 1e9);
         let turn = roll(dice);
@@ -565,6 +589,7 @@ fn follow(first_trip: Trip, light: Photon, first_bin: u32, how_far: u32) {
             gone = trip.gone;
             dice = trip.dice;
             steps_now = 0u;
+            lit_count = 0u;
         }
         ended = true;
         steps += 1u;

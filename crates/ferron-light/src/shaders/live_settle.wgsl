@@ -352,10 +352,35 @@ fn bright_photon(note: Note, much: f32) -> f32 {
 }
 
 // The part of the light of photons that a cell shows. If one of them brought most of it, all rays that end there would be
-// flashes. So that one counts for less, unless there are others like it (in the spirit of Zirr and others 2018).
+// flashes, and a new cell would have its colour: one from the garden made a green patch on a white curtain. So that one
+// counts for no more than nobody would notice, unless there are others like it (in the spirit of Zirr and others 2018).
+// Dark corners get some of their light that way, though. So it counts where a cell knows more pictures than it remembers
+// while anything moves, as long as it isn't a flash.
 fn believed(note: Note) -> f32 {
-    let kept = max(smoothstep(1.0, TRUSTED, equal_photons_of(note)) * note.heaviest, bright_photon(note, 5.0));
-    return 1.0 - saturate((note.heaviest - kept) / max(all_of(note.light + note.quick * note.area), 1e-20));
+    let all = max(all_of(note.light + note.quick * note.area), 1e-20);
+    let most = bright_photon(note, mix(NOT_NOTICED, 5.0, smoothstep(64.0, 128.0, note.frames)));
+    return believed_of(all, note.heaviest, note.alike, most);
+}
+
+// `heaviest` and `alike` after more light has come, `now` of it by its heaviest photon.
+fn with_heaviest(before: vec2<f32>, now: f32) -> vec2<f32> {
+    let most = max(before.x, now);
+    let parts = vec2(before.x, now) / max(most, 1e-20);
+    return vec2(most, before.y * square(parts.x) + square(parts.y));
+}
+
+// The part of the light of rays to the sky that a cell shows, by the same rule. Few rays from a wall find a small window. If
+// one of the first of a new cell does, it brings most of what the cell knows, and that was a spot on the wall until enough
+// others had come. After so many rays, a single one can't do that.
+//
+// Where the eye has just come from elsewhere, all cells are new. Then it would be dark for a second, and nobody can know yet
+// how it should look.
+const FEW_RAYS = 16.0;
+const MANY_RAYS = 48.0;
+fn believed_rays_on(note: Note) -> f32 {
+    let part = believed_of(max(all_of(note.sky), 1e-20), note.heaviest_ray, 1.0, NOT_NOTICED * 4.0 * PI * live.white * note.rays);
+    let knows = smoothstep(FEW_RAYS, MANY_RAYS, note.rays);
+    return mix(1.0, part, (1.0 - knows) * smoothstep(64.0, 128.0, f32(live.frame - live.arrived)));
 }
 
 // All light on a cell.
@@ -364,7 +389,7 @@ fn light_in(note: Note) -> Light {
     let least = clamp(2.0 / max(note.probes, 1.0), 0.02, 0.3);
     let area = max(note.area, least * extent_of(note.code) * note.frames);
     return believed(note) * (select(Light(0.0), note.light / area, note.frames > 0.0) + note.quick)
-        + note.sky / max(note.rays, 1.0);
+        + believed_rays_on(note) * note.sky / max(note.rays, 1.0);
 }
 
 fn shorten(note: ptr<function, Note>, most: f32) {
@@ -379,6 +404,10 @@ fn shorten(note: ptr<function, Note>, most: f32) {
         (*note).orders *= share;
         (*note).brought *= share;
     }
+    shorten_rays(note, most);
+}
+
+fn shorten_rays(note: ptr<function, Note>, most: f32) {
     if (*note).rays > most {
         (*note).sky *= most / (*note).rays;
         (*note).heaviest_ray *= most / (*note).rays;
@@ -835,6 +864,7 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
         note.orders *= part;
         note.brought *= part;
         note.hits *= part;
+        note.heaviest *= part;
         note.quick_light *= part;
         note.noise /= max(part, 1e-3);
         note.area = find.area * note.frames;
@@ -879,10 +909,8 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
             shorten(&note, clamp(16.0 / max(whole, 1e-3), 1.0, 16.0));
         }
     }
-    if (live.cut & SKY_CHANGED) != 0u && note.rays > 2.0 {
-        note.sky *= 2.0 / note.rays;
-        note.heaviest_ray *= 2.0 / note.rays;
-        note.rays = 2.0;
+    if (live.cut & SKY_CHANGED) != 0u {
+        shorten_rays(&note, 2.0);
     }
     if (live.cut & LAMP_GONE) != 0u {
         shorten(&note, 3.0);
@@ -926,7 +954,7 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     light *= part;
     quick *= part;
     var hits = f32(raw_hits & ~FROM_MOVING);
-    var heaviest = bitcast<f32>(atomicExchange(&catches[c].heaviest, 0u));
+    var heaviest = part * bitcast<f32>(atomicExchange(&catches[c].heaviest, 0u));
     if is_mixed && took_over {
         // What it knows from before is better.
         is_mixed = false;
@@ -988,7 +1016,9 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     note.area = area * note.frames;
     note.hits += hits;
     note.quiet = select(note.quiet + pictures, 0.0, hits > 0.0);
-    note.heaviest = max(note.heaviest, heaviest);
+    let heavy = with_heaviest(vec2(note.heaviest, note.alike), heaviest);
+    note.heaviest = heavy.x;
+    note.alike = heavy.y;
     // Also when their light is rounded to nothing. What stays here would go to the next cell at this place.
     if raw_hits != 0u {
         note.towards += part * unit_of(c) * vec3(
@@ -1016,12 +1046,17 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
         shorten(&note, MIXED);
     }
 
+    // How often probes find any surface. There are rays only when they do.
+    let finds = 1.0 - pow(1.0 - min(area / extent_of(note.code), 1.0), f32(find.probes));
     if find.rays > 0u {
         // The place stands for all that was found with it.
         let much = clamp(find.area / area, 0.1, 10.0);
+        // But no ray says more than another one because there is little surface in the cell. While the eye comes closer, new
+        // cells begin with a small part of theirs, and one ray counted as much as ten others.
+        let counts = much * finds;
         for (var i = 0u; i < find.rays; i++) {
             let job = jobs[find.first + i];
-            let sky = much * bitcast<vec4<f32>>(job.light);
+            let sky = counts * bitcast<vec4<f32>>(job.light);
             let towards = unpack_direction(job.towards);
             note.heaviest_ray = max(note.heaviest_ray, all_of(sky));
             note.sunny.x = mix(note.sunny.x, job.sunny, all_of(sky) / max(all_of(note.sky + sky), 1e-20));
@@ -1030,13 +1065,15 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
                 continue;
             }
             note.sky += sky;
-            let lumens = all_of(sky) * area * pictures / f32(find.rays);
+            let lumens = all_of(sky) / finds * area * pictures / f32(find.rays);
             note.towards += lumens * towards;
             note.brought += lumens;
         }
-        note.rays += much * f32(find.rays);
+        note.rays += counts * f32(find.rays);
     }
     shorten(&note, live.most);
+    // So they are from as many pictures as the photons, if that is enough of them.
+    shorten_rays(&note, max(live.most * finds, MANY_RAYS));
 
     if in_air {
         let is_cut = note.area < 0.99 * extent_of(note.code) * note.frames;
@@ -1080,7 +1117,9 @@ fn flush(@builtin(global_invocation_id) id: vec3<u32>) {
     (*note).frames += more;
     (*note).hits += hits;
     (*note).quiet = select((*note).quiet + more, 0.0, hits > 0.0);
-    (*note).heaviest = max((*note).heaviest, bitcast<f32>(atomicExchange(&catches[c].heaviest, 0u)));
+    let heavy = with_heaviest(vec2((*note).heaviest, (*note).alike), bitcast<f32>(atomicExchange(&catches[c].heaviest, 0u)));
+    (*note).heaviest = heavy.x;
+    (*note).alike = heavy.y;
     (*note).towards += unit_of(c) * vec3(
         f32(atomicExchange(&catches[c].towards[0], 0)),
         f32(atomicExchange(&catches[c].towards[1], 0)),
