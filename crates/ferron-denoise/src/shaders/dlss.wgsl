@@ -36,6 +36,9 @@ struct Settings {
 @group(0) @binding(18) var often_out: texture_storage_2d<rgba32float, write>;
 @group(0) @binding(19) var old_often: texture_2d<f32>;
 @group(0) @binding(20) var often: texture_2d<f32>;
+// How bright the brightest pixel of each tile is, without what is there in every picture.
+@group(0) @binding(21) var peaks_out: texture_storage_2d<r32float, write>;
+@group(0) @binding(22) var peaks: texture_2d<f32>;
 
 // Depth of the sky.
 const FAR: f32 = 65504.0;
@@ -232,6 +235,40 @@ fn known_of(light: f32, over: f32, often: vec4<f32>, others: f32) -> f32 {
     return clamp(BRIGHTER * exp(max(often.w / max(often.x, 1e-4), others)) / light, 1.0 / over, 1.0);
 }
 
+// Whether sparks like this one are usual around a tile, by what the tiles there have in this picture: 0 if it is alone, and 1
+// if many have something about as bright. On a wet road before a neon sign, one pixel in 800 may have half of the light, a
+// hundred times as bright as white. Each of them looks like a ray that found a lamp by chance in a dark alley. But on the
+// road, every third tile has one, and the one in the alley is the only one. So nobody needs to see the road for a second to
+// know that the light belongs there. A single ray in fog can be in four tiles.
+fn company_of(tile: vec2<i32>, light: f32) -> f32 {
+    const FAR_OFF = 2;
+    const ALONE = 3.0;
+    const USUAL = 6.0;
+    let last = vec2<i32>(textureDimensions(peaks)) - 1;
+    var tiles = 0.0;
+    for (var y = max(tile.y - FAR_OFF, 0); y <= min(tile.y + FAR_OFF, last.y); y++) {
+        for (var x = max(tile.x - FAR_OFF, 0); x <= min(tile.x + FAR_OFF, last.x); x++) {
+            tiles += select(0.0, 1.0, textureLoad(peaks, vec2(x, y), 0).x >= NEARLY * light);
+        }
+    }
+    return saturate((tiles - ALONE) / (USUAL - ALONE));
+}
+
+var<workgroup> brightest: atomic<u32>;
+
+@compute @workgroup_size(16, 16)
+fn peak(@builtin(global_invocation_id) id: vec3<u32>, @builtin(workgroup_id) tile: vec3<u32>,
+    @builtin(local_invocation_index) number: u32) {
+    if all(id.xy < textureDimensions(light_in)) {
+        // Numbers above zero have the same order as their bits.
+        atomicMax(&brightest, bitcast<u32>(max(most_of(noise_at(vec2<i32>(id.xy))), 0.0)));
+    }
+    workgroupBarrier();
+    if number == 0u {
+        textureStore(peaks_out, tile.xy, vec4(bitcast<f32>(atomicLoad(&brightest))));
+    }
+}
+
 // A new place begins with the guess that many of its pixels are sparks. This is how much that still counts after so many
 // pictures.
 fn guess_of(pictures: f32) -> f32 {
@@ -300,8 +337,10 @@ fn collect(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocati
         if any(limit < light) {
             over = most_of(light) / most_of(limit);
             gets[number].z = log(most_of(light));
-            let most = light * min(GIVEN / most_of(light), 1.0);
-            given[number] = vec4(max(most - light * pow(over, -part), vec3(0.0)), 1.0);
+            // A share of the light, and not a difference for each colour. The purest colours have less than nothing of others:
+            // a blue ray that was cut to what a tile takes lost less green than it seemed to have, and was green light.
+            let share = min(GIVEN / most_of(light), 1.0) - pow(over, -part);
+            given[number] = vec4(max(light, vec3(0.0)) * max(share, 0.0), 1.0);
         }
     }
     workgroupBarrier();
@@ -319,10 +358,14 @@ fn collect(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocati
     workgroupBarrier();
     if all(id.xy < size) {
         // With half of the limit, a spark that is a hundred times too bright is ten times too bright, and not fifty. And where
-        // there is no limit, it can be as bright as sparks usually are. The tile doesn't get the rest, because it couldn't give
+        // there is no limit, it can be as bright as sparks usually are, here or around. The tile doesn't get the rest, because it couldn't give
         // that to anyone there.
-        let rest = light * pow(over, -part) * pow(known_of(most_of(light), over, often_there, ordinary), 1.0 - part);
-        textureStore(even_out, pixel, vec4(clean(found.rgb - light + select(light, rest, over > 1.0)), found.a));
+        var rest = light;
+        if over > 1.0 {
+            let alone = 1.0 - company_of(vec2<i32>(tile.xy), most_of(light));
+            rest *= pow(over, -part) * pow(known_of(most_of(light), over, often_there, ordinary), alone * (1.0 - part));
+        }
+        textureStore(even_out, pixel, vec4(clean(found.rgb - light + rest), found.a));
         // A shader can write to no more than four textures on every device, and `prepare` has those.
         textureStore(depth_out, pixel, vec4(depth_at(pixel)));
     }

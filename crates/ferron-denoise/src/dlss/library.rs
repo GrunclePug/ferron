@@ -170,6 +170,7 @@ fn mode(quality: Quality) -> DlssPerfQualityMode {
 pub struct RayReconstruction {
     colours: Colours,
     dlss: DlssRayReconstruction,
+    peak: wgpu::ComputePipeline,
     collect: wgpu::ComputePipeline,
     prepare: wgpu::ComputePipeline,
     finish: wgpu::ComputePipeline,
@@ -179,6 +180,8 @@ pub struct RayReconstruction {
     light: wgpu::Texture,
     diffuse: wgpu::Texture,
     specular: wgpu::Texture,
+    /// How bright the brightest pixel of each tile is.
+    peaks: wgpu::Texture,
     /// What each tile gives back, how often there is something to give, and what DLSS wants to know
     /// besides, of this picture and of the one before. They take turns.
     sparks: [wgpu::Texture; 2],
@@ -247,6 +250,7 @@ impl RayReconstruction {
         let new = Self {
             colours,
             dlss,
+            peak: gpu.compute_pipeline(SHADER, "peak"),
             collect: gpu.compute_pipeline(SHADER, "collect"),
             prepare: gpu.compute_pipeline(SHADER, "prepare"),
             finish: gpu.compute_pipeline(SHADER, "finish"),
@@ -260,6 +264,7 @@ impl RayReconstruction {
             light: texture("dlss-light", half, input),
             diffuse: texture("dlss-diffuse", half, input),
             specular: texture("dlss-specular", half, input),
+            peaks: texture("dlss-peaks", number, input.map(|side| side.div_ceil(TILE))),
             sparks: twice("dlss-sparks", half, input.map(|side| side.div_ceil(TILE))),
             often: twice(
                 "dlss-often",
@@ -370,6 +375,14 @@ impl RayReconstruction {
         let [old_made, old_sparks, old_often, old_depth, old_calm] =
             before.map(|texture| view(if self.fresh { &self.nothing } else { texture }));
         let [input, output] = self.sizes();
+        let peaks = view(&self.peaks);
+        self.pass(
+            gpu,
+            encoder,
+            &self.peak,
+            &[(1, frame.light), (21, &peaks)],
+            input.map(|side| side.div_ceil(TILE)),
+        );
         self.pass(
             gpu,
             encoder,
@@ -386,6 +399,7 @@ impl RayReconstruction {
                 (15, &sparks),
                 (18, &often),
                 (19, &old_often),
+                (22, &peaks),
             ],
             input.map(|side| side.div_ceil(TILE)),
         );
@@ -606,13 +620,17 @@ mod tests {
     }
 
     fn start() -> (MutexGuard<'static, ()>, GpuContext, RayReconstruction) {
+        start_in(Colours::Rec709)
+    }
+
+    fn start_in(colours: Colours) -> (MutexGuard<'static, ()>, GpuContext, RayReconstruction) {
         let alone = ALONE.lock().unwrap_or_else(PoisonError::into_inner);
         let descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
         let (gpu, dlss) = Opening::new(descriptor)
             .open(None)
             .expect("a graphics card");
         let dlss = dlss.expect("an RTX card, and DLSS_SDK is set");
-        let clear = RayReconstruction::new(&gpu, &dlss, Colours::Rec709, Quality::Half, [256; 2])
+        let clear = RayReconstruction::new(&gpu, &dlss, colours, Quality::Half, [256; 2])
             .expect("DLSS starts");
         (alone, gpu, clear)
     }
@@ -731,6 +749,59 @@ mod tests {
             );
             let late = parts[16..].iter().sum::<f32>() / 16.0;
             assert!((late - 1.0).abs() < 0.1, "{late}");
+        }
+    }
+
+    /// A wet road gets half of its light from a neon sign, which one pixel in 800 finds, eighty times as bright as white. Many
+    /// others find something dim. After a cut, the road is as bright as it should be, and doesn't take
+    /// seconds for that.
+    #[test]
+    fn light_of_few_strong_rays_is_there_after_a_cut() {
+        let (_alone, gpu, mut clear) = start();
+        clear.cut();
+        let mut parts = Vec::new();
+        for picture in 0..12_u32 {
+            let light = |at| {
+                let strong = sparkling(0.01, 0.1, 0.00125, picture, at);
+                let dim = sparkling(0.0, 0.1, 0.08, 1000 + picture, at);
+                [0, 1, 2].map(|i| strong[i] + dim[i])
+            };
+            let size = clear.sizes()[0];
+            let pixels = (0..size[0] * size[1]).map(|i| light([i % size[0], i / size[0]])[0]);
+            let comes_in = pixels.sum::<f32>() / (size[0] * size[1]) as f32;
+            next(&gpu, &mut clear, light);
+            parts.push(mean(&gpu, &clear) / comes_in);
+        }
+        println!("{parts:.2?} of the light from few strong rays after a cut");
+        let early = parts.iter().sum::<f32>() / parts.len() as f32;
+        // 0.63 when it only counted what others in the same tile had.
+        assert!((0.72..1.1).contains(&early), "{early}");
+    }
+
+    /// Glass sends each colour another way, so a ray through it has only one, and the purest blue has less than no red and
+    /// green. Whatever part of it a tile keeps, it is no green light.
+    #[test]
+    fn a_blue_ray_makes_no_green_light() {
+        const WALL: f32 = 0.05;
+        // About 9 red, -12 green and 124 blue for DLSS.
+        const BLUE: [f32; 3] = [24.0, 1.0, 124.0];
+        let (_alone, gpu, mut clear) = start_in(Colours::Xyz);
+        for lit in [0.01, 0.05, 0.1] {
+            clear.cut();
+            let mut most = 0.0_f32;
+            for picture in 0..40_u32 {
+                next(&gpu, &mut clear, |at| {
+                    let is_lit = sparkling(0.0, 1.0, lit, picture, at)[0] > 0.0;
+                    BLUE.map(|part| WALL + if is_lit { part } else { 0.0 })
+                });
+                let light = read_float_texture(&gpu, &clear.light).expect("reads it");
+                let green = light.iter().map(|[_, green, ..]| green).sum::<f32>();
+                most = most.max(green / light.len() as f32);
+            }
+            println!(
+                "{most:.3} green at most on a wall with {WALL}, with blue rays in {lit} of the pixels"
+            );
+            assert!(most < 1.02 * WALL, "{most} with {lit}");
         }
     }
 

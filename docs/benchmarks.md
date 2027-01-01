@@ -1423,6 +1423,45 @@ At night in fog, what the brightest pixels at the rack with the candles bring to
 
 It takes about as long as 0.44.0. In the eight places above, clear and in fog, and each taken twice in turns, the difference is between -0.5 and +0.1 ms. The bar in fog is still at the limit, with 16.9 ms.
 
+**Version 0.44.4 has no green spots around neon signs any more, and their light on wet roads is there from the start.** Both faults were new in 0.44.3, and its counts below didn't show them ([why](design.md#lighting-for-games-ferron-light)). Behind the thick glass of a bus stop and at the bar, bright green spots stood around the signs, most of them in the first 20 pictures after a start, and some were still there after 15 seconds. And after a start, the red shine of a neon sign on the wet road took about four seconds to get bright. This is how bright its red is at the bus stop, as it is in the finished picture, of 255:
+
+| Picture after a start | 3 | 10 | 20 | 60 | 240 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 0.44.2 | 76 | 88 | 85 | 74 | 56 |
+| 0.44.3 | 15 | 27 | 29 | 36 | 56 |
+| 0.44.4 | 71 | 78 | 64 | 60 | 56 |
+
+The counts missed it because our seven walks never begin at a neon sign, and because all of them compare how three runs of the same version differ. So there are two more checks now. One starts in 50 views of the house, the street and the church, and the other goes along the walks. Both compare the colour and brightness of blocks of 8x8 pixels with those of another version. Of 14,400 blocks in each view, this many are off by 25 of 255 or more in all 50 views together, as the mean of three runs, and in brackets are those that one run of 0.44.2 is off from its others:
+
+| Picture after a start | Redder | Greener | Bluer | Brighter | Darker |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 3 | 13.3 (18.7) | 3.7 (4.3) | 11.7 (13.3) | 55.7 (81.3) | 14.0 (8.3) |
+| 10 | 13.3 (10.3) | 1.3 (4.3) | 2.7 (3.3) | 53.7 (44.0) | 28.0 (0.7) |
+| 20 | 4.7 (4.0) | 0.3 (0.3) | 4.7 (4.7) | 19.3 (15.3) | 33.0 (0.3) |
+| 60 | 0.3 (0.3) | 0.3 (1.7) | 1.3 (0.0) | 7.0 (4.0) | 29.0 (2.3) |
+| 240 | 0.0 (0.0) | 0.0 (1.0) | 0.0 (0.3) | 3.0 (1.0) | 7.3 (0.0) |
+
+So the colours are as in 0.44.2. In six views of the street, 5829 blocks were greener in the third picture of 0.44.3, and 3 are now. Most of the darker ones are one white post at the bar. One pixel in 400 has its light, 400 times white, and now it takes some seconds to get as bright as it was. At rest it is as in 0.44.2, which is darker than it should be.
+
+A part of what 0.44.3 gained is gone again, because a spark now may stay where tiles around have some, too. First 0.44.3 and then 0.44.4, 1 January 2027, counted as for 0.44.3 below:
+
+| Walk | Sparkles a second | By 60 of 255 or more, in all | Coloured spots of 5 a second | Patches a second |
+| --- | ---: | ---: | ---: | ---: |
+| House, `living`, by day | 2.8 → 2.6 | 1 → 2 | 1.88 → 1.46 | 9.5 → 8.8 |
+| The same at 21:30 | 1.4 → 1.8 | 3 → 6 | 1.21 → 1.21 | 7.3 → 7.2 |
+| Garden with clouds | 0.3 → 0.4 | 0 → 0 | 0.17 → 0.17 | 1.6 → 1.5 |
+| Its sky | 0.2 → 0.6 | 0 → 0 | 0.21 → 0.25 | 1.0 → 1.1 |
+| Church in fog | 2.5 → 2.5 | 5 → 3 | 0.50 → 0.54 | 7.7 → 8.9 |
+| Street at night | 18.1 → 20.0 | 23 → 33 | 3.58 → 3.33 | 21.5 → 22.7 |
+| The same in fog | 9.4 → 10.1 | 16 → 19 | 2.46 → 2.75 | 9.8 → 8.8 |
+| All | 34.7 → 38.0 | 48 → 63 | 10.0 → 9.7 | 58.4 → 58.9 |
+
+In 0.44.2, all sparkles were 42.9 a second, and 77 of them strong.
+
+For an eye that rests for 3000 pictures, the garden, the evening in the living room, and the street and church in fog are as bright as with 0.44.3, within 1%.
+
+There is one more pass over the picture. In the eight places above, each taken twice in turns, it takes 0.16 ms longer on average in the clear and 0.11 ms in fog, and 0.3 ms at most. The bar in fog still takes 16.9 ms.
+
 **Version 0.44.3 has fewer sparkles and no glows that come out of nowhere in the street at night.** In 0.44.2, an orange glow stood on the black wall of an alley for six pictures, and a yellow dot on a shop front. Both came from the step that takes single bright rays away before DLSS gets the light ([why](design.md#lighting-for-games-ferron-light)). Sparkles are pixels that are much brighter than before and after in only one of three runs. Blinks are blocks of 16x16 pixels that jump in all three runs at once, compared with the other version on the same walk. First 0.44.2 and then 0.44.3, 1 January 2027, each from 24 seconds:
 
 | Walk | Sparkles a second | By 60 of 255 or more, in all | Coloured spots of 5 a second | Patches a second |
@@ -1438,7 +1477,7 @@ It takes about as long as 0.44.0. In the eight places above, clear and in fog, a
 
 There were 113 blinks in the street and now are 54, and 13 and now 6 in fog. We looked at 28 strong sparkles of the street. Nearly all of them are glints on chrome and polished frames, which the other runs show weaker or a few pictures later. Coloured spots and patches are as frequent as before, because those come from the light itself. In the church in fog, a floor cell gets a third of its light from a single ray that has met one of the coloured windows.
 
-It costs a bit of light where a place has just come into view. After a quick turn, the street in fog is 3% darker than in 0.44.2 at first, 2% after 24 pictures and 1% after 300. In the church in fog and in the living room, it is up to 1% at first and less than 0.1% at rest. A room in fog is 2 to 3% darker for the first 24 pictures after a start.
+It costs a bit of light where a place has just come into view. After a quick turn, the street in fog is 3% darker than in 0.44.2 at first, 2% after 24 pictures and 1% after 300. In the church in fog and in the living room, it is up to 1% at first and less than 0.1% at rest. A room in fog is 2 to 3% darker for the first 24 pictures after a start. Around neon signs it did worse than that, and there it also made green spots (see 0.44.4 above).
 
 It takes as long as 0.44.2. In the eight places above, clear and in fog, and each taken twice in turns, the difference is between -0.2 and +0.3 ms. A walk through the street in fog takes either 14.7 or 16.0 ms, by chance for each start of the program and with both versions. We don't know yet why.
 
