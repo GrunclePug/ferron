@@ -26,9 +26,10 @@ struct Settings {
 @group(0) @binding(11) var old_sparks: texture_2d<f32>;
 @group(0) @binding(12) var old_depth: texture_2d<f32>;
 @group(0) @binding(13) var old_calm: texture_2d<f32>;
-// The light without sparks, with the part of all that may be noise, and that of the sparks of each tile.
+// The light without sparks, with the part of all that may be noise. And that of the sparks of each tile, and below all of
+// these, what each knows about it, as in `Rest`.
 @group(0) @binding(14) var even_out: texture_storage_2d<rgba16float, write>;
-@group(0) @binding(15) var sparks_out: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(15) var sparks_out: texture_storage_2d<rgba32float, write>;
 @group(0) @binding(16) var even: texture_2d<f32>;
 @group(0) @binding(17) var sparks: texture_2d<f32>;
 // Which part of the pixels were sparks around a place, for each part of a tile, for how many pictures it was in view,
@@ -101,6 +102,8 @@ const SPREAD: f32 = 8.0;
 const UNUSUAL: f32 = 4.0;
 const FASTER: f32 = 16.0;
 const USUAL = vec2(0.0005, 0.02);
+// Where nothing moves, up to so many. With 8, the image of a lamp that few rays find went on and off.
+const RESTING: f32 = 64.0;
 const NEW: f32 = 12.0;          // pictures, in which a place learns faster what is usual
 const COUNTED: f32 = 32.0;      // pictures for how many pixels were sparks
 const RARELY: f32 = 0.002;      // of the pixels are sparks, which is enough for twice the light of a tile
@@ -117,8 +120,16 @@ fn place_before(pixel: vec2<i32>) -> vec2<f32> {
 // The same for the middle of a tile. Even half a pixel beside it, light would crawl from tile to tile.
 fn tile_before(corner: vec2<u32>, wide: u32) -> vec2<f32> {
     let middle = corner + wide / 2u;
-    let pixel = vec2<i32>(min(middle, textureDimensions(motion_in) - 1u));
-    return vec2<f32>(middle) + textureLoad(motion_in, pixel, 0).xy;
+    return vec2<f32>(middle) + select(motion_of(middle), vec2(0.0), rests(middle));
+}
+
+// How a pixel has moved, or the last one in the picture if it is outside.
+fn motion_of(pixel: vec2<u32>) -> vec2<f32> {
+    return textureLoad(motion_in, vec2<i32>(min(pixel, textureDimensions(motion_in) - 1u)), 0).xy;
+}
+
+fn rests(pixel: vec2<u32>) -> bool {
+    return all(abs(motion_of(pixel)) < vec2(0.05));
 }
 
 // Whether there is a picture before, and it shows that place.
@@ -179,8 +190,8 @@ fn weight_of(there: Around, i: i32) -> f32 {
     return select(0.0, weight.x * weight.y, there.is_seen);
 }
 
-fn tile_of(tiles: texture_2d<f32>, there: Around, i: i32) -> vec4<f32> {
-    let last = vec2<i32>(textureDimensions(tiles)) - 1;
+fn tile_of(tiles: texture_2d<f32>, wide: u32, there: Around, i: i32) -> vec4<f32> {
+    let last = vec2<i32>(min((textureDimensions(motion_in) - 1u) / wide, textureDimensions(tiles) - 1u));
     return textureLoad(tiles, clamp(there.low + vec2(i & 1, i >> 1u), vec2(0), last), 0);
 }
 
@@ -190,7 +201,7 @@ fn often_at(parts: texture_2d<f32>, place: vec2<f32>) -> vec4<f32> {
     let there = around(parts, PART, place);
     var sum = vec4(0.0);
     for (var i = 0; i < 4; i++) {
-        sum += weight_of(there, i) * tile_of(parts, there, i);
+        sum += weight_of(there, i) * tile_of(parts, PART, there, i);
     }
     return sum;
 }
@@ -211,9 +222,65 @@ fn sparks_at(tiles: texture_2d<f32>, parts: texture_2d<f32>, place: vec2<f32>, u
     var sum = vec4(0.0);
     for (var i = 0; i < 4; i++) {
         let gives = min(usual_of(parts, there, i), usual);
-        sum += weight_of(there, i) * vec4(vec3(gives), 1.0) * tile_of(tiles, there, i);
+        sum += weight_of(there, i) * vec4(vec3(gives), 1.0) * tile_of(tiles, TILE, there, i);
     }
     return sum;
+}
+
+// What a tile knows about its light: for how many pictures nothing has moved there, what usually comes in one, the square of
+// that, and how much more or less has come lately. No pixel counts for more than GIVEN here.
+struct Rest {
+    pictures: f32,
+    usual: f32,
+    square: f32,
+    more: f32,
+}
+
+// Where that is.
+fn below(tile: vec2<u32>) -> vec2<u32> {
+    return vec2(tile.x, tile.y + (textureDimensions(motion_in).y - 1u) / TILE + 1u);
+}
+
+// What the tile knew that was at a place in the picture before.
+fn rest_of(place: vec2<f32>) -> Rest {
+    let last = vec2<f32>((textureDimensions(motion_in) - 1u) / TILE);
+    let tile = vec2<u32>(clamp(floor(place / f32(TILE)), vec2(0.0), last));
+    let found = textureLoad(old_sparks, min(below(tile), textureDimensions(old_sparks) - 1u), 0);
+    return Rest(found.x, found.y, found.z, found.w);
+}
+
+// How much light a single spark brings to a tile, where not all bring the same.
+fn spark_of(rest: Rest) -> f32 {
+    return max(rest.square - rest.usual * rest.usual, 1e-8) / max(rest.usual, 1e-6);
+}
+
+// How many sparks the tile remembers, or how many that are all alike would tell it as much.
+fn sparks_of(rest: Rest) -> f32 {
+    return max(rest.pictures, SPREAD) * rest.usual / spark_of(rest);
+}
+
+// What the tile knows after one more picture, in which so much came. If a lamp goes out, what was given back of it mustn't
+// stay for a second. So this adds up what is missing, or is too much, except for half of what usually comes, in the spirit of
+// Page 1954. If that is as much as some sparks bring, what was before hardly counts any more. By chance, there are some
+// sparks too many more often than too few.
+fn after(rest: Rest, came: f32) -> Rest {
+    const MISSING = 4.5;
+    const TOO_MANY = 10.0;
+    if rest.pictures < SPREAD {
+        return Rest(rest.pictures, rest.usual, rest.square, 0.0);
+    }
+    let differs = rest.more + came - rest.usual;
+    let more = sign(differs) * max(abs(differs) - 0.5 * rest.usual, 0.0);
+    let sparks = more / max(spark_of(rest), came);
+    let is_new = smoothstep(1.0, 1.5, max(-sparks / MISSING, sparks / TOO_MANY));
+    return Rest(mix(rest.pictures, SPREAD, is_new), rest.usual, rest.square, more);
+}
+
+// The most that the tile takes of a pixel: as many times more as it remembers longer, or what doesn't change it by much.
+fn given_of(rest: Rest) -> f32 {
+    const MUCH = 0.1;
+    let pictures = max(rest.pictures, SPREAD);
+    return clamp(MUCH * f32(TILE * TILE) * pictures * rest.usual, GIVEN * pictures / SPREAD, GIVEN * RESTING / SPREAD);
 }
 
 // How much of the limit there is at a place where so many of the pixels were sparks. There is none where nobody knows what
@@ -304,10 +371,10 @@ fn shares_of(pixel: vec2<i32>, place: vec2<f32>, often: vec4<f32>, noise: f32) -
     return bright * (1.0 + often.x / RARELY);
 }
 
-// What each pixel of a tile gives, and whether it is a spark. And which part the tile takes, that times its shares,
-// and the logarithm of how bright it is if it is a spark.
+// What each pixel of a tile gives, and whether it is a spark. And which part the tile takes, that times its shares, the
+// logarithm of how bright it is if it is a spark, and what it gives for `Rest`.
 var<workgroup> given: array<vec4<f32>, 256>;
-var<workgroup> gets: array<vec3<f32>, 256>;
+var<workgroup> gets: array<vec4<f32>, 256>;
 // Which part of what the tile has to give is usual there.
 var<workgroup> usual: f32;
 // The mean logarithm of how bright all sparks of the tile are but the brightest, which would count for itself.
@@ -324,8 +391,10 @@ fn collect(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocati
     var part = 0.0;
     // How many times over the limit the light is.
     var over = 1.0;
+    let tile_was = tile_before(tile.xy * TILE, TILE);
+    var rest = rest_of(tile_was);
     given[number] = vec4(0.0);
-    gets[number] = vec3(0.0);
+    gets[number] = vec4(0.0);
     if all(id.xy < size) {
         found = light_at(pixel);
         light = found.rgb * found.a;
@@ -333,14 +402,17 @@ fn collect(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocati
         often_there = often_at(old_often, place);
         part = limited(often_there, place);
         let limit = limit_at(pixel, light, place);
-        gets[number] = taken(part) * vec3(1.0, shares_of(pixel, place, often_there, found.a), 0.0);
+        // Where the tile takes nothing, its light still has to know by how many shares it goes around.
+        let takes = max(taken(part), 1e-6);
+        gets[number] = vec4(takes, takes * shares_of(pixel, place, often_there, found.a), 0.0, 0.0);
         if any(limit < light) {
             over = most_of(light) / most_of(limit);
             gets[number].z = log(most_of(light));
             // A share of the light, and not a difference for each colour. The purest colours have less than nothing of others:
             // a blue ray that was cut to what a tile takes lost less green than it seemed to have, and was green light.
-            let share = min(GIVEN / most_of(light), 1.0) - pow(over, -part);
+            let share = min(given_of(rest) / most_of(light), 1.0) - pow(over, -part);
             given[number] = vec4(max(light, vec3(0.0)) * max(share, 0.0), 1.0);
+            gets[number].w = max(min(GIVEN, most_of(light)) - most_of(light) * pow(over, -part), 0.0);
         }
     }
     workgroupBarrier();
@@ -358,51 +430,63 @@ fn collect(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocati
     workgroupBarrier();
     if all(id.xy < size) {
         // With half of the limit, a spark that is a hundred times too bright is ten times too bright, and not fifty. And where
-        // there is no limit, it can be as bright as sparks usually are, here or around. The tile doesn't get the rest, because it couldn't give
-        // that to anyone there.
-        var rest = light;
+        // there is no limit, it can be as bright as sparks usually are, here or around. The tile doesn't get the rest, because
+        // it couldn't give that to anyone there.
+        var keeps = light;
         if over > 1.0 {
             let alone = 1.0 - company_of(vec2<i32>(tile.xy), most_of(light));
-            rest *= pow(over, -part) * pow(known_of(most_of(light), over, often_there, ordinary), alone * (1.0 - part));
+            keeps *= pow(over, -part) * pow(known_of(most_of(light), over, often_there, ordinary), alone * (1.0 - part));
         }
-        textureStore(even_out, pixel, vec4(clean(found.rgb - light + rest), found.a));
+        textureStore(even_out, pixel, vec4(clean(found.rgb - light + keeps), found.a));
         // A shader can write to no more than four textures on every device, and `prepare` has those.
         textureStore(depth_out, pixel, vec4(depth_at(pixel)));
     }
     workgroupBarrier();
     if number == 0u {
         var sum = vec3(0.0);
-        var all = vec2(0.0);
+        var all = vec3(0.0);
         for (var i = 0u; i < TILE * TILE; i++) {
             sum += given[i].rgb;
-            all += gets[i].xy;
+            all += gets[i].xyw;
         }
-        let place = tile_before(tile.xy * TILE, TILE);
-        let shares = all.y / max(all.x, 1e-3);
+        let shares = all.y / max(all.x, 1e-6);
         // While the eye moves, a tile takes over something of those next to it. That is by how many shares each has, or
         // the light of a bright one would end up on the dark road beside it.
-        let there = around(old_sparks, TILE, place);
-        let known = often_at(old_often, place);
+        let there = around(old_sparks, TILE, tile_was);
+        let known = often_at(old_often, tile_was);
         let alike = shares / settles(known);
+        // While it doesn't, there is nothing to take over, and the light mustn't grow with the shares of what it lights up.
+        let still = rests(tile.xy * TILE + TILE / 2u);
         var before = vec3(0.0);
         var was = 0.0;
         for (var i = 0; i < 4; i++) {
-            let old = tile_of(old_sparks, there, i);
-            let brings = weight_of(there, i) * old.rgb * min(alike / max(old.a, 1e-6), 2.0);
+            let old = tile_of(old_sparks, TILE, there, i);
+            let brings = weight_of(there, i) * old.rgb * select(min(alike / max(old.a, 1e-6), 2.0), 1.0, still);
             before += brings;
             was += min(usual_of(old_often, there, i), known.z) * most_of(brings);
         }
         // For each pixel that has a limit. So nothing is lost or counts twice while that changes.
         const LEAST = 8.0;
         let mean = sum / max(all.x, LEAST);
-        let pictures = clamp(known.y - FIRST, 1.0, SPREAD);
+        let came = all.z / max(all.x, LEAST);
+        let in_view = max(known.y - FIRST, 0.0);
+        rest.pictures = select(0.0, min(rest.pictures + 1.0, min(in_view, RESTING)), still);
+        rest = after(rest, came);
+        let pictures = max(rest.pictures, clamp(in_view, 1.0, SPREAD));
         let gives = clean(mix(before, mean, 1.0 / pictures));
         textureStore(sparks_out, tile.xy, vec4(gives, shares));
         let faster = FASTER * max(was, USUAL.x);
         let most = max(UNUSUAL * was, min(faster, USUAL.y));
         let brought = most_of(mean);
         let now = mix(was, min(brought, most), 1.0 / pictures);
+        rest.usual = mix(rest.usual, came, 1.0 / pictures);
+        rest.square = mix(rest.square, came * came, 1.0 / pictures);
+        textureStore(sparks_out, below(tile.xy), vec4(rest.pictures, rest.usual, rest.square, rest.more));
         usual = min(now / max(most_of(gives), 1e-6), 1.0);
+        // And all of it is where the tile remembers enough sparks to know how much light they bring.
+        if in_view > SPREAD {
+            usual = max(usual, smoothstep(3.0, 10.0, sparks_of(rest)));
+        }
         // In a new place, what two pictures in a row bring is usual, too, or it would be too dark at first.
         if known.y < NEW {
             usual = max(usual, min(brought, most_of(before)) / max(max(brought, most_of(before)), 1e-6));
@@ -423,7 +507,7 @@ fn collect(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocati
         if is_known(place) {
             let before = often_at(old_often, place);
             often.y = min(before.y + 1.0, 4.0 * COUNTED);
-            let now = mix(before.xw, found / f32(PART * PART), 1.0 / min(often.y, COUNTED));
+            let now = mix(before.xw, found / f32(PART * PART), 1.0 / max(rest.pictures, min(often.y, COUNTED)));
             often.x = now.x;
             often.w = now.y;
         }

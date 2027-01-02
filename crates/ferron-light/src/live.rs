@@ -22,7 +22,7 @@ const MOST_SHINERS: u32 = 1 << 14;
 /// Cells that share one place in the table, and bytes in `Cell`, `Catch`, `Note` and `Pixel` in `live.wgsl`.
 const SLOTS: u32 = 8;
 const CELL: u32 = 32;
-const CATCH: u32 = 84;
+const CATCH: u32 = 104;
 const NOTE: u32 = 192;
 const PIXEL: u32 = 64;
 /// Bytes in a `Found` in `live.wgsl`.
@@ -401,6 +401,7 @@ fn source(stage: &Stage) -> String {
         + include_str!("shaders/live_guide.wgsl")
         + include_str!("shaders/live_haze.wgsl")
         + include_str!("shaders/live_walls.wgsl")
+        + include_str!("shaders/live_shares.wgsl")
 }
 
 impl Layouts {
@@ -1669,8 +1670,8 @@ mod tests {
         assert!((0.9..8.0).contains(&most), "{most}");
     }
 
-    /// Walks along a hall with a small window, and returns what cells knew. Before that, the eye rests until it isn't new there.
-    fn walk_in_a_hall(world: &mut World, white: f32) -> Vec<Known> {
+    /// A hall with a small window.
+    fn build_a_hall(world: &mut World) {
         // A floor, a ceiling, both ends, a wall, and another one around a window.
         for (size, at) in [
             ([4.0, 0.2, 16.0], [0.0, -0.1, -6.0]),
@@ -1689,6 +1690,11 @@ mod tests {
                 .add(Mesh::block(Vec3::from(size), 1.0), half, place)
                 .expect("it is fine");
         }
+    }
+
+    /// Walks along the hall, and returns what cells knew. Before that, the eye rests until it isn't new there.
+    fn walk_in_a_hall(world: &mut World, white: f32) -> Vec<Known> {
+        build_a_hall(world);
         let eyes: Vec<_> = (0..168_u8)
             .map(|step| {
                 let at = Vec3::new(-0.5, 1.5, 1.0 - 0.1 * f32::from(step.saturating_sub(128)));
@@ -1711,7 +1717,8 @@ mod tests {
             .filter(|k| k.rays < 16.0 && k.one_ray > 0.9 * k.sky && k.one_ray > white * k.rays)
             .map(|k| (k.light - (k.sky - k.one_ray) / k.rays) / white)
             .collect();
-        assert!(shown.len() > 50, "{}", shown.len());
+        // Most others share such a ray with those around.
+        assert!(shown.len() > 20, "{}", shown.len());
         let most = shown.iter().copied().fold(0.0, f32::max);
         assert!(most < 3.0, "{most}");
     }
@@ -1737,6 +1744,33 @@ mod tests {
         assert!(most < 1.0, "{most}");
         let over = known.iter().filter(|k| k.one_photon > 1.01 * k.lamps);
         assert_eq!(over.count(), 0);
+    }
+
+    /// Hardly any photon finds the way through the window, but each of those is heavy. The cells around share it, so none of
+    /// them glows, and all of them together are as bright as with many light photons.
+    #[test]
+    fn cells_share_a_heavy_photon() {
+        let mut world = World::new();
+        let bulb = Mesh::ball(0.05, 12);
+        let lamp = Matter::lamp(Bands::ALL, 1e5, bulb.area());
+        let place = Affine3A::from_translation(Vec3::new(4.0, 2.6, -6.0));
+        world.add(bulb, lamp, place).expect("it is fine");
+        build_a_hall(&mut world);
+        let eyes = [(Vec3::new(-0.5, 1.5, 1.0), Vec3::new(-0.3, -1.0, -1.0)); 200];
+        let [few, many] = [1 << 9, 1 << 13].map(|photons| {
+            let known = walk(&mut world, 0.02, &eyes, 184, photons);
+            let mut lights: Vec<f32> = known.iter().map(|k| k.light).collect();
+            lights.sort_by(f32::total_cmp);
+            let mean = lights.iter().sum::<f32>() / lights.len() as f32;
+            let of_100 = |part: usize| lights[lights.len() * part / 100];
+            [mean, of_100(80), of_100(99)]
+        });
+        println!(
+            "{few:.2?} lux on average, on 80 and on 99 of 100 cells at most, {many:.2?} with more photons"
+        );
+        let [mean, most, all] = [0, 1, 2].map(|i| few[i] / many[i]);
+        // 0.91, 0.30 and 1.99 when each cell kept what it got.
+        assert!((mean - 1.0).abs() < 0.05 && most > 0.8 && all < 1.7);
     }
 
     /// Between two white walls, a photon goes to and fro and lands on the same cell again. For that cell, it is still a single

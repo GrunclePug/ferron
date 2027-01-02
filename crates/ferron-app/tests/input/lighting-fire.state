@@ -125,7 +125,7 @@ glass ball: at [1.250, 0.740, -1.250]
 mirror ball: at [-0.900, -0.000, 0.900]
 crate: at [1.900, -0.000, 1.350]
 book: at [1.620, 0.740, -1.200]
-egui: shapes=82 textures_set=5
+egui: shapes=82 textures_set=4
 frames: 106
 size: 640x400
 mode: A Small Room [lighting-room]
@@ -145,4 +145,4 @@ glass ball: at [1.250, 0.740, -1.250]
 mirror ball: at [-0.900, -0.000, 0.900]
 crate: at [1.900, -0.000, 1.350]
 book: at [1.620, 0.740, -1.200]
-egui: shapes=82 textures_set=5
+egui: shapes=82 textures_set=4

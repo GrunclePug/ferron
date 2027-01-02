@@ -20,7 +20,7 @@ struct Used {
     white: f32,             // the luminance in cd/m² that looks white
     mean: f32,              // the usual luminance
     old_white: f32,         // `white` for the picture before
-    pad_b: f32,
+    moves: f32,             // whether the eye moves: 0 or 1
     tint: vec4<f32>,
 }
 
@@ -39,11 +39,18 @@ struct Used {
 // The part of the finest level that panes mirror, which moves another way than the rest, and that of the picture before.
 @group(0) @binding(12) var into_mirrored: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(13) var old_mirrored: texture_2d<f32>;
+// The part of it that a denoiser has cut off, and for how many seconds that is the mean, and those of the picture before.
+@group(0) @binding(14) var into_cut: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(15) var old_cut: texture_2d<f32>;
 
 // Bins go from 2^-20 cd/m², which is the darkest night, to 2^32, which is more than the Sun.
 const BINS = 128u;
-// All of them, the colour of the light, and how many pixels say something about that.
-const COUNTS = BINS + 3u;
+// All of them, the colour of the light, how many pixels say something about that, and how many move although what they show
+// rests.
+const COUNTS = BINS + 4u;
+// So many of those mean that the eye moves. One of four pixels is counted.
+const SOME = 4u;
+const STILL = 0.05;         // pixels from one picture to the next
 const DARKEST = -20.0;
 const WIDE = 52.0 / f32(BINS);
 // How much brighter than white the light is that a screen shows as its brightest.
@@ -59,8 +66,15 @@ const NEARLY = vec2(0.05, 0.8);
 const LAMPS = 20.0;
 // About as many seconds as an eye sums light in the dark (Bloch's law).
 const SUMMED = 0.1;
+// The same for the wires in bulbs, where nothing moves and a denoiser says that the lamp is still there. A wire is thinner
+// than a pixel, so each picture finds it in none of them or in up to three.
+const RESTING = 1.0;
 // The glare holds numbers of 16 bits, and what is far brighter than white has to fit.
 const GLARE = 256.0;
+
+fn is_still(step: vec2<f32>) -> bool {
+    return all(abs(step) < vec2(STILL));
+}
 
 // X, Y and Z of a pixel, which has them as parts of those of white.
 fn seen(v: vec4<f32>) -> vec3<f32> {
@@ -101,7 +115,12 @@ fn count_pixel(p: vec2<u32>) {
     // sky and the dark say little.
     let part = xyz.y / used.white;
     let size = textureDimensions(matte);
-    let own = textureLoad(matte, min(p * size / sight.size, size - 1u), 0).xyz;
+    let surface = textureLoad(matte, min(p * size / sight.size, size - 1u), 0);
+    let own = surface.xyz;
+    let places = textureDimensions(motion);
+    if all(places > vec2(1u)) && surface.w > 0.5 && !is_still(textureLoad(motion, min(p * places / sight.size, places - 1u), 0).xy) {
+        atomicAdd(&own_counts[BINS + 3u], 1u);
+    }
     if min(own.x, min(own.y, own.z)) > 0.03 && (sight.fresh == 1u || (part > 0.01 && part < 2.0)) {
         let to_xyz = mat3x3(0.4124564, 0.2126729, 0.0193339, 0.3575761, 0.7151522, 0.119192, 0.1804375,
             0.072175, 0.9503041);
@@ -136,6 +155,7 @@ fn adapt() {
     var white = mean * pow(1000.0 / max(mean, 1e-4), 0.09) / 0.18;
     var tint = select(used.tint.xyz, sight.day.xyz, sight.fresh == 1u);
     let some = f32(atomicLoad(&counts[BINS + 2u]));
+    used.moves = select(0.0, 1.0, atomicLoad(&counts[BINS + 3u]) >= SOME);
     if some > 0.0 {
         let seen = vec3(f32(atomicLoad(&counts[BINS])), 64.0 * some, f32(atomicLoad(&counts[BINS + 1u])))
             / (64.0 * some);
@@ -205,12 +225,13 @@ fn begin(@builtin(global_invocation_id) id: vec3<u32>) {
         }
     }
     let area = (end - first).x * (end - first).y;
-    more *= smoothstep(0.75, 1.0, brightest / (HELD * clamp(LAMPS * used.white / HELD, NEARLY.x, NEARLY.y)));
-    sum = (sum + more / (f32(area) * used.white)) / GLARE;
-    let glow = usual((vec2<f32>(id.xy) + 0.5) / vec2<f32>(size), sum);
+    let is_lamp = smoothstep(0.75, 1.0, brightest / (HELD * clamp(LAMPS * used.white / HELD, NEARLY.x, NEARLY.y)));
+    more *= is_lamp / (f32(area) * used.white);
+    let glow = usual((vec2<f32>(id.xy) + 0.5) / vec2<f32>(size), sum / GLARE, more / GLARE, is_lamp > 0.0);
     let most = max(max(glow.all.x, glow.all.y), max(glow.all.z, 1e-9));
     textureStore(into, id.xy, vec4(glow.all.xyz * min(6e4 / most, 1.0), glow.all.w));
     textureStore(into_mirrored, id.xy, vec4(glow.mirrored * min(6e4 / most, 1.0), 0.0));
+    textureStore(into_cut, id.xy, vec4(glow.cut.xyz * min(6e4 / most, 1.0), glow.cut.w));
 }
 
 // What is up to two pixels away.
@@ -251,57 +272,76 @@ fn look_around(place: vec2<f32>) -> Around {
 }
 
 // Where the same thing was in the picture before, if it was so many pixels from here, and 1 if it was there.
-fn place_before(place: vec2<f32>, step: vec2<f32>, depth: f32) -> vec3<f32> {
+fn place_before(place: vec2<f32>, step: vec2<f32>, depth: f32, is_lamp: bool) -> vec3<f32> {
     let from_there = place + step / vec2<f32>(textureDimensions(motion));
     if any(from_there < vec2(0.0)) || any(from_there >= vec2(1.0)) {
         return vec3(0.0);
     }
-    // What comes out from behind a lamp doesn't glow like that. A new texture holds nothing but zeros.
+    // What comes out from behind a lamp doesn't glow like that. A new texture holds nothing but zeros. But a bulb is so small
+    // that the looks of some pictures pass beside it, and then the depth is that of what is behind it. So where a denoiser
+    // still shows a lamp, or the eye rests, the depth is no reason to forget the glow. It doesn't help that the place itself
+    // rests, because what is far away does that while one walks, and a lamp in front of it left its glow behind.
     let was = textureLoad(old, vec2<u32>(from_there * vec2<f32>(textureDimensions(old))), 0).w;
-    return vec3(from_there, select(1.0, 0.0, was == 0.0 || abs(was - depth) > 0.1 * depth));
+    let is_there = is_lamp || used.moves == 0.0 || abs(was - depth) <= 0.1 * depth;
+    return vec3(from_there, select(0.0, 1.0, was != 0.0 && is_there));
 }
 
 struct Glow {
     all: vec4<f32>,
     mirrored: vec3<f32>,
+    cut: vec4<f32>,
 }
 
 // Curved mirrors and glass show a lamp in much less than a pixel, and only few looks meet it: all of its light in one
 // picture and nothing in the next ones. The mean of the last ones is as bright, but doesn't flash. The last part of
-// this is for the next picture: how deep the place is, plus 1, or 0 if something there moves by itself.
+// `all` is for the next picture: how deep the place is, plus 1, or 0 if something there moves by itself.
 //
 // The image of a lamp glides over a pane, and its glow would stay behind on the glass as a trail. But a lamp behind the
 // pane doesn't move like that. So what panes mirror has a mean of its own.
-fn usual(place: vec2<f32>, sum: vec3<f32>) -> Glow {
+//
+// So has what a denoiser has cut off, `more`. That is most of the light of a bulb, and the mean of a tenth of a second still
+// went up and down by a sixth. Where nothing moves, it can be of a longer time, because the denoiser tells when the lamp has
+// gone out. Nothing tells that of other light, such as that of a neon sign that flickers, but the denoiser makes that calm.
+fn usual(place: vec2<f32>, sum: vec3<f32>, more: vec3<f32>, is_lamp: bool) -> Glow {
     if all(textureDimensions(motion) == vec2(1u)) {
-        return Glow(vec4(sum, 0.0), vec3(0.0));
+        return Glow(vec4(sum + more, 0.0), vec3(0.0), vec4(0.0));
     }
     let around = look_around(place);
     // Something that moves by itself takes its glow with it.
     if !around.rest {
-        return Glow(vec4(sum, 0.0), vec3(0.0));
+        return Glow(vec4(sum + more, 0.0), vec3(0.0), vec4(more, 0.0));
     }
     var image = sum * around.part;
     if sight.fresh == 1u {
-        return Glow(vec4(sum, 1.0 + around.now), image);
+        return Glow(vec4(sum + more, 1.0 + around.now), image, vec4(more, 0.0));
     }
     var rest = sum - image;
+    var cut = vec4(more, 0.0);
     // Without time, this is the same picture once more.
     let is_same = sight.dt <= 0.0;
     let depth = 1.0 + select(around.before, around.now, is_same);
     let lasts = exp(-sight.dt / SUMMED);
     let white = used.old_white / used.white;
-    let before = place_before(place, select(around.step, vec2(0.0), is_same), depth);
+    let before = place_before(place, select(around.step, vec2(0.0), is_same), depth, is_lamp);
+    let there = place_before(place, select(around.image, vec2(0.0), is_same), depth, is_lamp);
     if before.z == 1.0 {
         let all = textureSampleLevel(old, smooth_sampler, before.xy, 0.0).xyz;
-        let other = textureSampleLevel(old_mirrored, smooth_sampler, before.xy, 0.0).xyz;
+        let other = textureSampleLevel(old_mirrored, smooth_sampler, before.xy, 0.0).xyz
+            + textureSampleLevel(old_cut, smooth_sampler, before.xy, 0.0).xyz;
         rest = mix(rest, max(all - other, vec3(0.0)) * white, lasts);
     }
-    let there = place_before(place, select(around.image, vec2(0.0), is_same), depth);
     if there.z == 1.0 {
         image = mix(image, textureSampleLevel(old_mirrored, smooth_sampler, there.xy, 0.0).xyz * white, lasts);
     }
-    return Glow(vec4(rest + image, 1.0 + around.now), image);
+    let lamp = select(before, there, around.part > 0.5);
+    if lamp.z == 1.0 {
+        let still = used.moves == 0.0 && is_still(around.step) && is_still(around.image);
+        let was = textureLoad(old_cut, vec2<u32>(lamp.xy * vec2<f32>(textureDimensions(old_cut))), 0).w;
+        cut.w = select(0.25 * was, min(was + sight.dt, RESTING), is_lamp && still);
+        let mean = textureSampleLevel(old_cut, smooth_sampler, lamp.xy, 0.0).xyz * white;
+        cut = vec4(mix(more, mean, exp(-sight.dt / max(cut.w, SUMMED))), cut.w);
+    }
+    return Glow(vec4(rest + image + cut.xyz, 1.0 + around.now), image, cut);
 }
 
 // Half as many pixels in both directions.
