@@ -132,6 +132,10 @@ fn measure(note: Note, at: vec2<f32>, before: f32, dice: ptr<function, vec4<u32>
     return area;
 }
 
+fn take_sky(c: u32, band: u32) -> f32 {
+    return f32(atomicExchange(&catches[c].sky[band], 0u));
+}
+
 // A ray to the sky, from a place on a surface or in the air. Where it meets something, it looks up what falls there.
 struct Climb {
     start: vec3<f32>,
@@ -155,6 +159,15 @@ struct Climb {
 
 // The part of the rays from the air that go where haze sends most of the light to the eye from.
 const AHEAD = 0.5;
+
+// The place on a surface where a ray begins.
+fn spot_of(job: Job) -> Spot {
+    // The probe that found it came from above.
+    let note = &notes[job.cell & 0x3fffffffu];
+    let side = (*note).code >> 8u & 7u;
+    let down = normalize(columns(things[(*note).thing])[side % 3u]) * select(-1.0, 1.0, side >= 3u);
+    return look_at(Met(0.0, (*note).thing, job.light.z, bitcast<vec2<f32>>(job.light.xy)), down, 0.0);
+}
 
 fn begin_climb(number: u32) -> Climb {
     let job = jobs[number];
@@ -184,11 +197,7 @@ fn begin_climb(number: u32) -> Climb {
         climb.worth = Light(1.0 / chance);
         climb.lesson = 1.0 / sqrt(chance);
     } else {
-        // The probe that found this place came from above.
-        let thing = notes[c].thing;
-        let side = code >> 8u & 7u;
-        let down = normalize(columns(things[thing])[side % 3u]) * select(-1.0, 1.0, side >= 3u);
-        let spot = look_at(Met(0.0, thing, job.light.z, bitcast<vec2<f32>>(job.light.xy)), down, 0.0);
+        let spot = spot_of(job);
         climb.start = off(spot.at, spot.flat, spot.skin);
         climb.guide = guide_at(spot.thing, spot.at, spot.flat, spot.front);
         climb.along = guided_way(climb.guide, spot.flat, roll(&dice));
@@ -207,13 +216,45 @@ fn begin_climb(number: u32) -> Climb {
     return climb;
 }
 
+// The part of the light of a ray that stays in its cell. Others around it get the rest, if it is far more than usual.
+fn share_sky(job: Job, light: Light, sunny: f32, dice: ptr<function, vec4<u32>>) -> f32 {
+    let c = job.cell & 0x3fffffffu;
+    let extent = extent_of(notes[c].code);
+    let lumens = all_of(light) * extent;
+    if is_in_air(notes[c].code) || !is_heavy(c, lumens, true) {
+        return 1.0;
+    }
+    let spot = spot_of(job);
+    let kind = notes[c].code & ~(0x7ffu | TURN);
+    var stays = 0.0;
+    for (var i = 0u; i < SHARES; i++) {
+        let other = cell_for_share(c, i, lumens, true, spot, kind, roll(dice));
+        // One that nobody wants doesn't send any rays, so it has nothing to give back.
+        if other == c || atomicLoad(&cells[other].wants) == 0u && cells[other].last != live.frame {
+            stays += 1.0 / f32(SHARES);
+            continue;
+        }
+        let steps = min(light * extent / f32(SHARES) / unit_of(other), vec4(1e9));
+        let turn = roll(dice);
+        for (var band = 0u; band < 4u; band++) {
+            atomicAdd(&catches[other].sky[band], u32(steps[band] + turn[band]));
+        }
+        atomicAdd(&catches[other].sky_sunny, u32(all_of(steps) * sunny + roll(dice).x));
+    }
+    return stays;
+}
+
 fn end_climb(climb: ptr<function, Climb>) {
     if (*climb).guide != NONE && (*climb).lesson > 0.0 {
         var dice = (*climb).dice;
         teach_guide((*climb).guide, way_of(unpack_direction(jobs[(*climb).job].towards)), bright((*climb).light) * (*climb).lesson, roll(&dice).x);
     }
-    jobs[(*climb).job].light = bitcast<vec4<u32>>((*climb).light * (*climb).worth);
-    jobs[(*climb).job].sunny = (*climb).sunny / max(all_of((*climb).light), 1e-30);
+    let light = (*climb).light * (*climb).worth;
+    let sunny = (*climb).sunny / max(all_of((*climb).light), 1e-30);
+    var turn = (*climb).dice ^ vec4(0u, 0x5bd1u, 0u, 0u);
+    let stays = share_sky(jobs[(*climb).job], light, sunny, &turn);
+    jobs[(*climb).job].light = bitcast<vec4<u32>>(stays * light);
+    jobs[(*climb).job].sunny = sunny;
 }
 
 // How much light of the Sun haze sends back along a ray, if that is a rare find or not.
@@ -351,6 +392,12 @@ fn bright_photon(note: Note, much: f32) -> f32 {
     return much * 4.0 * PI * live.white * note.area;
 }
 
+// How bright the light of a single photon may be in a cell that knows much. On surfaces, others around take their shares of
+// it, so what is still that bright has found none. Nobody does that in the air.
+fn most_by_one(note: Note) -> f32 {
+    return select(0.3, 5.0, is_in_air(note.code));
+}
+
 // The part of the light of photons that a cell shows. If one of them brought most of it, all rays that end there would be
 // flashes, and a new cell would have its colour: one from the garden made a green patch on a white curtain. So that one
 // counts for no more than nobody would notice, unless there are others like it (in the spirit of Zirr and others 2018).
@@ -358,7 +405,7 @@ fn bright_photon(note: Note, much: f32) -> f32 {
 // while anything moves, as long as it isn't a flash.
 fn believed(note: Note) -> f32 {
     let all = max(all_of(note.light + note.quick * note.area), 1e-20);
-    let most = bright_photon(note, mix(NOT_NOTICED, 5.0, smoothstep(64.0, 128.0, note.frames)));
+    let most = bright_photon(note, mix(NOT_NOTICED, most_by_one(note), smoothstep(64.0, 128.0, note.frames)));
     return believed_of(all, note.heaviest, note.alike, most);
 }
 
@@ -371,16 +418,18 @@ fn with_heaviest(before: vec2<f32>, now: f32) -> vec2<f32> {
 
 // The part of the light of rays to the sky that a cell shows, by the same rule. Few rays from a wall find a small window. If
 // one of the first of a new cell does, it brings most of what the cell knows, and that was a spot on the wall until enough
-// others had come. After so many rays, a single one can't do that.
+// others had come. After so many rays, a single one can't do that in the air, and on a surface it may bring a bit more.
 //
 // Where the eye has just come from elsewhere, all cells are new. Then it would be dark for a second, and nobody can know yet
 // how it should look.
 const FEW_RAYS = 16.0;
 const MANY_RAYS = 48.0;
 fn believed_rays_on(note: Note) -> f32 {
-    let part = believed_of(max(all_of(note.sky), 1e-20), note.heaviest_ray, 1.0, NOT_NOTICED * 4.0 * PI * live.white * note.rays);
     let knows = smoothstep(FEW_RAYS, MANY_RAYS, note.rays);
-    return mix(1.0, part, (1.0 - knows) * smoothstep(64.0, 128.0, f32(live.frame - live.arrived)));
+    let much = mix(NOT_NOTICED, most_by_one(note), knows);
+    let part = believed_of(max(all_of(note.sky), 1e-20), note.heaviest_ray, 1.0, much * 4.0 * PI * live.white * note.rays);
+    let counts = select(1.0, 1.0 - knows, is_in_air(note.code)) * smoothstep(64.0, 128.0, f32(live.frame - live.arrived));
+    return mix(1.0, part, counts);
 }
 
 // All light on a cell.
@@ -1071,6 +1120,15 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
         }
         note.rays += counts * f32(find.rays);
     }
+    if !in_air {
+        // What rays of other cells brought.
+        let unit = unit_of(c) / extent_of(note.code);
+        let sky = unit * vec4(take_sky(c, 0u), take_sky(c, 1u), take_sky(c, 2u), take_sky(c, 3u));
+        let sunny = unit * f32(atomicExchange(&catches[c].sky_sunny, 0u));
+        note.sky += sky;
+        let share = all_of(sky) / max(all_of(note.sky), 1e-20);
+        note.sunny.x = clamp(mix(note.sunny.x, sunny / max(all_of(sky), 1e-20), share), 0.0, 1.0);
+    }
     shorten(&note, live.most);
     // So they are from as many pictures as the photons, if that is enough of them.
     shorten_rays(&note, max(live.most * finds, MANY_RAYS));
@@ -1160,11 +1218,13 @@ fn sweep(@builtin(global_invocation_id) id: vec3<u32>) {
             atomicStore(&catches[c].light[i], 0u);
             atomicStore(&catches[c].quick[i], 0u);
             atomicStore(&catches[c].was[i], 0u);
+            atomicStore(&catches[c].sky[i], 0u);
             atomicStore(&catches[c].towards[i % 3u], 0);
             atomicStore(&catches[c].orders[i % 2u], 0);
         }
         atomicStore(&catches[c].hits, 0u);
         atomicStore(&catches[c].heaviest, 0u);
+        atomicStore(&catches[c].sky_sunny, 0u);
     }
     // While the next one at this place gets made, others may look at it already.
     notes[c] = Note();

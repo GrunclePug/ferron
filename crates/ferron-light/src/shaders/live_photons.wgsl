@@ -275,6 +275,23 @@ fn land_from(c: u32, light: Light, from_there: vec3<f32>, from_air: bool, was_ro
     return useful;
 }
 
+// The same on a surface, where other cells get a share of light that is far more than this one is used to.
+fn land_at(c: u32, light: Light, from_there: vec3<f32>, spot: Spot, kind: u32, photon: Photon, dice: ptr<function, vec4<u32>>)
+    -> f32 {
+    if c == NONE {
+        return 0.0;
+    }
+    let lumens = all_of(light * (photon.now + photon.quick));
+    if !is_heavy(c, lumens, false) {
+        return land_from(c, light, from_there, false, false, photon, dice);
+    }
+    for (var i = 0u; i < SHARES; i++) {
+        let other = cell_for_share(c, i, lumens, false, spot, kind, roll(dice));
+        land_from(other, light / f32(SHARES), from_there, false, false, photon, dice);
+    }
+    return worth_for(c, atomicLoad(&cells[c].wants), light * (photon.now + photon.quick));
+}
+
 const SOME_BESIDE = 0.25;
 
 // Bring light to the cells in the air on the way of a photon through haze. All sizes of cells are equally
@@ -672,8 +689,9 @@ fn follow(first_trip: Trip, light: Photon, first_bin: u32, how_far: u32) {
             // Those that go through a surface with holes or glass in it miss here, so the others bring more.
             let look = look_of(spot, -along);
             let whole = left / (1.0 - spot.clear * (1.0 - spot.metal));
-            let c = seek_on(where_is(spot.thing, spot.at, spot.flat, kind_of(spot.front, inside), 0));
-            useful += land_from(c, whole * taken(look), -along, false, false, photon, &dice);
+            let own_kind = kind_of(spot.front, inside);
+            let c = seek_on(where_is(spot.thing, spot.at, spot.flat, own_kind, 0));
+            useful += land_at(c, whole * taken(look), -along, spot, own_kind, photon, &dice);
             if !bent && !dull_before && photon.thing != NONE && photon.thing != FROM_FIRE {
                 let g = guide_of(spot.thing, spot.at, spot.flat, spot.front);
                 if g != NONE {

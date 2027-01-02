@@ -265,7 +265,12 @@ impl RayReconstruction {
             diffuse: texture("dlss-diffuse", half, input),
             specular: texture("dlss-specular", half, input),
             peaks: texture("dlss-peaks", number, input.map(|side| side.div_ceil(TILE))),
-            sparks: twice("dlss-sparks", half, input.map(|side| side.div_ceil(TILE))),
+            // Each tile has two places, one below the other.
+            sparks: twice(
+                "dlss-sparks",
+                wgpu::TextureFormat::Rgba32Float,
+                [input[0].div_ceil(TILE), 2 * input[1].div_ceil(TILE)],
+            ),
             often: twice(
                 "dlss-often",
                 wgpu::TextureFormat::Rgba32Float,
@@ -777,6 +782,41 @@ mod tests {
         let early = parts.iter().sum::<f32>() / parts.len() as f32;
         // 0.63 when it only counted what others in the same tile had.
         assert!((0.72..1.1).contains(&early), "{early}");
+    }
+
+    /// Few rays find the image of a lamp in dark lacquer, in two of three pictures one. While nothing moves, it doesn't go on
+    /// and off. But when somebody switches off the lamp, it is soon gone.
+    #[test]
+    fn a_rare_image_of_a_lamp_stays_until_it_goes_out() {
+        const WALL: f32 = 0.005;
+        const LAMP: f32 = 27.0;
+        let (_alone, gpu, mut clear) = start();
+        clear.cut();
+        let mut shown = Vec::new();
+        for picture in 0..400_u32 {
+            let lit = |[x, y]: [u32; 2]| {
+                let is_there = (53..59).contains(&x) && (53..59).contains(&y) && picture < 320;
+                is_there && sparkling(0.0, 1.0, 0.0185, picture, [x, y])[0] > 0.0
+            };
+            next(&gpu, &mut clear, |at| {
+                [if lit(at) { LAMP } else { WALL }; 3]
+            });
+            let light = read_float_texture(&gpu, &clear.light).expect("reads it");
+            let wide = clear.sizes()[0][0] as usize;
+            let image = (53..59).flat_map(|y| (53..59).map(move |x| y * wide + x));
+            shown.push(image.map(|i| light[i][0]).sum::<f32>() / 36.0);
+        }
+        // DLSS mixes about so many pictures.
+        let parts: Vec<f32> = shown
+            .chunks(16)
+            .map(|some| some.iter().sum::<f32>() / 16.0 / (0.0185 * LAMP))
+            .collect();
+        println!("{parts:.2?} of the light of a lamp that goes out after the 20th");
+        let on = &parts[6..20];
+        let [least, most] = [f32::min, f32::max]
+            .map(|of: fn(f32, f32) -> f32| on.iter().copied().reduce(of).expect("there are some"));
+        assert!(least > 0.5 && most < 1.6, "from {least} to {most}");
+        assert!(parts[23] < 0.1, "{}", parts[23]);
     }
 
     /// Glass sends each colour another way, so a ray through it has only one, and the purest blue has less than no red and

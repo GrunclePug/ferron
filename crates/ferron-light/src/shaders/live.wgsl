@@ -180,6 +180,9 @@ struct Catch {
     orders: array<atomic<i32>, 2>,  // the same for `orders` of `Note`
     usual: f32,             // the luminous flux of a picture
     unit: f32,              // see `unit_of`
+    // What other cells share of what their rays to the sky brought, in the same steps, and how much of that is from the Sun.
+    sky: array<atomic<u32>, 4>,
+    sky_sunny: atomic<u32>,
 }
 
 // Which cell a place belongs to.
